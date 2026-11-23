@@ -160,11 +160,7 @@ export function MemberHeader({ member }: { member: Member | null }) {
 
   return (
     <header class="member-header">
-      if (member) {
-        <Wordmark href="/" label="Triaxis home" area="Members" />
-      } else {
-        <Wordmark href="/" label="Triaxis home" />
-      }
+      <Wordmark href="/" label="Triaxis home" />
       <nav aria-label="Member navigation">
         if (member) {
           if (member.staffRole) {
