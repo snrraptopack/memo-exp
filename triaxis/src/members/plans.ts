@@ -77,5 +77,6 @@ export function isPaymentMethod(value: string): value is PaymentMethod {
 }
 
 export function paymentMethodLabel(value: string): string {
+  if (value === 'usdt_tron') return 'USDT on TRON';
   return paymentMethods.find(method => method.id === value)?.label ?? value;
 }

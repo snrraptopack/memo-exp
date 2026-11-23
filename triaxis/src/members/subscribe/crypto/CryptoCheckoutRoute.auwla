@@ -1,0 +1,33 @@
+import { Group } from '@memoized-dom/data';
+import { redirectRoute } from '@memoized-dom/router';
+import { watchCryptoCheckout } from '#server-functions';
+import { getMember } from '#server/members/access';
+import { LoadingSection, RequestFailure } from '../../../shared/ui/LiveSection.auwla';
+import { MemberShell } from '../../layout/MemberShell.auwla';
+import { CryptoCheckout } from './CryptoCheckout.auwla';
+
+export function CryptoCheckoutRoute() {
+  const page = $routed(async ({ request, params }) => {
+    const signedIn = await getMember(request);
+    if (!signedIn) return redirectRoute('/sign-in');
+    if (signedIn.role === 'admin') return redirectRoute('/signals');
+    return { member: signedIn.member, id: params.id };
+  });
+  const checkout = watchCryptoCheckout(page.id);
+
+  return (
+    <MemberShell member={page.member}>
+      <head>
+        <title>"USDT checkout · Triaxis"</title>
+      </head>
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (checkout) {
+          <CryptoCheckout checkout=checkout />
+        } else {
+          <p role="alert">"This checkout could not be found. Sign in with the account that opened it."</p>
+          <a class="desk-button" route-to="/subscribe">"Back to plans"</a>
+        }
+      </Group>
+    </MemberShell>
+  );
+}

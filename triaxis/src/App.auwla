@@ -5,6 +5,7 @@ import { AcceptAnalystInvitation } from './desk/invitations/AcceptAnalystInvitat
 import { AnalystInvitations } from './desk/invitations/AnalystInvitations.auwla';
 import { MarketHome } from './home/MarketHome.auwla';
 import { MemberApp, MemberSignIn, MemberSignUp, MemberSubscribe, PricingRoute } from './members/MemberRoutes.auwla';
+import { CryptoCheckoutRoute } from './members/subscribe/crypto/CryptoCheckoutRoute.auwla';
 
 export function App() {
   return (
@@ -22,6 +23,7 @@ export function App() {
       <VerifyEmailPage route="/verify-email" />
       <MemberApp route="/signals" />
       <MemberSubscribe route="/subscribe" />
+      <CryptoCheckoutRoute route="/subscribe/crypto/:id" />
     </>
   );
 }

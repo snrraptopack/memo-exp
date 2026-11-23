@@ -76,6 +76,31 @@ export function triaxisDatabase() {
     CREATE INDEX IF NOT EXISTS payments_by_user ON payments (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS payments_by_reference ON payments (method, reference, status);
 
+    CREATE TABLE IF NOT EXISTS crypto_invoices (
+      id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      axes TEXT NOT NULL,
+      months INTEGER NOT NULL,
+      price INTEGER NOT NULL,
+      wallet TEXT NOT NULL,
+      amount_units INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('open', 'checking', 'rejected', 'paid')),
+      message TEXT,
+      hash TEXT,
+      log_index INTEGER,
+      next_check_at INTEGER,
+      stop_checking_at INTEGER,
+      payment_id INTEGER REFERENCES payments (id),
+      UNIQUE (wallet, amount_units),
+      UNIQUE (hash, log_index)
+    ) STRICT;
+
+    CREATE INDEX IF NOT EXISTS crypto_invoices_by_member ON crypto_invoices (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS crypto_invoices_by_check ON crypto_invoices (status, next_check_at);
+
     -- One stretch of access to one axis. A member holds an axis while any of their rows covers
     -- the present moment. A renewal starts where the current stretch ends, so time is added on
     -- top rather than restarting the clock.

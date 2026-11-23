@@ -44,9 +44,10 @@ export interface PaymentForReview extends PaymentSummary {
 export interface MemberBilling {
   access: AxisAccess[];
   payments: PaymentSummary[];
+  checkouts: { id: string; axes: string[]; months: number }[];
 }
 
-export interface MemberFeed extends MemberBilling {
+export interface MemberFeed extends Pick<MemberBilling, 'access' | 'payments'> {
   /** Posted signals on the axes the member holds, newest first. Locked axes contribute none. */
   signals: PublishedSignal[];
 }

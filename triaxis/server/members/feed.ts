@@ -1,4 +1,5 @@
 import type { AxisAccess, MemberBilling, MemberFeed } from '../../src/members/membership';
+import { listOpenCryptoInvoices } from '../payments/crypto/invoices';
 import { accessFor, getMember, signalsFor } from './access';
 import { listMemberPayments } from './payments';
 
@@ -10,14 +11,15 @@ export async function readBilling(request: Request): Promise<MemberBilling | nul
   return {
     access: accessFor(signedIn),
     payments: listMemberPayments(signedIn.member.id),
+    checkouts: listOpenCryptoInvoices(signedIn.member.id),
   };
 }
 
 export async function readFeed(request: Request): Promise<MemberFeed | null> {
-  const billing = await readBilling(request);
-  if (!billing) return null;
-
-  return { ...billing, signals: signalsFor(billing.access) };
+  const signedIn = await getMember(request);
+  if (!signedIn) return null;
+  const access = accessFor(signedIn);
+  return { access, payments: listMemberPayments(signedIn.member.id), signals: signalsFor(access) };
 }
 
 /** A payment or publication invalidates the query immediately. Expiry can arrive by itself. */

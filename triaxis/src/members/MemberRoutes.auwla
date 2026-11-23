@@ -3,6 +3,7 @@ import { Group } from '@memoized-dom/data';
 import { watchMemberBilling, watchMemberFeed } from '#server-functions';
 import { getMember } from '#server/members/access';
 import { paymentInstructions } from '#server/members/payments';
+import { receivingWallet } from '#server/payments/crypto/tron';
 import { AuthSplit } from '../auth/AuthSplit.auwla';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
 import type { Member } from './membership';
@@ -135,6 +136,7 @@ export function MemberSubscribe() {
       plan: selection.plan ?? '',
       axis: selection.axis ?? '',
       instructions: paymentInstructions(),
+      cryptoAvailable: receivingWallet() !== null,
     };
   });
   const billing = watchMemberBilling();
@@ -146,7 +148,7 @@ export function MemberSubscribe() {
       </head>
       <Group suspend pending=LoadingSection error=RequestFailure>
         if (billing) {
-          <SubscribePage plans={plansOnSale()} chosen={page.plan} chosenAxis={page.axis} access={billing.access} instructions={page.instructions} payments={billing.payments} />
+          <SubscribePage plans={plansOnSale()} chosen={page.plan} chosenAxis={page.axis} billing=billing instructions={page.instructions} cryptoAvailable={page.cryptoAvailable} />
         } else {
           <MemberSessionEnded />
         }

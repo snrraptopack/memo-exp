@@ -1,5 +1,6 @@
-import { claimPayment } from '#server-functions';
-import { formatDay, paymentStatusLabels, type AxisAccess, type PaymentSummary } from '../membership';
+import { claimPayment, createCryptoCheckout } from '#server-functions';
+import { navigate } from '@memoized-dom/router';
+import { formatDay, paymentStatusLabels, type AxisAccess, type MemberBilling } from '../membership';
 import { axisLabel, findPlan, monthsText, paymentMethodLabel, planLength, planTitle, type Plan } from '../plans';
 import { PlanCard } from '../../pricing/PlanCard.auwla';
 
@@ -288,9 +289,9 @@ interface SubscribeProps {
   chosen: string;
   /** The axis picked from a locked axis on the signals page, or ''. */
   chosenAxis: string;
-  access: AxisAccess[];
+  billing: MemberBilling;
   instructions: Instruction[];
-  payments: PaymentSummary[];
+  cryptoAvailable: boolean;
 }
 
 /** The plan to start on: the one picked on the pricing page, or the first on sale. */
@@ -312,13 +313,14 @@ function heldLine(entry: AxisAccess | undefined): string {
   return `Held until ${formatDay(entry.expiresAt)}. Time is added on top.`;
 }
 
-export function SubscribePage({ plans, chosen, chosenAxis, access, instructions, payments }: SubscribeProps) {
+export function SubscribePage({ plans, chosen, chosenAxis, billing, instructions, cryptoAvailable }: SubscribeProps) {
   let planId = startingPlan(plans, chosen);
   let axis = chosenAxis || 'forex';
-  let method = instructions[0]?.method ?? 'bank';
+  let method = cryptoAvailable ? 'usdt_tron' : instructions[0]?.method ?? 'bank';
 
   const plan = findPlan(planId);
   const instruction = instructions.find(entry => entry.method === method);
+  const onChain = method === 'usdt_tron';
 
   let summary = '';
   if (plan && plan.scope === 'single') {
@@ -344,24 +346,33 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
   }
 
   const claim = $forms(async (fields: FormData) => {
+    const plan = String(fields.get('plan') ?? '');
+    const selectedAxis = String(fields.get('axis') ?? '');
+    const paymentMethod = String(fields.get('method') ?? '');
+    if (paymentMethod === 'usdt_tron') {
+      const checkout = await createCryptoCheckout(plan, selectedAxis);
+      navigate('/subscribe/crypto/:id', { params: { id: checkout.id } });
+      return;
+    }
+
     return await claimPayment(
-      String(fields.get('plan') ?? ''),
-      String(fields.get('axis') ?? ''),
-      String(fields.get('method') ?? ''),
+      plan,
+      selectedAxis,
+      paymentMethod,
       String(fields.get('reference') ?? ''),
     );
   });
   const submitted = claim.result;
-  const savedPayment = submitted && payments.find(payment => payment.id === submitted.id);
+  const savedPayment = submitted && billing.payments.find(payment => payment.id === submitted.id);
   const receipt = savedPayment ?? submitted;
-  const history = submitted && !savedPayment ? [submitted, ...payments] : payments;
+  const history = submitted && !savedPayment ? [submitted, ...billing.payments] : billing.payments;
 
   return (
     <section aria-labelledby="subscribe-heading">
       <div class="title">
         <p class="kicker">"Plans"</p>
         <h1 id="subscribe-heading">"Subscribe"</h1>
-        <p>"Pay by bank, mobile money or USDT, then send us the payment reference. An admin checks it, and your access starts as soon as it is approved."</p>
+        <p>"Choose your plan and how you’d like to pay. Your access starts when your payment is confirmed."</p>
       </div>
 
       if (receipt && receipt.status !== 'rejected') {
@@ -413,7 +424,7 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
               </div>
               <fieldset class="choices">
                 <legend class="visually-hidden">"Axis"</legend>
-                for (const entry of access) {
+                for (const entry of billing.access) {
                   <label key={entry.axis} class="choice">
                     <input type="radio" name="axis" value={entry.axis} checked={axis === entry.axis} onChange={() => axis = entry.axis} />
                     <strong>entry.label</strong>
@@ -427,11 +438,18 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
           <section class="desk-row" aria-labelledby="method-heading">
             <div class="desk-row__head">
               <h2 id="method-heading">"Payment"</h2>
-              <p>"Pay first, then come back with the reference."</p>
+              <p>"Choose how to pay for your plan."</p>
             </div>
             <div>
               <fieldset class="choices">
                 <legend class="visually-hidden">"Payment method"</legend>
+                if (cryptoAvailable) {
+                  <label class="choice">
+                    <input type="radio" name="method" value="usdt_tron" checked=onChain onChange={() => method = 'usdt_tron'} />
+                    <strong>"USDT on TRON"</strong>
+                    <span>"Automatic confirmation"</span>
+                  </label>
+                }
                 for (const entry of instructions) {
                   <label key={entry.method} class="choice">
                     <input type="radio" name="method" value={entry.method} checked={method === entry.method} onChange={() => method = entry.method} />
@@ -439,7 +457,9 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
                   </label>
                 }
               </fieldset>
-              if (instruction && instruction.details) {
+              if (onChain) {
+                <p class="details">"Open the checkout to get the wallet address and exact amount. Send from any wallet or exchange that supports TRON (TRC20), then paste the transaction hash."</p>
+              } else if (instruction && instruction.details) {
                 <p class="details"><strong>"Pay {paymentMethodLabel(method)} to"</strong> instruction.details</p>
               } else {
                 <p class="details" data-missing="true">"The payment details for this method are not published yet. Contact Triaxis for them before paying."</p>
@@ -447,26 +467,30 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
             </div>
           </section>
 
-          <section class="desk-row" aria-labelledby="reference-heading">
-            <div class="desk-row__head">
-              <h2 id="reference-heading">"Reference"</h2>
-              <p>"The transaction ID or reference from your payment."</p>
-            </div>
-            <div class="reference">
-              if (plan) {
-                <p class="summary">"You are paying " <strong>"${plan.price}"</strong> " for {summary}."</p>
-              }
-              <label class="desk-label">
-                "Payment reference"
-                <input name="reference" minlength={3} maxlength={120} required autocomplete="off" />
-              </label>
-            </div>
-          </section>
+          if (!onChain) {
+            <section class="desk-row" aria-labelledby="reference-heading">
+              <div class="desk-row__head">
+                <h2 id="reference-heading">"Reference"</h2>
+                <p>"The transaction ID or reference from your payment."</p>
+              </div>
+              <div class="reference">
+                if (plan) {
+                  <p class="summary">"You are paying " <strong>"${plan.price}"</strong> " for {summary}."</p>
+                }
+                <label class="desk-label">
+                  "Payment reference"
+                  <input name="reference" minlength={3} maxlength={120} required autocomplete="off" />
+                </label>
+              </div>
+            </section>
+          }
 
           <div class="actions">
             <button class="desk-button" type="submit" disabled=(claim.pending || !plan)>
               if (claim.pending) {
                 "Submitting…"
+              } else if (onChain) {
+                "Open USDT checkout"
               } else {
                 "Submit payment"
               }
@@ -476,6 +500,20 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
             }
           </div>
         </form>
+      }
+
+      if (billing.checkouts.length > 0) {
+        <section class="history" aria-labelledby="checkouts-heading">
+          <h2 id="checkouts-heading">"Recent USDT checkouts"</h2>
+          <ul>
+            for (const checkout of billing.checkouts) {
+              <li key={checkout.id}>
+                <span>"{checkout.axes.map(axisLabel).join(', ')} · {monthsText(checkout.months)}"</span>
+                <a route-to={{ path: '/subscribe/crypto/:id', params: { id: checkout.id } }}>"View checkout"</a>
+              </li>
+            }
+          </ul>
+        </section>
       }
 
       if (history.length > 0) {
