@@ -352,7 +352,9 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
     );
   });
   const submitted = claim.result;
-  const history = submitted ? [submitted, ...payments.filter(payment => payment.id !== submitted.id)] : payments;
+  const savedPayment = submitted && payments.find(payment => payment.id === submitted.id);
+  const receipt = savedPayment ?? submitted;
+  const history = submitted && !savedPayment ? [submitted, ...payments] : payments;
 
   return (
     <section aria-labelledby="subscribe-heading">
@@ -362,13 +364,21 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
         <p>"Pay by bank, mobile money or USDT, then send us the payment reference. An admin checks it, and your access starts as soon as it is approved."</p>
       </div>
 
-      if (submitted) {
+      if (receipt && receipt.status !== 'rejected') {
         <div class="done" role="status">
-          <h2>"Payment submitted"</h2>
-          <p>"We will check reference {submitted.reference} and open your access once it is approved."</p>
+          if (receipt.status === 'approved') {
+            <h2>"Payment approved"</h2>
+            <p>"You now have access to {receipt.axes.map(axisLabel).join(', ')}."</p>
+          } else {
+            <h2>"Payment submitted"</h2>
+            <p>"We will check reference {receipt.reference} and open your access once it is approved."</p>
+          }
           <a class="desk-button" route-to="/signals">"Back to your signals"</a>
         </div>
       } else {
+        if (receipt && receipt.status === 'rejected') {
+          <p class="done" role="alert">"Reference {receipt.reference} was rejected. Check it and submit it again, or contact Triaxis."</p>
+        }
         <form class="steps" onSubmit={claim.submit}>
           <section class="desk-row" aria-labelledby="plan-heading">
             <div class="desk-row__head">

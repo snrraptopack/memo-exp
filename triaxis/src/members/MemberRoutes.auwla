@@ -1,7 +1,10 @@
 import { redirectRoute } from '@memoized-dom/router';
-import { accessFor, getMember, signalsFor } from '#server/members/access';
-import { listMemberPayments, paymentInstructions } from '#server/members/payments';
+import { Group } from '@memoized-dom/data';
+import { watchMemberBilling, watchMemberFeed } from '#server-functions';
+import { getMember } from '#server/members/access';
+import { paymentInstructions } from '#server/members/payments';
 import { AuthSplit } from '../auth/AuthSplit.auwla';
+import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
 import type { Member } from './membership';
 import { plansOnSale } from './plans';
 import { checkoutQuery, checkoutUrl } from './subscribe/checkout-query';
@@ -9,6 +12,7 @@ import { PricingPage } from '../pricing/PricingPage.auwla';
 import { MemberSignInForm, MemberSignUpForm } from './auth/MemberAuthForms.auwla';
 import { MemberDashboard } from './home/MemberDashboard.auwla';
 import { MemberHeader } from './layout/MemberHeader.auwla';
+import { MemberSessionEnded } from './layout/MemberSessionEnded.auwla';
 import { MemberShell } from './layout/MemberShell.auwla';
 import { SubscribePage } from './subscribe/SubscribePage.auwla';
 
@@ -95,24 +99,25 @@ export function MemberSignUp() {
 
 /** `/signals`: the member's axes and the signals on the ones they hold. */
 export function MemberApp() {
-  const home = $routed(async ({ request }) => {
+  const member = $routed(async ({ request }) => {
     const signedIn = await getMember(request);
     if (!signedIn) return redirectRoute('/sign-in');
-    const access = accessFor(signedIn);
-    return {
-      member: signedIn.member,
-      access,
-      payments: listMemberPayments(signedIn.member.id),
-      signals: signalsFor(access),
-    };
+    return signedIn.member;
   });
+  const feed = watchMemberFeed();
 
   return (
-    <MemberShell member={home.member}>
+    <MemberShell member=member>
       <head>
         <title>"Your signals · Triaxis"</title>
       </head>
-      <MemberDashboard home=home />
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (feed) {
+          <MemberDashboard member=member feed=feed />
+        } else {
+          <MemberSessionEnded />
+        }
+      </Group>
     </MemberShell>
   );
 }
@@ -129,18 +134,23 @@ export function MemberSubscribe() {
       member: signedIn.member,
       plan: selection.plan ?? '',
       axis: selection.axis ?? '',
-      access: accessFor(signedIn),
-      payments: listMemberPayments(signedIn.member.id),
       instructions: paymentInstructions(),
     };
   });
+  const billing = watchMemberBilling();
 
   return (
     <MemberShell member={page.member}>
       <head>
         <title>"Subscribe · Triaxis"</title>
       </head>
-      <SubscribePage plans={plansOnSale()} chosen={page.plan} chosenAxis={page.axis} access={page.access} instructions={page.instructions} payments={page.payments} />
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (billing) {
+          <SubscribePage plans={plansOnSale()} chosen={page.plan} chosenAxis={page.axis} access={billing.access} instructions={page.instructions} payments={billing.payments} />
+        } else {
+          <MemberSessionEnded />
+        }
+      </Group>
     </MemberShell>
   );
 }

@@ -41,10 +41,12 @@ export interface PaymentForReview extends PaymentSummary {
   decidedBy: string | null;
 }
 
-export interface MemberHome {
-  member: Member;
+export interface MemberBilling {
   access: AxisAccess[];
   payments: PaymentSummary[];
+}
+
+export interface MemberFeed extends MemberBilling {
   /** Posted signals on the axes the member holds, newest first. Locked axes contribute none. */
   signals: PublishedSignal[];
 }

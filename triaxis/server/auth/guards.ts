@@ -28,6 +28,14 @@ export const requireStaff = define.middleware(async (context, next) => {
   return next();
 });
 
+/** Run after requireStaff for queues and other admin-only data. */
+export const requireAdmin = define.middleware((context, next) => {
+  if (context.state.staff?.role !== 'admin') {
+    return error({ message: 'Only an admin can manage payments.' }, { status: 403 });
+  }
+  return next();
+});
+
 /** A signed-in person, member or staff, stored on `state.member`. */
 export const requireMember = define.middleware(async (context, next) => {
   const signedIn = await getMember(context.request);

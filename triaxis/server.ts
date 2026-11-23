@@ -47,6 +47,7 @@ app.use('/subscribe', privateResponse);
 app.use('/sign-in', privateResponse);
 app.use('/sign-up', privateResponse);
 app.use('/_memoized/routed', privateResponse);
+app.use('/_fn/auth/*', privateResponse);
 app.use('/_fn/desk/*', privateResponse);
 app.use('/_fn/members/*', privateResponse);
 app.use('/_fn/payments/*', privateResponse);

@@ -1,7 +1,9 @@
 import { redirectRoute } from '@memoized-dom/router';
+import { Group } from '@memoized-dom/data';
+import { watchPaymentQueue } from '#server-functions';
 import { authConfigured, getAnalyst } from '#server/auth/auth';
 import { listAnalyses, listAuthors, loadAnalysis } from '#server/desk/analyses';
-import { listPaymentsForReview } from '#server/members/payments';
+import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
 import { PaymentsBoard } from './payments/PaymentsBoard.auwla';
 import { SignInPage } from './auth/SignInPage.auwla';
 import { AnalysesBoard } from './board/AnalysesBoard.auwla';
@@ -87,19 +89,26 @@ export function AnalysisPage() {
 
 /** `/desk/payments`: admins only. An analyst is sent back to the analyses. */
 export function PaymentsPage() {
-  const page = $routed(async ({ request }) => {
+  const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
     if (!staff) return redirectRoute('/desk/sign-in');
     if (staff.role !== 'admin') return redirectRoute('/desk');
-    return { staff, payments: listPaymentsForReview() };
+    return staff;
   });
+  const payments = watchPaymentQueue();
 
   return (
-    <DeskShell staff={page.staff}>
+    <DeskShell staff=staff>
       <head>
         <title>"Payments · Triaxis Desk"</title>
       </head>
-      <PaymentsBoard staff={page.staff} initial={page.payments} />
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (payments) {
+          <PaymentsBoard payments=payments />
+        } else {
+          <p role="status">"An active admin session is required to view payments."</p>
+        }
+      </Group>
     </DeskShell>
   );
 }
