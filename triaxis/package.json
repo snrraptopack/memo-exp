@@ -18,6 +18,7 @@
     "@memoized-dom/server": "workspace:*",
     "@neondatabase/serverless": "^1.0.0",
     "better-auth": "^1.7.25",
+    "drizzle-orm": "^0.45.2",
     "hono": "^4.13.13"
   },
   "devDependencies": {

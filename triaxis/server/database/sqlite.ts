@@ -1,10 +1,13 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { drizzle } from 'drizzle-orm/bun-sqlite';
 
-let connection: Database | undefined;
+let connection: ReturnType<typeof drizzle> | undefined;
 
-export function deskDatabase() {
+export type TriaxisQueries = Pick<ReturnType<typeof drizzle>, 'select' | 'insert' | 'update'>;
+
+export function triaxisDatabase() {
   if (connection) return connection;
 
   const path = process.env.TRIAXIS_DESK_DB?.trim() || resolve('.local', 'analyst.sqlite');
@@ -58,6 +61,7 @@ export function deskDatabase() {
     ) STRICT;
 
     CREATE INDEX IF NOT EXISTS payments_by_user ON payments (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS payments_by_reference ON payments (method, reference, status);
 
     -- One stretch of access to one axis. A member holds an axis while any of their rows covers
     -- the present moment. A renewal starts where the current stretch ends, so time is added on
@@ -85,6 +89,6 @@ export function deskDatabase() {
     ) STRICT;
   `);
 
-  connection = database;
-  return database;
+  connection = drizzle(database);
+  return connection;
 }

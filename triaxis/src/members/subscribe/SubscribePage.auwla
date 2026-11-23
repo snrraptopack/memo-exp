@@ -316,7 +316,6 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
   let planId = startingPlan(plans, chosen);
   let axis = chosenAxis || 'forex';
   let method = instructions[0]?.method ?? 'bank';
-  let submitted = false;
 
   const plan = findPlan(planId);
   const instruction = instructions.find(entry => entry.method === method);
@@ -345,10 +344,15 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
   }
 
   const claim = $forms(async (fields: FormData) => {
-    const payment = await claimPayment(planId, axis, method, String(fields.get('reference') ?? ''));
-    submitted = true;
-    return payment;
+    return await claimPayment(
+      String(fields.get('plan') ?? ''),
+      String(fields.get('axis') ?? ''),
+      String(fields.get('method') ?? ''),
+      String(fields.get('reference') ?? ''),
+    );
   });
+  const submitted = claim.result;
+  const history = submitted ? [submitted, ...payments.filter(payment => payment.id !== submitted.id)] : payments;
 
   return (
     <section aria-labelledby="subscribe-heading">
@@ -361,7 +365,7 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
       if (submitted) {
         <div class="done" role="status">
           <h2>"Payment submitted"</h2>
-          <p>"{summary}. We will check the reference and open your access once it is approved."</p>
+          <p>"We will check reference {submitted.reference} and open your access once it is approved."</p>
           <a class="desk-button" route-to="/signals">"Back to your signals"</a>
         </div>
       } else {
@@ -464,11 +468,11 @@ export function SubscribePage({ plans, chosen, chosenAxis, access, instructions,
         </form>
       }
 
-      if (payments.length > 0) {
+      if (history.length > 0) {
         <section class="history" aria-labelledby="history-heading">
           <h2 id="history-heading">"Your payments"</h2>
           <ul>
-            for (const payment of payments) {
+            for (const payment of history) {
               <li key={payment.id}>
                 <span>"${payment.amount} · {payment.axes.map(axisLabel).join(', ')} · {monthsText(payment.months)} · {paymentMethodLabel(payment.method)} {payment.reference}"</span>
                 <span data-status={payment.status}>paymentStatusLabels[payment.status]</span>

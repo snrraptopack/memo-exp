@@ -1,0 +1,61 @@
+import { sql } from 'drizzle-orm';
+import { check, index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import type { PaymentStatus } from '../../src/members/membership';
+import type { SignalCardData } from '../../src/signals/signal-card';
+
+// Better Auth owns this table and its migrations. These are the columns Triaxis reads.
+export const users = sqliteTable('user', {
+  id: text().primaryKey(),
+  name: text(),
+  email: text().notNull(),
+  role: text(),
+});
+
+export const analyses = sqliteTable('analyses', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  authorId: text('author_id').notNull(),
+  revision: integer().notNull(),
+  fields: text({ mode: 'json' }).notNull(),
+  verdict: text().notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [index('analyses_by_update').on(table.updatedAt)]);
+
+export const publications = sqliteTable('published_signals', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  workspace: text().notNull(),
+  draftRevision: integer('draft_revision').notNull(),
+  snapshot: text({ mode: 'json' }).$type<SignalCardData>().notNull(),
+  publishedAt: text('published_at').notNull(),
+  publishedBy: text('published_by').notNull(),
+}, table => [unique().on(table.workspace, table.draftRevision)]);
+
+export const payments = sqliteTable('payments', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: text('user_id').notNull(),
+  planId: text('plan_id').notNull(),
+  axes: text({ mode: 'json' }).$type<string[]>().notNull(),
+  months: integer().notNull(),
+  amount: integer().notNull(),
+  currency: text().notNull(),
+  method: text().notNull(),
+  reference: text().notNull(),
+  status: text().$type<PaymentStatus>().notNull(),
+  createdAt: text('created_at').notNull(),
+  decidedBy: text('decided_by'),
+  decidedAt: text('decided_at'),
+}, table => [
+  check('payment_status', sql`${table.status} in ('pending', 'approved', 'rejected')`),
+  index('payments_by_user').on(table.userId, table.createdAt),
+  index('payments_by_reference').on(table.method, table.reference, table.status),
+]);
+
+export const subscriptions = sqliteTable('subscriptions', {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: text('user_id').notNull(),
+  axis: text().notNull(),
+  startsAt: text('starts_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  source: text().notNull(),
+  paymentId: integer('payment_id'),
+}, table => [index('subscriptions_by_user').on(table.userId, table.axis, table.expiresAt)]);

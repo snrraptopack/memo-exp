@@ -5,7 +5,7 @@
 //
 // The password is asked for, so it stays out of the shell history. Analysts change their own
 // analyses; admins can change any. Run `auth:setup` once first to create the auth tables.
-import { deskDatabase } from '../desk/storage';
+import { accountByEmail } from './accounts';
 import { getAuth, isStaffRole } from './auth';
 
 const [name, rawEmail, rawRole = 'analyst'] = process.argv.slice(2);
@@ -14,9 +14,7 @@ if (!name?.trim() || !email || !email.includes('@') || !isStaffRole(rawRole)) {
   throw new Error('Usage: auth:add-analyst "<full name>" <email> [analyst|admin]');
 }
 
-const existing = deskDatabase().query<{ role: string | null }, [string]>(`
-  SELECT role FROM "user" WHERE email = ?
-`).get(email);
+const existing = accountByEmail(email);
 if (existing) throw new Error(`${email} already has an account (${existing.role ?? 'no role'}).`);
 
 const password = prompt(`Password for ${email} (12 to 128 characters):`) ?? '';

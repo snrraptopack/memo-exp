@@ -4,6 +4,7 @@
 // key makes a repeated Post return the first signal instead of making a second one.
 // Refusals are `error()` responses, so a caller's `$forms` shows their message.
 import { error, type ErrorResponse } from '@memoized-dom/server';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   canEdit,
   statusOf,
@@ -14,63 +15,36 @@ import {
 import { inspectSignal, isOptionalRiskPercentage, readSignalFields } from '../../src/desk/draft/model/signal-checks';
 import { emptyFields } from '../../src/desk/draft/model/signal-fields';
 import type { SignalReview } from '../../src/desk/draft/model/signal-review';
-import { signalCardFromDraft, type PublishedSignal, type SignalCardData } from '../../src/signals/signal-card';
+import { signalCardFromDraft } from '../../src/signals/signal-card';
 import { isStaffRole } from '../auth/auth';
-import { deskDatabase } from './storage';
+import { analyses, publications, users } from '../database/schema';
+import { triaxisDatabase, type TriaxisQueries } from '../database/sqlite';
+import { publicationFromRow } from './publications';
 
-interface AnalysisRow {
-  id: number;
-  author_id: string;
-  author_name: string | null;
-  author_email: string | null;
-  author_role: string | null;
-  revision: number;
-  fields: string;
-  verdict: string;
-  created_at: string;
-  updated_at: string;
-  signal_id: number | null;
-  signal_snapshot: string | null;
-  signal_published_at: string | null;
+function selectAnalyses(database: TriaxisQueries) {
+  return database.select({ analysis: analyses, author: users, publication: publications })
+    .from(analyses)
+    .leftJoin(users, eq(users.id, analyses.authorId))
+    .leftJoin(publications, eq(publications.workspace, sql`'analysis:' || ${analyses.id}`));
 }
 
-// Each analysis with its author and, once posted, its signal.
-const selectAnalyses = `
-  SELECT a.id, a.author_id, a.revision, a.fields, a.verdict, a.created_at, a.updated_at,
-         u.name AS author_name, u.email AS author_email, u.role AS author_role,
-         s.id AS signal_id, s.snapshot AS signal_snapshot, s.published_at AS signal_published_at
-  FROM analyses a
-  LEFT JOIN "user" u ON u.id = a.author_id
-  LEFT JOIN published_signals s ON s.workspace = 'analysis:' || a.id
-`;
+type AnalysisRow = NonNullable<ReturnType<ReturnType<typeof selectAnalyses>['get']>>;
 
 function workspaceOf(id: number) {
   return `analysis:${id}`;
 }
 
-function signalLabel(id: number) {
-  return `TRX-${String(id).padStart(4, '0')}`;
-}
-
 function authorOf(row: AnalysisRow): StaffMember {
+  const author = row.author;
   return {
-    id: row.author_id,
-    name: row.author_name || row.author_email || 'Former staff member',
-    role: isStaffRole(row.author_role) ? row.author_role : 'analyst',
+    id: row.analysis.authorId,
+    name: author?.name || author?.email || 'Former staff member',
+    role: isStaffRole(author?.role) ? author.role : 'analyst',
   };
 }
 
-function publicationOf(row: AnalysisRow): PublishedSignal | null {
-  if (row.signal_id === null || row.signal_snapshot === null || row.signal_published_at === null) return null;
-  return {
-    id: signalLabel(row.signal_id),
-    card: JSON.parse(row.signal_snapshot) as SignalCardData,
-    publishedAt: row.signal_published_at,
-  };
-}
-
-function reviewOf(row: AnalysisRow) {
-  const fields = readSignalFields(JSON.parse(row.fields));
+function reviewOf(row: typeof analyses.$inferSelect) {
+  const fields = readSignalFields(row.fields);
   if (!fields) throw new Error(`Analysis ${row.id} has invalid stored fields`);
   return { fields, review: inspectSignal(fields) };
 }
@@ -83,16 +57,16 @@ function attentionOf(review: SignalReview): string {
   const pending = review.checks.find(check => check.status === 'pending');
   if (pending) return pending.detail;
   const warning = review.checks.find(check => check.status === 'warning');
-  return warning ? warning.detail : 'All price checks pass.';
+  return warning ? warning.detail : 'Price and AI review checks complete.';
 }
 
 export function listAnalyses(): AnalysisSummary[] {
-  const rows = deskDatabase().query<AnalysisRow, []>(`${selectAnalyses} ORDER BY a.updated_at DESC`).all();
+  const rows = selectAnalyses(triaxisDatabase()).orderBy(desc(analyses.updatedAt)).all();
   return rows.map(row => {
-    const { fields, review } = reviewOf(row);
-    const published = publicationOf(row);
+    const { fields, review } = reviewOf(row.analysis);
+    const published = row.publication ? publicationFromRow(row.publication) : null;
     return {
-      id: row.id,
+      id: row.analysis.id,
       author: authorOf(row),
       axis: fields.axis,
       symbol: fields.symbol,
@@ -100,17 +74,16 @@ export function listAnalyses(): AnalysisSummary[] {
       status: statusOf(review, published !== null),
       attention: published ? `Posted as ${published.id}.` : attentionOf(review),
       signalId: published?.id ?? null,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      createdAt: row.analysis.createdAt,
+      updatedAt: row.analysis.updatedAt,
     };
   });
 }
 
 /** Everyone who has written an analysis, plus the viewer, for the list's analyst filter. */
 export function listAuthors(viewer: StaffMember): StaffMember[] {
-  const rows = deskDatabase().query<{ id: string; name: string | null; email: string; role: string | null }, []>(`
-    SELECT id, name, email, role FROM "user" WHERE role IN ('admin', 'analyst') ORDER BY name
-  `).all();
+  const rows = triaxisDatabase().select().from(users)
+    .where(inArray(users.role, ['admin', 'analyst'])).orderBy(users.name).all();
   const staff = rows.map(row => ({
     id: row.id,
     name: row.name || row.email,
@@ -119,28 +92,26 @@ export function listAuthors(viewer: StaffMember): StaffMember[] {
   return staff.some(member => member.id === viewer.id) ? staff : [viewer, ...staff];
 }
 
-export function loadAnalysis(id: number): AnalysisDetail | null {
+export function loadAnalysis(id: number, database: TriaxisQueries = triaxisDatabase()): AnalysisDetail | null {
   if (!Number.isSafeInteger(id) || id < 1) return null;
 
-  const row = deskDatabase()
-    .query<AnalysisRow, [number]>(`${selectAnalyses} WHERE a.id = ?`)
-    .get(id);
+  const row = selectAnalyses(database).where(eq(analyses.id, id)).get();
 
   if (!row) return null;
 
-  const { fields, review } = reviewOf(row);
-  const published = publicationOf(row);
+  const { fields, review } = reviewOf(row.analysis);
+  const published = row.publication ? publicationFromRow(row.publication) : null;
 
   return {
-    id: row.id,
+    id: row.analysis.id,
     author: authorOf(row),
     fields,
-    revision: row.revision,
+    revision: row.analysis.revision,
     review,
     status: statusOf(review, published !== null),
     published,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.analysis.createdAt,
+    updatedAt: row.analysis.updatedAt,
   };
 }
 
@@ -149,18 +120,16 @@ export function createAnalysis(author: StaffMember) {
 
   const fields = { ...emptyFields, targets: [...emptyFields.targets] };
 
-  const row = deskDatabase().query<{ id: number }, [string, string, string, string, string]>(`
-    INSERT INTO analyses (author_id, revision, fields, verdict, created_at, updated_at)
-    VALUES (?, 1, ?, ?, ?, ?)
-    RETURNING id
-  `).get(author.id, JSON.stringify(fields), inspectSignal(fields).verdict, now, now);
+  const row = triaxisDatabase().insert(analyses).values({
+    authorId: author.id,
+    revision: 1,
+    fields,
+    verdict: inspectSignal(fields).verdict,
+    createdAt: now,
+    updatedAt: now,
+  }).returning({ id: analyses.id }).get();
 
-  if (!row)
-      throw new Error('Creating the analysis did not return an id');
-
-  return {
-    id: row.id
-  };
+  return row;
 }
 
 function missingAnalysis(): ErrorResponse {
@@ -194,10 +163,8 @@ export function saveAnalysis(id: number, revision: number, input: unknown, edito
     );
   }
 
-  const database = deskDatabase();
-
-  return database.transaction(() => {
-    const detail = loadAnalysis(id);
+  return triaxisDatabase().transaction(database => {
+    const detail = loadAnalysis(id, database);
     if (!detail) return missingAnalysis();
 
     const blocked = editBlock(detail, editor);
@@ -205,20 +172,23 @@ export function saveAnalysis(id: number, revision: number, input: unknown, edito
 
     const review = inspectSignal(fields);
     // The revision is checked in the same statement, so a stale tab cannot overwrite newer work.
-    const result = database.query(`
-      UPDATE analyses SET revision = revision + 1, fields = ?, verdict = ?, updated_at = ?
-      WHERE id = ? AND revision = ?
-    `).run(JSON.stringify(fields), review.verdict, new Date().toISOString(), id, revision);
+    const result = database.update(analyses).set({
+      revision: revision + 1,
+      fields,
+      verdict: review.verdict,
+      updatedAt: new Date().toISOString(),
+    }).where(and(eq(analyses.id, id), eq(analyses.revision, revision)))
+      .returning({ id: analyses.id }).all();
 
-    if (result.changes !== 1) {
+    if (result.length !== 1) {
       return error(
         { message: 'Someone saved a newer version of this analysis. Copy any unsaved changes, then reload.' },
         { status: 409 },
       );
     }
 
-    return loadAnalysis(id)!;
-  }).immediate();
+    return loadAnalysis(id, database)!;
+  }, { behavior: 'immediate' });
 }
 
 function postBlock(review: SignalReview): string {
@@ -229,18 +199,18 @@ function postBlock(review: SignalReview): string {
 }
 
 export function publishAnalysis(id: number, revision: number, publisher: StaffMember) {
-  const database = deskDatabase();
   // The checks, the revision and the write share one write lock.
-  return database.transaction(() => {
-    const detail = loadAnalysis(id);
+  return triaxisDatabase().transaction(database => {
+    const detail = loadAnalysis(id, database);
 
     if (!detail) return missingAnalysis();
 
-    // Posting twice returns the first signal.
-    if (detail.published) return detail;
+    if (!canEdit(publisher, detail.author)) {
+      return error({ message: `Only ${detail.author.name} or an admin can post this analysis.` }, { status: 403 });
+    }
 
-    const blocked = editBlock(detail, publisher);
-    if (blocked) return blocked;
+    // A retry by an authorized publisher returns the first signal.
+    if (detail.published) return detail;
 
     if (detail.revision !== revision) {
       return error(
@@ -249,16 +219,19 @@ export function publishAnalysis(id: number, revision: number, publisher: StaffMe
       );
     }
 
-    if (detail.review.verdict !== 'Price checks complete') {
+    if (detail.review.verdict !== 'Ready to post') {
       return error({ message: postBlock(detail.review) }, { status: 422 });
     }
 
-    database.query(`
-      INSERT INTO published_signals (workspace, draft_revision, snapshot, published_at, published_by)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (workspace, draft_revision) DO NOTHING
-    `).run(workspaceOf(id), revision, JSON.stringify(signalCardFromDraft(detail.fields)), new Date().toISOString(), publisher.id);
+    const card = signalCardFromDraft(detail.fields, detail.review);
+    database.insert(publications).values({
+      workspace: workspaceOf(id),
+      draftRevision: revision,
+      snapshot: card,
+      publishedAt: new Date().toISOString(),
+      publishedBy: publisher.id,
+    }).onConflictDoNothing({ target: [publications.workspace, publications.draftRevision] }).run();
 
-    return loadAnalysis(id)!;
-  }).immediate();
+    return loadAnalysis(id, database)!;
+  }, { behavior: 'immediate' });
 }

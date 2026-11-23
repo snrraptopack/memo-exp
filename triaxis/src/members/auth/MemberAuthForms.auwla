@@ -25,15 +25,7 @@ function formError(failed: boolean, message: string | undefined, fallback: strin
   return message ?? fallback;
 }
 
-/** `?plan=` for the plan a visitor picked on the pricing page, or no query. */
-function planQuery(plan: string): Record<string, string> {
-  if (plan) {
-    return { plan };
-  }
-  return {};
-}
-
-export function MemberSignInForm({ plan }: { plan: string }) {
+export function MemberSignInForm({ selection }: { selection: Record<string, string> }) {
   const form = $forms(async (fields: FormData) => {
     const signedIn = await memberLogin(String(fields.get('email') ?? '').trim(), String(fields.get('password') ?? ''));
 
@@ -41,8 +33,8 @@ export function MemberSignInForm({ plan }: { plan: string }) {
     // member goes to their signals.
     if (signedIn.staff) {
       navigate('/desk', { replace: true });
-    } else if (plan) {
-      navigate('/subscribe', { replace: true, query: planQuery(plan) });
+    } else if (selection.plan || selection.axis) {
+      navigate('/subscribe', { replace: true, query: selection });
     } else {
       navigate('/signals', { replace: true });
     }
@@ -58,19 +50,19 @@ export function MemberSignInForm({ plan }: { plan: string }) {
         <input name="email" type="email" autocomplete="username" maxlength={254} placeholder="you@example.com" required />
       </label>
       <PasswordField label="Password" autocomplete="current-password" id="member-password" />
-      <span slot="switch">"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: planQuery(plan) }}>"Create an account"</a></span>
+      <span slot="switch">"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: selection }}>"Create an account"</a></span>
     </AuthForm>
   );
 }
 
-export function MemberSignUpForm({ plan }: { plan: string }) {
+export function MemberSignUpForm({ selection }: { selection: Record<string, string> }) {
   const form = $forms(async (fields: FormData) => {
     const signedUp = await signUp(
       String(fields.get('name') ?? '').trim(),
       String(fields.get('email') ?? '').trim(),
       String(fields.get('password') ?? ''),
     );
-    navigate('/subscribe', { replace: true, query: planQuery(plan) });
+    navigate('/subscribe', { replace: true, query: selection });
     return signedUp;
   });
 
@@ -88,7 +80,7 @@ export function MemberSignUpForm({ plan }: { plan: string }) {
       </label>
       <PasswordField label="Password" autocomplete="new-password" id="new-password" minLength={12} describedBy="password-hint" />
       <p class="hint" id="password-hint">"At least 12 characters."</p>
-      <span slot="switch">"Already a member? " <a class="switch-link" route-to={{ path: '/sign-in', query: planQuery(plan) }}>"Sign in"</a></span>
+      <span slot="switch">"Already a member? " <a class="switch-link" route-to={{ path: '/sign-in', query: selection }}>"Sign in"</a></span>
     </AuthForm>
   );
 }

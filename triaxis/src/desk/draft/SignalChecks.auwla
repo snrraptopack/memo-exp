@@ -212,7 +212,7 @@ const statusLabels = { pass: 'Pass', warning: 'Warning', fail: 'Fail', pending: 
 const verdictTones = {
   'Rejected': 'fail',
   'Incomplete': 'pending',
-  'Price checks complete': 'pass',
+  'Ready to post': 'pass',
 };
 
 interface ChecksProps {
@@ -243,7 +243,7 @@ export function SignalChecks({ review, title, caption }: ChecksProps) {
           </li>
         }
       </ol>
-      <p class="rule">"Any failed check rejects the idea. Nothing is posted until every check passes, and the server checks again when you save and post."</p>
+      <p class="rule">"A failed check rejects the idea. The server checks the price levels and the recorded AI review again when you save and post."</p>
     </section>
   );
 }

@@ -1,3 +1,5 @@
+import { emptyAiReview } from './ai-review';
+
 export const markets = {
   forex: {
     label: 'Forex',
@@ -31,6 +33,7 @@ export const emptyFields = {
   stop: '',
   risk: '',
   note: '',
+  ...emptyAiReview,
   targets: [''],
 };
 

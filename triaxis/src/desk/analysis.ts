@@ -30,7 +30,7 @@ export const statusLabels: Record<AnalysisStatus, string> = {
 export function statusOf(review: SignalReview, posted: boolean): AnalysisStatus {
   if (posted) return 'posted';
   if (review.verdict === 'Rejected') return 'rejected';
-  return review.verdict === 'Price checks complete' ? 'ready' : 'incomplete';
+  return review.verdict === 'Ready to post' ? 'ready' : 'incomplete';
 }
 
 /** A row in the central list. */

@@ -7,5 +7,5 @@ export interface SignalCheck {
 export interface SignalReview {
   checks: SignalCheck[];
   missing: string[];
-  verdict: 'Rejected' | 'Incomplete' | 'Price checks complete';
+  verdict: 'Rejected' | 'Incomplete' | 'Ready to post';
 }
