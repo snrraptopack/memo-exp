@@ -2,8 +2,8 @@ import { define } from '../../define';
 import { loginMember, registerMember } from '../../auth/routes';
 
 export const signUp = define.function({
-  async post({ request }, name: string, email: string, password: string) {
-    return registerMember(request, name, email, password);
+  async post({ request }, name: string, email: string, password: string, destination: string) {
+    return registerMember(request, name, email, password, destination);
   },
 });
 

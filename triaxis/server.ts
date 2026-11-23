@@ -19,10 +19,13 @@ app.get('/readyz', async () => {
   });
 });
 
-const privateResponse = define.middleware(async (_context, next) => {
+const privateResponse = define.middleware(async (context, next) => {
   const response = await next();
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'private, no-store');
+  if (context.url.pathname.startsWith('/analyst-invite/') || context.url.pathname === '/verify-email') {
+    headers.set('Referrer-Policy', 'no-referrer');
+  }
   return new Response(response.body, { status: response.status, headers });
 });
 
@@ -42,15 +45,18 @@ app.use(define.middleware(async (context, next) => {
 
 app.use('/desk', privateResponse);
 app.use('/desk/sign-in', privateResponse);
+app.use('/analyst-invite/*', privateResponse);
 app.use('/signals', privateResponse);
 app.use('/subscribe', privateResponse);
 app.use('/sign-in', privateResponse);
 app.use('/sign-up', privateResponse);
+app.use('/verify-email', privateResponse);
 app.use('/_memoized/routed', privateResponse);
 app.use('/_fn/auth/*', privateResponse);
 app.use('/_fn/desk/*', privateResponse);
 app.use('/_fn/members/*', privateResponse);
 app.use('/_fn/payments/*', privateResponse);
+app.use('/_fn/staff/*', privateResponse);
 app.post('/api/auth/*', ({ request }) => authRoutes.fetch(request));
 app.post('/desk/sign-out', ({ request }) => leaveDesk(request));
 app.post('/sign-out', ({ request }) => leaveMembers(request));
@@ -60,9 +66,12 @@ app.ssr('/desk', App, { delivery: 'buffer' });
 app.ssr('/desk/sign-in', App, { delivery: 'buffer' });
 app.ssr('/desk/analyses/:id', App, { delivery: 'buffer' });
 app.ssr('/desk/payments', App, { delivery: 'buffer' });
+app.ssr('/desk/invitations', App, { delivery: 'buffer' });
+app.ssr('/analyst-invite/:token', App, { delivery: 'buffer' });
 app.ssr('/pricing', App, { delivery: 'buffer' });
 app.ssr('/sign-in', App, { delivery: 'buffer' });
 app.ssr('/sign-up', App, { delivery: 'buffer' });
+app.ssr('/verify-email', App, { delivery: 'buffer' });
 app.ssr('/signals', App, { delivery: 'buffer' });
 app.ssr('/subscribe', App, { delivery: 'buffer' });
 

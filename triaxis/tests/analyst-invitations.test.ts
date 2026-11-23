@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
+import { getMigrations } from 'better-auth/db/migration';
+import { eq } from 'drizzle-orm';
+import type { StaffMember } from '../src/desk/analysis';
+import { getAuth } from '../server/auth/auth';
+import { confirmVerification, loginMember, registerMember } from '../server/auth/routes';
+import { analystInvitations, users } from '../server/database/schema';
+import { triaxisDatabase } from '../server/database/sqlite';
+import { sendEmail } from '../server/email/resend';
+import { analystInvitationEmail } from '../server/email/templates';
+import { acceptInvitation, inviteAnalyst, viewAnalystInvitation } from '../server/staff/invitations/invitations';
+
+const request = new Request('http://127.0.0.1:3070/analyst-invite');
+const authRequest = new Request(request.url, { method: 'POST', headers: { origin: new URL(request.url).origin } });
+const admin: StaffMember = { id: 'test-admin', name: 'Test admin', role: 'admin' };
+const oldEnvironment = {
+  TRIAXIS_DESK_DB: process.env.TRIAXIS_DESK_DB,
+  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+  BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+  RESEND_API_KEY: process.env.RESEND_API_KEY,
+  TRIAXIS_EMAIL_FROM: process.env.TRIAXIS_EMAIL_FROM,
+};
+
+beforeAll(async () => {
+  process.env.TRIAXIS_DESK_DB = ':memory:';
+  process.env.BETTER_AUTH_URL = new URL(request.url).origin;
+  process.env.BETTER_AUTH_SECRET = 'test-only-analyst-invitation-secret-1234';
+  delete process.env.RESEND_API_KEY;
+  await (await getMigrations(getAuth().options)).runMigrations();
+});
+
+afterAll(() => {
+  for (const [name, value] of Object.entries(oldEnvironment)) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+});
+
+async function account(email: string) {
+  const { user } = await getAuth().api.createUser({
+    body: { email, name: 'Invitation tester', password: 'Invitation-Test-Password', role: 'user' },
+  });
+  return user;
+}
+
+function markVerified(id: string) {
+  triaxisDatabase().update(users).set({ emailVerified: true }).where(eq(users.id, id)).run();
+}
+
+async function issue(email: string) {
+  const result = await inviteAnalyst(request, email, admin);
+  if (result instanceof Response) throw new Error(`Invitation failed with ${result.status}`);
+  expect(result.delivery).toBe('unconfigured');
+  const token = new URL(result.url).pathname.split('/').at(-1)!;
+  return token;
+}
+
+test('only an admin can issue an invitation and only its matching account can accept', async () => {
+  const member = await account('member-invite@example.test');
+  const other = await account('other-invite@example.test');
+  expect(await inviteAnalyst(request, member.email, { ...admin, role: 'analyst' })).toHaveProperty('status', 403);
+  const token = await issue('  MEMBER-INVITE@example.test ');
+
+  expect(await viewAnalystInvitation(request, token)).toMatchObject({ email: member.email, accountExists: true });
+  expect(acceptInvitation(token, other.id)).toHaveProperty('status', 403);
+  expect(acceptInvitation(token, member.id)).toHaveProperty('status', 403);
+  markVerified(member.id);
+  expect(acceptInvitation(token, member.id)).toEqual({ accepted: true });
+  expect(acceptInvitation(token, member.id)).toEqual({ accepted: true });
+  expect(await viewAnalystInvitation(request, token)).toBeNull();
+  expect(await inviteAnalyst(request, member.email, admin)).toHaveProperty('status', 409);
+
+  const { user } = await getAuth().api.signInEmail({
+    body: { email: member.email, password: 'Invitation-Test-Password' },
+  });
+  expect(user.id).toBe(member.id);
+  expect(user).toHaveProperty('role', 'analyst');
+});
+
+test('new accounts can accept a replacement invitation while revoked and expired links fail', async () => {
+  const email = 'new-invite@example.test';
+  const original = await issue(email);
+  const replacement = await issue(email);
+  expect(await viewAnalystInvitation(request, replacement)).toMatchObject({ email, accountExists: false });
+  expect(await viewAnalystInvitation(request, original)).toBeNull();
+
+  const member = await account(email);
+  markVerified(member.id);
+  expect(acceptInvitation(original, member.id)).toHaveProperty('status', 404);
+  expect(acceptInvitation(replacement, member.id)).toEqual({ accepted: true });
+
+  const later = await account('expired-invite@example.test');
+  markVerified(later.id);
+  const expired = await issue(later.email);
+  triaxisDatabase().update(analystInvitations).set({ expiresAt: '2000-01-01T00:00:00.000Z' })
+    .where(eq(analystInvitations.email, later.email)).run();
+  expect(await viewAnalystInvitation(request, expired)).toBeNull();
+  expect(acceptInvitation(expired, later.id)).toHaveProperty('status', 404);
+});
+
+test('delivery uses the configured Resend sender and reports provider failure', async () => {
+  process.env.RESEND_API_KEY = 'test-only-key';
+  process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
+  const sender = spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  const url = 'https://example.test/analyst-invite/test-link';
+  const sent = await sendEmail('invitee@example.test', analystInvitationEmail(url));
+  const rejected = await sendEmail('invitee@example.test', analystInvitationEmail(url));
+  const firstCall = sender.mock.calls[0];
+  sender.mockRestore();
+  delete process.env.RESEND_API_KEY;
+
+  expect(sent).toBe('sent');
+  expect(rejected).toBe('failed');
+  expect(firstCall?.[0]).toBe('https://api.resend.com/emails');
+  const body = JSON.parse(String(firstCall?.[1]?.body));
+  expect(body).toMatchObject({ from: 'Triaxis <invitations@auwla.dev>', to: ['invitee@example.test'] });
+  expect(body.text).toContain(url);
+  expect(body.html).toContain('Accept invitation');
+});
+
+test('sign-up sends a verification link and grants no session until the email is verified', async () => {
+  process.env.RESEND_API_KEY = 'test-only-key';
+  process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
+  const sender = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  const email = 'verify-member@example.test';
+  const password = 'Invitation-Test-Password';
+  const destination = '/sign-in?plan=single-1m&axis=crypto';
+  const signup = await registerMember(authRequest, 'Verify Tester', email, password, destination);
+  const emailRequest = sender.mock.calls[0];
+  sender.mockRestore();
+  delete process.env.RESEND_API_KEY;
+
+  expect(signup.status).toBe(200);
+  expect(signup.headers.getSetCookie()).toHaveLength(0);
+  expect((await loginMember(authRequest, email, password)).status).toBe(403);
+  const message = JSON.parse(String(emailRequest?.[1]?.body));
+  expect(message.html).toContain('Verify email address');
+  const link = new URL(message.text.match(/https?:\/\/\S+/)[0]);
+  expect(link.pathname).toBe('/verify-email');
+  expect(link.searchParams.get('next')).toBe(destination);
+
+  const verified = await confirmVerification(authRequest, link.searchParams.get('token')!, destination);
+  expect(await verified.json()).toEqual({ next: destination });
+  const signedIn = await loginMember(authRequest, email, password);
+  expect(signedIn.status).toBe(200);
+  expect(signedIn.headers.getSetCookie()).not.toHaveLength(0);
+});

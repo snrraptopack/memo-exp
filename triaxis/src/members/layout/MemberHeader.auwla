@@ -167,6 +167,7 @@ export function MemberHeader({ member }: { member: Member | null }) {
             <a class="nav-link" href="/desk">"Analyses"</a>
             if (member.staffRole === 'admin') {
               <a class="nav-link" href="/desk/payments">"Payments"</a>
+              <a class="nav-link" route-to="/desk/invitations">"Invitations"</a>
             }
           }
           <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>

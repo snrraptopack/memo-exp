@@ -1,0 +1,39 @@
+import { verifyEmailAddress } from '#server-functions';
+import { route } from '@memoized-dom/router';
+import { AuthForm } from '../../members/auth/AuthForm.auwla';
+import { MemberHeader } from '../../members/layout/MemberHeader.auwla';
+import { checkoutQuery, checkoutUrl } from '../../members/subscribe/checkout-query';
+import { AuthSplit } from '../AuthSplit.auwla';
+import { VerificationRequestForm } from './VerificationRequestForm.auwla';
+
+export function VerifyEmailPage() {
+  const token = route.query.get('token') ?? '';
+  const destination = route.query.get('next') ?? (route.query.get('desk') === '1'
+    ? '/desk/sign-in'
+    : checkoutUrl('/sign-in', checkoutQuery(route.query)));
+  const confirmation = $forms(async () => await verifyEmailAddress(token, destination));
+  const result = confirmation.result;
+
+  return (
+    <AuthSplit first="Confirm" second="your email" lede="Use your verified email to sign in to Triaxis."
+      title="Email verification" text="Finish verifying your email address to access your account.">
+      <head>
+        <title>"Verify your email · Triaxis"</title>
+        <meta name="referrer" content="no-referrer" />
+        <meta name="robots" content="noindex" />
+      </head>
+      <MemberHeader slot="header" member={null} />
+      if (result) {
+        <p role="status">"Your email address is verified."</p>
+        <a class="desk-button" href={result.next}>"Continue to sign in"</a>
+      } else if (token) {
+        <AuthForm submit={confirmation.submit} pending={confirmation.pending}
+          action="Verify email address" pendingAction="Verifying…" error={confirmation.errors[0]?.message ?? ''}>
+          <a slot="switch" route-to={{ path: '/verify-email', query: { next: destination } }}>"Request a new verification link"</a>
+        </AuthForm>
+      } else {
+        <VerificationRequestForm destination=destination />
+      }
+    </AuthSplit>
+  );
+}

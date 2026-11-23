@@ -1,0 +1,91 @@
+import { acceptAnalystInvitation, memberLogin, signUp } from '#server-functions';
+import { navigate } from '@memoized-dom/router';
+import { viewAnalystInvitation } from '#server/staff/invitations/invitations';
+import { AuthSplit } from '../../auth/AuthSplit.auwla';
+import { PasswordField } from '../../auth/PasswordField.auwla';
+import { VerificationRequestForm } from '../../auth/verification/VerificationRequestForm.auwla';
+import { AuthForm } from '../../members/auth/AuthForm.auwla';
+import { DeskHeader } from '../layout/DeskHeader.auwla';
+
+interface InviteFormProps {
+  token: string;
+  email: string;
+  accountExists: boolean;
+  signedInAsInvitee: boolean;
+  needsVerification: boolean;
+}
+
+function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerification }: InviteFormProps) {
+  let authenticated = signedInAsInvitee;
+  let awaitingVerification = needsVerification;
+  const destination = `/analyst-invite/${token}`;
+  const createAccount = !authenticated && !accountExists;
+  const action = authenticated ? 'Accept invitation' : accountExists ? 'Sign in and accept' : 'Create account';
+
+  const form = $forms(async (fields: FormData) => {
+    if (!authenticated) {
+      const password = String(fields.get('password') ?? '');
+      if (accountExists) {
+        await memberLogin(email, password);
+      } else {
+        await signUp(String(fields.get('name') ?? ''), email, password, destination);
+        awaitingVerification = true;
+        return;
+      }
+      authenticated = true;
+    }
+
+    const accepted = await acceptAnalystInvitation(token);
+    navigate('/desk', { replace: true });
+    return accepted;
+  });
+
+  return (
+    <>
+      if (awaitingVerification) {
+        <p role="status">"Verify this email address before accepting the invitation. Use the verification link to return here."</p>
+        <VerificationRequestForm email=email destination=destination />
+      } else {
+        <AuthForm submit={form.submit} pending={form.pending} action=action pendingAction="Accepting…" error={form.errors[0]?.message ?? ''}>
+          <label class="desk-label">
+            "Invited email address"
+            <input type="email" name="email" value=email readonly autocomplete="username" />
+          </label>
+          if (createAccount) {
+            <label class="desk-label">
+              "Full name"
+              <input name="name" autocomplete="name" minlength={2} maxlength={80} required />
+            </label>
+            <PasswordField label="Password (at least 12 characters)" autocomplete="new-password" minLength={12} />
+          } else if (!authenticated) {
+            <PasswordField label="Password" autocomplete="current-password" />
+          }
+        </AuthForm>
+      }
+    </>
+  );
+}
+
+export function AcceptAnalystInvitation() {
+  const invitation = $routed(async ({ request, params }) => await viewAnalystInvitation(request, params.token));
+
+  return (
+    <AuthSplit first="Analyst" second="desk" lede="Review and publish signals for the Triaxis feed." title="Analyst invitation"
+      text="Accept the invitation with the email address it was sent to.">
+      <head>
+        <title>"Analyst invitation · Triaxis"</title>
+        <meta name="referrer" content="no-referrer" />
+        <meta name="robots" content="noindex" />
+      </head>
+      <DeskHeader slot="header" staff={null} />
+      if (!invitation) {
+        <p>"This invitation is no longer available. Ask a Triaxis admin for a new link."</p>
+      } else if (invitation.accepted) {
+        <a class="desk-button" route-to="/desk">"Open the analyst desk"</a>
+      } else {
+        <InviteForm token={invitation.token} email={invitation.email} accountExists={invitation.accountExists}
+          signedInAsInvitee={invitation.signedInAsInvitee} needsVerification={invitation.needsVerification} />
+      }
+    </AuthSplit>
+  );
+}

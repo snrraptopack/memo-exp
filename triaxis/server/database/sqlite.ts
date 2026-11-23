@@ -18,6 +18,19 @@ export function triaxisDatabase() {
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
 
+    CREATE TABLE IF NOT EXISTS analyst_invitations (
+      token_hash TEXT PRIMARY KEY NOT NULL,
+      email TEXT NOT NULL,
+      invited_by TEXT NOT NULL,
+      issued_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      accepted_at TEXT,
+      accepted_by TEXT
+    ) STRICT;
+
+    CREATE INDEX IF NOT EXISTS analyst_invitations_by_email ON analyst_invitations (email);
+
     -- The single shared draft the desk used before analyses. Nothing reads it now; it stays so
     -- an existing local database keeps its data.
     CREATE TABLE IF NOT EXISTS signal_drafts (

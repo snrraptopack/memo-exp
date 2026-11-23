@@ -2,6 +2,8 @@ import { navigate } from '@memoized-dom/router';
 import { memberLogin, signUp } from '#server-functions';
 import { AuthForm } from './AuthForm.auwla';
 import { PasswordField } from '../../auth/PasswordField.auwla';
+import { VerificationRequestForm } from '../../auth/verification/VerificationRequestForm.auwla';
+import { checkoutUrl } from '../subscribe/checkout-query';
 
 <style>
   .hint {
@@ -51,36 +53,48 @@ export function MemberSignInForm({ selection }: { selection: Record<string, stri
       </label>
       <PasswordField label="Password" autocomplete="current-password" id="member-password" />
       <span slot="switch">"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: selection }}>"Create an account"</a></span>
+      <span slot="switch"><br /><a class="switch-link" route-to={{ path: '/verify-email', query: selection }}>"Resend verification email"</a></span>
     </AuthForm>
   );
 }
 
 export function MemberSignUpForm({ selection }: { selection: Record<string, string> }) {
+  const destination = checkoutUrl('/sign-in', selection);
+  let submittedEmail = '';
   const form = $forms(async (fields: FormData) => {
+    const email = String(fields.get('email') ?? '').trim();
     const signedUp = await signUp(
       String(fields.get('name') ?? '').trim(),
-      String(fields.get('email') ?? '').trim(),
+      email,
       String(fields.get('password') ?? ''),
+      destination,
     );
-    navigate('/subscribe', { replace: true, query: selection });
+    submittedEmail = email;
     return signedUp;
   });
 
   const error = formError(form.errors.length > 0, form.errors[0]?.message, 'Sign-up failed. Try again.');
 
   return (
-    <AuthForm submit={form.submit} pending={form.pending} action="Create account" pendingAction="Creating account…" error=error>
-      <label class="desk-label">
-        "Full name"
-        <input name="name" autocomplete="name" minlength={2} maxlength={80} placeholder="Ama Mensah" required />
-      </label>
-      <label class="desk-label">
-        "Email"
-        <input name="email" type="email" autocomplete="email" maxlength={254} placeholder="you@example.com" required />
-      </label>
-      <PasswordField label="Password" autocomplete="new-password" id="new-password" minLength={12} describedBy="password-hint" />
-      <p class="hint" id="password-hint">"At least 12 characters."</p>
-      <span slot="switch">"Already a member? " <a class="switch-link" route-to={{ path: '/sign-in', query: selection }}>"Sign in"</a></span>
-    </AuthForm>
+    <>
+      if (submittedEmail) {
+        <p role="status">"Check your email for a verification link before signing in."</p>
+        <VerificationRequestForm email=submittedEmail destination=destination />
+      } else {
+        <AuthForm submit={form.submit} pending={form.pending} action="Create account" pendingAction="Creating account…" error=error>
+          <label class="desk-label">
+            "Full name"
+            <input name="name" autocomplete="name" minlength={2} maxlength={80} placeholder="Ama Mensah" required />
+          </label>
+          <label class="desk-label">
+            "Email"
+            <input name="email" type="email" autocomplete="email" maxlength={254} placeholder="you@example.com" required />
+          </label>
+          <PasswordField label="Password" autocomplete="new-password" id="new-password" minLength={12} describedBy="password-hint" />
+          <p class="hint" id="password-hint">"At least 12 characters."</p>
+          <span slot="switch">"Already a member? " <a class="switch-link" route-to={{ path: '/sign-in', query: selection }}>"Sign in"</a></span>
+        </AuthForm>
+      }
+    </>
   );
 }

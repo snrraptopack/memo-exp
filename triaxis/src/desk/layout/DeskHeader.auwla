@@ -168,6 +168,7 @@ export function DeskHeader({ staff }: { staff: StaffMember | null }) {
           <a class="nav-link" href="/desk" aria-current={currentPage(onAnalyses)}>"Analyses"</a>
           if (staff.role === 'admin') {
             <a class="nav-link" href="/desk/payments" aria-current={currentPage(path === '/desk/payments')}>"Payments"</a>
+            <a class="nav-link" route-to="/desk/invitations">"Invitations"</a>
           }
           <a class="nav-link" href="/signals">"Signals"</a>
         } else {
