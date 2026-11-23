@@ -1,6 +1,5 @@
-// Payments in version 1 (brief, section 5): the member pays by bank, mobile money or USDT and
-// submits the reference; an admin approves or rejects it, once. Approval adds the plan's time to
-// each axis it covers, on top of any access the member already holds.
+// Manual claims wait for an admin decision. Both manual and on-chain payments appear
+// in the member history and the desk's payment ledger.
 // Refusals are `error()` responses, so the page's `$forms` shows their message.
 import { error, type ErrorResponse } from '@memoized-dom/server';
 import { and, asc, count, desc, eq, getTableColumns, or, sql } from 'drizzle-orm';
@@ -11,6 +10,8 @@ import type { StaffMember } from '../../src/desk/analysis';
 import { getAnalyst } from '../auth/auth';
 import { payments, users } from '../database/schema';
 import { triaxisDatabase } from '../database/sqlite';
+import { approvedManualUsdt, paidTronTransfer } from '../payments/crypto/references';
+import { receivingWallet, transactionHash } from '../payments/crypto/tron';
 import { extendAccess } from './subscriptions';
 
 type PaymentRow = typeof payments.$inferSelect;
@@ -41,7 +42,8 @@ export function paymentInstructions() {
     mobile_money: process.env.TRIAXIS_PAY_MOBILE_MONEY,
     usdt: process.env.TRIAXIS_PAY_USDT,
   };
-  return paymentMethods.map(method => ({
+  const automaticUsdt = receivingWallet() !== null;
+  return paymentMethods.filter(method => !automaticUsdt || method.id !== 'usdt').map(method => ({
     method: method.id,
     label: method.label,
     details: configured[method.id]?.trim() || null,
@@ -67,6 +69,9 @@ export function submitPayment(userId: string, planId: string, chosenAxis: string
   if (!isPaymentMethod(method)) {
     return refuse('Choose how you paid.', 400);
   }
+  if (method === 'usdt' && receivingWallet()) {
+    return refuse('Open the USDT checkout to verify a TRON transaction.', 400);
+  }
 
   const reference = typeof rawReference === 'string' ? rawReference.trim() : '';
   if (reference.length < 3 || reference.length > 120) {
@@ -75,6 +80,10 @@ export function submitPayment(userId: string, planId: string, chosenAxis: string
 
   const amount = plan.price;
   return triaxisDatabase().transaction(database => {
+    const hash = method === 'usdt' ? transactionHash(reference) : null;
+    if (hash && (paidTronTransfer(database, hash) || approvedManualUsdt(database, hash))) {
+      return refuse('This transaction has already been credited.', 409);
+    }
     const duplicate = database.select({ id: payments.id }).from(payments).where(and(
       eq(payments.method, method),
       eq(payments.reference, reference),
@@ -131,7 +140,7 @@ export function listPaymentsForReview(): PaymentForReview[] {
   return rows.map(row => ({
     ...summaryOf(row),
     member: { id: row.userId, name: row.memberName || row.memberEmail || 'Deleted member', email: row.memberEmail ?? '' },
-    decidedBy: row.deciderName,
+    decidedBy: row.method === 'usdt_tron' ? 'TRON verification' : row.deciderName,
   }));
 }
 
@@ -160,11 +169,14 @@ export function decidePayment(id: number, decision: 'approved' | 'rejected', adm
 
     if (decision === 'approved') {
       // Older claims and claims from different accounts can share a reference. Only one may grant access.
-      const used = database.select({ id: payments.id }).from(payments).where(and(
-        eq(payments.method, payment.method),
-        eq(payments.reference, payment.reference),
-        eq(payments.status, 'approved'),
-      )).get();
+      const hash = payment.method === 'usdt' ? transactionHash(payment.reference) : null;
+      const used = hash
+        ? paidTronTransfer(database, hash) ?? approvedManualUsdt(database, hash)
+        : database.select({ id: payments.id }).from(payments).where(and(
+          eq(payments.method, payment.method),
+          eq(payments.reference, payment.reference),
+          eq(payments.status, 'approved'),
+        )).get();
       if (used) {
         return refuse(`This reference was already approved on payment #${used.id}.`, 409);
       }

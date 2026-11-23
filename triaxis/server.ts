@@ -2,6 +2,7 @@ import { serve } from '@memoized-dom/server';
 import { define, emptyRequestState } from './server/define';
 import { databaseIsReady } from './server/database';
 import { authRoutes, leaveDesk, leaveMembers } from './server/auth/routes';
+import { startCryptoPaymentChecks } from './server/payments/crypto/reconcile';
 import { App } from './src/App.auwla';
 
 const app = serve({ define, state: emptyRequestState });
@@ -48,6 +49,7 @@ app.use('/desk/sign-in', privateResponse);
 app.use('/analyst-invite/*', privateResponse);
 app.use('/signals', privateResponse);
 app.use('/subscribe', privateResponse);
+app.use('/subscribe/crypto/*', privateResponse);
 app.use('/sign-in', privateResponse);
 app.use('/sign-up', privateResponse);
 app.use('/verify-email', privateResponse);
@@ -74,5 +76,8 @@ app.ssr('/sign-up', App, { delivery: 'buffer' });
 app.ssr('/verify-email', App, { delivery: 'buffer' });
 app.ssr('/signals', App, { delivery: 'buffer' });
 app.ssr('/subscribe', App, { delivery: 'buffer' });
+app.ssr('/subscribe/crypto/:id', App, { delivery: 'buffer' });
+
+startCryptoPaymentChecks();
 
 export default app;
