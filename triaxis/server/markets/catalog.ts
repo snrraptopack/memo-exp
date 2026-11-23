@@ -1,6 +1,4 @@
-import { define } from '../define';
-
-const marketAxes = [
+export const marketAxes = [
   {
     id: 'forex',
     tag: 'Axis 1',
@@ -23,9 +21,3 @@ const marketAxes = [
     instruments: 'VOL 75 · BOOM 1000',
   },
 ];
-
-export const getMarketAxes = define.function({
-  async get() {
-    return marketAxes;
-  },
-});

@@ -1,0 +1,8 @@
+export function MemberSessionEnded() {
+  return (
+    <div role="status">
+      <p>"Your session has ended. Sign in to continue."</p>
+      <a class="desk-button" route-to="/sign-in">"Sign in"</a>
+    </div>
+  );
+}

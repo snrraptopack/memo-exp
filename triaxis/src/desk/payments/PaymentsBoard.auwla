@@ -1,5 +1,4 @@
 import { decideMemberPayment } from '#server-functions';
-import type { StaffMember } from '../analysis';
 import { StaffBadge } from '../StaffBadge.auwla';
 import { formatDay, paymentStatusLabels, type PaymentForReview, type PaymentStatus } from '../../members/membership';
 import { axisLabel, monthsText, paymentMethodLabel } from '../../members/plans';
@@ -235,8 +234,7 @@ function filterLabel(filter: PaymentStatus | 'all'): string {
 }
 
 /** `/desk/payments`: admins approve or reject what members say they paid. */
-export function PaymentsBoard({ staff, initial }: { staff: StaffMember; initial: PaymentForReview[] }) {
-  const payments = initial;
+export function PaymentsBoard({ payments }: { payments: PaymentForReview[] }) {
   let filter: PaymentStatus | 'all' = 'pending';
 
   const visible = payments.filter(payment => filter === 'all' || payment.status === filter);
@@ -249,14 +247,7 @@ export function PaymentsBoard({ staff, initial }: { staff: StaffMember; initial:
       throw new Error('Approve or reject the payment.');
     }
 
-    const decided = await decideMemberPayment(id, decision);
-    const payment = payments.find(entry => entry.id === id);
-    if (payment) {
-      payment.status = decided.status;
-      payment.decidedAt = decided.decidedAt;
-      payment.decidedBy = staff.name;
-    }
-    return decided;
+    return await decideMemberPayment(id, decision);
   });
 
   function submitDecision(event: SubmitEvent) {

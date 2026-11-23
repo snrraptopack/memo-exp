@@ -8,6 +8,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { findPlan, isPaymentMethod, paymentMethods, planAxes } from '../../src/members/plans';
 import type { PaymentForReview, PaymentSummary } from '../../src/members/membership';
 import type { StaffMember } from '../../src/desk/analysis';
+import { getAnalyst } from '../auth/auth';
 import { payments, users } from '../database/schema';
 import { triaxisDatabase } from '../database/sqlite';
 import { extendAccess } from './subscriptions';
@@ -16,6 +17,7 @@ type PaymentRow = typeof payments.$inferSelect;
 
 /** A member may have this many payments waiting at once, so the queue cannot be flooded. */
 const pendingLimit = 3;
+export const paymentQueueKey = ['payment-queue'] as const;
 
 function summaryOf(row: PaymentRow): PaymentSummary {
   return {
@@ -133,6 +135,11 @@ export function listPaymentsForReview(): PaymentForReview[] {
   }));
 }
 
+export async function readPaymentQueue(request: Request): Promise<PaymentForReview[] | null> {
+  const staff = await getAnalyst(request);
+  return staff?.role === 'admin' ? listPaymentsForReview() : null;
+}
+
 export function decidePayment(id: number, decision: 'approved' | 'rejected', admin: StaffMember) {
   if (admin.role !== 'admin') {
     return refuse('Only an admin can decide payments.', 403);
@@ -172,6 +179,6 @@ export function decidePayment(id: number, decision: 'approved' | 'rejected', adm
       extendAccess(database, { id: row.id, userId: row.userId, axes: row.axes, months: row.months }, now);
     }
 
-    return summary;
+    return { ...summary, memberId: row.userId };
   }, { behavior: 'immediate' });
 }

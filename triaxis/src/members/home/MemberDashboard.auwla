@@ -1,4 +1,4 @@
-import { formatDay, paymentStatusLabels, type AxisAccess, type MemberHome } from '../membership';
+import { formatDay, paymentStatusLabels, type AxisAccess, type Member, type MemberFeed } from '../membership';
 import { axisLabel, findPlan, planLength, planTitle } from '../plans';
 import { formatSignalTime, levelsText, type PublishedSignal } from '../../signals/signal-card';
 import { SignalEntry } from './SignalEntry.auwla';
@@ -378,17 +378,17 @@ function paymentPlanLabel(planId: string, axes: string[]): string {
   return `${planTitle(plan)} · ${planLength(plan)} (${covered})`;
 }
 
-export function MemberDashboard({ home }: { home: MemberHome }) {
+export function MemberDashboard({ member, feed }: { member: Member; feed: MemberFeed }) {
   let axisFilter = 'all';
   let copiedId = '';
 
-  const held = home.access.filter(entry => entry.active);
-  const firstName = home.member.name.split(' ')[0] ?? home.member.name;
+  const held = feed.access.filter(entry => entry.active);
+  const firstName = member.name.split(' ')[0] ?? member.name;
   // Signals arrive newest first. The newest is shown in full; the earlier ones wait folded.
-  const visible = home.signals.filter(signal => axisFilter === 'all' || signal.card.axis === axisFilter);
+  const visible = feed.signals.filter(signal => axisFilter === 'all' || signal.card.axis === axisFilter);
   const latest = visible[0];
   const earlier = visible.slice(1);
-  const latestPayment = home.payments.find(payment => payment.status === 'pending') ?? home.payments[0];
+  const latestPayment = feed.payments.find(payment => payment.status === 'pending') ?? feed.payments[0];
 
   function copyLevels(signal: PublishedSignal) {
     void navigator.clipboard?.writeText(levelsText(signal.card)).then(() => {
@@ -407,7 +407,7 @@ export function MemberDashboard({ home }: { home: MemberHome }) {
       </div>
 
       <ul class="axes" aria-label="Your axes">
-        for (const entry of home.access) {
+        for (const entry of feed.access) {
           <li key={entry.axis} class="axis" data-axis={entry.axis} data-active={String(entry.active)}>
             <h2>entry.label</h2>
             <p>accessLine(entry)</p>

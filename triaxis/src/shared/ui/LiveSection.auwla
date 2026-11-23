@@ -1,0 +1,14 @@
+import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+
+export function LoadingSection() {
+  return <p role="status">"Loading…"</p>;
+}
+
+export function RequestFailure({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <div role="alert">
+      <p>error.message</p>
+      <button class="desk-button desk-button--quiet" type="button" onClick=retry>"Try again"</button>
+    </div>
+  );
+}
