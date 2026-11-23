@@ -450,7 +450,7 @@ function ladderOf(levels: Level[]) {
 
 interface PreviewProps {
   card: SignalCardData;
-  review: SignalReview;
+  review?: SignalReview;
   signalId: string | null;
   publishedAt: string | null;
 }
@@ -462,6 +462,8 @@ export function SignalCardPreview({ card, review, signalId, publishedAt }: Previ
   const side = sideOf(card.direction);
   const entryType = entryTypeLabel(card.entryType);
   const posted = signalId !== null && publishedAt !== null;
+  const rejected = !posted && review?.verdict === 'Rejected';
+  const checks = review?.checks ?? [];
 
   return (
     <div class="frame">
@@ -475,37 +477,44 @@ export function SignalCardPreview({ card, review, signalId, publishedAt }: Previ
           <div>
             <h3>card.symbol || "Asset"</h3>
             <p>"{card.market} · {entryType}"</p>
+            if (card.aiReview) {
+              <p>"AI review · {card.aiReview.platform}"</p>
+            }
           </div>
           if (side) {
             <span class="side" data-side=side>card.direction</span>
           }
         </div>
 
-        <div class="body">
-          <ol class="levels">
-            for (const level of levels) {
-              <li key={level.key} class="level" data-kind={level.kind}>
-                <span>level.label</span>
-                <strong>level.price || "—"</strong>
-                <em>level.note</em>
-              </li>
-            }
-          </ol>
-          if (ladder) {
-            <div class="ladder" aria-hidden="true">
-              <span class="zone" data-kind="reward" style={ladder.reward}></span>
-              <span class="zone" data-kind="risk" style={ladder.risk}></span>
-              for (const tick of ladder.ticks) {
-                <span key={tick.key} class="tick" data-kind={tick.kind} style={{ top: tick.top }}></span>
+        if (rejected) {
+          <p>"Rejected · resolve the failed checks before posting."</p>
+        } else {
+          <div class="body">
+            <ol class="levels">
+              for (const level of levels) {
+                <li key={level.key} class="level" data-kind={level.kind}>
+                  <span>level.label</span>
+                  <strong>level.price || "—"</strong>
+                  <em>level.note</em>
+                </li>
               }
-            </div>
-          } else {
-            <div class="ladder" aria-hidden="true"></div>
-          }
-        </div>
+            </ol>
+            if (ladder) {
+              <div class="ladder" aria-hidden="true">
+                <span class="zone" data-kind="reward" style={ladder.reward}></span>
+                <span class="zone" data-kind="risk" style={ladder.risk}></span>
+                for (const tick of ladder.ticks) {
+                  <span key={tick.key} class="tick" data-kind={tick.kind} style={{ top: tick.top }}></span>
+                }
+              </div>
+            } else {
+              <div class="ladder" aria-hidden="true"></div>
+            }
+          </div>
+        }
 
         <ul class="checks" aria-label="Checks">
-          for (const check of review.checks) {
+          for (const check of checks) {
             <li key={check.label} class="check" data-status={check.status}>check.label</li>
           }
         </ul>

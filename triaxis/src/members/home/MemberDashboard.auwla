@@ -388,7 +388,7 @@ export function MemberDashboard({ home }: { home: MemberHome }) {
   const visible = home.signals.filter(signal => axisFilter === 'all' || signal.card.axis === axisFilter);
   const latest = visible[0];
   const earlier = visible.slice(1);
-  const latestPayment = home.payments.find(payment => payment.status !== 'approved');
+  const latestPayment = home.payments.find(payment => payment.status === 'pending') ?? home.payments[0];
 
   function copyLevels(signal: PublishedSignal) {
     void navigator.clipboard?.writeText(levelsText(signal.card)).then(() => {

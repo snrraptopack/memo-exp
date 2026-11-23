@@ -1,5 +1,5 @@
 import { getMigrations } from 'better-auth/db/migration';
-import { deskDatabase } from '../desk/storage';
+import { accountByEmail } from './accounts';
 import { getAuth } from './auth';
 
 const email = process.env.TRIAXIS_ANALYST_EMAIL?.trim().toLowerCase();
@@ -12,9 +12,7 @@ const auth = getAuth();
 const migration = await getMigrations(auth.options);
 await migration.runMigrations();
 
-const existing = deskDatabase().query<{ role: string | null }, [string]>(`
-  SELECT role FROM "user" WHERE email = ?
-`).get(email);
+const existing = accountByEmail(email);
 
 if (existing) {
   if (existing.role !== 'admin') throw new Error('The configured email is already registered without staff access');

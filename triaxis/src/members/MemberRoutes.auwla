@@ -3,7 +3,8 @@ import { accessFor, getMember, signalsFor } from '#server/members/access';
 import { listMemberPayments, paymentInstructions } from '#server/members/payments';
 import { AuthSplit } from '../auth/AuthSplit.auwla';
 import type { Member } from './membership';
-import { findPlan, plansOnSale } from './plans';
+import { plansOnSale } from './plans';
+import { checkoutQuery, checkoutUrl } from './subscribe/checkout-query';
 import { PricingPage } from '../pricing/PricingPage.auwla';
 import { MemberSignInForm, MemberSignUpForm } from './auth/MemberAuthForms.auwla';
 import { MemberDashboard } from './home/MemberDashboard.auwla';
@@ -11,41 +12,14 @@ import { MemberHeader } from './layout/MemberHeader.auwla';
 import { MemberShell } from './layout/MemberShell.auwla';
 import { SubscribePage } from './subscribe/SubscribePage.auwla';
 
-/** The plan a visitor picked on the pricing page (`?plan=`), or '' when there is none or it is not on sale. */
-function chosenPlan(query: { get(name: string): string | null }): string {
-  const id = query.get('plan') ?? '';
-  if (findPlan(id)) {
-    return id;
-  }
-  return '';
-}
-
-/** The axis a single-axis plan was opened for (`?axis=`), or ''. */
-function chosenAxis(query: { get(name: string): string | null }): string {
-  const axis = query.get('axis') ?? '';
-  if (axis === 'forex' || axis === 'crypto' || axis === 'synthetics') {
-    return axis;
-  }
-  return '';
-}
-
-/** Where someone goes once signed in: staff to the desk, a member to checkout with their plan picked, or to their signals. */
-function afterSignIn(plan: string, member: Member): string {
+function afterSignIn(selection: Record<string, string>, member: Member): string {
   if (member.staffRole) {
     return '/desk';
   }
-  if (plan) {
-    return `/subscribe?plan=${encodeURIComponent(plan)}`;
+  if (selection.plan || selection.axis) {
+    return checkoutUrl('/subscribe', selection);
   }
   return '/signals';
-}
-
-/** The sign-in page, keeping the plan a visitor picked. */
-function signInFor(plan: string): string {
-  if (plan) {
-    return `/sign-in?plan=${encodeURIComponent(plan)}`;
-  }
-  return '/sign-in';
 }
 
 /** `/pricing`: the plans, for visitors and members alike. */
@@ -72,10 +46,10 @@ export function PricingRoute() {
 /** `/sign-in`. Someone who is already signed in goes straight on. */
 export function MemberSignIn() {
   const ready = $routed(async ({ request, query }) => {
-    const plan = chosenPlan(query);
+    const selection = checkoutQuery(query);
     const signedIn = await getMember(request);
-    if (signedIn) return redirectRoute(afterSignIn(plan, signedIn.member));
-    return { plan };
+    if (signedIn) return redirectRoute(afterSignIn(selection, signedIn.member));
+    return selection;
   });
 
   return (
@@ -89,7 +63,7 @@ export function MemberSignIn() {
         <title>"Sign in · Triaxis"</title>
       </head>
       <MemberHeader slot="header" member={null} />
-      <MemberSignInForm plan={ready.plan} />
+      <MemberSignInForm selection=ready />
     </AuthSplit>
   );
 }
@@ -97,10 +71,10 @@ export function MemberSignIn() {
 /** `/sign-up`: a new member account, then checkout. */
 export function MemberSignUp() {
   const ready = $routed(async ({ request, query }) => {
-    const plan = chosenPlan(query);
+    const selection = checkoutQuery(query);
     const signedIn = await getMember(request);
-    if (signedIn) return redirectRoute(afterSignIn(plan, signedIn.member));
-    return { plan };
+    if (signedIn) return redirectRoute(afterSignIn(selection, signedIn.member));
+    return selection;
   });
 
   return (
@@ -114,7 +88,7 @@ export function MemberSignUp() {
         <title>"Create your account · Triaxis"</title>
       </head>
       <MemberHeader slot="header" member={null} />
-      <MemberSignUpForm plan={ready.plan} />
+      <MemberSignUpForm selection=ready />
     </AuthSplit>
   );
 }
@@ -146,15 +120,15 @@ export function MemberApp() {
 /** `/subscribe`: pick a plan, pay, and submit the reference. */
 export function MemberSubscribe() {
   const page = $routed(async ({ request, query }) => {
-    const plan = chosenPlan(query);
+    const selection = checkoutQuery(query);
     const signedIn = await getMember(request);
-    if (!signedIn) return redirectRoute(signInFor(plan));
+    if (!signedIn) return redirectRoute(checkoutUrl('/sign-in', selection));
     // Admins hold every axis already; there is nothing for them to buy.
     if (signedIn.role === 'admin') return redirectRoute('/signals');
     return {
       member: signedIn.member,
-      plan,
-      axis: chosenAxis(query),
+      plan: selection.plan ?? '',
+      axis: selection.axis ?? '',
       access: accessFor(signedIn),
       payments: listMemberPayments(signedIn.member.id),
       instructions: paymentInstructions(),

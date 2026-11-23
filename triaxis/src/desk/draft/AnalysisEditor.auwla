@@ -4,6 +4,7 @@ import { StaffBadge } from '../StaffBadge.auwla';
 import { inspectSignal, readSignalFields } from './model/signal-checks';
 import type { SignalFields } from './model/signal-fields';
 import type { SignalReview } from './model/signal-review';
+import { AiReview } from './fields/AiReview.auwla';
 import { signalCardFromDraft } from '../../signals/signal-card';
 import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
 import { PricePlan, type TargetRow } from './fields/PricePlan.auwla';
@@ -409,7 +410,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
   const live = readSignalFields(typed);
   const liveReview = live ? inspectSignal(live) : invalidReview;
   const unsaved = JSON.stringify(live) !== JSON.stringify(saved.fields);
-  const card = saved.published ? saved.published.card : signalCardFromDraft(live ?? saved.fields);
+  const card = saved.published ? saved.published.card : signalCardFromDraft(live ?? saved.fields, liveReview);
 
   function change(name: keyof DraftFields, value: string) {
     fields[name] = value;
@@ -534,6 +535,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
             <TradeDetails fields=fields change=change />
             <PricePlan fields=fields targets=targets change=change
               addTarget=addTarget removeTarget=removeTarget setTarget=setTarget fillLevels=fillLevels />
+            <AiReview fields=fields change=change />
 
             <section class="desk-row" aria-labelledby="note-heading">
               <div class="desk-row__head">
@@ -577,8 +579,10 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
             </div>
             <SignalCardPreview card=card review={editable ? liveReview : saved.review}
               signalId={saved.published?.id ?? null} publishedAt={saved.published?.publishedAt ?? null} />
-            if (saved.published) {
+            if (saved.published && saved.published.card.aiReview) {
               <p class="posted" role="status">"Posted as {saved.published.id}. Members who hold this axis can see it."</p>
+            } else if (saved.published) {
+              <p class="posted" role="status">"This older publication has no recorded AI review and is visible on the desk only."</p>
             } else if (canEdit(staff, saved.author)) {
               <form onSubmit={post.submit}>
                 <button class="desk-button" type="submit" disabled=(postBlock !== '' || post.pending)>
@@ -590,7 +594,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
               } else if (postBlock) {
                 <p class="blocked" data-tone={firstFailure && !unsaved ? 'rejected' : 'waiting'}>postBlock</p>
               } else {
-                <p>"Every check passes. Posting publishes this exact card and cannot be undone."</p>
+                <p>"The review is complete and the price checks meet the minimum. Posting publishes this card."</p>
               }
             } else {
               <p>postBlock</p>

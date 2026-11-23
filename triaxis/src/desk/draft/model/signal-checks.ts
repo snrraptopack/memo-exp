@@ -2,9 +2,13 @@
 // types; the server runs them again when a draft is saved and when it is posted, so the browser's
 // result is a preview and never the authority.
 import { emptyFields, isAxis, markets, type SignalFields } from './signal-fields';
+import { aiChecks, aiQuestions, validAiReview } from './ai-review';
 import type { SignalCheck, SignalReview } from './signal-review';
 
-const textFields = ['axis', 'symbol', 'direction', 'entryType', 'entry', 'stop', 'risk', 'note'] as const;
+const textFields = [
+  'axis', 'symbol', 'direction', 'entryType', 'entry', 'stop', 'risk', 'note',
+  'aiPlatform', ...aiQuestions.map(question => question.field),
+] as const;
 
 function readTargets(source: Record<string, unknown>): string[] | null {
   // Drafts saved before editable targets used three numbered fields.
@@ -40,6 +44,7 @@ export function readSignalFields(input: unknown): SignalFields | null {
   if (fields.symbol && !(markets[fields.axis].symbols as readonly string[]).includes(fields.symbol)) return null;
   if (!['', 'buy', 'sell'].includes(fields.direction)) return null;
   if (!['', 'market', 'limit', 'stop'].includes(fields.entryType)) return null;
+  if (!validAiReview(fields)) return null;
   const targets = readTargets(source);
   if (!targets) return null;
 
@@ -125,16 +130,17 @@ function priceChecks(fields: SignalFields): [SignalCheck, SignalCheck] {
 }
 
 export function inspectSignal(fields: SignalFields): SignalReview {
-  const checks = priceChecks(fields);
+  const checks = [...priceChecks(fields), ...aiChecks(fields)];
   const missing = [];
   if (!fields.symbol) missing.push('Asset');
   if (!fields.entryType) missing.push('Entry type');
+  if (!fields.aiPlatform) missing.push('AI platform');
 
   const verdict = checks.some(check => check.status === 'fail')
     ? 'Rejected'
     : missing.length || checks.some(check => check.status === 'pending')
       ? 'Incomplete'
-      : 'Price checks complete';
+      : 'Ready to post';
 
   return { checks, missing, verdict };
 }

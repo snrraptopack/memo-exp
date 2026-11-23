@@ -18,5 +18,5 @@
   "contentMappers": [
     { "package": "@memoized-dom/jsx-plus", "extensions": [".auwla"] }
   ],
-  "include": ["src", "server", "server.ts", "vite.config.ts"]
+  "include": ["src", "server", "server.ts", "tests", "vite.config.ts", ".memoized/**/*.d.ts"]
 }

@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth';
 import { admin } from 'better-auth/plugins/admin';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
-import { deskDatabase } from '../desk/storage';
+import { triaxisDatabase } from '../database/sqlite';
 import type { StaffMember, StaffRole } from '../../src/desk/analysis';
 
 // Staff roles for Better Auth's admin plugin. Admins keep the plugin's account management;
@@ -57,7 +57,7 @@ function createAuth() {
     baseURL,
     trustedOrigins: trustedOrigins(baseURL),
     secret,
-    database: deskDatabase(),
+    database: triaxisDatabase().$client,
     emailAndPassword: {
       enabled: true,
       // Members sign up through `registerMember` (server/auth/routes.ts); the public

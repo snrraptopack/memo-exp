@@ -1,4 +1,4 @@
-import { formatSignalTime, levelsText, postedReview, type PublishedSignal } from '../../signals/signal-card';
+import { formatSignalTime, levelsText, type PublishedSignal } from '../../signals/signal-card';
 import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
 
 <style>
@@ -61,7 +61,7 @@ import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
 export function SignalEntry({ signal, copied, onCopy }: { signal: PublishedSignal; copied: boolean; onCopy: (signal: PublishedSignal) => void }) {
   return (
     <article class="entry" aria-label={signal.id}>
-      <SignalCardPreview card={signal.card} review=postedReview signalId={signal.id} publishedAt={signal.publishedAt} />
+      <SignalCardPreview card={signal.card} review={signal.card.aiReview?.review} signalId={signal.id} publishedAt={signal.publishedAt} />
       <div class="levels">
         <div>
           <h3>"{signal.card.symbol} · {signal.card.direction}"</h3>

@@ -1,19 +1,6 @@
 import { isAxis, markets, type Axis, type SignalFields } from '../desk/draft/model/signal-fields';
 import type { SignalReview } from '../desk/draft/model/signal-review';
 
-/**
- * The checks every posted card passed. Posting is refused unless both price checks pass
- * (`server/desk/analyses.ts`), so a posted card can show them as passed.
- */
-export const postedReview: SignalReview = {
-  checks: [
-    { label: 'Level order', status: 'pass', detail: 'The stop and targets match the direction.' },
-    { label: 'Target vs. stop distance', status: 'pass', detail: 'The target is at least 1.5 times as far from entry as the stop.' },
-  ],
-  missing: [],
-  verdict: 'Price checks complete',
-};
-
 /** The levels as plain text a member can paste into a trading app. */
 export function levelsText(card: SignalCardData): string {
   const lines = [
@@ -34,6 +21,7 @@ export interface SignalCardData {
   entry: string;
   stop: string;
   targets: string[];
+  aiReview?: { platform: string; review: SignalReview };
 }
 
 export interface PublishedSignal {
@@ -42,7 +30,7 @@ export interface PublishedSignal {
   publishedAt: string;
 }
 
-export function signalCardFromDraft(fields: SignalFields): SignalCardData {
+export function signalCardFromDraft(fields: SignalFields, review?: SignalReview): SignalCardData {
   const axis = isAxis(fields.axis) ? fields.axis : 'forex';
   const directionLabels = axis === 'crypto'
     ? { buy: 'Long', sell: 'Short' }
@@ -57,6 +45,7 @@ export function signalCardFromDraft(fields: SignalFields): SignalCardData {
     entry: fields.entry,
     stop: fields.stop,
     targets: [...fields.targets],
+    aiReview: review?.verdict === 'Ready to post' ? { platform: fields.aiPlatform, review } : undefined,
   };
 }
 

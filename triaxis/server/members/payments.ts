@@ -3,28 +3,16 @@
 // each axis it covers, on top of any access the member already holds.
 // Refusals are `error()` responses, so the page's `$forms` shows their message.
 import { error, type ErrorResponse } from '@memoized-dom/server';
+import { and, asc, count, desc, eq, getTableColumns, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { findPlan, isPaymentMethod, paymentMethods, planAxes } from '../../src/members/plans';
-import type { PaymentForReview, PaymentStatus, PaymentSummary } from '../../src/members/membership';
+import type { PaymentForReview, PaymentSummary } from '../../src/members/membership';
 import type { StaffMember } from '../../src/desk/analysis';
-import { deskDatabase } from '../desk/storage';
+import { payments, users } from '../database/schema';
+import { triaxisDatabase } from '../database/sqlite';
+import { extendAccess } from './subscriptions';
 
-interface PaymentRow {
-  id: number;
-  user_id: string;
-  plan_id: string;
-  axes: string;
-  months: number;
-  amount: number;
-  method: string;
-  reference: string;
-  status: PaymentStatus;
-  created_at: string;
-  decided_by: string | null;
-  decided_at: string | null;
-  member_name?: string | null;
-  member_email?: string | null;
-  decider_name?: string | null;
-}
+type PaymentRow = typeof payments.$inferSelect;
 
 /** A member may have this many payments waiting at once, so the queue cannot be flooded. */
 const pendingLimit = 3;
@@ -32,15 +20,15 @@ const pendingLimit = 3;
 function summaryOf(row: PaymentRow): PaymentSummary {
   return {
     id: row.id,
-    planId: row.plan_id,
-    axes: JSON.parse(row.axes) as string[],
+    planId: row.planId,
+    axes: row.axes,
     months: row.months,
     amount: row.amount,
     method: row.method,
     reference: row.reference,
     status: row.status,
-    createdAt: row.created_at,
-    decidedAt: row.decided_at,
+    createdAt: row.createdAt,
+    decidedAt: row.decidedAt,
   };
 }
 
@@ -65,7 +53,7 @@ function refuse(message: string, status: number): ErrorResponse {
 
 export function submitPayment(userId: string, planId: string, chosenAxis: string, method: string, rawReference: string) {
   const plan = findPlan(planId);
-  if (!plan) {
+  if (!plan || plan.price === null) {
     return refuse('Choose a plan that is on sale.', 400);
   }
 
@@ -83,63 +71,66 @@ export function submitPayment(userId: string, planId: string, chosenAxis: string
     return refuse('Enter the payment reference, between 3 and 120 characters.', 400);
   }
 
-  const database = deskDatabase();
-  return database.transaction(() => {
-    const waiting = database.query<{ count: number }, [string]>(`
-      SELECT COUNT(*) AS count FROM payments WHERE user_id = ? AND status = 'pending'
-    `).get(userId)?.count ?? 0;
+  const amount = plan.price;
+  return triaxisDatabase().transaction(database => {
+    const duplicate = database.select({ id: payments.id }).from(payments).where(and(
+      eq(payments.method, method),
+      eq(payments.reference, reference),
+      or(eq(payments.status, 'approved'), and(eq(payments.status, 'pending'), eq(payments.userId, userId))),
+    )).get();
+    if (duplicate) {
+      return refuse('This payment reference was already submitted. Check your payment history or contact Triaxis.', 409);
+    }
+
+    const waiting = database.select({ count: count() }).from(payments)
+      .where(and(eq(payments.userId, userId), eq(payments.status, 'pending'))).get()?.count ?? 0;
 
     if (waiting >= pendingLimit) {
       return refuse(`You already have ${waiting} payments waiting for approval. Wait for those to be checked first.`, 429);
     }
 
-    const row = database.query<PaymentRow, [string, string, string, number, number, string, string, string]>(`
-      INSERT INTO payments (user_id, plan_id, axes, months, amount, currency, method, reference, status, created_at)
-      VALUES (?, ?, ?, ?, ?, 'USD', ?, ?, 'pending', ?)
-      RETURNING *
-    `).get(userId, plan.id, JSON.stringify(covered), plan.months, plan.price!, method, reference, new Date().toISOString());
-    if (!row) {
-      throw new Error('Saving the payment did not return it');
-    }
+    const row = database.insert(payments).values({
+      userId,
+      planId: plan.id,
+      axes: covered,
+      months: plan.months,
+      amount,
+      currency: 'USD',
+      method,
+      reference,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    }).returning().get();
 
     return summaryOf(row);
-  }).immediate();
+  }, { behavior: 'immediate' });
 }
 
 export function listMemberPayments(userId: string): PaymentSummary[] {
-  const rows = deskDatabase().query<PaymentRow, [string]>(`
-    SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 20
-  `).all(userId);
+  const rows = triaxisDatabase().select().from(payments).where(eq(payments.userId, userId))
+    .orderBy(desc(payments.createdAt), desc(payments.id)).limit(20).all();
   return rows.map(summaryOf);
 }
 
 /** Every payment for the desk, waiting ones first. */
 export function listPaymentsForReview(): PaymentForReview[] {
-  const rows = deskDatabase().query<PaymentRow, []>(`
-    SELECT p.*, u.name AS member_name, u.email AS member_email, d.name AS decider_name
-    FROM payments p
-    LEFT JOIN "user" u ON u.id = p.user_id
-    LEFT JOIN "user" d ON d.id = p.decided_by
-    ORDER BY CASE p.status WHEN 'pending' THEN 0 ELSE 1 END, p.created_at DESC
-    LIMIT 200
-  `).all();
+  const decider = alias(users, 'decider');
+  const rows = triaxisDatabase().select({
+    ...getTableColumns(payments),
+    memberName: users.name,
+    memberEmail: users.email,
+    deciderName: decider.name,
+  }).from(payments)
+    .leftJoin(users, eq(users.id, payments.userId))
+    .leftJoin(decider, eq(decider.id, payments.decidedBy))
+    .orderBy(asc(sql`${payments.status} != 'pending'`), desc(payments.createdAt), desc(payments.id))
+    .limit(200).all();
 
   return rows.map(row => ({
     ...summaryOf(row),
-    member: { id: row.user_id, name: row.member_name || row.member_email || 'Deleted member', email: row.member_email ?? '' },
-    decidedBy: row.decider_name ?? null,
+    member: { id: row.userId, name: row.memberName || row.memberEmail || 'Deleted member', email: row.memberEmail ?? '' },
+    decidedBy: row.deciderName,
   }));
-}
-
-/** `start` plus whole months, keeping the day of the month where that month has it. */
-export function addMonths(start: string, months: number): string {
-  const date = new Date(start);
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, lastDay));
-  return date.toISOString();
 }
 
 export function decidePayment(id: number, decision: 'approved' | 'rejected', admin: StaffMember) {
@@ -151,33 +142,36 @@ export function decidePayment(id: number, decision: 'approved' | 'rejected', adm
     return refuse('That payment does not exist.', 404);
   }
 
-  const database = deskDatabase();
-  return database.transaction(() => {
-    const now = new Date().toISOString();
-    // Deciding only a waiting payment makes a second decision, or a double click, a no-op.
-    const row = database.query<PaymentRow, [string, string, string, number]>(`
-      UPDATE payments SET status = ?, decided_by = ?, decided_at = ?
-      WHERE id = ? AND status = 'pending'
-      RETURNING *
-    `).get(decision, admin.id, now, id);
-    if (!row) {
+  return triaxisDatabase().transaction(database => {
+    const payment = database.select().from(payments).where(eq(payments.id, id)).get();
+    if (!payment) {
+      return refuse('That payment does not exist.', 404);
+    }
+    if (payment.status !== 'pending') {
       return refuse('This payment was already decided.', 409);
     }
 
     if (decision === 'approved') {
-      for (const axis of JSON.parse(row.axes) as string[]) {
-        // Time is added where the member's current access ends, or from now.
-        const current = database.query<{ expires_at: string | null }, [string, string, string]>(`
-          SELECT MAX(expires_at) AS expires_at FROM subscriptions WHERE user_id = ? AND axis = ? AND expires_at > ?
-        `).get(row.user_id, axis, now);
-        const startsAt = current?.expires_at ?? now;
-        database.query(`
-          INSERT INTO subscriptions (user_id, axis, starts_at, expires_at, source, payment_id)
-          VALUES (?, ?, ?, ?, 'payment', ?)
-        `).run(row.user_id, axis, startsAt, addMonths(startsAt, row.months), row.id);
+      // Older claims and claims from different accounts can share a reference. Only one may grant access.
+      const used = database.select({ id: payments.id }).from(payments).where(and(
+        eq(payments.method, payment.method),
+        eq(payments.reference, payment.reference),
+        eq(payments.status, 'approved'),
+      )).get();
+      if (used) {
+        return refuse(`This reference was already approved on payment #${used.id}.`, 409);
       }
     }
 
-    return summaryOf(row);
-  }).immediate();
+    const now = new Date().toISOString();
+    const row = database.update(payments).set({ status: decision, decidedBy: admin.id, decidedAt: now })
+      .where(eq(payments.id, id)).returning().get();
+
+    const summary = summaryOf(row);
+    if (decision === 'approved') {
+      extendAccess(database, { id: row.id, userId: row.userId, axes: row.axes, months: row.months }, now);
+    }
+
+    return summary;
+  }, { behavior: 'immediate' });
 }

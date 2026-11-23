@@ -238,31 +238,33 @@ function filterLabel(filter: PaymentStatus | 'all'): string {
 export function PaymentsBoard({ staff, initial }: { staff: StaffMember; initial: PaymentForReview[] }) {
   const payments = initial;
   let filter: PaymentStatus | 'all' = 'pending';
-  let busyId = 0;
-  let message = '';
 
   const visible = payments.filter(payment => filter === 'all' || payment.status === filter);
   const countOf = (value: PaymentStatus | 'all') => payments.filter(payment => value === 'all' || payment.status === value).length;
 
-  async function decide(payment: PaymentForReview, decision: 'approved' | 'rejected') {
-    // A second click lands before the buttons redraw as disabled; the first one is enough.
-    // The server decides a payment once either way.
-    if (busyId !== 0) {
-      return;
+  const review = $forms(async (fields: FormData) => {
+    const id = Number(fields.get('payment'));
+    const decision = fields.get('decision');
+    if (decision !== 'approved' && decision !== 'rejected') {
+      throw new Error('Approve or reject the payment.');
     }
 
-    busyId = payment.id;
-    message = '';
-    try {
-      const decided = await decideMemberPayment(payment.id, decision);
+    const decided = await decideMemberPayment(id, decision);
+    const payment = payments.find(entry => entry.id === id);
+    if (payment) {
       payment.status = decided.status;
       payment.decidedAt = decided.decidedAt;
       payment.decidedBy = staff.name;
-    } catch (failure) {
-      message = (failure as Error).message;
-    } finally {
-      busyId = 0;
     }
+    return decided;
+  });
+
+  function submitDecision(event: SubmitEvent) {
+    if (review.pending) {
+      event.preventDefault();
+      return;
+    }
+    review.submit(event);
   }
 
   return (
@@ -285,8 +287,8 @@ export function PaymentsBoard({ staff, initial }: { staff: StaffMember; initial:
         }
       </ul>
 
-      if (message) {
-        <p class="message" role="alert">message</p>
+      if (review.errors.length > 0) {
+        <p class="message" role="alert">review.errors[0]?.message</p>
       }
 
       if (visible.length === 0) {
@@ -306,10 +308,11 @@ export function PaymentsBoard({ staff, initial }: { staff: StaffMember; initial:
               </div>
               <div class="when">"Sent {formatDay(payment.createdAt)}"</div>
               if (payment.status === 'pending') {
-                <div class="decide">
-                  <button class="reject" type="button" disabled=(busyId === payment.id) onClick=(() => decide(payment, 'rejected'))>"Reject"</button>
-                  <button class="desk-button" type="button" disabled=(busyId === payment.id) onClick=(() => decide(payment, 'approved'))>"Approve"</button>
-                </div>
+                <form class="decide" onSubmit=submitDecision>
+                  <input type="hidden" name="payment" value={String(payment.id)} />
+                  <button class="reject" type="submit" name="decision" value="rejected" disabled={review.pending}>"Reject"</button>
+                  <button class="desk-button" type="submit" name="decision" value="approved" disabled={review.pending}>"Approve"</button>
+                </form>
               } else {
                 <p class="decided" data-status={payment.status}>
                   paymentStatusLabels[payment.status]
