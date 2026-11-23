@@ -8,8 +8,21 @@ export const users = sqliteTable('user', {
   id: text().primaryKey(),
   name: text(),
   email: text().notNull(),
+  emailVerified: integer({ mode: 'boolean' }).notNull(),
   role: text(),
+  updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
 });
+
+export const analystInvitations = sqliteTable('analyst_invitations', {
+  tokenHash: text('token_hash').primaryKey(),
+  email: text().notNull(),
+  invitedBy: text('invited_by').notNull(),
+  issuedAt: text('issued_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  revokedAt: text('revoked_at'),
+  acceptedAt: text('accepted_at'),
+  acceptedBy: text('accepted_by'),
+}, table => [index('analyst_invitations_by_email').on(table.email)]);
 
 export const analyses = sqliteTable('analyses', {
   id: integer().primaryKey({ autoIncrement: true }),

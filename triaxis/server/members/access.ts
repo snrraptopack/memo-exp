@@ -22,7 +22,7 @@ export async function getMember(request: Request): Promise<SignedInMember | null
 
   const session = await getAuth().api.getSession({ headers: request.headers });
   const user = session?.user;
-  if (!user) {
+  if (!user?.emailVerified) {
     return null;
   }
 

@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { error, json } from '@memoized-dom/server';
 import { authConfigured, getAuth, isStaffRole } from './auth';
+import { emailConfigured } from '../email/resend';
+import { verificationDestination } from './verification';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
@@ -13,7 +15,7 @@ export function isSameOrigin(request: Request) {
   return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-function authRequest(request: Request, path: string, body?: { email: string; password: string; name?: string }) {
+function authRequest(request: Request, path: string, body?: Record<string, string>) {
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   if (body) headers.set('content-type', 'application/json');
@@ -47,13 +49,9 @@ function originRefused(request: Request) {
   return refuse('Sign-in is not set up for this address of the site. Try the address in the setup guide.', 403);
 }
 
-/** The JSON Better Auth sent with a successful answer, or null. */
-async function readBody(response: Response): Promise<{ user?: { role?: unknown } } | null> {
-  if (!response.ok) {
-    await response.body?.cancel();
-    return null;
-  }
-  return await response.json().catch(() => null) as { user?: { role?: unknown } } | null;
+/** The fields needed from both success and error replies. */
+async function readBody(response: Response): Promise<{ code?: string; user?: { role?: unknown } } | null> {
+  return await response.json().catch(() => null);
 }
 
 async function signIn(request: Request, audience: Audience = 'staff') {
@@ -68,6 +66,9 @@ async function signIn(request: Request, audience: Audience = 'staff') {
   const response = await getAuth().handler(request);
   const body = await readBody(response);
   if (response.status === 403) {
+    if (body?.code === 'EMAIL_NOT_VERIFIED') {
+      return refuse('Verify your email address before signing in.', 403);
+    }
     return originRefused(request);
   }
 
@@ -118,14 +119,14 @@ export function loginMember(request: Request, email: string, password: string) {
   return signIn(authRequest(request, '/api/auth/sign-in/email', { email, password }), 'members');
 }
 
-/** Creates a member account and signs it in. Email verification is off while testing. */
-export async function registerMember(request: Request, name: string, email: string, password: string) {
+/** Creates an account and sends verification. Sign-in becomes available once the address is verified. */
+export async function registerMember(request: Request, name: string, email: string, password: string, destination: string) {
   if (!isSameOrigin(request)) {
     return refuse('Sign up from the Triaxis site.', 403);
   }
 
-  if (!authConfigured()) {
-    return refuse('Sign-up is not available yet.', 503);
+  if (!authConfigured() || !emailConfigured()) {
+    return refuse('Sign-up email is temporarily unavailable.', 503);
   }
 
   const cleanName = typeof name === 'string' ? name.trim() : '';
@@ -146,6 +147,7 @@ export async function registerMember(request: Request, name: string, email: stri
     name: cleanName,
     email: cleanEmail,
     password,
+    callbackURL: verificationDestination(destination),
   }));
   await response.body?.cancel();
 
@@ -170,9 +172,45 @@ export async function registerMember(request: Request, name: string, email: stri
     return refuse('Sign-up is temporarily unavailable.', 503);
   }
 
-  const signedUp = json({ signedUp: true as const }, { headers: privateHeaders });
-  copyCookies(response, signedUp);
-  return signedUp;
+  return json({ signedUp: true as const }, { headers: privateHeaders });
+}
+
+export async function resendVerification(request: Request, email: string, destination: string) {
+  if (!authConfigured() || !emailConfigured()) return refuse('Verification email is temporarily unavailable.', 503);
+
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return refuse('Enter a valid email address.', 400);
+  }
+
+  const response = await getAuth().handler(authRequest(request, '/api/auth/send-verification-email', {
+    email: cleanEmail,
+    callbackURL: verificationDestination(destination),
+  }));
+  await response.body?.cancel();
+  if (response.status === 429) return refuse('Too many attempts. Try again shortly.', 429);
+  if (response.status >= 500) return refuse('Verification email is temporarily unavailable.', 503);
+
+  return json({ requested: true as const }, { headers: privateHeaders });
+}
+
+export async function confirmVerification(request: Request, token: string, destination: string) {
+  if (!authConfigured()) return refuse('Email verification is temporarily unavailable.', 503);
+  if (typeof token !== 'string' || token.length > 2_048 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
+    return refuse('This verification link is invalid. Request a new one.', 400);
+  }
+
+  const url = new URL('/api/auth/verify-email', request.url);
+  url.searchParams.set('token', token);
+  const headers = new Headers(request.headers);
+  headers.delete('content-length');
+  headers.delete('content-type');
+  const response = await getAuth().handler(new Request(url, { headers }));
+  await response.body?.cancel();
+  if (response.status === 429) return refuse('Too many attempts. Try again shortly.', 429);
+  if (!response.ok) return refuse('This verification link is invalid or has expired. Request a new one.', 400);
+
+  return json({ next: verificationDestination(destination) }, { headers: privateHeaders });
 }
 
 async function signOut(request: Request) {

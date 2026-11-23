@@ -1,0 +1,23 @@
+import { requestVerificationEmail } from '#server-functions';
+import { AuthForm } from '../../members/auth/AuthForm.auwla';
+
+export function VerificationRequestForm({ email = '', destination }: { email?: string; destination: string }) {
+  const request = $forms(async (fields: FormData) => {
+    return await requestVerificationEmail(String(fields.get('email') ?? ''), destination);
+  });
+
+  return (
+    <>
+      <AuthForm submit={request.submit} pending={request.pending}
+        action="Send verification email" pendingAction="Requesting email…" error={request.errors[0]?.message ?? ''}>
+        <label class="desk-label">
+          "Email address"
+          <input name="email" type="email" autocomplete="email" maxlength={254} value=email readonly={email !== ''} required />
+        </label>
+      </AuthForm>
+      if (request.hasResult) {
+        <p role="status">"If this account still needs verification, a new link will arrive by email."</p>
+      }
+    </>
+  );
+}

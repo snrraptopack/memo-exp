@@ -1,5 +1,8 @@
 import './home/motion.auwla';
+import { VerifyEmailPage } from './auth/verification/VerifyEmailPage.auwla';
 import { AnalysisPage, AnalystDesk, DeskSignIn, PaymentsPage } from './desk/DeskRoutes.auwla';
+import { AcceptAnalystInvitation } from './desk/invitations/AcceptAnalystInvitation.auwla';
+import { AnalystInvitations } from './desk/invitations/AnalystInvitations.auwla';
 import { MarketHome } from './home/MarketHome.auwla';
 import { MemberApp, MemberSignIn, MemberSignUp, MemberSubscribe, PricingRoute } from './members/MemberRoutes.auwla';
 
@@ -10,10 +13,13 @@ export function App() {
       <AnalystDesk route="/desk" />
       <AnalysisPage route="/desk/analyses/:id" />
       <PaymentsPage route="/desk/payments" />
+      <AnalystInvitations route="/desk/invitations" />
+      <AcceptAnalystInvitation route="/analyst-invite/:token" />
       <DeskSignIn route="/desk/sign-in" />
       <PricingRoute route="/pricing" />
       <MemberSignIn route="/sign-in" />
       <MemberSignUp route="/sign-up" />
+      <VerifyEmailPage route="/verify-email" />
       <MemberApp route="/signals" />
       <MemberSubscribe route="/subscribe" />
     </>

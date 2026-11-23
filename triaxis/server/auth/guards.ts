@@ -28,10 +28,10 @@ export const requireStaff = define.middleware(async (context, next) => {
   return next();
 });
 
-/** Run after requireStaff for queues and other admin-only data. */
+/** Run after requireStaff for admin-only reads and actions. */
 export const requireAdmin = define.middleware((context, next) => {
   if (context.state.staff?.role !== 'admin') {
-    return error({ message: 'Only an admin can manage payments.' }, { status: 403 });
+    return error({ message: 'Only an admin can do this.' }, { status: 403 });
   }
   return next();
 });

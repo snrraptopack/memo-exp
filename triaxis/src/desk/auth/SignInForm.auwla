@@ -73,6 +73,7 @@ export function SignInForm({ enabled }: { enabled: boolean }) {
       if (form.errors.length > 0) {
         <p class="sign-in__error" role="alert">form.errors[0]?.message</p>
       }
+      <a route-to={{ path: '/verify-email', query: { desk: '1' } }}>"Resend verification email"</a>
     </form>
   );
 }

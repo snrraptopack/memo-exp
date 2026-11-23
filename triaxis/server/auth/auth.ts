@@ -3,6 +3,9 @@ import { admin } from 'better-auth/plugins/admin';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
 import { triaxisDatabase } from '../database/sqlite';
+import { sendEmail } from '../email/resend';
+import { verificationEmail } from '../email/templates';
+import { verificationLink } from './verification';
 import type { StaffMember, StaffRole } from '../../src/desk/analysis';
 
 // Staff roles for Better Auth's admin plugin. Admins keep the plugin's account management;
@@ -65,8 +68,16 @@ function createAuth() {
       // `user` role, so a sign-up can never reach the desk.
       disableSignUp: false,
       minPasswordLength: 12,
-      // Off while testing, at the owner's request. Turn on together with an email sender.
-      requireEmailVerification: false,
+      requireEmailVerification: true,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      expiresIn: 60 * 60,
+      async sendVerificationEmail({ user, url, token }) {
+        void sendEmail(user.email, verificationEmail(verificationLink(url, token))).then(delivery => {
+          if (delivery !== 'sent') console.warn('[triaxis] Verification email could not be sent.');
+        });
+      },
     },
     session: {
       expiresIn: 4 * 60 * 60,
@@ -99,7 +110,7 @@ export async function getAnalyst(request: Request): Promise<StaffMember | null> 
 
   const session = await getAuth().api.getSession({ headers: request.headers });
   const user = session?.user;
-  if (!user || !isStaffRole(user.role)) return null;
+  if (!user?.emailVerified || !isStaffRole(user.role)) return null;
   return { id: user.id, name: user.name || user.email, role: user.role };
 }
 
