@@ -18,6 +18,14 @@ export function triaxisDatabase() {
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
 
+    CREATE TABLE IF NOT EXISTS demo_exchange_connections (
+      member_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+      exchange TEXT NOT NULL,
+      key_suffix TEXT NOT NULL,
+      sealed_credentials TEXT NOT NULL,
+      UNIQUE (member_id, exchange)
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS analyst_invitations (
       token_hash TEXT PRIMARY KEY NOT NULL,
       email TEXT NOT NULL,

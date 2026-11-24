@@ -1,0 +1,72 @@
+import { connectDemoExchange, disconnectDemoExchange } from '#server-functions';
+import { AuthForm } from '../auth/AuthForm.auwla';
+import type { ExchangeConnection, exchanges } from './exchanges';
+
+interface CardProps {
+  exchange: (typeof exchanges)[number];
+  connection: ExchangeConnection | undefined;
+  configured: boolean;
+}
+
+export function DemoExchangeCard({ exchange, connection, configured }: CardProps) {
+  const link = $forms(async (fields: FormData) => {
+    return await connectDemoExchange(exchange.id, {
+      apiKey: String(fields.get('apiKey') ?? '').trim(),
+      secret: String(fields.get('secret') ?? '').trim(),
+      passphrase: String(fields.get('passphrase') ?? ''),
+    });
+  });
+  const unlink = $forms(async () => await disconnectDemoExchange(exchange.id));
+
+  return (
+    <section class="exchange-card" aria-label={exchange.name}>
+      <h2>exchange.name</h2>
+      <p class="account-type">exchange.account</p>
+      if (connection) {
+        <p role="status">"Connected · API key ending in {connection.keySuffix}"</p>
+        <AuthForm submit={unlink.submit} pending={unlink.pending} action="Disconnect" pendingAction="Disconnecting…"
+          error={unlink.errors[0]?.message ?? ''} />
+      } else if (configured) {
+        <p class="account-type">"Use a demo API key with trading enabled and withdrawals disabled."</p>
+        <AuthForm submit={link.submit} pending={link.pending} action="Connect demo account" pendingAction="Checking credentials…"
+          error={link.errors[0]?.message ?? ''}>
+          <label class="desk-label">
+            "API key"
+            <input type="password" name="apiKey" autocomplete="off" maxlength={256} required />
+          </label>
+          <label class="desk-label">
+            "API secret"
+            <input type="password" name="secret" autocomplete="off" maxlength={256} required />
+          </label>
+          if (exchange.passphrase) {
+            <label class="desk-label">
+              "API passphrase"
+              <input type="password" name="passphrase" autocomplete="off" maxlength={256} required />
+            </label>
+          }
+        </AuthForm>
+      }
+    </section>
+  );
+}
+
+<style>
+  .exchange-card {
+    padding: clamp(1.25rem, 3vw, 2rem);
+    border: 1px solid var(--desk-rule);
+    border-radius: 1rem;
+    background: var(--desk-surface);
+  }
+
+  .exchange-card h2 {
+    margin: 0;
+    font-size: 1.625rem;
+    font-weight: 500;
+    letter-spacing: -.04em;
+  }
+
+  .account-type {
+    color: var(--desk-muted);
+    font-size: .925rem;
+  }
+</style>
