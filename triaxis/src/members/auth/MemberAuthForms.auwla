@@ -11,9 +11,24 @@ import { checkoutUrl } from '../subscribe/checkout-query';
     font-size: .78rem;
   }
 
-  /* The link to the other form. It is slotted into AuthForm, so its style lives here. */
+  .sign-in-footer {
+    display: grid;
+    justify-items: start;
+    gap: .65rem;
+    padding-top: .85rem;
+    border-top: 1px solid var(--desk-rule);
+    line-height: 1.5;
+  }
+
   .switch-link {
     color: var(--desk-accent);
+    font-weight: 500;
+    text-underline-offset: .2em;
+  }
+
+  .verification-link {
+    color: var(--desk-muted);
+    font-size: .82rem;
     text-underline-offset: .2em;
   }
 </style>
@@ -51,10 +66,11 @@ export function MemberSignInForm({ selection }: { selection: Record<string, stri
         "Email"
         <input name="email" type="email" autocomplete="username" maxlength={254} placeholder="you@example.com" required />
       </label>
-      <PasswordField label="Password" autocomplete="current-password" id="member-password" />
-      <span slot="switch">"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: selection }}>"Create an account"</a></span>
-      <span slot="switch"><br /><a class="switch-link" route-to={{ path: '/forgot-password', query: { next } }}>"Forgot password?"</a></span>
-      <span slot="switch"><br /><a class="switch-link" route-to={{ path: '/verify-email', query: selection }}>"Resend verification email"</a></span>
+      <PasswordField label="Password" autocomplete="current-password" id="member-password" recoveryDestination=next />
+      <span slot="switch" class="sign-in-footer">
+        <span>"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: selection }}>"Create an account"</a></span>
+        <a class="verification-link" route-to={{ path: '/verify-email', query: selection }}>"Resend verification email"</a>
+      </span>
     </AuthForm>
   );
 }

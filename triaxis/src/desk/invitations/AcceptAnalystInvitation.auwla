@@ -58,12 +58,9 @@ function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerif
               "Full name"
               <input name="name" autocomplete="name" minlength={2} maxlength={80} required />
             </label>
-            <PasswordField label="Password (at least 12 characters)" autocomplete="new-password" minLength={12} />
+            <PasswordField label="Password (at least 12 characters)" autocomplete="new-password" id="invite-password" minLength={12} />
           } else if (!authenticated) {
-            <PasswordField label="Password" autocomplete="current-password" />
-          }
-          if (accountExists && !authenticated) {
-            <a slot="switch" route-to={{ path: '/forgot-password', query: { next: destination } }}>"Forgot password?"</a>
+            <PasswordField label="Password" autocomplete="current-password" id="invite-password" recoveryDestination=destination />
           }
         </AuthForm>
       }
