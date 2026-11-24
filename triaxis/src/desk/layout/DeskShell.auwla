@@ -31,10 +31,10 @@ import { DeskHeader } from './DeskHeader.auwla';
 </style>
 
 /** A signed-in desk page: the header with the staff member, then the page itself. */
-export function DeskShell({ staff }: { staff: StaffMember }) {
+export function DeskShell({ staff, section }: { staff: StaffMember; section?: 'analyses' | 'drafts' }) {
   return (
     <div class="desk">
-      <DeskHeader staff=staff />
+      <DeskHeader staff=staff section=section />
       <main class="desk-main">
         <slot />
         <p class="risk-note">"Trading involves risk. Signals are for informational purposes only."</p>

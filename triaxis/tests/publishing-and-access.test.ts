@@ -3,7 +3,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { getAuth } from '../server/auth/auth';
 import { analyses, publications } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
-import { createAnalysis, listAnalyses, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
+import { createAnalysis, listAnalysisDrafts, listPublishedAnalyses, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
 import { changeSignalAvailability } from '../server/desk/availability';
 import { accessFor, signalsFor } from '../server/members/access';
 import { decidePayment, submitPayment } from '../server/members/payments';
@@ -166,9 +166,34 @@ test('authors can close published signals without rewriting their cards, and the
   expect(changeSignalAvailability(id, 'expired', admin)).toEqual({ availability: 'expired' });
 
   expect(loadAnalysis(id)?.published).toEqual({ ...posted.published, availability: 'expired' });
-  expect(listAnalyses().find(analysis => analysis.id === id)).toHaveProperty('availability', 'expired');
+  expect(listPublishedAnalyses().find(analysis => analysis.id === id)).toHaveProperty('availability', 'expired');
   const access = accessFor({ member: { ...member, id: admin.id }, role: 'admin' });
   expect(signalsFor(access).find(signal => signal.id === posted.published?.id)).toHaveProperty('availability', 'expired');
   expect(changeSignalAvailability(id, 'active', analyst)).toEqual({ availability: 'active' });
   expect(loadAnalysis(id)?.published).toEqual(posted.published);
+});
+
+test('drafts belong to their analyst and move to the shared board only when published', () => {
+  const owner = { ...analyst, id: 'draft-owner' };
+  const other = { ...analyst, id: 'different-draft-owner' };
+  const incomplete = createAnalysis(owner);
+  const rejected = createAnalysis(owner);
+  const ready = createAnalysis(owner);
+  const otherDraft = createAnalysis(other);
+  saveAnalysis(rejected.id, 1, { ...approvedDraft, aiStop: 'fail' }, owner);
+  saveAnalysis(ready.id, 1, approvedDraft, owner);
+
+  const drafts = listAnalysisDrafts(owner.id);
+  expect(drafts.find(draft => draft.id === incomplete.id)).toHaveProperty('status', 'incomplete');
+  expect(drafts.find(draft => draft.id === rejected.id)).toHaveProperty('status', 'rejected');
+  expect(drafts.find(draft => draft.id === ready.id)).toHaveProperty('status', 'ready');
+  expect(drafts).toHaveLength(3);
+  expect(listAnalysisDrafts(other.id).map(draft => draft.id)).toEqual([otherDraft.id]);
+  expect(listPublishedAnalyses().some(analysis => drafts.some(draft => draft.id === analysis.id))).toBe(false);
+
+  expect(publishAnalysis(ready.id, 2, owner)).toHaveProperty('status', 'posted');
+  expect(listAnalysisDrafts(owner.id).some(draft => draft.id === ready.id)).toBe(false);
+  expect(listPublishedAnalyses().find(analysis => analysis.id === ready.id)).toMatchObject({
+    author: { id: owner.id }, symbol: approvedDraft.symbol, availability: 'active',
+  });
 });

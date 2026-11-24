@@ -4,12 +4,14 @@
 // key makes a repeated Post return the first signal instead of making a second one.
 // Refusals are `error()` responses, so a caller's `$forms` shows their message.
 import { error, type ErrorResponse } from '@memoized-dom/server';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   canEdit,
+  draftStatusOf,
   statusOf,
   type AnalysisDetail,
-  type AnalysisSummary,
+  type DraftSummary,
+  type PublishedAnalysisSummary,
   type StaffMember,
 } from '../../src/desk/analysis';
 import { inspectSignal, isOptionalRiskPercentage, readSignalFields } from '../../src/desk/draft/model/signal-checks';
@@ -61,22 +63,35 @@ function attentionOf(review: SignalReview): string {
   return warning ? warning.detail : 'Price and AI review checks complete.';
 }
 
-export function listAnalyses(): AnalysisSummary[] {
-  const rows = selectAnalyses(triaxisDatabase()).orderBy(desc(analyses.updatedAt)).all();
+export function listPublishedAnalyses(): PublishedAnalysisSummary[] {
+  const rows = selectAnalyses(triaxisDatabase()).where(isNotNull(publications.id))
+    .orderBy(desc(publications.publishedAt), desc(publications.id)).all();
   return rows.map(row => {
-    const { fields, review } = reviewOf(row.analysis);
-    const published = row.publication ? publicationFromRow(row.publication, row.availability?.availability ?? null) : null;
+    const published = publicationFromRow(row.publication!, row.availability?.availability ?? null);
     return {
       id: row.analysis.id,
       author: authorOf(row),
+      axis: published.card.axis,
+      symbol: published.card.symbol,
+      direction: published.card.direction,
+      signalId: published.id,
+      availability: published.availability,
+      publishedAt: published.publishedAt,
+    };
+  });
+}
+
+export function listAnalysisDrafts(authorId: string): DraftSummary[] {
+  const rows = selectAnalyses(triaxisDatabase()).where(and(eq(analyses.authorId, authorId), isNull(publications.id)))
+    .orderBy(desc(analyses.updatedAt), desc(analyses.id)).all();
+  return rows.map(row => {
+    const { fields, review } = reviewOf(row.analysis);
+    return {
+      id: row.analysis.id,
       axis: fields.axis,
       symbol: fields.symbol,
-      direction: fields.direction,
-      status: statusOf(review, published !== null),
-      attention: published ? `Posted as ${published.id}.` : attentionOf(review),
-      signalId: published?.id ?? null,
-      availability: published?.availability ?? null,
-      createdAt: row.analysis.createdAt,
+      status: draftStatusOf(review),
+      attention: attentionOf(review),
       updatedAt: row.analysis.updatedAt,
     };
   });

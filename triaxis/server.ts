@@ -46,6 +46,7 @@ app.use(define.middleware(async (context, next) => {
 }));
 
 app.use('/desk', privateResponse);
+app.use('/desk/drafts', privateResponse);
 app.use('/desk/sign-in', privateResponse);
 app.use('/analyst-invite/*', privateResponse);
 app.use('/signals', privateResponse);
@@ -68,6 +69,7 @@ app.post('/sign-out', ({ request }) => leaveMembers(request));
 
 app.ssr('/', App);
 app.ssr('/desk', App, { delivery: 'buffer' });
+app.ssr('/desk/drafts', App, { delivery: 'buffer' });
 app.ssr('/desk/sign-in', App, { delivery: 'buffer' });
 app.ssr('/desk/analyses/:id', App, { delivery: 'buffer' });
 app.ssr('/desk/payments', App, { delivery: 'buffer' });

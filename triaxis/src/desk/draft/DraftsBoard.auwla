@@ -1,0 +1,132 @@
+import { formatSignalTime } from '../../signals/signal-card';
+import { analysisLabel, statusLabels, type DraftSummary } from '../analysis';
+import { isAxis, markets } from './model/signal-fields';
+import { NewAnalysisButton } from './NewAnalysisButton.auwla';
+
+<style>
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: end;
+    gap: 1rem;
+    margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
+  }
+
+  .heading h1 {
+    margin: 0;
+    font-size: clamp(2.6rem, 6vw, 5.5rem);
+    font-weight: 400;
+    line-height: .92;
+    letter-spacing: -.07em;
+  }
+
+  .drafts {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--desk-ink);
+    list-style: none;
+  }
+
+  .drafts li {
+    border-bottom: 1px solid var(--desk-rule);
+  }
+
+  .draft {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(7rem, .25fr) auto;
+    align-items: center;
+    gap: .75rem 1.25rem;
+    padding: 1rem .5rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .draft:hover {
+    background: var(--desk-surface);
+  }
+
+  .draft:focus-visible {
+    outline: 2px solid var(--desk-ink);
+    outline-offset: -2px;
+  }
+
+  .draft h2, .empty h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 500;
+  }
+
+  .draft p, .empty p {
+    margin: .35rem 0 0;
+    color: var(--desk-muted);
+    font-size: .85rem;
+    line-height: 1.4;
+  }
+
+  .draft time, .draft .reference {
+    color: var(--desk-muted);
+    font-family: var(--desk-mono);
+    font-size: .72rem;
+  }
+
+  .draft time {
+    text-align: right;
+  }
+
+  .empty {
+    padding: 2rem 0;
+    border-top: 1px solid var(--desk-ink);
+  }
+
+  @media (max-width: 40rem) {
+    .draft {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .draft .summary {
+      grid-column: 1 / -1;
+    }
+  }
+</style>
+
+function draftReference(draft: DraftSummary) {
+  const reference = analysisLabel(draft.id);
+  return isAxis(draft.axis) ? `${reference} · ${markets[draft.axis].label}` : reference;
+}
+
+export function DraftsBoard({ drafts }: { drafts: DraftSummary[] }) {
+  return (
+    <section aria-labelledby="drafts-heading">
+      <div class="heading">
+        <h1 id="drafts-heading">"Drafts"</h1>
+        <NewAnalysisButton />
+      </div>
+
+      if (drafts.length === 0) {
+        <div class="empty">
+          <h2>"You have no drafts"</h2>
+          <p>"Choose New analysis to start a setup."</p>
+        </div>
+      } else {
+        <ul class="drafts" aria-label="Your drafts">
+          for (const draft of drafts) {
+            <li key={draft.id}>
+              <a class="draft" route-to={{ path: '/desk/analyses/:id', params: { id: String(draft.id) } }}>
+                <div class="summary">
+                  <h2>draft.symbol || "Untitled analysis"</h2>
+                  <p class="reference">draftReference(draft)</p>
+                  if (draft.status !== 'ready') {
+                    <p>draft.attention</p>
+                  }
+                </div>
+                <span class="status" data-status={draft.status}>draft.status === 'rejected' ? "Needs changes" : statusLabels[draft.status]</span>
+                <time datetime={draft.updatedAt}>formatSignalTime(draft.updatedAt)</time>
+              </a>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  );
+}

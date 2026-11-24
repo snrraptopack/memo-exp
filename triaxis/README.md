@@ -29,7 +29,7 @@ The sign-in form uses Auwla's `$forms` helper with the typed `login` function in
 
 ### Analyses
 
-Each trade idea is an analysis with one author. `/desk` lists every analyst's analyses, newest first, with status tabs (ready to post, rejected, incomplete, posted) and filters for analyst, market, asset and date. Rejected analyses stay in the list with the check that stopped them. `/desk/analyses/:id` opens one. Everyone on the staff can read every analysis; only its author or an admin can change or post it.
+Each trade idea is an analysis with one author. `/desk` lists published analyses with filters for analyst, market, availability, asset and publication date. `/desk/drafts` lists the signed-in analyst's unpublished setups, including incomplete drafts, drafts that need changes and drafts that are ready to post. Both lists update live when a draft is published. `/desk/analyses/:id` opens an analysis. Its author or an admin can change or post it.
 
 The editor runs the checks in the browser as the analyst types, using the same rules as the server (`src/desk/draft/model/signal-checks.ts`). The server runs them again on every save and inside the posting transaction, so the browser's result is only a preview. The checks look at price order and compare the distance from entry to the target with the distance from entry to the stop. They use TP2 when present and TP1 for a single target. Only TP1 is required: empty target rows after the last price are ignored, while a blank row between prices still needs a price. Risk is optional draft data and the percentage has no upper limit.
 
