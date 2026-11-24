@@ -2,7 +2,8 @@ import { define } from '../../define';
 import { requireStaff, sameSite, staffOf } from '../../auth/guards';
 import { createAnalysis, publishAnalysis, saveAnalysis } from '../../desk/analyses';
 import { changeSignalAvailability } from '../../desk/availability';
-import { deskAnalysesKey, signalFeedKey } from '../../members/live';
+import { analystDraftsKey, deskDraftsKey } from '../../desk/live';
+import { signalFeedKey } from '../../members/live';
 
 export const middleware = [sameSite, requireStaff];
 
@@ -10,14 +11,14 @@ export const startAnalysis = define.function({
   async post({ state }) {
     return createAnalysis(staffOf(state));
   },
-  updates: () => deskAnalysesKey,
+  updates: ({ state }) => analystDraftsKey(staffOf(state).id),
 });
 
 export const saveAnalysisDraft = define.function({
   async post({ state }, id: number, revision: number, fields: Record<string, unknown>) {
     return saveAnalysis(id, revision, fields, staffOf(state));
   },
-  updates: () => deskAnalysesKey,
+  updates: () => deskDraftsKey,
 });
 
 export const postAnalysis = define.function({

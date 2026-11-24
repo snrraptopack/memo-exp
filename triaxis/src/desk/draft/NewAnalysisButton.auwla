@@ -1,0 +1,32 @@
+import { startAnalysis } from '#server-functions';
+import { navigate } from '@memoized-dom/router';
+
+<style>
+  .create-error {
+    max-width: 32ch;
+    margin: .65rem 0 0;
+    color: var(--desk-accent);
+    font-size: .875rem;
+  }
+</style>
+
+export function NewAnalysisButton() {
+  const create = $forms(async () => {
+    const draft = await startAnalysis();
+    navigate('/desk/analyses/:id', { params: { id: String(draft.id) } });
+  });
+
+  return (
+    <form method="post" onSubmit={create.submit}>
+      <button class="desk-button" type="submit" disabled={create.pending}>
+        create.pending ? "Starting…" : "New analysis"
+        if (!create.pending) {
+          <span aria-hidden="true">"+"</span>
+        }
+      </button>
+      if (create.errors.length > 0) {
+        <p class="create-error" role="alert">create.errors[0]?.message</p>
+      }
+    </form>
+  );
+}

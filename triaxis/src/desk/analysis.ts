@@ -20,6 +20,7 @@ export interface StaffMember {
  * it ready to post.
  */
 export type AnalysisStatus = 'posted' | 'ready' | 'rejected' | 'incomplete';
+export type DraftStatus = Exclude<AnalysisStatus, 'posted'>;
 
 export const statusLabels: Record<AnalysisStatus, string> = {
   posted: 'Posted',
@@ -29,24 +30,31 @@ export const statusLabels: Record<AnalysisStatus, string> = {
 };
 
 export function statusOf(review: SignalReview, posted: boolean): AnalysisStatus {
-  if (posted) return 'posted';
+  return posted ? 'posted' : draftStatusOf(review);
+}
+
+export function draftStatusOf(review: SignalReview): DraftStatus {
   if (review.verdict === 'Rejected') return 'rejected';
   return review.verdict === 'Ready to post' ? 'ready' : 'incomplete';
 }
 
-/** A row in the central list. */
-export interface AnalysisSummary {
+export interface PublishedAnalysisSummary {
   id: number;
   author: StaffMember;
   axis: string;
   symbol: string;
   direction: string;
-  status: AnalysisStatus;
-  /** What a rejected or incomplete analysis still needs, in one line. */
+  signalId: string;
+  availability: SignalAvailability;
+  publishedAt: string;
+}
+
+export interface DraftSummary {
+  id: number;
+  axis: string;
+  symbol: string;
+  status: DraftStatus;
   attention: string;
-  signalId: string | null;
-  availability: SignalAvailability | null;
-  createdAt: string;
   updatedAt: string;
 }
 

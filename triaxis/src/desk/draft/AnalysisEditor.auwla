@@ -509,7 +509,11 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
 
   return (
     <section aria-labelledby="analysis-heading">
-      <a class="back" route-to="/desk"><span aria-hidden="true">"←"</span> "All analyses"</a>
+      if (saved.published) {
+        <a class="back" route-to="/desk"><span aria-hidden="true">"←"</span> "Analyses"</a>
+      } else {
+        <a class="back" route-to="/desk/drafts"><span aria-hidden="true">"←"</span> "Drafts"</a>
+      }
 
       <div class="title">
         <div>

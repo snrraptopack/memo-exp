@@ -1,6 +1,6 @@
 import { redirectRoute } from '@memoized-dom/router';
 import { Group } from '@memoized-dom/data';
-import { watchDeskAnalyses, watchPaymentQueue } from '#server-functions';
+import { watchDeskAnalyses, watchMyDrafts, watchPaymentQueue } from '#server-functions';
 import { authConfigured, getAnalyst } from '#server/auth/auth';
 import { loadAnalysis } from '#server/desk/analyses';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
@@ -8,6 +8,7 @@ import { PaymentsBoard } from './payments/PaymentsBoard.auwla';
 import { SignInPage } from './auth/SignInPage.auwla';
 import { AnalysesBoard } from './board/AnalysesBoard.auwla';
 import { AnalysisEditor } from './draft/AnalysisEditor.auwla';
+import { DraftsBoard } from './draft/DraftsBoard.auwla';
 import { DeskShell } from './layout/DeskShell.auwla';
 import type { AnalysisDetail } from './analysis';
 
@@ -32,7 +33,7 @@ import type { AnalysisDetail } from './analysis';
   }
 </style>
 
-/** `/desk`: every analysis, from every analyst. */
+/** `/desk`: published analyses from all analysts. */
 export function AnalystDesk() {
   const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
@@ -51,6 +52,30 @@ export function AnalystDesk() {
           <AnalysesBoard staff=staff analyses={desk.analyses} authors={desk.authors} />
         } else {
           <a route-to="/desk/sign-in">"Sign in to see analyses"</a>
+        }
+      </Group>
+    </DeskShell>
+  );
+}
+
+export function AnalystDrafts() {
+  const staff = $routed(async ({ request }) => {
+    const staff = await getAnalyst(request);
+    if (!staff) return redirectRoute('/desk/sign-in');
+    return staff;
+  });
+  const drafts = watchMyDrafts();
+
+  return (
+    <DeskShell staff=staff>
+      <head>
+        <title>"Drafts · Triaxis Desk"</title>
+      </head>
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (drafts) {
+          <DraftsBoard drafts=drafts />
+        } else {
+          <a route-to="/desk/sign-in">"Sign in to see your drafts"</a>
         }
       </Group>
     </DeskShell>
@@ -77,7 +102,7 @@ export function AnalysisPage() {
   });
 
   return (
-    <DeskShell staff={page.staff}>
+    <DeskShell staff={page.staff} section={page.analysis ? (page.analysis.published ? 'analyses' : 'drafts') : undefined}>
       <head>
         <title>analysisTitle(page.analysis)</title>
       </head>

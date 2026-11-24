@@ -165,6 +165,7 @@ export function MemberHeader({ member }: { member: Member | null }) {
         if (member) {
           if (member.staffRole) {
             <a class="nav-link" href="/desk">"Analyses"</a>
+            <a class="nav-link" route-to="/desk/drafts">"Drafts"</a>
             if (member.staffRole === 'admin') {
               <a class="nav-link" href="/desk/payments">"Payments"</a>
               <a class="nav-link" route-to="/desk/invitations">"Invitations"</a>
