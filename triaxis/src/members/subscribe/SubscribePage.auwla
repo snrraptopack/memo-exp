@@ -308,7 +308,7 @@ function heldLine(entry: AxisAccess | undefined): string {
     return 'Not held yet';
   }
   if (entry.expiresAt === null) {
-    return 'Lifetime access';
+    return 'Staff access';
   }
   return `Held until ${formatDay(entry.expiresAt)}. Time is added on top.`;
 }

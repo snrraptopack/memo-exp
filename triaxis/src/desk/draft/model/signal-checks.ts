@@ -1,14 +1,13 @@
 // The signal rules, shared by the browser and the server. The editor runs them as the analyst
 // types; the server runs them again when a draft is saved and when it is posted, so the browser's
 // result is a preview and never the authority.
-import { emptyFields, isAxis, markets, type SignalFields } from './signal-fields';
-import { aiChecks, aiQuestions, validAiReview } from './ai-review';
+import { analysisTitleMaxLength, emptyFields, isAxis, markets, type SignalFields } from './signal-fields';
 import type { SignalCheck, SignalReview } from './signal-review';
 
 const textFields = [
-  'axis', 'symbol', 'direction', 'entryType', 'entry', 'stop', 'risk', 'note',
-  'aiPlatform', ...aiQuestions.map(question => question.field),
+  'title', 'axis', 'symbol', 'direction', 'entryType', 'entry', 'stop', 'risk', 'note',
 ] as const;
+const textLimits: Partial<Record<typeof textFields[number], number>> = { title: analysisTitleMaxLength, note: 500 };
 
 function readTargets(source: Record<string, unknown>): string[] | null {
   // Drafts saved before editable targets used three numbered fields.
@@ -36,7 +35,7 @@ export function readSignalFields(input: unknown): SignalFields | null {
   for (const name of textFields) {
     const value = source[name];
     if (value === undefined) continue;
-    if (typeof value !== 'string' || value.length > (name === 'note' ? 500 : 64)) return null;
+    if (typeof value !== 'string' || value.length > (textLimits[name] ?? 64)) return null;
     fields[name] = value.trim();
   }
 
@@ -44,7 +43,6 @@ export function readSignalFields(input: unknown): SignalFields | null {
   if (fields.symbol && !(markets[fields.axis].symbols as readonly string[]).includes(fields.symbol)) return null;
   if (!['', 'buy', 'sell'].includes(fields.direction)) return null;
   if (!['', 'market', 'limit', 'stop'].includes(fields.entryType)) return null;
-  if (!validAiReview(fields)) return null;
   const targets = readTargets(source);
   if (!targets) return null;
 
@@ -130,11 +128,10 @@ function priceChecks(fields: SignalFields): [SignalCheck, SignalCheck] {
 }
 
 export function inspectSignal(fields: SignalFields): SignalReview {
-  const checks = [...priceChecks(fields), ...aiChecks(fields)];
+  const checks = priceChecks(fields);
   const missing = [];
   if (!fields.symbol) missing.push('Asset');
   if (!fields.entryType) missing.push('Entry type');
-  if (!fields.aiPlatform) missing.push('AI platform');
 
   const verdict = checks.some(check => check.status === 'fail')
     ? 'Rejected'

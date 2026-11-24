@@ -4,14 +4,14 @@
 
 Nov 16, 2026  · @Ezekiel
 
-Triaxis is a subscription app for trade signals in forex, crypto and synthetics (the "3 axes"). **The app is the product, not a Telegram bot.** Members sign up, subscribe, read signals and, for crypto, connect an exchange. Professionals use a private admin panel to enter trade ideas that an AI has already reviewed. The app checks the numbers, draws a branded score card, and shows it only to members who paid for that axis. For crypto, it can also open the trade on each member's futures account at the risk they chose. Members subscribe to one axis or all three, and affiliates earn from the members they refer. Telegram is an optional alert channel and is not part of the core build.
+Triaxis is a subscription app for trade signals in forex, crypto and synthetics (the "3 axes"). **The app is the product, not a Telegram bot.** Members sign up, subscribe, read signals and, for crypto, connect an exchange. Analysts use a private desk to enter trade ideas. The app checks the numbers, draws a branded score card, and shows it to staff and to members who paid for that axis. For crypto, it can also open the trade on each member's futures account at the risk they chose. Members subscribe to one axis or all three, and affiliates earn from the members they refer. Telegram is an optional alert channel and is not part of the core build.
 
 ## 1. How a signal travels
 
 Every signal follows the same path. Build the app around this one flow.
 
-1. **Analyst enters the idea** in the admin panel: axis, asset, direction, entry, stop loss, take-profit targets, and the result of the AI review they ran on another platform. A risk percentage is optional draft data.
-2. **The app checks it.** It checks price order and how far the target is from entry compared with the stop. Three further checks come from the AI review (stop placement, trend, news). Any fail means rejected. Any "not sure" means it cannot be posted.
+1. **Analyst enters the idea** in the desk: axis, asset, direction, entry, stop loss and take-profit targets. A title and a risk percentage are optional draft data.
+2. **The app checks it.** It checks price order and how far the target is from entry compared with the stop. A failed price check blocks publishing.
 3. **The app draws the score card** (a 1080 x 1080 image in the Triaxis brand) for that axis.
 4. **The card is published** to members who hold that axis, in the app feed, with a push notification and an email alert (Telegram alerts are optional).
 5. **Crypto only: the trade is opened** on every connected member's futures account, sized to that member's chosen risk %.
@@ -40,25 +40,20 @@ A private web page for approved analysts only. It works like a charting site's s
 | Entry type | Market, limit or stop. Only market entries are auto-traded in version 1 |
 | Entry, stop loss, take-profit targets | Enter prices individually or paste them in that order. Analysts can add and remove targets |
 | Risk (%) | Optional draft data. Accept any non-negative percentage without a warning or cap. Members choose their own risk |
-| AI review: platform used | Required. ChatGPT, Gemini, Claude or other. Saved with the signal |
-| AI review: three answers | Stop placement, trend alignment, news window. Each is Pass, Fail or Not sure |
+| Analysis title | Optional. Used in the desk to identify the setup |
 | Optional | Chart screenshot, news calendar text, a short note |
 
 **Rules the panel enforces:**
 
 - Levels must be in the right order (for a buy: stop below entry, targets rising). Otherwise reject.
 - The distance from entry to TP2 must be at least 1.5 times the distance from entry to the stop. At twice the stop distance it is a full pass. With a single target, compare TP1 instead.
-- Any Fail means the idea is rejected and no levels are shared. Any Not sure blocks posting.
+- An incomplete setup or a failed price check blocks posting.
 - Show a preview of the exact card before the Post button. A double click on Post must not post twice.
 - Log who posted what and when. Signal IDs run TRX-0001, TRX-0002 and are never reused.
-
-**Honesty requirement.** Members are told the three judgment checks come from an AI review. The panel therefore forces the analyst to name the AI platform used, and stores it. Do not build a way to skip that step.
 
 ---
 
 <!-- Page 3 of 14 -->
-
-**Later (version 2):** an optional switch to run the AI review automatically through an AI API. The same three fields get filled by the API instead of by the analyst. Nothing else changes.
 
 ## 3. The signal score card
 
@@ -323,7 +318,7 @@ This product holds members' exchange keys and can trade their money. A mistake h
 - Every trade and every post is idempotent: a retry or a double click must never place two orders or post twice.
 - Never leave an open position without a stop. If protection orders fail, close the position and alert the member.
 - Role-based access for the admin panel (analyst, admin, affiliate manager), two-factor login for staff, and an audit log of every post, grant, revoke and halt.
-- A global halt switch, and alerts to the owner when trades fail, an exchange errors, or the AI review is missing.
+- A global halt switch and alerts to the owner when trades or exchange requests fail.
 - Daily backups of the database, and a tested restore.
 
 ---
@@ -337,8 +332,7 @@ This product holds members' exchange keys and can trade their money. A mistake h
 
 - Holding members' API keys and trading their accounts may count as regulated activity, such as investment advice or managed accounts, depending on the country. Get legal advice for every country with members before turning auto-trading on for the public.
 - Every card and page carries a risk warning and states that signals are information, not financial advice. Never promise or imply guaranteed profits.
-- The checks are labelled "AI-reviewed" only when an AI review was really run. The platform used is saved with each signal.
-- Do not describe the product as a fully automated bot. It is analyst signals, AI-reviewed, with optional auto-trading.
+- Describe the product as analyst signals with optional auto-trading.
 - Publish the true track record, losses included.
 - Collect and store member data according to the data protection laws of the members' countries, and provide a way to delete an account and its keys.
 - Affiliates follow the code of conduct in section 6.
@@ -349,7 +343,7 @@ Build in this order so something useful works at every step. Do not start live t
 
 | Phase | Build | Done when |
 | --- | --- | --- |
-| 1. Signal desk | Database, staff login with 2FA, the staff web panel, price and review checks, card generation for all three axes, a web signal feed | An analyst enters a reviewed idea and the correct card appears in the feed. Rejected and unverified ideas cannot be posted |
+| 1. Signal desk | Database, staff login with 2FA, the staff web panel, price checks, card generation for all three axes, a web signal feed | A verified analyst posts a setup that passes the price checks and its card appears in the feed |
 | 2. Accounts, subscriptions and axis access | Member sign-up and login, plans, payments with admin approval, per-axis access enforced on the server, expiry and reminders | A member who bought only forex sees forex signals and nothing else, including when the other axes' data is requested directly. Access ends on the expiry date |
 
 ---
@@ -386,6 +380,4 @@ The developer cannot finish these without an answer. Build each as a setting whe
 | Which exchange to launch auto-trading on first | Each exchange needs its own testnet round |
 | Launch signals first and auto-trading later, or both together | Auto-trading carries the legal and security risk in section 9. Launching signals first lowers the risk |
 | How many analysts, and what each is allowed to post | Decides the staff roles |
-| When to switch the AI review from manual entry to an AI API | Costs money per signal, and removes the analyst's manual step |
-| Product name wording: "TRIAXIS AI" or "TRIAXIS" | The "AI" label should only appear on cards when an AI review was actually run |
 | Server location and fixed IP | Exchange keys are locked to this address |

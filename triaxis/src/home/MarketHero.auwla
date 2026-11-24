@@ -287,7 +287,7 @@ export function MarketHero() {
 
         <aside class="market-hero__note" aria-label="Review standard">
           <strong>"Desk review"</strong>
-          "No signal reaches members until its levels and its AI review pass every check."
+          "The desk checks price order and target distance before publishing a signal."
         </aside>
       </div>
     </section>

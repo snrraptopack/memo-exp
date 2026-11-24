@@ -40,9 +40,9 @@ function staffRoleOf(role: string): StaffRole | null {
   return null;
 }
 
-/** Each axis, held or not, with when access ends. Admins hold every axis for life. */
+/** Staff can see all axes while their role is active. Members get access from subscriptions. */
 export function accessFor(signedIn: SignedInMember): AxisAccess[] {
-  if (signedIn.role === 'admin') {
+  if (isStaffRole(signedIn.role)) {
     return axes.map(axis => ({ axis, label: axisLabel(axis), active: true, expiresAt: null }));
   }
 

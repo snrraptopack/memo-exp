@@ -1,5 +1,3 @@
-import { emptyAiReview } from './ai-review';
-
 export const markets = {
   forex: {
     label: 'Forex',
@@ -23,8 +21,10 @@ export const markets = {
 
 export type Axis = keyof typeof markets;
 export const axes: Axis[] = ['forex', 'crypto', 'synthetics'];
+export const analysisTitleMaxLength = 100;
 
 export const emptyFields = {
+  title: '',
   axis: 'forex',
   symbol: '',
   direction: '',
@@ -33,7 +33,6 @@ export const emptyFields = {
   stop: '',
   risk: '',
   note: '',
-  ...emptyAiReview,
   targets: [''],
 };
 

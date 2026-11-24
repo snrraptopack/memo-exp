@@ -2,16 +2,16 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { getMigrations } from 'better-auth/db/migration';
 import { eq } from 'drizzle-orm';
 import { getAuth } from '../server/auth/auth';
-import { analyses, publications } from '../server/database/schema';
+import { analyses, publications, users } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
-import { createAnalysis, listAnalysisDrafts, listPublishedAnalyses, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
+import { createAnalysis, deleteAnalysisDraft, listAnalysisDrafts, listPublishedAnalyses, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
 import { changeSignalAvailability } from '../server/desk/availability';
 import { accessFor, signalsFor } from '../server/members/access';
+import { readFeed } from '../server/members/feed';
 import { decidePayment, submitPayment } from '../server/members/payments';
 import { subscriptionExpiries } from '../server/members/subscriptions';
 import type { StaffMember } from '../src/desk/analysis';
 import { emptyFields } from '../src/desk/draft/model/signal-fields';
-import { signalCardFromDraft } from '../src/signals/signal-card';
 
 const admin: StaffMember = { id: 'admin', name: 'Admin', role: 'admin' };
 const analyst: StaffMember = { id: 'analyst', name: 'Analyst', role: 'analyst' };
@@ -27,22 +27,16 @@ const pricedDraft = {
   targets: ['1.22'],
 };
 
-const approvedDraft = {
-  ...pricedDraft,
-  aiPlatform: 'Claude',
-  aiStop: 'pass',
-  aiTrend: 'pass',
-  aiNews: 'pass',
-};
-
 const testEnvironment = {
   TRIAXIS_DESK_DB: process.env.TRIAXIS_DESK_DB,
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
 };
 
 beforeAll(async () => {
   process.env.TRIAXIS_DESK_DB = ':memory:';
   process.env.BETTER_AUTH_SECRET = 'triaxis-test-secret-only-123456789-abcd';
+  process.env.BETTER_AUTH_URL = 'http://127.0.0.1:3070';
   const migration = await getMigrations(getAuth().options);
   await migration.runMigrations();
 });
@@ -57,31 +51,31 @@ afterAll(() => {
   }
 });
 
-test('publishing requires a recorded review and returns the same signal on retry', () => {
+test('publishing requires valid price levels and returns the same signal on retry', () => {
   const { id } = createAnalysis(analyst);
 
-  saveAnalysis(id, 1, pricedDraft, analyst);
+  saveAnalysis(id, 1, { ...pricedDraft, entryType: '' }, analyst);
   expect(loadAnalysis(id)?.status).toBe('incomplete');
   expect(publishAnalysis(id, 2, analyst)).toHaveProperty('status', 422);
 
-  saveAnalysis(id, 2, { ...approvedDraft, aiTrend: 'unsure' }, analyst);
-  expect(loadAnalysis(id)?.status).toBe('incomplete');
+  saveAnalysis(id, 2, { ...pricedDraft, targets: ['1.21'] }, analyst);
+  expect(loadAnalysis(id)?.status).toBe('rejected');
   expect(publishAnalysis(id, 3, analyst)).toHaveProperty('status', 422);
 
-  saveAnalysis(id, 3, { ...approvedDraft, aiTrend: 'fail' }, analyst);
+  saveAnalysis(id, 3, { ...pricedDraft, stop: '1.21' }, analyst);
   expect(loadAnalysis(id)?.status).toBe('rejected');
   expect(publishAnalysis(id, 4, analyst)).toHaveProperty('status', 422);
 
-  saveAnalysis(id, 4, approvedDraft, analyst);
+  saveAnalysis(id, 4, pricedDraft, analyst);
   expect(loadAnalysis(id)?.status).toBe('ready');
   expect(publishAnalysis(id, 4, analyst)).toHaveProperty('status', 409);
   const posted = publishAnalysis(id, 5, analyst);
-  expect(posted).toHaveProperty('published.card.aiReview.platform', 'Claude');
+  expect(posted).toHaveProperty('published.card.entry', pricedDraft.entry);
   expect(publishAnalysis(id, 5, analyst)).toEqual(posted);
   expect(publishAnalysis(id, 5, { ...analyst, id: 'other' })).toHaveProperty('status', 403);
 });
 
-test('a draft from before the AI review keeps its levels and requires a review', () => {
+test('saved numbered targets can be read and published', () => {
   const { id } = triaxisDatabase().insert(analyses).values({
     authorId: analyst.id,
     revision: 1,
@@ -96,8 +90,8 @@ test('a draft from before the AI review keeps its levels and requires a review',
 
   const draft = loadAnalysis(id);
   expect(draft?.fields.targets).toEqual(['1.22']);
-  expect(draft?.review.missing).toContain('AI platform');
-  expect(publishAnalysis(id, 1, analyst)).toHaveProperty('status', 422);
+  expect(draft?.status).toBe('ready');
+  expect(publishAnalysis(id, 1, analyst)).toHaveProperty('status', 'posted');
 });
 
 test('one reference can grant access once and renewals extend only the purchased axis', () => {
@@ -124,39 +118,57 @@ test('one reference can grant access once and renewals extend only the purchased
   expect(accessFor({ member, role: 'user' }).filter(axis => axis.active).map(axis => axis.axis)).toEqual(['forex']);
 });
 
-test('the feed shows only reviewed signals for the member’s axes', () => {
+test('the feed shows published signals only for the member’s axes', () => {
   const reader = { ...member, id: 'reader' };
   const payment = submitPayment(reader.id, 'single-1m', 'forex', 'bank', 'BANK-FEED');
   if (!('id' in payment)) throw new Error('Expected a pending payment');
   expect(decidePayment(payment.id, 'approved', admin)).toHaveProperty('status', 'approved');
 
   const { id } = createAnalysis(analyst);
-  saveAnalysis(id, 1, approvedDraft, analyst);
+  saveAnalysis(id, 1, pricedDraft, analyst);
   const visible = publishAnalysis(id, 2, analyst);
   if (!('published' in visible) || !visible.published) throw new Error('Expected a published signal');
 
   const crypto = createAnalysis(analyst);
-  saveAnalysis(crypto.id, 1, { ...approvedDraft, axis: 'crypto', symbol: 'BTCUSDT' }, analyst);
+  saveAnalysis(crypto.id, 1, { ...pricedDraft, axis: 'crypto', symbol: 'BTCUSDT' }, analyst);
   expect(publishAnalysis(crypto.id, 2, analyst)).toHaveProperty('status', 'posted');
-
-  triaxisDatabase().insert(publications).values({
-    workspace: 'analysis:legacy',
-    draftRevision: 1,
-    snapshot: signalCardFromDraft(pricedDraft),
-    publishedAt: '2026-01-01T00:00:00.000Z',
-    publishedBy: analyst.id,
-  }).run();
 
   const access = accessFor({ member: reader, role: 'user' });
   expect(signalsFor(access)).toContainEqual(visible.published);
-  expect(signalsFor(access).every(signal => signal.card.axis === 'forex' && signal.card.aiReview)).toBe(true);
+  expect(signalsFor(access).every(signal => signal.card.axis === 'forex')).toBe(true);
   expect(signalsFor(accessFor({ member: { ...member, id: 'visitor' }, role: 'user' }))).toEqual([]);
+});
+
+test('verified analysts can see published signals on all axes without a subscription', async () => {
+  const auth = getAuth();
+  const origin = new URL('http://127.0.0.1:3070');
+  const password = 'Staff-Feed-Test-Password';
+  const { user } = await auth.api.createUser({
+    body: { email: 'signals-analyst@example.test', name: 'Signals Analyst', password, role: 'analyst' },
+  });
+  triaxisDatabase().update(users).set({ emailVerified: true }).where(eq(users.id, user.id)).run();
+  const draft = createAnalysis(analyst);
+  saveAnalysis(draft.id, 1, { ...pricedDraft, axis: 'crypto', symbol: 'BTCUSDT' }, analyst);
+  const posted = publishAnalysis(draft.id, 2, analyst);
+  if (!('published' in posted) || !posted.published) throw new Error('Expected a published signal');
+  const session = await auth.api.signInEmail({ body: { email: user.email, password }, asResponse: true });
+  expect(session.ok).toBe(true);
+  const cookie = session.headers.getSetCookie()[0]!.split(';')[0]!;
+  const request = new Request(new URL('/signals', origin), { headers: { cookie } });
+  const feed = await readFeed(request);
+
+  expect(subscriptionExpiries(user.id).size).toBe(0);
+  expect(feed?.access.filter(axis => axis.active).map(axis => axis.axis)).toEqual(['forex', 'crypto', 'synthetics']);
+  expect(feed?.signals).toContainEqual(posted.published);
+
+  triaxisDatabase().update(users).set({ emailVerified: false }).where(eq(users.id, user.id)).run();
+  expect(await readFeed(request)).toBeNull();
 });
 
 test('authors can close published signals without rewriting their cards, and the feed carries their availability', () => {
   const { id } = createAnalysis(analyst);
   expect(changeSignalAvailability(id, 'expired', analyst)).toHaveProperty('status', 409);
-  saveAnalysis(id, 1, approvedDraft, analyst);
+  saveAnalysis(id, 1, pricedDraft, analyst);
   const posted = publishAnalysis(id, 2, analyst);
   if (!('published' in posted) || !posted.published) throw new Error('Expected a published signal');
 
@@ -181,8 +193,8 @@ test('drafts belong to their analyst and move to the shared board only when publ
   const rejected = createAnalysis(owner);
   const ready = createAnalysis(owner);
   const otherDraft = createAnalysis(other);
-  saveAnalysis(rejected.id, 1, { ...approvedDraft, aiStop: 'fail' }, owner);
-  saveAnalysis(ready.id, 1, approvedDraft, owner);
+  saveAnalysis(rejected.id, 1, { ...pricedDraft, stop: '1.21' }, owner);
+  saveAnalysis(ready.id, 1, pricedDraft, owner);
 
   const drafts = listAnalysisDrafts(owner.id);
   expect(drafts.find(draft => draft.id === incomplete.id)).toHaveProperty('status', 'incomplete');
@@ -195,15 +207,32 @@ test('drafts belong to their analyst and move to the shared board only when publ
   expect(publishAnalysis(ready.id, 2, owner)).toHaveProperty('status', 'posted');
   expect(listAnalysisDrafts(owner.id).some(draft => draft.id === ready.id)).toBe(false);
   expect(listPublishedAnalyses().find(analysis => analysis.id === ready.id)).toMatchObject({
-    author: { id: owner.id }, symbol: approvedDraft.symbol, availability: 'active',
+    author: { id: owner.id }, symbol: pricedDraft.symbol, availability: 'active',
   });
+});
+
+test('draft titles persist and deletion requires the latest unpublished version', () => {
+  const draft = createAnalysis(analyst);
+  expect(saveAnalysis(draft.id, 1, { ...emptyFields, title: 'x'.repeat(101) }, analyst)).toHaveProperty('status', 400);
+  expect(saveAnalysis(draft.id, 1, { ...emptyFields, title: '  London breakout  ' }, analyst)).toHaveProperty('fields.title', 'London breakout');
+  expect(listAnalysisDrafts(analyst.id).find(row => row.id === draft.id)).toHaveProperty('title', 'London breakout');
+  expect(deleteAnalysisDraft(draft.id, 2, { ...analyst, id: 'other' })).toHaveProperty('status', 403);
+  expect(deleteAnalysisDraft(draft.id, 1, analyst)).toHaveProperty('status', 409);
+  expect(deleteAnalysisDraft(draft.id, 2, analyst)).toEqual({ id: draft.id });
+  expect(loadAnalysis(draft.id)).toBeNull();
+  expect(listAnalysisDrafts(analyst.id).some(row => row.id === draft.id)).toBe(false);
+
+  const published = createAnalysis(analyst);
+  saveAnalysis(published.id, 1, pricedDraft, analyst);
+  expect(publishAnalysis(published.id, 2, analyst)).toHaveProperty('status', 'posted');
+  expect(deleteAnalysisDraft(published.id, 2, admin)).toHaveProperty('status', 409);
 });
 
 test('published cards keep analyst notes and older cards recover notes from their original revision', () => {
   const access = accessFor({ member: { ...member, id: admin.id }, role: 'admin' });
   const note = 'Wait for the retest.\nCancel if the setup breaks.';
   const { id } = createAnalysis(analyst);
-  saveAnalysis(id, 1, { ...approvedDraft, note }, analyst);
+  saveAnalysis(id, 1, { ...pricedDraft, note }, analyst);
   const posted = publishAnalysis(id, 2, analyst);
   if (!('published' in posted) || !posted.published) throw new Error('Expected a published signal');
 

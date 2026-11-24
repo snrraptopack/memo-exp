@@ -281,42 +281,10 @@
     color: #e4614f;
   }
 
-  .checks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: .5rem 1rem;
-    margin: 0;
-    padding: 1rem 0 0;
-    border-top: 1px solid var(--night-rule);
-    list-style: none;
-    font-size: .8rem;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: .55rem;
-  }
-
-  .check::before {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 1.05rem;
-    height: 1.05rem;
-    border-radius: 50%;
-    background: var(--pass);
-    color: #0f0d0c;
-    font-size: .65rem;
-    font-weight: 700;
-    content: "✓";
-  }
-
-  .check small {
-    margin-left: auto;
-    color: var(--on-night-muted);
-    font-family: var(--mono);
-    font-size: .68rem;
+  .levels [data-kind="entry"] {
+    outline: 1px dotted var(--on-night);
+    outline-offset: .25rem;
+    border-radius: .2rem;
   }
 
   .score-card__foot {
@@ -371,40 +339,6 @@
         animation-range: entry 70% cover 42%;
       }
 
-      .check {
-        animation: tx-check linear both;
-        animation-timeline: --card;
-      }
-
-      .check::before {
-        animation: tx-tick linear both;
-        animation-timeline: --card;
-      }
-
-      .check:nth-child(1),
-      .check:nth-child(1)::before {
-        animation-range: cover 22% cover 30%;
-      }
-
-      .check:nth-child(2),
-      .check:nth-child(2)::before {
-        animation-range: cover 26% cover 34%;
-      }
-
-      .check:nth-child(3),
-      .check:nth-child(3)::before {
-        animation-range: cover 30% cover 38%;
-      }
-
-      .check:nth-child(4),
-      .check:nth-child(4)::before {
-        animation-range: cover 34% cover 42%;
-      }
-
-      .check:nth-child(5),
-      .check:nth-child(5)::before {
-        animation-range: cover 38% cover 46%;
-      }
     }
   }
 
@@ -421,9 +355,6 @@
       row-gap: .75rem;
     }
 
-    .checks {
-      grid-template-columns: 1fr;
-    }
   }
 </style>
 
@@ -440,19 +371,19 @@ export function SignalApproach() {
           <li class="step reveal">
             <div>
               <h3>"The analyst enters the idea"</h3>
-              <p>"Axis, asset, direction, entry, stop and take-profit targets, along with the AI review they ran and the platform they ran it on."</p>
+              <p>"Axis, asset, direction, entry, stop and take-profit targets, with an optional note for members."</p>
             </div>
           </li>
           <li class="step reveal">
             <div>
               <h3>"The desk checks the numbers"</h3>
-              <p>"Levels must be in the right order, and the target must sit at least 1.5 times as far from entry as the stop. Any failed check rejects the idea, and any “not sure” blocks posting."</p>
+              <p>"Levels must be in the right order, and the target must sit at least 1.5 times as far from entry as the stop."</p>
             </div>
           </li>
           <li class="step reveal">
             <div>
               <h3>"A score card is drawn"</h3>
-              <p>"The app draws a branded card with the levels, the checks and a signal ID. It uses the same layout on every axis, so members recognise it at a glance."</p>
+              <p>"The app draws a branded card with the price levels, signal ID and the analyst’s note when provided."</p>
             </div>
           </li>
           <li class="step reveal">
@@ -491,7 +422,7 @@ export function SignalApproach() {
               <dt>"Stop"</dt>
               <dd>"68,058" <small>"−342"</small></dd>
             </div>
-            <div>
+            <div data-kind="entry">
               <dt>"Entry"</dt>
               <dd>"68,400" <small>"Market"</small></dd>
             </div>
@@ -508,14 +439,6 @@ export function SignalApproach() {
               <dd>"69,255" <small>"2.5×"</small></dd>
             </div>
           </dl>
-
-          <ul class="checks" aria-label="Checks">
-            <li class="check">"Price order" <small>"Pass"</small></li>
-            <li class="check">"Target distance" <small>"2.0×"</small></li>
-            <li class="check">"Stop placement" <small>"Pass"</small></li>
-            <li class="check">"Trend alignment" <small>"Pass"</small></li>
-            <li class="check">"News window" <small>"Pass"</small></li>
-          </ul>
 
           <footer class="score-card__foot">
             <span>"TRX-0000 · Example"</span>

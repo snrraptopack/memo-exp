@@ -10,22 +10,20 @@ export function publicationFromRow(
   availability: SignalAvailability | null,
   originalNote?: unknown,
 ): PublishedSignal {
-  const note = typeof originalNote === 'string' ? originalNote.trim() : '';
-  const card = row.snapshot.note === undefined && note ? { ...row.snapshot, note } : row.snapshot;
+  const { axis, market, symbol, direction, entryType, entry, stop, targets } = row.snapshot;
+  const note = row.snapshot.note ?? (typeof originalNote === 'string' ? originalNote.trim() : undefined);
   return {
     id: `TRX-${String(row.id).padStart(4, '0')}`,
-    card,
+    card: { axis, market, symbol, direction, entryType, entry, stop, targets, note },
     publishedAt: row.publishedAt,
     availability: availability ?? 'active',
   };
 }
 
-/** Reviewed publications for the members' feed. Earlier snapshots stay on the desk. */
 export function listPublishedSignals(axes: Axis[]): PublishedSignal[] {
   if (axes.length === 0) return [];
 
   const axis = sql<string>`json_extract(${publications.snapshot}, '$.axis')`;
-  const verdict = sql<string>`json_extract(${publications.snapshot}, '$.aiReview.review.verdict')`;
   const rows = triaxisDatabase().select({
     publication: publications,
     availability: signalAvailability.availability,
@@ -38,7 +36,7 @@ export function listPublishedSignals(axes: Axis[]): PublishedSignal[] {
       eq(publications.workspace, sql`'analysis:' || ${analyses.id}`),
       eq(publications.draftRevision, analyses.revision),
     ))
-    .where(and(inArray(axis, axes), eq(verdict, 'Ready to post')))
+    .where(inArray(axis, axes))
     .orderBy(desc(publications.id)).all();
 
   return rows.map(row => publicationFromRow(row.publication, row.availability, row.originalNote));

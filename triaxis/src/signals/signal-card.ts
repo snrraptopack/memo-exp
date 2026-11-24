@@ -1,5 +1,4 @@
 import { isAxis, markets, type Axis, type SignalFields } from '../desk/draft/model/signal-fields';
-import type { SignalReview } from '../desk/draft/model/signal-review';
 import type { SignalAvailability } from './availability';
 
 /** The levels as plain text a member can paste into a trading app. */
@@ -23,7 +22,6 @@ export interface SignalCardData {
   stop: string;
   targets: string[];
   note?: string;
-  aiReview?: { platform: string; review: SignalReview };
 }
 
 export interface PublishedSignal {
@@ -33,7 +31,7 @@ export interface PublishedSignal {
   availability: SignalAvailability;
 }
 
-export function signalCardFromDraft(fields: SignalFields, review?: SignalReview): SignalCardData {
+export function signalCardFromDraft(fields: SignalFields): SignalCardData {
   const axis = isAxis(fields.axis) ? fields.axis : 'forex';
   const directionLabels = axis === 'crypto'
     ? { buy: 'Long', sell: 'Short' }
@@ -49,7 +47,6 @@ export function signalCardFromDraft(fields: SignalFields, review?: SignalReview)
     stop: fields.stop,
     targets: [...fields.targets],
     note: fields.note.trim(),
-    aiReview: review?.verdict === 'Ready to post' ? { platform: fields.aiPlatform, review } : undefined,
   };
 }
 

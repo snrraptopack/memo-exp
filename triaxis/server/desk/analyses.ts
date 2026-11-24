@@ -60,7 +60,7 @@ function attentionOf(review: SignalReview): string {
   const pending = review.checks.find(check => check.status === 'pending');
   if (pending) return pending.detail;
   const warning = review.checks.find(check => check.status === 'warning');
-  return warning ? warning.detail : 'Price and AI review checks complete.';
+  return warning ? warning.detail : 'Price checks complete.';
 }
 
 export function listPublishedAnalyses(): PublishedAnalysisSummary[] {
@@ -88,6 +88,7 @@ export function listAnalysisDrafts(authorId: string): DraftSummary[] {
     const { fields, review } = reviewOf(row.analysis);
     return {
       id: row.analysis.id,
+      title: fields.title,
       axis: fields.axis,
       symbol: fields.symbol,
       status: draftStatusOf(review),
@@ -164,6 +165,22 @@ function editBlock(detail: AnalysisDetail, editor: StaffMember): ErrorResponse |
     return error({ message: `This analysis was posted as ${detail.published.id} and can no longer change.` }, { status: 409 });
 
   return null;
+}
+
+export function deleteAnalysisDraft(id: number, revision: number, editor: StaffMember) {
+  return triaxisDatabase().transaction(database => {
+    const detail = loadAnalysis(id, database);
+    if (!detail) return missingAnalysis();
+
+    const blocked = editBlock(detail, editor);
+    if (blocked) return blocked;
+    if (detail.revision !== revision) {
+      return error({ message: 'This draft changed since you opened it. Reload before deleting it.' }, { status: 409 });
+    }
+
+    database.delete(analyses).where(eq(analyses.id, id)).run();
+    return { id };
+  }, { behavior: 'immediate' });
 }
 
 export function saveAnalysis(id: number, revision: number, input: unknown, editor: StaffMember) {
@@ -243,7 +260,7 @@ export function publishAnalysis(id: number, revision: number, publisher: StaffMe
       return error({ message: postBlock(detail.review) }, { status: 422 });
     }
 
-    const card = signalCardFromDraft(detail.fields, detail.review);
+    const card = signalCardFromDraft(detail.fields);
     database.insert(publications).values({
       workspace: workspaceOf(id),
       draftRevision: revision,
