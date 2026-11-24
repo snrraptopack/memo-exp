@@ -5,7 +5,9 @@ import type { StaffMember } from '../src/desk/analysis';
 import { getAnalyst, getAuth } from '../server/auth/auth';
 import { prepareExistingOwner } from '../server/auth/owner-setup';
 import { finishPasswordReset, sendPasswordReset } from '../server/auth/recovery';
-import { confirmVerification, loginAnalyst, loginMember, registerMember } from '../server/auth/routes';
+import { registerMember } from '../server/auth/registration';
+import { closeSession, loginAnalyst, loginMember } from '../server/auth/session';
+import { confirmVerification } from '../server/auth/verification';
 import { analystInvitations, users } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
 import { sendEmail } from '../server/email/resend';
@@ -134,6 +136,22 @@ test('admins can revoke analyst access without removing the member account', asy
 
   const replacement = await issue(member.email);
   expect(acceptInvitation(replacement, member.id)).toEqual({ accepted: true });
+});
+
+test('sign-out expires the session cookie and invalidates the session', async () => {
+  const member = await account('session-close@example.test');
+  markVerified(member.id);
+  const signIn = await getAuth().api.signInEmail({
+    body: { email: member.email, password: 'Invitation-Test-Password' }, asResponse: true,
+  });
+  const cookie = signIn.headers.getSetCookie()[0]!.split(';')[0]!;
+  const signedIn = new Request(authRequest, { headers: { origin: new URL(request.url).origin, cookie } });
+  expect(await getMember(signedIn)).toHaveProperty('member.id', member.id);
+
+  const signedOut = await closeSession(signedIn);
+  expect(await signedOut.json()).toEqual({ signedOut: true });
+  expect(signedOut.headers.getSetCookie().some(value => /session_token=.*max-age=0/i.test(value))).toBe(true);
+  expect(await getMember(signedIn)).toBeNull();
 });
 
 test('delivery uses the configured Resend sender and reports provider failure', async () => {

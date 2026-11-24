@@ -25,7 +25,7 @@ bun run --cwd triaxis dev
 
 The setup command applies Better Auth's SQLite migrations. Passing an email explicitly provisions that address as an admin. If the address belongs to an existing member, setup replaces its old password, revokes previous sessions and resets, and requires the inbox owner to claim the account. Open **Forgot password?** on `/desk/sign-in` and request a link to set a password and verify the address. Sign in and use **Invitations** on the desk to invite analysts by email.
 
-The sign-in form uses Auwla's `$forms` helper with the typed `login` function in `server/functions/login.ts`. The same sign-in and sign-out handlers are mounted through Hono under `/api/auth`. Better Auth manages password hashing and session cookies. Staff have the `admin` or `analyst` role, declared in `server/auth/auth.ts`.
+Sign-in and sign-out use typed server functions in `server/functions/auth/session.ts`. Better Auth manages password hashing and session cookies. Staff have the `admin` or `analyst` role, declared in `server/auth/auth.ts`.
 
 ### Analyses
 
@@ -37,7 +37,7 @@ Post stays disabled until the saved version passes every check and there are no 
 
 Auth and analyses use Bun SQLite at `.local/analyst.sqlite`. Set `TRIAXIS_DESK_DB` to use a different server-side path outside `public/`. The Neon connection backs `/readyz`.
 
-Desk components are grouped under `src/desk/auth`, `src/desk/layout`, `src/desk/board` (the list), `src/desk/draft` (the editor, its fields and the check rules) and `src/desk/payments`. Server code is in `server/desk/analyses.ts` and `server/functions/desk.ts`.
+Desk components are grouped under `src/desk/auth`, `src/desk/layout`, `src/desk/board`, `src/desk/draft` and `src/desk/payments`. Desk server functions are under `server/functions/desk`, with analysis logic under `server/desk`.
 
 ## Members
 
@@ -47,11 +47,11 @@ Visitors create an account at `/sign-up` and verify their email before signing i
 
 `/subscribe` sells the plans in `src/members/plans.ts`. Members can buy one axis for 1 month ($35) or all three axes for 3 months ($100). Bank and mobile money payments use `TRIAXIS_PAY_BANK` and `TRIAXIS_PAY_MOBILE_MONEY`. The member submits the payment reference and an admin reviews it at `/desk/payments`. A member can have three manual payments waiting at once.
 
-Set `TRIAXIS_TRON_WALLET` to the public TRON mainnet receiving address to enable automatic USDT checkout. Set `TRONGRID_API_KEY` in production for reliable receipt lookups. Members send the displayed amount from a wallet or exchange that supports USDT on TRON (TRC20) and can deliver the exact six-decimal amount after fees. Each checkout has a distinct amount within one cent of the plan price and a two-hour payment window. Members paste their transaction hash to start a background check against finalized TRON receipts. They can reopen recent checkouts from `/subscribe` to submit a hash for a transfer made during the window. `TRIAXIS_PAY_USDT` provides the legacy manual option when automatic checkout is disabled.
+Set `TRIAXIS_TRON_WALLET` to the public TRON mainnet receiving address to enable automatic USDT checkout. Set `TRONGRID_API_KEY` in production for reliable receipt lookups. Members send the displayed amount from a wallet or exchange that supports USDT on TRON (TRC20) and can deliver the exact six-decimal amount after fees. Each checkout has a distinct amount within one cent of the plan price and a two-hour payment window. The checkout's live read checks finalized TRON receipts after a member submits a hash. Auwla refreshes the read while the checkout is open. Members can reopen a recent checkout from `/subscribe` to resume checking or submit a hash for a transfer made during the original window. `TRIAXIS_PAY_USDT` supplies manual payment instructions when automatic checkout is disabled.
 
 A confirmed payment adds the plan's months to each covered axis. Renewals start where the member's current access ends. Verified staff can see published signals on all axes through their role. Members see published signals for their subscribed axes.
 
-`/signals` shows the member's axes, held or locked (a locked one links to checkout with that axis picked), any payment waiting, and the posted signals on the axes they hold, newest first: the newest in full with its levels as copyable text, the earlier ones folded into rows that open in place. Which signals a member may see is decided on the server (`server/members/access.ts`); a locked axis sends none of its signals to the page. Member code is in `src/members` and `server/members`. The server functions are in `server/functions/members.ts` (sign-up and sign-in, which work signed out) and `server/functions/payments.ts` (claiming a payment). Desk and payment functions are guarded by the `middleware` export of their file (`server/auth/guards.ts`), which stores who is signed in on the request `state`; a refusal is an `error()` response, so the page's `$forms` shows its message.
+`/signals` shows which axes the member holds, any payment waiting, and the posted signals they can access. `server/members/access.ts` decides which signals to send. The member feed uses server functions in `server/functions/members`, and billing, claims, reviews and USDT checkout share the payment feature under `server/functions/payments` and `server/payments`. Session guards fill the request state through exported middleware.
 
 Not built yet: expiry reminders, revoking access, upgrade pricing, Google and phone sign-in, and referral codes.
 
@@ -68,9 +68,9 @@ Open **Exchanges** from the member navigation. Use a demo key created in OKX Dem
 ## Add a feature
 
 - Put page components and browser behavior in `src/`.
-- Put browser-callable functions in `server/functions/` using the shared `define` from `server/define.ts`. Import those functions from `#server-functions` in components. The Vite plugin generates that module and its declarations.
-- Put SQL in server-side modules that use `server/database.ts`. Keep database access and other private server logic in `server/`.
-- Register HTTP and SSR routes in `server.ts`. The overview uses `app.ssr('/', App)`.
+- Put browser-callable functions in feature folders under `server/functions/`, using the shared `define` from `server/define.ts`. Import those functions from `#server-functions` in components. Export middleware from the function file or its folder's `_middleware.ts`.
+- Put Drizzle queries and private logic in the matching feature under `server/`. Use `server/database/sqlite.ts` to access SQLite.
+- The server entry registers health endpoints, the exported page response policy, and SSR for `App`.
 
 Run `bun run --cwd triaxis check` after editing. It regenerates the server function types and checks TypeScript and `.auwla` source.
 

@@ -1,4 +1,4 @@
-import { verificationDestination } from './verification';
+import { verificationDestination } from './verification-links';
 
 export function passwordResetDestination(next: string) {
   const query = new URLSearchParams({ next: verificationDestination(next) });

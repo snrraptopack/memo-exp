@@ -1,4 +1,4 @@
-// Middleware for server function files: `export const middleware = [sameSite, requireStaff]`.
+// Session and role middleware for server functions.
 // A guard that refuses answers with `error()`, so the page's `$forms` shows the message.
 import { error } from '@memoized-dom/server';
 import type { StaffMember } from '../../src/desk/analysis';
@@ -6,17 +6,6 @@ import type { Member } from '../../src/members/membership';
 import { define, type RequestState } from '../define';
 import { getMember } from '../members/access';
 import { getAnalyst } from './auth';
-import { isSameOrigin } from './routes';
-
-/** Only pages of this site may call the function. */
-export const sameSite = define.middleware((context, next) => {
-  if (!isSameOrigin(context.request)) {
-    return error({ message: 'Use the Triaxis site for this.' }, { status: 403 });
-  }
-
-  return next();
-});
-
 /** A signed-in member of staff, stored on `state.staff`. */
 export const requireStaff = define.middleware(async (context, next) => {
   const staff = await getAnalyst(context.request);

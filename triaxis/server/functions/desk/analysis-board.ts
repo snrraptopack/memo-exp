@@ -1,10 +1,8 @@
 import { getAnalyst } from '../../auth/auth';
-import { requireStaff, staffOf } from '../../auth/guards';
+import { staffOf } from '../../auth/guards';
 import { define } from '../../define';
 import { listAnalysisDrafts, listAuthors, listPublishedAnalyses } from '../../desk/analyses';
 import { analystDraftsKey, deskAnalysesKey } from '../../desk/live';
-
-export const middleware = [requireStaff];
 
 export const watchDeskAnalyses = define.function({
   async get({ request }) {

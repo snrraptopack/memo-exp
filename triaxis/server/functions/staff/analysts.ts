@@ -1,5 +1,5 @@
 import { getAnalyst } from '../../auth/auth';
-import { requireAdmin, requireStaff, sameSite, staffOf } from '../../auth/guards';
+import { requireAdmin, requireStaff, staffOf } from '../../auth/guards';
 import { define } from '../../define';
 import { analystDraftsKey, deskAnalysesKey } from '../../desk/live';
 import { updateMemberAccess } from '../../members/live';
@@ -16,7 +16,6 @@ export const watchAnalysts = define.function({
 });
 
 export const revokeAnalyst = define.function({
-  middleware: [sameSite],
   async post({ state }, accountId: string) {
     const revoked = revokeAnalystRole(staffOf(state), accountId);
     if (!(revoked instanceof Response)) {

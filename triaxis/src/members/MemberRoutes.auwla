@@ -2,7 +2,7 @@ import { redirectRoute } from '@memoized-dom/router';
 import { Group } from '@memoized-dom/data';
 import { watchMemberBilling, watchMemberFeed } from '#server-functions';
 import { getMember } from '#server/members/access';
-import { paymentInstructions } from '#server/members/payments';
+import { paymentInstructions } from '#server/payments/methods';
 import { receivingWallet } from '#server/payments/crypto/tron';
 import { AuthSplit } from '../auth/AuthSplit.auwla';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';

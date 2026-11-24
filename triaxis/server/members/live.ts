@@ -1,13 +1,10 @@
 import { define } from '../define';
+import { memberBillingKey } from '../payments/live';
 
 export const signalFeedKey = ['signal-feed'] as const;
 
 export function memberFeedKey(memberId: string) {
   return [...signalFeedKey, memberId] as const;
-}
-
-export function memberBillingKey(memberId: string) {
-  return ['member-billing', memberId] as const;
 }
 
 export function updateMemberAccess(memberId: string) {

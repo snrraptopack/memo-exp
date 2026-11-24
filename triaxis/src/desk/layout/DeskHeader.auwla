@@ -1,4 +1,5 @@
 import { route } from '@memoized-dom/router';
+import { SignOutForm } from '../../auth/SignOutForm.auwla';
 import type { StaffMember } from '../analysis';
 import { Wordmark } from '../../brand/Wordmark.auwla';
 import { StaffBadge } from '../StaffBadge.auwla';
@@ -180,9 +181,7 @@ export function DeskHeader({ staff, section }: { staff: StaffMember | null; sect
       if (staff) {
         <div class="account">
           <span class="identity"><StaffBadge member=staff role={true} /></span>
-          <form method="post" action="/desk/sign-out">
-            <button class="desk-button desk-button--quiet" type="submit">"Sign out"</button>
-          </form>
+          <SignOutForm destination="/desk/sign-in" />
         </div>
       }
     </header>
