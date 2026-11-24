@@ -370,13 +370,12 @@ import { availabilityLabels } from '../../signals/availability';
   }
 </style>
 
-/** "Active until 18 Dec 2026", "Lifetime access" or "Locked". */
-function accessLine(entry: AxisAccess): string {
+function accessLine(entry: AxisAccess, staffRole: Member['staffRole']): string {
   if (!entry.active) {
     return 'Locked';
   }
   if (entry.expiresAt === null) {
-    return 'Lifetime access';
+    return staffRole === 'analyst' ? 'Staff access' : 'Lifetime access';
   }
   return 'Active until ' + formatDay(entry.expiresAt);
 }
@@ -427,7 +426,7 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
         for (const entry of feed.access) {
           <li key={entry.axis} class="axis" data-axis={entry.axis} data-active={String(entry.active)}>
             <h2>entry.label</h2>
-            <p>accessLine(entry)</p>
+            <p>accessLine(entry, member.staffRole)</p>
             if (!entry.active) {
               <a class="unlock" route-to={{ path: '/subscribe', query: { plan: 'single-1m', axis: entry.axis } }}>
                 "Unlock {entry.label}" <span aria-hidden="true">"→"</span>

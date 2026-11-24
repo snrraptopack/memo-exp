@@ -55,6 +55,7 @@ import { NewAnalysisButton } from './NewAnalysisButton.auwla';
     margin: 0;
     font-size: 1.1rem;
     font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
   .draft p, .empty p {
@@ -91,8 +92,10 @@ import { NewAnalysisButton } from './NewAnalysisButton.auwla';
 </style>
 
 function draftReference(draft: DraftSummary) {
-  const reference = analysisLabel(draft.id);
-  return isAxis(draft.axis) ? `${reference} · ${markets[draft.axis].label}` : reference;
+  const reference = [analysisLabel(draft.id)];
+  if (isAxis(draft.axis)) reference.push(markets[draft.axis].label);
+  if (draft.title && draft.symbol) reference.push(draft.symbol);
+  return reference.join(' · ');
 }
 
 export function DraftsBoard({ drafts }: { drafts: DraftSummary[] }) {
@@ -114,7 +117,7 @@ export function DraftsBoard({ drafts }: { drafts: DraftSummary[] }) {
             <li key={draft.id}>
               <a class="draft" route-to={{ path: '/desk/analyses/:id', params: { id: String(draft.id) } }}>
                 <div class="summary">
-                  <h2>draft.symbol || "Untitled analysis"</h2>
+                  <h2>draft.title || draft.symbol || "Untitled analysis"</h2>
                   <p class="reference">draftReference(draft)</p>
                   if (draft.status !== 'ready') {
                     <p>draft.attention</p>

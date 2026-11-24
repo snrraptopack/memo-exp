@@ -468,9 +468,6 @@ export function SignalCardPreview({ card, rejected = false, signalId, publishedA
           <div>
             <h3>card.symbol || "Asset"</h3>
             <p>"{card.market} · {entryType}"</p>
-            if (card.aiReview) {
-              <p>"AI review · {card.aiReview.platform}"</p>
-            }
           </div>
           if (side) {
             <span class="side" data-side=side>card.direction</span>

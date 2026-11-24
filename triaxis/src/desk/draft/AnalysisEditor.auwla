@@ -1,11 +1,11 @@
 import { postAnalysis, saveAnalysisDraft } from '#server-functions';
 import { analysisLabel, canEdit, statusLabels, type AnalysisDetail, type StaffMember } from '../analysis';
+import { DeleteDraftButton } from './DeleteDraftButton.auwla';
 import { PredictionAvailability } from './PredictionAvailability.auwla';
 import { StaffBadge } from '../StaffBadge.auwla';
 import { inspectSignal, readSignalFields } from './model/signal-checks';
-import type { SignalFields } from './model/signal-fields';
+import { analysisTitleMaxLength, type SignalFields } from './model/signal-fields';
 import type { SignalReview } from './model/signal-review';
-import { AiReview } from './fields/AiReview.auwla';
 import { signalCardFromDraft } from '../../signals/signal-card';
 import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
 import { PricePlan, type TargetRow } from './fields/PricePlan.auwla';
@@ -49,8 +49,13 @@ import { TradeDetails } from './fields/TradeDetails.auwla';
     margin: 0 0 .9rem;
     font-size: clamp(2.4rem, 5.5vw, 5rem);
     font-weight: 400;
+    overflow-wrap: anywhere;
     line-height: .92;
     letter-spacing: -.07em;
+  }
+
+  .title > div {
+    min-width: 0;
   }
 
   .meta {
@@ -401,6 +406,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
   // What the analyst is typing: one object for the fields, and the targets as keyed rows.
   const { targets: initialTargets, ...initialFields } = initial.fields;
   const fields: DraftFields = { ...initialFields };
+  const name = fields.title.trim() || fields.symbol || 'Untitled analysis';
   const targets: TargetRow[] = initialTargets.map((value, id) => ({ id, value }));
   let nextTargetId = targets.length;
 
@@ -411,7 +417,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
   const live = readSignalFields(typed);
   const liveReview = live ? inspectSignal(live) : invalidReview;
   const unsaved = JSON.stringify(live) !== JSON.stringify(saved.fields);
-  const card = saved.published ? saved.published.card : signalCardFromDraft(live ?? saved.fields, liveReview);
+  const card = saved.published ? saved.published.card : signalCardFromDraft(live ?? saved.fields);
 
   function change(name: keyof DraftFields, value: string) {
     fields[name] = value;
@@ -517,7 +523,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
 
       <div class="title">
         <div>
-          <h1 id="analysis-heading">saved.fields.symbol || "Untitled analysis"</h1>
+          <h1 id="analysis-heading">name</h1>
           <p class="meta">
             <code>analysisLabel(saved.id)</code>
             <StaffBadge member={saved.author} />
@@ -525,6 +531,9 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
             <span>"Updated {updatedFormat.format(new Date(saved.updatedAt))} UTC"</span>
           </p>
         </div>
+        if (editable) {
+          <DeleteDraftButton id={saved.id} revision={saved.revision} />
+        }
       </div>
 
       if (saved.published) {
@@ -538,10 +547,16 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
         <form class="draft-form" onSubmit={save.submit}>
           <fieldset class="fields" disabled=(!editable)>
             <legend class="visually-hidden">"Analysis fields"</legend>
+            <div class="desk-row">
+              <label class="desk-label">
+                "Analysis title"
+                <input name="title" type="text" maxlength={analysisTitleMaxLength} value={fields.title}
+                  placeholder="e.g. EURUSD London breakout" onInput={event => change('title', event.currentTarget.value)} />
+              </label>
+            </div>
             <TradeDetails fields=fields change=change />
             <PricePlan fields=fields targets=targets change=change
               addTarget=addTarget removeTarget=removeTarget setTarget=setTarget fillLevels=fillLevels />
-            <AiReview fields=fields change=change />
 
             <section class="desk-row" aria-labelledby="note-heading">
               <div class="desk-row__head">
@@ -585,10 +600,8 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
             </div>
             <SignalCardPreview card=card rejected={liveReview.verdict === 'Rejected'}
               signalId={saved.published?.id ?? null} publishedAt={saved.published?.publishedAt ?? null} />
-            if (saved.published && saved.published.card.aiReview) {
+            if (saved.published) {
               <p class="posted" role="status">"Posted as {saved.published.id}. Members who hold this axis can see it."</p>
-            } else if (saved.published) {
-              <p class="posted" role="status">"This older publication has no recorded AI review and is visible on the desk only."</p>
             } else if (canEdit(staff, saved.author)) {
               <form onSubmit={post.submit}>
                 <button class="desk-button" type="submit" disabled=(postBlock !== '' || post.pending)>
@@ -612,7 +625,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
       <dialog class="checks-dialog" ref=checksDialog aria-labelledby="checks-dialog-title">
         <header class="dialog-head">
           <div>
-            <p class="dialog-kicker">"{analysisLabel(saved.id)} · {saved.fields.symbol || 'Untitled analysis'}"</p>
+            <p class="dialog-kicker">"{analysisLabel(saved.id)} · {name}"</p>
             <h2 id="checks-dialog-title" data-tone={saveFailed ? 'rejected' : saved.status}>dialogTitle</h2>
           </div>
           <button class="dialog-close" type="button" aria-label="Close" onClick=closeChecks>"×"</button>

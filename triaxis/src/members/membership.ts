@@ -7,7 +7,7 @@ export interface Member {
   id: string;
   name: string;
   email: string;
-  /** The staff role of someone on staff, or null for a member. Admins hold every axis for life. */
+  /** Staff role that grants access to all axes, or null for a member. */
   staffRole: StaffRole | null;
 }
 
@@ -16,7 +16,7 @@ export interface AxisAccess {
   axis: string;
   label: string;
   active: boolean;
-  /** When access ends, or null for lifetime access (admins). Empty when not held. */
+  /** Subscription expiry, null for role-based access, or empty when locked. */
   expiresAt: string | null;
 }
 

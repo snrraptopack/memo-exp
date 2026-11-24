@@ -51,6 +51,7 @@ export interface PublishedAnalysisSummary {
 
 export interface DraftSummary {
   id: number;
+  title: string;
   axis: string;
   symbol: string;
   status: DraftStatus;

@@ -1,6 +1,6 @@
 import { define } from '../../define';
 import { requireStaff, sameSite, staffOf } from '../../auth/guards';
-import { createAnalysis, publishAnalysis, saveAnalysis } from '../../desk/analyses';
+import { createAnalysis, deleteAnalysisDraft, publishAnalysis, saveAnalysis } from '../../desk/analyses';
 import { changeSignalAvailability } from '../../desk/availability';
 import { analystDraftsKey, deskDraftsKey } from '../../desk/live';
 import { signalFeedKey } from '../../members/live';
@@ -17,6 +17,13 @@ export const startAnalysis = define.function({
 export const saveAnalysisDraft = define.function({
   async post({ state }, id: number, revision: number, fields: Record<string, unknown>) {
     return saveAnalysis(id, revision, fields, staffOf(state));
+  },
+  updates: () => deskDraftsKey,
+});
+
+export const deleteDraft = define.function({
+  async post({ state }, id: number, revision: number) {
+    return deleteAnalysisDraft(id, revision, staffOf(state));
   },
   updates: () => deskDraftsKey,
 });

@@ -1,0 +1,70 @@
+import { deleteDraft } from '#server-functions';
+import { navigate } from '@memoized-dom/router';
+
+<style>
+  .delete-button, .error {
+    color: var(--desk-accent);
+  }
+
+  .confirmation {
+    box-sizing: border-box;
+    width: min(28rem, calc(100% - 2rem));
+    padding: clamp(1rem, 4vw, 1.75rem);
+    border: 1px solid var(--desk-rule);
+    border-radius: .9rem;
+    background: var(--desk-surface);
+    color: var(--desk-ink);
+  }
+
+  .confirmation::backdrop {
+    background: #27211d80;
+  }
+
+  .confirmation h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
+  .confirmation p {
+    margin: .75rem 0 1.25rem;
+    line-height: 1.45;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: .75rem;
+  }
+</style>
+
+export function DeleteDraftButton({ id, revision }: { id: number; revision: number }) {
+  let confirmation: HTMLDialogElement | undefined;
+  const removal = $forms(async () => {
+    await deleteDraft(id, revision);
+    confirmation?.close();
+    navigate('/desk/drafts', { replace: true });
+  });
+
+  return (
+    <>
+      <button class="desk-button desk-button--quiet delete-button" type="button" onClick={() => confirmation?.showModal()}>
+        "Delete draft"
+      </button>
+      <dialog class="confirmation" ref=confirmation aria-labelledby="delete-draft-heading">
+        <h2 id="delete-draft-heading">"Delete this draft?"</h2>
+        <p>"This permanently removes the setup and its notes."</p>
+        if (removal.errors.length > 0) {
+          <p class="error" role="alert">removal.errors[0]?.message</p>
+        }
+        <form class="actions" method="post" onSubmit={removal.submit}>
+          <button class="desk-button desk-button--quiet" type="button" disabled={removal.pending} autofocus onClick={() => confirmation?.close()}>
+            "Cancel"
+          </button>
+          <button class="desk-button" type="submit" disabled={removal.pending}>removal.pending ? "Deleting…" : "Delete draft"</button>
+        </form>
+      </dialog>
+    </>
+  );
+}

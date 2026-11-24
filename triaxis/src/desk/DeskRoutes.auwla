@@ -87,10 +87,8 @@ function analysisTitle(analysis: AnalysisDetail | null): string {
   if (analysis === null) {
     return 'Analysis not found · Triaxis Desk';
   }
-  if (analysis.fields.symbol === '') {
-    return `Analysis #${analysis.id} · Triaxis Desk`;
-  }
-  return `${analysis.fields.symbol} · Triaxis Desk`;
+  const name = analysis.fields.title || analysis.fields.symbol || `Analysis #${analysis.id}`;
+  return `${name} · Triaxis Desk`;
 }
 
 /** `/desk/analyses/:id`: one analysis, editable by its author or an admin. */
