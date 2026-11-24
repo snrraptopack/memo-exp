@@ -68,24 +68,7 @@ app.post('/api/auth/*', ({ request }) => authRoutes.fetch(request));
 app.post('/desk/sign-out', ({ request }) => leaveDesk(request));
 app.post('/sign-out', ({ request }) => leaveMembers(request));
 
-app.ssr('/', App);
-app.ssr('/desk', App, { delivery: 'buffer' });
-app.ssr('/desk/drafts', App, { delivery: 'buffer' });
-app.ssr('/desk/sign-in', App, { delivery: 'buffer' });
-app.ssr('/desk/analyses/:id', App, { delivery: 'buffer' });
-app.ssr('/desk/payments', App, { delivery: 'buffer' });
-app.ssr('/desk/invitations', App, { delivery: 'buffer' });
-app.ssr('/analyst-invite/:token', App, { delivery: 'buffer' });
-app.ssr('/pricing', App, { delivery: 'buffer' });
-app.ssr('/sign-in', App, { delivery: 'buffer' });
-app.ssr('/sign-up', App, { delivery: 'buffer' });
-app.ssr('/verify-email', App, { delivery: 'buffer' });
-app.ssr('/forgot-password', App, { delivery: 'buffer' });
-app.ssr('/reset-password', App, { delivery: 'buffer' });
-app.ssr('/signals', App, { delivery: 'buffer' });
-app.ssr('/exchanges', App, { delivery: 'buffer' });
-app.ssr('/subscribe', App, { delivery: 'buffer' });
-app.ssr('/subscribe/crypto/:id', App, { delivery: 'buffer' });
+app.ssr(App);
 
 startCryptoPaymentChecks();
 
