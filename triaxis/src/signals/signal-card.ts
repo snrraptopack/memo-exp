@@ -22,6 +22,7 @@ export interface SignalCardData {
   entry: string;
   stop: string;
   targets: string[];
+  note?: string;
   aiReview?: { platform: string; review: SignalReview };
 }
 
@@ -47,6 +48,7 @@ export function signalCardFromDraft(fields: SignalFields, review?: SignalReview)
     entry: fields.entry,
     stop: fields.stop,
     targets: [...fields.targets],
+    note: fields.note.trim(),
     aiReview: review?.verdict === 'Ready to post' ? { platform: fields.aiPlatform, review } : undefined,
   };
 }

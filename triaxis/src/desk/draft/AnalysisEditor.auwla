@@ -546,7 +546,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
             <section class="desk-row" aria-labelledby="note-heading">
               <div class="desk-row__head">
                 <h2 id="note-heading">"Analyst note"</h2>
-                <p>"Optional context for the idea."</p>
+                <p>"Optional context that appears on the published card."</p>
               </div>
               <div>
                 <textarea name="note" aria-labelledby="note-heading" aria-describedby="note-hint" rows={3} maxlength={500}
@@ -583,7 +583,7 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
                 <span>"Updates as you type"</span>
               }
             </div>
-            <SignalCardPreview card=card review={editable ? liveReview : saved.review}
+            <SignalCardPreview card=card rejected={liveReview.verdict === 'Rejected'}
               signalId={saved.published?.id ?? null} publishedAt={saved.published?.publishedAt ?? null} />
             if (saved.published && saved.published.card.aiReview) {
               <p class="posted" role="status">"Posted as {saved.published.id}. Members who hold this axis can see it."</p>

@@ -1,9 +1,6 @@
-import type { SignalReview } from '../desk/draft/model/signal-review';
 import { formatSignalTime, type SignalCardData } from './signal-card';
 
 <style>
-  /* The card follows the real 1080 x 1080 score card: square, and scaled to its column
-     with container units, so the preview is the card in miniature. */
   .frame {
     container-type: inline-size;
   }
@@ -14,15 +11,15 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
     --faint: #f3ede41f;
     --pass: #4fbf7f;
     --loss: #e4614f;
-    --warn: #eda100;
 
     position: relative;
     isolation: isolate;
-    display: grid;
-    grid-template-rows: auto auto 1fr auto auto;
-    gap: 4.2cqi;
-    aspect-ratio: 1;
-    padding: 6.5cqi;
+    display: flex;
+    flex-direction: column;
+    gap: 3.6cqi;
+    box-sizing: border-box;
+    min-height: 100cqi;
+    padding: 6.5cqi 6.5cqi 3cqi;
     overflow: hidden;
     border-radius: 1.6cqi;
     background: #0d0b0a;
@@ -147,7 +144,7 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
     display: grid;
     grid-template-columns: minmax(0, 1fr) 7cqi;
     gap: 4cqi;
-    min-height: 0;
+    flex: 1;
     padding-block: 3cqi;
     border-block: 1px solid var(--faint);
   }
@@ -166,6 +163,8 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
     grid-template-columns: 11cqi minmax(0, 1fr) auto;
     align-items: baseline;
     gap: 2cqi;
+    padding: .65cqi 1.4cqi;
+    border: 1px solid transparent;
     font-family: var(--desk-mono);
   }
 
@@ -194,6 +193,14 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
     color: var(--loss);
   }
 
+  .level[data-kind="entry"] {
+    border-color: var(--on-night);
+    border-style: dotted;
+    border-radius: 1cqi;
+    background: #f3ede40d;
+  }
+
+  .level[data-kind="entry"] span:first-child,
   .level[data-kind="entry"] strong {
     color: #fff;
   }
@@ -237,41 +244,30 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
   .tick[data-kind="stop"] { background: var(--loss); }
   .tick[data-kind="entry"] { background: #fff; }
 
-  /* The checks the card was posted with. */
-  .checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1.6cqi 4cqi;
+  .analyst-note {
+    padding: 2.6cqi 3cqi;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: 0 1cqi 1cqi 0;
+    background: #f3ede40d;
+  }
+
+  .analyst-note h4 {
+    margin: 0 0 1.25cqi;
+    color: var(--accent);
+    font-family: var(--desk-mono);
+    font-size: max(.65rem, 2.4cqi);
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .analyst-note p {
     margin: 0;
-    padding: 0;
-    list-style: none;
+    font-size: clamp(.8125rem, 3cqi, 1.125rem);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
   }
-
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 1.6cqi;
-    font-size: 2.9cqi;
-  }
-
-  .check::before {
-    display: grid;
-    place-items: center;
-    width: 3.6cqi;
-    height: 3.6cqi;
-    border-radius: 50%;
-    background: var(--mark);
-    color: #0d0b0a;
-    font-size: 2.3cqi;
-    font-weight: 800;
-    content: var(--glyph);
-    transition: background-color .3s ease;
-  }
-
-  .check[data-status="pass"] { --mark: var(--pass); --glyph: "✓"; }
-  .check[data-status="warning"] { --mark: var(--warn); --glyph: "!"; }
-  .check[data-status="fail"] { --mark: var(--loss); --glyph: "✕"; }
-  .check[data-status="pending"] { --mark: #f3ede433; --glyph: ""; color: var(--muted); }
 
   .foot {
     display: flex;
@@ -317,11 +313,7 @@ import { formatSignalTime, type SignalCardData } from './signal-card';
   }
 
   .disclaimer {
-    position: absolute;
-    right: 6.5cqi;
-    bottom: 2.4cqi;
-    left: 6.5cqi;
-    margin: 0;
+    margin: -1.4cqi 0 0;
     font-size: 2cqi;
     text-align: center;
   }
@@ -450,20 +442,19 @@ function ladderOf(levels: Level[]) {
 
 interface PreviewProps {
   card: SignalCardData;
-  review?: SignalReview;
+  rejected?: boolean;
   signalId: string | null;
   publishedAt: string | null;
 }
 
 /** The score card as members will see it. Before posting it carries a draft seal. */
-export function SignalCardPreview({ card, review, signalId, publishedAt }: PreviewProps) {
+export function SignalCardPreview({ card, rejected = false, signalId, publishedAt }: PreviewProps) {
   const levels = levelsOf(card);
   const ladder = ladderOf(levels);
   const side = sideOf(card.direction);
   const entryType = entryTypeLabel(card.entryType);
   const posted = signalId !== null && publishedAt !== null;
-  const rejected = !posted && review?.verdict === 'Rejected';
-  const checks = review?.checks ?? [];
+  const blocked = !posted && rejected;
 
   return (
     <div class="frame">
@@ -486,7 +477,7 @@ export function SignalCardPreview({ card, review, signalId, publishedAt }: Previ
           }
         </div>
 
-        if (rejected) {
+        if (blocked) {
           <p>"Rejected · resolve the failed checks before posting."</p>
         } else {
           <div class="body">
@@ -513,11 +504,12 @@ export function SignalCardPreview({ card, review, signalId, publishedAt }: Previ
           </div>
         }
 
-        <ul class="checks" aria-label="Checks">
-          for (const check of checks) {
-            <li key={check.label} class="check" data-status={check.status}>check.label</li>
-          }
-        </ul>
+        if (card.note) {
+          <section class="analyst-note" aria-label="Analyst note">
+            <h4>"Analyst note"</h4>
+            <p>card.note</p>
+          </section>
+        }
 
         <footer class="foot">
           <div class="foot__id">
