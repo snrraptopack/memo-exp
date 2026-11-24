@@ -2,11 +2,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import { eq } from 'drizzle-orm';
 import { cryptoInvoices } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
-import { decidePayment, listMemberPayments, submitPayment } from '../server/members/payments';
 import { subscriptionExpiries } from '../server/members/subscriptions';
+import { submitPayment } from '../server/payments/claims';
 import { openCryptoInvoice, queueCryptoTransfer, readCryptoInvoice } from '../server/payments/crypto/invoices';
-import { reconcileCryptoTransfers } from '../server/payments/crypto/reconcile';
+import { readCheckedCryptoInvoice } from '../server/payments/crypto/reconcile';
 import { checkTronTransfer, tronAddress } from '../server/payments/crypto/tron';
+import { listMemberPayments } from '../server/payments/ledger';
+import { decidePayment } from '../server/payments/review';
 import type { StaffMember } from '../src/desk/analysis';
 import type { Member } from '../src/members/membership';
 
@@ -68,14 +70,23 @@ test('waits for finality, rejects a copied hash and activates the purchased axis
   expect(queueCryptoTransfer(second.userId, second.id, hash)).toEqual({ id: second.id });
 
   const fetchReceipt = spyOn(globalThis, 'fetch').mockImplementation(replyWith({}));
-  await reconcileCryptoTransfers(now + 100);
+  expect(await readCheckedCryptoInvoice(second.userId, first.id, now + 100)).toBeNull();
+  expect(fetchReceipt).not.toHaveBeenCalled();
+  await readCheckedCryptoInvoice(first.userId, first.id, now + 100);
+  await readCheckedCryptoInvoice(first.userId, first.id, now + 1_000);
+  expect(fetchReceipt).toHaveBeenCalledTimes(1);
   expect(readCryptoInvoice(first.userId, first.id)).toHaveProperty('status', 'checking');
   expect(listMemberPayments(first.userId)).toHaveLength(0);
 
   fetchReceipt.mockImplementation(replyWith({
     id: hash, blockTimeStamp: now + 1_000, receipt: { result: 'SUCCESS' }, log: [transfer(first.amountUnits)],
   }));
-  await Promise.all([reconcileCryptoTransfers(now + 16_000), reconcileCryptoTransfers(now + 16_000)]);
+  await Promise.all([
+    readCheckedCryptoInvoice(first.userId, first.id, now + 16_000),
+    readCheckedCryptoInvoice(first.userId, first.id, now + 16_000),
+    readCheckedCryptoInvoice(second.userId, second.id, now + 16_000),
+  ]);
+  expect(fetchReceipt).toHaveBeenCalledTimes(3);
   expect(fetchReceipt.mock.calls[0]?.[0]).toBe('https://api.trongrid.io/walletsolidity/gettransactioninfobyid');
 
   expect(readCryptoInvoice(first.userId, first.id)).toHaveProperty('status', 'paid');
@@ -124,7 +135,8 @@ test('credits distinct transfers in the same exchange batch and blocks old manua
     id: hash, blockTimeStamp: now, receipt: { result: 'SUCCESS' },
     log: [transfer(first.amountUnits), transfer(second.amountUnits)],
   }));
-  await reconcileCryptoTransfers(now);
+  await readCheckedCryptoInvoice(first.userId, first.id, now);
+  await readCheckedCryptoInvoice(second.userId, second.id, now);
 
   expect(readCryptoInvoice(first.userId, first.id)).toHaveProperty('status', 'paid');
   expect(readCryptoInvoice(second.userId, second.id)).toHaveProperty('status', 'paid');

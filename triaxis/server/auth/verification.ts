@@ -1,19 +1,62 @@
-import { checkoutQuery, checkoutUrl } from '../../src/members/subscribe/checkout-query';
+import { json } from '@memoized-dom/server';
+import { emailConfigured } from '../email/resend';
+import { authConfigured, getAuth } from './auth';
+import { authRequest, refuse } from './request';
+import { verificationDestination } from './verification-links';
 
-export function verificationDestination(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 256) return '/sign-in';
-  if (value === '/desk/sign-in' || /^\/analyst-invite\/[A-Za-z0-9_-]{43}$/.test(value)) return value;
+export async function resendVerification(request: Request, email: string, destination: string) {
+  if (!authConfigured() || !emailConfigured()) {
+    return refuse('Verification email is temporarily unavailable.', 503);
+  }
 
-  const [path, search] = value.split('?');
-  if (path !== '/sign-in') return '/sign-in';
-  return checkoutUrl('/sign-in', checkoutQuery(new URLSearchParams(search)));
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return refuse('Enter a valid email address.', 400);
+  }
+
+  const response = await getAuth().handler(authRequest(request, '/api/auth/send-verification-email', {
+    email: cleanEmail,
+    callbackURL: verificationDestination(destination),
+  }));
+  await response.body?.cancel();
+
+  if (response.status === 429) {
+    return refuse('Too many attempts. Try again shortly.', 429);
+  }
+
+  if (response.status >= 500) {
+    return refuse('Verification email is temporarily unavailable.', 503);
+  }
+
+  return json({ requested: true as const });
 }
 
-/** Opening the link shows the confirmation page. An explicit submit verifies the address. */
-export function verificationLink(authUrl: string, token: string): string {
-  const source = new URL(authUrl);
-  const url = new URL('/verify-email', source);
+export async function confirmVerification(request: Request, token: string, destination: string) {
+  if (!authConfigured()) {
+    return refuse('Email verification is temporarily unavailable.', 503);
+  }
+
+  if (typeof token !== 'string' || token.length > 2_048 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
+    return refuse('This verification link is invalid. Request a new one.', 400);
+  }
+
+  const url = new URL('/api/auth/verify-email', request.url);
   url.searchParams.set('token', token);
-  url.searchParams.set('next', verificationDestination(source.searchParams.get('callbackURL')));
-  return url.toString();
+
+  const headers = new Headers(request.headers);
+  headers.delete('content-length');
+  headers.delete('content-type');
+
+  const response = await getAuth().handler(new Request(url, { headers }));
+  await response.body?.cancel();
+
+  if (response.status === 429) {
+    return refuse('Too many attempts. Try again shortly.', 429);
+  }
+
+  if (!response.ok) {
+    return refuse('This verification link is invalid or has expired. Request a new one.', 400);
+  }
+
+  return json({ next: verificationDestination(destination) });
 }

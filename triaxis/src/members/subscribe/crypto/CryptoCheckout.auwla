@@ -159,7 +159,7 @@ export function CryptoCheckout({ checkout }: { checkout: Checkout }) {
         <section class="verification" aria-labelledby="hash-heading">
           <h2 id="hash-heading">"Verify your transfer"</h2>
           if (checking) {
-            <p role="status">"Waiting for TRON confirmation. Triaxis will keep checking if you close this page."</p>
+            <p role="status">"Waiting for TRON confirmation. Keep this checkout open for automatic checks, or reopen it later to resume."</p>
             <p class="hash">checkout.hash</p>
           }
           if (checkout.message) {

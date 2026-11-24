@@ -1,4 +1,4 @@
-import { memberOf, requireMember, sameSite } from '../../auth/guards';
+import { memberOf, requireMember } from '../../auth/guards';
 import { define } from '../../define';
 import { demoConnectionsFor, linkDemoExchange, unlinkDemoExchange } from '../../exchanges/connections';
 import { getMember } from '../../members/access';
@@ -14,7 +14,6 @@ export const watchExchangeConnections = define.function({
 });
 
 export const connectDemoExchange = define.function({
-  middleware: [sameSite],
   async post({ state }, exchange: string, credentials: Record<string, unknown>) {
     return await linkDemoExchange(memberOf(state).id, exchange, credentials);
   },
@@ -22,7 +21,6 @@ export const connectDemoExchange = define.function({
 });
 
 export const disconnectDemoExchange = define.function({
-  middleware: [sameSite],
   async post({ state }, exchange: string) {
     return unlinkDemoExchange(memberOf(state).id, exchange);
   },

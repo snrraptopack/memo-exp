@@ -1,11 +1,9 @@
 import { define } from '../../define';
-import { requireStaff, sameSite, staffOf } from '../../auth/guards';
+import { staffOf } from '../../auth/guards';
 import { createAnalysis, deleteAnalysisDraft, publishAnalysis, saveAnalysis } from '../../desk/analyses';
 import { changeSignalAvailability } from '../../desk/availability';
 import { analystDraftsKey, deskDraftsKey } from '../../desk/live';
 import { signalFeedKey } from '../../members/live';
-
-export const middleware = [sameSite, requireStaff];
 
 export const startAnalysis = define.function({
   async post({ state }) {

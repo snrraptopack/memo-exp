@@ -8,7 +8,8 @@ import { createAnalysis, deleteAnalysisDraft, listAnalysisDrafts, listPublishedA
 import { changeSignalAvailability } from '../server/desk/availability';
 import { accessFor, signalsFor } from '../server/members/access';
 import { readFeed } from '../server/members/feed';
-import { decidePayment, submitPayment } from '../server/members/payments';
+import { submitPayment } from '../server/payments/claims';
+import { decidePayment } from '../server/payments/review';
 import { subscriptionExpiries } from '../server/members/subscriptions';
 import type { StaffMember } from '../src/desk/analysis';
 import { emptyFields } from '../src/desk/draft/model/signal-fields';

@@ -1,21 +1,23 @@
-import { requireAdmin, requireStaff, sameSite, staffOf } from '../../auth/guards';
+import { getAnalyst } from '../../auth/auth';
+import { requireAdmin, requireStaff, staffOf } from '../../auth/guards';
 import { define } from '../../define';
-import { reviewClaim } from '../../members/payment-workflow';
-import { paymentQueueKey, readPaymentQueue } from '../../members/payments';
+import { listPaymentsForReview } from '../../payments/ledger';
+import { paymentQueueKey } from '../../payments/live';
+import { decidePayment } from '../../payments/review';
 
 export const middleware = [requireStaff, requireAdmin];
 
 export const watchPaymentQueue = define.function({
   async get({ request }) {
-    return await readPaymentQueue(request);
+    const staff = await getAnalyst(request);
+    return staff?.role === 'admin' ? listPaymentsForReview() : null;
   },
   live: () => paymentQueueKey,
 });
 
 export const decideMemberPayment = define.function({
-  middleware: [sameSite],
   async post({ state }, id: number, decision: 'approved' | 'rejected') {
-    return reviewClaim(id, decision, staffOf(state));
+    return decidePayment(id, decision, staffOf(state));
   },
   updates: () => paymentQueueKey,
 });

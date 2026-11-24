@@ -1,9 +1,9 @@
 import { define } from '../../define';
-import { memberOf, requireMember, sameSite } from '../../auth/guards';
-import { claimForMember } from '../../members/payment-workflow';
-import { paymentQueueKey } from '../../members/payments';
+import { memberOf, requireMember } from '../../auth/guards';
+import { claimForMember } from '../../payments/claims';
+import { paymentQueueKey } from '../../payments/live';
 
-export const middleware = [sameSite, requireMember];
+export const middleware = [requireMember];
 
 export const claimPayment = define.function({
   async post({ state }, planId: string, axis: string, method: string, reference: string) {

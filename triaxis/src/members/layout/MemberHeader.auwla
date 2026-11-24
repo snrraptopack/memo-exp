@@ -1,4 +1,5 @@
 import { route } from '@memoized-dom/router';
+import { SignOutForm } from '../../auth/SignOutForm.auwla';
 import type { Member } from '../membership';
 import { Wordmark } from '../../brand/Wordmark.auwla';
 import { StaffBadge } from '../../desk/StaffBadge.auwla';
@@ -187,9 +188,7 @@ export function MemberHeader({ member }: { member: Member | null }) {
           } else {
             <span class="identity"><StaffBadge member={{ id: member.id, name: member.name, role: 'analyst' }} /></span>
           }
-          <form method="post" action="/sign-out">
-            <button class="desk-button desk-button--quiet" type="submit">"Sign out"</button>
-          </form>
+          <SignOutForm destination="/" />
         } else {
           <a class="desk-button" route-to="/pricing">"Get started"</a>
         }

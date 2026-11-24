@@ -7,7 +7,7 @@ import { sendEmail } from '../email/resend';
 import { passwordResetEmail, verificationEmail } from '../email/templates';
 import { verifyRecoveredEmail } from './accounts';
 import { passwordResetLink } from './recovery-links';
-import { verificationLink } from './verification';
+import { verificationLink } from './verification-links';
 import type { StaffMember, StaffRole } from '../../src/desk/analysis';
 
 // Staff roles for Better Auth's admin plugin. Admins keep the plugin's account management;
@@ -65,9 +65,7 @@ function createAuth() {
     database: triaxisDatabase().$client,
     emailAndPassword: {
       enabled: true,
-      // Members sign up through `registerMember` (server/auth/routes.ts); the public
-      // /api/auth route forwards only sign-in and sign-out. New accounts take the plain
-      // `user` role, so a sign-up can never reach the desk.
+      // registerMember creates ordinary member accounts through the sign-up server function.
       disableSignUp: false,
       minPasswordLength: 12,
       requireEmailVerification: true,
@@ -123,8 +121,4 @@ export async function getAnalyst(request: Request): Promise<StaffMember | null> 
   const user = session?.user;
   if (!user?.emailVerified || !isStaffRole(user.role)) return null;
   return { id: user.id, name: user.name || user.email, role: user.role };
-}
-
-export async function isAnalyst(request: Request) {
-  return (await getAnalyst(request)) !== null;
 }

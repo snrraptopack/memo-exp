@@ -1,8 +1,5 @@
-import { sameSite } from '../../auth/guards';
-import { confirmVerification, resendVerification } from '../../auth/routes';
+import { confirmVerification, resendVerification } from '../../auth/verification';
 import { define } from '../../define';
-
-export const middleware = [sameSite];
 
 export const verifyEmailAddress = define.function({
   async post({ request }, token: string, destination: string) {

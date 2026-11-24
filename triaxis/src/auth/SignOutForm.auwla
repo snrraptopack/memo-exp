@@ -1,0 +1,26 @@
+import { navigate } from '@memoized-dom/router';
+import { signOut } from '#server-functions';
+
+export function SignOutForm({ destination }: { destination: '/' | '/desk/sign-in' }) {
+  const form = $forms(async () => {
+    await signOut();
+
+    navigate(destination, { replace: true });
+  });
+
+  return (
+    <form onSubmit={form.submit}>
+      <button class="desk-button desk-button--quiet" type="submit" disabled={form.pending}>
+        if (form.pending) {
+          "Signing out…"
+        } else {
+          "Sign out"
+        }
+      </button>
+
+      if (form.errors.length) {
+        <p role="alert">form.errors[0]?.message</p>
+      }
+    </form>
+  );
+}
