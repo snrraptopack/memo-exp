@@ -1,17 +1,7 @@
 import { createAnalystInvitation } from '#server-functions';
-import { redirectRoute } from '@memoized-dom/router';
-import { getAnalyst } from '#server/auth/auth';
-import { DeskShell } from '../layout/DeskShell.auwla';
 import { formatSignalTime } from '../../signals/signal-card';
 
 export function AnalystInvitations() {
-  const staff = $routed(async ({ request }) => {
-    const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
-    if (staff.role !== 'admin') return redirectRoute('/desk');
-    return staff;
-  });
-
   const invitation = $forms(async (fields: FormData) => {
     return await createAnalystInvitation(String(fields.get('email') ?? ''));
   });
@@ -23,45 +13,42 @@ export function AnalystInvitations() {
   }
 
   return (
-    <DeskShell staff=staff>
-      <head><title>"Analyst invitations · Triaxis Desk"</title></head>
-      <section class="invitations" aria-labelledby="invitation-title">
-        <h1 id="invitation-title">"Invite an analyst"</h1>
-        <p>"The recipient can use their existing Triaxis account or create one with the invited email address."</p>
-        <form class="invite-form" method="post" onSubmit={invitation.submit}>
+    <section class="invitations" aria-labelledby="invitation-title">
+      <h2 id="invitation-title">"Invite an analyst"</h2>
+      <p>"The recipient can use their existing Triaxis account or create one with the invited email address."</p>
+      <form class="invite-form" method="post" onSubmit={invitation.submit}>
+        <label class="desk-label">
+          "Email address"
+          <input name="email" type="email" autocomplete="email" maxlength={254} required />
+        </label>
+        <button class="desk-button" type="submit" disabled={invitation.pending}>
+          invitation.pending ? "Creating invitation…" : "Invite analyst"
+        </button>
+      </form>
+      if (invitation.errors.length > 0) {
+        <p class="invite-error" role="alert">invitation.errors[0]?.message</p>
+      } else if (result) {
+        <section class="issued" aria-label="Invitation link">
+          <p role="status">
+            if (result.delivery === 'sent') {
+              "Invitation sent to {result.email}."
+            } else if (result.delivery === 'failed') {
+              "Email delivery failed. Share the invitation link with {result.email}."
+            } else {
+              "Share this invitation link with {result.email}."
+            }
+          </p>
           <label class="desk-label">
-            "Email address"
-            <input name="email" type="email" autocomplete="email" maxlength={254} required />
+            "Private invitation link"
+            <input readonly value={result.url} />
           </label>
-          <button class="desk-button" type="submit" disabled={invitation.pending}>
-            invitation.pending ? "Creating invitation…" : "Invite analyst"
+          <button class="desk-button desk-button--quiet" type="button" onClick={() => copyLink(result.url)}>
+            copied === result.url ? "Copied" : "Copy link"
           </button>
-        </form>
-        if (invitation.errors.length > 0) {
-          <p class="invite-error" role="alert">invitation.errors[0]?.message</p>
-        } else if (result) {
-          <section class="issued" aria-label="Invitation link">
-            <p role="status">
-              if (result.delivery === 'sent') {
-                "Invitation sent to {result.email}."
-              } else if (result.delivery === 'failed') {
-                "Email delivery failed. Share the invitation link with {result.email}."
-              } else {
-                "Share this invitation link with {result.email}."
-              }
-            </p>
-            <label class="desk-label">
-              "Private invitation link"
-              <input readonly value={result.url} />
-            </label>
-            <button class="desk-button desk-button--quiet" type="button" onClick={() => copyLink(result.url)}>
-              copied === result.url ? "Copied" : "Copy link"
-            </button>
-            <p class="expiry">"Expires {formatSignalTime(result.expiresAt)}. Creating another invitation for this email replaces this link."</p>
-          </section>
-        }
-      </section>
-    </DeskShell>
+          <p class="expiry">"Expires {formatSignalTime(result.expiresAt)}. Creating another invitation for this email replaces this link."</p>
+        </section>
+      }
+    </section>
   );
 }
 
@@ -72,11 +59,11 @@ export function AnalystInvitations() {
     gap: 1rem;
   }
 
-  .invitations h1 {
+  .invitations h2 {
     margin: 0;
-    font-size: clamp(2rem, 4vw, 3.5rem);
-    font-weight: 400;
-    letter-spacing: -.06em;
+    font-size: 1.375rem;
+    font-weight: 500;
+    letter-spacing: -.03em;
   }
 
   .invitations p { margin: 0; }

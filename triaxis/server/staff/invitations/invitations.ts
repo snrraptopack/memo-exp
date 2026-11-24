@@ -21,6 +21,14 @@ function findInvitation(database: TriaxisQueries, tokenHash: string) {
   return database.select().from(analystInvitations).where(eq(analystInvitations.tokenHash, tokenHash)).get();
 }
 
+export function revokePendingAnalystInvitations(database: TriaxisQueries, email: string, revokedAt: string) {
+  database.update(analystInvitations).set({ revokedAt }).where(and(
+    eq(analystInvitations.email, email),
+    isNull(analystInvitations.revokedAt),
+    isNull(analystInvitations.acceptedAt),
+  )).run();
+}
+
 export async function inviteAnalyst(request: Request, input: string, staff: StaffMember) {
   if (staff.role !== 'admin') {
     return error({ message: 'Only admins can invite analysts.' }, { status: 403 });
@@ -44,11 +52,7 @@ export async function inviteAnalyst(request: Request, input: string, staff: Staf
     const now = Date.now();
     const issuedAt = new Date(now).toISOString();
     const expiresAt = new Date(now + lifetimeMs).toISOString();
-    database.update(analystInvitations).set({ revokedAt: issuedAt }).where(and(
-      eq(analystInvitations.email, email),
-      isNull(analystInvitations.revokedAt),
-      isNull(analystInvitations.acceptedAt),
-    )).run();
+    revokePendingAnalystInvitations(database, email, issuedAt);
     database.insert(analystInvitations).values({
       tokenHash: invitationHash(token)!, email, invitedBy: staff.id, issuedAt, expiresAt,
     }).run();

@@ -1,5 +1,6 @@
 import { memberOf, requireAdmin, requireMember, requireStaff, sameSite, staffOf } from '../../auth/guards';
 import { define } from '../../define';
+import { analystRosterKey } from '../../staff/analysts';
 import { acceptInvitation, inviteAnalyst } from '../../staff/invitations/invitations';
 
 export const createAnalystInvitation = define.function({
@@ -14,4 +15,5 @@ export const acceptAnalystInvitation = define.function({
   async post({ state }, token: string) {
     return acceptInvitation(token, memberOf(state).id);
   },
+  updates: () => analystRosterKey,
 });
