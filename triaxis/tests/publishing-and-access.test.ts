@@ -3,7 +3,8 @@ import { getMigrations } from 'better-auth/db/migration';
 import { getAuth } from '../server/auth/auth';
 import { analyses, publications } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
-import { createAnalysis, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
+import { createAnalysis, listAnalyses, loadAnalysis, publishAnalysis, saveAnalysis } from '../server/desk/analyses';
+import { changeSignalAvailability } from '../server/desk/availability';
 import { accessFor, signalsFor } from '../server/members/access';
 import { decidePayment, submitPayment } from '../server/members/payments';
 import { subscriptionExpiries } from '../server/members/subscriptions';
@@ -149,4 +150,25 @@ test('the feed shows only reviewed signals for the member’s axes', () => {
   expect(signalsFor(access)).toContainEqual(visible.published);
   expect(signalsFor(access).every(signal => signal.card.axis === 'forex' && signal.card.aiReview)).toBe(true);
   expect(signalsFor(accessFor({ member: { ...member, id: 'visitor' }, role: 'user' }))).toEqual([]);
+});
+
+test('authors can close published signals without rewriting their cards, and the feed carries their availability', () => {
+  const { id } = createAnalysis(analyst);
+  expect(changeSignalAvailability(id, 'expired', analyst)).toHaveProperty('status', 409);
+  saveAnalysis(id, 1, approvedDraft, analyst);
+  const posted = publishAnalysis(id, 2, analyst);
+  if (!('published' in posted) || !posted.published) throw new Error('Expected a published signal');
+
+  expect(posted.published.availability).toBe('active');
+  expect(changeSignalAvailability(id, 'expired', { ...analyst, id: 'another' })).toHaveProperty('status', 403);
+  expect(changeSignalAvailability(id, 'unknown', analyst)).toHaveProperty('status', 400);
+  expect(changeSignalAvailability(id, 'unavailable', analyst)).toEqual({ availability: 'unavailable' });
+  expect(changeSignalAvailability(id, 'expired', admin)).toEqual({ availability: 'expired' });
+
+  expect(loadAnalysis(id)?.published).toEqual({ ...posted.published, availability: 'expired' });
+  expect(listAnalyses().find(analysis => analysis.id === id)).toHaveProperty('availability', 'expired');
+  const access = accessFor({ member: { ...member, id: admin.id }, role: 'admin' });
+  expect(signalsFor(access).find(signal => signal.id === posted.published?.id)).toHaveProperty('availability', 'expired');
+  expect(changeSignalAvailability(id, 'active', analyst)).toEqual({ availability: 'active' });
+  expect(loadAnalysis(id)?.published).toEqual(posted.published);
 });

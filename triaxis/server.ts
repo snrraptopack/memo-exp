@@ -24,7 +24,8 @@ const privateResponse = define.middleware(async (context, next) => {
   const response = await next();
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'private, no-store');
-  if (context.url.pathname.startsWith('/analyst-invite/') || context.url.pathname === '/verify-email') {
+  if (context.url.pathname.startsWith('/analyst-invite/') || context.url.pathname === '/verify-email' ||
+      context.url.pathname === '/reset-password' || context.url.pathname === '/forgot-password') {
     headers.set('Referrer-Policy', 'no-referrer');
   }
   return new Response(response.body, { status: response.status, headers });
@@ -53,6 +54,8 @@ app.use('/subscribe/crypto/*', privateResponse);
 app.use('/sign-in', privateResponse);
 app.use('/sign-up', privateResponse);
 app.use('/verify-email', privateResponse);
+app.use('/forgot-password', privateResponse);
+app.use('/reset-password', privateResponse);
 app.use('/_memoized/routed', privateResponse);
 app.use('/_fn/auth/*', privateResponse);
 app.use('/_fn/desk/*', privateResponse);
@@ -74,6 +77,8 @@ app.ssr('/pricing', App, { delivery: 'buffer' });
 app.ssr('/sign-in', App, { delivery: 'buffer' });
 app.ssr('/sign-up', App, { delivery: 'buffer' });
 app.ssr('/verify-email', App, { delivery: 'buffer' });
+app.ssr('/forgot-password', App, { delivery: 'buffer' });
+app.ssr('/reset-password', App, { delivery: 'buffer' });
 app.ssr('/signals', App, { delivery: 'buffer' });
 app.ssr('/subscribe', App, { delivery: 'buffer' });
 app.ssr('/subscribe/crypto/:id', App, { delivery: 'buffer' });

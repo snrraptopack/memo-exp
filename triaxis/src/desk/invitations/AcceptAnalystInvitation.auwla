@@ -17,7 +17,7 @@ interface InviteFormProps {
 
 function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerification }: InviteFormProps) {
   let authenticated = signedInAsInvitee;
-  let awaitingVerification = needsVerification;
+  let verificationSent = false;
   const destination = `/analyst-invite/${token}`;
   const createAccount = !authenticated && !accountExists;
   const action = authenticated ? 'Accept invitation' : accountExists ? 'Sign in and accept' : 'Create account';
@@ -29,7 +29,7 @@ function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerif
         await memberLogin(email, password);
       } else {
         await signUp(String(fields.get('name') ?? ''), email, password, destination);
-        awaitingVerification = true;
+        verificationSent = true;
         return;
       }
       authenticated = true;
@@ -42,7 +42,9 @@ function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerif
 
   return (
     <>
-      if (awaitingVerification) {
+      if (verificationSent) {
+        <p role="status">"We sent a verification email to " <strong>email</strong> ". Open the link to verify your email and return to this invitation."</p>
+      } else if (needsVerification) {
         <p role="status">"Verify this email address before accepting the invitation. Use the verification link to return here."</p>
         <VerificationRequestForm email=email destination=destination />
       } else {
@@ -59,6 +61,9 @@ function InviteForm({ token, email, accountExists, signedInAsInvitee, needsVerif
             <PasswordField label="Password (at least 12 characters)" autocomplete="new-password" minLength={12} />
           } else if (!authenticated) {
             <PasswordField label="Password" autocomplete="current-password" />
+          }
+          if (accountExists && !authenticated) {
+            <a slot="switch" route-to={{ path: '/forgot-password', query: { next: destination } }}>"Forgot password?"</a>
           }
         </AuthForm>
       }

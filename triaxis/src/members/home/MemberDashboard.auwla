@@ -2,6 +2,7 @@ import { formatDay, paymentStatusLabels, type AxisAccess, type Member, type Memb
 import { axisLabel, findPlan, planLength, planTitle } from '../plans';
 import { formatSignalTime, levelsText, type PublishedSignal } from '../../signals/signal-card';
 import { SignalEntry } from './SignalEntry.auwla';
+import { availabilityLabels } from '../../signals/availability';
 
 <style>
   .title {
@@ -153,6 +154,18 @@ import { SignalEntry } from './SignalEntry.auwla';
     font-size: 1.35rem;
     font-weight: 400;
     letter-spacing: -.035em;
+  }
+
+  .feed-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem 1rem;
+  }
+
+  .older[data-availability="expired"], .older[data-availability="unavailable"] {
+    filter: grayscale(1);
+    background: #efeeeb;
   }
 
   .tabs {
@@ -380,12 +393,16 @@ function paymentPlanLabel(planId: string, axes: string[]): string {
 
 export function MemberDashboard({ member, feed }: { member: Member; feed: MemberFeed }) {
   let axisFilter = 'all';
+  let availabilityFilter = 'active';
   let copiedId = '';
 
   const held = feed.access.filter(entry => entry.active);
   const firstName = member.name.split(' ')[0] ?? member.name;
   // Signals arrive newest first. The newest is shown in full; the earlier ones wait folded.
-  const visible = feed.signals.filter(signal => axisFilter === 'all' || signal.card.axis === axisFilter);
+  const visible = feed.signals.filter(signal =>
+    (axisFilter === 'all' || signal.card.axis === axisFilter) &&
+    (availabilityFilter === 'all' || signal.availability === 'active'),
+  );
   const latest = visible[0];
   const earlier = visible.slice(1);
   const latestPayment = feed.payments.find(payment => payment.status === 'pending') ?? feed.payments[0];
@@ -428,15 +445,26 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
 
       <div class="feed-head">
         <h2>"Signal feed"</h2>
-        if (held.length > 1) {
-          <ul class="tabs" aria-label="Filter by axis">
-            <li><button class="tab" type="button" aria-pressed={axisFilter === 'all'} onClick={() => axisFilter = 'all'}>"All"</button></li>
-            for (const entry of held) {
-              <li key={entry.axis}>
-                <button class="tab" type="button" aria-pressed={axisFilter === entry.axis} onClick={() => axisFilter = entry.axis}>entry.label</button>
-              </li>
+        if (held.length > 0) {
+          <div class="feed-filters">
+            if (held.length > 1) {
+              <ul class="tabs" aria-label="Filter by axis">
+                <li><button class="tab" type="button" aria-pressed={axisFilter === 'all'} onClick={() => axisFilter = 'all'}>"All axes"</button></li>
+                for (const entry of held) {
+                  <li key={entry.axis}>
+                    <button class="tab" type="button" aria-pressed={axisFilter === entry.axis} onClick={() => axisFilter = entry.axis}>entry.label</button>
+                  </li>
+                }
+              </ul>
             }
-          </ul>
+            <label class="desk-label">
+              "Availability"
+              <select onChange={event => availabilityFilter = event.currentTarget.value}>
+                <option value="active" selected={availabilityFilter === 'active'}>"Active signals"</option>
+                <option value="all" selected={availabilityFilter === 'all'}>"All signals"</option>
+              </select>
+            </label>
+          </div>
         }
       </div>
 
@@ -454,9 +482,14 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
           <ul class="earlier" aria-label="Earlier signals">
             for (const signal of earlier) {
               <li key={signal.id}>
-                <details class="older" data-axis={signal.card.axis}>
+                <details class="older" data-axis={signal.card.axis} data-availability={signal.availability}>
                   <summary>
-                    <strong>"{signal.card.symbol} · {signal.card.direction}"</strong>
+                    <strong>
+                      "{signal.card.symbol} · {signal.card.direction}"
+                      if (signal.availability !== 'active') {
+                        " · {availabilityLabels[signal.availability]}"
+                      }
+                    </strong>
                     <time datetime={signal.publishedAt}>"{signal.id} · {formatSignalTime(signal.publishedAt)}"</time>
                     <span class="older__toggle" aria-hidden="true"></span>
                   </summary>
@@ -468,7 +501,7 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
         }
       } else {
         <div class="empty">
-          <h3>"No signals yet"</h3>
+          <h3>availabilityFilter === 'active' ? "No active signals" : "No signals yet"</h3>
           <p>"New signals on your axes appear here as soon as an analyst posts them."</p>
         </div>
       }

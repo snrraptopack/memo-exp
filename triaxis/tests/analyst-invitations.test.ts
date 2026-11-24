@@ -2,8 +2,10 @@ import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { getMigrations } from 'better-auth/db/migration';
 import { eq } from 'drizzle-orm';
 import type { StaffMember } from '../src/desk/analysis';
-import { getAuth } from '../server/auth/auth';
-import { confirmVerification, loginMember, registerMember } from '../server/auth/routes';
+import { getAnalyst, getAuth } from '../server/auth/auth';
+import { prepareExistingOwner } from '../server/auth/owner-setup';
+import { finishPasswordReset, sendPasswordReset } from '../server/auth/recovery';
+import { confirmVerification, loginAnalyst, loginMember, registerMember } from '../server/auth/routes';
 import { analystInvitations, users } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
 import { sendEmail } from '../server/email/resend';
@@ -148,4 +150,48 @@ test('sign-up sends a verification link and grants no session until the email is
   const signedIn = await loginMember(authRequest, email, password);
   expect(signedIn.status).toBe(200);
   expect(signedIn.headers.getSetCookie()).not.toHaveLength(0);
+});
+
+test('the operator can provision an existing email as admin and the owner claims it with a single-use reset link', async () => {
+  const recoveryRequest = new Request(authRequest, { headers: { origin: new URL(request.url).origin, 'x-forwarded-for': '192.0.2.20' } });
+  const user = await account('owner-recovery@example.test');
+  markVerified(user.id);
+  const previousSignIn = await loginMember(recoveryRequest, user.email, 'Invitation-Test-Password');
+  expect(previousSignIn.status).toBe(200);
+  const cookie = previousSignIn.headers.getSetCookie()[0]!.split(';')[0]!;
+  const formerSession = new Headers({ cookie });
+  expect(await getAuth().api.getSession({ headers: formerSession })).toHaveProperty('user.id', user.id);
+
+  await prepareExistingOwner(user.email);
+  expect(await getAuth().api.getSession({ headers: formerSession })).toBeNull();
+  expect((await loginAnalyst(recoveryRequest, user.email, 'Invitation-Test-Password')).status).toBe(401);
+
+  process.env.RESEND_API_KEY = 'test-only-key';
+  process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
+  const delivery = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  const next = '/desk/sign-in';
+  const reset = await sendPasswordReset(recoveryRequest, user.email, next);
+  const unknown = await sendPasswordReset(recoveryRequest, 'unknown-recovery@example.test', next);
+  const emailCall = delivery.mock.calls[0];
+  delivery.mockRestore();
+  delete process.env.RESEND_API_KEY;
+
+  expect(await unknown.json()).toEqual(await reset.json());
+  expect(emailCall?.[0]).toBe('https://api.resend.com/emails');
+  const message = JSON.parse(String(emailCall?.[1]?.body));
+  expect(message.to).toEqual([user.email]);
+  const link = new URL(message.text.match(/https?:\/\/\S+/)[0]);
+  expect(link.pathname).toBe('/reset-password');
+  expect(link.searchParams.get('next')).toBe(next);
+
+  const token = link.searchParams.get('token')!;
+  const password = 'New-Owner-Test-Password';
+  expect(await (await finishPasswordReset(recoveryRequest, token, password, next)).json()).toEqual({ next });
+  expect((await finishPasswordReset(recoveryRequest, token, password, next)).status).toBe(400);
+  const signedIn = await loginAnalyst(recoveryRequest, user.email, password);
+  expect(signedIn.status).toBe(200);
+  const adminCookie = signedIn.headers.getSetCookie()[0]!.split(';')[0]!;
+  expect(await getAnalyst(new Request(request.url, { headers: { cookie: adminCookie } }))).toMatchObject({
+    id: user.id, role: 'admin',
+  });
 });

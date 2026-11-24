@@ -1,6 +1,7 @@
 import { define } from '../define';
 
 export const signalFeedKey = ['signal-feed'] as const;
+export const deskAnalysesKey = [...signalFeedKey, 'desk-analyses'] as const;
 
 export function memberFeedKey(memberId: string) {
   return [...signalFeedKey, memberId] as const;

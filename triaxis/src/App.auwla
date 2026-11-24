@@ -1,5 +1,6 @@
 import './home/motion.auwla';
 import { VerifyEmailPage } from './auth/verification/VerifyEmailPage.auwla';
+import { PasswordResetPage, PasswordResetRequestPage } from './auth/recovery/PasswordResetPages.auwla';
 import { AnalysisPage, AnalystDesk, DeskSignIn, PaymentsPage } from './desk/DeskRoutes.auwla';
 import { AcceptAnalystInvitation } from './desk/invitations/AcceptAnalystInvitation.auwla';
 import { AnalystInvitations } from './desk/invitations/AnalystInvitations.auwla';
@@ -21,6 +22,8 @@ export function App() {
       <MemberSignIn route="/sign-in" />
       <MemberSignUp route="/sign-up" />
       <VerifyEmailPage route="/verify-email" />
+      <PasswordResetRequestPage route="/forgot-password" />
+      <PasswordResetPage route="/reset-password" />
       <MemberApp route="/signals" />
       <MemberSubscribe route="/subscribe" />
       <CryptoCheckoutRoute route="/subscribe/crypto/:id" />

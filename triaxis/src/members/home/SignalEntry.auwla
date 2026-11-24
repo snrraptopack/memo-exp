@@ -1,5 +1,6 @@
 import { formatSignalTime, levelsText, type PublishedSignal } from '../../signals/signal-card';
 import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
+import { availabilityLabels } from '../../signals/availability';
 
 <style>
   .entry {
@@ -13,6 +14,17 @@ import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
     display: grid;
     align-content: start;
     gap: .9rem;
+  }
+
+  .entry[data-availability="expired"], .entry[data-availability="unavailable"] {
+    filter: grayscale(1);
+  }
+
+  .availability {
+    margin: .35rem 0 0;
+    color: var(--desk-muted);
+    font-size: .85rem;
+    font-weight: 600;
   }
 
   .levels h3 {
@@ -60,21 +72,22 @@ import { SignalCardPreview } from '../../signals/SignalCardPreview.auwla';
 /** One posted signal in full: its card beside its levels as copyable text. */
 export function SignalEntry({ signal, copied, onCopy }: { signal: PublishedSignal; copied: boolean; onCopy: (signal: PublishedSignal) => void }) {
   return (
-    <article class="entry" aria-label={signal.id}>
+    <article class="entry" aria-label={signal.id} data-availability={signal.availability}>
       <SignalCardPreview card={signal.card} review={signal.card.aiReview?.review} signalId={signal.id} publishedAt={signal.publishedAt} />
       <div class="levels">
         <div>
           <h3>"{signal.card.symbol} · {signal.card.direction}"</h3>
           <time datetime={signal.publishedAt}>"{signal.id} · {formatSignalTime(signal.publishedAt)}"</time>
+          if (signal.availability !== 'active') {
+            <p class="availability">availabilityLabels[signal.availability]</p>
+          }
         </div>
         <pre aria-label={'Levels for ' + signal.id}>levelsText(signal.card)</pre>
-        <button class="desk-button desk-button--quiet" type="button" onClick={() => onCopy(signal)}>
-          if (copied) {
-            "Copied"
-          } else {
-            "Copy levels"
-          }
-        </button>
+        if (signal.availability === 'active') {
+          <button class="desk-button desk-button--quiet" type="button" onClick={() => onCopy(signal)}>
+            copied ? "Copied" : "Copy levels"
+          </button>
+        }
       </div>
     </article>
   );

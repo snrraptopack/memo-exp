@@ -1,8 +1,8 @@
 import { redirectRoute } from '@memoized-dom/router';
 import { Group } from '@memoized-dom/data';
-import { watchPaymentQueue } from '#server-functions';
+import { watchDeskAnalyses, watchPaymentQueue } from '#server-functions';
 import { authConfigured, getAnalyst } from '#server/auth/auth';
-import { listAnalyses, listAuthors, loadAnalysis } from '#server/desk/analyses';
+import { loadAnalysis } from '#server/desk/analyses';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
 import { PaymentsBoard } from './payments/PaymentsBoard.auwla';
 import { SignInPage } from './auth/SignInPage.auwla';
@@ -34,18 +34,25 @@ import type { AnalysisDetail } from './analysis';
 
 /** `/desk`: every analysis, from every analyst. */
 export function AnalystDesk() {
-  const desk = $routed(async ({ request }) => {
+  const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
     if (!staff) return redirectRoute('/desk/sign-in');
-    return { staff, analyses: listAnalyses(), authors: listAuthors(staff) };
+    return staff;
   });
+  const desk = watchDeskAnalyses();
 
   return (
-    <DeskShell staff={desk.staff}>
+    <DeskShell staff=staff>
       <head>
         <title>"Analyses · Triaxis Desk"</title>
       </head>
-      <AnalysesBoard staff={desk.staff} analyses={desk.analyses} authors={desk.authors} />
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (desk) {
+          <AnalysesBoard staff=staff analyses={desk.analyses} authors={desk.authors} />
+        } else {
+          <a route-to="/desk/sign-in">"Sign in to see analyses"</a>
+        }
+      </Group>
     </DeskShell>
   );
 }

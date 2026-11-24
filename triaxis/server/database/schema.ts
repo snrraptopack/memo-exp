@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 import type { PaymentStatus } from '../../src/members/membership';
 import type { SignalCardData } from '../../src/signals/signal-card';
+import type { SignalAvailability } from '../../src/signals/availability';
 
 // Better Auth owns this table and its migrations. These are the columns Triaxis reads.
 export const users = sqliteTable('user', {
@@ -11,6 +12,22 @@ export const users = sqliteTable('user', {
   emailVerified: integer({ mode: 'boolean' }).notNull(),
   role: text(),
   updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
+});
+
+// Better Auth owns these tables. The operator's owner setup updates an existing credential
+// and revokes older sessions in the same transaction as the role change.
+export const authAccounts = sqliteTable('account', {
+  userId: text().notNull(),
+  providerId: text().notNull(),
+  password: text(),
+  updatedAt: integer({ mode: 'timestamp_ms' }).notNull(),
+});
+
+export const authSessions = sqliteTable('session', { userId: text().notNull() });
+
+export const authVerifications = sqliteTable('verification', {
+  identifier: text().notNull(),
+  value: text().notNull(),
 });
 
 export const analystInvitations = sqliteTable('analyst_invitations', {
@@ -42,6 +59,13 @@ export const publications = sqliteTable('published_signals', {
   publishedAt: text('published_at').notNull(),
   publishedBy: text('published_by').notNull(),
 }, table => [unique().on(table.workspace, table.draftRevision)]);
+
+export const signalAvailability = sqliteTable('signal_availability', {
+  publicationId: integer('publication_id').primaryKey().references(() => publications.id),
+  availability: text().$type<SignalAvailability>().notNull(),
+  updatedAt: text('updated_at').notNull(),
+  updatedBy: text('updated_by').notNull(),
+}, table => [check('signal_availability_value', sql`${table.availability} in ('active', 'unavailable', 'expired')`)]);
 
 export const payments = sqliteTable('payments', {
   id: integer().primaryKey({ autoIncrement: true }),

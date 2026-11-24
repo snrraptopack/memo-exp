@@ -1,6 +1,7 @@
 import { navigate } from '@memoized-dom/router';
 import { startAnalysis } from '#server-functions';
 import { analysisLabel, statusLabels, type AnalysisStatus, type AnalysisSummary, type StaffMember } from '../analysis';
+import { availabilityLabels, signalAvailabilities } from '../../signals/availability';
 import { axes, isAxis, markets } from '../draft/model/signal-fields';
 import { StaffBadge } from '../StaffBadge.auwla';
 
@@ -111,7 +112,7 @@ import { StaffBadge } from '../StaffBadge.auwla';
 
   .filters {
     display: grid;
-    grid-template-columns: repeat(2, minmax(9rem, 1fr)) minmax(12rem, 1.6fr) repeat(2, minmax(8.5rem, .9fr)) auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
     align-items: end;
     gap: .9rem;
     padding: 1.1rem 0 1.4rem;
@@ -231,6 +232,11 @@ import { StaffBadge } from '../StaffBadge.auwla';
 
   .row[data-status="rejected"] .attention {
     color: var(--desk-accent);
+  }
+
+  .row[data-availability="expired"], .row[data-availability="unavailable"] {
+    filter: grayscale(1);
+    background: #efeeeb;
   }
 
   .updated {
@@ -354,6 +360,7 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
   let status: AnalysisStatus | 'all' = 'all';
   let analyst = 'all';
   let market = 'all';
+  let availability = 'all';
   let search = '';
   let from = '';
   let to = '';
@@ -363,6 +370,7 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
     if (analyst === 'mine' && analysis.author.id !== staff.id) return false;
     if (analyst !== 'all' && analyst !== 'mine' && analysis.author.id !== analyst) return false;
     if (market !== 'all' && analysis.axis !== market) return false;
+    if (availability !== 'all' && analysis.availability !== availability) return false;
     if (search.trim() && !analysis.symbol.toLowerCase().includes(search.trim().toLowerCase())) return false;
     const day = analysis.updatedAt.slice(0, 10);
     if (from && day < from) return false;
@@ -371,12 +379,13 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
   });
   const visible = status === 'all' ? filtered : filtered.filter(analysis => analysis.status === status);
   const countOf = (value: AnalysisStatus) => filtered.filter(analysis => analysis.status === value).length;
-  const filtering = status !== 'all' || analyst !== 'all' || market !== 'all' || search !== '' || from !== '' || to !== '';
+  const filtering = status !== 'all' || analyst !== 'all' || market !== 'all' || availability !== 'all' || search !== '' || from !== '' || to !== '';
 
   function clearFilters() {
     status = 'all';
     analyst = 'all';
     market = 'all';
+    availability = 'all';
     search = '';
     from = '';
     to = '';
@@ -447,6 +456,15 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
           </select>
         </label>
         <label class="desk-label">
+          "Availability"
+          <select onChange={event => availability = event.currentTarget.value}>
+            <option value="all" selected={availability === 'all'}>"Any availability"</option>
+            for (const value of signalAvailabilities) {
+              <option key=value value=value selected={availability === value}>availabilityLabels[value]</option>
+            }
+          </select>
+        </label>
+        <label class="desk-label">
           "Asset"
           <input type="search" placeholder="Search, e.g. XAUUSD" value=search onInput={event => search = event.currentTarget.value} />
         </label>
@@ -469,7 +487,6 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
       } else if (visible.length === 0) {
         <div class="empty">
           <h2>"Nothing matches these filters"</h2>
-          <p>"Try another analyst, market or date range."</p>
           <button class="desk-button desk-button--quiet" type="button" onClick=clearFilters>"Clear filters"</button>
         </div>
       } else {
@@ -484,14 +501,14 @@ export function AnalysesBoard({ staff, analyses, authors }: BoardProps) {
           <ul class="list" aria-label="Analyses">
             for (const analysis of visible) {
               <li key={analysis.id}>
-                <a class="row" data-status={analysis.status}
+                <a class="row" data-status={analysis.status} data-availability={analysis.availability ?? undefined}
                   route-to={{ path: '/desk/analyses/:id', params: { id: String(analysis.id) } }}>
                   <span class="asset" data-axis={analysis.axis}>
                     <strong>analysis.symbol || "No asset yet"</strong>
                     <span>"{analysisLabel(analysis.id)} · {marketName(analysis.axis)} · {directionLabel(analysis.axis, analysis.direction)}"</span>
                   </span>
                   <span class="author"><StaffBadge member={analysis.author} /></span>
-                  <span class="status" data-status={analysis.status}>statusLabels[analysis.status]</span>
+                  <span class="status" data-status={analysis.status}>analysis.availability ? availabilityLabels[analysis.availability] : statusLabels[analysis.status]</span>
                   <span class="attention">analysis.attention</span>
                   <span class="updated">formatUpdated(analysis.updatedAt)</span>
                 </a>

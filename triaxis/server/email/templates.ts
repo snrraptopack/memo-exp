@@ -65,3 +65,15 @@ export function verificationEmail(url: string) {
     url,
   });
 }
+
+export function passwordResetEmail(url: string) {
+  return renderEmail({
+    subject: 'Reset your Triaxis password',
+    eyebrow: 'Account security',
+    title: 'Choose a new password',
+    body: 'Use this link to set a new password for your Triaxis account. If you did not request a reset, you can ignore this email.',
+    action: 'Set a new password',
+    expiry: 'This single-use link expires in one hour.',
+    url,
+  });
+}
