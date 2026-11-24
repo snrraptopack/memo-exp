@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { getMigrations } from 'better-auth/db/migration';
+import { eq } from 'drizzle-orm';
 import { getAuth } from '../server/auth/auth';
 import { analyses, publications } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
@@ -196,4 +197,27 @@ test('drafts belong to their analyst and move to the shared board only when publ
   expect(listPublishedAnalyses().find(analysis => analysis.id === ready.id)).toMatchObject({
     author: { id: owner.id }, symbol: approvedDraft.symbol, availability: 'active',
   });
+});
+
+test('published cards keep analyst notes and older cards recover notes from their original revision', () => {
+  const access = accessFor({ member: { ...member, id: admin.id }, role: 'admin' });
+  const note = 'Wait for the retest.\nCancel if the setup breaks.';
+  const { id } = createAnalysis(analyst);
+  saveAnalysis(id, 1, { ...approvedDraft, note }, analyst);
+  const posted = publishAnalysis(id, 2, analyst);
+  if (!('published' in posted) || !posted.published) throw new Error('Expected a published signal');
+
+  const signalId = posted.published.id;
+  expect(posted.published.card.note).toBe(note);
+  expect(signalsFor(access).find(signal => signal.id === signalId)?.card.note).toBe(note);
+
+  const { note: _, ...legacyCard } = posted.published.card;
+  triaxisDatabase().update(publications).set({ snapshot: legacyCard })
+    .where(eq(publications.workspace, `analysis:${id}`)).run();
+  expect(loadAnalysis(id)?.published?.card.note).toBe(note);
+  expect(signalsFor(access).find(signal => signal.id === signalId)?.card.note).toBe(note);
+
+  triaxisDatabase().update(analyses).set({ revision: 3 }).where(eq(analyses.id, id)).run();
+  expect(loadAnalysis(id)?.published?.card.note).toBeUndefined();
+  expect(signalsFor(access).find(signal => signal.id === signalId)?.card.note).toBeUndefined();
 });

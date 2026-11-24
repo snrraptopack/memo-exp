@@ -117,7 +117,10 @@ export function loadAnalysis(id: number, database: TriaxisQueries = triaxisDatab
   if (!row) return null;
 
   const { fields, review } = reviewOf(row.analysis);
-  const published = row.publication ? publicationFromRow(row.publication, row.availability?.availability ?? null) : null;
+  const originalNote = row.publication?.draftRevision === row.analysis.revision ? fields.note : undefined;
+  const published = row.publication
+    ? publicationFromRow(row.publication, row.availability?.availability ?? null, originalNote)
+    : null;
 
   return {
     id: row.analysis.id,
