@@ -150,8 +150,7 @@ function currentPage(isCurrent: boolean): 'page' | undefined {
 /**
  * The member area's header: the member and their pages, or sign-in links for a visitor.
  * Staff get the desk's own links here too (the same ones `DeskHeader` shows), so an admin
- * reaches Payments from any page in one click. Admins hold every axis for life, so they get
- * no Plans link.
+ * reaches Payments from any page in one click. Staff already have access to every axis.
  */
 export function MemberHeader({ member }: { member: Member | null }) {
   const path = route.pathname;
@@ -168,11 +167,11 @@ export function MemberHeader({ member }: { member: Member | null }) {
             <a class="nav-link" route-to="/desk/drafts">"Drafts"</a>
             if (member.staffRole === 'admin') {
               <a class="nav-link" href="/desk/payments">"Payments"</a>
-              <a class="nav-link" route-to="/desk/invitations">"Invitations"</a>
+              <a class="nav-link" route-to="/desk/invitations">"Analysts"</a>
             }
           }
           <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>
-          if (member.staffRole !== 'admin') {
+          if (!member.staffRole) {
             <a class="nav-link" route-to="/pricing" aria-current={currentPage(onPlans)}>"Plans"</a>
           }
         } else {

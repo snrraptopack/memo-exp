@@ -1,0 +1,111 @@
+import { Group } from '@memoized-dom/data';
+import { revokeAnalyst, watchAnalysts } from '#server-functions';
+import { LoadingSection, RequestFailure } from '../../shared/ui/LiveSection.auwla';
+import { StaffBadge } from '../StaffBadge.auwla';
+
+export function AnalystRoster() {
+  const analysts = watchAnalysts();
+  let selectedId = '';
+  const revocation = $forms(async (fields: FormData) => {
+    const result = await revokeAnalyst(String(fields.get('analyst') ?? ''));
+    selectedId = '';
+    return result;
+  });
+
+  return (
+    <section class="roster" aria-labelledby="roster-heading">
+      <h2 id="roster-heading">"Current analysts"</h2>
+      if (revocation.errors.length > 0) {
+        <p class="roster-error" role="alert">revocation.errors[0]?.message</p>
+      } else if (revocation.result) {
+        <p role="status">"Analyst access revoked for {revocation.result.name}."</p>
+      }
+      <Group suspend pending=LoadingSection error=RequestFailure>
+        if (analysts === null) {
+          <p role="status">"An active admin session is required to view analysts."</p>
+        } else if (analysts.length === 0) {
+          <p class="empty-roster">"No analyst accounts yet."</p>
+        } else {
+          <ul>
+            for (const analyst of analysts) {
+              <li key={analyst.id}>
+                <div class="analyst-identity">
+                  <StaffBadge member={{ id: analyst.id, name: analyst.name || analyst.email, role: 'analyst' }} />
+                  <span>analyst.email</span>
+                </div>
+                if (selectedId === analyst.id) {
+                  <form method="post" onSubmit={revocation.submit}>
+                    <input type="hidden" name="analyst" value={analyst.id} />
+                    <p>"This account will lose desk access and become a regular member."</p>
+                    <button class="desk-button desk-button--quiet" type="button" disabled={revocation.pending} onClick={() => selectedId = ''}>
+                      "Cancel"
+                    </button>
+                    <button class="desk-button" type="submit" disabled={revocation.pending}>
+                      revocation.pending ? "Revoking…" : "Confirm revocation"
+                    </button>
+                  </form>
+                } else {
+                  <button class="desk-button desk-button--quiet" type="button" disabled={revocation.pending} onClick={() => selectedId = analyst.id}>
+                    "Revoke access"
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </Group>
+    </section>
+  );
+}
+
+<style>
+  .roster h2 {
+    margin: 0 0 1rem;
+    font-size: 1.375rem;
+    font-weight: 500;
+    letter-spacing: -.03em;
+  }
+
+  .roster ul {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--desk-rule);
+    list-style: none;
+  }
+
+  .roster li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1rem;
+    padding: .875rem 0;
+    border-bottom: 1px solid var(--desk-rule);
+  }
+
+  .analyst-identity {
+    display: grid;
+    gap: .35rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .analyst-identity > span, .empty-roster, .roster form p {
+    color: var(--desk-muted);
+    font-size: .875rem;
+  }
+
+  .roster form {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+  }
+
+  .roster form p {
+    flex-basis: 100%;
+    margin: 0 0 .25rem;
+  }
+
+  .roster-error { color: var(--desk-accent); }
+</style>

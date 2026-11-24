@@ -169,7 +169,7 @@ export function DeskHeader({ staff, section }: { staff: StaffMember | null; sect
           <a class="nav-link" href="/desk/drafts" aria-current={currentPage(onDrafts)}>"Drafts"</a>
           if (staff.role === 'admin') {
             <a class="nav-link" href="/desk/payments" aria-current={currentPage(path === '/desk/payments')}>"Payments"</a>
-            <a class="nav-link" route-to="/desk/invitations">"Invitations"</a>
+            <a class="nav-link" route-to="/desk/invitations" aria-current={currentPage(path === '/desk/invitations')}>"Analysts"</a>
           }
           <a class="nav-link" href="/signals">"Signals"</a>
         } else {

@@ -1,0 +1,47 @@
+import { redirectRoute } from '@memoized-dom/router';
+import { getAnalyst } from '#server/auth/auth';
+import { AnalystInvitations } from '../invitations/AnalystInvitations.auwla';
+import { DeskShell } from '../layout/DeskShell.auwla';
+import { AnalystRoster } from './AnalystRoster.auwla';
+
+export function AnalystManagement() {
+  const staff = $routed(async ({ request }) => {
+    const staff = await getAnalyst(request);
+    if (!staff) return redirectRoute('/desk/sign-in');
+    if (staff.role !== 'admin') return redirectRoute('/desk');
+    return staff;
+  });
+
+  return (
+    <DeskShell staff=staff>
+      <head><title>"Analysts · Triaxis Desk"</title></head>
+      <h1 class="analysts-title">"Analysts"</h1>
+      <div class="analysts-layout">
+        <AnalystRoster />
+        <AnalystInvitations />
+      </div>
+    </DeskShell>
+  );
+}
+
+<style>
+  .analysts-title {
+    margin: 0 0 1.5rem;
+    font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+    font-weight: 400;
+    letter-spacing: -.07em;
+  }
+
+  .analysts-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(2rem, 5vw, 4rem);
+  }
+
+  @media (min-width: 55rem) {
+    .analysts-layout {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+  }
+</style>

@@ -10,6 +10,8 @@ import { analystInvitations, users } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
 import { sendEmail } from '../server/email/resend';
 import { analystInvitationEmail } from '../server/email/templates';
+import { getMember } from '../server/members/access';
+import { listAnalysts, revokeAnalystRole } from '../server/staff/analysts';
 import { acceptInvitation, inviteAnalyst, viewAnalystInvitation } from '../server/staff/invitations/invitations';
 
 const request = new Request('http://127.0.0.1:3070/analyst-invite');
@@ -101,6 +103,37 @@ test('new accounts can accept a replacement invitation while revoked and expired
     .where(eq(analystInvitations.email, later.email)).run();
   expect(await viewAnalystInvitation(request, expired)).toBeNull();
   expect(acceptInvitation(expired, later.id)).toHaveProperty('status', 404);
+});
+
+test('admins can revoke analyst access without removing the member account', async () => {
+  const member = await account('revoke-analyst@example.test');
+  markVerified(member.id);
+  const pending = await issue(member.email);
+  triaxisDatabase().update(users).set({ role: 'analyst' }).where(eq(users.id, member.id)).run();
+
+  const adminAccount = await account('revoke-admin@example.test');
+  triaxisDatabase().update(users).set({ role: 'admin' }).where(eq(users.id, adminAccount.id)).run();
+  expect(listAnalysts()).toContainEqual({ id: member.id, name: member.name, email: member.email });
+  expect(listAnalysts().some(analyst => analyst.id === adminAccount.id)).toBe(false);
+
+  const session = await getAuth().api.signInEmail({
+    body: { email: member.email, password: 'Invitation-Test-Password' }, asResponse: true,
+  });
+  const cookie = session.headers.getSetCookie()[0]!.split(';')[0]!;
+  const signedIn = new Request(request.url, { headers: { cookie } });
+  expect(await getAnalyst(signedIn)).toHaveProperty('role', 'analyst');
+
+  expect(revokeAnalystRole({ ...admin, role: 'analyst' }, member.id)).toHaveProperty('status', 403);
+  expect(revokeAnalystRole(admin, adminAccount.id)).toHaveProperty('status', 409);
+  expect(revokeAnalystRole(admin, member.id)).toEqual({ name: member.name });
+  expect(listAnalysts().some(analyst => analyst.id === member.id)).toBe(false);
+  expect(revokeAnalystRole(admin, member.id)).toHaveProperty('status', 409);
+  expect(acceptInvitation(pending, member.id)).toHaveProperty('status', 404);
+  expect(await getAnalyst(signedIn)).toBeNull();
+  expect(await getMember(signedIn)).toMatchObject({ member: { id: member.id, staffRole: null }, role: 'user' });
+
+  const replacement = await issue(member.email);
+  expect(acceptInvitation(replacement, member.id)).toEqual({ accepted: true });
 });
 
 test('delivery uses the configured Resend sender and reports provider failure', async () => {
