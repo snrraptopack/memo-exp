@@ -6,6 +6,7 @@ import { AnalystManagement } from './desk/analysts/AnalystManagement.auwla';
 import { AcceptAnalystInvitation } from './desk/invitations/AcceptAnalystInvitation.auwla';
 import { MarketHome } from './home/MarketHome.auwla';
 import { MemberApp, MemberSignIn, MemberSignUp, MemberSubscribe, PricingRoute } from './members/MemberRoutes.auwla';
+import { ExchangeConnectionsPage } from './members/exchanges/ExchangeConnectionsPage.auwla';
 import { CryptoCheckoutRoute } from './members/subscribe/crypto/CryptoCheckoutRoute.auwla';
 
 export function App() {
@@ -26,6 +27,7 @@ export function App() {
       <PasswordResetRequestPage route="/forgot-password" />
       <PasswordResetPage route="/reset-password" />
       <MemberApp route="/signals" />
+      <ExchangeConnectionsPage route="/exchanges" />
       <MemberSubscribe route="/subscribe" />
       <CryptoCheckoutRoute route="/subscribe/crypto/:id" />
     </>

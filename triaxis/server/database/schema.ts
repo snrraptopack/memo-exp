@@ -3,6 +3,7 @@ import { check, index, integer, sqliteTable, text, unique } from 'drizzle-orm/sq
 import type { PaymentStatus } from '../../src/members/membership';
 import type { SignalCardData } from '../../src/signals/signal-card';
 import type { SignalAvailability } from '../../src/signals/availability';
+import type { ExchangeId } from '../../src/members/exchanges/exchanges';
 
 // Better Auth owns this table and its migrations. These are the columns Triaxis reads.
 export const users = sqliteTable('user', {
@@ -24,6 +25,13 @@ export const authAccounts = sqliteTable('account', {
 });
 
 export const authSessions = sqliteTable('session', { userId: text().notNull() });
+
+export const demoExchangeConnections = sqliteTable('demo_exchange_connections', {
+  memberId: text('member_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  exchange: text().$type<ExchangeId>().notNull(),
+  keySuffix: text('key_suffix').notNull(),
+  sealedCredentials: text('sealed_credentials').notNull(),
+}, table => [unique().on(table.memberId, table.exchange)]);
 
 export const authVerifications = sqliteTable('verification', {
   identifier: text().notNull(),

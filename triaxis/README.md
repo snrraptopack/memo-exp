@@ -55,6 +55,16 @@ A confirmed payment adds the plan's months to each covered axis. Renewals start 
 
 Not built yet: expiry reminders, revoking access, upgrade pricing, Google and phone sign-in, and referral codes.
 
+### Demo exchange connections
+
+Set `TRIAXIS_EXCHANGE_KEY` to a Base64-encoded 32-byte key in the server environment. Keep the same key across restarts and deployments so saved credentials stay usable. Generate one with:
+
+```sh
+bun -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+Open **Exchanges** from the member navigation. Use a demo key created in OKX Demo Trading or Binance USD-M Futures Demo. OKX also requires an API passphrase. Binance uses a system-generated HMAC key. Triaxis validates the credentials against the provider's demo API, encrypts them before saving, and lets the member disconnect either exchange. Linking prepares the demo account for the trading integration.
+
 ## Add a feature
 
 - Put page components and browser behavior in `src/`.

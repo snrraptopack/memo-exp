@@ -173,6 +173,7 @@ export function MemberHeader({ member }: { member: Member | null }) {
           <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>
           if (!member.staffRole) {
             <a class="nav-link" route-to="/pricing" aria-current={currentPage(onPlans)}>"Plans"</a>
+            <a class="nav-link" route-to="/exchanges" aria-current={currentPage(path === '/exchanges')}>"Exchanges"</a>
           }
         } else {
           <a class="nav-link" route-to="/pricing" aria-current={currentPage(path === '/pricing')}>"Pricing"</a>

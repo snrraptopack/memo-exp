@@ -50,6 +50,7 @@ app.use('/desk/drafts', privateResponse);
 app.use('/desk/sign-in', privateResponse);
 app.use('/analyst-invite/*', privateResponse);
 app.use('/signals', privateResponse);
+app.use('/exchanges', privateResponse);
 app.use('/subscribe', privateResponse);
 app.use('/subscribe/crypto/*', privateResponse);
 app.use('/sign-in', privateResponse);
@@ -82,6 +83,7 @@ app.ssr('/verify-email', App, { delivery: 'buffer' });
 app.ssr('/forgot-password', App, { delivery: 'buffer' });
 app.ssr('/reset-password', App, { delivery: 'buffer' });
 app.ssr('/signals', App, { delivery: 'buffer' });
+app.ssr('/exchanges', App, { delivery: 'buffer' });
 app.ssr('/subscribe', App, { delivery: 'buffer' });
 app.ssr('/subscribe/crypto/:id', App, { delivery: 'buffer' });
 

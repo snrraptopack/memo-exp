@@ -1,0 +1,62 @@
+import { Group } from '@memoized-dom/data';
+import { redirectRoute } from '@memoized-dom/router';
+import { watchExchangeConnections } from '#server-functions';
+import { getMember } from '#server/members/access';
+import { LoadingSection, RequestFailure } from '../../shared/ui/LiveSection.auwla';
+import { MemberSessionEnded } from '../layout/MemberSessionEnded.auwla';
+import { MemberShell } from '../layout/MemberShell.auwla';
+import { DemoExchangeCard } from './DemoExchangeCard.auwla';
+import { exchanges } from './exchanges';
+
+export function ExchangeConnectionsPage() {
+  const member = $routed(async ({ request }) => {
+    const signedIn = await getMember(request);
+    if (!signedIn) return redirectRoute('/sign-in');
+    return signedIn.member;
+  });
+  const connections = watchExchangeConnections();
+
+  return (
+    <MemberShell member=member>
+      <head><title>"Exchanges · Triaxis"</title></head>
+      <section aria-labelledby="exchanges-heading">
+        <h1 id="exchanges-heading">"Exchanges"</h1>
+        <p class="exchanges-intro">"Link a futures demo account. Demo accounts use simulated funds."</p>
+        <Group suspend pending=LoadingSection error=RequestFailure>
+          if (connections) {
+            if (!connections.configured) {
+              <p role="status">"New connections are temporarily unavailable."</p>
+            }
+            <div class="exchange-grid">
+              for (const exchange of exchanges) {
+                <DemoExchangeCard key={exchange.id} exchange=exchange configured={connections.configured}
+                  connection={connections.linked.find(connection => connection.exchange === exchange.id)} />
+              }
+            </div>
+          } else {
+            <MemberSessionEnded />
+          }
+        </Group>
+      </section>
+    </MemberShell>
+  );
+}
+
+<style>
+  #exchanges-heading {
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
+    font-weight: 400;
+    letter-spacing: -.07em;
+    margin: 0;
+  }
+
+  .exchanges-intro { color: var(--desk-muted); }
+
+  .exchange-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+    margin-block: 1.75rem;
+  }
+</style>
