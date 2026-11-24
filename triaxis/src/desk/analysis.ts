@@ -1,6 +1,7 @@
 // An analysis is one trade idea by one analyst, from first draft to posted signal. These types
 // travel from the server to the desk pages; `server/desk/analyses.ts` builds them.
 import type { PublishedSignal } from '../signals/signal-card';
+import type { SignalAvailability } from '../signals/availability';
 import type { SignalFields } from './draft/model/signal-fields';
 import type { SignalReview } from './draft/model/signal-review';
 
@@ -44,6 +45,7 @@ export interface AnalysisSummary {
   /** What a rejected or incomplete analysis still needs, in one line. */
   attention: string;
   signalId: string | null;
+  availability: SignalAvailability | null;
   createdAt: string;
   updatedAt: string;
 }

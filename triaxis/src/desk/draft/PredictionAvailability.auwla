@@ -1,0 +1,54 @@
+import { setPredictionAvailability } from '#server-functions';
+import { availabilityLabels, signalAvailabilities, type SignalAvailability } from '../../signals/availability';
+
+<style>
+  .availability {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .65rem 1rem;
+    margin-block: 1rem;
+  }
+
+  .availability p {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: .875rem;
+  }
+</style>
+
+export function PredictionAvailability({ id, initial, editable }: { id: number; initial: SignalAvailability; editable: boolean }) {
+  const form = $forms(async (fields: FormData) => {
+    return await setPredictionAvailability(id, String(fields.get('availability') ?? ''));
+  });
+  const current = form.result?.availability ?? initial;
+  let selected = initial;
+
+  return (
+    <>
+      if (editable) {
+        <form class="availability" method="post" onSubmit={form.submit}>
+          <label class="desk-label">
+            "Signal availability"
+            <select name="availability" onChange={event => selected = event.currentTarget.value as SignalAvailability}>
+              for (const value of signalAvailabilities) {
+                <option key=value value=value selected={selected === value}>availabilityLabels[value]</option>
+              }
+            </select>
+          </label>
+          <button class="desk-button desk-button--quiet" type="submit" disabled={form.pending || selected === current}>
+            form.pending ? "Updating…" : "Update availability"
+          </button>
+          if (form.result) {
+            <p role="status">"Signal marked {availabilityLabels[current].toLowerCase()}."</p>
+          }
+          if (form.errors.length > 0) {
+            <p role="alert">form.errors[0]?.message</p>
+          }
+        </form>
+      } else {
+        <p>"Signal availability · {availabilityLabels[current]}"</p>
+      }
+    </>
+  );
+}

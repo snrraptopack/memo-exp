@@ -16,21 +16,14 @@ Open `http://127.0.0.1:3070`. The overview runs without a database connection. T
 
 ## Local analyst desk
 
-Set `BETTER_AUTH_SECRET` and the local staff account's `TRIAXIS_ANALYST_EMAIL` and `TRIAXIS_ANALYST_PASSWORD` in `triaxis/.env`. Use separate random values for the secret and password. The default local origin is `http://127.0.0.1:3070`. Set `BETTER_AUTH_URL` to the app's origin when using another port or host.
+Set `BETTER_AUTH_SECRET`, `RESEND_API_KEY` and `TRIAXIS_EMAIL_FROM` in `triaxis/.env`. The default local origin is `http://127.0.0.1:3070`. Set `BETTER_AUTH_URL` to the app's origin when using another port or host. Set the same variables and SQLite database path as the running app when setting up a hosted admin.
 
 ```sh
-bun run --cwd triaxis auth:setup
+bun run --cwd triaxis auth:setup owner@example.com
 bun run --cwd triaxis dev
 ```
 
-Open `/desk` and enter the staff email and password. The setup command applies Better Auth's SQLite migrations and creates the first staff account, an admin. It leaves existing accounts and analyses in place. Add more staff with:
-
-```sh
-bun run --cwd triaxis auth:add-analyst "Ama Mensah" ama@example.com          # an analyst
-bun run --cwd triaxis auth:add-analyst "Kofi Boateng" kofi@example.com admin   # an admin
-```
-
-The command asks for the password, so it stays out of the shell history.
+The setup command applies Better Auth's SQLite migrations. Passing an email explicitly provisions that address as an admin. If the address belongs to an existing member, setup replaces its old password, revokes previous sessions and resets, and requires the inbox owner to claim the account. Open **Forgot password?** on `/desk/sign-in` and request a link to set a password and verify the address. Sign in and use **Invitations** on the desk to invite analysts by email.
 
 The sign-in form uses Auwla's `$forms` helper with the typed `login` function in `server/functions/login.ts`. The same sign-in and sign-out handlers are mounted through Hono under `/api/auth`. Better Auth manages password hashing and session cookies. Staff have the `admin` or `analyst` role, declared in `server/auth/auth.ts`.
 
@@ -40,7 +33,7 @@ Each trade idea is an analysis with one author. `/desk` lists every analyst's an
 
 The editor runs the checks in the browser as the analyst types, using the same rules as the server (`src/desk/draft/model/signal-checks.ts`). The server runs them again on every save and inside the posting transaction, so the browser's result is only a preview. The checks look at price order and compare the distance from entry to the target with the distance from entry to the stop. They use TP2 when present and TP1 for a single target. Only TP1 is required: empty target rows after the last price are ignored, while a blank row between prices still needs a price. Risk is optional draft data and the percentage has no upper limit.
 
-Post stays disabled until the saved version passes every check and there are no unsaved changes. Posting stores the card in `published_signals` with a `TRX-0001` style ID. Its unique key makes a repeated Post return the first signal, and a posted analysis can no longer change.
+Post stays disabled until the saved version passes every check and there are no unsaved changes. Posting stores the card in `published_signals` with a `TRX-0001` style ID. Its unique key makes a repeated Post return the first signal. The author or an admin can set a posted signal's availability to Active, Unavailable or Expired. The desk can filter by availability. The member feed defaults to active signals, and All signals shows inactive entries in gray with their status.
 
 Auth and analyses use Bun SQLite at `.local/analyst.sqlite`. Set `TRIAXIS_DESK_DB` to use a different server-side path outside `public/`. The Neon connection backs `/readyz`.
 
@@ -50,7 +43,7 @@ Desk components are grouped under `src/desk/auth`, `src/desk/layout`, `src/desk/
 
 Visitors see the plans before making an account, on `/pricing` and in the landing page's Plans section. Choosing one carries it as `?plan=` through sign-up (or sign-in) straight to checkout, with that plan already picked.
 
-Visitors create an account at `/sign-up` and sign in at `/sign-in`. Better Auth only accepts requests from the addresses it trusts: `BETTER_AUTH_URL`, both `127.0.0.1` and `localhost` on that port when running locally, and any listed in `BETTER_AUTH_TRUSTED_ORIGINS`. A refused address gets a clear message and a server log line naming it. New accounts get the plain `user` role, so they can never open the desk, and the staff sign-in at `/desk/sign-in` refuses them. **Email verification is off while testing** (`requireEmailVerification: false` in `server/auth/auth.ts`); turn it on together with an email sender. Staff can sign in on the member pages too; they land on the desk. Staff see the same links on the desk and on the member pages (Analyses, Payments for admins, and Signals), so neither side hides the other. Admins get no Plans link, and `/subscribe` sends them to `/signals`, because they already hold every axis.
+Visitors create an account at `/sign-up` and verify their email before signing in at `/sign-in`. Account recovery is available from the member and staff sign-in pages. Better Auth trusts `BETTER_AUTH_URL`, both `127.0.0.1` and `localhost` on the configured port locally, and any origins in `BETTER_AUTH_TRUSTED_ORIGINS`. New member accounts start with the `user` role. Staff who sign in on the member page go to the desk. Admins hold every axis and `/subscribe` sends them to `/signals`.
 
 `/subscribe` sells the plans in `src/members/plans.ts`. Members can buy one axis for 1 month ($35) or all three axes for 3 months ($100). Bank and mobile money payments use `TRIAXIS_PAY_BANK` and `TRIAXIS_PAY_MOBILE_MONEY`. The member submits the payment reference and an admin reviews it at `/desk/payments`. A member can have three manual payments waiting at once.
 

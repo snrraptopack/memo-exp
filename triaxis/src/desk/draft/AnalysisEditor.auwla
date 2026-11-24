@@ -1,5 +1,6 @@
 import { postAnalysis, saveAnalysisDraft } from '#server-functions';
 import { analysisLabel, canEdit, statusLabels, type AnalysisDetail, type StaffMember } from '../analysis';
+import { PredictionAvailability } from './PredictionAvailability.auwla';
 import { StaffBadge } from '../StaffBadge.auwla';
 import { inspectSignal, readSignalFields } from './model/signal-checks';
 import type { SignalFields } from './model/signal-fields';
@@ -523,7 +524,8 @@ export function AnalysisEditor({ staff, initial }: { staff: StaffMember; initial
       </div>
 
       if (saved.published) {
-        <p class="notice">"Posted as {saved.published.id} on {updatedFormat.format(new Date(saved.published.publishedAt))} UTC. A posted analysis can no longer change."</p>
+        <p class="notice">"Posted as {saved.published.id} on {updatedFormat.format(new Date(saved.published.publishedAt))} UTC."</p>
+        <PredictionAvailability id={saved.id} initial={saved.published.availability} editable={canEdit(staff, saved.author)} />
       } else if (!editable) {
         <p class="notice">"Read only. {saved.author.name} wrote this analysis; only they or an admin can change or post it."</p>
       }

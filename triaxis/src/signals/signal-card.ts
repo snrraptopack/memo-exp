@@ -1,5 +1,6 @@
 import { isAxis, markets, type Axis, type SignalFields } from '../desk/draft/model/signal-fields';
 import type { SignalReview } from '../desk/draft/model/signal-review';
+import type { SignalAvailability } from './availability';
 
 /** The levels as plain text a member can paste into a trading app. */
 export function levelsText(card: SignalCardData): string {
@@ -28,6 +29,7 @@ export interface PublishedSignal {
   id: string;
   card: SignalCardData;
   publishedAt: string;
+  availability: SignalAvailability;
 }
 
 export function signalCardFromDraft(fields: SignalFields, review?: SignalReview): SignalCardData {

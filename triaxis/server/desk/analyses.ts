@@ -17,22 +17,23 @@ import { emptyFields } from '../../src/desk/draft/model/signal-fields';
 import type { SignalReview } from '../../src/desk/draft/model/signal-review';
 import { signalCardFromDraft } from '../../src/signals/signal-card';
 import { isStaffRole } from '../auth/auth';
-import { analyses, publications, users } from '../database/schema';
+import { analyses, publications, signalAvailability, users } from '../database/schema';
 import { triaxisDatabase, type TriaxisQueries } from '../database/sqlite';
 import { publicationFromRow } from './publications';
 
+export function workspaceOf(id: number) {
+  return `analysis:${id}`;
+}
+
 function selectAnalyses(database: TriaxisQueries) {
-  return database.select({ analysis: analyses, author: users, publication: publications })
+  return database.select({ analysis: analyses, author: users, publication: publications, availability: signalAvailability })
     .from(analyses)
     .leftJoin(users, eq(users.id, analyses.authorId))
-    .leftJoin(publications, eq(publications.workspace, sql`'analysis:' || ${analyses.id}`));
+    .leftJoin(publications, eq(publications.workspace, sql`'analysis:' || ${analyses.id}`))
+    .leftJoin(signalAvailability, eq(signalAvailability.publicationId, publications.id));
 }
 
 type AnalysisRow = NonNullable<ReturnType<ReturnType<typeof selectAnalyses>['get']>>;
-
-function workspaceOf(id: number) {
-  return `analysis:${id}`;
-}
 
 function authorOf(row: AnalysisRow): StaffMember {
   const author = row.author;
@@ -64,7 +65,7 @@ export function listAnalyses(): AnalysisSummary[] {
   const rows = selectAnalyses(triaxisDatabase()).orderBy(desc(analyses.updatedAt)).all();
   return rows.map(row => {
     const { fields, review } = reviewOf(row.analysis);
-    const published = row.publication ? publicationFromRow(row.publication) : null;
+    const published = row.publication ? publicationFromRow(row.publication, row.availability?.availability ?? null) : null;
     return {
       id: row.analysis.id,
       author: authorOf(row),
@@ -74,6 +75,7 @@ export function listAnalyses(): AnalysisSummary[] {
       status: statusOf(review, published !== null),
       attention: published ? `Posted as ${published.id}.` : attentionOf(review),
       signalId: published?.id ?? null,
+      availability: published?.availability ?? null,
       createdAt: row.analysis.createdAt,
       updatedAt: row.analysis.updatedAt,
     };
@@ -100,7 +102,7 @@ export function loadAnalysis(id: number, database: TriaxisQueries = triaxisDatab
   if (!row) return null;
 
   const { fields, review } = reviewOf(row.analysis);
-  const published = row.publication ? publicationFromRow(row.publication) : null;
+  const published = row.publication ? publicationFromRow(row.publication, row.availability?.availability ?? null) : null;
 
   return {
     id: row.analysis.id,

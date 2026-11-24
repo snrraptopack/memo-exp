@@ -15,7 +15,7 @@ export function isSameOrigin(request: Request) {
   return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-function authRequest(request: Request, path: string, body?: Record<string, string>) {
+export function authRequest(request: Request, path: string, body?: Record<string, string>) {
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   if (body) headers.set('content-type', 'application/json');

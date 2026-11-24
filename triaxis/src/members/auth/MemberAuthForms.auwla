@@ -2,7 +2,6 @@ import { navigate } from '@memoized-dom/router';
 import { memberLogin, signUp } from '#server-functions';
 import { AuthForm } from './AuthForm.auwla';
 import { PasswordField } from '../../auth/PasswordField.auwla';
-import { VerificationRequestForm } from '../../auth/verification/VerificationRequestForm.auwla';
 import { checkoutUrl } from '../subscribe/checkout-query';
 
 <style>
@@ -44,6 +43,7 @@ export function MemberSignInForm({ selection }: { selection: Record<string, stri
   });
 
   const error = formError(form.errors.length > 0, form.errors[0]?.message, 'Sign-in failed. Try again.');
+  const next = checkoutUrl('/sign-in', selection);
 
   return (
     <AuthForm submit={form.submit} pending={form.pending} action="Sign in" pendingAction="Signing in…" error=error>
@@ -53,6 +53,7 @@ export function MemberSignInForm({ selection }: { selection: Record<string, stri
       </label>
       <PasswordField label="Password" autocomplete="current-password" id="member-password" />
       <span slot="switch">"New to Triaxis? " <a class="switch-link" route-to={{ path: '/sign-up', query: selection }}>"Create an account"</a></span>
+      <span slot="switch"><br /><a class="switch-link" route-to={{ path: '/forgot-password', query: { next } }}>"Forgot password?"</a></span>
       <span slot="switch"><br /><a class="switch-link" route-to={{ path: '/verify-email', query: selection }}>"Resend verification email"</a></span>
     </AuthForm>
   );
@@ -78,8 +79,7 @@ export function MemberSignUpForm({ selection }: { selection: Record<string, stri
   return (
     <>
       if (submittedEmail) {
-        <p role="status">"Check your email for a verification link before signing in."</p>
-        <VerificationRequestForm email=submittedEmail destination=destination />
+        <p role="status">"We sent a verification email to " <strong>submittedEmail</strong> ". Open the link to verify your email and sign in."</p>
       } else {
         <AuthForm submit={form.submit} pending={form.pending} action="Create account" pendingAction="Creating account…" error=error>
           <label class="desk-label">

@@ -4,7 +4,9 @@ import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
 import { triaxisDatabase } from '../database/sqlite';
 import { sendEmail } from '../email/resend';
-import { verificationEmail } from '../email/templates';
+import { passwordResetEmail, verificationEmail } from '../email/templates';
+import { verifyRecoveredEmail } from './accounts';
+import { passwordResetLink } from './recovery-links';
 import { verificationLink } from './verification';
 import type { StaffMember, StaffRole } from '../../src/desk/analysis';
 
@@ -69,6 +71,15 @@ function createAuth() {
       disableSignUp: false,
       minPasswordLength: 12,
       requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
+      async sendResetPassword({ user, url, token }) {
+        void sendEmail(user.email, passwordResetEmail(passwordResetLink(url, token))).then(delivery => {
+          if (delivery !== 'sent') console.warn('[triaxis] Password reset email could not be sent.');
+        });
+      },
+      async onPasswordReset({ user }) {
+        verifyRecoveredEmail(user.id, user.email);
+      },
     },
     emailVerification: {
       sendOnSignUp: true,

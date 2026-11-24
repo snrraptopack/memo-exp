@@ -125,6 +125,13 @@ export function triaxisDatabase() {
       published_by TEXT NOT NULL,
       UNIQUE (workspace, draft_revision)
     ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS signal_availability (
+      publication_id INTEGER PRIMARY KEY REFERENCES published_signals (id),
+      availability TEXT NOT NULL CHECK (availability IN ('active', 'unavailable', 'expired')),
+      updated_at TEXT NOT NULL,
+      updated_by TEXT NOT NULL
+    ) STRICT;
   `);
 
   connection = drizzle(database);
