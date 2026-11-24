@@ -33,6 +33,13 @@ import { PasswordField } from '../../auth/PasswordField.auwla';
     line-height: 1.45;
   }
 
+  .verification-link {
+    justify-self: start;
+    color: var(--desk-muted);
+    font-size: .82rem;
+    text-underline-offset: .2em;
+  }
+
   .sign-in__error {
     border-left-color: var(--desk-accent);
     color: var(--desk-accent);
@@ -60,7 +67,7 @@ export function SignInForm({ enabled }: { enabled: boolean }) {
         "Staff email"
         <input id="desk-email" name="email" type="email" autocomplete="username" maxlength={254} required />
       </label>
-      <PasswordField label="Password" autocomplete="current-password" id="desk-password" />
+      <PasswordField label="Password" autocomplete="current-password" id="desk-password" recoveryDestination="/desk/sign-in" />
       <button class="desk-button" type="submit" disabled={form.pending}>
         form.pending ? "Signing in…" : "Sign in"
         if (!form.pending) {
@@ -73,8 +80,7 @@ export function SignInForm({ enabled }: { enabled: boolean }) {
       if (form.errors.length > 0) {
         <p class="sign-in__error" role="alert">form.errors[0]?.message</p>
       }
-      <a route-to={{ path: '/verify-email', query: { desk: '1' } }}>"Resend verification email"</a>
-      <a route-to={{ path: '/forgot-password', query: { next: '/desk/sign-in' } }}>"Forgot password?"</a>
+      <a class="verification-link" route-to={{ path: '/verify-email', query: { desk: '1' } }}>"Resend verification email"</a>
     </form>
   );
 }
