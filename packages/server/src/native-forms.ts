@@ -49,9 +49,10 @@ export async function submitNativeForm(
   request: Request,
   paths: ReadonlySet<string>,
   dispatch: (request: Request) => Promise<Response>,
+  trustedOrigins?: ReadonlySet<string>,
 ): Promise<Response | FormRender | undefined> {
   if (!isFormRequest(request)) return undefined;
-  if (fromAnotherOrigin(request)) return new Response('Cross-origin form submission', { status: 403 });
+  if (fromAnotherOrigin(request, trustedOrigins)) return new Response('Cross-origin form submission', { status: 403 });
   const fields = await request.formData().catch(() => undefined);
   if (fields === undefined) return new Response('Invalid form body', { status: 400 });
 

@@ -29,6 +29,7 @@ import {
 import type { ServerComponent } from './index';
 import type { ServerIntegration } from './integration';
 import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { trustedOriginSet } from './request-origin';
 
 type ServerMethod =
   | 'GET'
@@ -79,6 +80,12 @@ export interface ServeOptions<
   readonly define: ServerDefinition<TLocals, TPlatform, TServices>;
   /** Idle live SSE keep-alive interval in milliseconds; defaults to 15,000. */
   readonly liveHeartbeatInterval?: number;
+  /**
+   * Other origins whose pages may change data here, like `['https://admin.example.com']`. A server
+   * function other than a `get` refuses a call from any other website's page, so that such a page
+   * can't act for a signed-in user. Routes such as `app.post` are not checked.
+   */
+  readonly trustedOrigins?: readonly string[];
   readonly state?: (request: Request) => NoInfer<TLocals>;
   readonly platform?: (request: Request) => NoInfer<TPlatform> | undefined;
   /**
@@ -208,6 +215,7 @@ export function serve<
   >,
 ): ServerApplication<TLocals, TPlatform, TServices> {
   const liveHeartbeatInterval = resolveLiveHeartbeatInterval(options.liveHeartbeatInterval);
+  const trustedOrigins = trustedOriginSet(options.trustedOrigins);
   const middleware: ServerMiddleware<TLocals, TPlatform, TServices>[] = [];
   const groups: ServerMiddlewareGroup<TLocals, TPlatform, TServices>[] = [];
   const routes: ServerRoute<TLocals, TPlatform, TServices>[] = [];
@@ -275,6 +283,7 @@ export function serve<
         services,
         onError: options.onError,
         liveHeartbeatInterval,
+        trustedOrigins,
         render: options.render,
         onRender: options.onRender,
       });

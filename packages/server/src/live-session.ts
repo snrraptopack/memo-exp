@@ -145,6 +145,7 @@ export function createLiveSessions(
   eligible: (path: string) => boolean,
   dispatch: (request: Request, platform: unknown) => Promise<Response>,
   heartbeatInterval?: number,
+  trustedOrigins?: ReadonlySet<string>,
 ): { handle(request: Request, platform?: unknown): Promise<Response> } {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
   const sessions = new Map<string, Session>();
@@ -384,7 +385,7 @@ export function createLiveSessions(
   return {
     async handle(request, platform) {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
-      if (fromAnotherOrigin(request)) return new Response('Forbidden', { status: 403 });
+      if (fromAnotherOrigin(request, trustedOrigins)) return new Response('Forbidden', { status: 403 });
       if (request.headers.get('x-mmd-multiplex') !== '1') return new Response('Missing live protocol', { status: 400 });
       let input: Control;
       try {

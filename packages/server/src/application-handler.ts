@@ -126,6 +126,8 @@ export interface ApplicationHandlerOptions<
   readonly services: TServices;
   /** Idle live SSE keep-alive interval in milliseconds; defaults to 15,000. */
   readonly liveHeartbeatInterval?: number;
+  /** Other origins whose pages may call this application's server functions. */
+  readonly trustedOrigins?: ReadonlySet<string>;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -308,7 +310,7 @@ async function renderPage<
     ? await submitNativeForm(context.request, nativeFormPaths, request => router.dispatch(request, {
       services: context.services,
       ...(context.platform === undefined ? {} : { platform: context.platform }),
-    }))
+    }), options.trustedOrigins)
     : undefined;
   if (nativeForm instanceof Response) return nativeForm;
   if (nativeForm === undefined && context.request.method !== 'GET' && context.request.method !== 'HEAD') {
@@ -470,6 +472,7 @@ export function createApplicationHandler<
     services: options.services,
     onError: options.onError,
     liveHeartbeatInterval: options.liveHeartbeatInterval,
+    ...(options.trustedOrigins === undefined ? {} : { trustedOrigins: options.trustedOrigins }),
     fallback: async context => {
       const asset = await options.resolveAsset?.(context.request, context.platform);
       return asset ?? renderPage(context, options, router, template, nativeFormPaths);
