@@ -11,7 +11,7 @@
  * a memory-history runtime for the duration of its synchronous work.
  *
  * Compiled modules install their route manifest once at module evaluation
- * (`replacePreparedRouteResolver` at top level). That resolver is recorded here and
+ * (`installRouteTable` at top level). That resolver is recorded here and
  * replayed onto every newly activated runtime, so each request resolves its
  * own URL against the application graph. A runtime created with routes of its
  * own keeps them (`own-routes.ts`).
@@ -26,7 +26,6 @@ import { enableRelativeNavigation } from './relative-navigation';
 import { enableHistoryControls } from './history-controls';
 import { enableGeneralNavigation } from './general-navigation';
 import { enableRouteSnapshots } from './snapshot-controls';
-import { enableMatchValidation } from './match-controls';
 import { trackRouteRead } from './route-reads';
 import { hasOwnRoutes } from './own-routes';
 import type {
@@ -46,7 +45,6 @@ import type {
 const asyncLocalStorage = createStorage<RouteRuntime>('router');
 let activeOverride: RouteRuntime | null = null;
 let manifestResolver: RouteResolver | null = null;
-let manifestRequiresValidation = false;
 const manifestApplied = new WeakSet<RouteRuntime>();
 
 export function getActiveRouteRuntime(): RouteRuntime {
@@ -63,7 +61,6 @@ function replayManifest(runtime: RouteRuntime): void {
   replayBasePath(runtime);
   if (manifestResolver === null || manifestApplied.has(runtime) || hasOwnRoutes(runtime)) return;
   manifestApplied.add(runtime);
-  if (manifestRequiresValidation) enableMatchValidation(runtime);
   runtime.replaceResolver(manifestResolver);
 }
 
@@ -123,25 +120,12 @@ export function setActiveRouteRuntime(
 }
 
 /**
- * Records the application's structural resolver for future activations and installs it
- * on the currently active runtime.
+ * Records the compiled application's resolver for future activations and installs it on the
+ * currently active runtime. Its matches need no validation: the compiler checked the table.
  */
-function recordManifestResolver(resolver: RouteResolver): () => void {
+export function notePreparedManifestResolver(resolver: RouteResolver): () => void {
   manifestResolver = resolver;
   return getActiveRouteRuntime().replaceResolver(resolver);
-}
-
-/** Custom resolvers retain dynamic match validation on every activated engine. */
-export function noteManifestResolver(resolver: RouteResolver): () => void {
-  manifestRequiresValidation = true;
-  enableMatchValidation(getActiveRouteRuntime());
-  return recordManifestResolver(resolver);
-}
-
-/** The compiler selects this boundary only for its validated, frozen producer. */
-export function notePreparedManifestResolver(resolver: RouteResolver): () => void {
-  manifestRequiresValidation = false;
-  return recordManifestResolver(resolver);
 }
 
 /**
