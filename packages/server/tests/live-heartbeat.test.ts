@@ -69,6 +69,18 @@ describe('live heartbeat policy', () => {
     });
   }
 
+  // Bun cuts a connection that is quiet for its idle timeout, 10 seconds unless the default export says otherwise.
+  it.each([undefined, 1_000, 30_000, 99_000, 100_000, 3_600_000])('leaves Bun no time to cut a live connection between heartbeats: %s', interval => {
+    const app = serve({ define: createDefine(), liveHeartbeatInterval: interval });
+    const seconds = (interval ?? 15_000) / 1000;
+    expect(app.idleTimeout === 0 || app.idleTimeout > seconds).toBe(true);
+    expect(app.idleTimeout).toBeLessThanOrEqual(255);
+  });
+
+  it('keeps the idle timeout an application sets for itself', () => {
+    expect(Object.assign(serve({ define: createDefine() }), { idleTimeout: 30 }).idleTimeout).toBe(30);
+  });
+
   it.each([0, -1, 1.5, NaN, Infinity, 2_147_483_648])('rejects invalid intervals at configuration time: %s', value => {
     expect(() => serve({ define: createDefine(), liveHeartbeatInterval: value })).toThrow('liveHeartbeatInterval');
     expect(() => createServerRouter({ routes: [], liveHeartbeatInterval: value })).toThrow('liveHeartbeatInterval');

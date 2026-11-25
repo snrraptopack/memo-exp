@@ -72,7 +72,9 @@ export default {
  *
  * - `bun` runs a default export with `fetch` as a server. The entry's own options (`port`,
  *   `hostname`, `tls`, …) are kept, and a request's platform reaches an application made with
- *   `serve()` as `{ platform }`, any other backend as it comes.
+ *   `serve()` as `{ platform }`, any other backend as it comes. A backend that says nothing of
+ *   `idleTimeout` gets the one `serve()` gives its own: Bun's 10 seconds cut a live connection
+ *   between two heartbeats.
  * - `node` has no such convention, so run directly (`node dist/server.js`) the module listens
  *   itself; imported, it only gives the backend. A failed request answers 500, through the
  *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`).
@@ -82,7 +84,7 @@ export function hostEntryModule(runtime: 'bun' | 'node', entry: string): string 
   if (runtime === 'bun') {
     return `import backend from ${source};
 export * from ${source};
-const host = {};
+const host = { idleTimeout: 120 };
 for (const key of ['port', 'hostname', 'websocket', 'error', 'idleTimeout', 'maxRequestBodySize', 'tls', 'reusePort', 'ipv6Only']) {
   if (backend[key] !== undefined) host[key] = backend[key];
 }
