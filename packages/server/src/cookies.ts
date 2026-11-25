@@ -5,8 +5,11 @@ export interface CookieOptions {
   /** Lifetime in seconds. */
   readonly maxAge?: number;
   readonly expires?: Date;
+  /** Hidden from the page's scripts. Default `true`; `false` for a cookie a script reads, like a theme. */
   readonly httpOnly?: boolean;
+  /** Sent over HTTPS only. Default `true`. The development server leaves it out on plain HTTP. */
   readonly secure?: boolean;
+  /** Default `'lax'`: not sent with another website's requests, except when the user follows a link here. */
   readonly sameSite?: 'strict' | 'lax' | 'none';
 }
 
@@ -38,7 +41,10 @@ export function getCookie(request: Request, name: string): string | undefined {
   return undefined;
 }
 
-/** Append a cookie to this Response without replacing existing cookies. */
+/**
+ * Append a cookie to this Response without replacing existing cookies. It is `HttpOnly`, `Secure`
+ * and `SameSite=Lax` unless the options say otherwise.
+ */
 export function setCookie(
   response: Response,
   name: string,
@@ -65,13 +71,12 @@ export function setCookie(
     }
     parts.push(`Expires=${options.expires.toUTCString()}`);
   }
-  if (options.httpOnly) parts.push('HttpOnly');
-  if (options.secure) parts.push('Secure');
-  if (options.sameSite !== undefined) {
-    const values = { strict: 'Strict', lax: 'Lax', none: 'None' } as const;
-    if (!Object.hasOwn(values, options.sameSite)) throw new TypeError('Invalid cookie sameSite');
-    parts.push(`SameSite=${values[options.sameSite]}`);
-  }
+  if (options.httpOnly ?? true) parts.push('HttpOnly');
+  if (options.secure ?? true) parts.push('Secure');
+  const sameSite = options.sameSite ?? 'lax';
+  const values = { strict: 'Strict', lax: 'Lax', none: 'None' } as const;
+  if (!Object.hasOwn(values, sameSite)) throw new TypeError('Invalid cookie sameSite');
+  parts.push(`SameSite=${values[sameSite]}`);
   response.headers.append('set-cookie', parts.join('; '));
 }
 

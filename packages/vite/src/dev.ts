@@ -4,6 +4,7 @@ import { createServer as createPortProbe } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { toWebRequest, sendNodeResponse } from '@memoized-dom/adapters/node';
 import type { FullstackPluginApi } from './fullstack';
+import { developmentCookies } from './dev-cookies';
 import { developmentError, isDocumentRequest, recoveryDocument, serverUpdateEvent } from './dev-recovery';
 
 interface Backend {
@@ -171,7 +172,8 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     };
     try {
       const application = generation.module.default;
-      const response = await application.fetch(request, application.installIntegration ? { platform } : platform);
+      const answer = await application.fetch(request, application.installIntegration ? { platform } : platform);
+      const response = answer === undefined ? undefined : developmentCookies(request, answer);
       if (!response?.body) { await release(); return response; }
       const reader = response.body.getReader();
       const live = response.headers.get('content-type')?.includes('text/event-stream') &&
