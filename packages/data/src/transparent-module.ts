@@ -9,9 +9,8 @@
  *
  * compile to a lazy description plus a stable reference:
  *
- *   _MDD.describeModuleSource('./session.ts#currentUser', () =>
- *     _MDD.createSource('/api/session', {}));
- *   export const currentUser = _MDD.sourceRef('./session.ts#currentUser');
+ *   export const currentUser = $$data.followModuleSource(
+ *     $$data.describeSourceValue('./session.ts#currentUser', () => $fetch('/api/session')));
  *
  * The description never executes at module evaluation. The FIRST read inside
  * an ApplicationRuntime materializes the source into that runtime's private
@@ -23,13 +22,10 @@
 
 import { getExtensionStore } from '@memoized-dom/runtime';
 import { getActiveDataRuntime } from './active-runtime';
-import { enableRequestEncoding } from './request-encoding';
 import { installActiveDataRestoration } from './active-restoration';
-import { awaitFetchResourceTarget, disposeFetchResource, rebindFetchResource, rebindFetchResourceFrom } from './resource';
+import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
 import type { FetchOptions, FetchResource, ResolvedValue } from './types';
-import { enableDataReads, rebindReadResource } from './read-resource';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
-import { readResolvedValueForRender } from './transparent';
 
 /** Stable lazy handle placed in the authored binding. */
 export interface ModuleSourceRef {
@@ -126,15 +122,6 @@ export function sourceRef(key: string): ModuleSourceRef {
   return { __mmdModuleSource: true, key };
 }
 
-/** Create a fetch resource bound to the ACTIVE data runtime. */
-export function createSource<T>(
-  target: string | URL | null,
-  options?: FetchOptions,
-): ResolvedValue<T> {
-  enableRequestEncoding(getActiveDataRuntime());
-  return createBodylessSource(target, options);
-}
-
 /** Compiler-proved requests without body inputs share the same fetch engine. */
 export function createBodylessSource<T>(
   target: string | URL | null,
@@ -142,18 +129,6 @@ export function createBodylessSource<T>(
 ): ResolvedValue<T> {
   installActiveDataRestoration();
   return createClientSource(target, options);
-}
-
-/**
- * A request built from a value still loading (`$fetch('/c/' + article.slug)`): it has
- * no target yet and starts at the first rebind. Readers wait for it, where a final
- * `$fetch(null)` is a committed null that nothing waits for (`wiki/decisions.md`,
- * 2026-10-27).
- */
-export function createWaitingSource<T>(): ResolvedValue<T> {
-  const value = createBodylessSource<T>(null);
-  awaitFetchResourceTarget(value as unknown as FetchResource<T>);
-  return value;
 }
 
 /** Host-proved client delivery omits transfer setup on the same request engine. */
@@ -167,52 +142,8 @@ export function createClientSource<T>(
   ) as unknown as ResolvedValue<T>;
 }
 
-/** Materialize a compiler-described `$read` in the active request runtime. */
-export function createReadSource<T>(
-  promise: PromiseLike<T>,
-  replay: () => PromiseLike<T>,
-): ResolvedValue<T> {
-  installActiveDataRestoration();
-  return enableDataReads(getActiveDataRuntime()).$read(promise, replay) as unknown as ResolvedValue<T>;
-}
-
-/** Rebind only an already-materialized module read source. */
-export function rebindReadModuleSource<T>(
-  ref: ModuleSourceRef,
-  replay: () => PromiseLike<T>,
-): void {
-  const cached = runtimeCache().get(ref.key);
-  const described = describedSources.get(ref.key);
-  if (cached === undefined || cached.version !== described?.version) return;
-  try {
-    rebindReadResource(cached.instance as FetchResource<T>, replay(), replay);
-  } catch (cause) {
-    rebindReadResource(cached.instance as FetchResource<T>, Promise.reject(cause), replay);
-  }
-}
-
-/**
- * Compiler hook for reactive module-scope request inputs. It deliberately
- * does not materialize an unused description; the first real consumer still
- * owns lazy request creation.
- */
-export function rebindModuleSource<T>(
-  ref: ModuleSourceRef,
-  target: string | URL | null,
-  options: FetchOptions = {},
-): void {
-  const cached = runtimeCache().get(ref.key);
-  const described = describedSources.get(ref.key);
-  if (cached === undefined || cached.version !== described?.version) return;
-  rebindFetchResource(
-    cached.instance as unknown as FetchResource<T>,
-    target,
-    options,
-  );
-}
-
-/** A module source made by a linked factory (a server function) follows its inputs. */
-export function rebindModuleSourceFromFactory<T>(
+/** A materialized module source follows its factory's inputs; an unused description stays lazy. */
+function rebindModuleSourceFromFactory<T>(
   ref: ModuleSourceRef,
   factory: () => ResolvedValue<T>,
 ): void {
@@ -243,14 +174,4 @@ export function followModuleSource(ref: ModuleSourceRef): ModuleSourceRef {
   const described = describedSources.get(ref.key);
   if (described !== undefined) rebindModuleSourceFromFactory(ref, described.factory as () => ResolvedValue<unknown>);
   return ref;
-}
-
-/**
- * List-view read for module sources: committed data renders rows; an
- * unavailable source renders zero rows (§10: no Group → empty local region);
- * an initial failure stays loud.
- */
-export function readModuleSourceList<T>(ref: ModuleSourceRef): T[] {
-  const data = readResolvedValueForRender(ref as unknown as ResolvedValue<T[]>);
-  return Array.isArray(data) ? data : [];
 }

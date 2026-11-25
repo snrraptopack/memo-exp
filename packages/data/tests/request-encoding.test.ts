@@ -4,7 +4,8 @@ import { createCoreDataRuntime } from '../src/runtime-core';
 import { createDataRuntime, exposeDataRuntime } from '../src/client';
 import { $fetch } from '../src/index';
 import { runWithDataRuntime } from '../src/active-runtime';
-import { createBodylessSource, createSource } from '../src/transparent-module';
+import { createBodylessSource } from '../src/transparent-module';
+import { enableRequestEncoding } from '../src/request-encoding';
 import { rebindFetchResource } from '../src/resource';
 import type { FetchResource } from '../src/types';
 
@@ -34,7 +35,7 @@ it('keeps generic facades and request replay able to encode changed bodies', asy
     requests.push(init!);return Response.json({ok:true});
   }});
   try {
-    const source = runWithDataRuntime(core, () => createSource('/action',{method:'POST',body:{id:1}}));
+    const source = runWithDataRuntime(enableRequestEncoding(core), () => createBodylessSource('/action',{method:'POST',body:{id:1}}));
     await core.settle();
     rebindFetchResource(source as unknown as FetchResource<{ok:boolean}>,'/action',{method:'POST',body:{id:2}});
     await core.settle();

@@ -56,7 +56,7 @@ unavailable value; the default pending presentation is empty. An early assignmen
 cuts a seed's readiness path, including an assignment of `undefined`.
 
 Source snapshots notify the existing component batch in its captured application.
-`connectResolvedValue` and `ownCleanup` attach disposal immediately. Changed
+`ownResolvedValue` and `ownCleanup` attach disposal immediately. Changed
 request inputs use `rebindResolvedValueFromFactory`, preserving loaded data and
 ignoring obsolete requests through the existing data engine. `$read` receives a
 replay thunk for retry. No second request engine or ownership stack is added.

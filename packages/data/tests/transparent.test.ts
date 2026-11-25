@@ -12,19 +12,15 @@ import {
   UnresolvedDataReadError,
   type ResolvedValue,
 } from '../src';
+import { rebindFetchResource, subscribeFetchResource } from '../src/resource';
 import {
-  connectResolvedValue,
-  createEventSourceSlot,
-  disposeEventSourceSlot,
-  rebindEventSourceSlot,
-  rebindResolvedValue,
   rebindResolvedValueFromFactory,
   readResolvedValue,
-  readResolvedValueForRender,
+  resolvedValueSnapshot,
   retryResolvedValues,
   settleRoutedValue,
   withRoutedSources,
-} from '../src/internal';
+} from '../src/transparent';
 
 interface User {
   id: number;
@@ -113,7 +109,7 @@ describe('transparent resolved values', () => {
     $track(value).onSuccess(succeeded);
 
     // The abandoned request's callback must never receive the paused `null`.
-    rebindResolvedValue(value, null);
+    rebindFetchResource(resource, null);
     respond(json({ id: 1, name: 'Ada' }));
     await runtime.settle();
 
@@ -134,7 +130,7 @@ describe('transparent resolved values', () => {
       await waitFor(() => expect(state.status).toBe('success'));
 
       if (mode === 'direct') {
-        rebindResolvedValue(value, null);
+        rebindFetchResource(resource, null);
       } else {
         rebindResolvedValueFromFactory(value, () => {
           return runtime.$fetch<User | null>(null) as unknown as ResolvedValue<User | null>;
@@ -256,7 +252,7 @@ describe('transparent resolved values', () => {
     expect(state.status).toBe('pending');
     expect(state.pending).toBe(true);
     expect(state.refreshing).toBe(false);
-    expect(readResolvedValueForRender(user)).toBeUndefined();
+    expect(resolvedValueSnapshot(user).data).toBeUndefined();
     expect(state).not.toHaveProperty('value');
     expect(state.error).toBeNull();
 
@@ -402,12 +398,13 @@ describe('transparent resolved values', () => {
     const state = $track(user);
 
     expect(state.pending).toBe(true);
-    expect(readResolvedValueForRender(user)).toBeUndefined();
+    expect(resolvedValueSnapshot(user).data).toBeUndefined();
     expect(() => readResolvedValue(user, 'user', 'Profile:1:1'))
       .toThrow(UnresolvedDataReadError);
 
-    let transitions = 0;
-    const disconnect = connectResolvedValue(user, () => transitions++);
+    // Subscribing reports the current snapshot once.
+    let transitions = -1;
+    const disconnect = subscribeFetchResource(resource, () => transitions++);
     await waitFor(() => expect(resolve).toBeTypeOf('function'));
     resolve(json({ id: 1, name: 'Ada' }));
     await resource.refresh();
@@ -427,7 +424,7 @@ describe('transparent resolved values', () => {
     runtime.clear();
   });
 
-  it('keeps initial request failures loud at render and imperative sites', async () => {
+  it('keeps initial request failures loud', async () => {
     const runtime = createDataRuntime({
       fetch: (async () => json({ message: 'offline' }, 503)) as FetchStub,
     });
@@ -435,7 +432,6 @@ describe('transparent resolved values', () => {
     const user = resource as unknown as ResolvedValue<User>;
 
     await expect(resource.refresh()).rejects.toBeInstanceOf(RequestError);
-    expect(() => readResolvedValueForRender(user)).toThrow(RequestError);
     expect(() => readResolvedValue(user)).toThrow(RequestError);
     runtime.clear();
   });
@@ -500,7 +496,7 @@ describe('transparent resolved values', () => {
     runtime.clear();
   });
 
-  it('does not abort dispatched event requests when the visible slot is replaced', async () => {
+  it('sends equal mutations separately and aborts neither', async () => {
     const requests: Array<{
       signal: AbortSignal;
       resolve: (response: Response) => void;
@@ -523,12 +519,6 @@ describe('transparent resolved values', () => {
     const secondSuccess = vi.fn();
     $track(first).onSuccess(firstSuccess);
     $track(second).onSuccess(secondSuccess);
-    const slot = createEventSourceSlot();
-    let visible: ResolvedValue<User> | null = first;
-    rebindEventSourceSlot(slot, () => visible, () => {});
-
-    visible = second;
-    rebindEventSourceSlot(slot, () => visible, () => {});
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[0]!.signal.aborted).toBe(false);
 
@@ -541,7 +531,6 @@ describe('transparent resolved values', () => {
     expect(requests[0]!.signal.aborted).toBe(false);
     expect(requests[1]!.signal.aborted).toBe(false);
 
-    disposeEventSourceSlot(slot);
     runtime.clear();
   });
 
@@ -565,11 +554,11 @@ describe('transparent resolved values', () => {
       query: { search: 'Ada' },
     });
     const users = resource as unknown as ResolvedValue<User[]>;
-    let transitions = 0;
-    const disconnect = connectResolvedValue(users, () => transitions++);
+    let transitions = -1;
+    const disconnect = subscribeFetchResource(resource, () => transitions++);
 
     await waitFor(() => expect(requests).toHaveLength(1));
-    rebindResolvedValue(users, '/users', { query: { search: 'Grace' } });
+    rebindFetchResource(resource, '/users', { query: { search: 'Grace' } });
     await waitFor(() => expect(requests).toHaveLength(2));
 
     expect(requests[0]!.url).toBe('/users?search=Ada');
@@ -578,13 +567,13 @@ describe('transparent resolved values', () => {
 
     requests[1]!.resolve(json([{ id: 2, name: 'Grace' }]));
     await waitFor(() => {
-      expect(readResolvedValueForRender(users)).toEqual([
+      expect(readResolvedValue(users)).toEqual([
         { id: 2, name: 'Grace' },
       ]);
     });
 
     // Replaying an equal normalized query preserves the active entry.
-    rebindResolvedValue(users, '/users', { query: { search: 'Grace' } });
+    rebindFetchResource(resource, '/users', { query: { search: 'Grace' } });
     await Promise.resolve();
     expect(requests).toHaveLength(2);
     expect(transitions).toBeGreaterThan(0);
@@ -631,7 +620,7 @@ describe('transparent resolved values', () => {
 
     requests[1]!.resolve(json({ id: 2, name: 'Grace' }));
     await waitFor(() => {
-      expect(readResolvedValueForRender(story)).toEqual({
+      expect(readResolvedValue(story)).toEqual({
         id: 2,
         name: 'Grace',
       });
@@ -667,7 +656,7 @@ describe('transparent resolved values', () => {
     const user = resource as unknown as ResolvedValue<User>;
 
     await waitFor(() => expect(requests).toHaveLength(1));
-    rebindResolvedValue(user, '/users/1', {
+    rebindFetchResource(resource, '/users/1', {
       method: 'PUT',
       body: { name: 'Grace' },
     });
@@ -679,10 +668,10 @@ describe('transparent resolved values', () => {
 
     requests[1]!.resolve(json({ id: 1, name: 'Grace' }));
     await waitFor(() => {
-      expect(readResolvedValueForRender(user)).toEqual({ id: 1, name: 'Grace' });
+      expect(readResolvedValue(user)).toEqual({ id: 1, name: 'Grace' });
     });
 
-    rebindResolvedValue(user, '/users/1', {
+    rebindFetchResource(resource, '/users/1', {
       method: 'PUT',
       body: { name: 'Grace' },
     });
@@ -718,12 +707,12 @@ describe('transparent resolved values', () => {
     expect(readResolvedValue(users)).toEqual([{ id: 1, name: 'Ada' }]);
     expect(requests).toHaveLength(0);
 
-    rebindResolvedValue(users, '/users', {
+    rebindFetchResource(resource, '/users', {
       query: { search: 'Grace' },
     });
     await waitFor(() => expect(requests).toEqual(['/users?search=Grace']));
     await waitFor(() => {
-      expect(readResolvedValueForRender(users)).toEqual([
+      expect(readResolvedValue(users)).toEqual([
         { id: 2, name: 'Grace' },
       ]);
     });

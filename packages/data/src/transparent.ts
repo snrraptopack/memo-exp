@@ -20,7 +20,6 @@ import {
   fetchResourceIsLive,
   isExplicitResource,
   isFetchResource,
-  rebindFetchResource,
   retryFetchResourceIfLive,
   rebindFetchResourceFrom,
   subscribeFetchResource,
@@ -364,15 +363,6 @@ export function trackResolvedValue<T>(
   return tracked;
 }
 
-/** Compiler hook: update the request behind a stable transparent binding. */
-export function rebindResolvedValue<T>(
-  value: ResolvedValue<T> | ModuleSourceRef,
-  target: string | URL | null,
-  options: import('./types').FetchOptions = {},
-): void {
-  rebindFetchResource(source(value), target, options);
-}
-
 /**
  * Compiler hook for imported colorless factories. The factory remains the
  * authority on how authored arguments become a request; its newly-created
@@ -422,83 +412,7 @@ export function sourcesNotReady(error: unknown): readonly ResolvedValue<unknown>
   return undefined;
 }
 
-/**
- * Render-site read: initial absence leaves the local sink unset, while an
- * initial request failure remains loud. Group lowering will layer local
- * Pending/Error policy over this primitive.
- */
-export function readResolvedValueForRender<T>(
-  value: ResolvedValue<T> | null | undefined,
-): T | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (isSource(value)) consumeRenderSource(value);
-  const snapshot = snapshotOf(value);
-  if (snapshot.status === 'success') return snapshot.data as T;
-  if (snapshot.status === 'error' && snapshot.error !== null) {
-    throw snapshot.error;
-  }
-  return undefined;
-}
-
-/** Execute a render/derivation expression only when every input is honest. */
-export function readResolvedValuesForRender<TResult>(
-  values: readonly (
-    | ResolvedValue<unknown>
-    | null
-    | undefined
-  )[],
-  compute: (...resolved: unknown[]) => TResult,
-): TResult | undefined {
-  consumeRenderSources(values);
-  return readResolvedValues(values, compute);
-}
-
-function readResolvedValues<TResult>(
-  values: readonly (ResolvedValue<unknown> | null | undefined)[],
-  compute: (...resolved: unknown[]) => TResult,
-): TResult | undefined {
-  const resolved: unknown[] = [];
-  for (const value of values) {
-    if (value === null || value === undefined) return undefined;
-    const snapshot = snapshotOf(value);
-    if (snapshot.status === 'error' && snapshot.error !== null) {
-      throw snapshot.error;
-    }
-    if (snapshot.status !== 'success') return undefined;
-    resolved.push(snapshot.data);
-  }
-  return compute(...resolved);
-}
-
-/** Run a compiled effect only after every event-created source has settled. */
-export function runResolvedValuesEffect<TResult>(
-  values: readonly (
-    | ResolvedValue<unknown>
-    | null
-    | undefined
-  )[],
-  run: (...resolved: unknown[]) => TResult,
-): TResult | undefined {
-  return readResolvedValues(values, run);
-}
-
-/**
- * Replay a derivation only after every prerequisite has committed. Failures
- * remain on the source so the eventual consumption site can select Error UI.
- */
-export function deriveResolvedValues<TResult>(
-  values: readonly ResolvedValue<unknown>[],
-  compute: (...resolved: unknown[]) => TResult,
-): TResult | undefined {
-  const resolved: unknown[] = [];
-  for (const value of values) {
-    const snapshot = snapshotOf(value);
-    if (snapshot.status !== 'success') return undefined;
-    resolved.push(snapshot.data);
-  }
-  return compute(...resolved);
-}
-
+/** The first failure among the sources a render read. Each joins the wait set of a page being prepared. */
 export function resolvedValuesError(
   values: readonly ResolvedValue<unknown>[],
 ): RequestError | null {
@@ -508,42 +422,6 @@ export function resolvedValuesError(
     if (error !== null) return error;
   }
   return null;
-}
-
-export function resolvedValuesErrorIndex(
-  values: readonly ResolvedValue<unknown>[],
-): number {
-  consumeRenderSources(values);
-  return values.findIndex(value =>
-    snapshotOf(value).error !== null
-  );
-}
-
-export function resolvedValuesPending(
-  values: readonly ResolvedValue<unknown>[],
-): boolean {
-  if (resolvedValuesError(values) !== null) return false;
-  return values.some(value =>
-    snapshotOf(value).status !== 'success'
-  );
-}
-
-export function resolvedValuesPendingIndex(
-  values: readonly ResolvedValue<unknown>[],
-): number {
-  consumeRenderSources(values);
-  return values.findIndex(value => {
-    const snapshot = snapshotOf(value);
-    return snapshot.error === null && snapshot.status !== 'success';
-  });
-}
-
-export function throwResolvedValuesError(
-  values: readonly ResolvedValue<unknown>[],
-): never {
-  const error = resolvedValuesError(values);
-  if (error !== null) throw error;
-  throw new UnresolvedDataReadError(undefined, undefined, values.filter((value) => snapshotOf(value).status !== 'success'));
 }
 
 /** Retry every failed prerequisite represented by one local error site. */
@@ -665,7 +543,7 @@ export function notifyResolvedValueMutation<T>(
 }
 
 /** Subscribe to transitions without delivering the notifier's initial value. */
-export function observeResolvedValue<T>(
+function observeResolvedValue<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
   listener: ResourceListener<T>,
 ): () => void {
@@ -685,64 +563,6 @@ function observeResource<T>(resource: FetchResource<T>, listener: ResourceListen
   });
 }
 
-/** Attach one compiled structural owner to a component-local source. */
-export function connectResolvedValue<T>(
-  value: ResolvedValue<T> | ModuleSourceRef,
-  invalidate: () => void,
-  owned = true,
-): () => void {
-  const unsubscribe = observeResolvedValue(value, () => invalidate());
-  return () => {
-    unsubscribe();
-    // Module sources live with their ApplicationRuntime — consumers only
-    // detach; disposal authority stays with the runtime.
-    if (owned && isFetchResource(value)) {
-      disposeFetchResource(value as unknown as FetchResource<unknown>);
-    }
-  };
-}
-
-/** Subscribe one exact compiler-emitted entity to all of its prerequisites. */
-export function connectResolvedValues(
-  values: readonly ResolvedValue<unknown>[],
-  invalidate: () => void,
-): () => void {
-  const unsubscribes = values.map(value =>
-    observeResolvedValue(value, invalidate)
-  );
-  return () => {
-    for (const unsubscribe of unsubscribes) unsubscribe();
-  };
-}
-
-/**
- * State seeded from sources (`let tab = me === null ? 'global' : 'feed'`)
- * starts once every source has committed, then is ordinary state: `seed`
- * assigns it once and `invalidate` renders the owner. A seed whose sources
- * had already committed was assigned by its declaration.
- */
-export function seedResolvedValues(
-  values: readonly ResolvedValue<unknown>[],
-  seed: () => void,
-  invalidate: () => void,
-): () => void {
-  const committed = (): boolean => values.every(value => snapshotOf(value).status === 'success');
-  if (committed()) return () => {};
-  let active = true;
-  const unsubscribes = values.map(value => observeResolvedValue(value, () => {
-    if (!active || !committed()) return;
-    stop();
-    seed();
-    invalidate();
-  }));
-  function stop(): void {
-    if (!active) return;
-    active = false;
-    for (const unsubscribe of unsubscribes) unsubscribe();
-  }
-  return stop;
-}
-
 /** Give one creating component sole disposal authority over a local source. */
 export function ownResolvedValue<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
@@ -752,82 +572,3 @@ export function ownResolvedValue<T>(
   return () => disposeFetchResource(value as unknown as FetchResource<unknown>);
 }
 
-/** Per-instance slot holding whichever source an event-assigned variable currently references. */
-export interface EventSourceSlot {
-  value: unknown;
-  disconnect?: () => void;
-  retired: Set<RetiredEventSource>;
-}
-
-interface RetiredEventSource {
-  readonly value: ResolvedValue<unknown>;
-  disconnect: () => void;
-}
-
-/** Create the slot state for one event-assigned colorless source variable. */
-export function createEventSourceSlot(): EventSourceSlot {
-  return { value: null, disconnect: undefined, retired: new Set() };
-}
-
-function retireEventSource(
-  slot: EventSourceSlot,
-  value: ResolvedValue<unknown>,
-): void {
-  const resource = source(value);
-  const snapshot = fetchResourceSnapshot(resource);
-  const finiteStream = fetchResourceIsFiniteStream(resource);
-  if (!snapshot.pending && !snapshot.refreshing && !(finiteStream && snapshot.streaming)) {
-    disposeFetchResource(resource);
-    return;
-  }
-  const retired: RetiredEventSource = {
-    value,
-    disconnect: () => {},
-  };
-  slot.retired.add(retired);
-  retired.disconnect = subscribeFetchResource(resource, settled => {
-    if (settled.pending || settled.refreshing || finiteStream && settled.streaming) return;
-    retired.disconnect();
-    slot.retired.delete(retired);
-    disposeFetchResource(resource);
-  });
-}
-
-/**
- * Keep one compiler entity subscribed to the request state of whichever
- * source the slot currently holds. Event-created sources do not exist when
- * the component mounts, so the compiler re-runs this on every entity update:
- * identity comparison makes it a no-op until a new source is assigned, and a
- * replaced source is disposed with the slot taking over disposal authority.
- */
-export function rebindEventSourceSlot(
-  slot: EventSourceSlot,
-  get: () => ResolvedValue<unknown> | null | undefined,
-  invalidate: () => void,
-): void {
-  const value = get();
-  if (value === slot.value) return;
-  slot.disconnect?.();
-  if (slot.value !== null && slot.value !== undefined) {
-    retireEventSource(slot, slot.value as ResolvedValue<unknown>);
-  }
-  slot.value = value;
-  slot.disconnect =
-    value === null || value === undefined
-      ? undefined
-      : connectResolvedValue(value, invalidate, false);
-}
-
-/** Detach one slot while allowing already-dispatched work to settle honestly. */
-export function disposeEventSourceSlot(slot: EventSourceSlot): void {
-  slot.disconnect?.();
-  slot.disconnect = undefined;
-  if (slot.value !== null && slot.value !== undefined) {
-    retireEventSource(slot, slot.value as ResolvedValue<unknown>);
-  }
-  slot.value = null;
-}
-
-export function isInitialDataFailure(error: unknown): error is RequestError {
-  return error instanceof RequestError;
-}
