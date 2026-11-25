@@ -46,28 +46,23 @@ interface AuthFormProps {
  * button, the error and the link to the other form (the `switch` slot).
  */
 export function AuthForm({ submit, pending, action, pendingAction, error }: AuthFormProps) {
-  let ready = false;
-
-  // The server-rendered form has no submit handler until it mounts in the browser.
-  $effect(() => {
-    ready = true;
-  });
-
   return (
-    <form class="auth-form" method="post" onSubmit=submit>
-      <slot />
-      <button class="desk-button" type="submit" disabled={!ready || pending}>
-        if (pending) {
-          pendingAction
-        } else {
-          action
+    <>
+      <form class="auth-form" method="post" onSubmit=submit>
+        <slot />
+        <button class="desk-button" type="submit" disabled=pending>
+          if (pending) {
+            pendingAction
+          } else {
+            action
+          }
+        </button>
+        if (error) {
+          <p class="error" role="alert">error</p>
         }
-      </button>
-      if (error) {
-        <p class="error" role="alert">error</p>
-      }
+        <p class="switch"><slot name="switch" /></p>
+      </form>
       <noscript>"Enable JavaScript to submit this form."</noscript>
-      <p class="switch"><slot name="switch" /></p>
-    </form>
+    </>
   );
 }
