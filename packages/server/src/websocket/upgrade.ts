@@ -17,6 +17,13 @@ export function socketUpgrade(request: Request): UpgradeCapture | undefined {
   return Reflect.get(request, UPGRADE) as UpgradeCapture | undefined;
 }
 
+/** A request the server derived from one being upgraded (`forwarded.ts`) is upgraded too. */
+export function carrySocketUpgrade(from: Request, to: Request): Request {
+  const capture = socketUpgrade(from);
+  if (capture !== undefined) Object.defineProperty(to, UPGRADE, { value: capture, configurable: true });
+  return to;
+}
+
 /** Release a session when middleware or the native listener rejects its upgrade. */
 export async function discardPreparedSocket(prepared: PreparedSocket | undefined): Promise<void> {
   try {

@@ -84,6 +84,16 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## Behind a proxy
+
+`serve({ trustProxy: true })` gives the application the address the browser asked for: the
+application's entry replaces the request with one whose URL takes its scheme and host from the first
+value of `X-Forwarded-Proto` and `X-Forwarded-Host` (`forwarded.ts`), ignoring a value that isn't a
+scheme or a host, and carries a WebSocket upgrade's capability over. The origin check then compares
+a page's whole origin with it. A built Node server listens on every address unless the entry names
+a `hostname` (`delivery.ts`), as Bun does. Tests: `packages/server/tests/forwarded.test.ts`,
+`compiler/src/server/delivery.test.ts`.
+
 ## Request bodies
 
 `serve({ maxBodySize })` (default `'10mb'`) bounds every request's body, the author's routes

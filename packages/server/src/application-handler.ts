@@ -39,6 +39,7 @@ import { withRouteStyles } from './route-styles';
 import { withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
+import { forwardedRequest } from './forwarded';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -131,6 +132,8 @@ export interface ApplicationHandlerOptions<
   readonly trustedOrigins?: ReadonlySet<string>;
   /** The largest request body, in bytes. */
   readonly maxBodySize?: number;
+  /** Read the address the browser asked for from a proxy's `X-Forwarded-*` headers (`forwarded.ts`). */
+  readonly trustProxy?: boolean;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -497,7 +500,8 @@ export function createApplicationHandler<
     await response.body?.cancel();
     return bodyTooLarge(limit);
   };
-  return async (request, dispatchOptions) => {
+  return async (received, dispatchOptions) => {
+    const request = options.trustProxy === true ? forwardedRequest(received) : received;
     const response = await limitedDispatch(request, dispatchOptions);
     if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
       return enhancedFormResponse(request, response);

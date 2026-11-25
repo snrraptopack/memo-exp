@@ -33,6 +33,10 @@ export function fromAnotherOrigin(request: Request, trusted?: ReadonlySet<string
   const site = request.headers.get('sec-fetch-site');
   if (site !== null) return site !== 'same-origin' && site !== 'none';
   if (origin === null) return false;
-  const host = request.headers.get('host') ?? new URL(request.url).host;
-  return URL.parse(origin)?.host !== host;
+  const parsed = URL.parse(origin);
+  if (parsed === null) return true;
+  // The host the browser asked for, whatever the scheme. With `trustProxy`, the request carries the
+  // address the browser asked for, so its whole origin must match.
+  const url = new URL(request.url);
+  return parsed.host !== (request.headers.get('host') ?? url.host) && parsed.origin !== url.origin;
 }
