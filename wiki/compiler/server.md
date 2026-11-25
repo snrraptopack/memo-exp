@@ -72,6 +72,18 @@ the facades and the declarations with its output. Since its deletion (2026-11-17
 what both agreed on: each function's method, endpoint and parameters, the facade's calls and the
 barrel's types, and every error.
 
+## Calls from another website's page
+
+A page of another website can make a signed-in user's browser send a `text/plain` or form body here
+with the user's cookies, without asking permission. So the router (`http-router.ts`) answers 403,
+before any middleware, to a `post`, `put`, `patch` or `delete` server function, a WebSocket upgrade
+and `$routed` work (`/_memoized/routed`) that such a page asks for. The live session and the form
+posts of a page refuse in the same way. `request-origin.ts` decides: an origin that
+`serve({ trustedOrigins })` names is accepted first (a sibling subdomain is only `same-site`), then
+the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not from a page. A `get` is
+left alone, since the other page can't read its answer, and so are the author's own routes
+(`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
+
 ## Server function forms
 
 `server/generate.ts` makes finite POST functions with an input schema or
@@ -81,9 +93,7 @@ component. A dynamic `action` compiles to `setFormAction`, and a spread onto a l
 takes its tag from `formTag()`, so only code with such a form carries the form setter
 (`runtime/src/server-form-action.ts`). It emits a native POST to its current document with
 hidden fields naming the action and, for `$forms`, its instance. A form post from another origin
-answers 403 (`server/src/request-origin.ts`, shared with the live session and WebSockets): the
-browser's `Sec-Fetch-Site` decides, so a proxy that ends HTTPS does not look like another origin. A document
-served through `app.ssr()` dispatches them to the generated function route
+answers 403 (above). A document served through `app.ssr()` dispatches them to the generated function route
 (`packages/server/src/native-forms.ts`), so the normal middleware, validator
 and mutation invalidation still run. An enhanced `$forms` submit calls the
 same route with FormData and converts schema issues to field errors.

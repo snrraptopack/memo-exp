@@ -22,6 +22,8 @@ import {
   streamErrorReporters,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
+import { socketUpgrade } from './websocket/upgrade';
 
 export { installServerPageFetch } from './handler-results';
 export { createServerFunctionRoutes } from './server-function-routes';
@@ -200,6 +202,8 @@ export interface ServerRouterOptions<
   readonly fallback?: ServerHandler<TLocals, TPlatform, TServices>;
   /** Idle live SSE keep-alive interval in milliseconds; defaults to 15,000. */
   readonly liveHeartbeatInterval?: number;
+  /** Other origins whose pages may call this application's server functions (`trustedOriginSet`). */
+  readonly trustedOrigins?: ReadonlySet<string>;
   readonly onError?: (
     error: unknown,
     context: ServerContext<TLocals, TPlatform, TServices>,
@@ -226,6 +230,8 @@ interface PreparedRoute<TLocals extends object, TPlatform, TServices extends obj
   readonly path: string;
   readonly middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
   readonly handler: ServerHandler<TLocals, TPlatform, TServices>;
+  /** A route only this application's own pages call: a server function or `$routed` work. */
+  readonly ownPages: boolean;
 }
 
 interface PreparedGroup<TLocals extends object, TPlatform, TServices extends object> {
@@ -245,7 +251,9 @@ interface MethodMatch<TLocals extends object, TPlatform, TServices extends objec
   readonly params: Readonly<Record<string, string>>;
 }
 
-const METHOD_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Z-]+$/;
+/** Where the browser asks for server-backed `$routed` work (the compiler's registry declares the route). */
+const ROUTED_PATH = '/_memoized/routed';
+const METHOD_TOKEN =/^[!#$%&'*+.^_`|~0-9A-Z-]+$/;
 const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
 );
@@ -349,7 +357,7 @@ export function createServerRouter<
   >();
   const livePaths=new Set<string>();
   const liveSessions=createLiveSessions(path=>livePaths.has(path),(request,platform)=>dispatch(request,
-    platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval);
+    platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins);
 
   for (let routeIndex = 0; routeIndex < options.routes.length; routeIndex++) {
     const declared = options.routes[routeIndex]!;
@@ -378,6 +386,7 @@ export function createServerRouter<
         path,
         middleware: Object.freeze([...(declared.middleware ?? [])]),
         handler: declared.handler,
+        ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
       });
       let methodRoutes = routesByMethod.get(method);
       if (methodRoutes === undefined) {
@@ -521,6 +530,13 @@ export function createServerRouter<
     const pathname = normalizeRoutePath(url.pathname);
     const method = normalizeMethod(request.method);
     const selection = select(pathname, method);
+    // Before any middleware, which may itself act for the user whose cookies came along. A read
+    // is left alone: another origin's page can't see the answer unless the author's CORS lets it.
+    if (selection?.route.ownPages === true &&
+      ((method !== 'GET' && method !== 'HEAD') || socketUpgrade(request) !== undefined) &&
+      fromAnotherOrigin(request, options.trustedOrigins)) {
+      return new Response(CROSS_ORIGIN_CALL, { status: 403 });
+    }
     const allowed = selection === null ? allowedMethods(pathname) : [];
     const groupMatch = matchingGroups(pathname);
     const params = selection === null

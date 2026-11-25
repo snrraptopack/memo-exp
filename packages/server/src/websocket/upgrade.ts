@@ -1,4 +1,3 @@
-import { fromAnotherOrigin } from '../request-origin';
 import type { ServerSocketSession } from './definition';
 
 // Native listeners and generated routes can be in different bundles. The
@@ -27,14 +26,11 @@ export async function discardPreparedSocket(prepared: PreparedSocket | undefined
   }
 }
 
+/** The router refuses an upgrade from another origin's page, as it knows the origins the app trusts. */
 export async function prepareSocket(
   request: Request,
   dispatch: (request: Request) => Promise<Response>,
 ): Promise<{ prepared: PreparedSocket; headers: Headers }> {
-  if (fromAnotherOrigin(request)) {
-    throw new Response('WebSocket origin is forbidden', { status: 403 });
-  }
-
   const capture: UpgradeCapture = {};
   Object.defineProperty(request, UPGRADE, { value: capture, configurable: true });
   const response = await Promise.resolve().then(() => dispatch(request)).finally(() => {

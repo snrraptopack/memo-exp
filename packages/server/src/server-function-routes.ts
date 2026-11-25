@@ -12,7 +12,6 @@ import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { LiveRefreshPool } from './live-refresh';
 import { liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
-import { fromAnotherOrigin } from './request-origin';
 import { socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
@@ -124,9 +123,6 @@ export function createServerFunctionRoutes<
       async handler(context) {
         try {
           const form = definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
-          if (form && fromAnotherOrigin(context.request)) {
-            return new Response('Cross-origin form submission', { status: 403 });
-          }
           let args: unknown[];
           if (definition.schemaInput === true) {
             const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
