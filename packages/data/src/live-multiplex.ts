@@ -367,6 +367,9 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           } catch (error) {
             failure = this.reconnectReason ?? error;
           } finally {
+            // A connection that worked and then dropped starts the backoff over. One closed here, because
+            // its controls were refused, keeps it: the next one may be refused as well.
+            if (this.token !== undefined && this.reconnectReason === undefined) failures = 0;
             controller.abort();
             this.token = undefined;
           }
