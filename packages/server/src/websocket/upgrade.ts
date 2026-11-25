@@ -1,3 +1,4 @@
+import { fromAnotherOrigin } from '../request-origin';
 import type { ServerSocketSession } from './definition';
 
 // Native listeners and generated routes can be in different bundles. The
@@ -30,9 +31,7 @@ export async function prepareSocket(
   request: Request,
   dispatch: (request: Request) => Promise<Response>,
 ): Promise<{ prepared: PreparedSocket; headers: Headers }> {
-  const origin = request.headers.get('origin');
-  if (request.headers.get('sec-fetch-site') === 'cross-site'
-    || (origin !== null && origin !== new URL(request.url).origin)) {
+  if (fromAnotherOrigin(request)) {
     throw new Response('WebSocket origin is forbidden', { status: 403 });
   }
 

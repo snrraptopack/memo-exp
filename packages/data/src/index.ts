@@ -97,4 +97,4 @@ export type {
   ValidatedFetchOptions,
 } from './types';
 export type { RequestErrorKind, RequestErrorOptions } from './errors';
-export type { FormError, FormSource, FormTracker, SchemaFormOptions } from './forms';
+export type { FormError, FormSource, FormTracker, SchemaFormOptions, ServerFormSource } from './forms';

@@ -6,10 +6,7 @@ import {
   type ApplicationRuntime,
 } from '@memoized-dom/runtime/testing';
 import { createDataRuntime, type ResolvedValue } from '@memoized-dom/data';
-import {
-  deriveResolvedValues, readResolvedValueForRender, readResolvedValuesForRender,
-  resolvedValuesPending, runResolvedValuesEffect,
-} from '@memoized-dom/data/internal';
+import { resolvedValuesError, resolvedValueSnapshot } from '@memoized-dom/data/internal';
 
 function dependency() {
   let status: 'pending' | 'ready' | 'error' = 'pending';
@@ -211,7 +208,7 @@ describe('consumed-resource preparation readiness', () => {
     expect(preparation.status).toBe('disposed');
   });
 
-  it('tracks all render prerequisites despite short-circuit reads, not unused derivations or effects', async () => {
+  it('waits for every source a render reads, and for none it only looked at', async () => {
     const requests: Array<(response: Response) => void> = [];
     const data = createDataRuntime({
       baseURL: 'https://example.test',
@@ -227,11 +224,8 @@ describe('consumed-resource preparation readiness', () => {
       const unusedValue = unused as unknown as ResolvedValue<unknown>;
       const preparation = inRuntime(() => createRenderPreparation());
       const render = () => preparation.collect('root', () => {
-        deriveResolvedValues([unusedValue], () => {});
-        runResolvedValuesEffect([unusedValue], () => {});
-        resolvedValuesPending([firstValue, secondValue]);
-        readResolvedValuesForRender([firstValue, secondValue], () => {});
-        readResolvedValueForRender(firstValue);
+        resolvedValueSnapshot(unusedValue);
+        resolvedValuesError([firstValue, secondValue]);
       });
       preparation.run(() => register({ id: 'root', parent: null, render }));
       preparation.collect('root', render);

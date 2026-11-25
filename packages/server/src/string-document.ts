@@ -6,6 +6,7 @@
  */
 
 import type { DocumentLike } from '@memoized-dom/runtime';
+import { awaitsSubmitListener, noteSubmitListener } from './submit-guard';
 
 const TEXT_ESCAPE = /[&<>]/;
 const ATTRIBUTE_ESCAPE = /[&"<>]/;
@@ -465,7 +466,10 @@ export class StringElement extends StringContainer implements StringRenderableNo
     this.setAttribute('tabindex', String(value));
   }
 
-  addEventListener(): void { eventListeners++; }
+  addEventListener(type?: string): void {
+    eventListeners++;
+    if (type === 'submit') noteSubmitListener(this);
+  }
   removeEventListener(): void {}
 
   cloneNode(deep = false): StringRenderableNode {
@@ -502,8 +506,10 @@ export class StringElement extends StringContainer implements StringRenderableNo
       out += ' style="' + escapeAttribute(cssText) + '"';
     }
     const selectedBySelect = this.selectedBySelect;
+    const guarded = markers && tag === 'form' && awaitsSubmitListener(this);
     if (this.ownAttributes !== null) {
       for (const [key, val] of this.ownAttributes) {
+        if (guarded && key === 'method') continue;
         if (key === 'class' && className !== '') continue;
         if (key === 'style' && cssText) continue;
         if (key === 'selected' && selectedBySelect !== undefined) continue;
@@ -511,6 +517,7 @@ export class StringElement extends StringContainer implements StringRenderableNo
       }
     }
     if (selectedBySelect === true) out += ' selected';
+    if (guarded) out += ' method="dialog"';
     out += '>';
 
     if (this.info.isVoid && this.firstChild === null) return out;

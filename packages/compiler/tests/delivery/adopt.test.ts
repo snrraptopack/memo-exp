@@ -40,6 +40,68 @@ function serve(App: unknown, selectors: readonly string[]): { host: HTMLElement;
   return { host, before, html };
 }
 
+it('holds back a server-rendered form until its submit handler is attached', async () => {
+  const { App } = await load('submit-readiness', `
+    import { $forms } from '@memoized-dom/data';
+
+    function ForwardedForm(props) {
+      return <form {...props}><button type="submit">Forwarded</button></form>;
+    }
+
+    export function App() {
+      const form = $forms(fields => fields.get('name'));
+
+      return <main>
+        <form id="client" method="post" onSubmit={form.submit}>
+          <input name="name" value="Ama" />
+          <button type="submit" disabled={form.pending}>Send</button>
+        </form>
+        <ForwardedForm id="forwarded" method="post" onSubmit={form.submit} />
+        <form id="native" onSubmit={form.submit} action="/submit" method="post" />
+        <form id="unmanaged" method="post" />
+        <form id="plain" onSubmit={form.submit} />
+        <output>{form.result}</output>
+      </main>;
+    }
+  `);
+  const html = renderToString(App as never, { markers: true });
+  const host = document.createElement('div');
+  host.id = 'root';
+  host.innerHTML = html;
+  document.body.append(host);
+
+  const client = host.querySelector<HTMLFormElement>('#client')!;
+  const forwarded = host.querySelector<HTMLFormElement>('#forwarded')!;
+  const methods = () => Object.fromEntries(
+    [...host.querySelectorAll('form')].map(form => [form.id, form.getAttribute('method')]),
+  );
+
+  // Outside a dialog, submitting one of these does nothing; typing into it works.
+  expect(methods()).toEqual({
+    client: 'dialog', forwarded: 'dialog', native: 'post', unmanaged: 'post', plain: 'dialog',
+  });
+  // HTML nothing will adopt keeps the form as it was written.
+  expect(renderToString(App as never)).not.toContain('dialog');
+  client.querySelector('input')!.value = 'Typed before the program';
+
+  const errors: unknown[] = [];
+  setScheduler(run => run());
+  mounted = mount('root', App as never, { onHydrateError: error => errors.push(error) });
+
+  expect(errors).toEqual([]);
+  expect(host.querySelector('#client')).toBe(client);
+  expect(host.querySelector('#forwarded')).toBe(forwarded);
+  expect(methods()).toEqual({
+    client: 'post', forwarded: 'post', native: 'post', unmanaged: 'post', plain: null,
+  });
+
+  const submit = new SubmitEvent('submit', { bubbles: true, cancelable: true });
+  client.dispatchEvent(submit);
+  expect(submit.defaultPrevented).toBe(true);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(host.querySelector('output')!.textContent).toBe('Typed before the program');
+});
+
 it('takes the server nodes of a page with text, a branch, a component and rows, and stays live', async () => {
   const { App } = await load('mixed', `
     function Card(props) { return <b>{props.label}</b>; }

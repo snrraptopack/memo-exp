@@ -16,6 +16,7 @@ export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServ
   ServerRoute<TLocals, TPlatform, TServices> & {
     readonly [SERVER_FUNCTION_ROUTE_KEY]?: true;
     readonly __memoizedLive?: boolean;
+    readonly __memoizedNativeForm?: boolean;
   };
 
 const pageFetches = new WeakMap<object, typeof globalThis.fetch>();

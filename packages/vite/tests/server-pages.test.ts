@@ -42,6 +42,30 @@ it.each(['development','production','development-stream'] as const)('delivers fi
     'index.html':`<!doctype html><html><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/main.ts"></script></body></html>`,
     'main.ts':`import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
     'server/define.ts':`import {createDefine} from '@memoized-dom/server';export const define=createDefine();export {page} from '@memoized-dom/server';`,
+    'server/functions/profile.ts':`
+      import { define } from '../define';
+
+      const input = {
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate(fields) {
+            return fields.name?.trim().length >= 2
+              ? { value: { name: fields.name.trim() } }
+              : { issues: [{ path: ['name'], message: 'Enter at least two characters.' }] };
+          },
+        },
+      };
+      export const saveProfile = define.function({
+        input,
+        async post(_context, { name }) {
+          if (name === 'Go back') {
+            return new Response(null, { status: 303, headers: { location: '/?profile=saved' } });
+          }
+          return { name };
+        },
+      });
+    `,
     'server/functions/boards.tsx':`import {define,page} from '../define';import {Board} from '../../Board';
       let count=0;
       export const getBoard=define.function({live:()=>['board'],async get(){const user={name:'Ada',hint:'Event-only',password:'SERVER_SECRET'},subtitle=undefined;return page(<Board count={count} user={user} subtitle={subtitle}/>);}});
@@ -50,9 +74,30 @@ it.each(['development','production','development-stream'] as const)('delivers fi
     // Was a TSRX component with its own style block; TSRX is not the compiler's (`wiki/decisions.md`).
     'Board.tsx':`import './board.css';export function Board({count,user,subtitle='No subtitle'}){let expanded=false;let hint='';function reveal(){hint=user.hint}return <section class="board" data-board><h1>{user.name}</h1><small data-subtitle>{subtitle}</small><p data-count>{count}</p><input data-local-input value="initial"/><button data-reveal onClick={reveal}>Reveal</button><p data-hint>{hint}</p><button data-toggle onClick={async()=>{await Promise.resolve();expanded=!expanded}}>Toggle</button>{expanded&&<p data-expanded>Expanded</p>}</section>}`,
     'board.css':`.board{color:rgb(12,34,56);}[data-count]{font-weight:700;}`,
-    'App.tsx':`import {getBoard,saveBoard,getDenied} from '#server-functions';import {Group} from '@memoized-dom/data';
+    'Profile.tsx':`
+      import { saveProfile } from '#server-functions';
+
+      export function Profile() {
+        const form = $forms(saveProfile);
+        return <form action={form} data-profile>
+          <input name="name" value={form.values.name ?? ''} />
+          <input name="secret" type="password" />
+          <button type="submit" disabled={form.pending}>Save profile</button>
+          {form.errors.length > 0 && <p role="alert">{form.errors[0].message}</p>}
+          {form.hasResult && <p role="status">{form.result.name}</p>}
+        </form>;
+      }
+
+      export function SimpleProfile() {
+        return <form action={saveProfile} data-simple-profile>
+          <input name="name" />
+          <button type="submit">Save directly</button>
+        </form>;
+      }
+    `,
+    'App.tsx':`import {getBoard,saveBoard,getDenied} from '#server-functions';import {Group} from '@memoized-dom/data';import {Profile,SimpleProfile} from './Profile';
       function Loading(){return <p data-loading>Waiting for server UI</p>}
-      export function App(){let board=getBoard();const form=$forms(()=>{const result=saveBoard();board=result;return result;});return <main><Group pending={Loading}><div suspend>{board}</div></Group><button data-save onClick={()=>{board=saveBoard()}}>Save</button><form onSubmit={form.submit}><button data-form disabled={form.pending}>Form save</button><span data-form-state>{form.pending?'Saving':'Ready'}</span></form><button data-deny onClick={()=>{board=getDenied()}}>Denied</button></main>}`,
+      export function App(){let board=getBoard();const form=$forms(()=>{const result=saveBoard();board=result;return result;});return <main><Group pending={Loading}><div suspend>{board}</div></Group><button data-save onClick={()=>{board=saveBoard()}}>Save</button><form onSubmit={form.submit}><button data-form disabled={form.pending}>Form save</button><span data-form-state>{form.pending?'Saving':'Ready'}</span></form><button data-deny onClick={()=>{board=getDenied()}}>Denied</button><Profile/><SimpleProfile/></main>}`,
     'server.ts':`import {serve} from '@memoized-dom/server';import {define} from './server/define';import {App} from './App';const reports=[];const app=serve({define,onRender:report=>reports.push(report.outcome)});app.get('/__render-reports',()=>reports);app.ssr(App${mode.endsWith('stream') ? ",{mode:'stream'}" : ''});export default app;`,
   };
   for(const [name,source] of Object.entries(files)){const file=resolve(fixture,name);await mkdir(resolve(file,'..'),{recursive:true});await writeFile(file,source);}
@@ -80,6 +125,33 @@ it.each(['development','production','development-stream'] as const)('delivers fi
   const documents=await Promise.all([fetch(origin),fetch(origin)]);
   for(const document of documents)assertSettledPageSsr(await document.text(),mode.endsWith('stream'));
   expect(await (await fetch(origin+'/__render-reports')).json()).toEqual(['complete','complete','complete']);
+  const submit = (name: string, stateful: boolean, requestOrigin = origin) => fetch(origin + '/?account=profile', {
+    method: 'POST',
+    headers: { origin: requestOrigin },
+    redirect: 'manual',
+    body: new URLSearchParams({
+      name,
+      secret: 'submitted-password',
+      __mmd_form_action: '/_fn/profile/saveProfile',
+      ...(stateful ? { __mmd_form_instance: '0' } : {}),
+    }),
+  });
+  const invalid = await submit('X', true);
+  expect(invalid.status).toBe(400);
+  const invalidHtml = await invalid.text();
+  expect(invalidHtml).toContain('Enter at least two characters.');
+  expect(invalidHtml).toContain('value="X"');
+  expect(invalidHtml).toContain('"path":["name"]');
+  expect(invalidHtml).not.toContain('submitted-password');
+  expect(invalidHtml).toMatch(/<form[^>]+method="post"/);
+  expect(await (await submit('X', false)).text()).toBe('Enter at least two characters.');
+  const submitted = await submit('Ada Lovelace', true);
+  expect(submitted.status).toBe(200);
+  expect(await submitted.text()).toMatch(/role="status"[^>]*>Ada Lovelace/);
+  const direct = await submit('Ada Lovelace', false);
+  expect(direct.status).toBe(303);
+  expect(direct.headers.get('location')).toBe(origin + '/?account=profile');
+  expect((await submit('Ada Lovelace', true, 'https://elsewhere.example')).status).toBe(403);
   // The page's handler exists only in the server build: the browser has its facade, and a client
   // module importing the folder is an error (the compiler, `server/application.ts`).
   if(!chrome)return;
@@ -93,12 +165,91 @@ it.each(['development','production','development-stream'] as const)('delivers fi
       tab.on('requestfailed',request=>diagnostics.push(request.url()+': '+request.failure()?.errorText));
       tab.on('response',response=>{if(response.status()>=400)diagnostics.push(response.status()+': '+response.url());});
     }
-    await Promise.all([page,viewer].map(tab=>tab.goto(origin,{waitUntil:'domcontentloaded'})));
+    // Let the server DOM arrive while the entry and binding scripts are held.
+    // The input must survive its first bind, including edits made before JS.
+    await page.setRequestInterception(true);
+    const scripts: import('puppeteer-core').HTTPRequest[] = [];
+    let holdScripts = true;
+    const holdEntry = (request: import('puppeteer-core').HTTPRequest) => {
+      if (holdScripts && request.resourceType() === 'script') scripts.push(request);
+      else void request.continue();
+    };
+    page.on('request', holdEntry);
+    const firstLoad = page.goto(origin, { waitUntil: 'domcontentloaded' });
+    const viewerLoad = viewer.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-local-input]', { timeout: 10_000 });
+    await page.bringToFront();
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-local-input]')!;
+      Object.assign(window, { initialPageInput: input });
+      input.focus();
+      input.value = 'Edited before binding';
+      input.setSelectionRange(2, 6);
+    });
+    // A form whose handler isn't attached yet can't send itself: the page, and what was typed, stay.
+    expect(await page.evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>('[data-form]')!;
+      const method = button.form!.getAttribute('method');
+      button.form!.requestSubmit(button);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      return { method, stayed: Reflect.get(window, 'initialPageInput') === document.querySelector('[data-local-input]') };
+    })).toEqual({ method: 'dialog', stayed: true });
+    holdScripts = false;
+    await Promise.all(scripts.map(request => request.continue()));
+    await Promise.all([firstLoad, viewerLoad]);
+    page.off('request', holdEntry);
+    await page.setRequestInterception(false);
     await page.bringToFront();
     // Bound once a click on the page's own button reaches its handler (the compiler listens with
     // `addEventListener`, so there is no `onclick` property to look for).
     try { await page.waitForFunction(()=>{(document.querySelector('[data-reveal]') as HTMLButtonElement|null)?.click();return document.querySelector('[data-hint]')?.textContent==='Event-only';},{timeout:10_000,polling:200}); }
     catch(error){throw new Error(String(error)+'\n'+errors.join('\n')+'\n'+diagnostics.join('\n')+'\n'+modules.join('\n')+'\n'+await page.content());}
+    expect(await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-local-input]')!;
+      return {
+        same: input === Reflect.get(window, 'initialPageInput'),
+        value: input.value,
+        focused: document.activeElement === input,
+        selection: [input.selectionStart, input.selectionEnd],
+      };
+    })).toEqual({ same: true, value: 'Edited before binding', focused: true, selection: [2, 6] });
+    await page.type('[data-profile] [name=name]', 'X');
+    await page.click('[data-profile] button');
+    await page.waitForSelector('[data-profile] [role=alert]');
+    expect(await page.$eval('[data-profile] [role=alert]', element => element.textContent)).toBe('Enter at least two characters.');
+    await page.type('[data-profile] [name=name]', 'ena');
+    await page.click('[data-profile] button');
+    await page.waitForSelector('[data-profile] [role=status]');
+    expect(await page.$eval('[data-profile] [role=status]', element => element.textContent)).toBe('Xena');
+    const nativePage = await browser.newPage();
+    await nativePage.setJavaScriptEnabled(false);
+    await nativePage.goto(origin + '/?account=profile');
+    await nativePage.type('[data-profile] [name=name]', 'Z');
+    const [nativeError] = await Promise.all([
+      nativePage.waitForNavigation(),
+      nativePage.click('[data-profile] button'),
+    ]);
+    expect(nativeError?.status()).toBe(400);
+    expect(nativePage.url()).toBe(origin + '/?account=profile');
+    expect(await nativePage.$eval('[data-profile] [role=alert]', element => element.textContent)).toBe('Enter at least two characters.');
+    expect(await nativePage.$eval('[data-profile] [name=name]', element => (element as HTMLInputElement).value)).toBe('Z');
+    await nativePage.type('[data-simple-profile] [name=name]', 'Go back');
+    await Promise.all([
+      nativePage.waitForNavigation(),
+      nativePage.click('[data-simple-profile] button'),
+    ]);
+    expect(nativePage.url()).toBe(origin + '/?profile=saved');
+    await nativePage.close();
+    const redirectPage = await browser.newPage();
+    await redirectPage.goto(origin, { waitUntil: 'networkidle2' });
+    await redirectPage.type('[data-profile] [name=name]', 'Go back');
+    await Promise.all([
+      redirectPage.waitForRequest(request => request.url() === origin + '/_fn/profile/saveProfile' && request.method() === 'POST'),
+      redirectPage.waitForNavigation(),
+      redirectPage.click('[data-profile] button'),
+    ]);
+    expect(redirectPage.url()).toBe(origin + '/?profile=saved');
+    await redirectPage.close();
     expect(await page.$eval('[data-board]',node=>getComputedStyle(node).color)).toBe('rgb(12, 34, 56)');
     expect(await page.$eval('[data-count]',node=>getComputedStyle(node).fontWeight)).toBe('700');
     expect(await page.$eval('[data-subtitle]',node=>node.textContent)).toBe('No subtitle');

@@ -1,3 +1,9 @@
+import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@memoized-dom/runtime';
+import { RequestError } from './errors';
+import {
+  allocateServerForm, authoredFields, followServerFormRedirect, formIssueErrors, formTextValues,
+  type AllocatedForm,
+} from './server-form-state';
 import { SnapshotNotifier } from './notifications';
 import { fetchResourceSnapshot, isFetchResource, subscribeFetchResource } from './resource';
 import type {
@@ -20,6 +26,10 @@ export interface FormSource<TResult> {
   readonly hasResult: boolean;
   readonly result: TResult | undefined;
   submit(input: SubmitEvent | FormData): void;
+}
+
+export interface ServerFormSource<TResult> extends FormSource<TResult>, NativeFormAction {
+  readonly values: Readonly<Record<string, string | undefined>>;
 }
 
 export type FormTracker<TResult> = Pick<
@@ -124,16 +134,20 @@ function formData(event: SubmitEvent): FormData {
 function createForm<TFields, TResult>(
   action: (fields: TFields) => TResult | PromiseLike<TResult>,
   schema?: StandardSchemaV1<unknown, TFields>,
+  /** The form of a server function: its place among them, and what a native submission left. */
+  server?: AllocatedForm,
 ): FormSource<TResult> {
+  const restored = server?.state;
+  let values: Readonly<Record<string, string>> = server?.values ?? Object.freeze(Object.create(null));
   const controller: FormController<TResult> = {
     notifier: undefined as unknown as SnapshotNotifier<number>,
     current: null,
     executing: null,
     active: 0,
     version: 0,
-    errors: [],
-    hasResult: false,
-    result: undefined,
+    errors: restored?.errors ?? [],
+    hasResult: restored?.hasResult ?? false,
+    result: restored?.result as TResult | undefined,
   };
   controller.notifier = new SnapshotNotifier(() => controller.version);
   const notify = () => {
@@ -156,6 +170,11 @@ function createForm<TFields, TResult>(
     controller.current = attempt;
     controller.active++;
     controller.errors = [];
+    if (server !== undefined) {
+      values = formTextValues(input);
+      controller.hasResult = false;
+      controller.result = undefined;
+    }
     notify();
 
     const succeed = (data: TResult): void => {
@@ -171,11 +190,11 @@ function createForm<TFields, TResult>(
       attempt.success.clear();
       attempt.failure.clear();
     };
-    const fail = (error: FormError): void => {
+    const fail = (error: FormError, errors: readonly FormError[] = [error]): void => {
       attempt.status = 'error';
       attempt.error = error;
       controller.active--;
-      if (controller.current === attempt) controller.errors = [error];
+      if (controller.current === attempt) controller.errors = errors;
       notify();
       deliver(attempt.failure, error, attempt.id);
       attempt.success.clear();
@@ -206,14 +225,7 @@ function createForm<TFields, TResult>(
                   : segment,
               ),
             }));
-            attempt.status = 'error';
-            attempt.error = errors[0] ?? { kind: 'parse', message: 'Invalid form data' };
-            controller.active--;
-            if (controller.current === attempt) controller.errors = errors;
-            notify();
-            deliver(attempt.failure, attempt.error, attempt.id);
-            attempt.success.clear();
-            attempt.failure.clear();
+            fail(errors[0] ?? { kind: 'parse', message: 'Invalid form data' }, errors);
             return;
           }
           fields = parsed.value;
@@ -230,22 +242,39 @@ function createForm<TFields, TResult>(
         }
         succeed(await settleOutput(output));
       } catch (cause) {
+        if (server !== undefined && cause instanceof RequestError) {
+          if (controller.current === attempt && cause.status === 409 && followServerFormRedirect(cause.data)) {
+            controller.active--;
+            notify();
+            return;
+          }
+          const errors = formIssueErrors(cause.data);
+          if (errors !== undefined && errors.length > 0) {
+            fail(errors[0]!, errors);
+            return;
+          }
+        }
         fail({ kind: 'submit', message: message(cause), cause });
       }
     };
     void run();
   };
-  const form: FormSource<TResult> = Object.freeze({
+  const form = Object.freeze({
     get pending() { return controller.active > 0; },
     get errors() { return controller.errors; },
     get hasResult() { return controller.hasResult; },
     get result() { return controller.result; },
+    get values() { return values; },
     submit,
   });
   controllers.set(form, controller as FormController<unknown>);
+  if (server !== undefined) registerNativeFormAction(form, { path: server.path, instance: server.instance, submit });
   return form;
 }
 
+export function $forms<TResult>(
+  action: NativeFormAction & ((...args: never[]) => Promise<TResult>),
+): ServerFormSource<TResult>;
 export function $forms<TResult>(
   action: (fields: FormData) => ResolvedValue<TResult>,
 ): FormSource<TResult>;
@@ -267,11 +296,20 @@ export function $forms<TFields, TResult>(
 export function $forms<TFields, TResult>(
   input:
     | ((fields: FormData) => TResult | PromiseLike<TResult>)
+    | (NativeFormAction & ((...args: never[]) => Promise<TResult>))
     | SchemaFormOptions<TFields, TResult>,
 ): FormSource<TResult> {
-  return typeof input === 'function'
-    ? createForm(input) as FormSource<TResult>
-    : createForm(input.action, input.schema);
+  if (typeof input !== 'function') return createForm(input.action, input.schema);
+  const target = nativeFormTarget(input);
+  if (target?.send === undefined) return createForm(input as (fields: FormData) => TResult | PromiseLike<TResult>);
+
+  // A server function: its fields go as a form would send them, and its schema reads them there.
+  const { owner, path, send } = target;
+  return createForm<FormData, TResult>(
+    fields => send(authoredFields(fields)) as PromiseLike<TResult>,
+    undefined,
+    allocateServerForm(owner!(), path),
+  );
 }
 
 export function isFormSource(value: unknown): value is FormSource<unknown> {

@@ -285,6 +285,7 @@ export interface SerializedSourceRecord {
 export interface SerializedDataStateV1 {
   readonly formatVersion: 1;
   readonly sources: readonly SerializedSourceRecord[];
+  readonly form?: import('./server-form-state').ServerFormState;
 }
 
 export type SerializedDataState = SerializedDataStateV1;

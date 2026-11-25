@@ -5,9 +5,14 @@
  * stream, a snapshot that stays consistent with its live key, or a plain response with the keys a
  * mutation changed (`x-mmd-updates`). A WebSocket function prepares its room instead.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
+import { LiveRefreshPool } from './live-refresh';
+import { liveRefreshIdentity, observedContext } from './live-refresh-identity';
+import { formFields, isFormRequest } from './native-forms';
+import { fromAnotherOrigin } from './request-origin';
 import { socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
@@ -47,6 +52,7 @@ export function createServerFunctionRoutes<
     | ServerSocketRouteDefinition<TLocals, TPlatform, TServices>
   )[],
 ): readonly ServerRoute<TLocals, TPlatform, TServices>[] {
+  const runOutsideRequests = AsyncLocalStorage.snapshot?.();
   return definitions.map((definition) => {
     if (!definition.path.startsWith('/_fn/')) {
       throw new TypeError(
@@ -106,25 +112,33 @@ export function createServerFunctionRoutes<
       };
       return route;
     }
+    const refreshPool = definition.refresh === undefined ? undefined : new LiveRefreshPool();
     const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
       [SERVER_FUNCTION_ROUTE_KEY]: true,
       __memoizedLive: definition.method === 'GET' && definition.live !== undefined,
+      __memoizedNativeForm: definition.method === 'POST' && definition.nativeForm === true,
       id: definition.id,
       method: definition.method,
       path: definition.path,
       middleware: definition.middleware,
       async handler(context) {
         try {
+          const form = definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
+          if (form && fromAnotherOrigin(context.request)) {
+            return new Response('Cross-origin form submission', { status: 403 });
+          }
           let args: unknown[];
           if (definition.schemaInput === true) {
+            const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
+            if (form && fields === undefined) throw new ServerFunctionInputError('Invalid form body');
             const input = definition.method === 'GET'
               ? querySchemaInput(context.url)
-              : await bodySchemaInput(context.request);
+              : fields === undefined ? await bodySchemaInput(context.request) : formFields(fields);
             const validated = await validateServerFunctionArguments(definition.input!, input);
             if (validated instanceof Response) return validated;
             args = validated;
           } else {
-            args = definition.method === 'GET'
+            args = form && definition.parameters.length === 0 ? [] : definition.method === 'GET'
               ? queryArguments(context.url, definition.parameters)
               : await bodyArguments(context.request, definition.parameters);
           }
@@ -133,25 +147,43 @@ export function createServerFunctionRoutes<
           const update = () => definition.updates === undefined ? [] : [hub.invalidate(definition.updates(context, ...args))];
           const mode = context.request.headers.get('x-mmd-stream');
           if (key !== undefined && mode === 'live') {
-            const query = async (signal: AbortSignal) => {
+            const liveKey = hub.key(key);
+            // A timer's check can run for any reader. This reader's own reads, and the checks it
+            // shares with readers whose request is equal, run in the scope its middleware set up.
+            // A check for readers whose requests differ runs outside all of them: the handler
+            // hasn't read the context's request, and must not find one person's in the async
+            // scope either.
+            const runInRequest = refreshPool === undefined ? undefined : AsyncLocalStorage.snapshot?.();
+            const reads = { request: false, state: false };
+            const sharedRefresh = refreshPool === undefined || runInRequest === undefined || runOutsideRequests === undefined
+              ? undefined
+              : {
+                pool: refreshPool,
+                identity: () => liveRefreshIdentity(liveKey, context, args, reads),
+                run: <T>(work: () => T): T => reads.request ? runInRequest(work) : runOutsideRequests(work),
+              };
+            const read = async (signal: AbortSignal) => {
               const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });
               const liveContext = { ...context, request };
-              const result = await serverFunctionValue(await definition.handler(liveContext, ...args), liveContext, context);
+              const handlerContext = sharedRefresh === undefined ? liveContext : observedContext(context, request, reads);
+              const result = await serverFunctionValue(await definition.handler(handlerContext, ...args), liveContext, context);
               if (result instanceof Response) {
                 if (!result.ok) throw await liveQueryRejection(result);
                 return result.headers.get('content-type')?.includes('json') ? result.json() : result.text();
               }
               return result;
             };
+            const query = (signal: AbortSignal, sharedCheck = false) =>
+              runInRequest === undefined || sharedCheck ? read(signal) : runInRequest(read, signal);
             const report = streamErrorReporters.get(context);
             // On the shared stream, the session takes the subscription; otherwise this request
             // becomes its own live stream.
             const shared = captureLiveResponse(context.request, (run) => createLiveSubscription(
-              hub, hub.key(key), context.request, (signal) => run(() => query(signal), signal), report, definition.refresh,
+              hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
             ));
             return shared ?? liveResponse(
-              hub, hub.key(key), context.request, query, report,
-              Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh,
+              hub, liveKey, context.request, query, report,
+              Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh,
             );
           }
           let cancellation = new AbortController();

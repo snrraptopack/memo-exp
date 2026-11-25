@@ -1,10 +1,30 @@
 # Status
 
-Last updated: 2026-11-18.
+Last updated: 2026-11-25.
 
 The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is now
 `packages/compiler`, published as `@memoized-dom/compiler`; its CI workflow is `compiler.yml`.
 Entries below this one keep the name they were written with.
+
+Equivalent live reads in one server process now share scheduled `refresh`
+checks, between different people too when `get` reads neither `request` nor `state`. The
+existing `live` key still drives invalidation, and each subscription
+runs its own middleware and initial read. See [server functions](compiler/server.md).
+
+Triaxis exposed an unhandled rejection when a live query had rendered and the
+error policy's retry failed again. The data runtime now handles the failure for
+DOM listeners and preserves the rejected promise for callers awaiting the retry.
+See [source error policies](compiler/sources.md).
+
+Server-rendered forms that depend on a browser submit handler submit nothing until
+the runtime attaches it, and can be filled in meanwhile. Triaxis's shared auth form uses normal `$forms` state
+for its pending button. See [adoption](compiler/delivery.md#adopting-existing-nodes).
+
+Interactive `page()` results now adopt their own numbered DOM on the first bind.
+Generated POST server functions with an input schema or no arguments can be
+HTML form actions. `$forms(action)` adds in-place submissions and carries
+native validation state through SSR and hydration. See
+[server function forms](compiler/server.md#server-function-forms).
 
 WebSocket server functions use `define.function({ live, websocket })` and a typed
 `#server-functions` connection. Draftroom uses one board connection for its

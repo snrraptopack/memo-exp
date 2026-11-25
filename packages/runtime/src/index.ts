@@ -21,7 +21,6 @@ export {
   has,
   markDirty,
   invalidateEntity,
-  undirty,
   markDirtySubtree,
   commit,
   setScheduler,
@@ -33,15 +32,13 @@ export {
   setActiveApplicationRuntime,
   runWithApplicationRuntime,
   getActiveEnvironment,
-  runWithRenderEnvironment,
 } from './kernel';
-export { createStorage, type StorageShim } from './async-storage';
+export { createStorage } from './async-storage';
 export type { ApplicationRuntime, Entity } from './kernel';
 export type {
   Capability,
   DocumentLike,
   RenderEnvironment,
-  RenderMode,
 } from './environment';
 export { cleanup, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
@@ -49,6 +46,14 @@ export { createPreparedRegion } from './prepared-region';
 export { isPageContent, acceptPageContent } from './page-content';
 export type { PageContent } from './page-content';
 export { registerPageComponent } from './page-bindings';
+export {
+  formActionField,
+  formInstanceField,
+  nativeFormTarget,
+  registerNativeFormAction,
+  type NativeFormAction,
+} from './form-target';
+export { formTag, setFormAction } from './server-form-action';
 export { encodePageHtml, decodePageHtml, encodePageFrame, encodePageFailure, decodePageFrames } from './page-html';
 export { collectRenderReadiness } from './render-readiness';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
@@ -59,18 +64,16 @@ export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './eff
 export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
-export type { TemplateCache } from './markup';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,
 } from './write-batch';
-export type { WriteBatch } from './write-batch';
 export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
   mutationTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, editArray, watchMutationRoots, checkMutationRoots,
   mutatedSince, mutationTime,
 } from './mutation';
-export { watchStale, type StaleCheck } from './stale';
+export { watchStale } from './stale';
 export { headValue, serverPageHead, type ServerHeadTag } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
@@ -80,7 +83,6 @@ export { prepareRequestModuleStates, registerWaitingModuleState, requestModuleSt
 export type { BuildScope, BuildFrame } from './build-scope';
 
 export {
-  setTextData,
   setListener,
   setRowListener,
   setAttributeValue,
@@ -98,7 +100,6 @@ export type {
   MountOptions,
   MountTarget,
   MountedApplication,
-  RootMountContext,
 } from './mount';
 export { setStyleValue } from './dom-values';
 export { createCondRegion } from './cond';
@@ -108,8 +109,7 @@ export {
 } from './render-value';
 export {
   componentValue, componentSetup, createCompiledValue, createComponentValue, createPropsCell,
-  defineComponent, sameProps, sameValue, valueComponent, type PropsCell,
+  defineComponent, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';
 export { noteCodeFromText, publishGlobal, trackGlobal } from './globals';
-export type { CondRegion, CondEntry, CondBranchFactory } from './cond';

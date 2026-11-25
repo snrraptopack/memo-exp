@@ -1,8 +1,9 @@
 import { encodeLiveFrame as frame, LivePatchEncoder } from './live-patch';
 import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from '@memoized-dom/data/internal';
 import { isServerPageUpdates, type ServerPageUpdates } from './page-definition';
-import type { PageContent } from '@memoized-dom/runtime';
+import { isPageContent, type PageContent } from '@memoized-dom/runtime';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
+import type { LiveRefreshScope, RefreshSample, RefreshValue } from './live-refresh';
 
 /** Internal invalidation and delivery protocol; no authored SSE endpoints. */
 export type LiveKey = readonly (string | number | boolean | null)[];
@@ -182,10 +183,12 @@ export function createLiveSubscription(
   hub: LiveHub,
   key: string,
   request: Request,
-  query: (signal: AbortSignal) => Promise<unknown>,
+  /** Runs the function. `shared`: for every reader of a refresh group, in the scope that group gives it. */
+  query: (signal: AbortSignal, shared?: boolean) => Promise<unknown>,
   onError?: StreamErrorReporter,
   /** The function's `refresh`: how often to check a source that can't say it changed. */
   refresh?: LiveRefreshPlan,
+  sharedRefresh?: LiveRefreshScope,
 ): LiveSubscription {
   const abort = new AbortController();
   let dirty = true;
@@ -200,24 +203,31 @@ export function createLiveSubscription(
   // overlap and a callback can change the pace, or pause it with `false`.
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let interval: number | undefined;
+  let leaveRefresh: (() => void) | undefined;
+  let sharedValue: RefreshValue | undefined;
+  let sharedFailure: { error: unknown } | undefined;
   const armCheck = () => {
     clearTimeout(checkTimer); checkTimer = undefined;
     if (interval === undefined || abort.signal.aborted) return;
     checkTimer = setTimeout(() => { checkTimer = undefined; recheck = true; wake?.(); }, interval);
   };
   /**
-   * Schedule the next check from a result the reader has: the fixed interval, or what the
+   * When to check again after a result the reader has: the fixed interval, or what the
    * author's callback chooses from that result. A callback that throws, or returns something
    * that isn't a duration or `false`, fails the read like any other server error.
    */
-  const scheduleAfter = (value: unknown) => {
-    if (refresh === undefined) return;
-    if (typeof refresh === 'number') interval = refresh;
-    else {
-      const choice = refresh(value);
-      interval = choice === false ? undefined : liveRefreshMilliseconds(choice);
-    }
-    armCheck();
+  const intervalAfter = (value: unknown): number | undefined => {
+    if (typeof refresh !== 'function') return refresh;
+    const choice = refresh(value);
+    return choice === false ? undefined : liveRefreshMilliseconds(choice);
+  };
+  const releaseRefresh = () => {
+    leaveRefresh?.();
+    leaveRefresh = undefined;
+    sharedValue = undefined;
+    recheck = false;
+    clearTimeout(checkTimer);
+    checkTimer = undefined;
   };
   const releaseRender = () => {
     const previous = rendering; rendering = undefined;
@@ -227,38 +237,78 @@ export function createLiveSubscription(
   const stop = () => {
     if (abort.signal.aborted) return;
     abort.abort();
-    clearTimeout(checkTimer);
+    releaseRefresh();
     disconnect();
     request.signal.removeEventListener('abort', stop);
     releaseRender();
     wake?.();
   };
   /**
-   * Rerun the read for `refresh`. The changed result to send, or undefined when there's nothing
-   * to send: the result is the same, a real change arrived meanwhile (its full read runs next),
-   * or the check failed. A failed check keeps the last value: the source is outside, and the
+   * Rerun the read for `refresh`, for this reader or for its whole group. There's nothing to
+   * deliver (`retry`) when a real change arrived meanwhile (its full read runs next) or the
+   * check failed. A failed check keeps the last value: the source is outside, and the
    * next check tries again, so one bad answer from it doesn't end the read.
    */
-  const refreshCheck = async (): Promise<LiveQueryValue | undefined> => {
+  const check = async (signal: AbortSignal, shared: boolean): Promise<RefreshSample> => {
     const stamp = hub.stamp(key);
     let value: unknown;
-    try { value = await query(abort.signal); }
+    try { value = await query(signal, shared); }
     catch (error) {
-      if (abort.signal.aborted) return undefined;
-      if (liveRejection(error) === undefined) void reportStreamError(error, request, onError);
-      armCheck(); // Same pace: only a result the reader has can change it.
-      return undefined;
+      if (!signal.aborted && liveRejection(error) === undefined) void reportStreamError(error, request, onError);
+      return { kind: 'retry' };
     }
-    if (isServerPageUpdates(value)) { value.cancel(); dirty = true; return undefined; }
+    if (isServerPageUpdates(value)) {
+      value.cancel();
+      if (shared) return { kind: 'separate' };
+      dirty = true;
+      return { kind: 'retry' };
+    }
     // A real change arrived meanwhile: its full read runs next and schedules from its result.
-    if (abort.signal.aborted || dirty || stamp.revision !== hub.stamp(key).revision) return undefined;
-    const json = JSON.stringify(value);
-    scheduleAfter(value);
-    if (json === delivered) return undefined;
-    delivered = json;
-    return { value, stamp };
+    if (signal.aborted || (!shared && dirty) || stamp.revision !== hub.stamp(key).revision) return { kind: 'retry' };
+    if (shared && isPageContent(value)) return { kind: 'separate' };
+    return { kind: 'value', frame: { value, stamp }, json: JSON.stringify(value), interval: intervalAfter(value) };
   };
-  const disconnect = hub.subscribe(key, () => { dirty = true; rendering?.updates.cancel(); wake?.(); });
+
+  /**
+   * Wait for the next check after a result: with the readers it can be shared with, or alone.
+   * A reader its group let go joins again here, with whatever its own check has read by then.
+   */
+  const schedule = (value: unknown, next: number | undefined) => {
+    interval = next;
+    const identity = sharedRefresh !== undefined && !isPageContent(value) ? sharedRefresh.identity() : undefined;
+    if (sharedRefresh === undefined || identity === undefined) {
+      armCheck();
+      return;
+    }
+    leaveRefresh = sharedRefresh.pool.join(hub, identity, interval, {
+      identity: sharedRefresh.identity,
+      check: signal => sharedRefresh.run(() => check(signal, true)),
+      receive(sample) {
+        interval = sample.interval;
+        sharedValue = sample;
+        wake?.();
+      },
+      fail(error) {
+        sharedFailure = { error };
+        wake?.();
+      },
+      separate(checked) {
+        leaveRefresh = undefined;
+        if (checked !== undefined) {
+          schedule(checked.frame.value, checked.interval);
+        } else {
+          recheck = true;
+          wake?.();
+        }
+      },
+    });
+  };
+  const disconnect = hub.subscribe(key, () => {
+    dirty = true;
+    releaseRefresh();
+    rendering?.updates.cancel();
+    wake?.();
+  });
   request.signal.addEventListener('abort', stop, { once: true });
   if (request.signal.aborted) stop();
   return {
@@ -271,6 +321,7 @@ export function createLiveSubscription(
           return {done:false,value:{value,stamp}};
         };
         while (!abort.signal.aborted) {
+          if (sharedFailure !== undefined) throw sharedFailure.error;
           if (dirty) {
             // A full read supersedes a pending refresh check.
             releaseRender(); dirty = false; recheck = false;
@@ -293,15 +344,28 @@ export function createLiveSubscription(
               committed = true;
               if (refresh !== undefined) {
                 delivered = JSON.stringify(value);
-                scheduleAfter(value);
+                schedule(value, intervalAfter(value));
               }
               return deliver(value, stamp);
             }
           }
+          if (sharedValue !== undefined) {
+            const sample = sharedValue;
+            sharedValue = undefined;
+            if (sample.json === delivered) continue;
+            delivered = sample.json;
+            return deliver(sample.frame.value, sample.frame.stamp);
+          }
           if (recheck && !rendering) {
             recheck = false;
-            const checked = await refreshCheck();
-            if (checked !== undefined) return deliver(checked.value, checked.stamp);
+            const sample = await check(abort.signal, false);
+            if (dirty || abort.signal.aborted) continue;
+            if (sample.kind === 'value') schedule(sample.frame.value, sample.interval);
+            else armCheck(); // Same pace: only a result the reader has can change it.
+            if (sample.kind === 'value' && sample.json !== delivered) {
+              delivered = sample.json;
+              return deliver(sample.frame.value, sample.frame.stamp);
+            }
             continue;
           }
           if (rendering) {
@@ -335,12 +399,13 @@ export function createLiveSubscription(
 
 /** Direct SSE remains a supported transport over the same subscription engine. */
 export function liveResponse(hub: LiveHub, key: string, request: Request,
-  query: (signal: AbortSignal) => Promise<unknown>, onError?: StreamErrorReporter,
+  query: (signal: AbortSignal, shared?: boolean) => Promise<unknown>, onError?: StreamErrorReporter,
   heartbeatInterval?: number,
   refresh?: LiveRefreshPlan,
+  sharedRefresh?: LiveRefreshScope,
 ): Response {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
-  const subscription=createLiveSubscription(hub,key,request,query,onError,refresh);
+  const subscription=createLiveSubscription(hub,key,request,query,onError,refresh,sharedRefresh);
   const version=request.headers.get('x-mmd-live-patches');
   const patches=version==='1'||version==='2'?new LivePatchEncoder(version==='2'):undefined;
   let pending:Promise<IteratorResult<LiveQueryValue>>|undefined;
