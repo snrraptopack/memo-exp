@@ -1,27 +1,15 @@
 import { whileApplicationMounted } from '@memoized-dom/runtime';
 import type { CoreRouteRuntime } from './runtime';
-import { enableNavigationBlockers } from './navigation-blockers';
-import { enableResolverInstallation } from './resolver-installation';
 import { enableGeneralNavigation } from './general-navigation';
 import { readRouteRegion, trackRouteRead } from './route-reads';
-import type {
-  RouteNavigationBlocker as Blocker,
-  RouteResolver,
-  RouteState,
-  RouteSelector,
-} from './types';
+import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
 import {
   activeRoute,
   connect as activeConnect,
   getActiveRouteRuntime,
-  navigate as activeNavigate,
-  navigateRelative as activeNavigateRelative,
-  noteManifestResolver,
   notePreparedManifestResolver,
   setApplicationBasePath,
   subscribe as activeSubscribe,
-  subscribeNavigation as activeSubscribeNavigation,
-  subscribeSelected as activeSubscribeSelected,
 } from './active-runtime';
 import {
   invokeServerRoutedPreparation,
@@ -34,20 +22,15 @@ import {
 } from './preparation';
 import {
   prepareInitialRouteModules as prepareInitialModules,
-  readRouteModuleState,
   readRouteComponent,
   registerRouteComponent,
-  subscribeRouteModuleState,
 } from './route-modules';
 export type {
-  RouteModuleListener,
-  RouteModuleState,
   RoutedServerContext,
   SerializedRoutedPreparationState,
 } from './preparation';
 
 export const route = activeRoute;
-export { routeRegionIdentity } from './region-identity';
 
 /**
  * The identity of compiled route region `id` in the active route, or null while it does not
@@ -66,33 +49,11 @@ export function currentPage(href: string): 'page' | undefined {
   const here = new URL(activeRoute.href);
   return new URL(href, here).pathname === here.pathname ? 'page' : undefined;
 }
-export const navigateRoute = activeNavigate;
 
 export { createRouteRuntime } from './runtime-full';
-export { supportsNavigationAPI } from './route-environment';
 export { redirectRoute } from './types';
-export { createRouteManifest } from './manifest';
-export { createPreparedRouteMatcher } from './prepared-matcher';
-import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
-export type {
-  NavigationController,
-  NavigationDestinationLike,
-  NavigationEventLike,
-  RouteEnvironment,
-} from './route-environment';
 export type { RouteRuntime } from './runtime';
-export type {
-  RouteLocationSnapshot,
-  RouteNavigation,
-  RouteNavigationBlocker,
-  RouteNavigationEvent,
-  RouteNavigationListener,
-  RouteNavigationResult,
-  RouteNavigationSettledResult,
-  RouteResolver,
-} from './types';
 export { createMemoryRouteHistory } from './history';
-export type { RouteHistory } from './history';
 export { buildRoutePath } from './path';
 
 /** Compiler-runtime boundary. Application code should not need these calls. */
@@ -107,7 +68,7 @@ let followsApplications = false;
  * application started later in the same window (another bundle, a test) gets its own clicks. A
  * later mount connects again.
  */
-export function ensureRouterConnected(): void {
+function ensureRouterConnected(): void {
   connectActive();
   if (followsApplications) return;
   followsApplications = true;
@@ -138,28 +99,8 @@ export function installRouteTable(entries: readonly PreparedRouteEntry[], basePa
   notePreparedManifestResolver((location) => match(location.pathname));
   ensureRouterConnected();
 }
-export function installRouteResolver(resolver: RouteResolver): () => void {
-  return enableResolverInstallation(getActiveRouteRuntime()).installResolver(resolver);
-}
-export function replaceRouteResolver(resolver: RouteResolver): () => void {
-  return noteManifestResolver(resolver);
-}
-export function replacePreparedRouteResolver(resolver: RouteResolver): () => void {
-  return notePreparedManifestResolver(resolver);
-}
-export const navigateRouteRelative = activeNavigateRelative;
-export function blockRouteNavigation(blocker: Blocker): () => void {
-  return enableNavigationBlockers(getActiveRouteRuntime()).blockNavigation(blocker);
-}
-export const subscribeRouteNavigation = activeSubscribeNavigation;
 export const subscribeRoute = activeSubscribe;
-export const subscribeRouteSelected = activeSubscribeSelected;
-export {
-  readRouteComponent,
-  readRouteModuleState,
-  registerRouteComponent,
-  subscribeRouteModuleState,
-};
+export { readRouteComponent, registerRouteComponent };
 export function prepareInitialRouteModules(): Promise<void> {
   return prepareInitialModules(getActiveRouteRuntime());
 }
@@ -210,34 +151,4 @@ export function readRoutedPreparation(id: string): unknown {
   const runtime = getActiveRouteRuntime();
   trackRouteRead(runtime, 'href');
   return readPreparedValue(runtime, id);
-}
-
-/** Subscribe to navigation changes without treating subscription setup as one. */
-export function subscribeRouteValue(
-  _value: RouteState,
-  listener: () => void,
-): () => void {
-  let initialized = false;
-  return activeSubscribe(() => {
-    if (!initialized) {
-      initialized = true;
-      return;
-    }
-    listener();
-  });
-}
-
-/** Selected component reads skip the subscription's initial notification. */
-export function subscribeRouteSelectedValue<Value>(
-  selector: RouteSelector<Value>,
-  listener: () => void,
-): () => void {
-  let initialized = false;
-  return activeSubscribeSelected(selector, () => {
-    if (!initialized) {
-      initialized = true;
-      return;
-    }
-    listener();
-  });
 }

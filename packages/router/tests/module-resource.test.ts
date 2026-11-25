@@ -1,12 +1,7 @@
 import { waitFor } from '../../../test-support/helpers';
 import { describe, expect, it, vi } from 'bun:test';
-import {
-  createRouteRuntime,
-  readRouteComponent,
-  readRouteModuleState,
-  registerRouteComponent,
-  subscribeRouteModuleState,
-} from '../src/internal';
+import { createRouteRuntime, readRouteComponent, registerRouteComponent } from '../src/internal';
+import { readRouteModuleState, subscribeRouteModuleState } from '../src/route-modules';
 
 describe('route module resource', () => {
   it('notifies a ready resource when HMR replaces its component factory', () => {

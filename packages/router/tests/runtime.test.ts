@@ -4,7 +4,6 @@ import {
   createRouteRuntime,
   createMemoryRouteHistory,
   redirectRoute,
-  supportsNavigationAPI,
   registerRoutedPreparation,
   restoreRoutedPreparationState,
   serializeRoutedPreparationState,
@@ -13,11 +12,12 @@ import {
   readRoutedPreparation,
 } from '../src/internal';
 import { setActiveRouteRuntime } from '../src/active-runtime';
-import type {
-  NavigationController,
-  NavigationEventLike,
-  RouteEnvironment,
-} from '../src/internal';
+import {
+  supportsNavigationAPI,
+  type NavigationController,
+  type NavigationEventLike,
+  type RouteEnvironment,
+} from '../src/route-environment';
 
 function browserEnvironment(): RouteEnvironment {
   return {
