@@ -1,3 +1,9 @@
+/**
+ * The route engine: the published location and matches (`route`), navigations from preparation
+ * to the first render, and the history entries they make. Browser events reach it through one
+ * host (`navigation-host.ts`, `history-host.ts`, or a custom `RouteHistory`); the optional public
+ * controls reach it through its control context (`control-context.ts`).
+ */
 import {
   normalizeRoutePath,
   resolveRoutePath,
@@ -9,14 +15,18 @@ import { createWaiting } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
 import { collectRenderReadiness } from '@memoized-dom/runtime';
-import {
-  hasRoutedPreparations,
-  prepareRoutedMatches,
-} from './preparation-capability';
+import { hasRoutedPreparations, prepareRoutedMatches } from './preparation-capability';
 import {
   RouteHistoryCommittedUpdateError,
   type RouteHistory,
 } from './history';
+import { generateHistoryKey, unwrapHistoryState, wrapHistoryState, type HistoryPosition } from './history-state';
+import { createHistoryHost } from './history-host';
+import { createNavigationHost } from './navigation-host';
+import { supportsNavigationAPI, type RouteEnvironment } from './route-environment';
+import type { RouteBrowserHost, RouteHostContext } from './route-host';
+import { prepareKnownMatches, sameMatches, sameMatchesAndTable } from './route-matches';
+import { readonlyQuery } from './route-query';
 import type {
   NavigateOptions,
   NavigateArguments,
@@ -31,7 +41,6 @@ import type {
   RouteNavigationResult,
   RouteNavigationSettledResult,
   RoutePatternDefinition,
-  RouteQuery,
   RouteResolver,
   RouteSelectionEquality,
   RouteSelectionListener,
@@ -41,67 +50,8 @@ import type {
   RelativeNavigateArguments,
 } from './types';
 
-/**
- * What an intercepted navigation leaves to the app. Scroll: the router's coordinator restores it.
- * Focus: the browser's default moves it to the top of the document after every navigation, so a
- * keyboard user who followed a link in a sidebar that stays on the page had to tab back from the
- * start. Left alone, focus stays on that link, as it does without the Navigation API; a link the
- * navigation removed leaves focus on the document, as before.
- */
-const APPLICATION_OWNED = { scroll: 'manual', focusReset: 'manual' } as const;
-
 const FALLBACK_ORIGIN = 'http://memoized-dom.local';
 const FALLBACK_URL = new URL(FALLBACK_ORIGIN);
-
-export interface RouteEnvironment {
-  readonly location?: Location;
-  readonly history?: History;
-  readonly navigation?: NavigationController;
-  addEventListener?(
-    type: 'popstate' | 'hashchange' | 'click',
-    listener: EventListener,
-  ): void;
-  removeEventListener?(
-    type: 'popstate' | 'hashchange' | 'click',
-    listener: EventListener,
-  ): void;
-}
-
-export interface NavigationDestinationLike {
-  readonly url: string;
-  readonly key?: string;
-  getState?(): unknown;
-}
-
-export interface NavigationEventLike extends Event {
-  readonly canIntercept: boolean;
-  readonly destination: NavigationDestinationLike;
-  readonly downloadRequest?: string | null;
-  readonly formData?: FormData | null;
-  readonly hashChange: boolean;
-  readonly navigationType: 'push' | 'replace' | 'reload' | 'traverse';
-  scroll?(): void;
-  intercept(options?: {
-    readonly handler?: () => Promise<void> | void;
-    readonly scroll?: 'after-transition' | 'manual';
-    readonly focusReset?: 'after-transition' | 'manual';
-  }): void;
-}
-
-export interface NavigationController {
-  readonly currentEntry?: { readonly key: string };
-  addEventListener(type: 'navigate', listener: EventListener): void;
-  removeEventListener(type: 'navigate', listener: EventListener): void;
-  navigate(
-    url: string,
-    options?: {
-      readonly history?: 'auto' | 'push' | 'replace';
-      readonly state?: unknown;
-    },
-  ): unknown;
-  back(): unknown;
-  forward(): unknown;
-}
 
 export interface RouteRuntime {
   readonly route: RouteState;
@@ -140,82 +90,9 @@ export interface RouteRuntime {
 export type CoreRouteRuntime = Omit<RouteRuntime,
   'installResolver' | 'navigate' | 'navigateRelative' | 'blockNavigation' | 'subscribeNavigation' | 'back' | 'forward' | 'setMatches' | 'snapshot' | 'subscribe'>;
 
-export function supportsNavigationAPI(
-  environment: RouteEnvironment = typeof window === 'undefined' ? {} : (window as unknown as RouteEnvironment),
-): boolean {
-  return environment.navigation !== undefined;
-}
-
 function initialURL(environment: RouteEnvironment): URL {
   const href = environment.location?.href;
   return new URL(href ?? '/', href ?? FALLBACK_ORIGIN);
-}
-
-const queryParamsCache = new WeakMap<FastRouteQuery, URLSearchParams>();
-
-class FastRouteQuery implements RouteQuery {
-  private readonly _search: string;
-
-  constructor(search: string) {
-    this._search = search;
-  }
-
-  private _ensure(): URLSearchParams {
-    let params = queryParamsCache.get(this);
-    if (params === undefined) {
-      params = new URLSearchParams(this._search);
-      queryParamsCache.set(this, params);
-    }
-    return params;
-  }
-
-  get size(): number {
-    return this._ensure().size;
-  }
-
-  get(name: string): string | null {
-    return this._ensure().get(name);
-  }
-
-  getAll(name: string): string[] {
-    return this._ensure().getAll(name);
-  }
-
-  has(name: string, value?: string): boolean {
-    return this._ensure().has(name, value);
-  }
-
-  entries(): URLSearchParamsIterator<[string, string]> {
-    return this._ensure().entries();
-  }
-
-  keys(): URLSearchParamsIterator<string> {
-    return this._ensure().keys();
-  }
-
-  values(): URLSearchParamsIterator<string> {
-    return this._ensure().values();
-  }
-
-  forEach(
-    callback: (value: string, key: string, query: RouteQuery) => void,
-    thisArg?: unknown,
-  ): void {
-    const params = this._ensure();
-    params.forEach((value, key) => callback.call(thisArg, value, key, this as RouteQuery));
-  }
-
-  toString(): string {
-    return this._search.startsWith('?') ? this._search.slice(1) : this._search;
-  }
-
-  [Symbol.iterator](): URLSearchParamsIterator<[string, string]> {
-    return this._ensure()[Symbol.iterator]();
-  }
-}
-
-function readonlyQuery(search: string): RouteQuery {
-  return Object.freeze(new FastRouteQuery(search));
 }
 
 export interface RouteRuntimeOptions {
@@ -225,68 +102,6 @@ export interface RouteRuntimeOptions {
   readonly routes?: readonly (RoutePatternDefinition | string)[];
   /** Static URL prefix where the application is mounted, such as `/app`. */
   readonly basePath?: string;
-}
-
-/** Compiler/manifest producers already validate graph facts and freeze each record. */
-function prepareKnownMatches(nextMatches: readonly RouteMatch[]): PreparedRouteMatches {
-  const params: Record<string, string> = {};
-  for (const match of nextMatches) Object.assign(params, match.params);
-  return { matches: Object.freeze(nextMatches), params: Object.freeze(params) };
-}
-
-function sameMatches(
-  first: readonly RouteMatch[],
-  second: readonly RouteMatch[],
-): boolean {
-  if (first.length !== second.length) return false;
-  return first.every((match, index) => {
-    const other = second[index];
-    if (
-      other === undefined ||
-      match.id !== other.id ||
-      match.pattern !== other.pattern ||
-      match.pathname !== other.pathname
-    ) return false;
-    const keys = Object.keys(match.params);
-    return keys.length === Object.keys(other.params).length &&
-      keys.every(key => match.params[key] === other.params[key]);
-  });
-}
-
-/**
- * The same matches from the same route table: each match's metadata is the table entry's own
- * object, so a table evaluated again gives other metadata over the same routes.
- */
-function sameMatchesAndTable(
-  first: readonly RouteMatch[],
-  second: readonly RouteMatch[],
-): boolean {
-  return sameMatches(first, second) && first.every((match, index) => match.metadata === second[index]!.metadata);
-}
-
-function wrapHistoryState(userState: unknown, key: string, index: number): unknown {
-  return { __mmd_val: userState, __mmd_key: key, __mmd_index: index };
-}
-
-function unwrapHistoryState(storedState: unknown): { userState: unknown; key: string | null; index: number | null } {
-  if (storedState !== null && typeof storedState === 'object') {
-    const obj = storedState as Record<string, unknown>;
-    const key = typeof obj.__mmd_key === 'string' ? obj.__mmd_key : null;
-    const index = key !== null && Number.isInteger(obj.__mmd_index)
-      ? obj.__mmd_index as number : null;
-    if (key !== null && '__mmd_val' in obj) {
-      return { userState: obj.__mmd_val, key, index };
-    }
-    if (key !== null) {
-      const { __mmd_key, __mmd_index, ...rest } = obj;
-      return { userState: rest, key, index };
-    }
-  }
-  return { userState: storedState, key: null, index: null };
-}
-
-function generateHistoryKey(): string {
-  return `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** `/app/` → `/app`; `/` stays. A base is a fixed prefix: no parameters, no wildcard. */
@@ -319,6 +134,30 @@ export function createRouteRuntime(
     return null;
   }
 
+  /** The route pathname of a URL that must be inside the application. */
+  function requiredPathname(location: URL): string {
+    const routePathname = applicationPathname(location.pathname);
+    if (routePathname === null) {
+      throw new TypeError(`URL pathname '${location.pathname}' is outside router basePath '${basePath}'`);
+    }
+    return routePathname;
+  }
+
+  function assertNotResolving(): void {
+    if (resolving) throw new Error('Route resolvers must not mutate router state');
+  }
+
+  function assertNotDeciding(): void {
+    if (resolving || blocking) {
+      throw new Error('Route resolvers and blockers must not mutate router state');
+    }
+  }
+
+  function assertMutable(disposedMessage: string): void {
+    if (disposed) throw new Error(disposedMessage);
+    assertNotDeciding();
+  }
+
   function applicationURL(href: string): URL {
     const destination = new URL(href, FALLBACK_ORIGIN);
     if (!sameOrigin(destination, FALLBACK_URL)) {
@@ -347,15 +186,20 @@ export function createRouteRuntime(
     ? unwrapHistoryState(environment.history?.state ?? null)
     : { userState: routeHistory.location.state, key: routeHistory.location.key, index: routeHistory.location.index };
   let state: unknown = initialUnwrapped.userState;
-  let currentHistoryKey: string = routeHistory?.location.key ?? environment.navigation?.currentEntry?.key ?? initialUnwrapped.key ?? generateHistoryKey();
-  let currentHistoryIndex = routeHistory?.location.index ?? initialUnwrapped.index ?? 0;
-  let browserHistoryIndex = currentHistoryIndex;
+  const initialIndex = routeHistory?.location.index ?? initialUnwrapped.index ?? 0;
+  const position: HistoryPosition = {
+    key: routeHistory?.location.key ?? environment.navigation?.currentEntry?.key ?? initialUnwrapped.key ?? generateHistoryKey(),
+    index: initialIndex,
+    browserIndex: initialIndex,
+  };
   const scrollCoordinator = createScrollCoordinator({
     window: typeof window === 'undefined' ? undefined : window,
     document: typeof document === 'undefined' ? undefined : document,
     history: environment.history,
   });
   let disconnectScroll: (() => void) | null = null;
+  /** Where browser navigations come from while connected; none with a custom `RouteHistory`. */
+  let browserHost: RouteBrowserHost | null = null;
   let navigationType: NavigationType = 'load';
   let matches: readonly RouteMatch[] = Object.freeze([]);
   let params: Readonly<Record<string, string>> = Object.freeze({});
@@ -365,17 +209,20 @@ export function createRouteRuntime(
   let connectionCount = 0;
   let disposed = false;
   let resolver: RouteResolver | null = options.resolver ?? null;
+  /** Names the installed resolver: only the cleanup of the latest installation may remove it. */
   let resolverRevision = 0;
   if (resolver === null && options.routes !== undefined) {
     resolver = resolveDefinitions!(options.routes);
   }
+  /** A resolver or a blocker is running: it must not change router state. */
   let resolving = false;
   let blocking = false;
+  /** Counts publications (`emit`): a listener that publishes again restarts the round it is in. */
   let revision = 0;
+  /** Counts published locations (`RouteHostContext.locationRevision`). */
   let locationRevision = 0;
-  let navigationEventRevision = 0;
+  /** The latest navigation to start. An older one that finishes later has been superseded. */
   let navigationId = 0;
-  let committingNavigation = 0;
   let activePreparation: AbortController | null = null;
   /** Where the active preparation's navigation is going. */
   let preparing: RouteNavigationLocation | null = null;
@@ -398,23 +245,14 @@ export function createRouteRuntime(
     preparing = preparation === null ? null : navigation?.to ?? preparing;
     loadingPage.note();
   }
+  /** The first render of the last published location, until it settles. */
   let pendingRenderReady: Promise<void> | undefined;
-  let pendingBrowserHref: string | null = null;
-  let browserRetry: {
-    readonly href: string;
-    readonly index: number;
-    readonly result: Extract<RouteNavigationResult, { status: 'preparing' }>;
-    resolve(result: RouteNavigationSettledResult): void;
-    reject(error: unknown): void;
-  } | null = null;
 
   function supersedePreparation(): void {
     const previous = activePreparation;
     setPreparation(null);
     previous?.abort(new DOMException('Route preparation was superseded', 'AbortError'));
-    browserRetry?.reject(new DOMException('History retry was superseded', 'AbortError'));
-    browserRetry = null;
-    pendingBrowserHref = null;
+    historyHost.supersede(new DOMException('History retry was superseded', 'AbortError'));
     scrollCoordinator.cancel();
   }
 
@@ -511,11 +349,14 @@ export function createRouteRuntime(
     if (errors.length > 1) throw new AggregateError(errors, 'Route listeners failed');
   }
 
-  function runResolver(nextResolver: RouteResolver): ReturnType<typeof prepareMatches> {
-    if (resolving) throw new Error('Route resolvers must not mutate router state');
+  function runResolver(
+    nextResolver: RouteResolver,
+    location: RouteLocationSnapshot = locationSnapshot(),
+  ): PreparedRouteMatches {
+    assertNotResolving();
     resolving = true;
     try {
-      return prepareMatches(nextResolver(locationSnapshot()));
+      return prepareMatches(nextResolver(location));
     } finally {
       resolving = false;
     }
@@ -526,30 +367,18 @@ export function createRouteRuntime(
     type: NavigationType,
     destinationState: unknown,
     signal: AbortSignal,
-  ): ReturnType<typeof prepareMatches> {
+  ): PreparedRouteMatches {
     if (resolver === null) return prepareMatches([]);
-    const destinationPathname = applicationPathname(destination.pathname);
-    if (destinationPathname === null) {
-      throw new TypeError(
-        `URL pathname '${destination.pathname}' is outside router basePath '${basePath}'`,
-      );
-    }
-    if (resolving) throw new Error('Route resolvers must not mutate router state');
-    resolving = true;
-    try {
-      return prepareMatches(resolver(Object.freeze({
-        href: destination.href,
-        pathname: destinationPathname,
-        search: destination.search,
-        query: readonlyQuery(destination.search),
-        hash: destination.hash,
-        state: destinationState,
-        navigationType: type,
-        signal,
-      })));
-    } finally {
-      resolving = false;
-    }
+    return runResolver(resolver, Object.freeze({
+      href: destination.href,
+      pathname: requiredPathname(destination),
+      search: destination.search,
+      query: readonlyQuery(destination.search),
+      hash: destination.hash,
+      state: destinationState,
+      navigationType: type,
+      signal,
+    }));
   }
 
   if (resolver !== null) {
@@ -564,17 +393,9 @@ export function createRouteRuntime(
     nextState: unknown = null,
     fromRouteHistory = false,
   ): void {
-    if (disposed) throw new Error('Cannot set location on a disposed route runtime');
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertMutable('Cannot set location on a disposed route runtime');
     const next = typeof href === 'string' ? new URL(href, url) : href;
-    const nextPathname = applicationPathname(next.pathname);
-    if (nextPathname === null) {
-      throw new TypeError(
-        `URL pathname '${next.pathname}' is outside router basePath '${basePath}'`,
-      );
-    }
+    const nextPathname = requiredPathname(next);
     placeholderLocation = false;
     const changed = next.href !== url.href || !Object.is(nextState, state);
     if (!changed) return;
@@ -644,22 +465,22 @@ export function createRouteRuntime(
         if (pendingRenderReady === ready) pendingRenderReady = undefined;
       });
     }
-    scrollCoordinator.restore(url, navigationType, currentHistoryKey, ready);
+    scrollCoordinator.restore(url, navigationType, position.key, ready);
   }
 
   if (routeHistory !== undefined) {
     unsubscribeRouteHistory = routeHistory.subscribe(update => {
-      scrollCoordinator.capture(currentHistoryKey);
-      const previousKey = currentHistoryKey;
-      const previousIndex = currentHistoryIndex;
-      currentHistoryKey = update.location.key;
-      currentHistoryIndex = update.location.index;
+      scrollCoordinator.capture(position.key);
+      const previousKey = position.key;
+      const previousIndex = position.index;
+      position.key = update.location.key;
+      position.index = update.location.index;
       try {
         setLocation(update.location.href, update.action, update.location.state, true);
       } catch (error) {
         if (!(error instanceof RouteHistoryCommittedUpdateError)) {
-          currentHistoryKey = previousKey;
-          currentHistoryIndex = previousIndex;
+          position.key = previousKey;
+          position.index = previousIndex;
         }
         throw error;
       }
@@ -673,15 +494,9 @@ export function createRouteRuntime(
     if (!sameOrigin(locationURL, url)) {
       throw new TypeError(`Route destination '${locationURL.href}' must be same-origin`);
     }
-    const routePathname = applicationPathname(locationURL.pathname);
-    if (routePathname === null) {
-      throw new TypeError(
-        `URL pathname '${locationURL.pathname}' is outside router basePath '${basePath}'`,
-      );
-    }
     return Object.freeze({
       href: locationURL.href,
-      pathname: routePathname,
+      pathname: requiredPathname(locationURL),
       search: locationURL.search,
       hash: locationURL.hash,
       state: locationState,
@@ -712,14 +527,6 @@ export function createRouteRuntime(
     controls.emit?.(Object.freeze({ phase: 'start', navigation }));
     const prepared: PreparedRouteNavigation = { status: 'ready', next, options, navigation, redirects: 0 };
     return controls.prepare?.(prepared) ?? prepared;
-  }
-
-  let rollbackHistoryHref: string | null = null;
-
-  function recoverBrowserTraversal(previousIndex: number, targetIndex: number | null): void {
-    if (targetIndex === null || targetIndex === previousIndex) return;
-    rollbackHistoryHref = url.href;
-    environment.history?.go(previousIndex - targetIndex);
   }
 
   // History publication is not DOM readiness. An atomic destination can be
@@ -764,345 +571,28 @@ export function createRouteRuntime(
     return Object.freeze({ status: 'preparing', navigation, redirects, finished });
   }
 
-  function prepareBrowserTraversal(destination: URL, userState: unknown, key: string | null, index: number | null): RouteNavigationResult {
-    const previousIndex = currentHistoryIndex;
-    scrollCoordinator.capture(currentHistoryKey);
-    supersedePreparation();
-    const prepared = prepareNavigation(destination, { replace: true, state: userState }, 'pop');
-    if (prepared.status === 'blocked') {
-      recoverBrowserTraversal(previousIndex, index);
-      return prepared;
-    }
-    const preparation = new AbortController();
-    setPreparation(preparation, prepared.navigation);
-    pendingBrowserHref = destination.href;
-    const destinationMatches = resolveDestination(
-      prepared.next, 'pop', userState, preparation.signal,
-    );
-    let entryCommitted = false;
-    let preparingEntry = false;
-    const publish = () => {
-      pendingBrowserHref = null;
-      const previousKey = currentHistoryKey;
-      if (key !== null) currentHistoryKey = key;
-      if (index !== null) currentHistoryIndex = index;
-      const before = locationRevision;
-      try {
-        setLocation(prepared.next, 'pop', userState);
-      } catch (error) {
-        if (before === locationRevision) {
-          currentHistoryKey = previousKey;
-          currentHistoryIndex = previousIndex;
-        }
-        throw error;
-      } finally {
-        entryCommitted = before !== locationRevision || url.href === prepared.next.href;
-      }
-      return finishNavigation(prepared.navigation, prepared.redirects, preparation, preparingEntry);
-    };
-    const redirect = (to: URL, options: Pick<NavigateOptions, 'replace' | 'state'>) => {
-      pendingBrowserHref = null;
-      if (index !== null) currentHistoryIndex = index;
-      if (key !== null) currentHistoryKey = key;
-      return navigateToURL(to, options);
-    };
-    if (prepared.next.href !== destination.href) {
-      setPreparation(null);
-      return redirect(prepared.next, prepared.options);
-    }
-    if (isHashOnlyDestination(destination, userState) || !hasRoutedPreparations(destinationMatches.matches)) {
-      return publish();
-    }
-    preparingEntry = true;
-    return prepareRouteEntry(prepared, destinationMatches, preparation, publish, error => {
-      if (preparation.signal.aborted || disposed || entryCommitted || navigationId !== prepared.navigation.id) return;
-      pendingBrowserHref = null;
-      recoverBrowserTraversal(previousIndex, index);
-      controls.emit?.(Object.freeze({
-        phase: 'error', navigation: prepared.navigation, error,
-        retry: () => {
-          if (disposed || navigationId !== prepared.navigation.id) {
-            return Object.freeze({ status: 'blocked', navigation: prepared.navigation, redirects: prepared.redirects });
-          }
-          // Restore the tracked history entry rather than inserting a duplicate.
-          if (index !== null && index !== currentHistoryIndex) {
-            if (browserRetry?.href === destination.href) return browserRetry.result;
-            let resolve!: (result: RouteNavigationSettledResult) => void;
-            let reject!: (error: unknown) => void;
-            const finished = new Promise<RouteNavigationSettledResult>((yes, no) => {
-              resolve = yes;
-              reject = no;
-            });
-            const result = Object.freeze({
-              status: 'preparing' as const, navigation: prepared.navigation,
-              redirects: prepared.redirects, finished,
-            });
-            browserRetry = { href: destination.href, index, result, resolve, reject };
-            if (rollbackHistoryHref === null) environment.history?.go(index - browserHistoryIndex);
-            return result;
-          }
-          return navigateToURL(destination, { replace: true, state: userState });
-        },
-      }));
-    }, (to, options) => redirect(to, { ...options, replace: true }));
-  }
-
-  const onPopState: EventListener = () => {
-    const location = environment.location;
-    if (
-      location !== undefined &&
-      applicationPathname(new URL(location.href).pathname) !== null
-    ) {
-      const { userState, key, index } = unwrapHistoryState(environment.history?.state ?? null);
-      if (index !== null) browserHistoryIndex = index;
-      if (rollbackHistoryHref === location.href) {
-        rollbackHistoryHref = null;
-        if (browserRetry !== null) environment.history?.go(browserRetry.index - browserHistoryIndex);
-        return;
-      }
-      rollbackHistoryHref = null;
-      const retry = browserRetry?.href === location.href ? browserRetry : null;
-      if (retry !== null) browserRetry = null;
-      try {
-        const result = prepareBrowserTraversal(new URL(location.href), userState, key, index);
-        if (result.status === 'preparing') {
-          void result.finished.then(value => retry?.resolve(value), error => retry?.reject(error));
-        } else retry?.resolve(result);
-      } catch (error) {
-        retry?.reject(error);
-        if (url.href === location.href) throw error;
-        supersedePreparation();
-        recoverBrowserTraversal(currentHistoryIndex, index);
-        controls.emit?.(Object.freeze({
-          phase: 'error', error,
-          navigation: navigationRecord(navigationId, navigationLocation(url, state), new URL(location.href), {
-            replace: true, state: userState,
-          }, 'pop'),
-        }));
-      }
-    }
-  };
-
-  const onHashChange: EventListener = () => {
-    const location = environment.location;
-    if (
-      location !== undefined &&
-      location.href !== url.href &&
-      location.href !== pendingBrowserHref &&
-      applicationPathname(new URL(location.href).pathname) !== null
-    ) {
-      const { userState, key, index } = unwrapHistoryState(environment.history?.state ?? null);
-      if (index !== null) browserHistoryIndex = index;
-      const result = prepareBrowserTraversal(new URL(location.href), userState, key, index);
-      if (result.status === 'preparing') void result.finished.catch(() => {});
-    }
-  };
-
-  const onClick: EventListener = event => {
-    const mouseEvent = event as MouseEvent;
-    if (
-      mouseEvent.defaultPrevented ||
-      mouseEvent.button !== 0 ||
-      mouseEvent.metaKey ||
-      mouseEvent.ctrlKey ||
-      mouseEvent.shiftKey ||
-      mouseEvent.altKey
-    ) return;
-
-    const pathAnchor = mouseEvent.composedPath().find(
-      target => target instanceof HTMLAnchorElement && target.hasAttribute('href'),
-    ) as HTMLAnchorElement | undefined;
-    const target = mouseEvent.target;
-    const anchor = pathAnchor ?? (target instanceof Element
-      ? target.closest<HTMLAnchorElement>('a[href]')
-      : null);
-    if (
-      anchor === null ||
-      anchor.hasAttribute('download') ||
-      (anchor.target !== '' && anchor.target.toLowerCase() !== '_self') ||
-      anchor.relList.contains('external')
-    ) return;
-
-    const destination = new URL(anchor.href, url);
-    if (
-      !sameOrigin(destination, url) ||
-      applicationPathname(destination.pathname) === null ||
-      (destination.protocol !== 'http:' && destination.protocol !== 'https:')
-    ) return;
-    if (
-      destination.pathname === url.pathname &&
-      destination.search === url.search &&
-      destination.hash !== url.hash
-    ) return;
-
-    mouseEvent.preventDefault();
-    navigateToURL(destination, { state: null });
-  };
-
-  function restoreCommittedNavigationScroll(
-    event: NavigationEventLike,
-    destination: URL,
-    type: NavigationType,
-    ready?: Promise<void>,
-  ): void {
-    // For push/replace, Chrome's pre-commit destination.key can be empty.
-    // The intercept handler runs after commit, when currentEntry has its real
-    // key. Retarget restoration before any scroll events can save an offset.
-    if (event.destination.key || url.href !== destination.href) return;
-    const key = environment.navigation?.currentEntry?.key;
-    if (!key) return;
-    currentHistoryKey = key;
-    scrollCoordinator.restore(url, type, key, ready);
-  }
-
-  const onNavigate: EventListener = event => {
-    navigationEventRevision++;
-    const navigationEvent = event as NavigationEventLike;
-    // A reload loads the document again, as the person (or `location.reload()`, such as
-    // Vite clearing its error overlay) asked. Intercepting it would only re-render this one.
-    // A POST form also needs its native request to reach the server.
-    if (
-      !navigationEvent.canIntercept ||
-      navigationEvent.navigationType === 'reload' ||
-      navigationEvent.formData != null ||
-      navigationEvent.downloadRequest !== null &&
-      navigationEvent.downloadRequest !== undefined
-    ) return;
-
-    const destination = new URL(navigationEvent.destination.url, url);
-    if (
-      !sameOrigin(destination, url) ||
-      applicationPathname(destination.pathname) === null
-    ) return;
-    const type: NavigationType = navigationEvent.navigationType === 'traverse'
-      ? 'pop'
-      : navigationEvent.navigationType === 'push'
-        ? 'push'
-        : 'replace';
-    const destinationState = navigationEvent.destination.getState?.() ?? null;
-
-    if (committingNavigation === 0) {
-      const prepared = prepareNavigation(destination, {
-        replace: type !== 'push',
-        state: destinationState,
-      }, type);
-      if (prepared.status === 'blocked') {
-        navigationEvent.preventDefault();
-        return;
-      }
-      if (prepared.next.href !== destination.href) {
-        navigationEvent.preventDefault();
-        const result = executePreparedNavigation(prepared);
-        if (result.status === 'preparing') void result.finished.catch(() => {});
-        return;
-      }
-      const probe = new AbortController();
-      const destinationMatches = resolveDestination(
-        destination,
-        type,
-        destinationState,
-        probe.signal,
-      );
-      if (!isHashOnlyDestination(destination, destinationState) && hasRoutedPreparations(destinationMatches.matches)) {
-        if (type !== 'pop') {
-          navigationEvent.preventDefault();
-          const result = executePreparedNavigation(prepared);
-          if (result.status === 'preparing') void result.finished.catch(() => {});
-          return;
-        }
-
-        scrollCoordinator.capture(currentHistoryKey);
-        supersedePreparation();
-        let entryCommitted = false;
-        const traversal = prepareRouteEntry(prepared, destinationMatches, probe, () => {
-          currentHistoryKey = navigationEvent.destination.key ?? currentHistoryKey;
-          setLocation(destination, 'pop', destinationState);
-          entryCommitted = true;
-          return finishNavigation(prepared.navigation, prepared.redirects, probe, true);
-        }, error => {
-          if (!entryCommitted && !probe.signal.aborted && navigationId === prepared.navigation.id) {
-            controls.emit?.(Object.freeze({
-              phase: 'error',
-              navigation: prepared.navigation,
-              error,
-              retry: () => navigateToURL(destination, {
-                replace: true,
-                state: destinationState,
-              }),
-            }));
-          }
-        });
-        navigationEvent.intercept({
-          ...APPLICATION_OWNED,
-          async handler() {
-            if (traversal.status === 'preparing') await traversal.finished;
-          },
-        });
-        return;
-      }
-      scrollCoordinator.capture(currentHistoryKey);
-      supersedePreparation();
-      currentHistoryKey = navigationEvent.destination.key || generateHistoryKey();
-      setLocation(destination, type, destinationState);
-      const result = finishNavigation(prepared.navigation, prepared.redirects);
-      navigationEvent.intercept({
-        ...APPLICATION_OWNED,
-        async handler() {
-          restoreCommittedNavigationScroll(navigationEvent, destination, type, pendingRenderReady);
-          if (result.status === 'preparing') await result.finished;
-        },
-      });
-      return;
-    }
-
-    currentHistoryKey = navigationEvent.destination.key || currentHistoryKey;
-    setLocation(destination, type, destinationState);
-    const ready = pendingRenderReady;
-    navigationEvent.intercept({
-      ...APPLICATION_OWNED,
-      async handler() {
-        restoreCommittedNavigationScroll(navigationEvent, destination, type, ready);
-        // Route subscribers render from the synchronous location update.
-        // Yielding here lets their microtask commit settle before navigation
-        // success. Our coordinator, not the browser, owns scroll restoration.
-        await ready;
-      },
-    });
-  };
-
   function disconnect(): void {
-    if (resolving) throw new Error('Route resolvers must not mutate router state');
+    assertNotResolving();
     if (connectionCount === 0) return;
     connectionCount--;
     if (connectionCount !== 0) return;
     disconnectScroll?.();
     disconnectScroll = null;
-    if (routeHistory !== undefined) {
-      return;
-    } else if (supportsNavigationAPI(environment)) {
-      environment.navigation!.removeEventListener('navigate', onNavigate);
-    } else {
-      environment.removeEventListener?.('popstate', onPopState);
-      environment.removeEventListener?.('hashchange', onHashChange);
-      environment.removeEventListener?.('click', onClick);
-    }
+    browserHost?.unlisten();
+    browserHost = null;
   }
 
   function connect(): () => void {
     if (disposed) throw new Error('Cannot connect a disposed route runtime');
-    if (resolving) throw new Error('Route resolvers must not mutate router state');
+    assertNotResolving();
     connectionCount++;
     try {
       if (connectionCount === 1) {
         disconnectScroll = scrollCoordinator.connect();
-        if (routeHistory !== undefined) {
-          // RouteHistory subscriptions are owned for the entire runtime lifetime.
-        } else if (supportsNavigationAPI(environment)) {
-          environment.navigation!.addEventListener('navigate', onNavigate);
-        } else {
-          environment.addEventListener?.('popstate', onPopState);
-          environment.addEventListener?.('hashchange', onHashChange);
-          environment.addEventListener?.('click', onClick);
+        // A custom RouteHistory is subscribed to for the runtime's whole life, above.
+        if (routeHistory === undefined) {
+          browserHost = supportsNavigationAPI(environment) ? navigationHost : historyHost;
+          browserHost.listen();
         }
         if (
           routeHistory === undefined &&
@@ -1110,7 +600,7 @@ export function createRouteRuntime(
           applicationPathname(new URL(environment.location.href).pathname) !== null
         ) {
           const { userState, key } = unwrapHistoryState(environment.history?.state ?? null);
-          if (key !== null) currentHistoryKey = key;
+          if (key !== null) position.key = key;
           setLocation(
             environment.location.href,
             'replace',
@@ -1119,10 +609,10 @@ export function createRouteRuntime(
         }
         if (routeHistory === undefined && !supportsNavigationAPI(environment) && environment.history !== undefined) {
           environment.history.replaceState(
-            wrapHistoryState(state, currentHistoryKey, currentHistoryIndex), '', url,
+            wrapHistoryState(state, position.key, position.index), '', url,
           );
         }
-        scrollCoordinator.restore(url, 'load', currentHistoryKey);
+        scrollCoordinator.restore(url, 'load', position.key);
       }
     } catch (error) {
       disconnect();
@@ -1141,10 +631,7 @@ export function createRouteRuntime(
     listener: RouteSelectionListener<Value>,
     equals: RouteSelectionEquality<Value> = Object.is,
   ): () => void {
-    if (disposed) throw new Error('Cannot subscribe to a disposed route runtime');
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertMutable('Cannot subscribe to a disposed route runtime');
     const subscription = {
       selector: selector as RouteSelector<unknown>,
       listener: listener as RouteSelectionListener<unknown>,
@@ -1169,10 +656,7 @@ export function createRouteRuntime(
    * current URL under the new base, and matches follow it.
    */
   function replaceBasePath(nextBasePath: string): void {
-    if (disposed) throw new Error('Cannot replace the base path of a disposed route runtime');
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertMutable('Cannot replace the base path of a disposed route runtime');
     const next = staticBasePath(nextBasePath);
     if (next === basePath) return;
     const previous = basePath;
@@ -1199,10 +683,7 @@ export function createRouteRuntime(
   }
 
   function replaceResolver(nextResolver: RouteResolver): () => void {
-    if (disposed) throw new Error('Cannot replace a resolver on a disposed route runtime');
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertMutable('Cannot replace a resolver on a disposed route runtime');
     return publishResolver(nextResolver);
   }
 
@@ -1226,7 +707,7 @@ export function createRouteRuntime(
     let installed = true;
     return () => {
       if (!installed) return;
-      if (resolving) throw new Error('Route resolvers must not mutate router state');
+      assertNotResolving();
       installed = false;
       if (resolverRevision !== installedRevision) return;
       resolver = null;
@@ -1244,66 +725,29 @@ export function createRouteRuntime(
     emit();
   }
 
-
-
   function commitNavigation(
     next: URL,
     options: Pick<NavigateOptions, 'replace' | 'state'>,
   ): void {
-    scrollCoordinator.capture(currentHistoryKey);
-    if (routeHistory === undefined) {
-      if (!options.replace) currentHistoryKey = generateHistoryKey();
-      currentHistoryIndex = options.replace ? browserHistoryIndex : browserHistoryIndex + 1;
-      browserHistoryIndex = currentHistoryIndex;
-    }
+    scrollCoordinator.capture(position.key);
     if (routeHistory !== undefined) {
       const beforeNavigation = locationRevision;
       if (options.replace) routeHistory.replace(next, options.state ?? null);
       else routeHistory.push(next, options.state ?? null);
       // Custom stores are required to publish synchronously. Keep navigation
       // useful if an adapter violates that contract, without double-emitting.
-      if (locationRevision === beforeNavigation) {
-        setLocation(
-          next,
-          options.replace ? 'replace' : 'push',
-          options.state ?? null,
-        );
+      if (locationRevision !== beforeNavigation) return;
+    } else {
+      if (!options.replace) position.key = generateHistoryKey();
+      position.index = options.replace ? position.browserIndex : position.browserIndex + 1;
+      position.browserIndex = position.index;
+      if (environment.navigation !== undefined) {
+        if (navigationHost.commit(next, options)) return;
+      } else if (environment.history !== undefined) {
+        const wrapped = wrapHistoryState(options.state ?? null, position.key, position.index);
+        if (options.replace) environment.history.replaceState(wrapped, '', next);
+        else environment.history.pushState(wrapped, '', next);
       }
-      return;
-    }
-
-    const navigation = environment.navigation;
-    if (navigation !== undefined) {
-      const beforeNavigation = locationRevision;
-      const beforeEvent = navigationEventRevision;
-      committingNavigation++;
-      try {
-        navigation.navigate(next.href, {
-          history: options.replace ? 'replace' : 'push',
-          state: options.state ?? null,
-        });
-      } finally {
-        committingNavigation--;
-      }
-      // A connected Navigation API dispatches `navigate` synchronously. This
-      // fallback also keeps programmatic navigation useful before connection.
-      if (
-        navigationEventRevision === beforeEvent &&
-        locationRevision === beforeNavigation
-      ) {
-        setLocation(
-          next,
-          options.replace ? 'replace' : 'push',
-          options.state ?? null,
-        );
-      }
-      return;
-    }
-    const history = environment.history;
-    if (history !== undefined) {
-      const wrapped = wrapHistoryState(options.state ?? null, currentHistoryKey, currentHistoryIndex);
-      if (options.replace) history.replaceState(wrapped, '', next);
-      else history.pushState(wrapped, '', next);
     }
     setLocation(
       next,
@@ -1396,10 +840,7 @@ export function createRouteRuntime(
     requested: URL,
     requestedOptions: Pick<NavigateOptions, 'replace' | 'state'>,
   ): RouteNavigationResult {
-    if (disposed) throw new Error('Cannot navigate with a disposed route runtime');
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertMutable('Cannot navigate with a disposed route runtime');
     const prepared = prepareNavigation(requested, requestedOptions);
     return prepared.status === 'blocked'
       ? prepared
@@ -1409,9 +850,8 @@ export function createRouteRuntime(
 
   function dispose(): void {
     if (disposed) return;
-    if (resolving || blocking) {
-      throw new Error('Route resolvers and blockers must not mutate router state');
-    }
+    assertNotDeciding();
+    const reason = new DOMException('Route runtime was disposed', 'AbortError');
     while (connectionCount > 0) disconnect();
     disconnectScroll?.();
     disconnectScroll = null;
@@ -1419,15 +859,12 @@ export function createRouteRuntime(
     unsubscribeRouteHistory?.();
     unsubscribeRouteHistory = null;
     disposed = true;
-    activePreparation?.abort(
-      new DOMException('Route runtime was disposed', 'AbortError'),
-    );
+    activePreparation?.abort(reason);
     activePreparation = null;
     preparing = null;
     loadingPage.dispose();
     waitingListeners.clear();
-    browserRetry?.reject(new DOMException('Route runtime was disposed', 'AbortError'));
-    browserRetry = null;
+    historyHost.supersede(reason);
     controller.abort();
     selectedListeners.clear();
     controls.dispose?.();
@@ -1480,6 +917,22 @@ export function createRouteRuntime(
     commitNavigation,
   };
   registerRouteControlContext(runtime, controls);
+
+  const host: RouteHostContext = {
+    controls,
+    environment,
+    scroll: scrollCoordinator,
+    position,
+    get state() { return state; },
+    get locationRevision() { return locationRevision; },
+    get pendingRenderReady() { return pendingRenderReady; },
+    applicationPathname,
+    navigationLocation,
+    setLocation,
+    setPreparation,
+  };
+  const historyHost = createHistoryHost(host);
+  const navigationHost = createNavigationHost(host);
 
   return runtime;
 }

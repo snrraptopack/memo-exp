@@ -69,7 +69,7 @@ export function currentPage(href: string): 'page' | undefined {
 export const navigateRoute = activeNavigate;
 
 export { createRouteRuntime } from './runtime-full';
-export { supportsNavigationAPI } from './runtime';
+export { supportsNavigationAPI } from './route-environment';
 export { redirectRoute } from './types';
 export { createRouteManifest } from './manifest';
 export { createPreparedRouteMatcher } from './prepared-matcher';
@@ -79,8 +79,8 @@ export type {
   NavigationDestinationLike,
   NavigationEventLike,
   RouteEnvironment,
-  RouteRuntime,
-} from './runtime';
+} from './route-environment';
+export type { RouteRuntime } from './runtime';
 export type {
   RouteLocationSnapshot,
   RouteNavigation,

@@ -74,9 +74,10 @@ export function setActiveRouteRuntime(runtime: RouteRuntime | null): RouteRuntim
 }
 
 export { createRouteRuntime } from './runtime-full';
-export { supportsNavigationAPI } from './runtime';
+export { supportsNavigationAPI } from './route-environment';
 export { redirectRoute } from './types';
-export type { RouteEnvironment, RouteRuntime, RouteRuntimeOptions } from './runtime';
+export type { RouteEnvironment } from './route-environment';
+export type { RouteRuntime, RouteRuntimeOptions } from './runtime';
 
 export { createMemoryRouteHistory } from './history';
 export { createRouteManifest } from './manifest';
