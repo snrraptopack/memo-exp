@@ -162,6 +162,35 @@ it('highlights the real task board with the shared TSX-derived grammar', () => {
   expect(tokens.at(-1)!.scopes).toEqual([auwlaLanguage.scopeName]);
 });
 
+it('keeps styling, interpolation and TypeScript scopes past 500 lines', () => {
+  const rules = Array.from({ length: 520 }, (_, index) => `.card-${index} { color: red; }`);
+  const source = [
+    '<style>',
+    ...rules,
+    '.last-card { color: blue; }',
+    '</style>',
+    'export function LastCard({ visible, title }) {',
+    '  return <article class="last-card">',
+    '    if (visible) { <p>"Status: {title}"</p> }',
+    '  </article>;',
+    '}',
+    'export const afterMarkup = true;',
+    '',
+  ].join('\n');
+
+  const tokens = tokenize(source);
+  function scopesAt(text: string): string[] {
+    const offset = source.indexOf(text);
+    return tokens.find(token => token.startIndex <= offset && offset < token.endIndex)!.scopes;
+  }
+
+  expect(scopesAt('blue')).toContain('meta.embedded.block.css');
+  expect(scopesAt('Status:')).toContain('string.quoted.double.tsx');
+  expect(scopesAt('title}"')).toContain('meta.embedded.expression.auwla');
+  expect(scopesAt('afterMarkup')).not.toContain('meta.jsx.children.tsx');
+  expect(tokens.at(-1)!.scopes).toEqual([auwlaLanguage.scopeName]);
+});
+
 it('keeps quoted delimiters, nested parentheses and template interpolation in their lexical contexts', () => {
   const source = '<p title=(format((value)))>"</p> is text"; `Hi ${user.name}`</p>';
   const tokens = tokenize(source);

@@ -286,6 +286,12 @@ token, or normal string-completion settings would suppress suggestions. The
 adapter still provides only registration/assets; shared normalization and the
 TypeScript host own checking and completion.
 
+VS Code runs reactivity-hint analysis in a lazy Node worker beside the activation
+bundle. The adapter sends one document at a time and keeps only the latest queued
+edit per visible document. Results apply to the analyzed version only. The Node
+bundle test computes hints beyond line 500 outside the checkout. A separate
+TextMate test checks CSS, interpolations, and TypeScript scopes beyond line 500.
+
 See [adapter setup](../packages/editor-vscode/README.md) and
 [reuse from another editor](../packages/jsx-plus/editor-assets/README.md).
 

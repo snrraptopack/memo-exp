@@ -8,6 +8,11 @@ extensions can reuse them without installing this adapter. See
 
 From this package:
 
+Version 0.0.16 computes reactivity hints in a worker so opening and editing a
+large `.auwla` file leaves the extension host free to respond. Hints refresh
+after typing pauses, and results from older edits are discarded. TextMate
+syntax coloring is independent of the worker and the TypeScript provider.
+
 Version 0.0.15 shows no reactivity hints in backend code: a `.auwla` file inside a folder named
 `server` (server functions, stores) runs per request on the server, where nothing is state or
 derived. Reload VS Code after installation.
@@ -37,7 +42,7 @@ bun check
 bun test
 ```
 
-The build bundles the activation module and emits a standalone TextMate grammar
+The build bundles the activation module and its hint worker and emits a standalone TextMate grammar
 and language configuration into `dist/`. It retains the upstream grammar license.
 Dependencies must be installed with `bun install` at the repository root.
 
@@ -64,6 +69,9 @@ checks its `registerContentMappers` API and registers the shared mapper. It does
 not change editor settings or install the TypeScript extension automatically.
 Without the provider, static highlighting remains available and activation
 reports the missing dependency. Details appear in the Auwla output channel.
+Type-aware highlighting needs an enabled TypeScript 7 server. If the TypeScript 7
+output channel says it is disabled, use **TypeScript: Enable TypeScript 7** in the
+Command Palette.
 
 ## Reactivity hints
 

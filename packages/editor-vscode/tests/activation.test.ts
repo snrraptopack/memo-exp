@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
 import { resolve } from 'node:path';
 import type { ExtensionContext } from 'vscode';
 import type * as VSCode from 'vscode';
@@ -8,6 +8,7 @@ import manifest from '../package.json';
 import { waitFor } from '../../../test-support/helpers';
 
 const messages: string[] = [];
+const contexts: ExtensionContext[] = [];
 const lines: string[] = [];
 const commands: string[] = [];
 let chosenAction: string | undefined;
@@ -171,6 +172,12 @@ mock.module('vscode', () => ({
 
 const { activate } = await import('../src/extension');
 
+afterEach(() => {
+  for (const session of contexts.splice(0)) {
+    for (const subscription of session.subscriptions) subscription.dispose();
+  }
+});
+
 beforeEach(() => {
   messages.length = 0;
   lines.length = 0;
@@ -183,6 +190,8 @@ beforeEach(() => {
   hoverProvider = undefined;
   decorationStyle = undefined;
   visibleEditors = [];
+  changeListeners.length = 0;
+  closeListeners.length = 0;
   settings.clear();
   filesystem = false;
   openDocuments = [];
@@ -192,11 +201,17 @@ beforeEach(() => {
 });
 
 function context() {
-  return {
+  const session = {
     extensionPath: resolve(import.meta.dirname, '..'),
     extension: { id: `${manifest.publisher}.${manifest.name}` },
+    asAbsolutePath(relative: string) {
+      expect(relative).toBe('dist/hint-worker.cjs');
+      return resolve(import.meta.dirname, '../src/hint-worker.ts');
+    },
     subscriptions: [],
   } as unknown as ExtensionContext;
+  contexts.push(session);
+  return session;
 }
 
 it('keeps the declarative language registration aligned with the shared metadata', () => {
@@ -237,7 +252,10 @@ it('shows reactivity hints beside declarations, without the TypeScript host, and
   ]);
 
   // The open editor is painted at activation: `: label` after each declared name.
-  await activate(context());
+  const activation = activate(context());
+  expect(painted).toBeUndefined();
+  await activation;
+  await waitFor(() => expect(painted).toBeDefined(), 5_000);
   expect(shown()).toEqual([
     [{ line: 1, character: 6 }, { line: 1, character: 11 }, ': state'],
     [{ line: 2, character: 8 }, { line: 2, character: 15 }, ': derived ← count'],
@@ -256,8 +274,9 @@ it('shows reactivity hints beside declarations, without the TypeScript host, and
     .replace('() => count++', '() => { count++; bonus++; }');
   (document as { version: number }).version = 2;
   changed({ document } as VSCode.TextDocumentChangeEvent);
-  await Bun.sleep(250);
-  expect(shown().map((entry) => entry[2])).toEqual([': state', ': state', ': derived ← count, bonus']);
+  await waitFor(() => {
+    expect(shown().map((entry) => entry[2])).toEqual([': state', ': state', ': derived ← count, bonus']);
+  }, 5_000);
 
   // Turning the setting off clears them; a newly shown editor follows it too.
   settings.set('auwla.reactivityHints', false);
