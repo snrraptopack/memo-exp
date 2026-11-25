@@ -48,6 +48,16 @@ export function liveFrameError(frame: Record<string, unknown>, fallback: string)
   });
 }
 
+/**
+ * Whether a live read that failed with this may work if asked again: the server failed (5xx, or a
+ * function that threw, which says no status), was busy (429) or timed out (408). Any other status
+ * is the function's answer, like a 401 or a 404 from `error()`, and asking again changes nothing.
+ */
+export function canHeal(error: unknown): boolean {
+  if (!(error instanceof RequestError) || error.kind !== 'http') return false;
+  return error.status === null || error.status >= 500 || error.status === 429 || error.status === 408;
+}
+
 export function isAbortError(error: unknown): boolean {
   return (
     error instanceof DOMException

@@ -110,6 +110,96 @@ describe('transparent live multiplexing',()=>{
     }
   });
 
+  // A function that throws once, while its database restarts, must not end the read for good.
+  it('keeps a read whose function failed, shows the error, and reads again until it works, on every transport', async () => {
+    for (const shared of [true, false]) {
+      let failing = false, count = 0, calls = 0;
+      const services = {}, hub = liveHub(services);
+      const router = createServerRouter({ services, onError: () => new Response('failed', { status: 500 }), routes: createServerFunctionRoutes([{
+        id: 'orders', path: '/_fn/orders', method: 'GET', parameters: [], live: () => ['orders'],
+        handler: async () => {
+          calls++;
+          if (failing) throw new Error('database restarting');
+          return { count };
+        },
+      }]) });
+      const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (input, init) => {
+        if (!shared && String(input).endsWith('/_memoized/live')) return new Response(null, { status: 404 });
+        return router.fetch(new Request(input, init));
+      } }); runtimes.push(runtime);
+      const orders = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/orders', {}, 'live')) as unknown as FetchResource<{ count: number }>;
+      await waitFor(() => expect(orders.data?.count).toBe(0));
+
+      failing = true;
+      hub.invalidate(['orders']);
+      await waitFor(() => expect(resourceController(orders).snapshot.error?.message).toBe('Live query failed'));
+      expect(orders.data?.count).toBe(0);
+      expect(resourceController(orders).snapshot.status).toBe('success');
+      const failedCalls = calls;
+
+      failing = false;
+      count = 1;
+      await waitFor(() => expect(orders.data?.count).toBe(1), 5_000);
+      expect(calls).toBeGreaterThan(failedCalls);
+      expect(resourceController(orders).snapshot.error).toBeNull();
+      // And it follows changes again.
+      count = 2;
+      hub.invalidate(['orders']);
+      await waitFor(() => expect(orders.data?.count).toBe(2));
+      disposeFetchResource(orders);
+    }
+  }, 20_000);
+
+  it('stops asking for a failed read once nobody reads it', async () => {
+    let calls = 0;
+    const requests: string[] = [];
+    const router = createServerRouter({ services: {}, onError: () => new Response('failed', { status: 500 }), routes: createServerFunctionRoutes([{
+      id: 'orders', path: '/_fn/orders', method: 'GET', parameters: [], live: () => ['orders'],
+      handler: async () => { calls++; throw new Error('down'); },
+    }]) });
+    const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (input, init) => {
+      requests.push(String(input));
+      return router.fetch(new Request(input, init));
+    } }); runtimes.push(runtime);
+    const orders = runWithDataRuntime(runtime, () => createStreamingSource('/_fn/orders', {}, 'live')) as unknown as FetchResource<unknown>;
+    await waitFor(() => expect(resourceController(orders).snapshot.error).not.toBeNull());
+    expect(resourceController(orders).snapshot.status).toBe('error');
+    disposeFetchResource(orders);
+    const asked = calls, sent = requests.length;
+    await Bun.sleep(1_500);
+    expect(calls).toBe(asked);
+    expect(requests.length).toBeLessThanOrEqual(sent + 1);
+  });
+
+  // A deploy: the connection closes, and the proxy answers 502 until the new process is up.
+  it.each([502, 503, 429])('keeps the values on screen while the server answers %s, and carries on when it is back', async (status) => {
+    let attempts = 0, closeConnection = () => {};
+    const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.session) return new Response(null, { status: 204 });
+      attempts++;
+      if (attempts === 2) return new Response('unavailable', { status });
+      const sub = body.subscribe[0].id;
+      return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        const send = (event: string, data: unknown) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        send('session', { version: 1, session: 'session-' + attempts });
+        send('value', { sub, value: { attempt: attempts }, seq: 1, stamp: { epoch: 'e' + attempts, key: '["orders"]', revision: 0 } });
+        closeConnection = () => controller.close();
+      } }), { headers: { 'content-type': 'text/event-stream', 'x-mmd-multiplex': '1' } });
+    } }); runtimes.push(runtime);
+    const orders = runWithDataRuntime(runtime, () => createStreamingSource<{ attempt: number }>('/_fn/orders', {}, 'live')) as unknown as FetchResource<{ attempt: number }>;
+    await waitFor(() => expect(orders.data?.attempt).toBe(1));
+
+    closeConnection();
+    await waitFor(() => expect(resourceController(orders).snapshot.error?.status).toBe(status), 3_000);
+    expect(orders.data?.attempt).toBe(1);
+    expect(resourceController(orders).snapshot.status).toBe('success');
+
+    await waitFor(() => expect(orders.data?.attempt).toBe(3), 5_000);
+    expect(resourceController(orders).snapshot.error).toBeNull();
+    disposeFetchResource(orders);
+  }, 15_000);
+
   it('updates a refresh read in the browser when the outside data changes, on every transport',async()=>{
     let outside='pending';
     const router=createServerRouter({services:{},routes:createServerFunctionRoutes([{
