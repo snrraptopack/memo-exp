@@ -57,8 +57,8 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
   /** How the host resolves aliases: set by the hook that starts a build or an update. */
   let resolver: ViteResolver | null = null;
   let building: Promise<ApplicationBuild> | null = null;
-  /** The last update, which both environments' `hotUpdate` share. */
-  let lastUpdate: { key: string; result: Promise<ApplicationUpdate> } | null = null;
+  /** Pending change results, shared by the client and SSR hooks for each watcher event. */
+  const updates = new Map<string, Promise<ApplicationUpdate>>();
   /** Environments whose last update failed: their next one must send an update. */
   const failedEnvironments = new Set<string>();
   /** The built client's delivery, set between the client and server builds of `buildApp`. */
@@ -430,27 +430,30 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
 
     async hotUpdate(update) {
       if (application === undefined || building === null) return;
-      const before = await building.catch(() => null);
-      if (before === null) return;
+      const environment = this.environment.name;
       const path = pathOf(update.file);
-      if (!concerns(path, before, update.type)) return;
-
-      // Each environment hears the same change; the application updates once for both.
       const key = `${update.timestamp}\0${path}`;
-      if (lastUpdate?.key !== key) {
+      let pending = updates.get(key);
+      if (pending === undefined) {
+        const before = await building.catch(() => null);
+        if (before === null || !concerns(path, before, update.type)) return;
+
         resolver = environmentResolver(this.environment);
-        const result = application.update([path]).then(async (done) => {
+        pending = application.update([path]).then(async (done) => {
           // Once, before either environment reacts: a page that reloads after a fix must not
           // meet the error the server build just cleared.
           const server = done.build.server;
           api.serverBuildFailed?.(server?.ok === false ? viteError(server.error, fileOf(server.error.path)) : undefined);
           return { ...done, build: await afterBuild(done.build) };
         });
-        lastUpdate = { key, result };
-        building = result.then((done) => done.build);
+        updates.set(key, pending);
+        building = pending.then((done) => done.build);
       }
-      const result = await lastUpdate.result;
-      const environment = this.environment.name;
+
+      // Vite runs the client hook before SSR for each change, but another save can run
+      // between them. The compiler only reports each output diff once.
+      if (environment === 'ssr') updates.delete(key);
+      const result = await pending;
       const program = programOf(result.build, environment);
       if (program === undefined) return [];
       const serverProgram = result.build.server;
