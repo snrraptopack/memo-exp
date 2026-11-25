@@ -5,7 +5,7 @@ import type { FetchResource } from '../src/types';
 import { fetchStoreForRuntime } from '../src/runtime-core';
 import { encodePageHtml, encodePageFrame, type PageContent } from '@memoized-dom/runtime';
 import { deliverStreamedDataState, endDataStream } from '../src/restoration';
-import { createEventSourceSlot, rebindEventSourceSlot, disposeEventSourceSlot, trackResolvedValue } from '../src/transparent';
+import { trackResolvedValue } from '../src/transparent';
 import { waitFor } from '../../../test-support/helpers';
 
 function pageResponse(value: PageContent): Response {
@@ -16,27 +16,24 @@ function progressive(sequence:number,complete=false):PageContent {
   return {$mmd:'page',version:1,id:'progressive',html:`<p>${sequence}</p>`,progress:{id:'render',sequence,complete,regions:[]}};
 }
 
-it('lets a replaced finite page action finish once after its partial content has arrived',async()=>{
+it('lets a finite page action finish once after its partial content has arrived, beside a later one',async()=>{
   const channels:ReadableStreamDefaultController<Uint8Array>[]=[],signals:AbortSignal[]=[];
   const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async(_url,init)=>{
     signals.push(init!.signal!);
     return new Response(new ReadableStream({start(controller){channels.push(controller);}}),{headers:{'content-type':'text/html','x-mmd-page':'2'}});
   }});
-  const slot=createEventSourceSlot();
   try {
     const first=runWithDataRuntime(runtime,()=>createPageSource('/save',{method:'POST'},undefined,()=>{}));
     const successes:PageContent[]=[];trackResolvedValue(first).onSuccess(page=>successes.push(page));
-    rebindEventSourceSlot(slot,()=>first,()=>{});
     const send=(index:number,page:PageContent)=>channels[index]!.enqueue(new TextEncoder().encode(encodePageFrame(page)));
     send(0,progressive(1));await waitFor(()=>expect((first as unknown as FetchResource<PageContent>).data).toBeDefined());
     expect(successes).toEqual([]);
-    const second=runWithDataRuntime(runtime,()=>createPageSource('/save',{method:'POST'},undefined,()=>{}));
-    rebindEventSourceSlot(slot,()=>second,()=>{});
+    runWithDataRuntime(runtime,()=>createPageSource('/save',{method:'POST'},undefined,()=>{}));
     expect(signals[0]!.aborted).toBe(false);
     send(0,progressive(2,true));channels[0]!.close();
     send(1,progressive(1,true));channels[1]!.close();await runtime.settle();
     await waitFor(()=>expect(successes).toHaveLength(1));expect(successes[0]?.progress?.complete).toBe(true);expect(signals).toHaveLength(2);
-  }finally{disposeEventSourceSlot(slot);runtime.clear();}
+  }finally{runtime.clear();}
 });
 
 it('delivers finite partial pages immediately but keeps settlement pending until completion',async()=>{

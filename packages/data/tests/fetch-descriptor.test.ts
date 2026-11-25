@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'bun:test';
 import {createDataRuntime} from '../src/client';
-import {awaitFetchResourceTarget,fetchResourcePayloadSnapshot,rebindFetchResource,subscribeFetchResource} from '../src/resource';
+import {fetchResourcePayloadSnapshot,rebindFetchResource} from '../src/resource';
 import type {FetchOptions} from '../src/types';
 
 it('preserves paused requests without reading query or body inputs',()=>{
@@ -13,28 +13,11 @@ it('preserves paused requests without reading query or body inputs',()=>{
   } finally {runtime.clear();}
 });
 
-it('a null target is final, but a source waiting for its target is not',()=>{
+it('a null target is a committed null until it is rebound to a request',()=>{
   const fetcher=vi.fn(()=>new Promise<Response>(()=>{}));const runtime=createDataRuntime({fetch:fetcher});
   try {
-    const paused=runtime.$fetch(null);
-    expect(fetchResourcePayloadSnapshot(paused).status).toBe('success');
-
-    const waiting=runtime.$fetch(null);
-    awaitFetchResourceTarget(waiting);
-    expect(fetchResourcePayloadSnapshot(waiting).status).toBe('idle');
-    expect(fetcher).not.toHaveBeenCalled();
-
-    // The value it was built from loaded, and its target turned out to be null.
-    const notified=vi.fn();
-    subscribeFetchResource(waiting,notified);
-    notified.mockClear();
-    rebindFetchResource(waiting,null);
-    expect(fetchResourcePayloadSnapshot(waiting).status).toBe('success');
-    expect(notified).toHaveBeenCalledTimes(1);
-
-    // From there on it is an ordinary request.
     const started=runtime.$fetch(null);
-    awaitFetchResourceTarget(started);
+    expect(fetchResourcePayloadSnapshot(started).status).toBe('success');
     rebindFetchResource(started,'https://app.test/one');
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetchResourcePayloadSnapshot(started).pending).toBe(true);

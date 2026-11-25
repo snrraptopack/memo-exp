@@ -20,7 +20,7 @@ import {
 } from '../src';
 import {
   readResolvedValue,
-  readResolvedValueForRender,
+  resolvedValueSnapshot,
 } from '../src/transparent';
 import {
   describeModuleSource,
@@ -66,11 +66,11 @@ describe('module transparent sources', () => {
     const tick = () => new Promise<void>((done) => setTimeout(done, 0));
     runWithApplicationRuntime(runtimeA, () => {
       setActiveDataRuntime(a.runtime);
-      expect(readResolvedValueForRender<User>(ref as unknown as ResolvedValue<User>)).toBeUndefined();
+      expect(resolvedValueSnapshot<User>(ref as unknown as ResolvedValue<User>).data).toBeUndefined();
     });
     runWithApplicationRuntime(runtimeB, () => {
       setActiveDataRuntime(b.runtime);
-      expect(readResolvedValueForRender<User>(ref as unknown as ResolvedValue<User>)).toBeUndefined();
+      expect(resolvedValueSnapshot<User>(ref as unknown as ResolvedValue<User>).data).toBeUndefined();
     });
     await tick();
 
@@ -123,13 +123,13 @@ describe('module transparent sources', () => {
       setActiveDataRuntime(pending.runtime);
       const user = resolveModuleSource(ref);
       expect($track(user as ResolvedValue<User>).pending).toBe(true);
-      expect(readResolvedValueForRender<User>(ref as unknown as ResolvedValue<User>)).toBeUndefined();
+      expect(resolvedValueSnapshot<User>(ref as unknown as ResolvedValue<User>).data).toBeUndefined();
     });
 
     // A's committed value does not leak into B.
     runWithApplicationRuntime(runtimeB, () => {
       setActiveDataRuntime(pending.runtime);
-      expect(readResolvedValueForRender<User>(ref as unknown as ResolvedValue<User>)).toBeUndefined();
+      expect(resolvedValueSnapshot<User>(ref as unknown as ResolvedValue<User>).data).toBeUndefined();
     });
 
     runtimeA.dispose();

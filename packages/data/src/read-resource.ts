@@ -205,14 +205,6 @@ export function readResourceIsLive<T>(resource: FetchResource<T>): boolean {
   return !controller(resource).disposed;
 }
 
-export function rebindReadResource<T>(
-  resource: FetchResource<T>,
-  promise: PromiseLike<T>,
-  replay?: () => PromiseLike<T>,
-): void {
-  void controller(resource).replace(promise, replay).catch(() => {});
-}
-
 export function adoptReadResource<T>(
   resource: FetchResource<T>,
   candidate: FetchResource<T>,
