@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile, cp } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -137,6 +137,79 @@ export const greeting = define.function({ get: async (_context, name: string) =>
 
   const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
     .find((path): path is string => !!path && existsSync(path));
+
+  it.skipIf(!chrome)('opens a new server-prepared route after overlapping dev edits', async () => {
+    const root = await project();
+    await writeFile(join(root, 'src/App.tsx'), `
+      function Home() { return <h1>Home</h1>; }
+      export function App() { return <main><Home route="/" /></main>; }
+    `);
+    const resumeRouteEdit = Promise.withResolvers<void>();
+    let clientSawRouteEdit = false;
+    let serverSawClientEdit = false;
+    let serverSawRouteEdit = false;
+    development = await createDevServer({
+      root, configFile: false, logLevel: 'silent', server: { port: 0 },
+      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' }), {
+        name: 'overlap-dev-edits',
+        enforce: 'post',
+        async hotUpdate(update) {
+          const file = basename(update.file);
+          if (this.environment.name === 'client' && file === 'App.tsx') {
+            clientSawRouteEdit = true;
+            await resumeRouteEdit.promise;
+          } else if (this.environment.name === 'ssr') {
+            if (file === 'main.ts') serverSawClientEdit = true;
+            if (file === 'App.tsx') serverSawRouteEdit = true;
+          }
+        },
+      }],
+    });
+    const origin = development.origin;
+    const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.goto(origin, { waitUntil: 'networkidle0' });
+      expect(await page.$eval('h1', node => node.textContent)).toBe('Home');
+
+      const appPath = join(root, 'src/App.tsx');
+      await writeFile(appPath, `
+        function Home() { return <><h1>Home</h1><a route-to="/drafts">Drafts</a></>; }
+        function Drafts() {
+          const data = $routed(async ({ request, url }) => ({ title: 'Drafts from ' + url.pathname + ' (' + request.method + ')' }));
+          return <h1>{data.title}</h1>;
+        }
+        export function App() { return <main><Home route="/" /><Drafts route="/drafts" /></main>; }
+      `);
+      await waitFor(() => expect(clientSawRouteEdit).toBe(true), 10_000);
+      // A second save can complete its hooks while the first save is between environments.
+      const mainPath = join(root, 'src/main.ts');
+      const main = await readFile(mainPath, 'utf8');
+      await writeFile(mainPath, `${main}\ndocument.documentElement.dataset.clientEdit = 'done';`);
+      await waitFor(() => expect(serverSawClientEdit).toBe(true), 10_000);
+      resumeRouteEdit.resolve();
+      await waitFor(() => expect(serverSawRouteEdit).toBe(true), 10_000);
+
+      await waitFor(async () => {
+        const response = await fetch(origin + '/drafts');
+        expect(await response.text()).toContain('<h1>Drafts from /drafts (GET)</h1>');
+      }, 10_000);
+      await page.waitForSelector('a[href="/drafts"]');
+      await page.waitForFunction(() => document.documentElement.dataset.clientEdit === 'done');
+      const [preparation] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST'
+          && new URL(response.url()).pathname === '/_memoized/routed', { timeout: 10_000 }),
+        page.click('a[href="/drafts"]'),
+      ]);
+      expect(preparation.status()).toBe(200);
+      await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Drafts from /drafts (POST)', { timeout: 10_000 });
+      expect(new URL(page.url()).pathname).toBe('/drafts');
+    } finally {
+      resumeRouteEdit.resolve();
+      await closeBrowser(browser);
+    }
+  }, 60_000);
+
   it.skipIf(!chrome)('hydrates and updates components and CSS without a browser reload on native Bun', async () => {
     const root = await project();
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
