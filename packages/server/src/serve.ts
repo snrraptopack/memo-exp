@@ -28,7 +28,7 @@ import {
 } from './define';
 import type { ServerComponent } from './index';
 import type { ServerIntegration } from './integration';
-import { resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 
 type ServerMethod =
   | 'GET'
@@ -107,6 +107,12 @@ export interface ServerApplication<
   TServices extends object = RegisteredServerServices,
 > {
   fetch(request: Request, options?: ServerDispatchOptions<TLocals, TPlatform, TServices>): Promise<Response>;
+
+  /**
+   * Seconds Bun lets a connection stay quiet, read from the default export. Bun's own 10 are less
+   * than the heartbeat of a live connection, which it would cut. Other hosts ignore it.
+   */
+  readonly idleTimeout: number;
 
   use(...middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[]): this;
   use(
@@ -316,6 +322,8 @@ export function serve<
     async fetch(request, dispatchOptions) {
       return (await handler())(request, dispatchOptions);
     },
+
+    idleTimeout: bunIdleTimeout(liveHeartbeatInterval),
 
     use(
       first: string | ServerMiddleware<TLocals, TPlatform, TServices>,
