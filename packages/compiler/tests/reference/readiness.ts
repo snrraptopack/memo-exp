@@ -206,7 +206,7 @@ function passesOn(module: Module, value: Node, parent: Node): boolean {
 
   let action: Node | null = null;
   if (is.ReturnStatement(parent) && parent.argument === value) {
-    action = [...module.ancestors(parent)].find((node) => is.Function(node) && node !== parent) ?? null;
+    action = [...module.ancestors(parent)].find((node) => is.Function(node)) ?? null;
   } else if (is.ArrowFunctionExpression(parent) && parent.body === value) {
     action = parent;
   }

@@ -9,7 +9,12 @@ import { behaves } from '../harness/run';
 
 const CORPUS = join(import.meta.dirname, '..', 'corpus');
 
-const files = existsSync(CORPUS) ? readdirSync(CORPUS).filter((file) => file.endsWith('.json')) : [];
+/** The programs recorded from the old compiler's tests, all in one file: `corpus/replay.test.ts` reads them. */
+const RECORDED = 'old-programs.json';
+
+const files = existsSync(CORPUS)
+  ? readdirSync(CORPUS).filter((file) => file.endsWith('.json') && file !== RECORDED)
+  : [];
 
 for (const file of files) {
   const testCase = JSON.parse(readFileSync(join(CORPUS, file), 'utf8')) as Case;
