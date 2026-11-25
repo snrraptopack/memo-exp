@@ -236,6 +236,39 @@ describe('multiplexed recovery and fault isolation',()=>{
     await waitFor(()=>expect(one.data?.count).toBe(2));
   });
 
+  // A host that ends long responses drops a healthy connection every few minutes.
+  it('reconnects as fast after the fourth drop as after the first', async () => {
+    const f = wireFixture();
+    const one = f.source('one');
+    await waitFor(() => expect(f.wires).toHaveLength(1));
+
+    const waits: number[] = [];
+    const schedule = globalThis.setTimeout;
+    globalThis.setTimeout = ((work: () => void, milliseconds = 0, ...rest: unknown[]) => {
+      if (milliseconds >= 1000) {
+        waits.push(milliseconds);
+        return schedule(work, 0);
+      }
+      return schedule(work, milliseconds, ...rest as []);
+    }) as typeof setTimeout;
+
+    try {
+      for (let drop = 1; drop <= 4; drop++) {
+        const wire = f.wires.at(-1)!;
+        f.value(wire, wire.body.subscribe[0]!.id, drop);
+        // Not `settle` or `waitFor`: they set timers of their own.
+        for (let turn = 0; turn < 50 && one.data?.count !== drop; turn++) await new Promise((next) => schedule(next, 5));
+        expect(one.data?.count).toBe(drop);
+        wire.controller.close();
+        for (let turn = 0; turn < 50 && f.wires.length === drop; turn++) await new Promise((next) => schedule(next, 5));
+        expect(f.wires).toHaveLength(drop + 1);
+      }
+    } finally {
+      globalThis.setTimeout = schedule;
+    }
+    expect(waits).toEqual([1000, 1000, 1000, 1000]);
+  });
+
   it('recovers a lost server session and isolates declared query failures',async()=>{
     const f=wireFixture(),one=f.source('one');await waitFor(()=>expect(f.wires).toHaveLength(1));
     f.value(f.wires[0]!,f.wires[0]!.body.subscribe[0]!.id,0);await f.runtime.settle();
