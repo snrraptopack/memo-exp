@@ -2,6 +2,14 @@
 
 Updated: 2026-11-16. Branch: `prototype/jsx-plus`.
 
+## Large-file editor responsiveness (2026-11-25, made on `compiler-rewrite`)
+
+The VS Code adapter analyzes reactivity hints in a worker and drops stale
+results after edits. The bundle test verifies hints beyond line 500, and the
+shared TextMate test checks CSS and markup at the same depth. The pinned
+TypeScript 7.1 beta returned semantic tokens after line 500 in Triaxis's
+analysis editor. Adapter 0.0.16 is installed locally. See [editor tooling](tooling.md#editor-extension-planned-p3-editor).
+
 ## Quoted text ships in the template (2026-11-16, made on `compiler-rewrite`)
 
 `<p>"Hello " <b>"world"</b> "."</p>` normalizes to string children, which compiler-next wrote at

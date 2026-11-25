@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -14,8 +14,11 @@ it('loads the built extension outside the workspace and runs CSS providers in No
 
   const installed = mkdtempSync(join(tmpdir(), 'auwla-css-bundle-'));
   try {
-    const entry = join(installed, 'extension.cjs');
+    const dist = join(installed, 'dist');
+    mkdirSync(dist);
+    const entry = join(dist, 'extension.cjs');
     copyFileSync(join(root, 'dist/extension.cjs'), entry);
+    copyFileSync(join(root, 'dist/hint-worker.cjs'), join(dist, 'hint-worker.cjs'));
     const host = Bun.spawn(['node', join(import.meta.dir, 'fixtures/bundle-host.cjs'), entry], {
       cwd: installed, stdout: 'pipe', stderr: 'pipe',
     });

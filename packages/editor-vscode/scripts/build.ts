@@ -11,9 +11,9 @@ const require = createRequire(import.meta.url);
 
 await mkdir(outputDirectory, { recursive: true });
 const build = await Bun.build({
-  entrypoints: [resolve(packageRoot, 'src/extension.ts')],
+  entrypoints: [resolve(packageRoot, 'src/extension.ts'), resolve(packageRoot, 'src/hint-worker.ts')],
   outdir: outputDirectory,
-  naming: 'extension.cjs',
+  naming: '[name].cjs',
   target: 'node',
   format: 'cjs',
   external: ['vscode'],

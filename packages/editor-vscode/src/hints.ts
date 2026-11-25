@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { reactivityHints, type ReactivityHint } from '@memoized-dom/jsx-plus/editor/hints';
+import type { ReactivityHint } from '@memoized-dom/jsx-plus/editor/hints';
+import { HintAnalysis } from './hint-analysis';
 
 /** `auwla.reactivityHints`: shows what each binding is beside its declaration. */
 const SECTION = 'auwla';
@@ -29,32 +30,71 @@ export function registerReactivityHints(context: vscode.ExtensionContext, output
     },
   });
   // One analysis per document version: several editors can show one document.
+  const analysis = new HintAnalysis(context.asAbsolutePath('dist/hint-worker.cjs'));
   const results = new Map<string, { version: number; hints: readonly ReactivityHint[] }>();
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  const queued = new Map<string, vscode.TextDocument>();
+  let active: { document: vscode.TextDocument; version: number } | undefined;
+  let disposed = false;
 
-  function hintsFor(document: vscode.TextDocument): readonly ReactivityHint[] {
-    const key = document.uri.toString();
-    const cached = results.get(key);
-    if (cached?.version === document.version) return cached.hints;
-    let hints: readonly ReactivityHint[] = [];
-    try {
-      // The full path tells backend code (a `server` folder) apart: it gets no hints.
-      hints = reactivityHints(document.getText(), `./${document.uri.path.split('/').pop() ?? 'App.auwla'}`, {
-        path: document.uri.path,
+  function enabled(document: vscode.TextDocument): boolean {
+    return vscode.workspace.getConfiguration(SECTION, document).get<boolean>(SETTING, true);
+  }
+
+  function runNext(): void {
+    if (disposed || active !== undefined) return;
+
+    for (const [key, document] of queued) {
+      queued.delete(key);
+      if (document.isClosed || !enabled(document) ||
+        !vscode.window.visibleTextEditors.some(editor => editor.document === document)) continue;
+
+      const { version } = document;
+      active = { document, version };
+
+      function publish(hints: readonly ReactivityHint[]): void {
+        if (disposed || document.isClosed || document.version !== version) return;
+
+        results.set(key, { version, hints });
+        for (const editor of vscode.window.visibleTextEditors) {
+          if (editor.document === document && enabled(document)) {
+            editor.setDecorations(style, hintDecorations(document, hints));
+          }
+        }
+      }
+
+      // Send only the latest queued version, with a single analysis running across all editors.
+      void analysis.run({ source: document.getText(), path: document.uri.path }).then(publish, (error: unknown) => {
+        if (!disposed) output.appendLine(`Reactivity hints failed for ${key}: ${String(error)}`);
+        publish([]);
+      }).finally(() => {
+        active = undefined;
+        runNext();
       });
-    } catch (error) {
-      // A file that does not compile gives no hints and no error; anything else is a bug to see.
-      output.appendLine(`Reactivity hints failed for ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      return;
     }
-    results.set(key, { version: document.version, hints });
-    return hints;
   }
 
   function paint(editor: vscode.TextEditor): void {
     const { document } = editor;
     if (document.languageId !== 'auwla') return;
-    const enabled = vscode.workspace.getConfiguration(SECTION, document).get<boolean>(SETTING, true);
-    editor.setDecorations(style, enabled ? hintDecorations(document, hintsFor(document)) : []);
+
+    const key = document.uri.toString();
+    if (!enabled(document)) {
+      queued.delete(key);
+      editor.setDecorations(style, []);
+      return;
+    }
+
+    const cached = results.get(key);
+    if (cached?.version === document.version) {
+      editor.setDecorations(style, hintDecorations(document, cached.hints));
+      return;
+    }
+
+    if (pending.has(key) || (active?.document === document && active.version === document.version)) return;
+    queued.set(key, document);
+    runNext();
   }
 
   function paintAll(): void {
@@ -63,6 +103,7 @@ export function registerReactivityHints(context: vscode.ExtensionContext, output
 
   function repaintLater(document: vscode.TextDocument): void {
     const key = document.uri.toString();
+    queued.delete(key);
     clearTimeout(pending.get(key));
     pending.set(key, setTimeout(() => {
       pending.delete(key);
@@ -76,8 +117,11 @@ export function registerReactivityHints(context: vscode.ExtensionContext, output
     style,
     {
       dispose() {
+        disposed = true;
+        analysis.dispose();
         for (const timer of pending.values()) clearTimeout(timer);
         pending.clear();
+        queued.clear();
         results.clear();
       },
     },
@@ -88,7 +132,13 @@ export function registerReactivityHints(context: vscode.ExtensionContext, output
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`${SECTION}.${SETTING}`)) paintAll();
     }),
-    vscode.workspace.onDidCloseTextDocument((document) => results.delete(document.uri.toString())),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      const key = document.uri.toString();
+      clearTimeout(pending.get(key));
+      pending.delete(key);
+      queued.delete(key);
+      results.delete(key);
+    }),
   );
   paintAll();
 }
