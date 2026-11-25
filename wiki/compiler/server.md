@@ -96,6 +96,14 @@ the client can read the 413 and keep the connection (`adapters/src/node.ts`). Th
 gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
 `File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
 
+## Cookies
+
+`setCookie` (`server/src/cookies.ts`) writes `HttpOnly`, `Secure` and `SameSite=Lax` unless its
+options say otherwise. It has no request, so it can't see plain HTTP: the development server
+(`packages/vite/src/dev-cookies.ts`) leaves `Secure` out of the cookies of a plain-HTTP page, which
+Safari on `localhost` and a phone on the network would otherwise drop. A built server never does,
+since behind a proxy that ends HTTPS its requests look like plain HTTP.
+
 ## What may be stored
 
 The router adds `cache-control: private, no-store` to what a server function or `$routed` work

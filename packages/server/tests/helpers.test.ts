@@ -86,7 +86,21 @@ describe('cookie helpers', () => {
     deleteCookie(response, 'session', scope);
     const cookies = response.headers.getSetCookie();
     expect(cookies[0]).toContain('Expires=Tue, 01 Jan 2030 00:00:00 GMT');
-    expect(cookies[1]).toBe('session=; Path=/account; Domain=app.test; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure');
+    expect(cookies[1]).toBe('session=; Path=/account; Domain=app.test; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax');
+  });
+
+  it('is safe unless the options say otherwise', () => {
+    const response = json({ ok: true });
+    setCookie(response, 'session', 'token');
+    setCookie(response, 'theme', 'dark', { httpOnly: false, secure: false, sameSite: 'strict' });
+    setCookie(response, 'embed', 'yes', { sameSite: 'none' });
+    deleteCookie(response, 'session');
+    expect(response.headers.getSetCookie()).toEqual([
+      'session=token; Path=/; HttpOnly; Secure; SameSite=Lax',
+      'theme=dark; Path=/; SameSite=Strict',
+      'embed=yes; Path=/; HttpOnly; Secure; SameSite=None',
+      'session=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax',
+    ]);
   });
 
   it('uses the same default path for setting and deleting', () => {
