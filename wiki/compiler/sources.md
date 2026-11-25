@@ -185,6 +185,9 @@ All paths below are under `packages/compiler/`. This is test code only.
   not runtime magic.
 - Loading and error UI come from the nearest `Group` boundary (`Boundary` in the
   plan). SSR uses the same plan: it waits, or renders the error UI.
+- The error policy's `retry` can be passed directly to a DOM event listener.
+  A failed retry returns the source to the error policy without an unhandled
+  rejection. A caller that awaits `retry()` still receives the rejection.
 - An ordinary `Group` adds no DOM and keeps static content mounted. Each consuming
   site settles independently. `pending` and `error` inherit separately through
   groups and component calls; an empty group passes both through.

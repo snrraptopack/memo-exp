@@ -114,7 +114,7 @@ describe('module transparent sources', () => {
 
     runWithApplicationRuntime(runtimeA, () => {
       setActiveDataRuntime(settled.runtime);
-      expect($track(resolveModuleSource(ref)).pending).toBe(false);
+      expect($track(resolveModuleSource(ref) as ResolvedValue<User>).pending).toBe(false);
       expect(readResolvedValue<User>(ref as unknown as ResolvedValue<User>).name).toBe('From-A');
     });
 
