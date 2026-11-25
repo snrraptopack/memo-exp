@@ -89,6 +89,12 @@ export interface ServeOptions<
   readonly trustedOrigins?: readonly string[];
   /** The largest request body this server reads, such as `'25mb'`; a larger one answers 413. Default `'10mb'`. */
   readonly maxBodySize?: BodySize;
+  /**
+   * The server runs behind a proxy that ends HTTPS, such as a load balancer: requests carry the
+   * address the browser asked for, from the proxy's `X-Forwarded-Proto` and `X-Forwarded-Host`.
+   * Only behind such a proxy, since anyone can send these headers to a server reached directly.
+   */
+  readonly trustProxy?: boolean;
   readonly state?: (request: Request) => NoInfer<TLocals>;
   readonly platform?: (request: Request) => NoInfer<TPlatform> | undefined;
   /**
@@ -292,6 +298,7 @@ export function serve<
         liveHeartbeatInterval,
         trustedOrigins,
         maxBodySize,
+        trustProxy: options.trustProxy === true,
         render: options.render,
         onRender: options.onRender,
       });

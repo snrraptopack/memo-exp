@@ -76,7 +76,7 @@ export default {
  *   `idleTimeout` gets the one `serve()` gives its own: Bun's 10 seconds cut a live connection
  *   between two heartbeats.
  * - `node` has no such convention, so run directly (`node dist/server.js`) the module listens
- *   itself; imported, it only gives the backend. A failed request answers 500, through the
+ *   itself, on every address unless the entry says `hostname`; imported, it only gives the backend. A failed request answers 500, through the
  *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`).
  */
 export function hostEntryModule(runtime: 'bun' | 'node', entry: string): string {
@@ -120,10 +120,14 @@ if (import.meta.main) {
         .catch(() => socket.destroy());
     });
   }
-  const hostname = backend.hostname ?? '127.0.0.1';
-  listener.listen(Number(backend.port ?? process.env.PORT ?? 3000), hostname, () => {
-    console.log('Memoized DOM (node): http://' + hostname + ':' + listener.address().port);
-  });
+  // Without a hostname, Node listens on every address of the machine, IPv4 and IPv6, as Bun does:
+  // a container or a proxy on another machine reaches it.
+  const port = Number(backend.port ?? process.env.PORT ?? 3000);
+  const listening = () => {
+    console.log('Memoized DOM (node): http://' + (backend.hostname ?? '127.0.0.1') + ':' + listener.address().port);
+  };
+  if (backend.hostname === undefined) listener.listen(port, listening);
+  else listener.listen(port, backend.hostname, listening);
 }
 `;
 }
