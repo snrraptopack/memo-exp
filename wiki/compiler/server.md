@@ -84,6 +84,18 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## Request bodies
+
+`serve({ maxBodySize })` (default `'10mb'`) bounds every request's body, the author's routes
+included (`request-body.ts`, applied by `application-handler.ts` at the application's entry, so
+in-memory dispatches aren't counted twice). A body whose `content-length` is larger answers 413
+before any middleware. One that doesn't say is counted as it is read, and the request answers 413
+whatever its reader made of the failure. The rest is left unread for the host: Node's adapter reads
+the connection only as the body's reader asks, and lets go of the rest once the answer is sent, so
+the client can read the 413 and keep the connection (`adapters/src/node.ts`). The application also
+gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
+`File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
+
 ## What may be stored
 
 The router adds `cache-control: private, no-store` to what a server function or `$routed` work

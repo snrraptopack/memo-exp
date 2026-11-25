@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { Agent, createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createDocumentStream } from '../src';
@@ -66,6 +66,74 @@ describe('runtime adapters', () => {
     expect(response.status).toBe(202);
     expect(response.headers.get('x-adapter')).toBe('node');
     expect(await response.text()).toBe('accepted');
+  });
+
+  it.each([
+    ['is not read', async (_request: Request) => {}],
+    ['is read in part', async (request: Request) => {
+      const reader = request.body!.getReader();
+      await reader.read();
+      reader.releaseLock();
+    }],
+    ['is cancelled', async (request: Request) => request.body!.cancel()],
+  ])('answers a request whose body %s, and its next one, on the same connection', async (_name, use) => {
+    const size = 8 * 1024 * 1024;
+    const handler = createNodeHandler(async (request) => {
+      if (request.url.endsWith('/next')) return new Response(String((await request.arrayBuffer()).byteLength));
+      await use(request);
+      return new Response('refused', { status: 413 });
+    });
+    const server = createServer((request, response) => {
+      void handler(request, response);
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('Expected TCP server address');
+
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const send = (path: string) => new Promise<{ answer: string; port: number | undefined }>((resolve, reject) => {
+      const request = httpRequest({
+        agent, host: '127.0.0.1', port: address.port, path, method: 'POST', headers: { 'content-length': size },
+      }, async (response) => {
+        const port = request.socket?.localPort;
+        let body = '';
+        for await (const chunk of response) body += String(chunk);
+        resolve({ answer: `${response.statusCode} ${body}`, port });
+      });
+      request.once('error', reject);
+      request.end(Buffer.alloc(size));
+    });
+
+    const first = await send('/first');
+    expect(first.answer).toBe('413 refused');
+    const second = await send('/next');
+    expect(second.answer).toBe(`200 ${size}`);
+    expect(second.port).toBe(first.port);
+    agent.destroy();
+  });
+
+  it('tells the reader of a body whose client went away', async () => {
+    const failed = Promise.withResolvers<unknown>();
+    const handler = createNodeHandler(async (request) => {
+      failed.resolve(await request.text().then(() => 'read', (error: unknown) => error));
+      return new Response();
+    });
+    const server = createServer((request, response) => {
+      void handler(request, response);
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('Expected TCP server address');
+    const request = httpRequest({ host: '127.0.0.1', port: address.port, method: 'POST', headers: { 'content-length': 100 } });
+    request.once('error', () => {});
+    request.write('part');
+    await once(server, 'request');
+    request.destroy();
+    expect(await failed.promise).toBeInstanceOf(Error);
   });
 
   it('ignores forwarded protocol unless proxy trust is enabled', async () => {

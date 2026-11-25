@@ -23,6 +23,7 @@ import {
   withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
+import { BodyTooLargeError } from './request-body';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
 import { socketUpgrade } from './websocket/upgrade';
 
@@ -596,6 +597,8 @@ export function createServerRouter<
       const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
       return method === 'HEAD' ? withoutBody(response) : response;
     } catch (error) {
+      // Not the application's failure: `limitBody`'s caller answers it.
+      if (error instanceof BodyTooLargeError) return new Response(null, { status: 413 });
       if (options.onError === undefined) reportUnhandledError(request, error);
       const response = options.onError === undefined
         ? new Response('Internal Server Error', { status: 500 })

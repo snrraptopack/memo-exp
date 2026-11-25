@@ -38,6 +38,7 @@ import type { ServerIntegration } from './integration';
 import { withRouteStyles } from './route-styles';
 import { withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
+import { bodyTooLarge, limitBody } from './request-body';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -128,6 +129,8 @@ export interface ApplicationHandlerOptions<
   readonly liveHeartbeatInterval?: number;
   /** Other origins whose pages may call this application's server functions. */
   readonly trustedOrigins?: ReadonlySet<string>;
+  /** The largest request body, in bytes. */
+  readonly maxBodySize?: number;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -481,8 +484,21 @@ export function createApplicationHandler<
       return asset ?? renderPage(context, options, router, template, nativeFormPaths);
     },
   });
+  const dispatch = (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) =>
+    router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+  const limitedDispatch = async (request: Request, dispatchOptions: Parameters<ApplicationHandler>[1]) => {
+    const limit = options.maxBodySize;
+    if (limit === undefined || request.method === 'GET' || request.method === 'HEAD') return dispatch(request, dispatchOptions);
+    const limited = limitBody(request, limit);
+    if (limited.exceeded()) return bodyTooLarge(limit);
+    const response = await dispatch(limited.request, dispatchOptions);
+    // Whatever the reader of the body made of its failure: a 400, a 500, or an answer of its own.
+    if (!limited.exceeded()) return response;
+    await response.body?.cancel();
+    return bodyTooLarge(limit);
+  };
   return async (request, dispatchOptions) => {
-    const response = await router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+    const response = await limitedDispatch(request, dispatchOptions);
     if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
       return enhancedFormResponse(request, response);
     }
