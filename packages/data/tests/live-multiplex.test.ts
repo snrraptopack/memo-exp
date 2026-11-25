@@ -3,7 +3,8 @@ import {createDataRuntime,runWithDataRuntime} from '../src/index';
 import {createStreamingSource} from '../src/streaming';
 import {disposeFetchResource,resourceController} from '../src/resource';
 import {protectLiveSources} from '../src/source-protection';
-import type {FetchOptions,FetchResource,StandardSchemaV1} from '../src/types';
+import type {FetchOptions,FetchResource,ResolvedValue,StandardSchemaV1} from '../src/types';
+import {presentSourceValue, waitingSourceInputs} from '../src/source-readiness';
 import {createServerFunctionRoutes,createServerRouter} from '../../server/src/http-router';
 import {liveHub} from '../../server/src/live';
 import {error} from '../../server/src/error';
@@ -160,6 +161,50 @@ function wireFixture(){
 }
 
 describe('multiplexed recovery and fault isolation',()=>{
+  it('handles a failed retry from the error policy of an already loaded live query', async () => {
+    const fixture = wireFixture();
+    const query = fixture.source('desk');
+    const source = query as unknown as ResolvedValue<{ count: number }>;
+
+    function presentedRetry(message: string): () => Promise<unknown> {
+      const presentation: { retry?: () => Promise<unknown> } = {};
+      presentSourceValue(waitingSourceInputs([source]), {
+        error({ error, retry }) {
+          expect(error).toMatchObject({ status: 401, message });
+          presentation.retry = retry;
+        },
+      });
+      expect(presentation.retry).toBeFunction();
+      return presentation.retry!;
+    }
+
+    const first = await waitFor(() => {
+      expect(fixture.wires).toHaveLength(1);
+      return fixture.wires[0]!;
+    });
+    const firstId = first.body.subscribe[0]!.id;
+    fixture.value(first, firstId, 1);
+    await waitFor(() => expect(query.data?.count).toBe(1));
+
+    fixture.emit(first, 'error', { sub: firstId, status: 401, message: 'Session expired' });
+    await waitFor(() => expect(query.error?.message).toBe('Session expired'));
+    const attempt = presentedRetry('Session expired')();
+
+    const second = await waitFor(() => {
+      expect(fixture.wires).toHaveLength(2);
+      return fixture.wires[1]!;
+    });
+    fixture.emit(second, 'error', {
+      sub: second.body.subscribe[0]!.id, status: 401, message: 'Sign in required',
+    });
+    await waitFor(() => expect(query.error?.message).toBe('Sign in required'));
+
+    // Let the browser-style ignored promise settle before testing explicit awaiting.
+    await Bun.sleep(0);
+    presentedRetry('Sign in required');
+    await expect(attempt).rejects.toMatchObject({ status: 401, message: 'Sign in required' });
+  });
+
   it('recovers only a mismatched baseline and ignores retired frames without resetting siblings',async()=>{
     const f=wireFixture(),one=f.source('one'),two=f.source('two');
     await waitFor(()=>expect(f.wires).toHaveLength(1));const wire=f.wires[0]!,[a,b]=wire.body.subscribe;

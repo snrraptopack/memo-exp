@@ -519,7 +519,16 @@ export function presentSourceValue(value: unknown, policy: SourcePresentation = 
       throw error;
     }
 
-    return createPresentationValue(() => policy.error?.({ error: toPresentationError(error), retry: () => retryResolvedValues(value.sources) }));
+    const retry = () => {
+      const attempt = retryResolvedValues(value.sources);
+
+      // The error policy shows failures even when a DOM listener ignores its return value.
+      // Keep the original promise for callers that explicitly await the retry.
+      void attempt.catch(() => {});
+      return attempt;
+    };
+
+    return createPresentationValue(() => policy.error?.({ error: toPresentationError(error), retry }));
   }
 
   const replacing = value.sources.length > 0 && value.sources.every((source) => replacements.has(source as object));
