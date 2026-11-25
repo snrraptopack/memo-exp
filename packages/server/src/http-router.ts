@@ -20,6 +20,7 @@ import {
   reportUnhandledError,
   SERVER_FUNCTION_ROUTE_KEY,
   streamErrorReporters,
+  withCacheControl,
   type InternalServerFunctionRoute,
 } from './handler-results';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
@@ -590,7 +591,9 @@ export function createServerRouter<
     }
 
     try {
-      const response = await runMiddleware(middleware, terminal, context);
+      const answer = await runMiddleware(middleware, terminal, context);
+      // What a server function and `$routed` work answer is this person's own.
+      const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
       return method === 'HEAD' ? withoutBody(response) : response;
     } catch (error) {
       if (options.onError === undefined) reportUnhandledError(request, error);

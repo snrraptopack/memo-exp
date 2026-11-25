@@ -76,6 +76,24 @@ export function normalizeHandlerResult(value: unknown): Response {
 }
 
 /**
+ * Says how the response may be stored, unless its author did. Without it, a proxy or a CDN decides
+ * for itself, and could keep one person's data for the next.
+ */
+export function withCacheControl(response: Response, value: string): Response {
+  if (response.headers.has('cache-control')) return response;
+  // A response from `fetch` or `Response.redirect` has headers that can't change. Copying every
+  // response instead would turn a text body into a stream.
+  try {
+    response.headers.set('cache-control', value);
+    return response;
+  } catch {
+    const headers = new Headers(response.headers);
+    headers.set('cache-control', value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+}
+
+/**
  * Without `onError`, the client still gets a private 500, but the failure is
  * never silent on the server: a page that renders empty must say why.
  */

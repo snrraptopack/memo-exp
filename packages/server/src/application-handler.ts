@@ -285,6 +285,9 @@ function htmlResponse(body: BodyInit | null, init: ResponseInit = {}): Response 
   if (!headers.has('content-type')) {
     headers.set('content-type', 'text/html; charset=utf-8');
   }
+  // A page can hold one person's data. It may stay in their browser (Back restores it at once) and
+  // nowhere else; `no-store` would take Back away.
+  if (!headers.has('cache-control')) headers.set('cache-control', 'private, no-cache');
   return new Response(body, { ...init, headers });
 }
 

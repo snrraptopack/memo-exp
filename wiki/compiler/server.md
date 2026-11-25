@@ -84,6 +84,13 @@ the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not fro
 left alone, since the other page can't read its answer, and so are the author's own routes
 (`app.post`), which webhooks call. Tests: `packages/server/tests/cross-origin.test.ts`.
 
+## What may be stored
+
+The router adds `cache-control: private, no-store` to what a server function or `$routed` work
+answers, after the middleware, and a page gets `private, no-cache` (`htmlResponse`), so a shared
+cache keeps neither and Back still restores a page at once. A header the author set, in the
+response or in a middleware, stays. Tests: `packages/server/tests/cache-control.test.ts`.
+
 ## Server function forms
 
 `server/generate.ts` makes finite POST functions with an input schema or
