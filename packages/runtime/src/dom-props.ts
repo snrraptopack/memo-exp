@@ -7,6 +7,7 @@
 
 import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
+import { formActionHook, nativeFormTarget } from './form-target';
 
 interface EventRecord {
   source: EventListener;
@@ -140,6 +141,7 @@ function applyDomProp(
 }
 
 function snapshotValue(name: string, value: unknown): unknown {
+  if (name === 'action' && nativeFormTarget(value) !== undefined) return value;
   if (name === 'class' || name === 'className') return classValue(value);
   if (name === 'style') return Symbol('style-snapshot');
   if (
@@ -181,6 +183,7 @@ function eventType(key: string): string {
 
 /** Set one mapped JSX DOM value. */
 function setDomValue(element: Element, name: string, value: unknown): void {
+  if (name === 'action' && formActionHook.set?.(element, value)) return;
   if (name === 'class' || name === 'className') {
     setClassValue(element, value);
     return;

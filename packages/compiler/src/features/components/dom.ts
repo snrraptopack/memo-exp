@@ -17,6 +17,10 @@ export function emitComponentCall(
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
+  if (intrinsic === 'form') {
+    // Its props can hold a server function as the action.
+    tag = expression('$$runtime.formTag()', { runtime });
+  }
   if (compiled) {
     tag = expression('$$runtime.defineComponent($$tag)', { runtime, tag });
   }

@@ -2,6 +2,7 @@
 import {getActiveEnvironment} from '@memoized-dom/runtime';
 import {RequestError, type RequestErrorKind} from './errors';
 import {fetchTransferContract, fetchTransferIdentity} from './request-transfer';
+import { restoreServerForm } from './server-form-state';
 import type {FetchStore, FetchRestoration} from './resource';
 import {fetchStoreForRuntime, fetchRestorationForRuntime, installFetchTransferIdentity, type CoreDataRuntime} from './runtime-core';
 import type {DataRuntime, SerializedDataState, SerializedSourceRecord, SerializedSourceSnapshot} from './types';
@@ -296,7 +297,12 @@ export function enableDataRestoration<T extends CoreDataRuntime>(runtime: T): T 
   const store = fetchStoreForRuntime(runtime);
   const restoration = new RestoredFetchStore(store);
   store.restoration = restoration;
-  return Object.assign(runtime, {restoreState(state: SerializedDataState) { restoration.install(state); }});
+  return Object.assign(runtime, {
+    restoreState(state: SerializedDataState) {
+      restoration.install(state);
+      if (state.form !== undefined) restoreServerForm(runtime, state.form);
+    },
+  });
 }
 export function resumeDataHydration(runtime: CoreDataRuntime): void {
   fetchRestorationForRuntime(runtime)?.resumeHydration();

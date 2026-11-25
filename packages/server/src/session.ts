@@ -45,7 +45,7 @@ import {
   runWithDataRuntime,
   type DataRuntime,
 } from '@memoized-dom/data';
-import { nextDataRuntimeSettlement } from '@memoized-dom/data/internal';
+import { nextDataRuntimeSettlement, restoreServerForm } from '@memoized-dom/data/internal';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
 import { writeCreations, type StringRenderableNode } from './string-document';
@@ -125,6 +125,9 @@ export class RenderSession {
       baseURL: null,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
+    if (options.nativeForm !== undefined) {
+      restoreServerForm(this.dataRuntime, options.nativeForm.state, options.nativeForm.fields);
+    }
     const delivery = rootFactoryStore().get(component)?.initialDelivery;
     if (options.initialKey !== undefined && delivery?.key !== options.initialKey) {
       this.dispose();
@@ -283,7 +286,7 @@ export class RenderSession {
     const routed = serializeRoutedPreparationState(this.routeRuntime);
     return {
       version: 1,
-      ...(state.sources.length > 0 ? { state } : {}),
+      ...(state.sources.length > 0 || state.form !== undefined ? { state } : {}),
       ...(routed === undefined ? {} : { routed }),
     };
   }

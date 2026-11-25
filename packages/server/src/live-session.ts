@@ -9,6 +9,7 @@
 import { createLiveSubscription, liveErrorFields, liveQueryRejection, type LiveSubscription } from './live';
 import { encodeLiveFrame, LivePatchEncoder } from './live-patch';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { fromAnotherOrigin } from './request-origin';
 
 export const LIVE_SESSION_PATH = '/_memoized/live';
 
@@ -383,11 +384,7 @@ export function createLiveSessions(
   return {
     async handle(request, platform) {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
-      const origin = request.headers.get('origin');
-      const site = request.headers.get('sec-fetch-site');
-      if ((origin !== null && origin !== new URL(request.url).origin) || site === 'cross-site') {
-        return new Response('Forbidden', { status: 403 });
-      }
+      if (fromAnotherOrigin(request)) return new Response('Forbidden', { status: 403 });
       if (request.headers.get('x-mmd-multiplex') !== '1') return new Response('Missing live protocol', { status: 400 });
       let input: Control;
       try {

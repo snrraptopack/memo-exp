@@ -149,6 +149,14 @@ why this can go further than the old compiler's whole-page answer.
 
 ### Adopting existing nodes
 
+A server-rendered form whose submit handler the browser has yet to attach is sent with
+`method="dialog"` (`packages/server/src/submit-guard.ts`): outside a dialog, submitting it does
+nothing, and people can fill it in meanwhile. Adoption sets each node's attributes to its
+template's, so the form gets its own method back with its handler and the browser needs no code for
+it. A form with an `action` works on its own and is left alone, and so is HTML without markers,
+which nothing adopts. `tests/delivery/adopt.test.ts` covers direct listeners and spread props;
+the Vite suite's `server-pages.test.ts` submits one in a browser while the scripts are held.
+
 The compiled program finds its nodes by walking from a template's clone (`firstChild`,
 `nextSibling`). In server HTML that walk would step into what regions, components and rows put
 between a template's nodes, so adoption cannot start the walk at the existing root as it is. The

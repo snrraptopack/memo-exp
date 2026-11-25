@@ -13,6 +13,7 @@ import { CompileError } from '../core/diagnostics';
 import { moduleText, type SourceLanguage } from '../core/parse/languages';
 import { relativeModule } from '../core/resolve/imports';
 import type { ServerFunctionModule } from './functions';
+import { acceptsNativeForm } from './generate';
 
 /** A module in the functions folder, analyzed. */
 export interface DiscoveredFunctions {
@@ -125,6 +126,7 @@ export function serverFunctionRegistry(
         method: ${JSON.stringify(fn.method)},
         path: ${JSON.stringify(fn.path)},
         schemaInput: ${JSON.stringify(fn.schemaInput)},
+        ${acceptsNativeForm(fn) ? 'nativeForm: true,' : ''}
         parameters: ${JSON.stringify(fn.parameters)},
         middleware: [${[...layers.map((layer) => `...${layer}`), `...${own}.middleware`].join(', ')}],
         input: ${own}.input,

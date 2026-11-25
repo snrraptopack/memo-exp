@@ -137,6 +137,7 @@ export interface ServerFunctionRouteDefinition<
   readonly path: `/_fn/${string}`;
   /** The schema owns one transported value passed after context. */
   readonly schemaInput?: boolean;
+  readonly nativeForm?: boolean;
   readonly parameters: readonly ServerFunctionRouteParameter[];
   readonly middleware?: readonly ServerMiddleware<TLocals, TPlatform, TServices>[];
   /** Validates one transport value after request middleware. */
@@ -335,6 +336,9 @@ export function createServerRouter<
   options: ServerRouterOptions<TLocals, TPlatform, TServices>,
 ): ServerRouter<TLocals, TPlatform, TServices> {
   const liveHeartbeatInterval = resolveLiveHeartbeatInterval(options.liveHeartbeatInterval);
+  // The live hub belongs to the router's services, even when the router has
+  // no configured services. Request-specific data belongs in state.
+  const defaultServices = options.services ?? Object.freeze(Object.create(null)) as TServices;
   const routesByMethod = new Map<
     string,
     PreparedRoute<TLocals, TPlatform, TServices>[]
@@ -525,8 +529,7 @@ export function createServerRouter<
     const state = dispatchOptions.state ?? options.createState?.(request) ??
       (Object.create(null) as TLocals);
     const platform = dispatchOptions.platform ?? options.createPlatform?.(request);
-    const services = dispatchOptions.services ?? options.services ??
-      (Object.create(null) as TServices);
+    const services = dispatchOptions.services ?? defaultServices;
     const context: ServerContext<TLocals, TPlatform, TServices> = Object.freeze(Object.defineProperty({
       request,
       url,

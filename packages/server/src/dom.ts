@@ -11,6 +11,7 @@ import type { ApplicationRuntime, DocumentLike } from '@memoized-dom/runtime/ser
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
 import { RenderSession, type RenderSettlement } from './session';
+import { awaitsSubmitListener, noteSubmitListener } from './submit-guard';
 
 export interface DomRenderOptions extends RenderOptions {
   /** Inject a document instead of LinkeDOM (tests, alternative DOM tiers). */
@@ -122,6 +123,33 @@ export function syncBooleanAttributes(root: Node): void {
   }
 }
 
+const watchedForms = new WeakSet<object>();
+
+/** Hears the submit listeners this document's forms are given, which a DOM does not list. */
+function watchSubmitListeners(document: DocumentLike): void {
+  const prototype = Object.getPrototypeOf(document.createElement('form')) as Element;
+  if (watchedForms.has(prototype)) return;
+  watchedForms.add(prototype);
+  const add = prototype.addEventListener;
+  Object.defineProperty(prototype, 'addEventListener', {
+    configurable: true,
+    writable: true,
+    value(this: Element, ...args: Parameters<typeof add>) {
+      if (args[0] === 'submit') noteSubmitListener(this);
+      return add.apply(this, args);
+    },
+  });
+}
+
+/** The string tier writes the guarded method as it serializes (`submit-guard.ts`). */
+function guardForms(root: Node): void {
+  if (root.nodeType !== 1) return;
+  const element = root as Element;
+  for (const form of [element, ...element.querySelectorAll('form')]) {
+    if (awaitsSubmitListener(form)) form.setAttribute('method', 'dialog');
+  }
+}
+
 /**
  * Render a compiled application into a server document and return the live
  * handles. The caller owns `runtime.dispose()`; per-request router and data
@@ -134,6 +162,7 @@ export function renderWithDom(
   const document = options.document ??
     parseHTML('<!doctype html><html><head></head><body></body></html>')
       .document as unknown as DocumentLike;
+  watchSubmitListeners(document);
   return RenderSession.execute(
     component,
     options,
@@ -143,7 +172,10 @@ export function renderWithDom(
       const nodes = root?.nodeType === 11 /* FRAGMENT */
         ? Array.from(root.childNodes)
         : [root];
-      for (const node of nodes) syncBooleanAttributes(node);
+      for (const node of nodes) {
+        syncBooleanAttributes(node);
+        if (options.markers === true) guardForms(node);
+      }
       return {
         document: document as unknown as Document,
         html: session.wrap(serialize(nodes, options.markers === true)),

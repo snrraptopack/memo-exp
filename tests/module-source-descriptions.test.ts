@@ -21,14 +21,17 @@ import {
   setActiveDataRuntime,
 } from '@memoized-dom/data';
 import {
-  createSource,
+  createBodylessSource,
   describeModuleSource,
-  readModuleSourceList,
-  rebindModuleSource,
-  readResolvedValueForRender,
+  followModuleSource,
+  resolvedValueSnapshot,
   resolveModuleSource,
   sourceRef,
 } from '@memoized-dom/data/internal';
+import type { ResolvedValue } from '@memoized-dom/data';
+
+/** What a read of the module source sees in the active application. */
+const committed = (key: string) => resolvedValueSnapshot(sourceRef(key) as unknown as ResolvedValue<unknown>).data;
 
 function fetchCalls(): { calls: string[]; fetch: typeof fetch } {
   const calls: string[] = [];
@@ -72,7 +75,7 @@ afterEach(() => {
 describe('runtime-owned module source descriptions (RFC §16.4)', () => {
   it('materializes independent instances for two roots over one shared record', async () => {
     const { calls, fetch } = fetchCalls();
-    describeModuleSource('shared#list', () => createSource('/api/list/1'));
+    describeModuleSource('shared#list', () => createBodylessSource('/api/list/1'));
 
     // One STABLE application runtime per root: the instance cache is keyed
     // by the runtime, so materialize + read must share the same handle.
@@ -97,16 +100,12 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
     // Reads resolve within their own runtime's instance once committed.
     await waitFor(() => {
       runWithApplicationRuntime(rootA.application, () => {
-        expect(readModuleSourceList(sourceRef('shared#list'))).toEqual([
-          1, 2, 3,
-        ]);
+        expect(committed('shared#list')).toEqual([1, 2, 3]);
       });
     }, { timeout: 2000, interval: 10 });
     await waitFor(() => {
       runWithApplicationRuntime(rootB.application, () => {
-        expect(readModuleSourceList(sourceRef('shared#list'))).toEqual([
-          1, 2, 3,
-        ]);
+        expect(committed('shared#list')).toEqual([1, 2, 3]);
       });
     }, { timeout: 2000, interval: 10 });
     // Committed instances are reused — no duplicate requests.
@@ -115,15 +114,13 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
 
   it('retires instances on DataRuntime.clear() and re-materializes', async () => {
     const { calls, fetch } = fetchCalls();
-    describeModuleSource('clear#list', () => createSource('/api/list/2'));
+    describeModuleSource('clear#list', () => createBodylessSource('/api/list/2'));
     const application = createApplicationRuntime('clear-1');
     const data = createDataRuntime({ fetch });
 
     runWithApplicationRuntime(application, () => {
       setActiveDataRuntime(data);
-      expect(
-        readResolvedValueForRender(sourceRef('clear#list')),
-      ).toBeUndefined();
+      expect(committed('clear#list')).toBeUndefined();
     });
     let first: unknown;
     runWithApplicationRuntime(application, () => {
@@ -145,7 +142,7 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
   it('retires stale instances in every runtime when HMR replaces the description', () => {
     const firstFetch = fetchCalls();
     const secondFetch = fetchCalls();
-    describeModuleSource('hmr#list', () => createSource('/api/list/first'));
+    describeModuleSource('hmr#list', () => createBodylessSource('/api/list/first'));
     const applicationA = createApplicationRuntime('hmr-a');
     const applicationB = createApplicationRuntime('hmr-b');
     const firstDataA = createDataRuntime({ fetch: firstFetch.fetch });
@@ -163,7 +160,7 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
     });
     expect(firstFetch.calls).toHaveLength(2);
 
-    describeModuleSource('hmr#list', () => createSource('/api/list/second'));
+    describeModuleSource('hmr#list', () => createBodylessSource('/api/list/second'));
     const secondDataA = createDataRuntime({ fetch: secondFetch.fetch });
     const secondDataB = createDataRuntime({ fetch: secondFetch.fetch });
 
@@ -194,7 +191,7 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
 
   it('descriptions never fire requests at module evaluation', () => {
     const { calls, fetch } = fetchCalls();
-    describeModuleSource('lazy#list', () => createSource('/api/list/3'));
+    describeModuleSource('lazy#list', () => createBodylessSource('/api/list/3'));
     expect(calls).toEqual([]);
     withRequest('lazy-1', fetch, () => {
       resolveModuleSource(sourceRef('lazy#list'));
@@ -204,30 +201,27 @@ describe('runtime-owned module source descriptions (RFC §16.4)', () => {
 
   it('rebinds a materialized module source without making descriptions eager', async () => {
     const { calls, fetch } = fetchCalls();
+    let page = 1;
     describeModuleSource('reactive#list', () =>
-      createSource('/api/list', { query: { page: 1 } })
+      createBodylessSource('/api/list', { query: { page } })
     );
+    const ref = sourceRef('reactive#list');
     const application = createApplicationRuntime('reactive-module');
     const data = createDataRuntime({ fetch });
 
+    // Its declaration, and one that runs again because an input changed.
     runWithApplicationRuntime(application, () => {
       setActiveDataRuntime(data);
-      rebindModuleSource(
-        sourceRef('reactive#list'),
-        '/api/list',
-        { query: { page: 2 } },
-      );
+      expect(followModuleSource(ref)).toBe(ref);
+      expect(followModuleSource(ref)).toBe(ref);
     });
     expect(calls).toEqual([]);
 
     runWithApplicationRuntime(application, () => {
       setActiveDataRuntime(data);
-      resolveModuleSource(sourceRef('reactive#list'));
-      rebindModuleSource(
-        sourceRef('reactive#list'),
-        '/api/list',
-        { query: { page: 2 } },
-      );
+      resolveModuleSource(ref);
+      page = 2;
+      followModuleSource(ref);
     });
     await waitFor(() => expect(calls).toEqual(['list?page=1', 'list?page=2']));
 

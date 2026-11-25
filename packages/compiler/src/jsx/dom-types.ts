@@ -1,4 +1,5 @@
 /** Browser JSX contracts derived from the platform DOM maps (`../jsx-types.ts`). Types only. */
+import type { NativeFormAction } from '@memoized-dom/runtime';
 type Scalar = string | number | boolean | null | undefined;
 type ClassValue = Scalar | Readonly<Record<string, Scalar>> | readonly ClassValue[];
 type AttributeValue<T> = T extends number
@@ -132,7 +133,8 @@ type Common<T extends Element> = JSX.IntrinsicAttributes &
   };
 
 type HTMLAttributes<T extends HTMLElement> = Common<T> &
-  Properties<Omit<T, 'style' | 'className' | 'download' | 'contentEditable'>> & {
+  Properties<Omit<T, 'style' | 'className' | 'download' | 'contentEditable' | 'action'>> & {
+    action?: T extends HTMLFormElement ? string | number | null | NativeFormAction : never;
     for?: string;
     // Content attributes differ from a few reflected DOM property types.
     download?: string | boolean;

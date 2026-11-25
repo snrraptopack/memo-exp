@@ -37,6 +37,8 @@ import { prepareRenderToReadableStream } from './stream';
 import type { ServerIntegration } from './integration';
 import { withRouteStyles } from './route-styles';
 import { withPageHead } from './page-head';
+import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
+import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
  * How one SSR root renders and is delivered. Application defaults merge
@@ -300,8 +302,16 @@ async function renderPage<
   options: ApplicationHandlerOptions<TLocals, TPlatform, TServices>,
   router: ServerRouter<TLocals, TPlatform, TServices>,
   template: DocumentTemplate | undefined,
+  nativeFormPaths: ReadonlySet<string>,
 ): Promise<Response> {
-  if (context.request.method !== 'GET' && context.request.method !== 'HEAD') {
+  const nativeForm = context.request.method === 'POST' && nativeFormPaths.size > 0 && options.resolveApp?.(context) !== undefined
+    ? await submitNativeForm(context.request, nativeFormPaths, request => router.dispatch(request, {
+      services: context.services,
+      ...(context.platform === undefined ? {} : { platform: context.platform }),
+    }))
+    : undefined;
+  if (nativeForm instanceof Response) return nativeForm;
+  if (nativeForm === undefined && context.request.method !== 'GET' && context.request.method !== 'HEAD') {
     return new Response('Method Not Allowed', {
       status: 405,
       headers: { allow: 'GET, HEAD' },
@@ -323,10 +333,10 @@ async function renderPage<
   const requestHtml = initial!==undefined && contract?.browser==='none' && contract.html===undefined;
   // With no browser program, incomplete request data cannot resume on the
   // client. Settle and validate the body before committing the response.
-  const delivery = requestHtml ? 'buffer' : policy.delivery ?? 'stream';
+  const delivery = requestHtml || nativeForm !== undefined ? 'buffer' : policy.delivery ?? 'stream';
   const nonce = policy.nonce?.(context.request);
   const renderOptions: RenderOptions = {
-    mode: requestHtml ? 'resolve' : policy.mode ?? 'resolve',
+    mode: requestHtml || nativeForm !== undefined ? 'resolve' : policy.mode ?? 'resolve',
     markers,
     ...(initial === undefined ? {} : { initialKey: initial.key }),
     timeout: policy.timeout ?? DEFAULT_TIMEOUT,
@@ -335,6 +345,7 @@ async function renderPage<
     url: context.url.pathname + context.url.search,
     fetch: createServerFetch(router, context, options.fetch ?? globalThis.fetch),
     routedContext: context,
+    ...(nativeForm === undefined ? {} : { nativeForm }),
   };
   const started = performance.now();
   const report = (
@@ -372,11 +383,15 @@ async function renderPage<
       settled(result.settlement);
       const headers = new Headers(options.init?.headers);
       headers.append('server-timing', serverTiming(result.settlement, performance.now() - started));
+      if (nativeForm !== undefined) {
+        headers.set('cache-control', 'private, no-store');
+        for (const cookie of nativeForm.cookies) headers.append('set-cookie', cookie);
+      }
       return htmlResponse(
         withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head) +
           (markers ? result.html + result.scriptTag : result.html) +
           template.suffix,
-        { ...options.init, headers },
+        { ...options.init, ...(nativeForm === undefined ? {} : { status: nativeForm.status }), headers },
       );
     }
 
@@ -439,6 +454,11 @@ export function createApplicationHandler<
   options: ApplicationHandlerOptions<TLocals, TPlatform, TServices>,
 ): ApplicationHandler {
   const template = prepareDocument(options);
+  const nativeFormPaths = new Set(
+    (options.routes ?? [])
+      .filter(route => (route as InternalServerFunctionRoute<TLocals, TPlatform, TServices>).__memoizedNativeForm)
+      .map(route => route.path),
+  );
   let router: ServerRouter<TLocals, TPlatform, TServices>;
   router = createServerRouter({
     routes: options.routes ?? [],
@@ -452,8 +472,14 @@ export function createApplicationHandler<
     liveHeartbeatInterval: options.liveHeartbeatInterval,
     fallback: async context => {
       const asset = await options.resolveAsset?.(context.request, context.platform);
-      return asset ?? renderPage(context, options, router, template);
+      return asset ?? renderPage(context, options, router, template, nativeFormPaths);
     },
   });
-  return (request, dispatchOptions) => router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+  return async (request, dispatchOptions) => {
+    const response = await router.dispatch(request, dispatchOptions as ServerDispatchOptions<TLocals, TPlatform, TServices>);
+    if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
+      return enhancedFormResponse(request, response);
+    }
+    return response;
+  };
 }

@@ -4,6 +4,7 @@ import { fetchTransferContract, fetchTransferIdentity } from './request-transfer
 import type { FetchStore } from './resource';
 import { fetchStoreForRuntime, installFetchTransferIdentity, type CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, SerializedSourceRecord, SerializedSourceSnapshot } from './types';
+import { serializeServerForm } from './server-form-state';
 
 type FetchEntry = FetchStore['allEntries'] extends Set<infer Entry> ? Entry : never;
 
@@ -102,7 +103,8 @@ export function enableDataSerialization<T extends CoreDataRuntime>(
         const record = serializeEntry(entry);
         if (record !== undefined) sources.push(record);
       }
-      return { formatVersion: 1 as const, sources };
+      const form = serializeServerForm(runtime);
+      return { formatVersion: 1 as const, sources, ...(form === undefined ? {} : { form }) };
     },
   });
 }

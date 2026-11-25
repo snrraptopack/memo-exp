@@ -47,6 +47,20 @@ call each endpoint over HTTP, while the server build routes each endpoint to its
   `createLiveSubscription`) schedules each check after a result, from the fixed interval or
   the callback's answer (`false` pauses until another result), sends a value only when its
   JSON changed, and keeps the last value and pace when a check fails.
+  `live-refresh.ts` shares scheduled reads in the same server process. Readers share one check
+  when their function, live key, URL, validated inputs and platform are equal, and so are the
+  parts of the request the handler read (`live-refresh-identity.ts`, `observedContext`): all
+  headers if it read `request`, the middleware state if it read `state`. A handler that read
+  neither answers everyone alike, so different people share its check. A live key alone never
+  decides it: a key only groups reads for invalidation, and one broad key covers reads whose
+  results differ by input and by person. A check that reads more than its readers had (`state`
+  for the first time) answers only the reader that ran it; the others run their own at once, and
+  each joins again under what it has read by then. A check shared without `request` runs outside
+  every request's async scope, so an `AsyncLocalStorage` can't give one person's data to
+  another; one that read `request` runs in its reader's scope. Initial and invalidation reads
+  still run for each subscription. An invalidation or final disconnect cancels the outstanding
+  shared check. Opaque request state, opaque arguments and a Worker's per-request platform stay
+  on their own schedule.
 - `serverFunctionClient(module)` (`server/generate.ts`) is the facade: the same names, calling
   `$fetch` (or a streaming or page source) with the parameters in the query or a JSON body.
 - `serverFunctionDeclarations(modules, resolve)` types the flat `#server-functions` barrel through
@@ -57,6 +71,28 @@ server package routes by the same metadata, so `server/functions.test.ts` compar
 the facades and the declarations with its output. Since its deletion (2026-11-17) the test states
 what both agreed on: each function's method, endpoint and parameters, the facade's calls and the
 barrel's types, and every error.
+
+## Server function forms
+
+`server/generate.ts` makes finite POST functions with an input schema or
+zero arguments HTML form actions (`serverFormAction`, a pure call, so a build drops the functions
+a page never uses). Both builds use the same facade for the
+component. A dynamic `action` compiles to `setFormAction`, and a spread onto a literal `<form>`
+takes its tag from `formTag()`, so only code with such a form carries the form setter
+(`runtime/src/server-form-action.ts`). It emits a native POST to its current document with
+hidden fields naming the action and, for `$forms`, its instance. A form post from another origin
+answers 403 (`server/src/request-origin.ts`, shared with the live session and WebSockets): the
+browser's `Sec-Fetch-Site` decides, so a proxy that ends HTTPS does not look like another origin. A document
+served through `app.ssr()` dispatches them to the generated function route
+(`packages/server/src/native-forms.ts`), so the normal middleware, validator
+and mutation invalidation still run. An enhanced `$forms` submit calls the
+same route with FormData and converts schema issues to field errors.
+
+The native response renders the same document with that form's result or
+validation errors. The data runtime transfers only the form fields the
+component reads during SSR, and restores the snapshot before hydration.
+The browser test in `packages/vite/tests/server-pages.test.ts` exercises
+native submission with JavaScript disabled and enhanced submission in place.
 
 ## Application
 
@@ -414,12 +450,11 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
    a page with bindings is rendered inside one `display: contents` element. The compiler's value
    slot shows page content through `mountPage` (`runtime/src/content-region.ts`, shared with the old
    compiler's `createContentRegion`). In the browser, `registerPageComponent`
-   (`runtime/src/page-bindings.ts`) renders the component again into that element, in its own
-   runtime on the real document, and gives later inputs to its props cell. It adopts the server's
-   page element (one creation of the containing app, 2026-11-22, below) but not the nodes inside:
-   numbers of the page's own would collide with the app's, so `collectCreations` pools the page
-   element whole. The browser gets the same code either way; only the region's inner nodes are made
-   again, once, when it is bound.
+   (`runtime/src/page-bindings.ts`) runs the component in its own runtime over the page's
+   numbered range. `collectCreations` pools the page element whole for the containing
+   app, then `adoptRoot` uses the page's numbers within that element. The first bind
+   keeps matching nodes along with the user's edits, focus and text selection.
+   Later inputs reach the same instance through its props cell.
 
 The Vite suite's `packages/vite/tests/server-pages.test.ts` authored its board in `.tsrx`; since
 2026-11-17 it is `.tsx` and runs on the compiler (open items: `testing.md`). Not yet: progressive

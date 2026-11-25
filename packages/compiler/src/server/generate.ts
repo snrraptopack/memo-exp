@@ -6,12 +6,20 @@
 import { CompileError } from '../core/diagnostics';
 import type { ServerFunctionDefinition, ServerFunctionModule } from './functions';
 
+/** A function an HTML form can submit to: its schema reads the fields, or it takes none. */
+export function acceptsNativeForm(fn: ServerFunctionDefinition): boolean {
+  return fn.method === 'POST' && !fn.generator && !fn.page && (fn.schemaInput || fn.parameters.length === 0);
+}
+
 /**
  * The facade of one module: each function calls its endpoint with `$fetch` (or a streaming or
  * page source), passing its parameters in the query for a GET and in a JSON body otherwise.
  */
 export function serverFunctionClient(module: ServerFunctionModule, dataModule = '@memoized-dom/data'): string {
   const lines = [`import { $fetch as __mmd_fetch } from ${JSON.stringify(dataModule)};`];
+  if (module.functions.some(acceptsNativeForm)) {
+    lines.push(`import { serverFormAction as __mmd_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
+  }
   if (module.functions.some((fn) => fn.method === 'WEBSOCKET')) {
     lines.push(`import { createSocketConnection as __mmd_socket } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
@@ -63,7 +71,11 @@ function clientFunction(fn: ServerFunctionDefinition): string {
   const body = none ? '' : fn.schemaInput
     ? `, body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }`
     : `, body: { ${parameters} }`;
-  return `export function ${fn.exported}(${parameters}) { return __mmd_fetch(${path}, { method: ${method}${body} }); }`;
+  const request = `__mmd_fetch(${path}, { method: ${method}${body} })`;
+  // Pure, so a build still drops the functions a page never uses.
+  return acceptsNativeForm(fn)
+    ? `export const ${fn.exported} = /* @__PURE__ */ __mmd_form((${parameters}) => ${request}, ${path}, __mmd_fetch);`
+    : `export function ${fn.exported}(${parameters}) { return ${request}; }`;
 }
 
 /**
@@ -85,6 +97,10 @@ export function serverFunctionDeclarations(
   const owners = new Map<string, string>();
   const statements: string[] = [];
   let aliases = 0;
+
+  if (modules.some(module => module.functions.some(acceptsNativeForm))) {
+    lines.push(`import type { NativeFormAction } from '@memoized-dom/runtime';`);
+  }
 
   if (modules.some((module) => module.functions.some((fn) => fn.method === 'WEBSOCKET'))) {
     lines.push(
@@ -111,7 +127,10 @@ export function serverFunctionDeclarations(
       }
       const result = `__mmdClientValue<Awaited<ServerFunctionResult<typeof ${target}>>>`;
       const returned = fn.method === 'GET' ? `ResolvedValue<${result}>` : `Promise<${result}>`;
-      statements.push(`export declare function ${fn.exported}(...args: ServerFunctionArguments<typeof ${target}>): ${returned};`);
+      const signature = `(...args: ServerFunctionArguments<typeof ${target}>)`;
+      statements.push(acceptsNativeForm(fn)
+        ? `export declare const ${fn.exported}: NativeFormAction & (${signature} => ${returned});`
+        : `export declare function ${fn.exported}${signature}: ${returned};`);
     }
   }
   return `${[...lines, ...statements].join('\n')}\n`;

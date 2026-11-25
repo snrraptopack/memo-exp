@@ -121,8 +121,12 @@ export async function renderServerPage(
   registerRootFactory(component, { id: page.id, create: () => component(page.id, null),
     ...(page.delivery ? {initialDelivery:page.delivery} : {}),
   });
-  const result = await render(component, { ...options, mode: 'resolve', markers: false,
-    ...(page.delivery ? {initialKey:page.delivery.key} : {}),
+  const adopt = page.contained === true && page.binding !== undefined;
+  const result = await render(component, {
+    ...options,
+    mode: 'resolve',
+    markers: adopt,
+    ...(!adopt && page.delivery ? { initialKey: page.delivery.key } : {}),
   });
   if (result.settlement.status === 'timeout') {
     throw new DOMException('Server page did not settle before its timeout', 'TimeoutError');
@@ -132,7 +136,8 @@ export async function renderServerPage(
     if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('memo-dom: invalid compiled page root');
     html = page.binding ? '<div style="display:contents">' + html.slice(5) : html.slice(5, -6);
   } else if (page.contained && page.binding) {
-    // The browser renders the page's component into this element (`registerPageComponent`).
+    // Keep the page's numbered range inside its own element. The containing
+    // application's adoption treats that element as a single creation.
     html = '<div style="display:contents">' + html + '</div>';
   }
   return { $mmd: 'page', version: 1, id: page.id, html,

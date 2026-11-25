@@ -51,6 +51,11 @@ export interface RenderResult {
 }
 
 export interface RenderOptions {
+  /** Internal state for redisplaying a submitted native form in its document. */
+  nativeForm?: {
+    readonly state: import('@memoized-dom/data/internal').ServerFormState;
+    readonly fields: FormData;
+  };
   /** Host-selected matching compiler contract; omit for ordinary SSR/hydration. */
   initialKey?: string;
   /**

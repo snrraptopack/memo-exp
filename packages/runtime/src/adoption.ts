@@ -268,7 +268,10 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
   }
   while (child !== null) {
     const next = child.nextSibling;
-    if (child.nodeType === 1 && template.length > 2) extra?.(child);
+    // The action setter recreates its own transport fields after adoption.
+    if (child.nodeType === 1 && template.length > 2 && !(
+      tag === 'form' && (child as Element).hasAttribute('data-mmd-form-field')
+    )) extra?.(child);
     element.removeChild(child);
     child = next;
   }
@@ -496,6 +499,12 @@ function rememberTyping(open: Node, end: Node): () => void {
 export function adoptRoot<T>(open: Node, end: Node, render: () => T, onMismatch?: (error: HydrationMismatchError) => void): T {
   const document = open.ownerDocument!;
   const focused = document.activeElement;
+  const textControl = focused?.localName === 'input' || focused?.localName === 'textarea'
+    ? focused as HTMLInputElement | HTMLTextAreaElement
+    : undefined;
+  const selectionStart = textControl?.selectionStart;
+  const selectionEnd = textControl?.selectionEnd;
+  const selectionDirection = textControl?.selectionDirection;
   const view = document.defaultView;
   const scroll = view === null ? null : [view.scrollX, view.scrollY] as const;
   const restore = rememberDetachedState(open, end);
@@ -549,6 +558,11 @@ export function adoptRoot<T>(open: Node, end: Node, render: () => T, onMismatch?
   }
   // Only a finished render has the handlers that must hear what the user did.
   replayTyping();
+  // Replaying an edited value can move the caret to the end.
+  if (textControl?.isConnected && document.activeElement === textControl &&
+    typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
+    textControl.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+  }
   if (mismatch !== null) onMismatch?.(mismatch);
   return rendered;
 }
