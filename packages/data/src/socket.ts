@@ -32,7 +32,7 @@ type ServerFrame =
 
 const trackers = new WeakMap<object, () => SocketTracker>();
 const MAX_PENDING = 64;
-const MAX_RETRIES = 5;
+const MAX_RETRY_DELAY = 30_000;
 
 export function trackSocketConnection(value: unknown): SocketTracker | undefined {
   if (typeof value === 'object' && value !== null) return trackers.get(value)?.();
@@ -117,9 +117,11 @@ export function createSocketConnection(path: string, query: Record<string, strin
       socket = undefined;
       const error = new Error(event.reason || 'WebSocket disconnected');
       failPending(error);
-      if (!ended && opened && event.code !== 1000 && event.code !== 1008 && retries < MAX_RETRIES) {
+      // A connection that worked keeps coming back, however long the server is away (a deploy, a
+      // restart), as live reads do. Closed on purpose (1000) or refused (1008), it stays closed.
+      if (!ended && opened && event.code !== 1000 && event.code !== 1008) {
         state('connecting');
-        retry = setTimeout(() => connect(url), 250 * 2 ** retries++);
+        retry = setTimeout(() => connect(url), Math.min(250 * 2 ** retries++, MAX_RETRY_DELAY));
         return;
       }
       ready.reject(error);

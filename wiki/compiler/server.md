@@ -429,7 +429,9 @@ and migration when the application declares a WebSocket server function.
 `server/websocket.app.test.ts` exercises built Bun, Node and workerd servers,
 including middleware, argument transport, room isolation, private results, and
 late joins. Bun coverage includes multi-listener delivery and a stopped reader.
-A browser uses the generated facade and verifies reconnection.
+A browser uses the generated facade and verifies reconnection. A connection that has opened
+reconnects whatever the close code, except 1000 and 1008, for as long as it is open: after
+250 ms, doubling to 30 s (`packages/data/tests/socket.test.ts`).
 The [authoring guide](../../docs/12-server-functions.md#websocket-rooms) shows the API.
 
 ## Server pages
