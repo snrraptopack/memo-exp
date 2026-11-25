@@ -1,5 +1,6 @@
 /** Private access to the shared engine for separately reachable public controls. */
-import type { CoreRouteRuntime, RouteEnvironment } from './runtime';
+import type { CoreRouteRuntime } from './runtime';
+import type { RouteEnvironment } from './route-environment';
 import type { RouteHistory } from './history';
 import type {
   NavigateOptions, NavigationType, RouteMatch, RouteNavigation,
@@ -52,7 +53,9 @@ export interface RouteControlContext {
   isHashOnlyDestination(next: URL, state: unknown): boolean;
   prepareRouteEntry(prepared: PreparedRouteNavigation, matches: PreparedRouteMatches,
     preparation: AbortController, publish: () => RouteNavigationResult,
-    failed: (error: unknown) => void): RouteNavigationResult;
+    failed: (error: unknown) => void,
+    redirect?: (to: URL, options: PreparedRouteNavigation['options']) => RouteNavigationResult,
+  ): RouteNavigationResult;
   finishNavigation(navigation: RouteNavigation, redirects: number,
     preparation?: AbortController, preparingAlready?: boolean): RouteNavigationResult;
   commitNavigation(next: URL, options: PreparedRouteNavigation['options']): void;

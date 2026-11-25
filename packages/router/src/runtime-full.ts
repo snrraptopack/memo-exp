@@ -5,7 +5,8 @@ import { createRoutePreparationTransaction } from './preparation';
 import { prepareRouteModules } from './route-modules';
 import { installRoutePreparationRunner, installRouteModuleLoader } from './preparation-capability';
 import { exposeRouteRuntime } from './runtime-controls';
-import type { RouteEnvironment, RouteRuntime, RouteRuntimeOptions } from './runtime';
+import type { RouteEnvironment } from './route-environment';
+import type { RouteRuntime, RouteRuntimeOptions } from './runtime';
 import { validateRouteMatches } from './match-validation';
 import { noteOwnRoutes } from './own-routes';
 
