@@ -380,6 +380,17 @@ route's styles") and a client folder the bundler places (`clientRoot`). `hostEnt
 `fetch`, on Node a listener when run directly, whose failed request answers 500 through the
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
+## When a live read fails
+
+A live read's function that throws, or answers with `error()` and a 5xx, 429 or 408, may work if
+asked again (`canHeal`, `packages/data/src/errors.ts`). The browser keeps its last value, sets its
+`error`, and asks again after 1 s, doubling to 30 s, until a value clears the error: on the shared
+stream it subscribes the read again under a new id (`live-multiplex.ts`, `retry`), and the channel
+stays while a read waits; on its own stream it reconnects (`streaming.ts`). A reconnect answered with
+such a status (a proxy's 502 during a deploy, a full server's 429) retries the same way instead of
+failing every read. Any other status is the function's answer and ends the read. Tests:
+`packages/data/tests/live-multiplex.test.ts`.
+
 ## WebSocket server functions
 
 `define.function({ live, websocket })` uses the server-function registry and

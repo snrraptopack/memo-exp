@@ -3,7 +3,7 @@ import { getActiveDataRuntime } from './active-runtime';
 import { installActiveDataRestoration } from './active-restoration';
 import { enableRequestEncoding } from './request-encoding';
 import { fetchStoreForRuntime } from './runtime-core';
-import { RequestError, isAbortError, liveFrameError } from './errors';
+import { RequestError, canHeal, isAbortError, liveFrameError, toRequestError } from './errors';
 import { liveStamp, updateStamps, type LiveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
 import { decodeResponse } from './request';
@@ -204,6 +204,9 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
     void (async () => {
       let failures = 0;
       while (!signal.aborted) {
+        // The last value stays while the read reconnects. A server that failed, or can't be
+        // reached, is also an error until it answers again; a stream that just ended is not.
+        let shown: RequestError | undefined;
         try {
           if (await request()) { completed.resolve(); return; }
           failures = 0;
@@ -217,14 +220,15 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
             delivery.state(true);
             continue;
           }
-          // Only transient live-read transport failures retry. A declared query
-          // failure, authorization denial, or invalid frame is terminal.
-          if (descriptor.stream !== 'live' || error instanceof RequestError || error instanceof SyntaxError || error instanceof StreamProtocolError) {
+          // A live read retries what can heal: the connection, and a server that failed or was busy
+          // (`canHeal`). The function's own answer, like a 401, or an invalid frame is final.
+          if (descriptor.stream !== 'live' || (error instanceof RequestError && !canHeal(error)) || error instanceof SyntaxError || error instanceof StreamProtocolError) {
             fail(error); return;
           }
+          if (error instanceof RequestError || error instanceof TypeError) shown = toRequestError(error);
           failures++;
         }
-        delivery.state(true);
+        delivery.state(true, shown);
         connection('reconnecting',failures+1);
         try { await delay(Math.min(1000 * 2 ** failures, 30_000), signal); }
         catch { break; }

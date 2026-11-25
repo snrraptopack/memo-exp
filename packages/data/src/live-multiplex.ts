@@ -6,7 +6,7 @@
  * without it, falls back to its own direct stream (`direct`).
  */
 import { getActiveEnvironment } from '@memoized-dom/runtime';
-import { RequestError, liveFrameError } from './errors';
+import { RequestError, canHeal, liveFrameError, toRequestError } from './errors';
 import { abortable } from './request';
 import { liveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
@@ -33,6 +33,8 @@ interface Slot {
   baseline: LiveBaseline;
   /** Baseline recoveries since the last frame that followed on in sequence. */
   recoveries: number;
+  /** Failures that can heal since its last value: each waits twice as long before asking again. */
+  failures: number;
   /** Bytes received and not yet handled, against the per-read limit. */
   bytes: number;
   /** Frames are handled one after another, in order. */
@@ -75,6 +77,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
 
   class Channel {
     readonly slots = new Map<string, Slot>();
+    /** Reads waiting to ask again (`retry`): the channel stays for them, with or without a connection. */
+    readonly retrying = new Set<Slot>();
     readonly lifetime = new AbortController();
     controller?: AbortController;
     /** The session id the server gave this connection, once its first frame arrives. */
@@ -124,7 +128,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     subscribe(descriptor: Descriptor, signal: AbortSignal, delivery: StreamDelivery): Promise<unknown> {
       const slot: Slot = {
         id: identity(), descriptor, signal, delivery, first: Promise.withResolvers<unknown>(),
-        baseline: new LiveBaseline(), recoveries: 0, bytes: 0, chain: Promise.resolve(), remove: () => {},
+        baseline: new LiveBaseline(), recoveries: 0, failures: 0, bytes: 0, chain: Promise.resolve(), remove: () => {},
       };
       slot.first.promise.catch(() => {});
       slot.remove = () => {
@@ -159,6 +163,36 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       this.schedule();
     }
 
+    /**
+     * A read whose function failed in a way that can heal (`canHeal`): its last value stays, with the
+     * error beside it, and it is asked for again after 1 s, then 2 s, up to 30 s, under a new id.
+     */
+    retry(slot: Slot, error: unknown): void {
+      if (this.slots.get(slot.id) !== slot) return;
+      this.slots.delete(slot.id);
+      this.diagnostic('subscription-error', slot, { reason: 'retrying', attempt: slot.failures + 1 });
+      slot.delivery.state(true, error);
+      this.retrying.add(slot);
+      const resubscribe = () => {
+        slot.signal.removeEventListener('abort', cancel);
+        this.retrying.delete(slot);
+        if (slot.signal.aborted) return;
+        slot.id = identity();
+        slot.baseline.reset();
+        this.slots.set(slot.id, slot);
+        this.schedule();
+      };
+      const timer = setTimeout(resubscribe, Math.min(1000 * 2 ** slot.failures++, 30_000));
+      const cancel = () => {
+        clearTimeout(timer);
+        this.retrying.delete(slot);
+        slot.first.reject(slot.signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        this.schedule();
+      };
+      slot.signal.addEventListener('abort', cancel, { once: true });
+      this.schedule();
+    }
+
     /** Move a read to its own direct stream, and send later reads of its path there too. */
     fallback(slot: Slot, reason = 'response-requires-direct-transport'): void {
       if (this.slots.get(slot.id) !== slot) return;
@@ -176,6 +210,12 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       this.scheduled = true;
       queueMicrotask(() => {
         this.scheduled = false;
+        if (!this.slots.size && this.retrying.size) {
+          // Nothing to read until a retry comes due: the connection closes when the server hears
+          // the failed read is gone, and the retry opens the next one.
+          if (this.running && this.token) void this.controls();
+          return;
+        }
         if (!this.slots.size) {
           this.releaseDiagnostic();
           this.connectionDiagnostic('closed');
@@ -284,6 +324,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
         if (event === 'value') {
           if (!Object.hasOwn(frame, 'value')) throw new StreamProtocolError('Missing streaming value');
           if (slot.baseline.replace(frame.value, frame.seq)) slot.recoveries = 0;
+          slot.failures = 0;
         } else if (event === 'patch') {
           slot.baseline.patch(frame.base, frame.seq, frame.patch);
           slot.recoveries = 0;
@@ -308,6 +349,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           slot.baseline.reset();
           this.slots.set(slot.id, slot);
           this.schedule();
+        } else if (canHeal(error)) {
+          this.retry(slot, error);
         } else {
           this.fail(slot, error);
         }
@@ -374,12 +417,16 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             this.token = undefined;
           }
           if (!this.slots.size || this.lifetime.signal.aborted) return;
-          // A refusal or a broken protocol won't heal by reconnecting: fail every read.
-          if (failure instanceof RequestError || failure instanceof StreamProtocolError || failure instanceof SyntaxError) {
+          // A refusal or a broken protocol won't heal by reconnecting: fail every read. A server that
+          // failed or was busy (a 502 from a proxy during a deploy, a 429 when it's full) may recover.
+          if ((failure instanceof RequestError && !canHeal(failure)) || failure instanceof StreamProtocolError || failure instanceof SyntaxError) {
             for (const slot of Array.from(this.slots.values())) this.fail(slot, failure);
             return;
           }
-          for (const slot of this.slots.values()) slot.delivery.state(true);
+          // The last values stay. A server that answered with a failure, or that can't be reached,
+          // is also an error until it answers again; a connection that just closed is not.
+          const shown = failure instanceof RequestError || failure instanceof TypeError ? toRequestError(failure) : undefined;
+          for (const slot of this.slots.values()) slot.delivery.state(true, shown);
           this.connectionDiagnostic('reconnecting', failures + 1);
           await delay(Math.min(1000 * 2 ** Math.min(failures++, 5), 30_000), this.lifetime.signal);
         }
@@ -390,7 +437,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       } finally {
         this.running = false;
         this.controller?.abort();
-        if (!this.slots.size) channels.delete(this.key);
+        if (!this.slots.size && !this.retrying.size) channels.delete(this.key);
       }
     }
   }
