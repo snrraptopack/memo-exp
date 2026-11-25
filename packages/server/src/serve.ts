@@ -29,6 +29,7 @@ import {
 import type { ServerComponent } from './index';
 import type { ServerIntegration } from './integration';
 import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
 import { trustedOriginSet } from './request-origin';
 
 type ServerMethod =
@@ -86,6 +87,8 @@ export interface ServeOptions<
    * can't act for a signed-in user. Routes such as `app.post` are not checked.
    */
   readonly trustedOrigins?: readonly string[];
+  /** The largest request body this server reads, such as `'25mb'`; a larger one answers 413. Default `'10mb'`. */
+  readonly maxBodySize?: BodySize;
   readonly state?: (request: Request) => NoInfer<TLocals>;
   readonly platform?: (request: Request) => NoInfer<TPlatform> | undefined;
   /**
@@ -120,6 +123,9 @@ export interface ServerApplication<
    * than the heartbeat of a live connection, which it would cut. Other hosts ignore it.
    */
   readonly idleTimeout: number;
+
+  /** `maxBodySize` in bytes, read by Bun from the default export, so that it stops reading a larger body itself. */
+  readonly maxRequestBodySize: number;
 
   use(...middleware: readonly ServerMiddleware<TLocals, TPlatform, TServices>[]): this;
   use(
@@ -216,6 +222,7 @@ export function serve<
 ): ServerApplication<TLocals, TPlatform, TServices> {
   const liveHeartbeatInterval = resolveLiveHeartbeatInterval(options.liveHeartbeatInterval);
   const trustedOrigins = trustedOriginSet(options.trustedOrigins);
+  const maxBodySize = bodySizeBytes(options.maxBodySize ?? DEFAULT_MAX_BODY_SIZE);
   const middleware: ServerMiddleware<TLocals, TPlatform, TServices>[] = [];
   const groups: ServerMiddlewareGroup<TLocals, TPlatform, TServices>[] = [];
   const routes: ServerRoute<TLocals, TPlatform, TServices>[] = [];
@@ -284,6 +291,7 @@ export function serve<
         onError: options.onError,
         liveHeartbeatInterval,
         trustedOrigins,
+        maxBodySize,
         render: options.render,
         onRender: options.onRender,
       });
@@ -333,6 +341,8 @@ export function serve<
     },
 
     idleTimeout: bunIdleTimeout(liveHeartbeatInterval),
+
+    maxRequestBodySize: maxBodySize,
 
     use(
       first: string | ServerMiddleware<TLocals, TPlatform, TServices>,

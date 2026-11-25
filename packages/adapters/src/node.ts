@@ -1,4 +1,3 @@
-import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebHandler } from './index';
 import { readFile } from 'node:fs/promises';
@@ -52,6 +51,49 @@ function waitForDrainOrClose(target: ServerResponse): Promise<void> {
   });
 }
 
+/**
+ * The body, read from the connection only as its reader asks. `Readable.toWeb` starts reading at
+ * once and destroys the connection when its reader stops, and with it an answer such as a 413.
+ */
+function requestBody(request: IncomingMessage): ReadableStream<Uint8Array> {
+  let started = false;
+  let settled = false;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const settle = (finish: () => void): void => {
+        if (settled) return;
+        settled = true;
+        finish();
+      };
+      if (!started) {
+        started = true;
+        request.on('data', (chunk: Buffer) => {
+          if (settled) return;
+          controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+          if ((controller.desiredSize ?? 0) <= 0) request.pause();
+        });
+        request.once('end', () => settle(() => controller.close()));
+        request.once('error', error => settle(() => controller.error(error)));
+        request.once('close', () => settle(() => controller.error(new Error('Request closed'))));
+      }
+      request.resume();
+    },
+    cancel() {
+      settled = true;
+    },
+  }, { highWaterMark: 0 });
+}
+
+/**
+ * Let go of what the client is still sending once it has its answer. A client that can't finish
+ * sending may never read the answer, and the connection could not serve its next request.
+ */
+function discardRest(request: IncomingMessage): void {
+  if (request.complete) return;
+  request.removeAllListeners('data');
+  request.resume();
+}
+
 /** Convert a Node IncomingMessage into a Web Request with abort propagation. */
 export function toWebRequest(
   request: IncomingMessage,
@@ -81,7 +123,7 @@ export function toWebRequest(
     signal: abort.signal,
   };
   if (method !== 'GET' && method !== 'HEAD') {
-    init.body = Readable.toWeb(request) as unknown as ReadableStream<Uint8Array>;
+    init.body = requestBody(request);
     init.duplex = 'half';
   }
   return new Request(url, init);
@@ -102,6 +144,7 @@ export async function sendNodeResponse(
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) target.setHeader('set-cookie', cookies);
 
+  target.once('finish', () => discardRest(target.req));
   if (response.body === null) {
     target.end();
     return;
