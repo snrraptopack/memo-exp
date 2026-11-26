@@ -288,9 +288,18 @@ export function createApplication(options: ApplicationOptions): Application {
     const discovered = await discoverSafely();
     if (discovered instanceof CompileError) return failed(discovered);
     generated = discovered;
-    const clientBuild = checkServerOnly(await clientProject.build(), 'client', serverOnlyFolders, languages);
+    const clientBuild = checkServerOnly(await clientProject.build(), 'client', serverOnlyFolders, browserComponents(), languages);
     const serverBuild = await serverProject?.build();
-    return finish(clientBuild, serverBuild === undefined ? undefined : checkServerOnly(serverBuild, 'server', serverOnlyFolders, languages));
+    return finish(clientBuild, serverBuild === undefined ? undefined : checkServerOnly(serverBuild, 'server', serverOnlyFolders, browserComponents(), languages));
+  }
+
+  /**
+   * The components the browser loads for interactive server pages, wherever they are, except in
+   * the functions folder: a handler's module holds markup too, and stays on the server.
+   */
+  function browserComponents(): ReadonlySet<string> {
+    return new Set(generated.pages.flatMap((page) => page.browserComponents)
+      .filter((path) => functionsFolder === null || !path.startsWith(`${functionsFolder}/`)));
   }
 
   /**
@@ -342,9 +351,9 @@ export function createApplication(options: ApplicationOptions): Application {
     generated = discovered;
 
     const clientUpdate = await clientProject.update([...paths, ...generatedPaths]);
-    const clientBuild = checkServerOnly(clientUpdate.build, 'client', serverOnlyFolders, languages);
+    const clientBuild = checkServerOnly(clientUpdate.build, 'client', serverOnlyFolders, browserComponents(), languages);
     const serverUpdate = await serverProject?.update([...paths, ...generatedPaths]);
-    const serverBuild = serverUpdate === undefined ? undefined : checkServerOnly(serverUpdate.build, 'server', serverOnlyFolders, languages);
+    const serverBuild = serverUpdate === undefined ? undefined : checkServerOnly(serverUpdate.build, 'server', serverOnlyFolders, browserComponents(), languages);
     return {
       build: finish(clientBuild, serverBuild),
       client: clientBuild.ok ? { changed: clientUpdate.changed, removed: clientUpdate.removed } : { changed: [], removed: [] },
@@ -543,20 +552,26 @@ function implementationSpecifier(moduleId: string): string {
 /**
  * A `#server/` import left in output: in a client build it would ship server-only code; in a
  * server build it names a folder no one declared. A client build also may not reach a server-only
- * folder by a relative path (`serverFolderImport`).
+ * folder by a relative path (`serverFolderImport`), except for the components of interactive server
+ * pages (`page-build.ts`, `browserComponents`): the browser runs those too.
  */
 function checkServerOnly(
   build: ProjectBuild,
   side: 'client' | 'server',
   serverOnlyFolders: readonly string[],
+  browserComponents: ReadonlySet<string>,
   languages: readonly SourceLanguage[] | undefined,
 ): ProjectBuild {
   if (!build.ok) return build;
   for (const folder of side === 'client' ? serverOnlyFolders : []) {
-    const reached = serverFolderImport(build.output, folder, languages);
+    const reached = serverFolderImport(build.output, folder, browserComponents, languages);
     if (reached !== null) {
-      const message = `'${reached.specifier}' is in '${folder}', which is server-only: `
-        + `client code calls server functions through '#server-functions'`;
+      const message = browserComponents.has(reached.importer)
+        ? `'${authoredModule(reached.module)}' is in '${folder}', which is server-only, and ${reached.importer} imports it: `
+          + 'an interactive server page runs its components in the browser too. '
+          + 'Read it in the server function, and pass the page what it needs as props'
+        : `'${reached.specifier}' is in '${folder}', which is server-only: `
+          + `client code calls server functions through '#server-functions'`;
       return { ok: false, error: new CompileError(message, reached.importer), modules: build.modules };
     }
   }
@@ -575,14 +590,18 @@ function checkServerOnly(
 /**
  * A client module that imports a module of the server folder by its path (`../server/db`), which
  * `#server/` would have refused: the import and the module making it. When only the folder's
- * module itself is found (an import the scan does not read), it is reported on its own.
+ * module itself is found (an import the scan does not read), it is reported on its own. The
+ * components of interactive server pages may be there; what they import may not, unless it is
+ * another such component.
  */
 function serverFolderImport(
   output: Readonly<Record<string, string>>,
   folder: string,
+  browserComponents: ReadonlySet<string>,
   languages: readonly SourceLanguage[] | undefined,
-): { importer: string; specifier: string } | null {
-  const inFolder = new Set(Object.keys(output).filter((path) => path.startsWith(`${folder}/`)));
+): { importer: string; specifier: string; module: string } | null {
+  // A component's companion output goes with it.
+  const inFolder = new Set(Object.keys(output).filter((path) => path.startsWith(`${folder}/`) && !browserComponents.has(authoredModule(path))));
   if (inFolder.size === 0) return null;
 
   const extensions = languageExtensions(languages);
@@ -590,12 +609,20 @@ function serverFolderImport(
     if (inFolder.has(path)) continue;
     for (const match of code.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)) {
       const specifier = match[1]!;
-      const candidates = importCandidates(specifier, path, extensions) ?? [];
-      if (candidates.some((candidate) => inFolder.has(candidate))) return { importer: path, specifier };
+      const module = (importCandidates(specifier, path, extensions) ?? []).find((candidate) => inFolder.has(candidate));
+      if (module !== undefined) return { importer: path, specifier, module };
     }
   }
   const first = [...inFolder][0]!;
-  return { importer: first, specifier: first };
+  return { importer: first, specifier: first, module: first };
+}
+
+/**
+ * The authored module of an output path: a companion output (`./db.mmd.ts`, which holds the
+ * module's state; `wiki/compiler/project.md`) is its module's (`./db.ts`).
+ */
+function authoredModule(path: string): string {
+  return path.replace(/\.mmd(\.[cm]?[jt]sx?)$/, '$1');
 }
 
 /**

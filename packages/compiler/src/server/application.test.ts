@@ -202,6 +202,48 @@ export default { fetch: (request) => api.fetch(request) };`,
     expect(!outside.client.ok && outside.client.error.message).toContain("is in './api', which is server-only");
   });
 
+  it('load an interactive server page component from the server folder, and nothing else of it', async () => {
+    const files = {
+      ...FILES,
+      './src/App.tsx': `
+import { getBoard, getReceipt } from '#server-functions';
+export function App() { const board = getBoard(); const receipt = getReceipt(); return <main>{board}{receipt}</main>; }
+`,
+      './server/functions/boards.tsx': `
+import { page } from '@memoized-dom/server';
+import { Board } from '../components/Board';
+import { Receipt } from '../components/Receipt';
+export const getBoard = define.function({ async get() { return page(<Board count={1} />); } });
+export const getReceipt = define.function({ async get() { return page(<Receipt text="**done**" />); } });
+`,
+      './server/components/Board.tsx': `import { Counter, total } from './Counter';
+export function Board({ count }) { return <section><p>{count} {total}</p><Counter /></section>; }`,
+      // State another module reads moves to a companion output, which goes with its component.
+      './server/components/Counter.tsx': 'export let total = 0;\nexport function Counter() { return <button onClick={() => { total++; }}>{total}</button>; }',
+      // A library only the passive page uses: it never reaches the browser.
+      './server/components/Receipt.tsx': `import { markdown } from '../markdown';
+export function Receipt({ text }) { return <aside>{markdown(text)}</aside>; }`,
+      './server/markdown.ts': `export function markdown(text) { return 'MARKDOWN_LIBRARY:' + text; }`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(build.client.ok, !build.client.ok ? build.client.error.message : '').toBe(true);
+    if (!build.client.ok) return;
+    const shipped = Object.keys(build.client.output).filter((path) => path.startsWith('./server/')).sort();
+    expect(shipped).toEqual(['./server/components/Board.tsx', './server/components/Counter.mmd.tsx', './server/components/Counter.tsx']);
+    for (const code of Object.values(build.client.output)) expect(code).not.toContain('MARKDOWN_LIBRARY');
+
+    // The interactive page reaching the database is refused, at the component's import.
+    const leaking = { ...files, './server/components/Board.tsx': `import { database } from '../database';
+import { Counter } from './Counter';
+export function Board({ count }) { return <section><p>{count}{database.users.size}</p><Counter /></section>; }` };
+    const refused = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(leaking) }).build();
+    expect(refused.client.ok).toBe(false);
+    if (refused.client.ok) return;
+    expect(refused.client.error.message).toContain("'./server/database.ts' is in './server', which is server-only, and ./server/components/Board.tsx imports it");
+    expect(refused.client.error.message).toContain('pass the page what it needs as props');
+    expect(refused.client.error.path).toBe('./server/components/Board.tsx');
+  });
+
   it('let a server-backed $routed callback read server-only code, dropped from the client', async () => {
     const files = {
       ...FILES,

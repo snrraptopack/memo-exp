@@ -577,6 +577,20 @@ compiler's listeners did; it waits for the root to own the stream (`runtime/src/
 Cases: `packages/server/tests/stream-regions.test.ts`, `tests/progressive-page-content.test.ts`
 ("adopts the server's page element").
 
+**Page components in the server folder** (2026-11-26). The docs and `examples/server-pages` keep
+page components in `server/components`. The browser's copy of the page module imports an interactive
+page's components from there, and the client build's server-folder check (`application.ts`,
+`checkServerOnly`) refused that import ("client code calls server functions through
+'#server-functions'"), so the example did not build. Every test kept its components in `src/`. Now
+`page-build.ts` lists, per module, the modules holding markup that its interactive pages reach
+(`browserComponents`), and the check lets the browser load those, with their companion outputs, from
+the server folder. It never lets it load anything from the functions folder. Anything else of the
+server folder that they import (a database, a service, a helper without markup) is refused at the
+component's import, naming both, with the fix: read it in the server function and pass the page what
+it needs as props. A passive page's components and what they import stay on the server, as before.
+`server/application.test.ts` ("load an interactive server page component from the server folder")
+checks both, with a library only a passive page uses and that is in no browser file.
+
 **What an interactive page ships** (decided: (a)). The compiler's adoption is a client render that reuses
 the server's nodes (`delivery.md`, "Adopting existing nodes"), so a page's browser program is its
 whole compiled component, and its inputs are every path that component reads, text included:
@@ -640,4 +654,4 @@ command line (`project/cli.test.ts`) and Vite (`packages/vite/tests/native-host.
 | `server/pages.test.ts` | Extraction (the old compiler's cases) and input projection |
 | `server/pages.app.test.ts` | A built application with pages: the server's answers, the client's files, and the browser |
 | `server/index.ts` | The public API, re-exported from the package root |
-| `server/application.test.ts` | Facades and no server code in the client, routes and handlers on the server, client-only apps, server-only imports (by `#server/` and by path), server types, `$routed`, errors, updates |
+| `server/application.test.ts` | Facades and no server code in the client, routes and handlers on the server, client-only apps, server-only imports (by `#server/` and by path), interactive page components in the server folder, server types, `$routed`, errors, updates |
