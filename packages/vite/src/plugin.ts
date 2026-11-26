@@ -43,6 +43,15 @@ import { viteHost, type ViteResolver } from './host';
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
 const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router'];
 
+/**
+ * What a built server imports from the framework, left as imports: installed where it runs, one copy
+ * each. Vite bundles a linked package (a workspace's), so without naming them a build in this
+ * repository ran on its own while a project installed from npm needed `node_modules`, and the
+ * templates' tests could not see what deploying needs. Only these: a project's own linked packages
+ * stay bundled, as Vite intends. The host adapters are bundled on purpose (`noExternal`).
+ */
+const FRAMEWORK_SERVER_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/server'];
+
 type Side = 'client' | 'server';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
@@ -209,7 +218,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     enforce: 'pre',
     api,
 
-    config(userConfig) {
+    config(userConfig, { command }) {
       const fullstack = serverEntry !== undefined && userConfig.build?.ssr === undefined;
       // The project compiles native packages as its own source (the compiler, `packages/native.ts`).
       // Prebundling one would give the app a second copy of its state, and a server external would
@@ -231,7 +240,11 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             client: { build: { outDir: 'dist/client' } },
             ...(runtime === 'cloudflare' ? {} : {
               ssr: {
-                resolve: { noExternal: ['@auwla/adapters'] },
+                resolve: {
+                  noExternal: ['@auwla/adapters'],
+                  // A native package is compiled as source, so it is never an import.
+                  ...(command === 'build' ? { external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)) } : {}),
+                },
                 build: {
                   outDir: 'dist', ssr: true, copyPublicDir: false, emptyOutDir: false,
                   rollupOptions: { input: productionEntryVirtualId, output: { entryFileNames: 'server.js' } },

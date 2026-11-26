@@ -3,8 +3,8 @@
  * the starter needs is packed (`bun pm pack`, which writes real versions for `workspace:*`) into a
  * folder outside the repository. `create-auwla` runs from its own tarball, as `npm create auwla`
  * runs it, and the project installs from the tarballs: with npm for a Node server, with Bun for a
- * Bun server. Each is type-checked and built, its built server runs where it is deployed (`dist/`
- * and `package.json`, production dependencies installed), and the page is used in a browser for over a minute (`expectNotesFlow`): rendered on the server, a form
+ * Bun server. Each is type-checked and built, its built server runs where it is deployed (`dist/`,
+ * `package.json` and the lockfile, production dependencies installed), and the page is used in a browser for over a minute (`expectNotesFlow`): rendered on the server, a form
  * adds a note, the other tab gets it through the live read, and still does a minute later. The Node
  * project also runs in development.
  *
@@ -44,10 +44,11 @@ beforeAll(async () => {
   }
 }, 600_000);
 
+// Four installed projects to delete: well past the default five seconds on a slow disk.
 afterAll(async () => {
   stopAll();
   if (root !== '') await rm(root, { recursive: true, force: true });
-});
+}, 120_000);
 
 /**
  * `npm create auwla` from the tarball, then the project's `@auwla/*` dependencies pointed at the
@@ -70,15 +71,19 @@ async function createStarter(name: string, runtime: 'node' | 'bun'): Promise<str
 }
 
 /**
- * The built app as it is deployed: `dist/` and `package.json` in a folder of their own, with only
- * the production dependencies installed. The server build leaves packages as imports (only the
- * host adapters are bundled), so they must be installed where it runs.
+ * The built app as the READMEs deploy it: `dist/`, `package.json` and the lockfile in a folder of
+ * their own, with only the production dependencies installed at the locked versions. The server
+ * build leaves packages as imports (only the host adapters are bundled), so they must be installed
+ * where it runs. The folder sits beside the project, so the lockfile's relative tarball paths hold.
  */
 async function deploy(directory: string, manager: 'npm' | 'bun'): Promise<string> {
   const copy = join(root, `${directory.split(/[\\/]/).at(-1)}-deployed`);
+  const lockfile = manager === 'npm' ? 'package-lock.json' : 'bun.lock';
   await cp(join(directory, 'dist'), join(copy, 'dist'), { recursive: true });
-  await cp(join(directory, 'package.json'), join(copy, 'package.json'));
-  run(copy, manager, manager === 'npm' ? ['install', '--omit=dev', '--no-audit', '--no-fund'] : ['install', '--production'], 600_000);
+  for (const file of ['package.json', lockfile]) await cp(join(directory, file), join(copy, file));
+  run(copy, manager, manager === 'npm'
+    ? ['ci', '--omit=dev', '--no-audit', '--no-fund']
+    : ['install', '--production', '--frozen-lockfile'], 600_000);
   return copy;
 }
 

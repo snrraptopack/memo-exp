@@ -179,6 +179,12 @@ describe('Vite 8 adapter', () => {
     expect(declarations).toContain('story');
     expect(declarations).toContain('vote');
 
+    // The framework stays an import even though it is linked here, as it is in a project installed
+    // from npm: deploying needs it installed, and one copy runs.
+    const builtServer = await readFile(resolve(root, 'dist/server.js'), 'utf8');
+    expect(builtServer).toMatch(/from ["']@auwla\/server["']/);
+    expect(builtServer).not.toContain('function createDefine');
+
     // The folder's, the module's and the function's middleware run around the function.
     const { default: host } = await import(pathToFileURL(resolve(root, 'dist', 'server.js')).href) as {
       default: { fetch(request: Request): Promise<Response> };
