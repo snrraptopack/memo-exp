@@ -1,5 +1,5 @@
-import { waitFor } from '../../../test-support/helpers';
-import { describe, expect, it, vi } from 'bun:test';
+import { stubGlobal, unstubAllGlobals, waitFor } from '../../../test-support/helpers';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { createRouteRuntime, readRouteComponent, registerRouteComponent } from '../src/internal';
 import { readRouteModuleState, subscribeRouteModuleState } from '../src/route-modules';
 
@@ -213,5 +213,65 @@ describe('route module resource', () => {
     } finally {
       runtime.dispose();
     }
+  });
+});
+
+describe('a route file gone after a deploy', () => {
+  const key = './ModuleResourceDeployed.tsx#Page';
+  const missing = () => new TypeError('Failed to fetch dynamically imported module: /assets/Page-abc123.js');
+
+  function browser() {
+    const assigned: string[] = [];
+    const storage = new Map<string, string>();
+    stubGlobal('window', globalThis);
+    stubGlobal('location', Object.assign(new URL('https://app.test/'), { assign: (href: string) => assigned.push(href) }));
+    stubGlobal('sessionStorage', {
+      getItem: (name: string) => storage.get(name) ?? null,
+      setItem: (name: string, value: string) => { storage.set(name, value); },
+    });
+    return assigned;
+  }
+
+  const runtime = (error: () => Error) => createRouteRuntime({
+    environment: {},
+    routes: [{ id: 'page', pattern: '/page', metadata: { componentKey: key, moduleLoader: async () => { throw error(); } } }],
+  });
+
+  afterEach(() => unstubAllGlobals());
+
+  it('loads the destination anew, once', async () => {
+    const assigned = browser();
+    const first = runtime(missing);
+    const result = first.navigate('/page', { query: { tab: '2' } });
+    if (result.status !== 'preparing') throw new Error('Expected preparation');
+    await waitFor(() => expect(assigned).toEqual(['https://app.test/page?tab=2']));
+    // The page on screen stays while the browser leaves.
+    expect(first.route.pathname).toBe('/');
+    first.dispose();
+
+    // The new page fails the same way: the error stands, rather than loading forever.
+    const again = runtime(missing);
+    const failed = again.navigate('/page', { query: { tab: '2' } });
+    if (failed.status !== 'preparing') throw new Error('Expected preparation');
+    await expect(failed.finished).rejects.toThrow('Failed to fetch dynamically imported module');
+    expect(assigned).toHaveLength(1);
+    again.dispose();
+  });
+
+  it('leaves an error of the module itself, and a server, as they are', async () => {
+    const assigned = browser();
+    const broken = runtime(() => new Error('the module threw'));
+    const result = broken.navigate('/page');
+    if (result.status !== 'preparing') throw new Error('Expected preparation');
+    await expect(result.finished).rejects.toThrow('the module threw');
+    broken.dispose();
+    // A server has no window. These tests run with a DOM, so it is taken away here.
+    stubGlobal('window', undefined);
+    const server = runtime(missing);
+    const rendered = server.navigate('/page');
+    if (rendered.status !== 'preparing') throw new Error('Expected preparation');
+    await expect(rendered.finished).rejects.toThrow('Failed to fetch');
+    server.dispose();
+    expect(assigned).toEqual([]);
   });
 });
