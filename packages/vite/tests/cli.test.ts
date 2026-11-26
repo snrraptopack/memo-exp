@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
@@ -88,7 +88,32 @@ async function origin(log: ReturnType<typeof launch>, runtime: string): Promise<
   return address;
 }
 
+/** The Windows short form of a path (`C:\Users\THEOPH~1\…`), as `%TEMP%` and `npm run`'s PATH can give it. */
+function shortPath(path: string): string {
+  const result = spawnSync('cmd', ['/d', '/s', '/c', `"for %I in ("${path}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true });
+  return result.stdout.trim();
+}
+
 describe('consistent CLI launcher', () => {
+  // `npm run dev` in a folder reached by its short path runs the command by its short path too.
+  // Node then loaded the CLI, and Vite with it, under that spelling, while the project's config
+  // loaded them by the long one; the dev server answered Vite's own client with the page's HTML,
+  // so the page never ran (found by create-auwla's packed test, whose temporary folder is short).
+  it.skipIf(process.platform !== 'win32')('serves the development page when run by a Windows short path', async () => {
+    const root = await project('node');
+    const [shortRoot, shortCli] = [shortPath(root), shortPath(cli)];
+    expect(shortRoot, '8.3 names are off on this volume, so a short path cannot be made').not.toBe(root);
+    child = spawn('node', [shortCli, 'dev'], { cwd: shortRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let output = '';
+    child.stdout!.on('data', chunk => { output += chunk.toString(); });
+    child.stderr!.on('data', chunk => { output += chunk.toString(); });
+    const address = await origin({ output: () => output, errors: () => '' }, 'node');
+    for (const path of ['/@vite/client', '/src/main.ts']) {
+      const response = await fetch(address + path);
+      expect(response.headers.get('content-type'), `${path}\n${output}`).toContain('javascript');
+    }
+  }, 90_000);
+
   // The compiler does not yet emit the runtime's trace calls in development: devtools diagnostics
   // belong to the project (`wiki/decisions.md`, 2026-11-12) and are on hold with devtools (FINALIZE).
   it.skip('supports opt-in filtered runtime diagnostics in browser development', async () => {
@@ -143,7 +168,8 @@ describe('consistent CLI launcher', () => {
     const manifest = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8'));
     expect(manifest.scripts.types).toBe('node packages/vite/dist/cli.js types --config examples/fullstack/vite.config.ts');
     for (const script of Object.values(manifest.scripts) as string[]) {
-      expect(script).not.toMatch(/\bauwla\s+(?:dev|build|types)\b/);
+      // The bare command, not a folder or package that ends in it (`packages/create-auwla build`).
+      expect(script).not.toMatch(/(?<![\w/-])auwla\s+(?:dev|build|types)\b/);
     }
     const root = await project('browser');
     await mkdir(join(root, 'packages/vite'), { recursive: true });

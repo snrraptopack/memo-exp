@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { InlineConfig, PluginOption } from 'vite';
 import type { FullstackPluginApi } from './fullstack';
@@ -18,12 +20,12 @@ async function applicationPlugin(options: PluginOption[]): Promise<FullstackPlug
 }
 
 /** Transfer execution without changing the user's arguments or working directory. */
-async function launchHost(runtime: 'bun' | 'node', runtimeChild = true): Promise<void> {
+async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script = process.argv[1]!): Promise<void> {
   const executable = runtime === 'node' && !process.versions.bun ? process.execPath : runtime;
   await new Promise<void>((done, reject) => {
     const args = process.argv.slice(2);
     if (runtimeChild && !args.includes('--runtime-child')) args.push('--runtime-child');
-    const child = spawn(executable, [process.argv[1]!, ...args], {
+    const child = spawn(executable, [script, ...args], {
       stdio: 'inherit', windowsHide: true,
     });
     const interrupt = () => { child.kill('SIGINT'); };
@@ -71,8 +73,34 @@ function readArguments() {
   }
 }
 
+/**
+ * A path spelled as the file system stores it. Windows can hand out a short form of the same folder
+ * (`C:\Users\THEOPH~1\…`, as `%TEMP%` often is, and `npm run` then puts the project's
+ * `node_modules\.bin` on PATH in that form). Vite compares paths as text: run that way, this
+ * command and the Vite it imports were loaded under one spelling and the project's config under
+ * the other, and the dev server answered Vite's own client with the page's HTML, so the page never
+ * ran (found by `create-auwla`'s packed test). Elsewhere it also resolves symbolic links.
+ */
+function canonical(path: string): string {
+  const absolute = resolve(path);
+  // A path that doesn't exist is left for Vite to report, as before.
+  return existsSync(absolute) ? realpathSync.native(absolute) : absolute;
+}
+
 async function main(): Promise<void> {
+  // Node keeps a script's path as it was given, so run by another spelling, this command starts
+  // again from its own: one process more, only then.
+  const script = process.argv[1];
+  if (script !== undefined && existsSync(script) && canonical(script) !== resolve(script)) {
+    process.chdir(canonical(process.cwd()));
+    await launchHost(process.versions.bun ? 'bun' : 'node', false, canonical(script));
+    return;
+  }
   const { values, positionals } = readArguments();
+  // Before anything reads a path; a Bun handoff inherits the corrected working directory.
+  process.chdir(canonical(process.cwd()));
+  if (values.root !== undefined) values.root = canonical(values.root);
+  if (values.config !== undefined) values.config = canonical(values.config);
   const command = positionals[0] ?? 'dev';
   if (!['dev', 'build', 'types', 'package'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
