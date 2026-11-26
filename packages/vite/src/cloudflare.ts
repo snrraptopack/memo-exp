@@ -51,17 +51,21 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
     ...options,
     viteEnvironment: { ...options.viteEnvironment, name: 'ssr' },
     config(config) {
-      const customized = typeof options.config === 'function' ? options.config(config) : options.config;
-      const worker = { ...config, ...customized };
-      binding = worker.assets?.binding ?? 'ASSETS';
-      if (worker.compatibility_flags?.includes('no_nodejs_compat')) {
+      // The plugin merges what this returns into the Wrangler file's config with `defu`, which
+      // joins arrays, so it returns only what changes: the author's own `config` and Auwla's
+      // settings. Returning the whole config listed every binding and flag twice in the built
+      // wrangler.json, and Wrangler refuses a binding named twice.
+      const customized = (typeof options.config === 'function' ? options.config(config) : options.config) ?? {};
+      const flags = [...(customized.compatibility_flags ?? []), ...(config.compatibility_flags ?? [])];
+      binding = customized.assets?.binding ?? config.assets?.binding ?? 'ASSETS';
+      if (flags.includes('no_nodejs_compat')) {
         throw new Error('auwla: Worker request context requires Node compatibility for AsyncLocalStorage');
       }
       return {
-        ...worker,
-        main: worker.main ?? entry,
-        compatibility_flags: [...new Set([...(worker.compatibility_flags ?? []), 'nodejs_compat'])],
-        assets: { ...worker.assets, binding, run_worker_first: true, html_handling: 'none', not_found_handling: 'none' },
+        ...customized,
+        ...((customized.main ?? config.main) === undefined ? { main: entry } : {}),
+        ...(flags.includes('nodejs_compat') ? {} : { compatibility_flags: [...(customized.compatibility_flags ?? []), 'nodejs_compat'] }),
+        assets: { ...customized.assets, binding, run_worker_first: true, html_handling: 'none', not_found_handling: 'none' },
       };
     },
   })];
