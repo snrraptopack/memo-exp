@@ -244,6 +244,49 @@ export function Board({ count }) { return <section><p>{count}{database.users.siz
     expect(refused.client.error.path).toBe('./server/components/Board.tsx');
   });
 
+  it('keep what the handler uses on the server, and warn about a package an interactive page ships', async () => {
+    const files = {
+      ...FILES,
+      './src/App.tsx': `
+import { getPost } from '#server-functions';
+export function App() { const post = getPost(); return <main>{post}</main>; }
+`,
+      // The handler renders the Markdown, and the interactive page gets the result.
+      './server/functions/posts.tsx': `
+import { page } from '@memoized-dom/server';
+import { markdown } from '../markdown';
+import { Post } from '../components/Post';
+export const getPost = define.function({ async get() { return page(<Post html={markdown('**hi**')} />); } });
+`,
+      './server/markdown.ts': `export function markdown(text) { return 'MARKDOWN_LIBRARY:' + text; }`,
+      './server/components/Post.tsx': `import { format } from 'date-fns';
+export function Post({ html }) { let liked = false; return <article><div innerHTML={html} /><button onClick={() => { liked = !liked; }}>{format(liked)}</button></article>; }`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(build.client.ok && build.server?.ok).toBe(true);
+    if (!build.client.ok || build.server?.ok !== true) return;
+    for (const code of Object.values(build.client.output)) expect(code).not.toContain('MARKDOWN_LIBRARY');
+    expect(build.server.warnings?.map((warning) => [warning.path, warning.line, warning.column])).toEqual([['./server/components/Post.tsx', 1, 1]]);
+    expect(build.server.warnings?.[0]?.message).toContain('`date-fns` goes to the browser');
+
+    // A package only called while rendering leaves its result in the HTML: the page stays passive,
+    // ships no code, and nothing is said.
+    const passive = { ...files, './server/components/Post.tsx': `import { format } from 'date-fns';
+export function Post({ html }) { return <article><div innerHTML={html} />{format(1)}</article>; }` };
+    const quiet = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(passive) }).build();
+    expect(quiet.client.ok && quiet.server?.ok).toBe(true);
+    if (!quiet.client.ok || quiet.server?.ok !== true) return;
+    expect(quiet.server.warnings).toBeUndefined();
+    expect(Object.keys(quiet.client.output).filter((path) => path.startsWith('./server/'))).toEqual([]);
+    for (const code of Object.values(quiet.client.output)) expect(code).not.toContain('date-fns');
+
+    // A package's component may do anything in the browser: the page ships, and says so.
+    const rendered = { ...files, './server/components/Post.tsx': `import { Chart } from 'charts';
+export function Post({ html }) { return <article><div innerHTML={html} /><Chart /></article>; }` };
+    const shipped = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(rendered) }).build();
+    expect(shipped.server?.ok && shipped.server.warnings?.map((warning) => warning.message.slice(0, 30))).toEqual(['`charts` goes to the browser: ']);
+  });
+
   it('let a server-backed $routed callback read server-only code, dropped from the client', async () => {
     const files = {
       ...FILES,

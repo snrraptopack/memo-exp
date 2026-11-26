@@ -499,10 +499,22 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
 2. **Decide what the browser gets**, per page (`page-build.ts`), from what that page alone reaches
    (the page module with only its component, then every project module through imports, native
    packages included): a page with no `on*` handler, `ref`, spread attribute, `$effect` or
-   `$cleanup` among them, and no package outside the project, is `browser: 'none'`. It ships no
+   `$cleanup` among them, and no package that may change it, is `browser: 'none'`. It ships no
    code and no inputs; the browser's copy of the page module leaves it out. This is a scan of the
    syntax, as the old compiler's was, not the plan's facts, which the application does not have
    before it builds.
+   - **A package** (`packageMayChangePage`, 2026-11-26). Until then any package made the page ship,
+     so a passive page that rendered Markdown or highlighted code sent the whole library to the
+     browser. A function of a package that is only called while rendering leaves its result in the
+     HTML, and a use in a handler, ref or effect makes the page interactive by itself. A package
+     still counts when one of its components is rendered (`<Chart />`, `<UI.Button />`), when one
+     of its values is handed on in markup (`as={Icon}`), and when it is imported for its effects
+     (which may define custom elements) or re-exported. A generated module (`#server-functions`)
+     still counts: its data settles in the browser.
+   - **A warning** when an interactive page's component in the server folder imports a package: the
+     package goes to the browser with it, which a module kept in the server folder may not mean.
+     Not an error, since it can be UI the page needs. The application adds it to the server build's
+     `warnings`, which Vite, the Bun plugin and `check` print.
 3. **Choose the inputs** (`page-inputs.ts`): every path the page's components read from each
    capture, followed through bindings, destructuring, props, defaults, member reads, array
    callbacks (rows as `*`), `Array.from(rows, mapper)` (what an `.auwla` loop in markup becomes),
@@ -589,7 +601,13 @@ server folder that they import (a database, a service, a helper without markup) 
 component's import, naming both, with the fix: read it in the server function and pass the page what
 it needs as props. A passive page's components and what they import stay on the server, as before.
 `server/application.test.ts` ("load an interactive server page component from the server folder")
-checks both, with a library only a passive page uses and that is in no browser file.
+checks both, with a library only a passive page uses and that is in no browser file. The test after
+it ("keep what the handler uses on the server") checks the pattern the error advises: the handler
+renders the Markdown, and the interactive page gets the result and none of the library.
+
+The fuller answer, an interactive page shipping only its live parts with its other expressions left
+to the server, is option (b) below, which needs delivery's step 3 (`delivery.md`). It waits with
+that step, which measured small on Triaxis (`FINALIZE.md`, D34).
 
 **What an interactive page ships** (decided: (a)). The compiler's adoption is a client render that reuses
 the server's nodes (`delivery.md`, "Adopting existing nodes"), so a page's browser program is its

@@ -21,7 +21,7 @@
 import { is } from 'yuku-ast';
 import { parse } from 'yuku-parser';
 import type { Node } from 'yuku-parser';
-import { CompileError } from '../core/diagnostics';
+import { CompileError, type CompileWarning } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
 import { importCandidates, relativeModule } from '../core/resolve/imports';
 import type { CompileModulesOptions } from '../options';
@@ -392,13 +392,34 @@ export function createApplication(options: ApplicationOptions): Application {
     lastModules = { client: clientBuild.modules, server: serverBuild?.modules ?? [] };
     const functions = serverFunctionsOf(generated);
     const routeTypes = clientBuild.ok ? { routeDeclarations: routeDeclarations(clientBuild.routes ?? []) } : {};
+    // The server's program carries the build's warnings, which every tool prints (`CompiledProject`).
+    const warnings = [...(serverBuild?.ok === true ? serverBuild.warnings ?? [] : []), ...pageWarnings()];
+    const server = serverBuild?.ok === true && warnings.length > 0 ? { ...serverBuild, warnings } : serverBuild;
     return {
       client: clientBuild,
-      ...(serverBuild === undefined ? {} : { server: serverBuild }),
+      ...(server === undefined ? {} : { server }),
       functions,
       ...folderDeclarations(functions),
       ...routeTypes,
     };
+  }
+
+  /**
+   * A package that a component in the server folder imports, when an interactive page runs that
+   * component in the browser: the package goes there too, which a module kept in the server folder
+   * may not mean. Not an error, since a package can be UI the page needs.
+   */
+  function pageWarnings(): CompileWarning[] {
+    const components = browserComponents();
+    return generated.pages.flatMap((page) => page.browserPackages)
+      .filter((found) => root !== null && found.path.startsWith(`${root}/`) && components.has(found.path))
+      .map((found) => ({
+        message: `\`${found.specifier}\` goes to the browser: an interactive server page runs ${found.path} there too, `
+          + 'with what it imports. To keep it on the server, use it in the server function and pass the page its result as a prop.',
+        path: found.path,
+        line: found.line,
+        column: found.column,
+      }));
   }
 
   /** The types of `#server-functions` and of each request, from the server folder's discovery. */
