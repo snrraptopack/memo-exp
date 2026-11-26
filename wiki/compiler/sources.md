@@ -175,7 +175,12 @@ All paths below are under `packages/compiler/`. This is test code only.
   - a render site shows its boundary's pending UI;
   - an early return that reads a source waits too.
 - A module-scope source (`export const users = $fetch('/api/users', { query: { search } })`)
-  is described once and made lazily per runtime (`describeSourceValue`). Its declaration
+  is described once and made lazily per runtime (`describeSourceValue`). So is a live,
+  generator or page server function's (`export const me = getMe()`), whose facade returns
+  `createStreamingSource(…)` or `createPageSource(…)` (`internalSourceCall`, `classify.ts`): until
+  2026-11-26 only `$fetch` and `$read` counted here, so on a server such a read made its request
+  when the module loaded, outside every request, with a relative URL, and every page's server
+  render failed (found in Conduit; vite's `live-ssr-built.test.ts`). Its declaration
   runs again when an input it reads changes, and `followModuleSource` then rebinds the
   request made from it to the new inputs through the registered factory; the module keeps
   the same ref. Before 2026-11-10 the declaration assigned the same ref again and the request

@@ -29,7 +29,7 @@ import { isStylesheet } from '../../core/resolve/imports';
 import { frameworkPackage, importOf, isFrameworkMount } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { lifecycleKind } from '../../core/resolve/ambient';
-import { dataExport, formAction } from './classify';
+import { dataExport, formAction, internalSourceCall } from './classify';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 type CallNode = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;
@@ -1295,20 +1295,6 @@ function namesFramework(module: Module, callee: Node): boolean {
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const imported = binding === null ? undefined : importOf(binding);
   return imported !== undefined && !imported.typeOnly && isFramework(imported.specifier) && !isDataPackage(imported.specifier);
-}
-
-/**
- * The data package's internal source creators, which a server function's facade calls
- * (`server/generate.ts`): `getBoard()` returns `createPageSource(…)`, a live function
- * `createStreamingSource(…)`. Before 2026-11-22 they counted as unknown code, so their sources
- * were seen only where something else had made every unknown value a possible source.
- */
-function internalSourceCall(module: Module, callee: Node): boolean {
-  const value = unwrap(callee as Expression);
-  const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
-  const imported = binding === null ? undefined : importOf(binding);
-  return imported !== undefined && !imported.typeOnly && imported.specifier.endsWith('/internal')
-    && isDataPackage(imported.specifier) && (imported.name === 'createPageSource' || imported.name === 'createStreamingSource');
 }
 
 function isDataPackage(specifier: string): boolean {
