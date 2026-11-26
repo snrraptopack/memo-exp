@@ -205,6 +205,27 @@ function optimisticSource(module: Module, value: Node, parent: Node): boolean {
   return callee?.specifier === '@memoized-dom/utils' && callee.name === 'optimistic';
 }
 
+/**
+ * The runtime's own functions for requests (`@memoized-dom/data/internal`: `trackResolvedValue`,
+ * `disposeFetchResource`, `subscribeFetchResource`, …) and the functions they return (the release
+ * `protectLiveSources` gives). They take a request as it is, never its payload, which a request
+ * that is still loading doesn't have. A native package written at the runtime's level calls them:
+ * `optimistic` (`@memoized-dom/utils`) tracks and disposes the request it starts. Read as an
+ * unknown call's argument, a request still loading threw "read before it committed".
+ */
+function takesRequestsWhole(module: Module, callee: Node): boolean {
+  if (importedValue(module, callee)?.specifier === '@memoized-dom/data/internal') return true;
+
+  const value = unwrap(callee as Expression);
+  const binding = is.Identifier(value) ? module.bindingOf(value) : null;
+  if (binding === null || binding.references.some((reference) => reference.isWrite)) return false;
+
+  const declaration = variableDeclaration(binding);
+  const init = declaration?.init == null ? null : unwrap(declaration.init as Expression);
+  return declaration?.id === binding.declarations[0] && is.CallExpression(init)
+    && importedValue(binding.module, init.callee)?.specifier === '@memoized-dom/data/internal';
+}
+
 /** Unknown request methods may be actions. Do not label their promises sources. */
 export function fetchMethod(call: Extract<Node, { type: 'CallExpression' }>): string | null {
   const options = call.arguments[1];
@@ -305,6 +326,10 @@ export class SourceQueries {
 
       if (index === 0 && dataApi(module, parent.callee) === '$track') {
         return STATUS_READ;
+      }
+
+      if (takesRequestsWhole(module, parent.callee)) {
+        return HANDED_ON;
       }
 
       const binding = this.#argumentParameter(module, parent, index);

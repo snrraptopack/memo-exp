@@ -326,6 +326,28 @@ describe('readiness reach', () => {
     expect(handed).not.toContain(`let shout = 'hi'.toUpperCase();`);
   });
 
+  it("hands a request whole to the runtime's own functions, and to the functions they return", () => {
+    // `optimistic` (`@memoized-dom/utils`) is compiled with the app, and tracks and disposes the
+    // request it starts. Read as an unknown call's argument, the request, still loading, threw
+    // "read before it committed" when a vote was clicked in a built app.
+    const output = compileModules({ './start.ts': `
+      import { $read } from '@memoized-dom/data';
+      import { trackResolvedValue, protectLiveSources } from '@memoized-dom/data/internal';
+      export function start(promise, sources) {
+        const release = protectLiveSources(sources);
+        const request = $read(promise);
+        const tracker = trackResolvedValue(request);
+        release(request);
+        record(request);
+        return tracker;
+      }` })['./start.ts']!;
+    expect(output).toContain('_data.sourceHandedInput(_data.sourceBindingInput(request,');
+    expect(output).toContain('() => trackResolvedValue(request)');
+    expect(output).toContain('(release)(request)');
+    // Other code still gets the request's value.
+    expect(output).toContain('record(_data.readSourceValue(request))');
+  });
+
   it('keeps a module of plain markup free of readiness once unknown values may hold a source', () => {
     // A source inside an object literal counts as reaching unknown code. Before, that made every
     // module in the app need readiness, even a footer that evaluates nothing.

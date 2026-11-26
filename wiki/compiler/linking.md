@@ -312,7 +312,8 @@ nothing reassigns, in its own file or the one it came from. "Nothing assigns it"
 wrong, since a tag derived from state, a prop or a function declared in a callback changes
 with no assignment; the `tags:` cases in `components.test.ts` caught that.
 
-`packages/utils/src/optimistic.ts` is not the measure: 8 KB of source compiles to 100 KB,
+`packages/utils/src/optimistic.ts` is not the measure (its requests reach the runtime's own
+functions whole: `sources.md`, "A value handed on whole"): 8 KB of source compiles to 100 KB,
 against 3.4 KB published for all of `utils`, because `$read(result)` hands it a raw handle
 and its values all become possible sources. It is runtime-level code. Calling an internal
 function instead of `$read` brings it to about 35 KB.
