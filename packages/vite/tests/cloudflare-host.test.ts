@@ -59,6 +59,10 @@ async function project(kind = 'hono') {
   await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><title>Worker</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
   await writeFile(join(fixture, 'src/main.ts'), `import './style.css'; import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`);
   await writeFile(join(fixture, 'src/style.css'), 'h1 { color: rgb(12, 34, 56); }');
+  // Bindings and flags in the Wrangler file, as an app keeps them, and the rest in `cloudflare({ config })`:
+  // the build must merge the two without listing anything twice.
+  await writeFile(join(fixture, 'wrangler.jsonc'), JSON.stringify({ compatibility_flags: ['nodejs_compat'],
+    kv_namespaces: [{ binding: 'STORE', id: '00000000000000000000000000000000' }] }));
   await writeFile(join(fixture, 'src/App.tsx'), component('Before'));
   await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@auwla/server';
 export const define = createDefine<Record<string, never>, { env: any; executionCtx: any }>();`);
@@ -77,8 +81,7 @@ const { createBuilder, preview } = await import('vite');
 const config = { root: import.meta.dirname, configFile: false, logLevel: 'error', cacheDir: '.vite',
   base: ${JSON.stringify(kind === 'worker' ? '/demo/' : '/')},
   plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'cloudflare' }),
-    cloudflare({ config: { name: 'memoized-worker', compatibility_date: '2026-09-01', vars: { MESSAGE: 'binding' }, assets: { binding: ${JSON.stringify(kind === 'worker' ? 'STATIC' : 'ASSETS')} },
-      kv_namespaces: [{ binding: 'STORE', id: '00000000000000000000000000000000' }] },
+    cloudflare({ config: { name: 'auwla-worker', compatibility_date: '2026-09-01', vars: { MESSAGE: 'binding' }, assets: { binding: ${JSON.stringify(kind === 'worker' ? 'STATIC' : 'ASSETS')} } },
       inspectorPort: false, persistState: false, remoteBindings: false })],
   server: { host: '127.0.0.1', port: 0 }, preview: { host: '127.0.0.1', port: 0 } };
 let server;
@@ -170,5 +173,9 @@ describe('Cloudflare Worker host', () => {
       expect(await (await fetch(origin + url)).text()).toContain('<svg');
     }
     expect(config.assets.run_worker_first).toBe(true);
+    // Each binding and flag once: Wrangler refuses to deploy a binding named twice.
+    expect(config.kv_namespaces).toEqual([{ binding: 'STORE', id: '00000000000000000000000000000000' }]);
+    expect(config.compatibility_flags).toEqual(['nodejs_compat']);
+    expect(config.vars).toEqual({ MESSAGE: 'binding' });
   }, 180_000);
 });
