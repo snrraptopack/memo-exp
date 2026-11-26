@@ -17,8 +17,8 @@ export function createPreparedRegion(
   const runtime = getActiveApplicationRuntime();
   const inRuntime = <T>(run: () => T): T => runWithApplicationRuntime(runtime, run);
   const environment = getActiveEnvironment();
-  const open = environment.document.createComment(`mmd:g:${id}`);
-  const end = environment.document.createComment('/mmd');
+  const open = environment.document.createComment(`aw:g:${id}`);
+  const end = environment.document.createComment('/aw');
   parent.appendChild(open);
   parent.appendChild(end);
   const clear = () => {
@@ -76,7 +76,7 @@ export function createPreparedRegion(
       try { run(); } catch (cause) { failures.push(cause); }
     }
     if (failures.length === 1) throw failures[0];
-    if (failures.length > 1) throw new AggregateError(failures, '[memo-dom] atomic range cleanup failed');
+    if (failures.length > 1) throw new AggregateError(failures, '[auwla] atomic range cleanup failed');
   };
   const releaseContent = () => {
     const previous = content;
@@ -97,7 +97,7 @@ export function createPreparedRegion(
     failure = cause;
     unsubscribe();
     try { releaseContent(); }
-    catch (cleanup) { failure = new AggregateError([cause, cleanup], '[memo-dom] atomic render and rollback failed'); }
+    catch (cleanup) { failure = new AggregateError([cause, cleanup], '[auwla] atomic render and rollback failed'); }
     rejectReady(failure);
     const watchers = preparation.failedDependencies.flatMap(resource => {
       if (resource.snapshot().status !== 'error' || resource.isLive?.() === false) {
@@ -236,7 +236,7 @@ export function createPreparedRegion(
   try { start(); }
   catch (cause) {
     try { dispose(); }
-    catch (cleanup) { throw new AggregateError([cause, cleanup], '[memo-dom] atomic creation and rollback failed'); }
+    catch (cleanup) { throw new AggregateError([cause, cleanup], '[auwla] atomic creation and rollback failed'); }
     throw cause;
   }
   return {

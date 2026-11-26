@@ -1,4 +1,4 @@
-# memoized-dom
+# auwla
 
 Analyzed, real-DOM reactive UI for plain TypeScript and JSX.
 
@@ -13,17 +13,17 @@ There are no virtual DOMs, no signals, no hooks, and no store wrappers. You writ
 Install the runtime and build tools:
 
 ```bash
-npm install @memoized-dom/runtime
-npm install -D @memoized-dom/compiler @memoized-dom/vite vite typescript
+npm install @auwla/runtime
+npm install -D @auwla/compiler @auwla/vite vite typescript
 ```
 
 Optional capability packages:
 
-- `@memoized-dom/data` — `$fetch`, `$read`, `$track`, `$forms`, and `<Group>`
-- `@memoized-dom/router` — client-side routing, navigation, and `$routed`
-- `@memoized-dom/server` — `serve()`, server routes, SSR, and streaming
+- `@auwla/data` — `$fetch`, `$read`, `$track`, `$forms`, and `<Group>`
+- `@auwla/router` — client-side routing, navigation, and `$routed`
+- `@auwla/server` — `serve()`, server routes, SSR, and streaming
 
-Use `memoized-dom dev` and `memoized-dom build` for every application target.
+Use `auwla dev` and `auwla build` for every application target.
 The Vite configuration selects browser-only, Bun, Node, or Cloudflare behavior.
 See the [CLI guide](./docs/cli.md) for package scripts and options.
 See [Live queries and streaming functions](./docs/live-streaming-design.md) for
@@ -43,7 +43,7 @@ A visual inspector is planned. Application authoring stays unchanged.
 
 **`tsconfig.json`**
 
-Set `"jsx": "preserve"` so the Memoized DOM compiler owns JSX transforms. Select its JSX type source explicitly so React types from other dependencies cannot replace the framework's intrinsic attributes:
+Set `"jsx": "preserve"` so the Auwla compiler owns JSX transforms. Select its JSX type source explicitly so React types from other dependencies cannot replace the framework's intrinsic attributes:
 
 ```json
 {
@@ -53,10 +53,10 @@ Set `"jsx": "preserve"` so the Memoized DOM compiler owns JSX transforms. Select
     "moduleResolution": "Bundler",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "preserve",
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "strict": true,
     "noEmit": true,
-    "types": ["@memoized-dom/compiler/jsx"]
+    "types": ["@auwla/compiler/jsx"]
   },
   "include": ["src"]
 }
@@ -66,11 +66,11 @@ Set `"jsx": "preserve"` so the Memoized DOM compiler owns JSX transforms. Select
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({ clientEntry: 'src/main.ts' }),
+    auwla({ clientEntry: 'src/main.ts' }),
   ],
 });
 ```
@@ -80,7 +80,7 @@ export default defineConfig({
 **`src/main.ts`**
 
 ```ts
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 mount('root', App);
@@ -197,14 +197,14 @@ export function Stories() {
 
 ## Loading UI and `<Group>`
 
-Use `<Group>` from `@memoized-dom/data` to declare loading and error UI without manual branching:
+Use `<Group>` from `@auwla/data` to declare loading and error UI without manual branching:
 
 - **Independent read sites**: By default, placeholders appear only at the specific slots where unresolved data is read. The rest of the tree renders immediately.
 - **Policy inheritance**: `<Group pending={Skeleton} error={Failure}>` provides default presentations that nested components inherit automatically across files.
 - **`suspend` directive**: Add the bare `suspend` attribute to an element or component (`<Dashboard suspend />`) to withhold that subtree until all active descendant data sources resolve, mounting the entire region atomically.
 
 ```tsx
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 
 export function DashboardView() {
   return (
@@ -225,7 +225,7 @@ Declare routes and links with compile-time JSX attributes:
 - **Nested layouts**: Nesting a `route` inside another joins their URL patterns. The parent's outer markup acts as persistent layout chrome that stays mounted during child navigation.
 - **`route-to="/path"`**: Declares navigation targets. On `<a>` elements, generates real `href` attributes with client-side interception. Can accept an object for parameterized routes: `{ path: '/story/:id', params: { id: 42 }, query: { tab: 'info' }, replace: true }`. Dead links to undeclared routes trigger compile errors.
 
-### Router API (`@memoized-dom/router`)
+### Router API (`@auwla/router`)
 
 - **`route`**: Reactive snapshot of the current location (`pathname`, `params`, `query`, `matches`, `signal`).
 - **`navigate(pattern, options)`**: Programmatic navigation.
@@ -256,13 +256,13 @@ export function StoryPage() {
 
 ---
 
-## Server and SSR (`@memoized-dom/server`)
+## Server and SSR (`@auwla/server`)
 
 Configure full-stack applications with `serve()`:
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{
   requestId: string;
@@ -271,7 +271,7 @@ export const define = createDefine<{
 
 ```ts
 // server.ts
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { App } from './src/App';
 import { define } from './server/define';
 
@@ -342,7 +342,7 @@ bun run typecheck   # Generate example declarations, then Bun checks + JSX cover
 bun run bench:router
 ```
 
-DOM suites preload Happy DOM; backend suites use Bun's native globals. Individual packages retain their `bun run test:<package>` commands. Browser tests use `MMD_CHROME_PATH` when provided, or discover an installed Chrome/Chromium browser. They skip when no supported browser is available. Keep the browser suite sequential to avoid competing Vite builds and browser teardown.
+DOM suites preload Happy DOM; backend suites use Bun's native globals. Individual packages retain their `bun run test:<package>` commands. Browser tests use `AUWLA_CHROME_PATH` when provided, or discover an installed Chrome/Chromium browser. They skip when no supported browser is available. Keep the browser suite sequential to avoid competing Vite builds and browser teardown.
 
 Agent code-health checks should run Fallow from the package being analyzed:
 

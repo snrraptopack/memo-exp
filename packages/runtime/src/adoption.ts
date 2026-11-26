@@ -248,7 +248,7 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
   for (let index = 2; index < template.length; index++) {
     const expected = template[index] as TemplateNode;
     if (expected !== null && typeof expected !== 'string') {
-      // A slot's opening comment (`mmd:value`), or a text its value wrote, can sit before the
+      // A slot's opening comment (`aw:value`), or a text its value wrote, can sit before the
       // element once the slot's own creations were pooled. Its slot makes them again.
       while (child !== null && child.nodeType !== 1) {
         const next = child.nextSibling;
@@ -270,7 +270,7 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
     const next = child.nextSibling;
     // The action setter recreates its own transport fields after adoption.
     if (child.nodeType === 1 && template.length > 2 && !(
-      tag === 'form' && (child as Element).hasAttribute('data-mmd-form-field')
+      tag === 'form' && (child as Element).hasAttribute('data-aw-form-field')
     )) extra?.(child);
     element.removeChild(child);
     child = next;
@@ -311,13 +311,13 @@ export function collectCreations(start: Node | null, end: Node | null, pool: Map
 
 /** The anchor a value slot opens before a server page (`render-value.ts`, `writePage`). */
 function isPageAnchor(node: Node | null): boolean {
-  return node !== null && node.nodeType === 8 && (node as Comment).data === 'mmd:page';
+  return node !== null && node.nodeType === 8 && (node as Comment).data === 'aw:page';
 }
 
 /**
  * Whether a root range holds numbered server HTML, which `adoptRoot` can take. A root whose
  * content starts with a value slot (a `Group`, a list) opens with that slot's anchors
- * (`mmd:list`, `mmd:value`), so the first numbered node can come after them. Before 2026-11-18
+ * (`aw:list`, `aw:value`), so the first numbered node can come after them. Before 2026-11-18
  * only the first node was looked at, and such a root was taken for the old compiler's HTML and
  * mounted again from nothing, asking again for a source that had failed on the server.
  */

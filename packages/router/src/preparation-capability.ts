@@ -27,7 +27,7 @@ export function hasRoutedPreparations(matches: readonly RouteMatch[]): boolean {
   });
 }
 
-const RELOADED = 'memoized-dom:reloaded-for-module';
+const RELOADED = 'auwla:reloaded-for-module';
 
 /**
  * After a deploy, a page that was open asks for a route's file the server no longer has, and the
@@ -63,14 +63,14 @@ export async function prepareRoutedMatches(
       // The browser is leaving for the page anew; nothing here is shown in the meantime.
       if (!loaded) return new Promise<never>(() => {});
     } else if (typeof (match.metadata as RoutedPreparationMetadata | undefined)?.moduleLoader === 'function') {
-      throw new Error('memo-dom: route module capability is not installed');
+      throw new Error('auwla: route module capability is not installed');
     }
     if (runner !== undefined) {
       transaction ??= runner(runtime, input);
       const outcome = await transaction.prepare(match);
       if (outcome?.kind === 'redirect') return outcome;
     } else if (((match.metadata as RoutedPreparationMetadata | undefined)?.preparations?.length ?? 0) > 0) {
-      throw new Error('memo-dom: route preparation capability is not installed');
+      throw new Error('auwla: route preparation capability is not installed');
     }
   }
   input.signal.throwIfAborted();

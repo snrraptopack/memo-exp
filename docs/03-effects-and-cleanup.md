@@ -2,7 +2,7 @@
 
 `$effect` and `$cleanup` are **compiler intrinsics — you never import them**.
 Write them as bare calls; the compiler discovers them and lowers them into
-runtime registrations. (The `@memoized-dom/compiler/jsx` types in your
+runtime registrations. (The `@auwla/compiler/jsx` types in your
 tsconfig are what make them valid in the editor.)
 
 Before reaching for `$effect`, check you're not solving a solved problem:

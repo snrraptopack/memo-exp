@@ -54,7 +54,7 @@ See [Alice and Bob's private inboxes](../../docs/live-streaming-design.md#same-k
 - `server.ts`: existing `serve()` with initial document streaming.
 
 In Network → All/Fetch/XHR, compatible live reads from one tab normally share
-one long-lived `POST /_memoized/live` stream. Its initial control payload lists
+one long-lived `POST /_aw/live` stream. Its initial control payload lists
 the Orchard and Harbor `getBoard` subscription URLs; later control requests can
 add or remove subscriptions without reopening healthy siblings. A direct
 `getBoard` SSE request can still appear when multiplexing is unavailable or the

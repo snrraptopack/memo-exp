@@ -12,7 +12,7 @@ import {
   createServer,
   type ViteDevServer,
 } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 
 const fixture = resolve(import.meta.dirname, 'fixtures/vite-app');
@@ -31,7 +31,7 @@ let temporaryFixture: string | undefined;
 
 function plugins() {
   return [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts',
     }),
   ];
@@ -60,7 +60,7 @@ async function writeStoryFunctions(root: string, stories: string): Promise<void>
   const functions = resolve(root, 'server/functions');
   await mkdir(functions, { recursive: true });
   await writeFile(resolve(root, 'server/define.ts'), `
-    import { createDefine } from '@memoized-dom/server';
+    import { createDefine } from '@auwla/server';
     export const define = createDefine();
   `);
   await writeFile(resolve(functions, 'stories.ts'), stories);
@@ -73,16 +73,16 @@ describe('Vite 8 adapter', () => {
       root, configFile: false, logLevel: 'silent',
       resolve: { alias: {
         '@': resolve(root, 'src'),
-        '@memoized-dom/runtime/hot': runtimeHot,
-        '@memoized-dom/runtime': runtime,
+        '@auwla/runtime/hot': runtimeHot,
+        '@auwla/runtime': runtime,
       } },
       plugins: plugins(),
       server: { middlewareMode: true },
     });
     await server.transformRequest('/src/main.ts');
-    await expect(readFile(resolve(root, '.memoized/server-functions.d.ts'), 'utf8'))
+    await expect(readFile(resolve(root, '.auwla/server-functions.d.ts'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(readFile(resolve(root, '.memoized/routes.d.ts'), 'utf8'))
+    await expect(readFile(resolve(root, '.auwla/routes.d.ts'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -95,9 +95,9 @@ describe('Vite 8 adapter', () => {
     });
 
     expect(server.config.optimizeDeps.exclude).toEqual(expect.arrayContaining([
-      '@memoized-dom/runtime',
-      '@memoized-dom/data',
-      '@memoized-dom/router',
+      '@auwla/runtime',
+      '@auwla/data',
+      '@auwla/router',
     ]));
   });
 
@@ -150,7 +150,7 @@ describe('Vite 8 adapter', () => {
       }
     `);
     await writeFile(resolve(root, 'src/server.ts'), `
-      import { serve } from '@memoized-dom/server';
+      import { serve } from '@auwla/server';
       import { define } from '#server/define';
       export default serve({ define });
     `);
@@ -160,7 +160,7 @@ describe('Vite 8 adapter', () => {
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'src/server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'src/server.ts', server: 'server' })],
     });
     await builder.buildApp();
 
@@ -175,7 +175,7 @@ describe('Vite 8 adapter', () => {
     expect(client).not.toContain('node:fs/promises');
 
     // TypeScript's types for `#server-functions`, from the implementations.
-    const declarations = await readFile(resolve(root, '.memoized', 'server-functions.d.ts'), 'utf8');
+    const declarations = await readFile(resolve(root, '.auwla', 'server-functions.d.ts'), 'utf8');
     expect(declarations).toContain('story');
     expect(declarations).toContain('vote');
 
@@ -216,7 +216,7 @@ describe('Vite 8 adapter', () => {
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'src/server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'src/server.ts', server: 'server' })],
       build: { write: false, minify: false, rolldownOptions: { input: resolve(root, 'src/main.ts') } },
     })).rejects.toThrow(/server-only/);
   }, 30_000);
@@ -243,12 +243,12 @@ describe('Vite 8 adapter', () => {
       resolve: {
         alias: {
           '@': temporarySource,
-          '@memoized-dom/runtime': runtime,
-          '@memoized-dom/data/internal': dataInternal,
-          '@memoized-dom/data': data,
+          '@auwla/runtime': runtime,
+          '@auwla/data/internal': dataInternal,
+          '@auwla/data': data,
         },
       },
-      plugins: [memoizedDom({
+      plugins: [auwla({
         clientEntry: 'src/main.ts',
         server: 'server',
       })],
@@ -283,7 +283,7 @@ describe('Vite 8 adapter', () => {
     const root = await copyFixture();
     const temporarySource = resolve(root, 'src');
     await writeFile(resolve(temporarySource, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       mount('root', App);
     `);
@@ -306,10 +306,10 @@ describe('Vite 8 adapter', () => {
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: {
-        '@memoized-dom/runtime': runtime,
-        '@memoized-dom/router/internal': routerInternal,
+        '@auwla/runtime': runtime,
+        '@auwla/router/internal': routerInternal,
       } },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
       build: {
         write: false,
         minify: false,
@@ -339,7 +339,7 @@ describe('Vite 8 adapter', () => {
     const root = await copyFixture();
     const temporarySource = resolve(root, 'src');
     await writeFile(resolve(temporarySource, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       mount('root', App);
     `);
@@ -359,10 +359,10 @@ describe('Vite 8 adapter', () => {
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: {
-        '@memoized-dom/runtime': runtime,
-        '@memoized-dom/router/internal': routerInternal,
+        '@auwla/runtime': runtime,
+        '@auwla/router/internal': routerInternal,
       } },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
       build: {
         write: false,
         minify: false,
@@ -383,7 +383,7 @@ describe('Vite 8 adapter', () => {
     const root = await copyFixture();
     const temporarySource = resolve(root, 'src');
     await writeFile(resolve(temporarySource, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       mount('root', App);
     `);
@@ -401,10 +401,10 @@ describe('Vite 8 adapter', () => {
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: {
-        '@memoized-dom/runtime': runtime,
-        '@memoized-dom/router/internal': routerInternal,
+        '@auwla/runtime': runtime,
+        '@auwla/router/internal': routerInternal,
       } },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
       build: {
         write: false,
         minify: false,
@@ -433,7 +433,7 @@ describe('Vite 8 adapter', () => {
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: { '@': source } },
-      plugins: [memoizedDom({ clientEntry: 'src/missing.ts' })],
+      plugins: [auwla({ clientEntry: 'src/missing.ts' })],
       server: { middlewareMode: true },
     });
 
@@ -451,8 +451,8 @@ describe('Vite 8 adapter', () => {
       resolve: {
         alias: {
           '@': temporarySource,
-          '@memoized-dom/runtime/hot': runtimeHot,
-          '@memoized-dom/runtime': runtime,
+          '@auwla/runtime/hot': runtimeHot,
+          '@auwla/runtime': runtime,
         },
       },
       plugins: plugins(),
@@ -484,7 +484,7 @@ describe('Vite 8 adapter', () => {
       configFile: false,
       appType: 'custom',
       logLevel: 'silent',
-      plugins: [memoizedDom({
+      plugins: [auwla({
         clientEntry: 'src/main.ts',
         serverEntry: 'src/server.ts',
       })],
@@ -516,7 +516,7 @@ describe('Vite 8 adapter', () => {
       } });
     `);
     await writeFile(resolve(root, 'src/server.ts'), `
-      import { serve } from '@memoized-dom/server';
+      import { serve } from '@auwla/server';
       import { define } from '../server/define';
       const app = serve({ define });
       app.get('/health', () => ({ ok: true }));
@@ -530,15 +530,15 @@ describe('Vite 8 adapter', () => {
       logLevel: 'silent',
       resolve: {
         alias: {
-          '@memoized-dom/server/router': serverRouter,
-          '@memoized-dom/server': serverIndex,
-          '@memoized-dom/runtime/server': runtimeServer,
-          '@memoized-dom/runtime': runtime,
-          '@memoized-dom/data/internal': dataInternal,
-          '@memoized-dom/data': data,
+          '@auwla/server/router': serverRouter,
+          '@auwla/server': serverIndex,
+          '@auwla/runtime/server': runtimeServer,
+          '@auwla/runtime': runtime,
+          '@auwla/data/internal': dataInternal,
+          '@auwla/data': data,
         },
       },
-      plugins: [memoizedDom({
+      plugins: [auwla({
         clientEntry: 'src/main.ts',
         serverEntry: 'src/server.ts',
         server: 'server',
@@ -570,9 +570,9 @@ describe('Vite 8 adapter', () => {
       export const databaseUrl = store.url;
     `);
     await writeFile(resolve(root, 'src/server.ts'), `
-      import { serve } from '@memoized-dom/server';
+      import { serve } from '@auwla/server';
       import { databaseUrl } from '#server/db';
-      import { createDefine } from '@memoized-dom/server';
+      import { createDefine } from '@auwla/server';
       const app = serve({ define: createDefine() });
       app.get('/health', () => ({ ok: true, databaseUrl }));
       export default app;
@@ -585,15 +585,15 @@ describe('Vite 8 adapter', () => {
       logLevel: 'silent',
       resolve: {
         alias: {
-          '@memoized-dom/server/router': serverRouter,
-          '@memoized-dom/server': serverIndex,
-          '@memoized-dom/runtime/server': runtimeServer,
-          '@memoized-dom/runtime': runtime,
-          '@memoized-dom/data/internal': dataInternal,
-          '@memoized-dom/data': data,
+          '@auwla/server/router': serverRouter,
+          '@auwla/server': serverIndex,
+          '@auwla/runtime/server': runtimeServer,
+          '@auwla/runtime': runtime,
+          '@auwla/data/internal': dataInternal,
+          '@auwla/data': data,
         },
       },
-      plugins: [memoizedDom({
+      plugins: [auwla({
         clientEntry: 'src/main.ts',
         serverEntry: 'src/server.ts',
         server: 'server',

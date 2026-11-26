@@ -95,7 +95,7 @@ Rules for the whole pipeline:
 packages/compiler/src/
   index.ts          public API, the same as packages/compiler
   pipeline.ts       orders the stages
-  jsx-types.ts      the JSX and ambient calls apps type against (`@memoized-dom/compiler/jsx`)
+  jsx-types.ts      the JSX and ambient calls apps type against (`@auwla/compiler/jsx`)
   jsx-runtime.ts    the same through `jsxImportSource` (`…/jsx-runtime`); with jsx/dom-types.ts, types only
   core/
     parse/  resolve/  graph/  plan/  emit/

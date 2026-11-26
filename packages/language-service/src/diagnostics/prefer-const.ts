@@ -60,7 +60,7 @@ export function createPreferConstCodeFix(
   );
   if (declarationList === null) return null;
   return {
-    fixName: 'memoizedDomPreferConst',
+    fixName: 'auwlaPreferConst',
     description: 'Change let to const',
     changes: [
       {

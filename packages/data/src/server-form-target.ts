@@ -1,5 +1,5 @@
 /** What a generated client function registers so a form can submit to it. Small: every such function has it. */
-import { registerNativeFormAction, type NativeFormAction } from '@memoized-dom/runtime';
+import { registerNativeFormAction, type NativeFormAction } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 
 type Send = (path: string, options: { method: 'POST'; body: FormData; headers: Record<string, string> }) => unknown;
@@ -10,6 +10,6 @@ export function serverFormAction<T extends object>(call: T, path: string, send: 
     path,
     owner: getActiveDataRuntime,
     // Named, so the server answers a redirect with data: the document follows it, not the request.
-    send: (fields) => send(path, { method: 'POST', body: fields, headers: { 'x-mmd-form-action': '1' } }),
+    send: (fields) => send(path, { method: 'POST', body: fields, headers: { 'x-aw-form-action': '1' } }),
   });
 }

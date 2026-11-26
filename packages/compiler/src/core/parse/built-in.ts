@@ -17,7 +17,7 @@ let loaded: SourceLanguage | undefined;
 
 /** JSX+'s language, loaded once. Bun reads its sources; Node its built files (`package.json`). */
 function jsxPlus(): SourceLanguage {
-  loaded ??= (createRequire(import.meta.url)('@memoized-dom/jsx-plus/language') as { auwla: SourceLanguage }).auwla;
+  loaded ??= (createRequire(import.meta.url)('@auwla/jsx-plus/language') as { auwlaSource: SourceLanguage }).auwlaSource;
   return loaded;
 }
 

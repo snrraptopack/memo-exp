@@ -33,7 +33,7 @@ function compile(handler: string, options: {
           ${options.after ?? ''}
         </main>;
       }`,
-  }, { runtimePath: '@memoized-dom/runtime/testing', optimize: options.optimize })['./App.tsx']!;
+  }, { runtimePath: '@auwla/runtime/testing', optimize: options.optimize })['./App.tsx']!;
 }
 
 /** The list's rows may be skipped: `list.map(rows, unedited)` or `list.from(rows, unedited)`. */
@@ -267,7 +267,7 @@ it('proves every benchmark list', () => {
     const code = compileModules({ './App.tsx': readFileSync(join(dom, file), 'utf8'), './data.ts': data })['./App.tsx']!;
     expect([file, /_rowList\.map\([^)]*\)?, /.test(code)]).toEqual([file, true]);
   }
-  const octane = join(bench, 'octane', 'memoized-dom');
+  const octane = join(bench, 'octane', 'auwla');
   const code = compileModules({
     './App.tsx': readFileSync(join(octane, 'App.tsx'), 'utf8'),
     './model.ts': readFileSync(join(octane, 'model.ts'), 'utf8'),

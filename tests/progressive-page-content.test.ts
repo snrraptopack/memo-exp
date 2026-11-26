@@ -9,9 +9,9 @@ import { registerEntity, unregisterSubtree } from '../packages/runtime/src/kerne
 import { adoptRoot } from '../packages/runtime/src/adoption';
 
 afterEach(() => { unregisterSubtree('one'); unregisterSubtree('two'); document.body.replaceChildren(); });
-const shell = '<div><h1>Static</h1><input value="initial"><section><!--mmd:g:summary--><i>Summary loading</i><!--/mmd--></section><aside><!--mmd:g:notes--><i>Notes loading</i><!--/mmd--></aside></div>';
+const shell = '<div><h1>Static</h1><input value="initial"><section><!--aw:g:summary--><i>Summary loading</i><!--/aw--></section><aside><!--aw:g:notes--><i>Notes loading</i><!--/aw--></aside></div>';
 function value(sequence: number, regions: NonNullable<PageContent['progress']>['regions'] = [], complete = false, generation = 'first'): PageContent {
-  return acceptPageContent({ $mmd: 'page', version: 1, id: 'board', html: shell, progress: { id: generation, sequence, complete, regions } });
+  return acceptPageContent({ $aw: 'page', version: 1, id: 'board', html: shell, progress: { id: generation, sequence, complete, regions } });
 }
 
 /** A host element with a compiled child site owned by `id`. */
@@ -61,8 +61,8 @@ it("adopts the server's page element, so what the user typed in it survives hydr
   // As the server numbers it (`content-region.ts`): the slot's region takes 0 and the page's HTML
   // 0v:0. The [0] inside is the page's own render's number, which the program's must not meet.
   // Before 2026-11-22 the page was not numbered: adoption dropped it and parsed the HTML again.
-  const page = '<div data-mmd-page-render="first"><input value="initial"><!--[0--><b>own</b></div>';
-  document.body.innerHTML = `<main><!--open--><!--mmd:page--><!--[0v:0-->${page}<!--end--></main>`;
+  const page = '<div data-aw-page-render="first"><input value="initial"><!--[0--><b>own</b></div>';
+  document.body.innerHTML = `<main><!--open--><!--aw:page--><!--[0v:0-->${page}<!--end--></main>`;
   const host = document.querySelector('main')!;
   const [open, end] = [host.firstChild!, host.lastChild!];
   const serverPage = host.querySelector('div')!, input = host.querySelector('input')!;
@@ -76,7 +76,7 @@ it("adopts the server's page element, so what the user typed in it survives hydr
     const text = document.createTextNode('');
     fragment.append(text);
     createValueSlot(text, { id: 'one', entity, batch: null })
-      .write(acceptPageContent({ $mmd: 'page', version: 1, id: 'board', html: page, progress: { id: 'first', sequence: 1, complete: false, regions: [] } }));
+      .write(acceptPageContent({ $aw: 'page', version: 1, id: 'board', html: page, progress: { id: 'first', sequence: 1, complete: false, regions: [] } }));
     return fragment;
   }, (error) => mismatches.push(error));
   host.append(fragment);

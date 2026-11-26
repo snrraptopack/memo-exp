@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/language-service",
+  "name": "@auwla/language-service",
   "version": "0.0.5",
-  "description": "TypeScript language-service diagnostics and code fixes for memoized-dom",
+  "description": "TypeScript language-service diagnostics and code fixes for auwla",
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -25,7 +25,7 @@
     "test": "bun test --isolate ./tests"
   },
   "dependencies": {
-    "@memoized-dom/compiler": "workspace:*"
+    "@auwla/compiler": "workspace:*"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@^6.0.2"

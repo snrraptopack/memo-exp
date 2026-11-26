@@ -26,7 +26,7 @@ const names = args.find(arg => arg.startsWith('--targets='))?.slice('--targets='
 if (!names.length || new Set(names).size !== names.length || names.some(name => !targetNames.includes(name as typeof targetNames[number]))) {
   throw new Error(`Targets must be unique names from: ${targetNames.join(', ')}`);
 }
-if (beforeRef !== undefined && !names.includes('memoized-dom')) throw new Error('--before-ref requires the memoized-dom target');
+if (beforeRef !== undefined && !names.includes('auwla')) throw new Error('--before-ref requires the auwla target');
 const samples = Number(args.find(arg => arg.startsWith('--samples='))?.slice('--samples='.length)
   ?? (args.includes('--smoke') ? 1 : args.includes('--quick') ? 3 : 8));
 if (!Number.isInteger(samples) || samples < 1) throw new Error('--samples must be a positive integer');
@@ -35,12 +35,12 @@ const output = resolve(directory, 'results', new Date().toISOString().replace(/[
 mkdirSync(output, { recursive: true });
 const comparison = beforeRef === undefined ? undefined : await prepareComparison(beforeRef, output);
 if (comparison) {
-  const index = names.indexOf('memoized-dom');
-  names.splice(index + (comparisonOrder === 'after-first' ? 1 : 0), 0, 'memoized-dom-before');
+  const index = names.indexOf('auwla');
+  names.splice(index + (comparisonOrder === 'after-first' ? 1 : 0), 0, 'auwla-before');
 }
 const suites: SuiteResult[] = [];
 const metadata: Record<string, unknown> = {
-  measuredAt: new Date().toISOString(), upstreamCommit, memoizedCommit: git(['rev-parse', 'HEAD']),
+  measuredAt: new Date().toISOString(), upstreamCommit, auwlaCommit: git(['rev-parse', 'HEAD']),
   memoizedDirty: Boolean(git(['status', '--porcelain', '--untracked-files=no'])), pnpmVersion,
   upstreamLockSha256: createHash('sha256').update(readFileSync(resolve(upstream, 'pnpm-lock.yaml'))).digest('hex'),
   platform: process.platform, cpu: cpus()[0]?.model, logicalCpus: cpus().length,
@@ -61,13 +61,13 @@ writeFileSync(resolve(output, 'metadata.json'), JSON.stringify(metadata, null, 2
 const servers: ReturnType<typeof Bun.serve>[] = [];
 try {
   const outputs = await buildTargets(names, comparison);
-  if (comparison) metadata.comparisonArtifacts = Object.fromEntries(['memoized-dom-before', 'memoized-dom'].map(name => {
+  if (comparison) metadata.comparisonArtifacts = Object.fromEntries(['auwla-before', 'auwla'].map(name => {
     const source = readFileSync(resolve(outputs.get(name)!, 'main.js'));
     return [name, { bytes: source.byteLength, sha256: createHash('sha256').update(source).digest('hex') }];
   }));
   metadata.runtimeVersions = Object.fromEntries(names.map(name => {
-    const dependencies = name === 'memoized-dom' || name === 'memoized-dom-before'
-      ? { '@memoized-dom/runtime': JSON.parse(readFileSync(resolve(name === 'memoized-dom-before' ? comparison!.beforeRoot : repository, 'packages/runtime/package.json'), 'utf8')).version }
+    const dependencies = name === 'auwla' || name === 'auwla-before'
+      ? { '@auwla/runtime': JSON.parse(readFileSync(resolve(name === 'auwla-before' ? comparison!.beforeRoot : repository, 'packages/runtime/package.json'), 'utf8')).version }
       : Object.fromEntries(Object.keys(JSON.parse(readFileSync(resolve(fixtureDirectory, name, 'package.json'), 'utf8')).dependencies ?? {})
         .map(dependency => [dependency, JSON.parse(readFileSync(resolve(fixtureDirectory, name, 'node_modules', dependency, 'package.json'), 'utf8')).version]));
     return [name, dependencies];

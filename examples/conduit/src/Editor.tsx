@@ -1,5 +1,5 @@
-import { $read, $track } from '@memoized-dom/data';
-import { navigate } from '@memoized-dom/router';
+import { $read, $track } from '@auwla/data';
+import { navigate } from '@auwla/router';
 import { z } from 'zod';
 import { getArticle, saveArticle } from '#server-functions';
 import type { ArticleView } from '#server/store';

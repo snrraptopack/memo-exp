@@ -9,7 +9,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { memoizedDom } from '../project/bun';
+import { auwla } from '../project/bun';
 
 // Inside the package, so a build finds the workspace's packages as an app finds its own.
 const root = mkdtempSync(join(import.meta.dir, '../../.request-state-test-'));
@@ -20,7 +20,7 @@ function write(path: string, text: string): void {
   writeFileSync(join(root, path), text);
 }
 
-write('src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+write('src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
 // A counter, an object store and a value derived from both, written through a helper while the
 // page renders.
 write('src/session.ts', `export let visits = 0;
@@ -36,8 +36,8 @@ write('src/Page.tsx', `import { cart, total, visit, visits } from './session';
 import { greet } from './greeting';
 export function Page() { visit('apple'); return <main><p>visits {visits}, items {cart.items.length}, total {total}</p><p>{greet()}</p></main>; }
 `);
-write('server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-write('server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+write('server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+write('server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
 
 const DELIVERY = `export default { document: () => '<div id="root"><!--ssr-outlet--></div>', assets: () => undefined };`;
 
@@ -46,7 +46,7 @@ it('gives each server request its own module state', async () => {
     entrypoints: [join(root, 'server.ts')],
     outdir: join(root, 'dist'),
     target: 'bun',
-    plugins: [memoizedDom({
+    plugins: [auwla({
       client: './src/main.ts', server: { entry: './server.ts', folder: './server' }, target: 'server', delivery: DELIVERY, root,
     })],
   });

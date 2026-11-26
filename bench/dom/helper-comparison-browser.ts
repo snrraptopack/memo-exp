@@ -1,5 +1,5 @@
 /** Same DOM, scheduler and retained identity gates for both compiler revisions. */
-import { setScheduler } from '@memoized-dom/runtime';
+import { setScheduler } from '@auwla/runtime';
 import { App } from './compiled-helper-app';
 import type { BenchRow } from './state-placement-browser';
 

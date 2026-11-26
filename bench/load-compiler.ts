@@ -36,7 +36,7 @@ export function compiledSuffix(): string {
   return selectedCompilerPath() === null ? '' : '.custom';
 }
 
-export async function loadBenchmarkCompiler(): Promise<typeof import('@memoized-dom/compiler')> {
+export async function loadBenchmarkCompiler(): Promise<typeof import('@auwla/compiler')> {
   const path = selectedCompilerPath() ?? COMPILER;
   return import(pathToFileURL(path).href);
 }

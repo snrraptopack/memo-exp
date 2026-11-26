@@ -2,13 +2,13 @@
  * Settings View (`/settings`)
  * 
  * Demonstrates:
- * 1. Programmatic router navigation guards with `blockNavigation` from `@memoized-dom/router`
+ * 1. Programmatic router navigation guards with `blockNavigation` from `@auwla/router`
  * 2. Unsaved changes detection via pure derivations
  * 3. Component-level cleanup ownership (`$cleanup(unblock)`)
  * 4. Local reactive form bindings with strict typing
  */
 
-import { blockNavigation } from '@memoized-dom/router';
+import { blockNavigation } from '@auwla/router';
 import { theme, setTheme } from '../state/theme';
 
 export function SettingsView() {

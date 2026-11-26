@@ -2,18 +2,18 @@
 
 Development diagnostics explain the existing live protocol without changing
 function signatures, optimistic callbacks, invalidation rules, or delivery.
-The same events go to the `memoized-dom:diagnostics:v1` hook, for a visual inspector
+The same events go to the `auwla:diagnostics:v1` hook, for a visual inspector
 (being rewritten).
 
 ## Finding the messages
 
-Run the application with `memoized-dom dev`. Browser diagnostics use Vite's
+Run the application with `auwla dev`. Browser diagnostics use Vite's
 development mode. Directly hosted server code outside Vite's transformation
 uses `NODE_ENV=development`. Production mode does not emit these messages;
 outside Vite, an unset `NODE_ENV` does not enable them either.
 
 In browser DevTools, enable the **Verbose** console level and filter for
-`[memoized-dom:live]`. Server subscription, invalidation, and query traces appear
+`[auwla:live]`. Server subscription, invalidation, and query traces appear
 in the development server console. Browser protection and delivery traces appear
 in the browser console. Warnings remain visible without enabling Verbose.
 
@@ -32,7 +32,7 @@ alongside their keys.
 Request paths remain in the ordinary `[http]` request log, not in live trace metadata.
 
 For opt-in tracing of ordinary JSX interactions and binding updates, see
-[runtime diagnostics](./runtime-diagnostics.md). Its `[memoized-dom:trace]`
+[runtime diagnostics](./runtime-diagnostics.md). Its `[auwla:trace]`
 messages and filters are separate from the live protocol messages below.
 
 ## A mutation succeeds, but a query does not update

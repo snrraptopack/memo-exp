@@ -9,9 +9,9 @@ import {
   RequestError,
   type FetchResource,
   type StandardSchemaV1,
-} from '@memoized-dom/data';
-import { optimistic, type OptimisticCallOptions } from '@memoized-dom/utils';
-import { createStreamingSource, disposeFetchResource } from '@memoized-dom/data/internal';
+} from '@auwla/data';
+import { optimistic, type OptimisticCallOptions } from '@auwla/utils';
+import { createStreamingSource, disposeFetchResource } from '@auwla/data/internal';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -70,10 +70,10 @@ describe('optimistic', () => {
       emit('/notes', [{ id: 'A', text: 'A' }, { id: 'D', text: 'D' }], 1); emit('/summary', { count: 2 }, 1);
       await Bun.sleep(10);
       expect(rows.data!.map(row => row.text)).toEqual(['A', 'C', 'E']);
-      pending.get('E')!.resolve(Response.json({ id: 'E', text: 'E' }, { headers: { 'x-mmd-updates': JSON.stringify([stamp(2)]) } }));
+      pending.get('E')!.resolve(Response.json({ id: 'E', text: 'E' }, { headers: { 'x-aw-updates': JSON.stringify([stamp(2)]) } }));
       await waitFor(() => expect(rows.data!.some(row => row.id === 'E')).toBe(true));
       expect(rows.data!.map(row => row.text)).toEqual(['A', 'C', 'E']);
-      pending.get('C')!.resolve(Response.json({ id: 'C', text: 'C' }, { headers: { 'x-mmd-updates': JSON.stringify([stamp(3)]) } }));
+      pending.get('C')!.resolve(Response.json({ id: 'C', text: 'C' }, { headers: { 'x-aw-updates': JSON.stringify([stamp(3)]) } }));
       await runtime.settle();
       // The latest buffered snapshot is older than both acknowledgements.
       expect(rows.data!.map(row => row.id)).toEqual(['A', 'C', 'E']);

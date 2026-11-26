@@ -21,7 +21,7 @@ function fixture(source: string) {
 describe('component source planning', () => {
   it('treats source settlements as group inputs without making them request inputs', () => {
     const { component } = fixture(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       export function App() {
         let id = 1;
@@ -47,7 +47,7 @@ describe('component source planning', () => {
 
   it('keeps payload builder state out of the request initializer dependencies', () => {
     const { component } = fixture(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
 
       export function App() {
         const box = $read(defer('box'));
@@ -69,7 +69,7 @@ describe('component source planning', () => {
 
   it('retains the binding whose later write cuts a seed readiness path', () => {
     const { component, module } = fixture(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
 
       export function App() {
         const user = $read(defer('user'));
@@ -89,7 +89,7 @@ describe('component source planning', () => {
 
   it('preserves the authored tree and emits no exception wrapper', () => {
     const input = fixture(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
 
       export function App() {
         const user = $read(defer('user'));

@@ -39,7 +39,7 @@ Median microseconds per completed operation on 2026-07-25; lower is better.
 | Adapter | Forced no-change | Forced rename | Forced toggle | Forced move | Reactive no-change | Reactive rename | Reactive toggle | Reactive move |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Vanilla DOM | 1264 | 1046 | 960 | 1082 | 2 | 6 | 8 | 12 |
-| memoized-dom TSX | 38 | 32 | 28 | 84 | 34 | 46 | 56 | 120 |
+| auwla TSX | 38 | 32 | 28 | 84 | 34 | 46 | 56 | 120 |
 | Solid 1.9.14 | 160 | 204 | 160 | 174 | 6 | 14 | 114 | 608 |
 | Svelte 5.56.8 | 116 | 104 | 232 | 206 | 50 | 68 | 154 | 1066 |
 | Vue 3.5.40 | 926 | 1116 | 1382 | 1490 | 236 | 66 | 566 | 1284 |
@@ -61,7 +61,7 @@ of work; compare tracks and scenarios with that limitation in mind.
 ## Comparing the tracks
 
 Reactive timings include each adapter's authored state mechanism, snapshot
-updates, scheduling, and completion signal. Memoized DOM mutates its existing
+updates, scheduling, and completion signal. Auwla mutates its existing
 snapshot; React creates an immutable snapshot and confirms the rendered commit
 with a layout effect. Those are different update paths with the same checked
 view. Matching DOM mutation counts describe visible writes and do not establish

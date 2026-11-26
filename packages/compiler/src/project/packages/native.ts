@@ -3,8 +3,8 @@
  * (`wiki/compiler/linking.md`, "Native packages"). Nobody lists them by hand. A package is native
  * in one of two forms:
  *
- * - Installed: `memoized-dom package` marks it in the `package.json` it generates
- *   (`"memoized-dom": { "source": true }`), and its `exports` map points at its source. Only that
+ * - Installed: `auwla package` marks it in the `package.json` it generates
+ *   (`"auwla": { "source": true }`), and its `exports` map points at its source. Only that
  *   manifest is read.
  * - Linked: a package of this workspace, outside any `node_modules`, with a `.lib.config.ts` that
  *   says `source: true`, and nothing built. Its config says what the public imports mean
@@ -133,7 +133,7 @@ interface PackageManifest {
   readonly devDependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
-  readonly 'memoized-dom'?: { readonly source?: boolean };
+  readonly 'auwla'?: { readonly source?: boolean };
 }
 
 /**
@@ -153,12 +153,12 @@ function describePackage(directory: string, name: string): FoundPackage {
   }
 
   const manifest = readManifest(directory);
-  if (manifest?.['memoized-dom']?.source !== true) return { directory, kind: 'ordinary', entries: new Map() };
+  if (manifest?.['auwla']?.source !== true) return { directory, kind: 'ordinary', entries: new Map() };
   return { directory, kind: 'installed', entries: exportedEntries(directory, manifest) };
 }
 
 /**
- * The public imports of an installed native package, from the `exports` map `memoized-dom package`
+ * The public imports of an installed native package, from the `exports` map `auwla package`
  * generated: one key per public import, each naming its source file through `default` (or
  * `import`), beside `types`.
  */

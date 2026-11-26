@@ -1,4 +1,4 @@
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 import { memberLogin, signUp } from '#server-functions';
 import { AuthForm } from './AuthForm.auwla';
 import { PasswordField } from '../../auth/PasswordField.auwla';

@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generate } from 'css-tree';
 import type { Window } from 'happy-dom';
-import { compileModulesDetailed } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla, normalize } from '../src';
+import { auwlaSource, normalize } from '../src';
 import { parseStylesheet } from '../src/styles/syntax';
 import { createCssSession } from '../src/styles/tooling';
 import fixtures from '../../../wiki2/spec/style-responsive.cases.json';
@@ -50,7 +50,7 @@ it('preserves numeric markers inside native token contexts', () => {
 
 it('reports malformed thresholds and context at the original source positions', () => {
   const source = 'const emoji = "😀";\r\n<style global>\r\n.a { padding:4px @-700px:8px; }\r\n</style>';
-  expect(() => compileModulesDetailed({ './Card.auwla': source }, { languages: [auwla] }))
+  expect(() => compileModulesDetailed({ './Card.auwla': source }, { languages: [auwlaSource] }))
     .toThrow('./Card.auwla:3:18');
   const session = createCssSession(source, 'file:///Card.auwla')!;
   expect(session.diagnostics()).toContainEqual(expect.objectContaining({
@@ -122,8 +122,8 @@ for (const optimize of [true, false]) {
     const result = await Bun.build({
       entrypoints: [`${root}/main.ts`],
       target: 'browser',
-      external: ['@memoized-dom/*'],
-      plugins: [memoizedDom({ root, client: './main.ts', languages: [auwla], optimize })],
+      external: ['@auwla/*'],
+      plugins: [auwla({ root, client: './main.ts', languages: [auwlaSource], optimize })],
     });
     expect(result.success).toBe(true);
     const css = await result.outputs.find((output) => output.path.endsWith('.css'))!.text();
@@ -134,7 +134,7 @@ for (const optimize of [true, false]) {
     expect(code).not.toContain('min-width');
     const module = toModuleFunction(code);
     const imports = module.specifiers.map((specifier) => {
-      expect(specifier).toBe('@memoized-dom/runtime');
+      expect(specifier).toBe('@auwla/runtime');
       return runtime;
     });
 

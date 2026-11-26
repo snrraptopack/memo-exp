@@ -6,7 +6,7 @@ export interface FrameworkOption {
 }
 
 export const frameworks: readonly FrameworkOption[] = [
-  { id: 'memoized-dom', label: 'memoized-dom' },
+  { id: 'auwla', label: 'auwla' },
   { id: 'solid', label: 'Solid' },
   { id: 'vanilla', label: 'Vanilla DOM' },
   { id: 'react', label: 'React' },

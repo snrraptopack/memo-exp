@@ -1,5 +1,5 @@
-import { compile as compileNext, type CompileOptions } from '@memoized-dom/compiler';
-import { auwla } from './language';
+import { compile as compileNext, type CompileOptions } from '@auwla/compiler';
+import { auwlaSource } from './language';
 
 /**
  * One module through the compiler, with `.auwla` among its languages (`language.ts`). The compiler
@@ -10,6 +10,6 @@ export function compile(source: string, options: CompileOptions = {}): string {
   return compileNext(source, {
     ...options,
     moduleId: options.moduleId ?? './App.auwla',
-    languages: [auwla, ...(options.languages ?? [])],
+    languages: [auwlaSource, ...(options.languages ?? [])],
   });
 }

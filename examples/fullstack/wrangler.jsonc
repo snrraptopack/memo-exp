@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "memoized-dom-fullstack",
+  "name": "auwla-fullstack",
   "main": "server.ts",
   "compatibility_date": "2026-09-01"
 }

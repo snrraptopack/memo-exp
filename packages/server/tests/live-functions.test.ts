@@ -3,12 +3,12 @@ import { createDefine, errorReference, serve } from '../src/index';
 import { createServerFunctionRoutes, createServerRouter, type ServerFunctionRouteDefinition } from '../src/http-router';
 import { LiveHub, liveHub, liveResponse } from '../src/live';
 import { waitFor } from '../../../test-support/helpers';
-import { applyLivePatch, type LiveJsonValue } from '@memoized-dom/data/internal';
+import { applyLivePatch, type LiveJsonValue } from '@auwla/data/internal';
 
 const decoder = new TextDecoder();
 const url = 'https://app.test/_fn/notes/getNotes?id=one';
 function request(user = 'Ada') {
-  return new Request(url, { headers: { 'x-mmd-stream': 'live', 'x-user': user } });
+  return new Request(url, { headers: { 'x-aw-stream': 'live', 'x-user': user } });
 }
 async function read(reader: ReadableStreamDefaultReader<Uint8Array>) {
   const next = await reader.read();
@@ -34,9 +34,9 @@ describe('automatic live server functions', () => {
       id:'snapshot',path:'/_fn/snapshot',method:'GET',parameters:[],live:()=>['dashboard','one'],
       async handler(){if(++calls===1)hub.invalidate(invalidated);return calls;},
     }])});
-    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-mmd-stream':'snapshot'}}));
+    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-aw-stream':'snapshot'}}));
     expect(await response.json()).toBe(expected);expect(calls).toBe(expected);
-    expect(JSON.parse(response.headers.get('x-mmd-live')!).revision).toBe(expected===1?0:1);
+    expect(JSON.parse(response.headers.get('x-aw-live')!).revision).toBe(expected===1?0:1);
     expect(activity).toEqual([true,false]);
     expect(Reflect.get(hub,'listeners').size).toBe(0);
     expect(Reflect.get(hub,'descendants').size).toBe(0);
@@ -50,7 +50,7 @@ describe('automatic live server functions', () => {
       id:'snapshot',path:'/_fn/snapshot',method:'GET',parameters:[],live:()=>['dashboard'],
       async handler(context){signal=context.request.signal;if(mode==='failure')throw new Error('Read failed');cancellation.abort();return 'discarded';},
     }])});
-    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{signal:cancellation.signal,headers:{'x-mmd-stream':'snapshot'}}));
+    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{signal:cancellation.signal,headers:{'x-aw-stream':'snapshot'}}));
     expect(response.status).toBe(500);expect(signal?.aborted).toBe(true);
     expect(activity).toEqual([true,false]);expect(Reflect.get(hub,'listeners').size).toBe(0);
   });
@@ -62,7 +62,7 @@ describe('automatic live server functions', () => {
       id:'snapshot',path:'/_fn/snapshot',method:'GET',parameters:[],live:()=>['dashboard'],handler:()=>1,
     }])});
     try{
-      const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-mmd-stream':'snapshot'}}));
+      const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-aw-stream':'snapshot'}}));
       expect(await response.json()).toBe(1);expect(Reflect.get(hub,'listeners').get(key).size).toBe(1);
       hub.invalidate(['dashboard']);expect(notifications).toBe(1);
     }finally{release();}
@@ -76,7 +76,7 @@ describe('automatic live server functions', () => {
       id:'snapshot',path:'/_fn/snapshot',method:'GET',parameters:[],live:()=>['dashboard'],
       async handler(){started.resolve();await finish.promise;return 1;},
     }])});
-    const response=router.fetch(new Request('https://app.test/_fn/snapshot',{signal:cancellation.signal,headers:{'x-mmd-stream':'snapshot'}}));
+    const response=router.fetch(new Request('https://app.test/_fn/snapshot',{signal:cancellation.signal,headers:{'x-aw-stream':'snapshot'}}));
     try{
       await started.promise;expect(Reflect.get(hub,'listeners').size).toBe(1);
       cancellation.abort();expect(Reflect.get(hub,'listeners').size).toBe(0);
@@ -109,18 +109,18 @@ describe('automatic live server functions', () => {
         return {[Symbol.asyncIterator](){return {async next(){return {done:false,value:attempt};},async return(){closed.push(attempt);return {done:true,value:undefined};}};}};
       },
     }])});
-    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-mmd-stream':'snapshot'}}));
+    const response=await router.fetch(new Request('https://app.test/_fn/snapshot',{headers:{'x-aw-stream':'snapshot'}}));
     expect(await response.json()).toBe(2);expect(closed).toEqual([1,2]);
   });
 
   it('negotiates v2 page text edits and starts reconnects with complete current HTML', async () => {
     const hub = new LiveHub(), key = hub.key(['board']);
     let count = 0;
-    const query = async () => ({ $mmd: 'page', version: 1, id: 'board',
+    const query = async () => ({ $aw: 'page', version: 1, id: 'board',
       html: `<section>${'Static content'.repeat(100)}<p>${count}</p></section>`,
       binding: { key: 'contract', inputs: [count] },
     });
-    const negotiated = () => new Request(url, { headers: { 'x-mmd-stream': 'live', 'x-mmd-live-patches': '2' } });
+    const negotiated = () => new Request(url, { headers: { 'x-aw-stream': 'live', 'x-aw-live-patches': '2' } });
     const reader = liveResponse(hub, key, negotiated(), query).body!.getReader();
     try {
       const first = await read(reader); expect(first.event).toBe('value');
@@ -182,7 +182,7 @@ describe('automatic live server functions', () => {
         async *handler() { yield 'first'; throw failure; } },
     ]));
     const response = await app.fetch(new Request('https://app.test/_fn/notes/answer', {
-      method: 'POST', headers: { 'x-mmd-stream': 'generator' },
+      method: 'POST', headers: { 'x-aw-stream': 'generator' },
     }));
     const reader = response.body!.getReader();
     try {
@@ -190,7 +190,7 @@ describe('automatic live server functions', () => {
       expect(await read(reader)).toEqual({ event: 'error', data: { message: 'Streaming function failed' } });
       expect(reports).toEqual([[failure, 'POST', '/_fn/notes/answer']]);
       expect((await reader.read()).done).toBe(true);
-      expect(response.headers.has('x-mmd-updates')).toBe(false);
+      expect(response.headers.has('x-aw-updates')).toBe(false);
     } finally { await reader.cancel(); }
   });
 
@@ -231,7 +231,7 @@ describe('automatic live server functions', () => {
   it('negotiates patch delivery per connection without changing legacy full snapshots or subscriber isolation', async () => {
     const hub = new LiveHub(), key = hub.key(['notes']);
     const state = { count: 0, padding: 'unchanged'.repeat(200) };
-    const patchedRequest = new Request(url, { headers: { 'x-mmd-stream': 'live', 'x-mmd-live-patches': '1' } });
+    const patchedRequest = new Request(url, { headers: { 'x-aw-stream': 'live', 'x-aw-live-patches': '1' } });
     const patched = liveResponse(hub, key, patchedRequest, async () => ({ ...state, owner: 'Ada' })).body!.getReader();
     const legacy = liveResponse(hub, key, request(), async () => ({ ...state, owner: 'Grace' })).body!.getReader();
     try {
@@ -275,7 +275,7 @@ describe('automatic live server functions', () => {
         } },
     ]));
     const readers = await Promise.all(['overview', 'detail?id=one', 'detail?id=two'].map(async path =>
-      (await app.fetch(new Request('https://app.test/_fn/tree/' + path, { headers: { 'x-mmd-stream': 'live' } }))).body!.getReader(),
+      (await app.fetch(new Request('https://app.test/_fn/tree/' + path, { headers: { 'x-aw-stream': 'live' } }))).body!.getReader(),
     ));
     try {
       await Promise.all(readers.map(read));
@@ -286,7 +286,7 @@ describe('automatic live server functions', () => {
       }));
       expect(await posted.json()).toEqual({ user: 'writer', text: 'hello', expeditionId: 'one' });
       expect(updateArguments).toEqual(['writer', 'hello', 'one']);
-      expect(JSON.parse(posted.headers.get('x-mmd-updates')!)).toEqual([
+      expect(JSON.parse(posted.headers.get('x-aw-updates')!)).toEqual([
         expect.objectContaining({ key: '["notes","one"]', revision: 1 }),
       ]);
       expect((await read(readers[0]!)).data.value).toEqual({ one: 1, two: 0 });
@@ -313,14 +313,14 @@ describe('automatic live server functions', () => {
         async handler({ services }) { return { value: ++services.rows.value }; } },
     ];
     install(app, createServerFunctionRoutes(definitions));
-    expect((await app.fetch(new Request(url, { headers: { 'x-mmd-stream': 'live' } }))).status).toBe(401);
+    expect((await app.fetch(new Request(url, { headers: { 'x-aw-stream': 'live' } }))).status).toBe(401);
     const ada = (await app.fetch(request())).body!.getReader();
     const grace = (await app.fetch(request('Grace'))).body!.getReader();
     expect((await read(ada)).data.value).toEqual({ owner: 'Ada', value: 0 });
     expect((await read(grace)).data.value).toEqual({ owner: 'Grace', value: 0 });
     const posted = await app.fetch(new Request('https://app.test/_fn/notes/postNote', { method: 'POST', headers: { 'x-user': 'Writer' } }));
     expect(await posted.json()).toEqual({ value: 1 });
-    expect(JSON.parse(posted.headers.get('x-mmd-updates')!)[0].revision).toBe(1);
+    expect(JSON.parse(posted.headers.get('x-aw-updates')!)[0].revision).toBe(1);
     const updated = await read(ada);
     expect(updated.data.value).toEqual({ owner: 'Ada', value: 1 });
     expect(updated.data.stamp.revision).toBe(1);
@@ -365,11 +365,11 @@ describe('automatic live server functions', () => {
       { id: 'fail', method: 'POST', path: '/_fn/live/fail', parameters: [], updates: () => ['value', 42], handler: async () => new Response(null, { status: 400 }) },
     ]);
     install(app, routes);
-    const reader = (await app.fetch(new Request('https://app.test/_fn/live/get', { headers: { 'x-mmd-stream': 'live' } }))).body!.getReader();
+    const reader = (await app.fetch(new Request('https://app.test/_fn/live/get', { headers: { 'x-aw-stream': 'live' } }))).body!.getReader();
     expect((await read(reader)).data.stamp.revision).toBe(0);
-    expect((await app.fetch(new Request('https://app.test/_fn/live/fail', { method: 'POST' }))).headers.has('x-mmd-updates')).toBe(false);
+    expect((await app.fetch(new Request('https://app.test/_fn/live/fail', { method: 'POST' }))).headers.has('x-aw-updates')).toBe(false);
     const saved = await app.fetch(new Request('https://app.test/_fn/live/save', { method: 'POST', body: JSON.stringify('42') }));
-    expect(JSON.parse(saved.headers.get('x-mmd-updates')!)[0].key).toBe('["value",42]');
+    expect(JSON.parse(saved.headers.get('x-aw-updates')!)[0].key).toBe('["value",42]');
     expect((await read(reader)).data.stamp.revision).toBe(1);
     await reader.cancel();
   });
@@ -384,14 +384,14 @@ describe('automatic live server functions', () => {
       { id: 'first', method: 'GET', path: '/_fn/live/first', parameters: [],
         async *handler({ request }) { try { yield 1; await new Promise<void>(resolve => request.signal.addEventListener('abort', () => resolve(), { once: true })); } finally { returned++; } } },
     ]));
-    const initial = await app.fetch(new Request('https://app.test/_fn/live/get', { headers: { 'x-mmd-stream': 'snapshot' } }));
+    const initial = await app.fetch(new Request('https://app.test/_fn/live/get', { headers: { 'x-aw-stream': 'snapshot' } }));
     expect(await initial.json()).toEqual(['initial']);
-    expect(initial.headers.has('x-mmd-live')).toBe(true);
-    const first = await app.fetch(new Request('https://app.test/_fn/live/first', { headers: { 'x-mmd-stream': 'snapshot' } }));
+    expect(initial.headers.has('x-aw-live')).toBe(true);
+    const first = await app.fetch(new Request('https://app.test/_fn/live/first', { headers: { 'x-aw-stream': 'snapshot' } }));
     expect(await first.json()).toBe(1);
     await Promise.resolve();
     expect(returned).toBe(1);
-    const reader = (await app.fetch(new Request('https://app.test/_fn/live/answer', { method: 'POST', headers: { 'x-mmd-stream': 'generator' } }))).body!.getReader();
+    const reader = (await app.fetch(new Request('https://app.test/_fn/live/answer', { method: 'POST', headers: { 'x-aw-stream': 'generator' } }))).body!.getReader();
     expect((await read(reader)).data.value).toBe('a');
     expect((await read(reader)).data.value).toBe('ab');
     expect((await read(reader)).event).toBe('done');
@@ -408,11 +408,11 @@ describe('automatic live server functions', () => {
       { id: 'save', method: 'POST', path: '/_fn/generator/save', parameters: [], updates: () => ['notes', 'one'],
         async *handler() { yield 'starting'; value = 1; yield 'saved'; } },
     ]));
-    const overview = (await app.fetch(new Request('https://app.test/_fn/generator/overview', { headers: { 'x-mmd-stream': 'live' } }))).body!.getReader();
+    const overview = (await app.fetch(new Request('https://app.test/_fn/generator/overview', { headers: { 'x-aw-stream': 'live' } }))).body!.getReader();
     let mutation: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
       expect((await read(overview)).data.value).toBe(0);
-      mutation = (await app.fetch(new Request('https://app.test/_fn/generator/save', { method: 'POST', headers: { 'x-mmd-stream': 'generator' } }))).body!.getReader();
+      mutation = (await app.fetch(new Request('https://app.test/_fn/generator/save', { method: 'POST', headers: { 'x-aw-stream': 'generator' } }))).body!.getReader();
       expect((await read(mutation)).data.value).toBe('starting');
       expect(queries).toBe(1);
       expect((await read(mutation)).data.value).toBe('saved');

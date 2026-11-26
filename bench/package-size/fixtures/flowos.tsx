@@ -1,7 +1,7 @@
 // A small dashboard supplied by the user (2026-10-27) as an emitted-size check:
 // sources, Group/suspend, lists of components, forms, refs, effects and a timer.
-import { mount } from '@memoized-dom/runtime'
-import { Group, $fetch, $read, $track } from '@memoized-dom/data'
+import { mount } from '@auwla/runtime'
+import { Group, $fetch, $read, $track } from '@auwla/data'
 
 type Todo = { id: number; title: string; done: boolean; priority: 'low' | 'high' }
 type Expense = { id: number; label: string; amount: number; category: string }

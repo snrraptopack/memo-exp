@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generate } from 'css-tree';
 import type { Window } from 'happy-dom';
-import { compileModulesDetailed } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla, normalize } from '../src';
+import { auwlaSource, normalize } from '../src';
 import { parseStylesheet } from '../src/styles/syntax';
 import { createCssSession } from '../src/styles/tooling';
 import fixtures from '../../../wiki2/spec/style-groups.cases.json';
@@ -55,7 +55,7 @@ it('keeps group property/value completion, hover and independent diagnostics at 
   expect(createCssSession(invalid, 'file:///Card.auwla')!.diagnostics()).toContainEqual(expect.objectContaining({
     code: 'CSS2001', range: { start: { line: 3, character: 2 }, end: { line: 3, character: 10 } },
   }));
-  expect(() => compileModulesDetailed({ './Card.auwla': invalid.replace('    padd\r\n', '') }, { languages: [auwla] }))
+  expect(() => compileModulesDetailed({ './Card.auwla': invalid.replace('    padd\r\n', '') }, { languages: [auwlaSource] }))
     .toThrow('./Card.auwla:4:3');
 });
 
@@ -98,8 +98,8 @@ afterEach(() => {
 for (const optimize of [true, false]) {
   it(`runs the self-contained grouped app at viewport boundaries, optimize=${optimize}`, async () => {
     const build = await Bun.build({
-      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@memoized-dom/*'],
-      plugins: [memoizedDom({ root, client: './main.ts', languages: [auwla], optimize })],
+      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@auwla/*'],
+      plugins: [auwla({ root, client: './main.ts', languages: [auwlaSource], optimize })],
     });
     expect(build.success).toBe(true);
     const css = await build.outputs.find((output) => output.path.endsWith('.css'))!.text();
@@ -109,7 +109,7 @@ for (const optimize of [true, false]) {
     expect(code).not.toContain('matchMedia');
     const module = toModuleFunction(code);
     const imports = module.specifiers.map((specifier) => {
-      expect(specifier).toBe('@memoized-dom/runtime');
+      expect(specifier).toBe('@auwla/runtime');
       return runtime;
     });
 

@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
+import type { ErrorPolicyComponentProps } from '@auwla/data';
 
 interface Health {
   ok: boolean;

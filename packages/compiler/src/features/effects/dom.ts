@@ -8,7 +8,7 @@ import { expression, statement, stringLiteral } from '../../core/emit/quote';
 
 export function emitLifecycleCalls(plan: ModulePlan, names: Names, runtime: string, data?: string) {
   const replacements = new Map<Node, Node>();
-  const moduleOwner = stringLiteral(`mmd:effects:${plan.module.path}`);
+  const moduleOwner = stringLiteral(`aw:effects:${plan.module.path}`);
   for (const { call, kind, inputs, owner } of plan.effects.calls) {
     const parent = owner === null ? moduleOwner : expression('$$id', { id: names.of(owner, '_id') });
     const args = b.ArrayExpression({ elements: call.arguments });

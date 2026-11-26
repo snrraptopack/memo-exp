@@ -2,7 +2,7 @@
  * The navigation benchmark's app: ten component routes, a route with a parameter, and state the
  * app passes to every page, so a prop change reaches the page on screen.
  */
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 
 function Page({ name, count }: { name: string; count: number }) {
   return (

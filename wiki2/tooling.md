@@ -45,7 +45,7 @@ Generated nodes must not acquire fabricated authored declarations. Check both
 reads and writes for refs and bindings. A diagnostic mapped near an expression
 is not sufficient evidence that rename or completion edits are safe.
 
-`projectForChecking()` is exported through `@memoized-dom/jsx-plus/checking`.
+`projectForChecking()` is exported through `@auwla/jsx-plus/checking`.
 It imports `normalize()` directly, retaining standard TSX and exact copied-span
 mappings without loading the production compiler facade. Protocol mappings are
 verbatim tuples; generated syntax has no editable counterpart. TypeScript's
@@ -217,7 +217,7 @@ Implemented layout (other editor adapters remain planned):
 
 | Layer | Where | Shared by |
 | --- | --- | --- |
-| Normalizer and checking projection | Existing `packages/jsx-plus/src/`; checking export `@memoized-dom/jsx-plus/checking` | Builds and editor integrations; no editor SDK imports |
+| Normalizer and checking projection | Existing `packages/jsx-plus/src/`; checking export `@auwla/jsx-plus/checking` | Builds and editor integrations; no editor SDK imports |
 | Content-mapper server | Existing `packages/jsx-plus/src/mapper/server.ts`, registered in the package manifest | Compatible TypeScript hosts; no VS Code activation dependency |
 | Editor metadata | `packages/jsx-plus/src/editor/registration.ts`, export `./editor` | Language id, extensions and local mapper contribution for any compatible host |
 | Highlighting assets | `packages/jsx-plus/editor-assets/`, transformation `src/editor/grammar.ts` (`./editor/grammar`) | Standalone TSX-derived TextMate grammar and comment/bracket configuration |
@@ -249,7 +249,7 @@ only the adapter and emits shared assets into `dist/`; it does not bundle the
 compiler, mapper process or Bun into a self-contained VSIX.
 
 The local VSIX excludes workspace dependencies. Installed activation resolves
-`@memoized-dom/jsx-plus` from open file-based workspace folders, with an
+`@auwla/jsx-plus` from open file-based workspace folders, with an
 adapter-directory fallback for development hosts (`src/mapper-package.ts`). Its
 regression test places the simulated extension outside the checkout and resolves
 the actual task-board workspace. Other projects need the shared package installed;
@@ -264,7 +264,7 @@ with an action invoking the native provider's own version picker. The command
 palette is Ctrl+Shift+P with a leading `>`, not the file picker.
 
 The `./types` declaration export imports the existing framework type contract.
-Projects enable it once with `compilerOptions.types: ["@memoized-dom/jsx-plus/types"]`
+Projects enable it once with `compilerOptions.types: ["@auwla/jsx-plus/types"]`
 and preserve markup with `jsx: "preserve"`. The counter's examples config inherits
 that setup; new top-level `.auwla` files are included without per-file type imports.
 Native TypeScript diagnostics still use the term JSX because they check the TSX

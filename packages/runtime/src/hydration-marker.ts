@@ -23,23 +23,29 @@ function markerIdentity(payload: string): string | null {
   return identity.length === 0 || identity.includes('>') ? null : identity;
 }
 
+/** Every marker comment starts with this, then its kind and a colon: `aw:r:`. */
+const PREFIX = 'aw:';
+/** Where a marker's kind, and then its payload, start. */
+const KIND_AT = PREFIX.length;
+const PAYLOAD_AT = KIND_AT + 2;
+
 /** Ordinary mount needs only a root identity, not the region marker protocol. */
 export function parseRootHydrationIdentity(data: string): string | null {
-  if (!data.startsWith('mmd:r:')) return null;
-  return markerIdentity(data.slice(6));
+  if (!data.startsWith(`${PREFIX}r:`)) return null;
+  return markerIdentity(data.slice(PAYLOAD_AT));
 }
 
 /** Parse one protocol comment body. Unrelated comments return null. */
 export function parseHydrationMarker(data: string): HydrationMarker | null {
-  if (data === '/mmd') return { type: 'close' };
-  if (!data.startsWith('mmd:') || data.length < 7) return null;
-  const kind = data[4];
+  if (data === '/aw') return { type: 'close' };
+  if (!data.startsWith(PREFIX) || data.length <= PAYLOAD_AT) return null;
+  const kind = data[KIND_AT];
   if (
-    data[5] !== ':' ||
+    data[KIND_AT + 1] !== ':' ||
     (kind !== 'r' && kind !== 'c' && kind !== 'g' &&
       kind !== 'l' && kind !== 'w' && kind !== 'd')
   ) return null;
-  const payload = data.slice(6);
+  const payload = data.slice(PAYLOAD_AT);
   const identity = markerIdentity(payload);
   if (identity === null) return null;
   const attribute = identity.length === payload.length ? undefined : payload.slice(identity.length + 3);

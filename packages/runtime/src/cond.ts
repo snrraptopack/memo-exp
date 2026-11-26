@@ -43,11 +43,11 @@ export function createCondRegion(
   branches: readonly (CondBranchFactory | null)[],
   before?: Node,
 ): CondRegion {
-  // An opening `mmd:g` comment before the branch content and a `/mmd` close
+  // An opening `aw:g` comment before the branch content and a `/aw` close
   // after it. The close anchor is the stable insertion point for swaps.
   const environment = getActiveEnvironment();
-  const openAnchor = environment.document.createComment(`mmd:g:${id}`);
-  const anchor = environment.document.createComment('/mmd');
+  const openAnchor = environment.document.createComment(`aw:g:${id}`);
+  const anchor = environment.document.createComment('/aw');
   parent.insertBefore(openAnchor, before ?? null);
   parent.insertBefore(anchor, before ?? null);
   // Each branch is numbered under this region, whenever it is built (`adoption.ts`).
@@ -59,7 +59,7 @@ export function createCondRegion(
 
   function report(errors: unknown[]): void {
     if (errors.length === 1) throw errors[0];
-    if (errors.length > 1) throw new AggregateError(errors, `[memo-dom] conditional '${id}' disposal failed`);
+    if (errors.length > 1) throw new AggregateError(errors, `[auwla] conditional '${id}' disposal failed`);
   }
 
   // A child region can insert nodes after this branch's initial node snapshot.

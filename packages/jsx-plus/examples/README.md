@@ -7,7 +7,7 @@ These folders are for trying things out, and you can change them freely: no test
 `tests/fixtures/apps/`, taken when the test was written. Where a section below names a test, it
 tests that copy, not this folder.
 
-The example configs enable `@memoized-dom/jsx-plus/types` once through
+The example configs enable `@auwla/jsx-plus/types` once through
 `compilerOptions.types`, reusing the existing element/event/ref declarations.
 The counter has no per-file JSX type import. `examples/tsconfig.json` includes
 top-level `.auwla` files, so new modules there receive the same types. Configured
@@ -134,7 +134,7 @@ re-export of `./NoteList` with no extension. The form reports through an `onAdd`
 prop; the list removes through `onRemove`, with a direct `if` for the empty state
 and a direct `for` for the rows. [notes/notes.ts](notes/notes.ts) is a TypeScript
 helper with module state. Its `index.html` loads `/main.ts`, so the folder also
-runs under Vite with `memoizedDom({ clientEntry: 'main.ts' })`: `.auwla` needs
+runs under Vite with `auwla({ clientEntry: 'main.ts' })`: `.auwla` needs
 no import or option.
 `tests/modules.test.ts` and `tests/vite.test.ts` build and run a copy of it (`tests/fixtures/apps/notes`).
 
@@ -198,14 +198,14 @@ server-backed `$routed` pages. `--build` builds and exits.
   server and its result travels with the page, so the browser adopts the list without asking again.
 - [directory/src/Person.auwla](directory/src/Person.auwla) reads `#server/people`
   (`server/people.auwla`), a server-only module in the server folder, inside `$routed`, so the preparation runs on the server:
-  during the render for a page the server serves, and through `POST /_memoized/routed` after a
+  during the render for a page the server serves, and through `POST /_aw/routed` after a
   link click. The client bundle never contains it.
 - [directory/server/status.auwla](directory/server/status.auwla) is ordinary backend code in
   `.auwla`: a Hono app using `node:crypto`, mounted by `server.ts` at `GET /api/status`. Code in
   the server folder compiles as plain code, exactly as written.
 - `server.ts` and `server/define.ts` stay TypeScript.
 
-The preview also writes `.memoized/server-functions.d.ts` (ignored by git), which types
+The preview also writes `.auwla/server-functions.d.ts` (ignored by git), which types
 `#server-functions` for the editor, as the Vite plugin does. Run it once before checking:
 
 ```text
@@ -218,7 +218,7 @@ module", because it loads a mapped file only when the import names its extension
 never applies to a relative import. An alias can leave it out: the tsconfig maps `#server/*` to
 `./server/*` and then `./server/*.auwla`, so `#server/people` type-checks.
 `tests/server.test.ts` builds a copy of it (`tests/fixtures/apps/directory`) and drives it in both modes. Its `index.html` is
-the page for Vite: `memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts',
+the page for Vite: `auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts',
 server: 'server' })` builds and serves it full-stack, as
 `tests/vite.test.ts` checks.
 

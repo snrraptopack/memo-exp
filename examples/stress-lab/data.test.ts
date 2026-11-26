@@ -16,9 +16,9 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compileModules } from '@memoized-dom/compiler';
-import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@memoized-dom/data';
-import { _internals, resetScheduler, setScheduler, unregister } from '@memoized-dom/runtime/testing';
+import { compileModules } from '@auwla/compiler';
+import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@auwla/data';
+import { _internals, resetScheduler, setScheduler, unregister } from '@auwla/runtime/testing';
 
 interface DataCase {
   name: string;
@@ -457,7 +457,7 @@ for (const [index, testCase] of cases.entries()) {
       Object.entries({ './App.tsx': testCase.app, ...testCase.modules })
         .map(([id, source]) => [prefix + id.slice(2), source])),
       // Same runtime instance as the synchronous scheduler installed below.
-      { runtimePath: '@memoized-dom/runtime/testing' });
+      { runtimePath: '@auwla/runtime/testing' });
     const directory = join(import.meta.dirname, 'out', 'data');
     for (const [file, code] of Object.entries(output)) {
       mkdirSync(join(directory, file, '..'), { recursive: true });

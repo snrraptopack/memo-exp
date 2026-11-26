@@ -33,8 +33,12 @@ describe.each(['source', 'package'] as const)('optional package capabilities: %s
   it('keeps server JSON independent of rendering and request-host initialization', async () => {
     const result = await measureCapability('server-json', graph);
     expect(result.code).not.toContain('node:async_hooks');
-    expect(result.code).not.toContain('memoized-dom:server-context');
-    expect(result.inputs.every(input => input.path === '<stdin>' || /\/server\/(?:src|dist)\/json\.(?:ts|js)$/.test(input.path))).toBe(true);
+    expect(result.code).not.toContain('auwla:server-context');
+    // `json()` itself, and since D6 its development check that a value reaches the browser whole
+    // (`json-check.ts`, with data's `jsonLoss`, which imports nothing): neither renders nor sets up
+    // a request host.
+    const allowed = /\/server\/(?:src\/json(?:-check)?\.ts|dist\/[^/]+\.js)$|\/data\/(?:src\/json-loss\.ts|dist\/(?:chunks\/)?json-loss[^/]*\.js)$/;
+    expect(result.inputs.filter(input => input.path !== '<stdin>' && !allowed.test(input.path))).toEqual([]);
     const server = api<{ json(value: object): Response }>(result.code);
     expect(await server.json({ name: 'Ada' }).json()).toEqual({ name: 'Ada' });
   });

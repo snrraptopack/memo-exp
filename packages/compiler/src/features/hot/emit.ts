@@ -8,8 +8,8 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import { statement, stringLiteral } from '../../core/emit/quote';
 
-const DEFAULT_HOT_RUNTIME_PATH = '@memoized-dom/runtime/hot';
-const MODULE_EFFECTS = 'mmd:effects:';
+const DEFAULT_HOT_RUNTIME_PATH = '@auwla/runtime/hot';
+const MODULE_EFFECTS = 'aw:effects:';
 
 type Program = Extract<Node, { type: 'Program' }>;
 
@@ -35,7 +35,7 @@ export function addHotRuntime(tree: Program, module: HotModule, hotRuntimePath =
   if (!usesHot) {
     return;
   }
-  const hot = freshName(tree, '__mmd_hot');
+  const hot = freshName(tree, '__aw_hot');
   const body: Statement[] = [];
   for (const node of statements) {
     const owner = moduleEffectScope(node);
@@ -55,7 +55,7 @@ export function addHotRuntime(tree: Program, module: HotModule, hotRuntimePath =
   tree.body = body as typeof tree.body;
 }
 
-/** `const _effects = _MD.createEffectScope("mmd:effects:./store.ts", …)`: its owner, or null. */
+/** `const _effects = _MD.createEffectScope("aw:effects:./store.ts", …)`: its owner, or null. */
 function moduleEffectScope(node: Node): string | null {
   if (!is.VariableDeclaration(node) || node.declarations.length !== 1) {
     return null;

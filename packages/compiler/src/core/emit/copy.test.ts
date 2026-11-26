@@ -13,7 +13,7 @@ it('prints an optional chain whose top a rewrite replaced, as the expression it 
   // may wait, so the chain's optional link is tested first, inside the guard of `await`.
   const output = compileModules({
     './src/session.ts': `
-      import { $read, $track } from '@memoized-dom/data';
+      import { $read, $track } from '@auwla/data';
       import { getMe, logout } from '#server-functions';
       export const me = getMe();
       export function signedIn(): void { $track(me).refresh(); }

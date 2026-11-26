@@ -60,7 +60,7 @@ export function DashboardView() {
             Engineering Telemetry & Hub
           </h1>
           <p className="text-sm text-ink-soft mt-1 max-w-2xl">
-            Real-world compiler-driven reactive dashboard powered by Memoized DOM, connected live to GitHub APIs and background workers.
+            Real-world compiler-driven reactive dashboard powered by Auwla, connected live to GitHub APIs and background workers.
           </p>
         </div>
 

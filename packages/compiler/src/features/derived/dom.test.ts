@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yuku';
 import { findAll } from '../../core/syntax';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 async function compile(source: string, optimize = true) {
-  const code = compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing', optimize })['./App.tsx']!;
+  const code = compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing', optimize })['./App.tsx']!;
   const parsed = parse(code, { lang: 'js', sourceType: 'module' });
   expect(parsed.diagnostics).toEqual([]);
   expect(findAll(parsed.program, 'TryStatement')).toHaveLength(0);

@@ -1,12 +1,12 @@
 import { afterEach, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { compileModulesDetailed, createProject, fileSystemHost } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed, createProject, fileSystemHost } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
 import { renderToString } from '../../server/src/index';
-import { auwla, normalize } from '../src';
+import { auwlaSource, normalize } from '../src';
 import { authoredOffset } from '../src/source';
 import { createCssSession } from '../src/styles/tooling';
 import { projectForChecking } from '../src/checking/project';
@@ -23,9 +23,9 @@ for (const fixture of cases.cases) {
       return;
     }
     const result = normalize(fixture.source);
-    const stylesheet = result.stylesheet!.trim().replace(/data-mmd-s-[\w-]+/g, 'SCOPE');
+    const stylesheet = result.stylesheet!.trim().replace(/data-aw-s-[\w-]+/g, 'SCOPE');
     expect(stylesheet).toBe(fixture.stylesheet!);
-    expect(result.code.match(/data-mmd-s-[\w-]+=/g) ?? []).toHaveLength(fixture.elements!);
+    expect(result.code.match(/data-aw-s-[\w-]+=/g) ?? []).toHaveLength(fixture.elements!);
   });
 }
 
@@ -51,7 +51,7 @@ function execute(code: string): Record<string, unknown> {
     if (specifier.endsWith('.css')) {
       return {};
     }
-    expect(specifier).toBe('@memoized-dom/runtime');
+    expect(specifier).toBe('@auwla/runtime');
     return runtime;
   });
   const exports: Record<string, unknown> = {};
@@ -62,20 +62,20 @@ function execute(code: string): Record<string, unknown> {
 }
 
 function scopeAttributes(element: Element): string[] {
-  return element.getAttributeNames().filter((name) => name.startsWith('data-mmd-s-')).sort();
+  return element.getAttributeNames().filter((name) => name.startsWith('data-aw-s-')).sort();
 }
 
 for (const optimize of [true, false]) {
   it(`runs the real multi-file scope gallery and keeps class updates independent, optimize=${optimize}`, async () => {
     const result = await Bun.build({
-      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@memoized-dom/*'],
-      plugins: [memoizedDom({ root, client: './main.ts', languages: [auwla], optimize })],
+      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@auwla/*'],
+      plugins: [auwla({ root, client: './main.ts', languages: [auwlaSource], optimize })],
     });
     expect(result.success).toBe(true);
     const css = await result.outputs.find((output) => output.path.endsWith('.css'))!.text();
     expect(css).not.toContain('@use');
     expect(css).not.toContain('@.');
-    expect(css).toContain(':where([data-mmd-s-');
+    expect(css).toContain(':where([data-aw-s-');
     applyCss(css);
 
     const container = document.createElement('div');
@@ -132,7 +132,7 @@ for (const optimize of [true, false]) {
         </main>
       );
     }`;
-    const result = compileModulesDetailed({ './Slots.auwla': source }, { languages: [auwla], optimize });
+    const result = compileModulesDetailed({ './Slots.auwla': source }, { languages: [auwlaSource], optimize });
     applyCss(result.css!['./Slots.auwla.css']!);
     const { App } = execute(result.output['./Slots.auwla']!);
     const container = document.createElement('div');
@@ -154,12 +154,12 @@ it('preserves authored mappings, checking scopes and markers across CSS-only edi
     expect(authoredOffset(normalized.mappings, offset)).toBe(source.indexOf(text));
   }
   const changed = normalizeForLanguage(source.replace('color: teal;', 'color: rebeccapurple;'), './Cards.auwla');
-  const markers = (code: string) => [...new Set(code.match(/data-mmd-s-[\w-]+/g))].sort();
+  const markers = (code: string) => [...new Set(code.match(/data-aw-s-[\w-]+/g))].sort();
   expect(markers(normalized.code)).toEqual(markers(changed.code));
   const checking = projectForChecking(source, './Cards.auwla');
   expect(checking.diagnostics ?? []).toEqual([]);
   expect(checking.text).not.toContain('@use');
-  expect(checking.text).not.toContain('data-mmd-s-');
+  expect(checking.text).not.toContain('data-aw-s-');
 });
 
 it('keeps native selector specificity, ancestor qualifiers, pseudo-elements and grouping', () => {
@@ -172,9 +172,9 @@ it('keeps native selector specificity, ancestor qualifiers, pseudo-elements and 
   export function App() { return <main class="card"><h1 class="title">"Title"</h1></main>; }`;
   const css = normalize(source).stylesheet!;
   expect(css).toContain('/* native values stay unchanged */');
-  expect(css).toMatch(/body.dark \.card:hover:where\(\[data-mmd-s-[\w-]+\]\)/);
-  expect(css).toMatch(/\.card:where\(\[data-mmd-s-[\w-]+\]\)::before/);
-  expect(css).toMatch(/&>\.title:where\(\[data-mmd-s-[\w-]+\]\)/);
+  expect(css).toMatch(/body.dark \.card:hover:where\(\[data-aw-s-[\w-]+\]\)/);
+  expect(css).toMatch(/\.card:where\(\[data-aw-s-[\w-]+\]\)::before/);
+  expect(css).toMatch(/&>\.title:where\(\[data-aw-s-[\w-]+\]\)/);
   expect(css).toContain('@media (min-width: 40rem)');
   expect(css).toContain('--future: custom(1); content: "a;b";');
 });
@@ -188,14 +188,14 @@ it('leaves ordinary cascade specificity intact and does not forward private attr
     <style global>.title {color:navy}</style>
     return <main><h1 class="title">"Title"</h1><Child /></main>;
   }`;
-  const result = compileModulesDetailed({ './App.auwla': source }, { languages: [auwla] });
+  const result = compileModulesDetailed({ './App.auwla': source }, { languages: [auwlaSource] });
   applyCss(result.css!['./App.auwla.css']!);
   const { App } = execute(result.output['./App.auwla']!);
   const container = document.createElement('div');
   document.body.append(container);
   applications.push(runtime.mount(container, App as () => unknown));
   expect(getComputedStyle(container.querySelector('.title')!).color).toBe('navy');
-  expect(container.querySelector('[data-child]')!.getAttribute('data-child')).not.toContain('data-mmd-s-');
+  expect(container.querySelector('[data-child]')!.getAttribute('data-child')).not.toContain('data-aw-s-');
 });
 
 it('keeps external ancestor qualifiers equivalent under native nesting and scopes inherited declarations in order', () => {
@@ -211,7 +211,7 @@ it('keeps external ancestor qualifiers equivalent under native nesting and scope
     }
   </style>
   export function App(){ return <h1 class="title">"Title"</h1>; }`;
-  const css = normalize(source).stylesheet!.replace(/data-mmd-s-[\w-]+/g, 'SCOPE');
+  const css = normalize(source).stylesheet!.replace(/data-aw-s-[\w-]+/g, 'SCOPE');
   expect(css).toContain('body.dark {');
   expect(css).not.toContain('body.dark:where');
   expect(css).toContain('& .title:where([SCOPE]) {color:teal}');
@@ -224,21 +224,21 @@ it('keeps external ancestor qualifiers equivalent under native nesting and scope
   expect(css.indexOf('color: green')).toBeLessThan(css.indexOf('color:navy'));
   expect(createCssSession(`<style global>${css}</style>`, 'file:///App.auwla')!.diagnostics()).toEqual([]);
   const implicit = normalize(source.replaceAll('& .title', '.title').replaceAll('& .note', '.note')).stylesheet!
-    .replace(/data-mmd-s-[\w-]+/g, 'SCOPE');
+    .replace(/data-aw-s-[\w-]+/g, 'SCOPE');
   expect(implicit).toBe(css.replaceAll('& .title', '.title').replaceAll('& .note', '.note'));
   expect(() => normalize('<style>.a { & .b {color:red}</style>')).toThrow('A local style requires a closing }');
 });
 
 it('accepts implicit local nesting without misreading type/pseudo selectors as declarations', () => {
   for (const css of ['.a { .b {color:red} }', '.a { h2:hover {color:red} color:green; }']) {
-    expect(normalize(`<style>${css}</style>`).stylesheet).toContain(':where([data-mmd-s-');
+    expect(normalize(`<style>${css}</style>`).stylesheet).toContain(':where([data-aw-s-');
     expect(normalize(`<style global>${css}</style>`).stylesheet).toBe(css);
   }
   const css = '.a { --future:{nested:tokens}; content:"{literal}"; background:url("{icon}.svg"); }';
   expect(normalize(`<style>${css}</style>`).stylesheet).toContain('--future:{nested:tokens}');
   const conditional = normalize('<style>.card { color:red @.loading:blue; & .title {color:teal} }</style>').stylesheet!;
   expect(conditional).not.toContain('@.');
-  expect(conditional).toMatch(/&:where\(\[data-mmd-s-[\w-]+\]\)\.loading/);
+  expect(conditional).toMatch(/&:where\(\[data-aw-s-[\w-]+\]\)\.loading/);
   expect(createCssSession(`<style global>${conditional}</style>`, 'file:///App.auwla')!.diagnostics()).toEqual([]);
 });
 
@@ -253,7 +253,7 @@ it('keeps intentional document targets reachable while scoping mixed and descend
     :not(body), :has(body) {border:0;}
   </style>
   export function App(){ return <section class="card"><h1 class="title">"Title"</h1></section>; }`;
-  const css = normalize(source).stylesheet!.replace(/data-mmd-s-[\w-]+/g, 'SCOPE');
+  const css = normalize(source).stylesheet!.replace(/data-aw-s-[\w-]+/g, 'SCOPE');
   expect(css).toContain(':root {--accent:navy;}');
   expect(css).toContain('html[lang],body.dark,.card:where([SCOPE])');
   expect(css).toContain('body .title:where([SCOPE])');
@@ -272,7 +272,7 @@ it('propagates explicit document subjects through nested & without unscoping des
       @media (min-width:1px) {margin:0;}
     }
   </style>`;
-  const css = normalize(source).stylesheet!.replace(/data-mmd-s-[\w-]+/g, 'SCOPE');
+  const css = normalize(source).stylesheet!.replace(/data-aw-s-[\w-]+/g, 'SCOPE');
   expect(css).toContain('&:where([SCOPE],body.dark){');
   expect(css).toContain('&.ready:where([SCOPE],body.dark)');
   expect(css).toContain('.title:where([SCOPE])');
@@ -288,7 +288,7 @@ for (const optimize of [true, false]) {
       :is(body, .card) {padding:11px;}
     </style>
     export function App(){return <button class="card">"Visible button"</button>;}`;
-    const result = compileModulesDetailed({ './App.auwla': source }, { languages: [auwla], optimize });
+    const result = compileModulesDetailed({ './App.auwla': source }, { languages: [auwlaSource], optimize });
     applyCss(result.css!['./App.auwla.css']!);
     const { App } = execute(result.output['./App.auwla']!);
     const container = document.createElement('div');
@@ -313,7 +313,7 @@ it('uses the same static scope markers in server markup and client rendering, in
     <style>svg {color:teal} path {fill:currentColor}</style>
     return <svg viewBox="0 0 10 10"><path d="M0 0L10 10" /></svg>;
   }`;
-  const result = compileModulesDetailed({ './Icon.auwla': source }, { languages: [auwla] });
+  const result = compileModulesDetailed({ './Icon.auwla': source }, { languages: [auwlaSource] });
   const { App } = execute(result.output['./Icon.auwla']!);
   const component = App as () => Node;
   const html = renderToString(component);
@@ -357,13 +357,13 @@ it('rejects duplicate, missing, cyclic, nested and unresolved style uses at auth
 
 it('recognizes declaration placement without capturing DOM style elements or conditional CSS', () => {
   const arrow = 'export const Card = () => { <style>.title{color:teal}</style> return <h2 class="title">"Title"</h2>; };';
-  expect(normalize(arrow).stylesheet).toContain(':where([data-mmd-s-');
+  expect(normalize(arrow).stylesheet).toContain(':where([data-aw-s-');
   expect(() => normalize('function App(){ if(true){ <style>.a{color:red}</style> } return <div/>; }'))
     .toThrow('CSS1003');
   expect(() => normalize('function App(){ <style id="private">.a{}</style> return <div/>; }')).toThrow('CSS1001');
   const global = normalize('function App(){ <style global>body{color:red}</style> return <div/>; }');
   expect(global.stylesheet).toBe('body{color:red}');
-  expect(global.code).not.toContain('data-mmd-s-');
+  expect(global.code).not.toContain('data-aw-s-');
   const dom = normalize('const css = "body{color:red}"; export function App(){ return <style>css</style>; }');
   expect(dom.stylesheet).toBeUndefined();
   expect(dom.code).toContain('<style>{css}</style>');
@@ -417,7 +417,7 @@ it('offers CSS assistance in named and component blocks without treating @use as
 });
 
 it('delivers one scoped CSS companion per source module through the existing project', async () => {
-  const project = createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwla] });
+  const project = createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwlaSource] });
   const result = await project.build();
   expect(result.ok).toBe(true);
   if (!result.ok) throw result.error;
@@ -433,7 +433,7 @@ it('marks no head tag: in a <head> block they go to the document head, where no 
   </style>
   return <main class="page"><head><title>"Pricing"</title><meta name="description" content="Plans" /></head></main>;
 }`);
-  expect(result.code).toMatch(/<main class="page" data-mmd-s-[\w-]+="">/);
+  expect(result.code).toMatch(/<main class="page" data-aw-s-[\w-]+="">/);
   expect(result.code).toContain('<title>');
   expect(result.code).toContain('<meta name="description" content="Plans" />');
 });

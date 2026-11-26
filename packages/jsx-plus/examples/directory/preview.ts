@@ -1,6 +1,6 @@
 /**
  * A local preview of the directory example, rendered on the server (`../server-preview.ts`).
- * `--build` builds, writes `.memoized/server-functions.d.ts` and exits.
+ * `--build` builds, writes `.auwla/server-functions.d.ts` and exits.
  */
 import { serverPreview } from '../server-preview';
 

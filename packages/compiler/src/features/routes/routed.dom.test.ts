@@ -9,9 +9,9 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createDataRuntime, setActiveDataRuntime } from '@memoized-dom/data';
-import { createMemoryRouteHistory, createRouteRuntime, setActiveRouteRuntime, type RouteRuntime } from '@memoized-dom/router';
-import { prepareInitialRoutedRuntime, restoreRoutedPreparationState, serializeRoutedPreparationState } from '@memoized-dom/router/internal';
+import { createDataRuntime, setActiveDataRuntime } from '@auwla/data';
+import { createMemoryRouteHistory, createRouteRuntime, setActiveRouteRuntime, type RouteRuntime } from '@auwla/router';
+import { prepareInitialRoutedRuntime, restoreRoutedPreparationState, serializeRoutedPreparationState } from '@auwla/router/internal';
 import { compileModules } from '../../pipeline';
 
 let sequence = 0;
@@ -42,12 +42,12 @@ async function load(body: string): Promise<void> {
   const file = join(directory, `case-${sequence++}.js`);
   writeFileSync(file, compileModules({
     './App.tsx': `
-      import { $fetch, $read } from '@memoized-dom/data';
+      import { $fetch, $read } from '@auwla/data';
       export function App() {
         const items = $routed(({ routeState, params }) => { ${body} });
         return <main route="/items/:id">{items.map((item) => <p>{item.name}</p>)}</main>;
       }`,
-  }, { runtimePath: '@memoized-dom/runtime/testing', routedEnvironment: 'server' })['./App.tsx']!);
+  }, { runtimePath: '@auwla/runtime/testing', routedEnvironment: 'server' })['./App.tsx']!);
   await import(pathToFileURL(file).href);
 }
 

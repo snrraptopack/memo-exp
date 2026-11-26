@@ -14,9 +14,9 @@
  *     `$read` makes it a request whose lifecycle `$track` follows.
  */
 import { getStories, getStory, vote } from '#server-functions';
-import { $read, Group } from '@memoized-dom/data';
-import {optimistic} from "@memoized-dom/utils"
-import type { ErrorPolicyComponentProps, ResolvedValue } from '@memoized-dom/data';
+import { $read, Group } from '@auwla/data';
+import {optimistic} from "@auwla/utils"
+import type { ErrorPolicyComponentProps, ResolvedValue } from '@auwla/data';
 
 
 export function App() {

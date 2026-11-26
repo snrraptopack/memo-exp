@@ -6,7 +6,7 @@
  * 2. Helper factory functions creating isolated `createDataRuntime` instances
  */
 
-import { createDataRuntime, type DataRuntime } from '@memoized-dom/data';
+import { createDataRuntime, type DataRuntime } from '@auwla/data';
 
 // ==========================================
 // 1. GitHub REST API Service Types

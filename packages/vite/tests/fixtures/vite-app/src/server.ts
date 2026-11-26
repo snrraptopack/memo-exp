@@ -1,4 +1,4 @@
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 
 const app = serve({ define: createDefine() });
 

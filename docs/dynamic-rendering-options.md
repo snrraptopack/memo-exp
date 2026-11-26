@@ -18,7 +18,7 @@ Two consequences:
   never run again:
 
   ```text
-  memo-dom: JSX built in a loop or with push() runs once and never updates —
+  auwla: JSX built in a loop or with push() runs once and never updates —
   render lists with items.map(item => <Row key={item.id} />) as a direct JSX child
   ```
 

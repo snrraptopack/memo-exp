@@ -132,7 +132,7 @@ export function ownedEffect(site: string, args: readonly unknown[], inputs: Inpu
     group.effect(site, callback, inputs);
     return;
   }
-  if (owner === undefined) throw new Error('[memo-dom] effect has no active owner');
+  if (owner === undefined) throw new Error('[auwla] effect has no active owner');
   registerEffect(`${owner}/effect${nextStandalone++}:${site}`, owner, callback, { inputs });
 }
 
@@ -156,6 +156,6 @@ function activeCleanupOwner(): string | undefined {
 
 export function ownedCleanup(args: readonly unknown[], owner?: string): void {
   const parent = activeCleanupOwner() ?? owner;
-  if (parent === undefined) throw new Error('[memo-dom] cleanup has no active owner');
+  if (parent === undefined) throw new Error('[auwla] cleanup has no active owner');
   cleanup(parent, args[0] as () => void);
 }

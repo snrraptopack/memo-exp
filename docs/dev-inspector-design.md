@@ -1,6 +1,6 @@
 # Development inspector design
 
-Status: the first implementation (`@memoized-dom/devtools`) was removed on 2026-11-23 to be
+Status: the first implementation (`@auwla/devtools`) was removed on 2026-11-23 to be
 rewritten. This page records the earlier design as input for the rewrite.
 
 ## Why add an inspector
@@ -20,8 +20,8 @@ must not introduce a second invalidation, tracking or delivery system.
 
 ## Intended author experience
 
-During `memoized-dom dev`, the inspector is closed and invisible by default.
-`Alt+Shift+M` opens or closes a development-only panel. `?mmd-inspect` opens it
+During `auwla dev`, the inspector is closed and invisible by default.
+`Alt+Shift+M` opens or closes a development-only panel. `?aw-inspect` opens it
 automatically, including for browser automation. The panel supports a docked view,
 expanded workbench, filters, metadata export and system/light/dark themes.
 
@@ -153,4 +153,4 @@ lets the event model mature before committing to extension APIs.
 The inspector does not add automatic data dependency discovery, distributed
 invalidation, payload inspection, DOM mutation observation, time-travel state,
 performance profiling or a production monitoring agent. It explains the work
-Memoized DOM already performs.
+Auwla already performs.

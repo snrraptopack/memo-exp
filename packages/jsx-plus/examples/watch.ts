@@ -18,7 +18,7 @@ const SETTLE_MS = 30;
 /**
  * Calls `rebuild` with the files that changed in `folder` (paths relative to it): once per burst
  * of saves, and one build at a time. A change during a build starts one more build after it.
- * Folders whose name starts with a dot (`.memoized`, which a server preview writes) and
+ * Folders whose name starts with a dot (`.auwla`, which a server preview writes) and
  * `node_modules` are not watched.
  */
 export function watchFolder(folder: string, rebuild: (changed: readonly string[]) => Promise<void>): void {

@@ -3,16 +3,16 @@
  * runtime load the app compiled, its client or its server, without Vite.
  *
  * ```ts
- * await Bun.build({ entrypoints: ['./src/main.ts'], plugins: [memoizedDom({ client: './src/main.ts' })] });
+ * await Bun.build({ entrypoints: ['./src/main.ts'], plugins: [auwla({ client: './src/main.ts' })] });
  * await Bun.build({
  *   entrypoints: ['./server.ts'], target: 'bun',
- *   plugins: [memoizedDom({ client: './src/main.ts', server: { entry: './server.ts', folder: './server' }, target: 'server', delivery })],
+ *   plugins: [auwla({ client: './src/main.ts', server: { entry: './server.ts', folder: './server' }, target: 'server', delivery })],
  * });
  * ```
  *
  * The first module Bun loads builds the application once; every other module comes from that
  * build. `Bun.build` starts a new build each time (`onStart`). Modules that exist only in the build
- * (companion outputs, `.memoized/` generated modules) are resolved by the plugin; a module the
+ * (companion outputs, `.auwla/` generated modules) are resolved by the plugin; a module the
  * program does not reach (a package, a stylesheet) is left to Bun.
  */
 import type { BunPlugin } from 'bun';
@@ -36,7 +36,7 @@ export interface BunPluginOptions extends CompileModulesOptions {
   readonly target?: 'client' | 'server';
   /**
    * For a server build: the source of the module that gives the page's document and its assets
-   * (`document(request)`, `assets(request)`), served as `./.memoized/delivery.ts`. The command
+   * (`document(request)`, `assets(request)`), served as `./.auwla/delivery.ts`. The command
    * line writes one for the built client (`cli.ts`).
    */
   readonly delivery?: string;
@@ -44,18 +44,18 @@ export interface BunPluginOptions extends CompileModulesOptions {
   readonly root?: string;
 }
 
-const DELIVERY = './.memoized/delivery.ts';
+const DELIVERY = './.auwla/delivery.ts';
 const SOURCE = /\.[cm]?[jt]sx?$/;
 /** Program builds whose warnings were printed. */
 const warned = new WeakSet<ProjectBuild>();
 
-export function memoizedDom(options: BunPluginOptions): BunPlugin {
+export function auwla(options: BunPluginOptions): BunPlugin {
   const { target = 'client', ...shared } = options;
   // Each `Bun.build` this plugin serves compiles the app again, so a watching build sees edits.
-  return memoizedDomApplication(shared).plugin(target, { rebuildOnStart: true });
+  return auwlaApplication(shared).plugin(target, { rebuildOnStart: true });
 }
 
-/** One application for several Bun builds (`memoizedDomApplication`). */
+/** One application for several Bun builds (`auwlaApplication`). */
 export interface BunApplication {
   /** The application's build: made once, then shared by every plugin of this application. */
   build(): Promise<ApplicationBuild>;
@@ -70,12 +70,12 @@ export interface BunApplication {
 
 /**
  * One application for several `Bun.build`s of the same app, compiled once: its client and its
- * server, and whatever the caller reads from the build itself (`declarations`). Each `memoizedDom`
+ * server, and whatever the caller reads from the build itself (`declarations`). Each `auwla`
  * plugin builds an application of its own, both programs included, so a client build, a server
  * build and the declarations made separately compile the app three times.
  *
  * ```ts
- * const app = memoizedDomApplication({ client: './src/App.auwla', server, delivery, languages });
+ * const app = auwlaApplication({ client: './src/App.auwla', server, delivery, languages });
  * const { declarations } = await app.build();
  * await Bun.build({ entrypoints: ['./src/App.auwla'], plugins: [app.plugin('client')] });
  * await Bun.build({ entrypoints: ['./server.ts'], target: 'bun', plugins: [app.plugin('server')] });
@@ -85,7 +85,7 @@ export interface BunApplication {
  * Its plugins never compile again by themselves; `rebuild()` does. A watching tool passes the
  * files that changed (`rebuild(['./src/App.tsx'])`), so only those are read again.
  */
-export function memoizedDomApplication(options: Omit<BunPluginOptions, 'target'>): BunApplication {
+export function auwlaApplication(options: Omit<BunPluginOptions, 'target'>): BunApplication {
   const { client, server, delivery, root = process.cwd(), ...compile } = options;
   // Modules a source language owns (`.auwla`) load from the build like `.tsx` ones (`core/parse/languages.ts`).
   const extensions = languageExtensions(compile.languages);
@@ -142,19 +142,19 @@ interface ProgramPluginContext {
   readonly build: () => Promise<ApplicationBuild>;
   /** Drops the build and the modules read, so the next module loaded compiles the app again from disk. */
   readonly reset: () => void;
-  /** Compile again when a `Bun.build` starts (`memoizedDom`), rather than share one build. */
+  /** Compile again when a `Bun.build` starts (`auwla`), rather than share one build. */
   readonly rebuildOnStart: boolean;
 }
 
 function programPlugin(context: ProgramPluginContext): BunPlugin {
   const { target, server, root, extensions, source } = context;
   return {
-    name: 'memoized-dom',
+    name: 'auwla',
     setup(build) {
       const compiled = async (): Promise<ProjectBuild> => {
         const result = await context.build();
         const program = target === 'server' ? result.server : result.client;
-        if (program === undefined) throw new Error('memoized-dom: a server build needs the server option');
+        if (program === undefined) throw new Error('auwla: a server build needs the server option');
         // Every module loaded asks for the build; its warnings are printed once.
         if (program.ok && program.warnings !== undefined && !warned.has(program)) {
           warned.add(program);

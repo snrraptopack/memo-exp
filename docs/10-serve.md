@@ -5,7 +5,7 @@ to `serve()`:
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{
   requestId: string;
@@ -15,7 +15,7 @@ export const define = createDefine<{
 
 ```ts
 // server.ts
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from './server/define';
 
 const app = serve({

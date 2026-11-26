@@ -18,7 +18,7 @@ import type { BuildOutput, BunPlugin } from 'bun';
 import { formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
 import { deliveryModule, workerConfig, type ServerRuntime } from '../server/delivery';
-import { memoizedDom, memoizedDomApplication } from './bun';
+import { auwla, auwlaApplication } from './bun';
 import { fileSystemHost, normalizeProjectPath } from './host';
 import { packageLibrary } from './packages/package';
 
@@ -146,7 +146,7 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
     splitting: true,
     sourcemap: 'linked',
     minify: command.minify,
-    plugins: [memoizedDom({ ...shared, target: 'client' })],
+    plugins: [auwla({ ...shared, target: 'client' })],
     throw: false,
   });
   if (!report(client, log)) return 1;
@@ -157,12 +157,12 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
   const files = client.outputs.map((output) => relative(clientOut, output.path).replaceAll('\\', '/'));
   const delivery = deliveryModule({ runtime: command.runtime, document, files });
   if (command.runtime === 'cloudflare') {
-    const application = memoizedDomApplication({ ...shared, delivery });
+    const application = auwlaApplication({ ...shared, delivery });
     const compiled = await application.build();
     const webSockets = compiled.functions.some(module => module.functions.some(fn => fn.method === 'WEBSOCKET'));
     return buildWorker(command, server, [application.plugin('server')], webSockets, log);
   }
-  const plugins = [memoizedDom({ ...shared, target: 'server', delivery })];
+  const plugins = [auwla({ ...shared, target: 'server', delivery })];
   const backend = await Bun.build({
     entrypoints: [resolve(root, server.entry)],
     outdir: command.out,

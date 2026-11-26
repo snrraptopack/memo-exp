@@ -8,12 +8,12 @@ import { createBuilder } from 'vite';
 import puppeteer from 'puppeteer-core';
 import { closeBrowser } from '../../../test-support/browser';
 import { createDevServer, type NativeDevServer } from '../src/dev';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { decodePageHtml } from '../../runtime/src/page-html';
-import type { SerializedSourceRecord } from '@memoized-dom/data';
+import type { SerializedSourceRecord } from '@auwla/data';
 
 const repository=resolve(import.meta.dirname,'../../..');
-const chrome=[process.env.MMD_CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium'].find((path):path is string=>!!path&&existsSync(path));
+const chrome=[process.env.AUWLA_CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium'].find((path):path is string=>!!path&&existsSync(path));
 let fixture:string|undefined, vite:NativeDevServer|undefined;
 let productionHost:ReturnType<typeof Bun.serve>|undefined;
 afterEach(async()=>{await vite?.close();vite=undefined;await productionHost?.stop(true);productionHost=undefined;if(fixture)await rm(fixture,{recursive:true,force:true});fixture=undefined;});
@@ -22,26 +22,26 @@ function assertSettledPageSsr(html:string, streamed:boolean):void {
   expect(html).toMatch(/<h1[^>]*>Ada<\/h1>/);
   expect(html).not.toContain('SERVER_SECRET');
   const records=new Map<string,SerializedSourceRecord>();
-  for(const match of html.matchAll(/<script\b[^>]*\btype="application\/mmd\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
+  for(const match of html.matchAll(/<script\b[^>]*\btype="application\/aw\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
     const payload=JSON.parse(match[1]!) as {state?:{sources:SerializedSourceRecord[]};sources?:SerializedSourceRecord[]};
     for(const record of payload.state?.sources ?? payload.sources ?? []) {
-      if(record.contractId==='mmd-fetch/v1:page:1')records.set(record.sourceId,record);
+      if(record.contractId==='aw-fetch/v1:page:1')records.set(record.sourceId,record);
     }
   }
   expect(records.size, 'SSR must transfer the generated page source').toBe(1);
   for(const record of records.values()) {
     expect(record.snapshot.status, JSON.stringify(record)).toBe('success');
-    if(record.snapshot.status==='success')expect(record.snapshot.data).toMatchObject({$mmd:'page',html:expect.stringContaining('Ada')});
+    if(record.snapshot.status==='success')expect(record.snapshot.data).toMatchObject({$aw:'page',html:expect.stringContaining('Ada')});
   }
   if(!streamed)expect(html).not.toContain('Waiting for server UI');
 }
 
 it.each(['development','production','development-stream'] as const)('delivers finite and live server pages in %s, binds interactions and keeps secrets off the wire',async(mode)=>{
-  fixture=await mkdtemp(resolve(tmpdir(),'memoized-dom-pages-'));
+  fixture=await mkdtemp(resolve(tmpdir(),'auwla-pages-'));
   const files:Record<string,string>={
     'index.html':`<!doctype html><html><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/main.ts"></script></body></html>`,
-    'main.ts':`import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
-    'server/define.ts':`import {createDefine} from '@memoized-dom/server';export const define=createDefine();export {page} from '@memoized-dom/server';`,
+    'main.ts':`import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);`,
+    'server/define.ts':`import {createDefine} from '@auwla/server';export const define=createDefine();export {page} from '@auwla/server';`,
     'server/functions/profile.ts':`
       import { define } from '../define';
 
@@ -95,16 +95,16 @@ it.each(['development','production','development-stream'] as const)('delivers fi
         </form>;
       }
     `,
-    'App.tsx':`import {getBoard,saveBoard,getDenied} from '#server-functions';import {Group} from '@memoized-dom/data';import {Profile,SimpleProfile} from './Profile';
+    'App.tsx':`import {getBoard,saveBoard,getDenied} from '#server-functions';import {Group} from '@auwla/data';import {Profile,SimpleProfile} from './Profile';
       function Loading(){return <p data-loading>Waiting for server UI</p>}
       export function App(){let board=getBoard();const form=$forms(()=>{const result=saveBoard();board=result;return result;});return <main><Group pending={Loading}><div suspend>{board}</div></Group><button data-save onClick={()=>{board=saveBoard()}}>Save</button><form onSubmit={form.submit}><button data-form disabled={form.pending}>Form save</button><span data-form-state>{form.pending?'Saving':'Ready'}</span></form><button data-deny onClick={()=>{board=getDenied()}}>Denied</button><Profile/><SimpleProfile/></main>}`,
-    'server.ts':`import {serve} from '@memoized-dom/server';import {define} from './server/define';import {App} from './App';const reports=[];const app=serve({define,onRender:report=>reports.push(report.outcome)});app.get('/__render-reports',()=>reports);app.ssr(App${mode.endsWith('stream') ? ",{mode:'stream'}" : ''});export default app;`,
+    'server.ts':`import {serve} from '@auwla/server';import {define} from './server/define';import {App} from './App';const reports=[];const app=serve({define,onRender:report=>reports.push(report.outcome)});app.get('/__render-reports',()=>reports);app.ssr(App${mode.endsWith('stream') ? ",{mode:'stream'}" : ''});export default app;`,
   };
   for(const [name,source] of Object.entries(files)){const file=resolve(fixture,name);await mkdir(resolve(file,'..'),{recursive:true});await writeFile(file,source);}
-  const aliases=['runtime/server','runtime/hot','runtime/hydrate-program','runtime/hydrate','runtime','data/internal','data','router/internal','router','server/internal','server/router','server','adapters/bun'].map(name=>({
-    find:'@memoized-dom/'+name,replacement:resolve(repository,'packages',name.split('/')[0]!,'src',name.includes('/')?(name.endsWith('/router')?'http-router':name.split('/')[1]!)+'.ts':'index.ts'),
+  const aliases=['runtime/server','runtime/hot','runtime/hydrate-program','runtime/hydrate','runtime','data/internal','data/json-loss','data','router/internal','router','server/internal','server/router','server','adapters/bun'].map(name=>({
+    find:'@auwla/'+name,replacement:resolve(repository,'packages',name.split('/')[0]!,'src',name.includes('/')?(name.endsWith('/router')?'http-router':name.split('/')[1]!)+'.ts':'index.ts'),
   }));
-  const config={root:fixture,configFile:false as const,logLevel:'silent' as const,resolve:{alias:aliases},plugins:[memoizedDom({clientEntry:'main.ts',serverEntry:'server.ts',server:'server'})],server:{host:'127.0.0.1',port:0}};
+  const config={root:fixture,configFile:false as const,logLevel:'silent' as const,resolve:{alias:aliases},plugins:[auwla({clientEntry:'main.ts',serverEntry:'server.ts',server:'server'})],server:{host:'127.0.0.1',port:0}};
   let origin:string;
   if(mode.startsWith('development')){vite=await createDevServer(config);origin=vite.origin;}
   else {
@@ -116,12 +116,12 @@ it.each(['development','production','development-stream'] as const)('delivers fi
   // has warmed the private page artifacts or request transport.
   const cold=await fetch(origin);expect(cold.status).toBe(200);
   assertSettledPageSsr(await cold.text(),mode.endsWith('stream'));
-  const response=await fetch(origin+'/_fn/boards/getBoard',{headers:{'x-mmd-stream':'snapshot'}});
+  const response=await fetch(origin+'/_fn/boards/getBoard',{headers:{'x-aw-stream':'snapshot'}});
   const content=await response.text();expect(response.status,content).toBe(200);expect(content).not.toContain('SERVER_SECRET');
   expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
-  expect(response.headers.get('x-mmd-page')).toBe('1');
+  expect(response.headers.get('x-aw-page')).toBe('1');
   expect(content.startsWith('<div')).toBe(true);
-  expect(decodePageHtml(content)).toMatchObject({$mmd:'page',html:expect.stringContaining('Ada')});
+  expect(decodePageHtml(content)).toMatchObject({$aw:'page',html:expect.stringContaining('Ada')});
   const documents=await Promise.all([fetch(origin),fetch(origin)]);
   for(const document of documents)assertSettledPageSsr(await document.text(),mode.endsWith('stream'));
   expect(await (await fetch(origin+'/__render-reports')).json()).toEqual(['complete','complete','complete']);
@@ -132,8 +132,8 @@ it.each(['development','production','development-stream'] as const)('delivers fi
     body: new URLSearchParams({
       name,
       secret: 'submitted-password',
-      __mmd_form_action: '/_fn/profile/saveProfile',
-      ...(stateful ? { __mmd_form_instance: '0' } : {}),
+      __aw_form_action: '/_fn/profile/saveProfile',
+      ...(stateful ? { __aw_form_instance: '0' } : {}),
     }),
   });
   const invalid = await submit('X', true);
@@ -158,7 +158,7 @@ it.each(['development','production','development-stream'] as const)('delivers fi
   const browser=await puppeteer.launch({executablePath:chrome,headless:true});
   try{
     const page=await browser.newPage(), viewer=await browser.newPage();const errors:string[]=[];
-    const modules:string[]=[],diagnostics:string[]=[];page.on('request',request=>{if(request.url().includes('memoized-dom/page'))modules.push(request.url());});
+    const modules:string[]=[],diagnostics:string[]=[];page.on('request',request=>{if(request.url().includes('auwla/page'))modules.push(request.url());});
     for(const tab of [page,viewer]){
       tab.on('pageerror',error=>errors.push(String(error)));
       tab.on('console',message=>{if(message.type()==='error')diagnostics.push(message.text());});

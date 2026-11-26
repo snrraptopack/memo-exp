@@ -5,12 +5,12 @@ import {
   validateRoutePattern,
   validateRoutePatterns,
   type RouteTableMatcher,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   invokeServerRoutedPreparation,
   type RoutedServerContext,
-} from '@memoized-dom/router/internal';
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+} from '@auwla/router/internal';
+import type { StandardSchemaV1 } from '@auwla/data';
 import type { LiveKey, LiveRefreshPlan } from './live';
 import { createLiveSessions, LIVE_SESSION_PATH, resolveMaxLiveSessions } from './live-session';
 import type { ServerSocketSession } from './websocket/definition';
@@ -256,7 +256,7 @@ interface MethodMatch<TLocals extends object, TPlatform, TServices extends objec
 }
 
 /** Where the browser asks for server-backed `$routed` work (the compiler's registry declares the route). */
-const ROUTED_PATH = '/_memoized/routed';
+const ROUTED_PATH = '/_aw/routed';
 const METHOD_TOKEN =/^[!#$%&'*+.^_`|~0-9A-Z-]+$/;
 const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
@@ -373,7 +373,7 @@ export function createServerRouter<
       TPlatform,
       TServices
     >;
-    if(internal.__memoizedLive===true)livePaths.add(path);
+    if(internal.__awLive===true)livePaths.add(path);
     if (
       (path === '/_fn' || path.startsWith('/_fn/')) &&
       internal[SERVER_FUNCTION_ROUTE_KEY] !== true

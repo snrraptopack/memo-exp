@@ -46,7 +46,7 @@ Every case that fails must fail with a "from Phase N" error that names the phase
 that builds the feature. A failure without one is a bug, even in an unfinished
 phase: the output was wrong and nothing said so. The checks are in
 `core/plan/template.ts` (`unsupported`), `core/plan/later-phases.ts` (`$effect`,
-`$cleanup`, imports from `@memoized-dom/data`) and the runtime value slot (an
+`$cleanup`, imports from `@auwla/data`) and the runtime value slot (an
 array child). Remove each check when its phase is built.
 
 ## Phase 0: decide the output
@@ -166,7 +166,7 @@ array child). Remove each check when its phase is built.
 - [x] `src/core/plan/`: `Template`, `TextSite`, `AttributeSite`, `PropertySite`,
   `EventSite`.
 - [x] `src/core/emit/` + `src/features/*/dom.ts`: DOM backend on
-  `@memoized-dom/runtime`, built with `yuku-ast` builders, printed by `yuku-codegen`.
+  `@auwla/runtime`, built with `yuku-ast` builders, printed by `yuku-codegen`.
   The module/template and Phase 3 feature emitters are built.
 - [x] Handlers: writes, updates, `await` in handlers (UI updates before each await,
   `handlers.md`), member and call handlers.
@@ -403,7 +403,7 @@ array child). Remove each check when its phase is built.
      `jsx/dom-types.ts`), without the conditional attributes.
   2. [x] The language service reports compiler-next's errors (`project/diagnose.ts`).
   3. [x] `packages/vite` is the compiler-next plugin only: the old plugin goes, with `compiler:
-     'next'` and `MMD_COMPILER`; delivery and build logic still in the package moves into
+     'next'` and `AUWLA_COMPILER`; delivery and build logic still in the package moves into
      compiler-next (`../rules.md`, rule 17); its tests stay where they test behaviour. What the
      suite still finds is listed in `testing.md` ("Read again on the single plugin").
   4. [x] The old compiler's tests go: root `tests/` files that import it, the acceptance switch,
@@ -419,7 +419,7 @@ array child). Remove each check when its phase is built.
      reached. First (2026-11-18): the package and `evaluation/` (a study of the old linker,
      whose `vendor/` copy was never in the repository) are gone; its JSX type tests moved to
      compiler-next (`tests/jsx-types`, `tsconfig.jsx.json`, `bun run typecheck:jsx`); what named the
-     package now names `@memoized-dom/compiler-next`, and `paths` map `@memoized-dom/compiler/jsx` to
+     package now names `@auwla/compiler-next`, and `paths` map `@auwla/compiler/jsx` to
      its `src/jsx-types.ts`. The bench baselines still take the old compiler from `d6e678b`.
      Then the runtime: what compiler-next emits (`$$runtime.x`, `_MD.x` in its templates and in the
      suite's compiled output) and what other packages import was kept, and an esbuild bundle of
@@ -432,7 +432,7 @@ array child). Remove each check when its phase is built.
      those went with them; tests of live behaviour they reached were ported (`mount-ownership`,
      `initial-payload`, `page-content`, `progressive-page-content`, `kernel-commit`). The server
      and data packages had no code that only the old output reached.
-  7. [ ] compiler-next is renamed `packages/compiler` (`@memoized-dom/compiler`); `docs/` follows.
+  7. [ ] compiler-next is renamed `packages/compiler` (`@auwla/compiler`); `docs/` follows.
 
 ## Later
 

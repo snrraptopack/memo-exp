@@ -243,7 +243,7 @@ behaves('callbacks: one body statement can still build a sibling after takeover'
 
 behaves('callbacks: immediate source reads wait at invocation and an early write wins', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const source = $read(defer('source'));
       let total = 0;
@@ -268,7 +268,7 @@ behaves('callbacks: storing a source reader does not make registration wait', {
     export function emit() { callback(); }
   ` },
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
     import { register, emit } from './events';
     export function App() {
       const source = $read(defer('source'));
@@ -465,7 +465,7 @@ behaves('unknown callers: a call with a side effect runs once across unrelated u
 
 behaves('callbacks: returned callback values derive and wait for captured sources', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const source = $read(defer('source'));
       let multiplier = 2;

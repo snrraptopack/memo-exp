@@ -14,7 +14,7 @@ export interface CompileModulesOptions {
    * uses to time one pass against the same output without it.
    */
   readonly optimize?: boolean | { readonly skip: readonly string[] };
-  /** The runtime module the emitted code imports. Default `@memoized-dom/runtime`. */
+  /** The runtime module the emitted code imports. Default `@auwla/runtime`. */
   readonly runtimePath?: string;
   /**
    * `client`: this build never receives data from a server, so it can leave out
@@ -73,7 +73,7 @@ export interface CompileModulesOptions {
    * value again after updates. Default: the same as `hot`.
    */
   readonly staleChecks?: boolean;
-  /** The hot runtime that code built with `hot` imports. Default `@memoized-dom/runtime/hot`. */
+  /** The hot runtime that code built with `hot` imports. Default `@auwla/runtime/hot`. */
   readonly hotRuntimePath?: string;
   /**
    * Authoring syntaxes that become TSX before the compiler reads them, by extension
@@ -91,4 +91,4 @@ export interface CompileOptions extends CompileModulesOptions {
   readonly moduleId?: string;
 }
 
-export const DEFAULT_RUNTIME_PATH = '@memoized-dom/runtime';
+export const DEFAULT_RUNTIME_PATH = '@auwla/runtime';

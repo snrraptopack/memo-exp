@@ -5,7 +5,7 @@ import {
   markDirty, mountRef, refAssign, register, registerEffect,
   runWithApplicationRuntime, setScheduler, unregister,
   type ApplicationRuntime,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 
 describe('detached render preparation lifecycle', () => {
   let runtime: ApplicationRuntime;

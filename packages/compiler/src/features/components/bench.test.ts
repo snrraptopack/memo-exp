@@ -3,8 +3,8 @@ import { afterEach, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { getExtensionStore, mount, registeredIds, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
-import * as runtime from '@memoized-dom/runtime/testing';
+import { getExtensionStore, mount, registeredIds, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
+import * as runtime from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -36,7 +36,7 @@ function runImmediately(run: () => void): void {
 
 /** Counts calls of every emitted `_update` function, when a fixture is counted. */
 const updates = { count: 0 };
-(globalThis as { __mmdUpdates?: typeof updates }).__mmdUpdates = updates;
+(globalThis as { __awUpdates?: typeof updates }).__awUpdates = updates;
 
 async function fixture(directory: string, files: readonly string[], component: string, counted = false, optimize = true) {
   const root = join(import.meta.dirname, '../../../../../');
@@ -48,13 +48,13 @@ async function fixture(directory: string, files: readonly string[], component: s
     const source = readFileSync(join(root, 'bench', directory, file), 'utf8');
     return [`./bench/${directory}/${variant}/${file}`, source];
   }));
-  const compiled = compileModules(sources, { runtimePath: '@memoized-dom/runtime/testing', optimize });
+  const compiled = compileModules(sources, { runtimePath: '@auwla/runtime/testing', optimize });
   const output = join(import.meta.dirname, '../../../tests/out/components-bench', directory,
     optimize ? 'optimized' : 'general', counted ? 'counted' : '');
   mkdirSync(output, { recursive: true });
   for (const [path, source] of Object.entries(compiled)) {
     const code = counted
-      ? source.replace(/function (_update\d*)\(\) \{/g, 'function $1() { globalThis.__mmdUpdates.count++;')
+      ? source.replace(/function (_update\d*)\(\) \{/g, 'function $1() { globalThis.__awUpdates.count++;')
       : source;
     writeFileSync(join(output, basename(path)), code);
   }
@@ -74,7 +74,7 @@ it.each([
   { mode: 'optimized', optimize: true },
   { mode: 'general', optimize: false },
 ])('reuses row-matching maps during inline-row selection ($mode)', async ({ optimize }) => {
-  const { host, click } = await fixture('octane/memoized-dom', ['App.tsx', 'model.ts'], 'OctaneBench', false, optimize);
+  const { host, click } = await fixture('octane/auwla', ['App.tsx', 'model.ts'], 'OctaneBench', false, optimize);
   click('#run');
   const rows = [...host.querySelectorAll('tbody tr')];
   const matchingMaps = new Set<object>();
@@ -131,7 +131,7 @@ it.each([
 }, 30_000);
 
 it('runs the Octane inline-row fixture through its synchronous creation/update/reorder/removal path', async () => {
-  const { host, click } = await fixture('octane/memoized-dom', ['App.tsx', 'model.ts'], 'OctaneBench');
+  const { host, click } = await fixture('octane/auwla', ['App.tsx', 'model.ts'], 'OctaneBench');
   click('#run');
   const rows = [...host.querySelectorAll('tbody tr')];
   expect(rows).toHaveLength(1000);
@@ -162,7 +162,7 @@ const componentRowApps = [
 ] as const;
 
 it.each([
-  ['octane/memoized-dom', ['App.tsx', 'model.ts'], 'OctaneBench'],
+  ['octane/auwla', ['App.tsx', 'model.ts'], 'OctaneBench'],
   ...componentRowApps.map(([file, component]) => ['dom', [file, 'data.ts'], component] as const),
 ] as const)('routes benchmark selection without remapping rows: %s/%s', async (directory, files, component) => {
   let updates = 0, keys = 0;
@@ -227,7 +227,7 @@ it.each([
 ])('registers only subscribing collectors in the component-row fixture ($mode)', async ({ optimize }) => {
   const { host } = await fixture('dom', ['AppModuleDataComponent.tsx', 'data.ts'],
     'BenchModuleDataComponent', false, optimize);
-  const owners = getExtensionStore<Map<string, Set<unknown>>>('mmd:owned-computations', () => new Map());
+  const owners = getExtensionStore<Map<string, Set<unknown>>>('aw:owned-computations', () => new Map());
   const collectorCount = () => [...owners.values()].reduce((count, collectors) => count + collectors.size, 0);
   const initial = collectorCount();
   const initialOwners = owners.size;

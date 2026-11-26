@@ -1,4 +1,4 @@
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 import type { CloudService, DeploymentRecord } from '../types';
 
 interface OverviewViewProps {

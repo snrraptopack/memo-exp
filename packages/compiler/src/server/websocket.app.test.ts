@@ -7,7 +7,7 @@ import puppeteer from 'puppeteer-core';
 import WebSocket from 'ws';
 import { browserExecutable, closeBrowser } from '../../../../test-support/browser';
 import { waitFor } from '../../../../test-support/helpers';
-import { memoizedDom } from '../project/bun';
+import { auwla } from '../project/bun';
 import { parseArguments, run } from '../project/cli';
 import { hostEntryModule, standaloneDeliveryModule } from './delivery';
 
@@ -29,12 +29,12 @@ function write(file: string, text: string): void {
 write('index.html', '<!DOCTYPE html><div id="root"><!--ssr-outlet--></div><script type="module" src="./main.ts"></script>');
 write('main.ts', `
 import { openRoom } from '#server-functions';
-import { $track } from '@memoized-dom/data';
+import { $track } from '@auwla/data';
 globalThis.openRoom = openRoom;
 globalThis.trackRoom = $track;
 `);
 write('server.ts', `
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from './server/define';
 import { App } from './App';
 const app = serve({ define });
@@ -43,7 +43,7 @@ export default Object.assign(app, { port: 0 });
 `);
 write('App.tsx', `export function App() { return <main>Socket fixture</main>; }`);
 write('server/define.ts', `
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 export const define = createDefine();
 `);
 write('server/functions/_middleware.ts', `
@@ -56,7 +56,7 @@ export const middleware = [async (context, next) => {
 }];
 `);
 write('server/functions/rooms.ts', `
-import { replyToSocket } from '@memoized-dom/server';
+import { replyToSocket } from '@auwla/server';
 import { define } from '../define';
 
 const boards = new Map();
@@ -256,7 +256,7 @@ describe('WebSocket server functions', () => {
       target: 'node',
       format: 'esm',
       outdir: join(root, 'out-node'),
-      plugins: [memoizedDom({
+      plugins: [auwla({
         client: './main.ts', server: { entry: './server.ts', folder: './server', runtime: 'node' },
         delivery: standaloneDeliveryModule(), target: 'server', root,
       })],

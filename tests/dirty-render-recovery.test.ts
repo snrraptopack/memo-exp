@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'bun:test';
 import {
   _internals, commit, markDirty, register, resetScheduler, setScheduler, unregister,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 
 beforeEach(() => setScheduler(run => run()));
 afterEach(() => {

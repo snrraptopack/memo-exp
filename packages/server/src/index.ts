@@ -1,5 +1,5 @@
 /**
- * @memoized-dom/server — production server rendering.
+ * @auwla/server — production server rendering.
  *
  * Request isolation model:
  * - kernel state, cleanup, access tables, and prop boxes are isolated per
@@ -13,7 +13,7 @@
  * Every renderer runs through one `RenderSession` (session.ts), which owns
  * the request runtimes, cancellation, settlement, and exactly-once disposal.
  * Output is produced by the string tier; the LinkeDOM correctness oracle
- * lives on the separate `@memoized-dom/server/dom` entry.
+ * lives on the separate `@auwla/server/dom` entry.
  *
  * Effects and refs do not run during server rendering.
  */
@@ -21,9 +21,9 @@
 import type {
   RoutedServerContext,
   SerializedRoutedPreparationState,
-} from '@memoized-dom/router/internal';
-import type { SerializedDataState } from '@memoized-dom/data';
-import type { ServerHeadTag } from '@memoized-dom/runtime/server';
+} from '@auwla/router/internal';
+import type { SerializedDataState } from '@auwla/data';
+import type { ServerHeadTag } from '@auwla/runtime/server';
 import type { RenderSettlement } from './session';
 
 export { serverRootId, type ServerComponent } from './root-id';
@@ -53,7 +53,7 @@ export interface RenderResult {
 export interface RenderOptions {
   /** Internal state for redisplaying a submitted native form in its document. */
   nativeForm?: {
-    readonly state: import('@memoized-dom/data/internal').ServerFormState;
+    readonly state: import('@auwla/data/internal').ServerFormState;
     readonly fields: FormData;
   };
   /** Host-selected matching compiler contract; omit for ordinary SSR/hydration. */

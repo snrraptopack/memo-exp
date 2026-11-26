@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createProject, fileSystemHost, packageLibrary } from '..';
 import { parseArguments, run } from '../cli';
 
-const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'mmd-package-')));
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-package-')));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 let folders = 0;
@@ -45,10 +45,10 @@ describe('packaging', () => {
     const output = await packageLibrary({ root: author, log: quiet });
     const manifest = JSON.parse(readFileSync(join(output, 'package.json'), 'utf8'));
 
-    expect(manifest['memoized-dom']).toEqual({ source: true });
+    expect(manifest['auwla']).toEqual({ source: true });
     expect(manifest.exports).toEqual({ '.': { default: './src/index.ts' }, './tabs': { default: './src/public/tabs.ts' } });
     // Found from the compiled output: `$fetch` needs no import in the source.
-    expect(manifest.peerDependencies).toEqual({ '@memoized-dom/runtime': '*', '@memoized-dom/data': '*' });
+    expect(manifest.peerDependencies).toEqual({ '@auwla/runtime': '*', '@auwla/data': '*' });
     expect(manifest.sideEffects).toEqual(['./src/theme.css']);
     expect(manifest.scripts).toBeUndefined();
     expect(manifest.devDependencies).toBeUndefined();

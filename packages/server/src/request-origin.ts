@@ -12,7 +12,7 @@ export function trustedOriginSet(origins: readonly string[] = []): ReadonlySet<s
   for (const origin of origins) {
     if (URL.parse(origin)?.origin !== origin) {
       throw new TypeError(
-        `memo-dom: trustedOrigins entry '${origin}' must be an origin only, like 'https://admin.example.com'`,
+        `auwla: trustedOrigins entry '${origin}' must be an origin only, like 'https://admin.example.com'`,
       );
     }
   }

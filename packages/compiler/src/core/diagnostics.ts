@@ -11,7 +11,7 @@ export class CompileError extends Error {
     readonly column?: number,
   ) {
     const place = line === undefined ? path : `${path}:${line}:${column}`;
-    super(`memo-dom: ${message} (${place})`);
+    super(`auwla: ${message} (${place})`);
     this.name = 'CompileError';
     this.reason = message;
   }
@@ -39,7 +39,7 @@ export interface CompileWarning {
 
 /** A warning as every tool prints it, written as a `CompileError`'s message is. */
 export function formatWarning(warning: CompileWarning): string {
-  return `memo-dom: warning: ${warning.message} (${warning.path}:${warning.line}:${warning.column})`;
+  return `auwla: warning: ${warning.message} (${warning.path}:${warning.line}:${warning.column})`;
 }
 
 /** One-based line and column of a UTF-16 offset. */

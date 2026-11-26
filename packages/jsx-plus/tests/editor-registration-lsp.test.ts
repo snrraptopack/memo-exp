@@ -8,7 +8,7 @@ import { packageRoot, positionAt } from './rpc';
 it('provides clean counter diagnostics, hover and authored errors after editor registration', async () => {
   const appsRoot = resolve(packageRoot, 'tests/fixtures/apps');
   const source = readFileSync(resolve(appsRoot, 'counter.auwla'), 'utf8');
-  expect(source).not.toContain('@memoized-dom/compiler/jsx');
+  expect(source).not.toContain('@auwla/compiler/jsx');
   const damaged = source.replace('{count}', '{count.toUpperCase()}');
   expect(damaged).toContain('count.toUpperCase()');
   const uri = documentUri(appsRoot, 'counter.auwla');

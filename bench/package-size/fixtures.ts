@@ -162,21 +162,21 @@ export const sizeFixtures: Record<string, Record<string, string>> = {
   'request-local-conditional': { './App.tsx': `export function App(){const user=$fetch('/api/user');let show=true;
     return <main><h1>{user?.name}</h1><button onClick={()=>show=!show}>Toggle</button>
       {show&&<p>Shown</p>}<footer>Kept</footer></main>;}` },
-  'request-opaque': { './App.tsx': `import {createDataRuntime} from '@memoized-dom/data';
+  'request-opaque': { './App.tsx': `import {createDataRuntime} from '@auwla/data';
     export function App(){const api=createDataRuntime();const user=api.$fetch('/api/user');$cleanup(api.clear);
       return <main><p>{user.data?.name}</p></main>;}` },
-  'route-helper': { './App.tsx': `import {buildRoutePath} from '@memoized-dom/router';
+  'route-helper': { './App.tsx': `import {buildRoutePath} from '@auwla/router';
     export function App(){let id=1;return <main><button onClick={()=>id++}>Next</button>
       <a href={buildRoutePath('/person/:id',{id})}>Person</a></main>;}` },
-  'request-group': { './App.tsx': `import {Group} from '@memoized-dom/data';function Pending(){return <p>Loading</p>;}
+  'request-group': { './App.tsx': `import {Group} from '@auwla/data';function Pending(){return <p>Loading</p>;}
     export function App(){const user=$fetch('/api/user');return <main><Group pending={Pending}><p>{user?.name}</p></Group></main>;}` },
-  'request-inline-group': { './App.tsx': `import {Group} from '@memoized-dom/data';
+  'request-inline-group': { './App.tsx': `import {Group} from '@auwla/data';
     export function App(){const user=$fetch('/api/user');let label='Directory';return <main>
       <button class="rename" onClick={()=>label+='!'}>Rename</button>
       <Group pending={()=> <p>{label}:Loading</p>}
         error={({error:failure,retry:again})=> <button class="retry" onClick={again}>{label}:{failure.message}</button>}>
         <h1>{label}:{user?.name}</h1></Group></main>;}` },
-  'request-routed-group': { './App.tsx': `import {Group} from '@memoized-dom/data';function Pending(){return <p>Loading</p>;}
+  'request-routed-group': { './App.tsx': `import {Group} from '@auwla/data';function Pending(){return <p>Loading</p>;}
     export function App(){const user=$fetch('/api/user');return <main route="/">
       <nav><a class="home" route-to="/">Home</a><a class="about" route-to="/about">About</a></nav>
       <section route="/"><Group pending={Pending}><p>{user?.name}</p></Group></section>
@@ -214,7 +214,7 @@ export const sizeFixtures: Record<string, Record<string, string>> = {
   'isolated-counter': {
     './App.tsx': `import './host';export function App(){let count=0;return <main>
       <button onClick={()=>count++}>Add</button><p>{count}</p></main>;}`,
-    './host.ts': `import {createApplicationRuntime,setActiveApplicationRuntime} from '@memoized-dom/runtime';
+    './host.ts': `import {createApplicationRuntime,setActiveApplicationRuntime} from '@auwla/runtime';
       setActiveApplicationRuntime(createApplicationRuntime('size-fixture',{
         document,effects:'run',refs:'run',
       }));`,
@@ -240,7 +240,7 @@ export const sizeFixtures: Record<string, Record<string, string>> = {
   flowos: { './App.tsx': readFileSync(resolve(import.meta.dirname, 'fixtures/flowos.tsx'), 'utf8') },
   octane: {
     './App.tsx': `export { OctaneBench as App } from './Octane';`,
-    './Octane.tsx': readFileSync(resolve(import.meta.dirname, '../octane/memoized-dom/App.tsx'), 'utf8'),
-    './model.ts': readFileSync(resolve(import.meta.dirname, '../octane/memoized-dom/model.ts'), 'utf8'),
+    './Octane.tsx': readFileSync(resolve(import.meta.dirname, '../octane/auwla/App.tsx'), 'utf8'),
+    './model.ts': readFileSync(resolve(import.meta.dirname, '../octane/auwla/model.ts'), 'utf8'),
   },
 };

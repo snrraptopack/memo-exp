@@ -21,7 +21,7 @@ import type {
 const root = dirname(fileURLToPath(import.meta.url));
 const defaultIds = [
   'vanilla',
-  'memoized-dom',
+  'auwla',
   'solid',
   'svelte',
   'vue',

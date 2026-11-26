@@ -1,11 +1,11 @@
 import { afterEach, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { compileModulesDetailed, createProject, fileSystemHost } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed, createProject, fileSystemHost } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla, normalize } from '../src';
+import { auwlaSource, normalize } from '../src';
 import { projectForChecking } from '../src/checking/project';
 import { authoredOffset } from '../src/source';
 import { createCssSession } from '../src/styles/tooling';
@@ -82,14 +82,14 @@ it('finds trailing styles after real extended templates, and keeps CSS assistanc
 });
 
 it('makes separate CSS assets through the compiler language hook', async () => {
-  const build = await createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwla] }).build();
+  const build = await createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwlaSource] }).build();
   expect(build.ok).toBe(true);
   if (!build.ok) throw build.error;
   expect(build.css?.['./App.auwla.css']).toBe(normalize(source).stylesheet!);
   expect(build.output['./App.auwla']).toContain('./App.auwla.css');
   expect(build.stylesheets).toEqual(['./App.auwla.css']);
   expect(build.output['./App.auwla']).not.toContain('border-color');
-  const detailed = compileModulesDetailed({ './App.auwla': source }, { languages: [auwla] });
+  const detailed = compileModulesDetailed({ './App.auwla': source }, { languages: [auwlaSource] });
   expect(detailed.css).toEqual(build.css!);
 });
 
@@ -97,8 +97,8 @@ it('bundles the real example into JavaScript and native CSS with the compiler Bu
   const result = await Bun.build({
     entrypoints: [`${root}/main.ts`],
     target: 'browser',
-    external: ['@memoized-dom/*'],
-    plugins: [memoizedDom({ client: './main.ts', root, languages: [auwla] })],
+    external: ['@auwla/*'],
+    plugins: [auwla({ client: './main.ts', root, languages: [auwlaSource] })],
   });
   expect(result.success).toBe(true);
   const css = result.outputs.find((output) => output.path.endsWith('.css'));
@@ -114,14 +114,14 @@ for (const optimize of [true, false]) {
     const result = await Bun.build({
       entrypoints: [`${root}/main.ts`],
       target: 'browser',
-      external: ['@memoized-dom/*'],
-      plugins: [memoizedDom({ client: './main.ts', root, languages: [auwla], optimize })],
+      external: ['@auwla/*'],
+      plugins: [auwla({ client: './main.ts', root, languages: [auwlaSource], optimize })],
     });
     expect(result.success).toBe(true);
     const code = await result.outputs.find((output) => output.path.endsWith('.js'))!.text();
     const module = toModuleFunction(code);
     const imports = module.specifiers.map((specifier) => {
-      expect(specifier).toBe('@memoized-dom/runtime');
+      expect(specifier).toBe('@auwla/runtime');
       return runtime;
     });
     const container = document.createElement('div');

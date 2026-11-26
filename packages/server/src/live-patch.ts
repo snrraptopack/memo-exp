@@ -3,9 +3,9 @@ import {
   LIVE_PATCH_MAX_OPERATIONS,
   type LiveJsonValue,
   type LivePatchOperation,
-} from '@memoized-dom/data/internal';
+} from '@auwla/data/internal';
 import type { LiveStamp } from './live';
-import { isPageContent } from '@memoized-dom/runtime';
+import { isPageContent } from '@auwla/runtime';
 
 const encoder = new TextEncoder();
 const MAX_DIFF_WORK = 50_000;

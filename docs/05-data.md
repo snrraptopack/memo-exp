@@ -27,13 +27,13 @@ field yourself when the data lands.
 
 ## The idea: async values that read like sync values
 
-Memoized DOM tries to keep authored code **synchronous in shape**. An async
+Auwla tries to keep authored code **synchronous in shape**. An async
 operation shouldn't force your markup into `loading`/`error` branches and
 promise plumbing — you should be able to read the result like an ordinary
 value and let the runtime handle when it's actually there.
 
 The compiler intrinsics below cover values and their lifecycle. They need no
-authored imports; install `@memoized-dom/data` for their runtime implementation.
+authored imports; install `@auwla/data` for their runtime implementation.
 See the [intrinsic reference](17-intrinsics.md) for the complete catalog and typing.
 
 - **`$fetch`** — the *value*. Declares a request and gives you the payload
@@ -90,7 +90,7 @@ export const stories = $fetch<Story[]>('/api/stories');
   (this is how optimistic updates are done, below).
 
 One constraint: **don't destructure it at declaration** — `const { length }
-= $fetch(...)` is a compile error (`[MMD-S004]`), because destructuring
+= $fetch(...)` is a compile error (`[AW-S004]`), because destructuring
 evaluates immediately, before the source settles. Bind it plainly
 (`const stories = ...`) and read properties at use sites.
 

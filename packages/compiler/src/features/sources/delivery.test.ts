@@ -3,15 +3,15 @@ import { expect, it } from 'bun:test';
 import { compileModules } from '../../pipeline';
 
 /** The import a module with `body` gets for `$fetch`. */
-function compiled(body: string, dataDelivery?: 'universal' | 'client', imports = "import { $fetch } from '@memoized-dom/data';"): string {
+function compiled(body: string, dataDelivery?: 'universal' | 'client', imports = "import { $fetch } from '@auwla/data';"): string {
   return compileModules({
     './App.tsx': `${imports}\n${body}\nexport function App() { return <p>hello</p>; }`,
   }, dataDelivery === undefined ? {} : { dataDelivery })['./App.tsx']!;
 }
 
-const PUBLIC = /import \{[^}]*\$fetch[^}]*\} from ["']@memoized-dom\/data["']/;
-const CLIENT = /import \{ createClientSource as \$fetch \} from ["']@memoized-dom\/data\/internal["']/;
-const BODYLESS = /import \{ createBodylessSource as \$fetch \} from ["']@memoized-dom\/data\/internal["']/;
+const PUBLIC = /import \{[^}]*\$fetch[^}]*\} from ["']@auwla\/data["']/;
+const CLIENT = /import \{ createClientSource as \$fetch \} from ["']@auwla\/data\/internal["']/;
+const BODYLESS = /import \{ createBodylessSource as \$fetch \} from ["']@auwla\/data\/internal["']/;
 
 it('a call that loads with no body gets the smaller function, by kind of build', () => {
   const load = "export const load = () => $fetch('/user');";
@@ -63,11 +63,11 @@ it('one call that needs the public function keeps it for the whole module', () =
 
 it('keeps the other names of the import, and an aliased name', () => {
   const load = "export const load = () => $fetch('/user'); export const read = (x) => $track(x);";
-  const output = compiled(load, 'client', "import { $fetch, $track } from '@memoized-dom/data';");
+  const output = compiled(load, 'client', "import { $fetch, $track } from '@auwla/data';");
   expect(output).toMatch(CLIENT);
-  expect(output).toMatch(/import \{ \$track \} from ["']@memoized-dom\/data["']/);
+  expect(output).toMatch(/import \{ \$track \} from ["']@auwla\/data["']/);
 
-  const aliased = compiled("export const load = () => get('/user');", 'client', "import { $fetch as get } from '@memoized-dom/data';");
+  const aliased = compiled("export const load = () => get('/user');", 'client', "import { $fetch as get } from '@auwla/data';");
   expect(aliased).toMatch(/createClientSource as get/);
 });
 

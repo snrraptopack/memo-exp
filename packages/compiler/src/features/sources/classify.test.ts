@@ -5,7 +5,7 @@ import { inspect } from '../../core/graph/test-helpers';
 describe('source classification and readiness edges', () => {
   it('recognizes fetch and promise sources and propagates payload dependencies', () => {
     const result = inspect(`
-      import { $fetch, $read } from '@memoized-dom/data';
+      import { $fetch, $read } from '@auwla/data';
       const user = $fetch('/user');
       const score = $read(Promise.resolve(3));
       const title = user.name.toUpperCase();
@@ -18,7 +18,7 @@ describe('source classification and readiness edges', () => {
 
   it('retains source identity when request arguments and global inputs change', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       let id = 1;
       const user = $fetch('/user/' + id);
       const current = $fetch(endpoint);
@@ -30,8 +30,8 @@ describe('source classification and readiness edges', () => {
 
   it('recognizes aliased imports, namespaces and immutable local aliases', () => {
     const result = inspect(`
-      import { $fetch as load } from '@memoized-dom/data';
-      import * as data from '@memoized-dom/data';
+      import { $fetch as load } from '@auwla/data';
+      import * as data from '@auwla/data';
       const read = data['$read'];
       const request = load;
       const left = request('/left');
@@ -54,7 +54,7 @@ describe('source classification and readiness edges', () => {
 
   it('leaves reassigned API aliases opaque instead of following an obsolete value', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       let load = $fetch;
       function replace() { load = external; }
       const value = load('/user');`);
@@ -64,7 +64,7 @@ describe('source classification and readiness edges', () => {
 
   it('follows returned values through local helpers, aliases and recursion', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       function load() { const value = $fetch('/user'); return value; }
       function recurse(n) { if (n) return recurse(n - 1); return load(); }
       const alias = recurse;
@@ -78,7 +78,7 @@ describe('source classification and readiness edges', () => {
       const user = load(1);`, {
       './barrel.ts': `export { getUser as load } from './users';`,
       './users.ts': `
-        import { $fetch as request } from '@memoized-dom/data';
+        import { $fetch as request } from '@auwla/data';
         export function getUser(id) { return request('/user', { query: { id } }); }`,
     });
     expect(result.node('user').kind).toBe('Source');
@@ -89,7 +89,7 @@ describe('source classification and readiness edges', () => {
       import { load, track } from './barrel';
       const user = load('/user'); const request = track(user);`, {
       './barrel.ts': `export { request as load, status as track } from './data';`,
-      './data.ts': `export { $fetch as request, $track as status } from '@memoized-dom/data';`,
+      './data.ts': `export { $fetch as request, $track as status } from '@auwla/data';`,
     });
     expect(result.node('user').kind).toBe('Source');
     expect(pending(result.node('request')).size).toBe(0);
@@ -97,7 +97,7 @@ describe('source classification and readiness edges', () => {
 
   it('keeps source aliases derived with the original pending root', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       const user = $fetch('/user'); const copy = user; const name = copy.name;`);
     expect(result.node('copy').kind).toBe('Derived');
     expect([...pending(result.node('name'))].map((node) => node.binding)).toEqual([result.node('user').binding]);
@@ -105,7 +105,7 @@ describe('source classification and readiness edges', () => {
 
   it('does not label payload reads, promises, iterators or created callbacks sources', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       const user = $fetch('/user');
       function name() { return user.name; }
       function sideEffect() { $fetch('/side'); return 1; }
@@ -122,7 +122,7 @@ describe('source classification and readiness edges', () => {
 
   it('recognizes source-valued branches without treating a source-valued test as the result', () => {
     const result = inspect(`
-      import { $fetch, $read } from '@memoized-dom/data';
+      import { $fetch, $read } from '@auwla/data';
       const user = $fetch('/user');
       const chosen = enabled ? $read(promise) : null;
       const label = user ? 'yes' : 'no';
@@ -134,7 +134,7 @@ describe('source classification and readiness edges', () => {
 
   it('preserves source takeover sites separately from the initial request', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       let user = $fetch('/user');
       function select() { user = $fetch('/other'); }`);
     expect(result.node('user').kind).toBe('Source');
@@ -143,7 +143,7 @@ describe('source classification and readiness edges', () => {
 
   it('keeps status readers reactive while excluding their payload wait edges', () => {
     const result = inspect(`
-      import { $fetch, $track as track } from '@memoized-dom/data';
+      import { $fetch, $track as track } from '@auwla/data';
       const user = $fetch('/user');
       const request = track((user));
       const pending = request.pending;
@@ -156,7 +156,7 @@ describe('source classification and readiness edges', () => {
 
   it('does not suppress an actual payload read passed to track', () => {
     const result = inspect(`
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       const user = $fetch('/user');
       const request = $track(user.child);`);
     expect([...pending(result.node('request'))].map((node) => node.binding)).toEqual([result.node('user').binding]);
@@ -164,7 +164,7 @@ describe('source classification and readiness edges', () => {
 
   it('propagates status-only edges through a visible helper without blocking it', () => {
     const result = inspect(`
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       const user = $fetch('/user');
       function status() { return $track(user).status; }
       const label = status();`);
@@ -174,7 +174,7 @@ describe('source classification and readiness edges', () => {
 
   it('follows source handles passed through status-only helper parameters', () => {
     const result = inspect(`
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       function status(value) { return $track(value).status; }
       function forward(value) { return status(value); }
       const user = $fetch('/user'); const label = forward(user);`);
@@ -184,7 +184,7 @@ describe('source classification and readiness edges', () => {
 
   it('retains a payload wait when a helper parameter has mixed uses', () => {
     const result = inspect(`
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       function summary(value) { return $track(value).status + value.name; }
       const user = $fetch('/user'); const label = summary(user);`);
     expect([...pending(result.node('label'))].map((node) => node.binding)).toEqual([result.node('user').binding]);
@@ -192,7 +192,7 @@ describe('source classification and readiness edges', () => {
 
   it('distinguishes GET sources from action promises and unknown methods', () => {
     const result = inspect(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       const loaded = $fetch('/get', { method: 'get' });
       const action = $fetch('/post', { method: 'POST' });
       const unknown = $fetch('/unknown', options);
@@ -203,7 +203,7 @@ describe('source classification and readiness edges', () => {
 
   it('leaves the authored tree unchanged', () => {
     const result = inspect(`
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       const user = $fetch('/user'); const request = $track(user);`);
     expect(result.graph.resolved.modules.map((entry) => JSON.stringify(entry.module.program))).toEqual(result.before);
   });

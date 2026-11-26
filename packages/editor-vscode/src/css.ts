@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { createCssSession } from '@memoized-dom/jsx-plus/styles';
-import { createCssSourceWorkspace, sourceDirectory } from '@memoized-dom/jsx-plus/styles/sources';
+import { createCssSession } from '@auwla/jsx-plus/styles';
+import { createCssSourceWorkspace, sourceDirectory } from '@auwla/jsx-plus/styles/sources';
 import { createEditorCssSourceHost } from './css/sources';
 
 type CssSession = ReturnType<typeof createCssSession>;

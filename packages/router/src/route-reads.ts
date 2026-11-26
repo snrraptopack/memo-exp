@@ -26,7 +26,7 @@ import {
   runWithApplicationRuntime,
   trackRead,
   tracking,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import { routeRegionIdentity } from './region-identity';
 import type { CoreRouteRuntime } from './runtime';
 import type { RouteState } from './types';
@@ -73,7 +73,7 @@ function fieldValue(route: RouteState, field: keyof RouteState): unknown {
 
 /** This application's reads of `runtime`, subscribing to its navigations the first time. */
 function readsOf(runtime: CoreRouteRuntime): RouteReads {
-  const all = getExtensionStore('mmd:route-reads', () => new WeakMap<CoreRouteRuntime, RouteReads>());
+  const all = getExtensionStore('aw:route-reads', () => new WeakMap<CoreRouteRuntime, RouteReads>());
   const known = all.get(runtime);
   if (known !== undefined) return known;
 

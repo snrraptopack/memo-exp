@@ -55,7 +55,7 @@ export function CartApp() {
   return (
     <div class="cart-app-container">
       <header class="app-header">
-        <h1>🛒 Memoized DOM E-Commerce Cart</h1>
+        <h1>🛒 Auwla E-Commerce Cart</h1>
         <p class="app-subtitle">
           Built with <strong>Component-Local State</strong>, <strong>Destructured Props</strong>, and <strong>R14 Local Derivations</strong>.
         </p>

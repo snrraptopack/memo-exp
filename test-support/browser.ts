@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 
 /**
- * A Chromium browser to test in: `MMD_CHROME_PATH`, Chrome, Chromium, or Edge (which every
+ * A Chromium browser to test in: `AUWLA_CHROME_PATH`, Chrome, Chromium, or Edge (which every
  * Windows machine has, and the only one on some). Null when none is installed.
  */
 export function browserExecutable(): string | null {
   const candidates = [
-    process.env.MMD_CHROME_PATH,
+    process.env.AUWLA_CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

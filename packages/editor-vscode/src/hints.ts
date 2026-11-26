@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { ReactivityHint } from '@memoized-dom/jsx-plus/editor/hints';
+import type { ReactivityHint } from '@auwla/jsx-plus/editor/hints';
 import { HintAnalysis } from './hint-analysis';
 
 /** `auwla.reactivityHints`: shows what each binding is beside its declaration. */
@@ -13,7 +13,7 @@ const DELAY = 150;
 
 /**
  * Reactivity hints for `.auwla` files: `: state`, `: derived ← count`, `: source` beside each
- * declaration, like an inferred type. The shared core (`@memoized-dom/jsx-plus/editor/hints`)
+ * declaration, like an inferred type. The shared core (`@auwla/jsx-plus/editor/hints`)
  * decides them; this only shows them.
  *
  * They are decorations, not inlay hints: VS Code draws every inlay hint in the theme's one

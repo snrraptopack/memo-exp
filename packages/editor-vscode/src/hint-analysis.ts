@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import type { ReactivityHint } from '@memoized-dom/jsx-plus/editor/hints';
+import type { ReactivityHint } from '@auwla/jsx-plus/editor/hints';
 import type { HintReply, HintRequest } from './hint-worker';
 
 interface PendingAnalysis {

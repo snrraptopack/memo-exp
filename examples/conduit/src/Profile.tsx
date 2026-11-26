@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import { route } from '@memoized-dom/router';
+import { Group } from '@auwla/data';
+import { route } from '@auwla/router';
 import { getArticles, getProfile } from '#server-functions';
 import { ArticlePreview, Avatar, FollowButton, Pager } from './components';
 import { me } from './session';

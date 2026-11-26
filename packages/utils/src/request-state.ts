@@ -3,7 +3,7 @@ import {
   type AsyncStatus,
   type RequestError,
   type ResolvedValue,
-} from '@memoized-dom/data';
+} from '@auwla/data';
 
 /** Whether the source is waiting for its first value. */
 export function pending<T>(source: ResolvedValue<T>): boolean {

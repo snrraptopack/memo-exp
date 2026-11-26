@@ -107,8 +107,8 @@ All paths are relative to the repository root and exist now.
 | `packages/jsx-plus/src/model.ts` | Syntax views, authored ranges and copied-span mapping types |
 | `packages/jsx-plus/src/source.ts` | Copied/generated pieces, assembly, exact authored-offset lookup (edits) and nearest/covering lookups (diagnostics, syntax ranges) |
 | `packages/jsx-plus/src/diagnostics.ts` | Authored syntax diagnostic ranges and line/column reporting; `JsxPlusError` is a compiler `CompileError` |
-| `packages/jsx-plus/src/language.ts` | `auwla`, the compiler source language: `normalize` plus a binary-search origin over copied spans. JSX+'s whole build integration |
-| `packages/jsx-plus/src/compile.ts` | One-module convenience: the compiler's `compile` with `languages: [auwla]` |
+| `packages/jsx-plus/src/language.ts` | `auwlaSource`, the compiler source language: `normalize` plus a binary-search origin over copied spans. JSX+'s whole build integration |
+| `packages/jsx-plus/src/compile.ts` | One-module convenience: the compiler's `compile` with `languages: [auwlaSource]` |
 | `packages/jsx-plus/tests/modules.test.ts` | The notes example through the compiler's project and Bun plugin: both modes executed, source maps, authored errors |
 | `packages/jsx-plus/tests/vite.test.ts` | The notes example through the compiler's Vite plugin: build, dev transform and map, hot update, authored dev error |
 | `packages/jsx-plus/examples/notes/` | Multi-file app: three `.auwla` components, explicit and extensionless imports, a `.ts` re-export and helper |

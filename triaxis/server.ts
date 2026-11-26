@@ -1,4 +1,4 @@
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define, emptyRequestState } from './server/define';
 import { databaseIsReady } from './server/database';
 import { protectPageResponses } from './server/http/responses';

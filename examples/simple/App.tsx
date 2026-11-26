@@ -1,4 +1,4 @@
-import {optimistic} from "@memoized-dom/utils"
+import {optimistic} from "@auwla/utils"
 import { deliverMessage } from "./action";
 
 type Message = {

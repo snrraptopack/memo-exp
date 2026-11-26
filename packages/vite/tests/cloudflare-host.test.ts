@@ -32,7 +32,7 @@ const component = (label: string) => `export function App() { let count = 0;
   return <main><h1>${label}</h1><button onClick={() => count++}>{count}</button></main>; }`;
 const backend = (label: string, kind = 'hono') => `import { Hono } from 'hono';
 ${kind === 'worker' ? "import assetUrl from './worker-image.svg?url';" : ''}
-import { serve } from '@memoized-dom/server'; import { App } from './src/App';
+import { serve } from '@auwla/server'; import { App } from './src/App';
 import { define } from './server/define';
 const app = serve({ define, onError(error) { console.error(error); return new Response(String(error), { status: 500 }); } }); app.ssr(App);
 ${kind === 'serve' ? `app.get('/api/native', c => ({ label: '${label}', message: c.platform.env.MESSAGE,
@@ -57,10 +57,10 @@ async function project(kind = 'hono') {
   await mkdir(join(fixture, 'server/functions'), { recursive: true });
   await mkdir(join(fixture, 'public'));
   await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><title>Worker</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-  await writeFile(join(fixture, 'src/main.ts'), `import './style.css'; import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`);
+  await writeFile(join(fixture, 'src/main.ts'), `import './style.css'; import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`);
   await writeFile(join(fixture, 'src/style.css'), 'h1 { color: rgb(12, 34, 56); }');
   await writeFile(join(fixture, 'src/App.tsx'), component('Before'));
-  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server';
+  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@auwla/server';
 export const define = createDefine<Record<string, never>, { env: any; executionCtx: any }>();`);
   await writeFile(join(fixture, 'server.ts'), backend('before', kind));
   await writeFile(join(fixture, 'public/robots.txt'), 'User-agent: *');
@@ -70,13 +70,13 @@ export const greeting = define.function({ get: async (context, name: string) => 
   await new Promise(done => setTimeout(done, name === 'first' ? 20 : 0));
   return { greeting: 'Hello ' + name, message: context.platform.env.MESSAGE, user: context.request.headers.get('x-user') };
 } });`);
-  await writeFile(join(fixture, 'launch.mjs'), `const { createDevServer } = await import('@memoized-dom/vite/dev');
-const { default: memoizedDom } = await import('@memoized-dom/vite');
-const { cloudflare } = await import('@memoized-dom/vite/cloudflare');
+  await writeFile(join(fixture, 'launch.mjs'), `const { createDevServer } = await import('@auwla/vite/dev');
+const { default: auwla } = await import('@auwla/vite');
+const { cloudflare } = await import('@auwla/vite/cloudflare');
 const { createBuilder, preview } = await import('vite');
 const config = { root: import.meta.dirname, configFile: false, logLevel: 'error', cacheDir: '.vite',
   base: ${JSON.stringify(kind === 'worker' ? '/demo/' : '/')},
-  plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'cloudflare' }),
+  plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'cloudflare' }),
     cloudflare({ config: { name: 'memoized-worker', compatibility_date: '2026-09-01', vars: { MESSAGE: 'binding' }, assets: { binding: ${JSON.stringify(kind === 'worker' ? 'STATIC' : 'ASSETS')} },
       kv_namespaces: [{ binding: 'STORE', id: '00000000000000000000000000000000' }] },
       inspectorPort: false, persistState: false, remoteBindings: false })],

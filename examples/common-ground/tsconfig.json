@@ -6,15 +6,15 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "jsx": "preserve",
-    "types": ["@memoized-dom/jsx-plus/types", "vite/client"],
+    "types": ["@auwla/jsx-plus/types", "vite/client"],
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "paths": {
-      "@memoized-dom/compiler/jsx": ["../../packages/compiler/src/jsx-types.ts"]
+      "@auwla/compiler/jsx": ["../../packages/compiler/src/jsx-types.ts"]
     }
   },
   "contentMappers": [
-    { "package": "@memoized-dom/jsx-plus", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
   "include": ["./**/*.auwla", "./**/*.ts"]
 }

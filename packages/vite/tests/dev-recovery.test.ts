@@ -20,7 +20,7 @@ it('makes error documents uncached and independent of the failing backend, escap
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(response.headers.get('content-type')).toContain('text/html');
   expect(html).toContain('http://127.0.0.1:4321/demo/@vite/client');
-  expect(html).toContain('memoized-dom:server-update');
+  expect(html).toContain('auwla:server-update');
   expect(html).not.toContain('<script>bad()');
   expect(reports).toHaveLength(1);
 });

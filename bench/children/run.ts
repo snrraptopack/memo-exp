@@ -8,12 +8,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { Window } from 'happy-dom';
-import { compile } from '@memoized-dom/compiler';
+import { compile } from '@auwla/compiler';
 import {
   resetScheduler,
   setScheduler,
   unregister,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 
 const outDir = new URL('./dist/', import.meta.url);
 mkdirSync(outDir, { recursive: true });
@@ -39,14 +39,14 @@ const slottedSource = `
 writeFileSync(
   new URL('direct.compiled.ts', outDir),
   compile(directSource, {
-    runtimePath: '@memoized-dom/runtime',
+    runtimePath: '@auwla/runtime',
     moduleId: './bench/children/direct.tsx',
   }),
 );
 writeFileSync(
   new URL('slotted.compiled.ts', outDir),
   compile(slottedSource, {
-    runtimePath: '@memoized-dom/runtime',
+    runtimePath: '@auwla/runtime',
     moduleId: './bench/children/slotted.tsx',
   }),
 );

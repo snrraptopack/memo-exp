@@ -154,7 +154,7 @@ export function emitShared(
   }
   const emitOwner = (owner: (typeof state.owners)[number]) => {
     const groups = plan.effects.groups.filter((group) => group.owner === owner.plan.fn && owner.plan.block === null);
-    const effects = emitEffectGroups(groups, owner.scope, stringLiteral(`mmd:effects:${plan.module.path}`), names, runtime, replacements);
+    const effects = emitEffectGroups(groups, owner.scope, stringLiteral(`aw:effects:${plan.module.path}`), names, runtime, replacements);
     const replayBase = new Map(effects.replacements);
     for (const mutation of owner.plan.replayMutations) {
       replayBase.delete(mutation.operation);
@@ -191,7 +191,7 @@ export function emitShared(
   if (moduleOwner === undefined && plan.effects.calls.some((call) => call.owner === null)) {
     const scope = names.fresh('_moduleScope');
     const groups = plan.effects.groups.filter((group) => group.owner === null);
-    const effects = emitEffectGroups(groups, scope, stringLiteral(`mmd:effects:${plan.module.path}`), names, runtime, replacements);
+    const effects = emitEffectGroups(groups, scope, stringLiteral(`aw:effects:${plan.module.path}`), names, runtime, replacements);
     replacements = new Map(effects.replacements);
     state.imports.push(statement('const $$scope = $$runtime.createBuildScope(true);', { scope, runtime }), ...effects.declarations);
   }

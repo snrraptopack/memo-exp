@@ -3,7 +3,7 @@
 Last updated: 2026-11-25.
 
 The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is now
-`packages/compiler`, published as `@memoized-dom/compiler`; its CI workflow is `compiler.yml`.
+`packages/compiler`, published as `@auwla/compiler`; its CI workflow is `compiler.yml`.
 Entries below this one keep the name they were written with.
 
 Equivalent live reads in one server process now share scheduled `refresh`
@@ -107,9 +107,9 @@ package, installed or linked from the workspace, to its source file, with Node's
 importing file, so Vite, Bun and the command line compile the same files. `.lib.config.ts` is read
 as a literal object and never run. The new Vite plugin only configures Vite around it; the old
 plugin's native package suites (26 tests: built apps run, a linked workspace, live edits, a real
-type check) pass through `MMD_COMPILER=next`. Packaging one is the project's too
+type check) pass through `AUWLA_COMPILER=next`. Packaging one is the project's too
 (`packageLibrary`, `cli.ts package`), with no bundler, since the package is its source; the old
-plugin's `memoized-dom package` hands `source: true` configs to it, and both native package suites
+plugin's `auwla package` hands `source: true` configs to it, and both native package suites
 pass on either compiler. Cloudflare is a build target of the application (`compiler/server.md`,
 "Delivery and runtimes"): `cli.ts build --runtime cloudflare` writes `worker.js`, `client/` and
 `wrangler.json`, and the built Worker renders, serves its assets and answers server functions in
@@ -238,7 +238,7 @@ literal `const`, reads that constant; a namespace's own property read no longer 
 A page reading two such constants went from 3.8 KB with a companion module to 1.3 KB.
 
 **Done: Bun plugin and command line** (`compiler/project.md`, "Bun", "Command line"). `Bun.build`
-with `memoizedDom({ entries })` bundles an app compiled by compiler-next, companion outputs and
+with `auwla({ entries })` bundles an app compiled by compiler-next, companion outputs and
 source maps included; `cli.ts check|build` wraps it.
 
 **SSR from the project** (`compiler/server.md`), as the user asked, so Vite and the Bun plugin share
@@ -253,19 +253,19 @@ answers server functions (tested).
 
 **HMR, the compiler and runtime half** (`compiler/project.md`, "Hot replacement"), as the user
 asked. With `hot: true`, a module exporting only components accepts its own update: the runtime
-(`@memoized-dom/runtime/hot`) remembers each component instance and mounts each live instance of an
+(`@auwla/runtime/hot`) remembers each component instance and mounts each live instance of an
 edited component again in place, with its props, while other modules keep their state. Component
 keys are names now, not offsets (`compiler/components.md`, "Keys"). Tested end to end on compiled
 output.
 
-**Vite on applications** (`compiler/project.md`, "Vite"): `memoizedDom({ compiler: 'next' })` (or
-`MMD_COMPILER=next`) compiles with compiler-next. Tested: a client build resolving an alias; dev
+**Vite on applications** (`compiler/project.md`, "Vite"): `auwla({ compiler: 'next' })` (or
+`AUWLA_COMPILER=next`) compiles with compiler-next. Tested: a client build resolving an alias; dev
 modules with hot boundaries, where a component edit is accepted by itself, a helper edit by its
 component, and an entry edit reloads; a compile error in the overlay and its fix; SSR in development
 (the native launcher) showing an edit on the next request; a full-stack build serving its page, its
 script and a server function. Found while building it: the dependency scan deadlocked waiting for the
 build, fixed by leaving scan resolutions alone. Since 2026-11-17 this is the only plugin: the old
-one, the `compiler` option and `MMD_COMPILER` are gone (`compiler/plan.md`, Phase 10 "Exit", step
+one, the `compiler` option and `AUWLA_COMPILER` are gone (`compiler/plan.md`, Phase 10 "Exit", step
 3), and what the Vite suite still finds is in `compiler/testing.md` ("Read again on the single
 plugin").
 
@@ -344,7 +344,7 @@ whose assertion is the correct result.
 These had not shown before because the root suite was never run whole here (the old machine's
 rule was to run files alone, where each passes).
 
-The Vite package's dependencies now list what its bundle imports (`yuku-*`, `@memoized-dom/server`),
+The Vite package's dependencies now list what its bundle imports (`yuku-*`, `@auwla/server`),
 with compiler-next, which is bundled, as a dev dependency; `bun.lock` is updated to match, as CI
 installs with `--frozen-lockfile`.
 
@@ -460,7 +460,7 @@ Verified on this batch: compiler-next 509 unit, 610 cases with `entries`, 610 wi
 `ENTRIES=all`, and 10 generators at 200 runs in a 649 s gate; runtime 179, data 171.
 
 A native package can now be published and installed (`compiler/linking.md`, "Publishing and
-installing one"): the author writes `.lib.config.ts`, `memoized-dom package` generates the
+installing one"): the author writes `.lib.config.ts`, `auwla package` generates the
 package, and the app's plugin finds it from its dependencies. An app compiles it with the old
 compiler until `packages/vite` moves to compiler-next in Phase 10. `source: true` selects this
 for now, since `packages/utils` and the older output's tests use the artifact path.
@@ -478,7 +478,7 @@ A package linked from the same workspace did not work: a fresh checkout failed t
 the one form that ran needed a hand-written `exports` map and packaging after each edit. The
 plugin now reads a linked package's `.lib.config.ts` and uses its source directly, with
 generated `.d.ts` files in the package's root so TypeScript finds its imports. My first
-version of those types, a declared module in `.memoized`, passed by appearing to work:
+version of those types, a declared module in `.auwla`, passed by appearing to work:
 `skipLibCheck` hid TS2439 and every import was empty. The test now requires a real type
 check to report exactly three deliberate mistakes.
 
@@ -1194,7 +1194,7 @@ run on this machine: their build and CLI need `node`, which is not installed, so
 
 - Shared array-method facts (2026-10-26): the compiler and runtime now consume
   one immutable, data-only catalog (`runtime/src/array-methods.ts`), exported
-  through `@memoized-dom/runtime/array-methods`. This removes the duplicate
+  through `@auwla/runtime/array-methods`. This removes the duplicate
   compiler copy/read/edit, callback, conversion and primitive-result tables and
   the runtime's separate intrinsic registration list. The compiler still proves
   authored effects, and the runtime still checks actual callee identity; method
@@ -1531,7 +1531,7 @@ run on this machine: their build and CLI need `node`, which is not installed, so
   rows qualify. Compiler tests: 234 pass (the 8 failures are the untracked
   `packed-captures` work). Cases: 220 pass, with the same 100 deferred failures.
   DOM gates pass. `bench-quick.yml` can also run Octane `--quick` for
-  memoized-dom, old against next (`-f octane=true`).
+  auwla, old against next (`-f octane=true`).
   - GitHub quick timing at `7df981a4`, next against old at 10k, in ms:
     component-row remove 15 vs 2.4; inline-row update 28 vs 1.0, select 12 vs 0.2.
 
@@ -1694,7 +1694,7 @@ run on this machine: their build and CLI need `node`, which is not installed, so
   `isRuntimeBinding`. All four component-row DOM apps are now mounted by
   `bench.test.ts`. `bun run bench:vm` runs the DOM suite (against vanilla JS) and
   Octane with compiler-next in one command; compiler-next's output is kept apart
-  (`compiled-*.next.ts`, `octane/memoized-dom/dist.next/`).
+  (`compiled-*.next.ts`, `octane/auwla/dist.next/`).
 
 - Phase 6 general component/props integration (2026-10-24, `58a130a8`).
   Ordered call values cover named/member/dynamic/native tags, factories,

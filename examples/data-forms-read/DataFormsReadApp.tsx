@@ -1,4 +1,4 @@
-import { Group, type StandardSchemaV1 } from '@memoized-dom/data';
+import { Group, type StandardSchemaV1 } from '@auwla/data';
 
 interface Message {
   id: string;

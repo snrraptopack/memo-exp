@@ -1,12 +1,12 @@
 {
   "extends": "../checking/tsconfig.json",
   "compilerOptions": {
-    "types": ["node", "bun", "@memoized-dom/jsx-plus/types"],
+    "types": ["node", "bun", "@auwla/jsx-plus/types"],
     "paths": {
       "#server/*": ["./server/*"],
-      "#server-functions": ["./.memoized/server-functions.d.ts"],
-      "@memoized-dom/compiler/jsx": ["../../../compiler/src/jsx-types.ts"],
-      "@memoized-dom/server": ["../../../server/src/index.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"],
+      "@auwla/compiler/jsx": ["../../../compiler/src/jsx-types.ts"],
+      "@auwla/server": ["../../../server/src/index.ts"]
     }
   },
   "files": ["./main.ts", "./App.auwla", "./server.ts"],

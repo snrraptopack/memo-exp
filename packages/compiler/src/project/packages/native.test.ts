@@ -8,10 +8,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject, fileSystemHost, nativePackages, readLibraryConfig } from '..';
-import { memoizedDom } from '../bun';
+import { auwla } from '../bun';
 
 // By its real name, as package files come back (Windows spells the temp folder short).
-const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'mmd-native-')));
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-native-')));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 let folders = 0;
@@ -28,13 +28,13 @@ function folder(files: Record<string, string>): string {
 
 const manifest = (fields: object) => JSON.stringify(fields);
 
-/** An installed native package, as `memoized-dom package` publishes one. */
+/** An installed native package, as `auwla package` publishes one. */
 function installedKit(at: string, label = 'kit'): Record<string, string> {
   return {
     [`${at}/package.json`]: manifest({
       name: 'kit', version: '1.0.0', type: 'module',
       exports: { '.': { types: './index.d.ts', default: './src/index.ts' }, './tabs': { default: './src/tabs.tsx' } },
-      'memoized-dom': { source: true },
+      'auwla': { source: true },
     }),
     [`${at}/src/index.ts`]: `export { Counter, bump } from './counter';\n`,
     [`${at}/src/counter.tsx`]: `
@@ -113,7 +113,7 @@ export function App() { return <main><Counter /><Panel /></main>; }
 `,
       ...installedKit('node_modules/kit', 'top'),
       'node_modules/panel/package.json': manifest({
-        name: 'panel', version: '1.0.0', exports: { '.': './src/index.tsx' }, dependencies: { kit: '2.0.0' }, 'memoized-dom': { source: true },
+        name: 'panel', version: '1.0.0', exports: { '.': './src/index.tsx' }, dependencies: { kit: '2.0.0' }, 'auwla': { source: true },
       }),
       'node_modules/panel/src/index.tsx': `import { Counter } from 'kit';\nexport function Panel() { return <aside><Counter /></aside>; }\n`,
       ...installedKit('node_modules/panel/node_modules/kit', 'nested'),
@@ -202,8 +202,8 @@ describe('the Bun plugin', () => {
 
     const result = await Bun.build({
       entrypoints: [join(root, 'src/App.tsx')],
-      plugins: [memoizedDom({ client: './src/App.tsx', root })],
-      external: ['@memoized-dom/*'],
+      plugins: [auwla({ client: './src/App.tsx', root })],
+      external: ['@auwla/*'],
       throw: false,
     });
 

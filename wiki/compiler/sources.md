@@ -158,7 +158,7 @@ All paths below are under `packages/compiler/`. This is test code only.
   calls, is a compile error (`../decisions.md`, 2026-10-20):
 
   ```
-  memo-dom: `createUser` is a POST server function: call it from an event handler
+  auwla: `createUser` is a POST server function: call it from an event handler
   or $effect. To load data, use a GET function.
   ```
 
@@ -248,7 +248,7 @@ All paths below are under `packages/compiler/`. This is test code only.
   (`../decisions.md`, 2026-10-27). Payload readers use
   `fetchResourcePayloadSnapshot`, which sees the paused `null` as committed.
 - Destructuring a source is valid; the pattern runs when the payload exists
-  (`../decisions.md`, 2026-10-19; the docs' `MMD-S004` error is gone). The names are
+  (`../decisions.md`, 2026-10-19; the docs' `AW-S004` error is gone). The names are
   derived like any other: they follow a new request, a refresh and a mutation of
   the payload. A name written later is a snapshot; its siblings stay derived.
   `const { name } = $fetch(url)` works like `const user = $fetch(url); const { name } = user`.
@@ -440,10 +440,10 @@ until it settles`; the browser cases are vite's `server-pages`, `live-streaming`
 `live-notes-effects`.
 
 **The runtime's own functions** (`takesRequestsWhole`, 2026-11-26). An argument to a function of
-`@memoized-dom/data/internal` (`trackResolvedValue`, `disposeFetchResource`,
+`@auwla/data/internal` (`trackResolvedValue`, `disposeFetchResource`,
 `subscribeFetchResource`, `isFetchResource`, …), or to a function one of them returned (the release
 `protectLiveSources` gives), is handed on whole: those functions take a request, never its payload.
-`optimistic` (`@memoized-dom/utils`) is a native package, compiled with the app, and calls them with
+`optimistic` (`@auwla/utils`) is a native package, compiled with the app, and calls them with
 the request it has just started. Each read the request while it loaded and threw "read before it
 committed", so a vote in a built app failed (found in `examples/fullstack`). The dev-server tests
 missed it: they alias the package to its source outside the compiler, which runs it uncompiled.
@@ -473,7 +473,7 @@ the module. A nested block can own reactive bindings while its builder still
 uses the function's readiness storage. `reach.test.ts` covers a helper with
 readiness-guarded code on both sides of a reactive block.
 
-Until 2026-10-28 any module of a graph importing `@memoized-dom/data` wrapped
+Until 2026-10-28 any module of a graph importing `@auwla/data` wrapped
 every read, guard and JSX child, so FlowOS emitted 439 `readSourceValue` and 243
 `whenSourceInputs` calls. `features/sources/reach.ts` proves which values can
 hold one, and readiness is emitted only for those. FlowOS keeps 82 and 52.
@@ -524,7 +524,7 @@ may wait, and two flags for unknown code. A binding may hold one when:
   property, a global, `this`) and the unknown-code flag is set.
 
 The unknown-code flag is set by a dynamic import, an import from outside the
-graph other than `@memoized-dom/*`, or a raw handle or marker reaching unknown
+graph other than `@auwla/*`, or a raw handle or marker reaching unknown
 code. A route's lazy page loader (`routes/split.ts`,
 `import("./Page.tsx").then((m) => $registerRouteComponent(key, m["Page"]))`) does not set it:
 its namespace is read only for named exports handed straight to a framework call
@@ -564,7 +564,7 @@ the page again (`lazy-route-browser`, with its lazy `Detail`). Three causes, eac
 
 - `app.ssr(App)` handed `App` to unknown code. A method call on what a framework call returned
   (`const app = serve(…)`, also chained) now counts as `mount` does (`frameworkValueCall`), by
-  the import's specifier, since a server build compiles the entry's `@memoized-dom/server` as a
+  the import's specifier, since a server build compiles the entry's `@auwla/server` as a
   generated wrapper of `serve()`.
 - Backend code (`serverOnly` modules no other module imports: the entry, the generated `serve()`
   wrapper and route registry, `backendModules`) runs outside every render. Its imports from
@@ -572,7 +572,7 @@ the page again (`lazy-route-browser`, with its lazy `Detail`). Three causes, eac
   code (`export default app`) and its functions the server runs (route handlers) set neither flag.
   A server-only module a component imports still counts.
 - A server function's facade returns `createPageSource(…)` or `createStreamingSource(…)` from
-  `@memoized-dom/data/internal` (`server/generate.ts`). These are sources now
+  `@auwla/data/internal` (`server/generate.ts`). These are sources now
   (`internalSourceCall`); they had counted as unknown code, a source only where a flag was set,
   which the first two fixes cleared on the server: a server page showed `[object Object]`
   (`pages.app.test.ts`).
@@ -687,7 +687,7 @@ an early failure can prevent comparison of its later steps. All cases are in
 | `a body loop over a source waits, then follows mutation and refresh` | `loading`, then `3`, `8` after a push, `10` after a refresh | Throws `UnresolvedDataReadError` (`cart` read before it committed) |
 | `an unknown helper filling an array from a source waits and replays` | `loading`, then `Ada`, then `Ada,Lin` | Throws `UnresolvedDataReadError` (`users`) |
 | `a lazy branch inside a larger expression waits only when chosen` | `Hi guest` and `false` at mount | Both sites show `loading` |
-| `a source destructured at module scope waits and is imported` | `loading:loading`, then `Ada:admin` | Rejects with `MMD-S004` |
+| `a source destructured at module scope waits and is imported` | `loading:loading`, then `Ada:admin` | Rejects with `AW-S004` |
 | `a body if waits only when its branch reading a source runs`; `a body switch waits only for the case that runs`; `a switch case falling through reads the next case too` | The value waits only once the branch reading the source is chosen | Never waits: shows `0`/`here`/`two` and logs `UnresolvedDataReadError` |
 | `an early return with a lazy condition waits only when it reads the source` | `no` while signed out | Shows `loading`: waits for `user` though `!signedIn` already decides |
 | `a loop decides per iteration, so a branch inside it is not chosen ahead` | `loading` until prices arrive | Shows `0` before the prices load |

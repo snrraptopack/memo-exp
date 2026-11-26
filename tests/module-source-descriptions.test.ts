@@ -15,11 +15,11 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import {
   createApplicationRuntime,
   runWithApplicationRuntime,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import {
   createDataRuntime,
   setActiveDataRuntime,
-} from '@memoized-dom/data';
+} from '@auwla/data';
 import {
   createBodylessSource,
   describeModuleSource,
@@ -27,8 +27,8 @@ import {
   resolvedValueSnapshot,
   resolveModuleSource,
   sourceRef,
-} from '@memoized-dom/data/internal';
-import type { ResolvedValue } from '@memoized-dom/data';
+} from '@auwla/data/internal';
+import type { ResolvedValue } from '@auwla/data';
 
 /** What a read of the module source sees in the active application. */
 const committed = (key: string) => resolvedValueSnapshot(sourceRef(key) as unknown as ResolvedValue<unknown>).data;

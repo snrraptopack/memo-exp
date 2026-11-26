@@ -12,12 +12,12 @@ it('shows mismatched invalidation keys and matched subscriber counts without tre
   try {
     hub.invalidate(['notez', 'one']);
     expect(deliveries).toBe(0);
-    expect(debug.mock.calls).toContainEqual(['[memoized-dom:live] invalidate', {
+    expect(debug.mock.calls).toContainEqual(['[auwla:live] invalidate', {
       key: '["notez","one"]', revision: 1, epoch: hub.epoch, matchedKeys: [], subscribers: 0, reason: 'no-active-match',
     }]);
     hub.invalidate(['notes']);
     expect(deliveries).toBe(1);
-    expect(debug.mock.calls).toContainEqual(['[memoized-dom:live] invalidate', {
+    expect(debug.mock.calls).toContainEqual(['[auwla:live] invalidate', {
       key: '["notes"]', revision: 2, epoch: hub.epoch, matchedKeys: ['["notes","one"]'], subscribers: 1, reason: 'matched',
     }]);
     cancel(); hub.invalidate(['notes']);
@@ -49,7 +49,7 @@ it('explains a discarded in-flight query while leaving SSE frames unchanged', as
     expect(result).toContain('event: value\n');
     expect(result).not.toContain('diagnostic');
     expect(calls).toBe(2);
-    expect(debug.mock.calls).toContainEqual(['[memoized-dom:live] query-discarded', {
+    expect(debug.mock.calls).toContainEqual(['[auwla:live] query-discarded', {
       reason: 'invalidated-during-read', source: 'get',
       stamp: { key, epoch: hub.epoch, revision: 0 }, current: { key, epoch: hub.epoch, revision: 1 },
     }]);

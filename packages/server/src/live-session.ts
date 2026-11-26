@@ -1,6 +1,6 @@
 /**
  * The shared live connection's server side: private, process-local sessions that carry many live
- * reads over one stream (`/_memoized/live`). The browser opens a session with its first reads,
+ * reads over one stream (`/_aw/live`). The browser opens a session with its first reads,
  * then adds and removes reads with control requests. Each read is dispatched through the app's
  * own routing and middleware as an ordinary live GET, so access checks and request state are the
  * same as on a direct stream. Never a general request proxy: only registered live functions on
@@ -11,7 +11,7 @@ import { encodeLiveFrame, LivePatchEncoder } from './live-patch';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { fromAnotherOrigin } from './request-origin';
 
-export const LIVE_SESSION_PATH = '/_memoized/live';
+export const LIVE_SESSION_PATH = '/_aw/live';
 
 /** Reads open in one session at a time. */
 const MAX_SUBSCRIPTIONS = 64;
@@ -45,7 +45,7 @@ interface Capture { factory?: Factory; response: Response }
 
 // Generated routes and the native host can load different module instances.
 // The capability belongs to this in-memory Request, never an HTTP header.
-const CAPTURE = Symbol.for('memoized-dom:live-subscription-capture');
+const CAPTURE = Symbol.for('auwla:live-subscription-capture');
 
 /** Called only by a registered live function, after its input and middleware checks. */
 export function captureLiveResponse(request: Request, factory: Factory): Response | undefined {
@@ -299,12 +299,12 @@ export function createLiveSessions(
       this.slots.set(item.id, slot);
       this.used.add(item.id);
       const headers = new Headers(this.request.headers);
-      for (const name of ['content-type', 'content-length', 'x-mmd-multiplex']) headers.delete(name);
+      for (const name of ['content-type', 'content-length', 'x-aw-multiplex']) headers.delete(name);
       if (this.contentType) headers.set('content-type', this.contentType);
-      headers.set('x-mmd-stream', 'live');
-      headers.set('x-mmd-live-patches', '2');
-      if (item.page) headers.set('x-mmd-page-stream', '1');
-      else headers.delete('x-mmd-page-stream');
+      headers.set('x-aw-stream', 'live');
+      headers.set('x-aw-live-patches', '2');
+      if (item.page) headers.set('x-aw-page-stream', '1');
+      else headers.delete('x-aw-page-stream');
       const request = new Request(new URL(item.url, this.request.url), { headers, signal: slot.abort.signal });
       const capture: Capture = { response: new Response(null) };
       Object.defineProperty(request, CAPTURE, { value: capture, configurable: true });
@@ -390,9 +390,9 @@ export function createLiveSessions(
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
         'x-accel-buffering': 'no',
-        'x-mmd-multiplex': '1',
+        'x-aw-multiplex': '1',
         // The longest the stream stays quiet: a browser that hears nothing for longer knows it is gone.
-        'x-mmd-heartbeat': String(interval),
+        'x-aw-heartbeat': String(interval),
       } });
     }
   }
@@ -401,7 +401,7 @@ export function createLiveSessions(
     async handle(request, platform) {
       if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
       if (fromAnotherOrigin(request, trustedOrigins)) return new Response('Forbidden', { status: 403 });
-      if (request.headers.get('x-mmd-multiplex') !== '1') return new Response('Missing live protocol', { status: 400 });
+      if (request.headers.get('x-aw-multiplex') !== '1') return new Response('Missing live protocol', { status: 400 });
       let input: Control;
       try {
         input = await control(request);

@@ -22,7 +22,7 @@ behaves('module builders: a statement waits for the source it reads', {
 
 behaves('source regressions: a reducer predicate leaves an inactive source unread', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
 
     export function App() {
       const user = $read(defer('user'));
@@ -44,7 +44,7 @@ behaves('source regressions: a reducer predicate leaves an inactive source unrea
 
 behaves('source regressions: status and payload uses of one binding both participate', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
 
     export function App() {
       const user = $read(defer('user'));
@@ -60,7 +60,7 @@ behaves('source regressions: status and payload uses of one binding both partici
 
 behaves('source regressions: distinct source paths through the same props wait independently', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
 
     function Names(props) {
       return <p>{props.left.name + ':' + props.right.name}</p>;
@@ -83,7 +83,7 @@ behaves('source regressions: distinct source paths through the same props wait i
 
 behaves('source regressions: a native attribute waits with its host and preserves ordinary siblings', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
 
     export function App() {
       const user = $read(defer('user'));
@@ -104,7 +104,7 @@ behaves('source regressions: a native attribute waits with its host and preserve
 
 behaves('source regressions: a scalar prop waits at its use while child static content mounts', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
 
     function Card({ name }) {
       return <section><p>{name}</p><b>static</b></section>;
@@ -124,7 +124,7 @@ behaves('source regressions: a scalar prop waits at its use while child static c
 
 behaves('source regressions: forwarding a source through a props member keeps status available', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
 
     function Status({ user }) {
       return <small>{$track(user).status}</small>;
@@ -148,7 +148,7 @@ behaves('source regressions: forwarding a source through a props member keeps st
 
 behaves('a source status helper remains available before its payload commits', {
   source: `
-    import { $read, $track } from '@memoized-dom/data';
+    import { $read, $track } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       function status() { return $track(user).pending ? 'waiting' : 'ready'; }
@@ -164,7 +164,7 @@ behaves('a source status helper remains available before its payload commits', {
 
 behaves('a status-only source failure does not wait for an unused payload', {
   source: `
-    import { $read, $track } from '@memoized-dom/data';
+    import { $read, $track } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const request = $track(user);
@@ -178,7 +178,7 @@ behaves('a status-only source failure does not wait for an unused payload', {
 
 behaves('passing a source through status helpers does not wait for its payload', {
   source: `
-    import { $read, $track } from '@memoized-dom/data';
+    import { $read, $track } from '@auwla/data';
     function status(value) { return $track(value).pending ? 'waiting' : 'ready'; }
     function forward(value) { return status(value); }
     export function App() {
@@ -194,7 +194,7 @@ behaves('passing a source through status helpers does not wait for its payload',
 
 behaves('passing a source to a helper that reads status and payload still waits', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     function summary(value) { return $track(value).status + ':' + value.name; }
     export function App() {
       const user = $read(defer('user'));
@@ -209,7 +209,7 @@ behaves('passing a source to a helper that reads status and payload still waits'
 
 behaves('component sources: pending reads defer native derivations', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
 
     function shout(value) {
       return value.toUpperCase() + '!';
@@ -231,7 +231,7 @@ behaves('component sources: pending reads defer native derivations', {
 
 behaves('component sources: fetch arguments replace the request and null clears its payload', {
   source: `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
 
     export function App() {
       let id = 1;
@@ -264,7 +264,7 @@ behaves('component sources: fetch arguments replace the request and null clears 
 
 behaves('component sources: an early undefined write takes over a delayed seed', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
 
     export function App() {
       const user = $read(defer('user'));
@@ -292,7 +292,7 @@ behaves('component sources: an early undefined write takes over a delayed seed',
 
 behaves('component sources: a chained fetch waits for its request arguments', {
   source: `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
 
     export function App() {
       const article = $fetch('/article');
@@ -316,7 +316,7 @@ behaves('component sources: a chained fetch waits for its request arguments', {
 
 behaves('component sources: removing an owner aborts its unshared pending fetch', {
   source: `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
 
     function Child() {
       const user = $fetch('/slow');
@@ -345,7 +345,7 @@ behaves('component sources: removing an owner aborts its unshared pending fetch'
 
 behaves('component sources: a remaining GET owner keeps its shared request alive', {
   source: `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
 
     function Name({ id }) {
       const user = $fetch('/user');
@@ -379,7 +379,7 @@ behaves('component sources: a remaining GET owner keeps its shared request alive
 
 behaves('component sources: an unmounted read ignores its late completion', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
 
     function Child() {
       const user = $read(defer('late'));
@@ -410,7 +410,7 @@ behaves('component sources: an unmounted read ignores its late completion', {
 
 behaves('component sources: an initial null target is ready without a request', {
   source: `
-    import { $fetch, $track } from '@memoized-dom/data';
+    import { $fetch, $track } from '@auwla/data';
 
     export function App() {
       const user = $fetch(null);
@@ -435,7 +435,7 @@ behaves('component sources: an initial null target is ready without a request', 
 
 behaves('component sources: an unlisted payload method updates its readers without repeating the read', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
 
     export function App() {
       const box = $read(defer('ready').then(() => ({
@@ -472,7 +472,7 @@ behaves('component sources: an unlisted payload method updates its readers witho
 
 behaves('component sources: a source-backed native map renders after loading', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
 
     export function App() {
       const users = $read(defer('users'));
@@ -490,7 +490,7 @@ behaves('component sources: a source-backed native map renders after loading', {
 
 behaves('a read waits before deriving through a helper', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function shout(value) { return value.toUpperCase() + '!'; }
     export function App() {
       const user = $read(defer('user'));
@@ -506,7 +506,7 @@ behaves('a read waits before deriving through a helper', {
 
 behaves('a fetch waits before rendering and starts once', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       return <Group pending={() => <i>loading</i>}><p>{user.name}</p></Group>;
@@ -520,7 +520,7 @@ behaves('a fetch waits before rendering and starts once', {
 
 behaves('a null target pauses the request and clears the payload', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       let id = 1;
       const user = $fetch(id === null ? null : '/user/' + id);
@@ -540,7 +540,7 @@ behaves('a null target pauses the request and clears the payload', {
 
 behaves('state seeded from a source waits then becomes a snapshot', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const name = user.name;
@@ -556,7 +556,7 @@ behaves('state seeded from a source waits then becomes a snapshot', {
 
 behaves('a write before a source seed is ready wins over the seed', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       let selected = user.name;
@@ -571,7 +571,7 @@ behaves('a write before a source seed is ready wins over the seed', {
 
 behaves('an effect waits through a derived source value', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const title = user.name.toUpperCase();
@@ -588,7 +588,7 @@ behaves('an effect waits through a derived source value', {
 
 behaves('a status-only transition does not re-derive a payload value', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const state = $track(user);
@@ -610,7 +610,7 @@ behaves('a status-only transition does not re-derive a payload value', {
 
 behaves('an early return waits for its condition', {
   source: `
-    import { $read } from '@memoized-dom/data';
+    import { $read } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       if (user === null) return <p>signed out</p>;
@@ -624,7 +624,7 @@ behaves('an early return waits for its condition', {
 
 behaves('a chained request does not start with an unresolved argument', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function commentsFor(slug) { return $fetch('/comments/' + slug); }
     export function App() {
       const article = $fetch('/article');
@@ -640,7 +640,7 @@ behaves('a chained request does not start with an unresolved argument', {
 
 behaves('Group policies inherit independently through child components', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child({ user }) {
       return <Group error={({ error }) => <b>{error.kind}:{error.requestKind}:{error.message}</b>}>
         <section><h2>child</h2><p>{user.name}</p></section></Group>;
@@ -659,7 +659,7 @@ behaves('Group policies inherit independently through child components', {
 
 behaves('independent source sites settle independently', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const left = $read(defer('left'));
       const right = $read(defer('right'));
@@ -674,7 +674,7 @@ behaves('independent source sites settle independently', {
 
 behaves('a failed read retries by replaying the creation expression', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       return <Group pending={() => <i>loading</i>}
@@ -688,7 +688,7 @@ behaves('a failed read retries by replaying the creation expression', {
 
 behaves('a failed fetch exposes HTTP detail and retries', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       return <Group pending={() => <i>loading</i>}
@@ -706,7 +706,7 @@ behaves('a failed fetch exposes HTTP detail and retries', {
 // question used to start over there and never end (generator seed 1474586170).
 behaves('source regressions: an object rebuilt from its own fields compiles beside a source', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let o0 = { a: 0, b: 0 };
@@ -727,7 +727,7 @@ behaves('source regressions: an object rebuilt from its own fields compiles besi
 // The policies are inline functions reading the component's state: a write updates the shown one.
 behaves('an inline Group policy shows the state it reads as it changes', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       let label = 'Waiting';
@@ -751,11 +751,11 @@ behaves('an inline Group policy shows the state it reads as it changes', {
 
 behaves('a module source and an imported helper preserve readiness', {
   modules: {
-    './data/session.ts': `import { $fetch } from '@memoized-dom/data'; export const user = $fetch('/session');`,
+    './data/session.ts': `import { $fetch } from '@auwla/data'; export const user = $fetch('/session');`,
     './data/name.ts': `import { user } from './session'; export function userName() { return user.name.toUpperCase(); }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { userName } from './data/name';
     export function App() {
       const title = userName();
@@ -771,11 +771,11 @@ behaves('a module source and an imported helper preserve readiness', {
 behaves('an imported source helper waits for its argument', {
   modules: {
     './data/comments.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function commentsFor(slug) { return $fetch('/comments/' + slug); }`,
   },
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     import { commentsFor } from './data/comments';
     export function App() {
       const article = $fetch('/article');
@@ -791,7 +791,7 @@ behaves('an imported source helper waits for its argument', {
 
 behaves('aliased source imports have the same readiness behavior', {
   source: `
-    import { $read as read, Group as Scope } from '@memoized-dom/data';
+    import { $read as read, Group as Scope } from '@auwla/data';
     export function App() {
       const value = read(defer('value'));
       return <Scope pending={() => <i>loading</i>}><p>{value === null ? 'null' : value}</p></Scope>;
@@ -804,7 +804,7 @@ behaves('aliased source imports have the same readiness behavior', {
 
 behaves('undefined is a resolved value rather than a pending source', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const value = $read(defer('value'));
       return <Group pending={() => <i>loading</i>}><p>{value === undefined ? 'undefined' : value}</p></Group>;
@@ -817,7 +817,7 @@ behaves('undefined is a resolved value rather than a pending source', {
 
 behaves('a nested pending override keeps the outer error policy', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       return <Group pending={() => <i>outer pending</i>} error={({ error }) => <b>outer:{error.message}</b>}>
@@ -831,7 +831,7 @@ behaves('a nested pending override keeps the outer error policy', {
 
 behaves('status reads stay available and refresh keeps committed content', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const state = $track(user);
@@ -848,7 +848,7 @@ behaves('status reads stay available and refresh keeps committed content', {
 
 behaves('new source assignments keep committed content and the latest assignment wins', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       let user = $read(defer('initial'));
       return <Group pending={() => <i>loading</i>}><p>{user.name}</p>
@@ -869,7 +869,7 @@ behaves('new source assignments keep committed content and the latest assignment
 
 behaves('an unused source and an inactive branch do not block an active site', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const unused = $read(defer('unused'));
       const user = $read(defer('user'));
@@ -887,7 +887,7 @@ behaves('an unused source and an inactive branch do not block an active site', {
 
 behaves('a conditional derivation waits only for its chosen branch', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       let show = false;
@@ -904,12 +904,12 @@ behaves('a conditional derivation waits only for its chosen branch', {
 behaves('a module derivation waits and follows later source refreshes', {
   modules: {
     './session.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export const user = $fetch('/session');
       export const title = user.name.toUpperCase();`,
   },
   source: `
-    import { $track, Group } from '@memoized-dom/data';
+    import { $track, Group } from '@auwla/data';
     import { user, title } from './session';
     export function App() {
       const state = $track(user);
@@ -927,13 +927,13 @@ behaves('a module derivation waits and follows later source refreshes', {
 behaves('a module source requests again when the module input it reads changes', {
   modules: {
     './input.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export let search = 'Ada';
       export const users = $fetch('/api/users', { query: { search } });
       export function setSearch(next) { search = next; }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { users, setSearch } from './input';
     export function App() {
       return <Group pending={() => <i>loading</i>}><main>
@@ -955,13 +955,13 @@ behaves('a module source requests again when the module input it reads changes',
 behaves('a module $read whose promise reads a module input later keeps its first result', {
   modules: {
     './read-source.ts': `
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
       export let id = 1;
       export const user = $read(Promise.resolve().then(() => ({ id })));
       export function advance() { id++; }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { user, advance } from './read-source';
     export function App() {
       return <Group pending={() => <i>loading</i>}><main>
@@ -980,7 +980,7 @@ behaves('a module $read whose promise reads a module input later keeps its first
 // A promise from another function refreshes as itself, as in the reference.
 behaves('a $read of a module promise through an alias refreshes', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     let made = 0;
     const promise = Promise.resolve().then(() => ({ attempt: ++made }));
     const alias = promise;
@@ -1003,7 +1003,7 @@ behaves('a $read of a module promise through an alias refreshes', {
 behaves('a $read of a promise made by a call in the component refreshes by calling it again', {
   modules: { './api.ts': `export function loadUser() { return defer('user'); }` },
   source: `
-    import { $read, $track } from '@memoized-dom/data';
+    import { $read, $track } from '@auwla/data';
     import { loadUser } from './api';
     export function App() {
       const promise = loadUser();
@@ -1025,11 +1025,11 @@ behaves('a $read of a promise made by a call in the component refreshes by calli
 behaves('a GET server-function client facade behaves as a source', {
   modules: {
     './users.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function getUser(id) { return $fetch('/_fn/users/getUser', { query: { id } }); }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { getUser } from './users';
     export function App() {
       let id = 1;
@@ -1052,7 +1052,7 @@ behaves('a GET server-function client facade behaves as a source', {
 
 behaves('matching GET consumers share the request without sharing their policies', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Left() {
       const user = $fetch('/user');
       return <Group pending={() => <i>left loading</i>}><p id="left">{user.name}</p></Group>;
@@ -1072,7 +1072,7 @@ behaves('matching GET consumers share the request without sharing their policies
 
 behaves('a remounted source owner starts with its own pending presentation', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child() {
       const user = $read(defer('user'));
       return <p>{user.name}</p>;
@@ -1091,12 +1091,12 @@ behaves('a remounted source owner starts with its own pending presentation', {
 behaves('unused module fetch declarations remain lazy', {
   modules: {
     './session.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export const unused = $fetch('/unused');
       export const user = $fetch('/user');`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { user } from './session';
     export function App() {
       return <Group pending={() => <i>loading</i>}><p>{user.name}</p></Group>;
@@ -1110,7 +1110,7 @@ behaves('unused module fetch declarations remain lazy', {
 
 behaves('source destructuring waits and uses JavaScript defaults and rest', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const { profile: { name = 'Anonymous' }, tags: [first, ...rest] } = user;
@@ -1125,7 +1125,7 @@ behaves('source destructuring waits and uses JavaScript defaults and rest', {
 
 behaves('a destructured seed written before loading keeps its override', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       let { name, role } = user;
@@ -1141,7 +1141,7 @@ behaves('a destructured seed written before loading keeps its override', {
 
 behaves('destructured names follow a changed request input', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       let id = 1;
       const user = $fetch('/user/' + id);
@@ -1166,7 +1166,7 @@ behaves('destructured names follow a changed request input', {
 
 behaves('destructuring a fetch call directly follows a changed request input', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       let id = 1;
       const { name } = $fetch('/user/' + id);
@@ -1189,7 +1189,7 @@ behaves('destructuring a fetch call directly follows a changed request input', {
 
 behaves('destructured names follow a payload mutation and a refresh', {
   source: `
-    import { $fetch, $track, Group } from '@memoized-dom/data';
+    import { $fetch, $track, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       const request = $track(user);
@@ -1215,7 +1215,7 @@ behaves('destructured names follow a payload mutation and a refresh', {
 
 behaves('a written destructured name is a snapshot while its sibling stays derived', {
   source: `
-    import { $fetch, $track, Group } from '@memoized-dom/data';
+    import { $fetch, $track, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       const request = $track(user);
@@ -1243,7 +1243,7 @@ behaves('a written destructured name is a snapshot while its sibling stays deriv
 
 behaves('suspend publishes static content immediately and emits no directive attribute', {
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     export function App() { return <Group suspend pending={() => <i>loading</i>}>
       <section suspend><h1>Ready</h1><p>Once</p></section></Group>; }`,
   check(container) {
@@ -1254,7 +1254,7 @@ behaves('suspend publishes static content immediately and emits no directive att
 
 behaves('a suspended element given a new key is prepared again behind the pending policy', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Detail(props) {
       const data = $fetch('/destination/' + props.id);
       return <article><b>static</b><span>{data.name}</span></article>;
@@ -1280,7 +1280,7 @@ behaves('a suspended element given a new key is prepared again behind the pendin
 
 behaves('suspend discovers child-owned sources and publishes all siblings together', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child() { const user = $fetch('/child'); return <p id="child">{user.name}</p>; }
     export function App() {
       const user = $fetch('/parent');
@@ -1297,7 +1297,7 @@ behaves('suspend discovers child-owned sources and publishes all siblings togeth
 
 behaves('suspend on a component includes its ordinary descendants', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child({ user }) { return <article>{user.name}</article>; }
     function Parent({ user }) { return <section><h1>Shell</h1><Child user={user} /></section>; }
     export function App() {
@@ -1313,7 +1313,7 @@ behaves('suspend on a component includes its ordinary descendants', {
 
 behaves('suspend on an element keeps its surrounding component mounted', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child({ user }) { return <section><h1>Shell</h1><article suspend>{user.name}</article></section>; }
     export function App() {
       const user = $read(defer('user'));
@@ -1329,7 +1329,7 @@ behaves('suspend on an element keeps its surrounding component mounted', {
 
 behaves('suspend ignores unused sources and inactive branches', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child() {
       const unused = $read(defer('unused'));
       const hidden = $read(defer('hidden'));
@@ -1342,7 +1342,7 @@ behaves('suspend ignores unused sources and inactive branches', {
 
 behaves('suspend does not claim an independent ordinary sibling source', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child({ user, unused }) { return <article>{user.name}</article>; }
     export function App() {
       const summary = $read(defer('summary'));
@@ -1360,7 +1360,7 @@ behaves('suspend does not claim an independent ordinary sibling source', {
 
 behaves('suspend delays refs and effects until the whole subtree is connected', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     let mounts = 0; let starts = 0; let connected = false; let stops = 0; let clears = 0;
     function Child() {
       let box;
@@ -1382,7 +1382,7 @@ behaves('suspend delays refs and effects until the whole subtree is connected', 
 
 behaves('suspend waits for a source consumed only by an active effect', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     let seen = 'none';
     function Child() {
       const user = $read(defer('user'));
@@ -1400,7 +1400,7 @@ behaves('suspend waits for a source consumed only by an active effect', {
 
 behaves('suspend abandons child work and ignores late completions after remount', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     let mounts = 0; let starts = 0;
     function Child() {
       const user = $fetch('/user');
@@ -1426,7 +1426,7 @@ behaves('suspend abandons child work and ignores late completions after remount'
 
 behaves('suspend releases an abandoned GET owner without cancelling a shared consumer', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child() { const user = $fetch('/user'); return <article>{user.name}</article>; }
     export function App() {
       const user = $fetch('/user'); let show = true;
@@ -1444,7 +1444,7 @@ behaves('suspend releases an abandoned GET owner without cancelling a shared con
 
 behaves('suspend retries every failed external dependency as one boundary', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const left = $read(defer('left')); const right = $read(defer('right'));
       return <Group suspend pending={() => <i>loading</i>}
@@ -1463,7 +1463,7 @@ behaves('suspend retries every failed external dependency as one boundary', {
 
 behaves('suspend rolls back failed child owners and creates fresh work on retry', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     let starts = 0; let mounts = 0;
     function Child() {
       const user = $fetch('/user');
@@ -1484,7 +1484,7 @@ behaves('suspend rolls back failed child owners and creates fresh work on retry'
 
 behaves('suspend inherits its outer policy and withholds nested pending policies', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child() {
       const user = $read(defer('user'));
       return <Group pending={() => <i>inner</i>}><article suspend>{user.name}</article></Group>;
@@ -1500,7 +1500,7 @@ behaves('suspend inherits its outer policy and withholds nested pending policies
 
 behaves('suspend keeps committed DOM identity during refresh and source replacement', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     export function App() {
       let user = $read(defer('user')); const state = $track(user);
       return <main><button id="refresh" onClick={() => state.refresh()}>refresh</button>
@@ -1521,7 +1521,7 @@ behaves('suspend keeps committed DOM identity during refresh and source replacem
 
 behaves('suspend lifecycle: discovers descendants after a source-dependent branch becomes ready', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child() { const user = $fetch('/child'); return <p>{user.name}</p>; }
     function Parent() {
       const gate = $fetch('/gate');
@@ -1539,7 +1539,7 @@ behaves('suspend lifecycle: discovers descendants after a source-dependent branc
 
 behaves('suspend lifecycle: replaces a keyed draft and releases its setup exactly once', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     let setups = 0; let cleanups = 0; let starts = 0; let stops = 0;
     function Child({ id }) {
       setups++;
@@ -1565,7 +1565,7 @@ behaves('suspend lifecycle: replaces a keyed draft and releases its setup exactl
 
 behaves('suspend lifecycle: uses the outer error policy for a failed nested preparation', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child() {
       const user = $read(defer('user'));
       return <Group error={({ error }) => <b>inner:{error.message}</b>}><article suspend>{user.name}</article></Group>;
@@ -1580,9 +1580,9 @@ behaves('suspend lifecycle: uses the outer error policy for a failed nested prep
 });
 
 behaves('suspend lifecycle: abandonment preserves a module source for a later consumer', {
-  modules: { './session.ts': `import { $fetch } from '@memoized-dom/data'; export const user = $fetch('/session');` },
+  modules: { './session.ts': `import { $fetch } from '@auwla/data'; export const user = $fetch('/session');` },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { user } from './session';
     function Child() { return <p>{user.name}</p>; }
     export function App() {
@@ -1600,7 +1600,7 @@ behaves('suspend lifecycle: abandonment preserves a module source for a later co
 
 behaves('suspend lifecycle: a shared failure uses separate ordinary and atomic policies', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Child({ user }) { return <article>{user.name}</article>; }
     export function App() {
       const user = $read(defer('user'));
@@ -1619,7 +1619,7 @@ behaves('suspend lifecycle: a shared failure uses separate ordinary and atomic p
 
 behaves('suspend lifecycle: removing an active pending branch releases its child and publishes', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child() { const user = $fetch('/user'); return <article>{user.name}</article>; }
     function Parent({ show }) { return <section><h1>Static</h1>{show ? <Child /> : <p>off</p>}</section>; }
     export function App() {
@@ -1637,7 +1637,7 @@ behaves('suspend lifecycle: removing an active pending branch releases its child
 
 behaves('suspend lifecycle: remount after an error starts fresh child work', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child() { const user = $fetch('/user'); return <p>{user.name}</p>; }
     export function App() {
       let show = true;
@@ -1656,7 +1656,7 @@ behaves('suspend lifecycle: remount after an error starts fresh child work', {
 
 behaves('suspend lifecycle: a new external source replaces failed preparation without remounting', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       let user = $read(defer('initial'));
       return <main><button id="replace" onClick={() => { user = $read(defer('replacement')); }}>replace</button>
@@ -1674,7 +1674,7 @@ behaves('suspend lifecycle: a new external source replaces failed preparation wi
 
 behaves('suspend lifecycle: removing a failed branch publishes the remaining active content', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user')); let show = true;
       return <main><button id="hide" onClick={() => { show = false; }}>hide</button>
@@ -1690,7 +1690,7 @@ behaves('suspend lifecycle: removing a failed branch publishes the remaining act
 
 behaves('suspend lifecycle: changed child inputs replace failed work while unrelated renders do not retry', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Child({ id }) { const user = $fetch('/user/' + id); return <p>{user.name}</p>; }
     export function App() {
       let id = 1; let count = 0;
@@ -1712,7 +1712,7 @@ behaves('suspend lifecycle: changed child inputs replace failed work while unrel
 
 behaves('suspend lifecycle: external refresh recovers the same failed source passed to a child', {
   source: `
-    import { $read, $track, Group } from '@memoized-dom/data';
+    import { $read, $track, Group } from '@auwla/data';
     function Child({ user }) { return <p>{user.name}</p>; }
     export function App() {
       const user = $read(defer('user')); const state = $track(user);
@@ -1728,7 +1728,7 @@ behaves('suspend lifecycle: external refresh recovers the same failed source pas
 
 behaves('suspend lifecycle: a failed child retries when a value it captures changes, without new props', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     let userId = 1;
     function Profile() {
       const user = $fetch('/user/' + userId);
@@ -1758,7 +1758,7 @@ behaves('suspend lifecycle: a failed child retries when a value it captures chan
 
 behaves('suspend lifecycle: a region removed while loading does not cancel a GET another region shares', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Name() {
       const user = $fetch('/user');
       return <p>{user.name}</p>;
@@ -1789,7 +1789,7 @@ behaves('suspend lifecycle: a region removed while loading does not cancel a GET
 
 behaves('a body loop over a source waits, then follows mutation and refresh', {
   source: `
-    import { $fetch, $track, Group } from '@memoized-dom/data';
+    import { $fetch, $track, Group } from '@auwla/data';
     export function App() {
       const cart = $fetch('/cart');
       const request = $track(cart);
@@ -1816,7 +1816,7 @@ behaves('a body loop over a source waits, then follows mutation and refresh', {
 
 behaves('an unknown helper filling an array from a source waits and replays', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function collect(into, list) {
       for (const entry of list) into.push(entry.name);
     }
@@ -1839,7 +1839,7 @@ behaves('an unknown helper filling an array from a source waits and replays', {
 
 behaves('a lazy branch inside a larger expression waits only when chosen', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       let signedIn = false;
@@ -1860,7 +1860,7 @@ behaves('a lazy branch inside a larger expression waits only when chosen', {
 
 behaves('a whole source passed to children waits there and follows a refresh', {
   source: `
-    import { $fetch, $track, Group } from '@memoized-dom/data';
+    import { $fetch, $track, Group } from '@auwla/data';
     function Card(props) {
       return <p>{props.user.name}</p>;
     }
@@ -1889,11 +1889,11 @@ behaves('a whole source passed to children waits there and follows a refresh', {
 behaves('a source destructured at module scope waits and is imported', {
   modules: {
     './session.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export const { name, roles: [role] } = $fetch('/session');`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { name, role } from './session';
     export function App() {
       return <Group pending={() => <i>loading</i>}><p>{name}:{role}</p></Group>;
@@ -1910,7 +1910,7 @@ behaves('a source destructured at module scope waits and is imported', {
 
 behaves('a body if waits only when its branch reading a source runs', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       let useScore = false;
@@ -1931,7 +1931,7 @@ behaves('a body if waits only when its branch reading a source runs', {
 
 behaves('a body switch waits only for the case that runs', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       let mode = 'local';
@@ -1962,7 +1962,7 @@ behaves('a body switch waits only for the case that runs', {
 
 behaves('a switch case falling through reads the next case too', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       let level = 2;
@@ -1989,7 +1989,7 @@ behaves('a switch case falling through reads the next case too', {
 
 behaves('an early return with a lazy condition waits only when it reads the source', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Gate({ signedIn }) {
       const user = $fetch('/user');
       if (!signedIn || user.banned) return <p>no</p>;
@@ -2014,7 +2014,7 @@ behaves('an early return with a lazy condition waits only when it reads the sour
 
 behaves('a loop decides per iteration, so a branch inside it is not chosen ahead', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const prices = $fetch('/prices');
       let items = [{ name: 'a', priced: false }];
@@ -2055,7 +2055,7 @@ const users = serverFunctionClient('users', `
 behaves('a GET server function is a source that follows its arguments', {
   modules: { './server-functions.ts': users },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { getUser } from './server-functions';
     export function App() {
       let id = 1;
@@ -2082,7 +2082,7 @@ behaves('a GET server function is a source that follows its arguments', {
 behaves('a POST server function is an action: it runs when called, then a refresh shows its result', {
   modules: { './server-functions.ts': users },
   source: `
-    import { $track, Group } from '@memoized-dom/data';
+    import { $track, Group } from '@auwla/data';
     import { getUser, renameUser } from './server-functions';
     export function App() {
       const user = getUser(1);
@@ -2152,7 +2152,7 @@ behaves('a POST server function in an effect runs when the effect runs', {
 behaves('a $forms action that returns its request through a local name is pending until it settles', {
   modules: { './server-functions.ts': users },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { getUser } from './server-functions';
     export function App() {
       let user = getUser(1);
@@ -2186,7 +2186,7 @@ behaves('a $forms action that returns its request through a local name is pendin
 
 behaves('a value a known read method reads does not wait with the statement', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const settings = $fetch('/settings');
       let items = [1, 2];
@@ -2211,7 +2211,7 @@ behaves('a value a known read method reads does not wait with the statement', {
 
 behaves('a read method whose callback edits still makes its value wait', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const settings = $fetch('/settings');
       let items = [1, 2];
@@ -2231,7 +2231,7 @@ behaves('a read method whose callback edits still makes its value wait', {
 
 behaves('an unrelated click leaves a value a read method reads ready', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let l0 = [];
@@ -2258,7 +2258,7 @@ behaves('an unrelated click leaves a value a read method reads ready', {
 
 behaves('a handler uses the real value while a statement that may change it waits', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function sum(list) { return list.reduce((a, b) => a + b, 0); }
     export function App() {
       const settings = $fetch('/settings');
@@ -2284,7 +2284,7 @@ behaves('a handler uses the real value while a statement that may change it wait
 
 behaves('another binding\'s initializer that may change a value makes it wait', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function sum(list) { return list.reduce((a, b) => a + b, 0); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2307,7 +2307,7 @@ behaves('another binding\'s initializer that may change a value makes it wait', 
 
 behaves('a statement that may change a value makes it wait for reads declared after the value', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function has(list, x) { return list.includes(x); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2333,7 +2333,7 @@ behaves('a statement that may change a value makes it wait for reads declared af
 
 behaves('a may-change statement whose test reads the value itself waits only when its branch runs', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let items = [];
@@ -2357,7 +2357,7 @@ behaves('a may-change statement whose test reads the value itself waits only whe
 
 behaves('a value an initializer may change stops waiting once that initializer runs', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function sum(list) { return list.reduce((a, b) => a + b, 0); }
     function has(list, x) { return list.includes(x); }
     export function App() {
@@ -2381,7 +2381,7 @@ behaves('a value an initializer may change stops waiting once that initializer r
 
 behaves('passing only a member of a value to a waiting call does not make the value wait', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let items = [];
@@ -2402,7 +2402,7 @@ behaves('passing only a member of a value to a waiting call does not make the va
 
 behaves('taking over every value a waiting statement builds stops the values it may change from waiting', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function sum(list) { return list.reduce((a, b) => a + b, 0); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2426,7 +2426,7 @@ behaves('taking over every value a waiting statement builds stops the values it 
 
 behaves('a value stops waiting when a mutation lets the initializer that may change it run', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function sum(list) { return list.reduce((a, b) => a + b, 0); }
     function has(list, x) { return list.includes(x); }
     export function App() {
@@ -2451,7 +2451,7 @@ behaves('a value stops waiting when a mutation lets the initializer that may cha
 
 behaves('a statement that ran before a later statement blocked does not wait after a no-op mutation', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let n0 = 0;
@@ -2476,7 +2476,7 @@ behaves('a statement that ran before a later statement blocked does not wait aft
 
 behaves('a value does not wait again for a statement seen not to change it', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let items = [1];
@@ -2499,7 +2499,7 @@ behaves('a value does not wait again for a statement seen not to change it', {
 
 behaves('a loop builder blocked by a waiting value runs once that value is ready', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function has(list, x) { return list.includes(x); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2525,7 +2525,7 @@ behaves('a loop builder blocked by a waiting value runs once that value is ready
 
 behaves('a derivation of a value a handler took over before its source loaded is ready', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const s0 = $fetch('/s0');
       let zero = 0;
@@ -2549,7 +2549,7 @@ behaves('a derivation of a value a handler took over before its source loaded is
 
 behaves('a value waits for an initializer that may change it even when a body write follows', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function has(list, x) { return list.includes(x); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2572,7 +2572,7 @@ behaves('a value waits for an initializer that may change it even when a body wr
 
 behaves('taking over a binding releases what its waiting initializer may change', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function has(list, x) { return list.includes(x); }
     export function App() {
       const s0 = $fetch('/s0');
@@ -2630,7 +2630,7 @@ behaves('a local $fetch shadows the ambient data call', {
 
 behaves('a snapshot written before its source loads keeps the write', {
   source: `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     export function App() {
       const settings = $fetch('/settings');
       let label = 'start';
@@ -2654,7 +2654,7 @@ behaves('a snapshot written before its source loads keeps the write', {
 
 behaves('readiness reach: a source stored in an array waits at a callback parameter', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const users = [$read(defer('user'))];
       const names = users.map((user) => user.name);
@@ -2668,7 +2668,7 @@ behaves('readiness reach: a source stored in an array waits at a callback parame
 
 behaves('readiness reach: a source returned to unknown code waits where it is read', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = [0].map(() => $read(defer('user')))[0];
       return <Group pending={() => <i>loading</i>}><p>{user.name}</p></Group>;
@@ -2681,7 +2681,7 @@ behaves('readiness reach: a source returned to unknown code waits where it is re
 
 behaves('readiness reach: a source reached through an alias of props waits', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function Name(props) {
       const own = props;
       return <p>{own.user.name}</p>;
@@ -2698,7 +2698,7 @@ behaves('readiness reach: a source reached through an alias of props waits', {
 
 behaves('readiness reach: props handed to a helper keep their source', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     function nameOf(values) {
       return values.user.name;
     }
@@ -2717,7 +2717,7 @@ behaves('readiness reach: props handed to a helper keep their source', {
 
 behaves('readiness reach: a counter beside a source updates while the source loads', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       let count = 0;
@@ -2736,7 +2736,7 @@ behaves('readiness reach: a counter beside a source updates while the source loa
 
 // A resource from `runtime.$fetch` is the author's to inspect: `.status` is its own, not a field of the data.
 behaves('a resource from a runtime the author holds shows its own status', {
-  source: `import { createDataRuntime } from '@memoized-dom/data';
+  source: `import { createDataRuntime } from '@auwla/data';
   const pending = () => new Promise(() => {});
   export function App() {
     const data = createDataRuntime({ fetch: pending });
@@ -2751,7 +2751,7 @@ behaves('a resource from a runtime the author holds shows its own status', {
 
 // Found by the bundle audit's browser check (`bench/package-size`, `request-opaque`).
 behaves('a resource from a runtime the author holds shows its data when it arrives', {
-  source: `import { createDataRuntime } from '@memoized-dom/data';
+  source: `import { createDataRuntime } from '@auwla/data';
   export function App() {
     const data = createDataRuntime({ fetch: () => defer('user').then((value) => Response.json(value)) });
     const user = data.$fetch('/user');
@@ -2772,7 +2772,7 @@ for (const [label, value, expected] of [
 ] as const) {
   behaves(`an optional link under a source read still skips the rest of its chain: ${label}`, {
     source: `
-      import { $read, Group } from '@memoized-dom/data';
+      import { $read, Group } from '@auwla/data';
       export function App() {
         const box = { user: $read(defer('user')) };
         return <Group pending={() => <i>loading</i>}>
@@ -2793,7 +2793,7 @@ for (const [label, holder, read] of [
 ] as const) {
   behaves(`a source held in ${label} literal waits before it is read`, {
     source: `
-      import { $read, Group } from '@memoized-dom/data';
+      import { $read, Group } from '@auwla/data';
       export function App() {
         const box = ${holder};
         return <Group pending={() => <i>loading</i>}><p>{${read}}</p></Group>;
@@ -2808,7 +2808,7 @@ for (const [label, holder, read] of [
 // `refresh()` makes a bound promise again from its creation expression, with the state as it is now.
 behaves('refresh replays a promise made from state that changed', {
   source: `
-    import { $read, $track } from '@memoized-dom/data';
+    import { $read, $track } from '@auwla/data';
     export function App() {
       let id = 1;
       const promise = Promise.resolve({ id });

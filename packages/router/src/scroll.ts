@@ -1,5 +1,5 @@
 /**
- * @memoized-dom/router — Deterministic scroll position restoration coordinator.
+ * @auwla/router — Deterministic scroll position restoration coordinator.
  *
  * Manages history-keyed scroll positions, hash navigation, and manual scroll
  * restoration across single-page transitions without exposing any extra
@@ -16,7 +16,7 @@ export interface ScrollPosition {
  * reload or a return to the document first needs an offset, and written once, when the page is
  * hidden: navigating never touches storage, whose calls are synchronous.
  */
-const SESSION_STORAGE_POSITIONS = '__mmd_scroll#positions';
+const SESSION_STORAGE_POSITIONS = '__aw_scroll#positions';
 const MAX_SAVED_POSITIONS = 100;
 
 export interface ScrollCoordinatorOptions {

@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       octane:
-        description: Also run Octane --quick for memoized-dom only
+        description: Also run Octane --quick for auwla only
         type: boolean
         default: false
       runtime_ref:
@@ -148,11 +148,11 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Octane (memoized-dom only, quick)
+      - name: Octane (auwla only, quick)
         if: inputs.octane
         run: |
           bun run bench/octane/setup.ts
-          bun run bench/octane/run.ts --quick --targets=memoized-dom
+          bun run bench/octane/run.ts --quick --targets=auwla
           latest="$(ls -d bench/octane/results/*/ | sort | tail -1)"
           cp "$latest/results.md" octane.md
           { echo "## Octane quick at ${GITHUB_SHA::8}"; cat octane.md; } >> "$GITHUB_STEP_SUMMARY"

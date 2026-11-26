@@ -15,7 +15,7 @@ async function failedRead(handler: () => unknown) {
   const router = createServerRouter({ routes: createServerFunctionRoutes([{
     id: 'orders', path: '/_fn/orders', method: 'GET', parameters: [], live: () => ['orders'], handler,
   }]) });
-  const response = await router.fetch(new Request('https://app.test/_fn/orders', { headers: { 'x-mmd-stream': 'live' } }));
+  const response = await router.fetch(new Request('https://app.test/_fn/orders', { headers: { 'x-aw-stream': 'live' } }));
   const text = await response.text();
   log.mockRestore();
   const frame = JSON.parse(/data: (.*)/.exec(text)![1]!) as Record<string, unknown>;

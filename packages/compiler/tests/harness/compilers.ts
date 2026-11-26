@@ -4,10 +4,10 @@
  * own folder, `tests/out/<case>/<output>/`. The old compiler's way went with it (2026-11-17).
  */
 import { compileModules as compileModulesNext } from '../../src';
-import { createApplicationRuntime, registeredIds, resetScheduler, setActiveApplicationRuntime, setScheduler, unregisterSubtree } from '@memoized-dom/runtime/testing';
-import { adoptRoot } from '@memoized-dom/runtime/hydrate-program';
-import { renderToString } from '@memoized-dom/server';
-import { createDataRuntime, setActiveDataRuntime } from '@memoized-dom/data';
+import { createApplicationRuntime, registeredIds, resetScheduler, setActiveApplicationRuntime, setScheduler, unregisterSubtree } from '@auwla/runtime/testing';
+import { adoptRoot } from '@auwla/runtime/hydrate-program';
+import { renderToString } from '@auwla/server';
+import { createDataRuntime, setActiveDataRuntime } from '@auwla/data';
 import { installedResolver } from './installed';
 import { fetchForCase } from './requests';
 import { asServer, asServerAsync } from './case';
@@ -67,7 +67,7 @@ function compileNext(
   const files = { ...modules, './App.tsx': source };
 
   return compileModulesNext(files, {
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
     routedEnvironment,
     resolveImport: installedResolver(Object.keys(files)),
     ...(optimize ? {} : { optimize: false }),

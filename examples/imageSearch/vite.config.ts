@@ -1,9 +1,9 @@
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts',
     }),
   ],

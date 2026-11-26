@@ -40,11 +40,11 @@ export function cleanup(
   disposer: CleanupDisposer,
 ): CleanupDisposer {
   if (typeof disposer !== 'function') {
-    throw new TypeError('[memo-dom] cleanup(disposer) requires a function');
+    throw new TypeError('[auwla] cleanup(disposer) requires a function');
   }
   if (store().disposingOwners.has(owner)) {
     throw new Error(
-      `[memo-dom] cannot register cleanup while '${owner}' is being unregistered`,
+      `[auwla] cannot register cleanup while '${owner}' is being unregistered`,
     );
   }
   ensureDisposalInstalled();

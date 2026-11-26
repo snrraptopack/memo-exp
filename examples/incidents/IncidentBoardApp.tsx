@@ -47,7 +47,7 @@ export function IncidentBoardApp() {
     <main class="incident-board">
       <header class="incident-board-header">
         <div>
-          <p class="incident-eyebrow">Memoized DOM composition laboratory</p>
+          <p class="incident-eyebrow">Auwla composition laboratory</p>
           <h1>{boardTitle}</h1>
           <p class="incident-board-subtitle">
             Click any check to cycle its state. Reorder services to verify

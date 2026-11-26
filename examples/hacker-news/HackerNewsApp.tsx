@@ -49,7 +49,7 @@ export function HackerNewsApp() {
           <span>|</span>
           <a href="https://hn.algolia.com/api" target="_blank" rel="noreferrer">API</a>
           <span>|</span>
-          <a href="https://github.com/pyreon/memoized-dom" target="_blank" rel="noreferrer">Memoized DOM</a>
+          <a href="https://github.com/pyreon/auwla" target="_blank" rel="noreferrer">Auwla</a>
         </div>
         <p>Router regions + data resources, compiled ahead of time.</p>
       </footer>

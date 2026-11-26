@@ -41,7 +41,7 @@ export interface MountedApplication {
 }
 
 // Factory definitions are build artifacts shared across request runtimes.
-const rootFactoriesKey = Symbol.for('memoized-dom:root-factories');
+const rootFactoriesKey = Symbol.for('auwla:root-factories');
 export function rootFactoryStore(): WeakMap<Function, RootFactoryDefinition> {
   const realm = globalThis as unknown as Record<PropertyKey, unknown>;
   const existing = realm[rootFactoriesKey];
@@ -85,7 +85,7 @@ export function removeNodes(nodes: readonly Node[]): void {
 export function resolveHost(target: MountTarget): Element {
   if (typeof target !== 'string') return target;
   const host = getActiveEnvironment().document.getElementById(target);
-  if (host === null) throw new Error(`memoized-dom: mount target '#${target}' was not found`);
+  if (host === null) throw new Error(`auwla: mount target '#${target}' was not found`);
   return host;
 }
 
@@ -94,17 +94,17 @@ export function resolveMount(target: MountTarget, component: MountableComponent)
   const host = resolveHost(target);
   const definition = rootFactoryStore().get(component);
   if (definition === undefined) {
-    throw new Error('memoized-dom: mount received a component that is not a compiled application root');
+    throw new Error('auwla: mount received a component that is not a compiled application root');
   }
   const store = mountStore();
   if (store.mountedHosts.has(host)) {
-    throw new Error('memoized-dom: mount target already owns an application');
+    throw new Error('auwla: mount target already owns an application');
   }
   if (store.mountedRoots.has(definition.id)) {
-    throw new Error(`memoized-dom: root entity '${definition.id}' is already mounted`);
+    throw new Error(`auwla: root entity '${definition.id}' is already mounted`);
   }
   if (store.mountedRoots.size > 0) {
-    throw new Error('memoized-dom: the runtime currently supports one mounted application');
+    throw new Error('auwla: the runtime currently supports one mounted application');
   }
   return { host, definition };
 }

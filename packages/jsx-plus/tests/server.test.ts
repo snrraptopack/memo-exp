@@ -15,11 +15,11 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { waitFor } from '../../../test-support/helpers';
 // The compiler's Bun plugin has no package export yet; the tests read it as the CLI does.
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { auwla } from '../../compiler/src/project/bun';
 import { fileSystemHost } from '../../compiler/src/project';
 import { createApplication } from '../../compiler/src/server/application';
 import { checkoutPackagesFor } from '../tools/checkout';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 
 const root = fileURLToPath(new URL('./fixtures/apps/directory/', import.meta.url));
 const builds = mkdtempSync(join(import.meta.dir, '../.server-test-'));
@@ -44,7 +44,7 @@ beforeAll(async () => {
     outdir,
     target: 'bun',
     plugins: [
-      memoizedDom({ client: './src/main.ts', server: SERVER, target: 'server', delivery: DELIVERY, root, languages: [auwla] }),
+      auwla({ client: './src/main.ts', server: SERVER, target: 'server', delivery: DELIVERY, root, languages: [auwlaSource] }),
       checkoutPackagesFor('server'),
     ],
   });
@@ -108,7 +108,7 @@ it('runs ordinary backend code written in .auwla (Hono, a Node built-in), compil
   expect(body.instance).toMatch(/^[0-9a-f-]{36}$/);
 
   // What the compiler made of it: the authored code, with nothing of the runtime.
-  const build = await createApplication({ client: './src/main.ts', server: SERVER, host: fileSystemHost(root), languages: [auwla] }).build();
+  const build = await createApplication({ client: './src/main.ts', server: SERVER, host: fileSystemHost(root), languages: [auwlaSource] }).build();
   const code = build.server?.ok === true ? build.server.output['./server/status.auwla']! : '';
   expect(code).toContain("import { Hono } from 'hono';");
   expect(code).toContain("api.get('/status', (c) => c.json({ people: allPeople().length, started, instance }));");
@@ -151,7 +151,7 @@ async function buildClient(optimize: boolean): Promise<string> {
     outdir,
     naming: { entry: 'main.js' },
     plugins: [
-      memoizedDom({ client: './src/main.ts', server: SERVER, root, optimize, languages: [auwla] }),
+      auwla({ client: './src/main.ts', server: SERVER, root, optimize, languages: [auwlaSource] }),
       checkoutPackagesFor('browser'),
     ],
   });
@@ -200,7 +200,7 @@ for (const optimize of [true, false]) {
     (container.querySelector('a[href="/people/2"]') as HTMLElement).click();
     await waitFor(() => expect(container.querySelector('.person h2')?.textContent).toBe('Lin'));
     expect(container.querySelector('.person .role')?.textContent).toBe('Designer');
-    expect(requests).toEqual(['POST /_memoized/routed']);
+    expect(requests).toEqual(['POST /_aw/routed']);
     expect(container.querySelector('.everyone')).toBeNull();
 
     (container.querySelector('.person a') as HTMLElement).click();
@@ -235,6 +235,6 @@ for (const optimize of [true, false]) {
     requests = [];
     (container.querySelector('a[href="/people/1"]') as HTMLElement).click();
     await waitFor(() => expect(container.querySelector('.person h2')?.textContent).toBe('Ada'));
-    expect(requests).toEqual(['POST /_memoized/routed']);
+    expect(requests).toEqual(['POST /_aw/routed']);
   });
 }

@@ -41,7 +41,7 @@ export function Main() {
       <Settings route="/settings" />
       <NotFound route="/*" />
 
-      <footer>An interactive learning project. Built on Memoized DOM.</footer>
+      <footer>An interactive learning project. Built on Auwla.</footer>
     </div>
   );
 }

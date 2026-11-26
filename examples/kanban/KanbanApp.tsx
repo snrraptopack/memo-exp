@@ -51,7 +51,7 @@ export const KanbanApp = () => {
   return (
     <div class="kanban-app-container">
       <header class="kanban-header">
-        <h1>📌 Memoized DOM Kanban Board</h1>
+        <h1>📌 Auwla Kanban Board</h1>
         <p class="subtitle">
           Demonstrating static effects, nested rows, render slots, and caller-owned render callbacks.
         </p>

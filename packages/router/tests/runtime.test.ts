@@ -53,8 +53,8 @@ describe('route runtime', () => {
       expect(prepare).toHaveBeenCalledTimes(1);
       const payload = serializeRoutedPreparationState(runtime);
       script = document.createElement('script');
-      script.type = 'application/mmd+json';
-      script.setAttribute('data-mmd-root', 'App');
+      script.type = 'application/aw+json';
+      script.setAttribute('data-aw-root', 'App');
       script.textContent = JSON.stringify({ version: 1, routed: payload });
       document.body.append(script);
       const adopted = createRouteRuntime({ ...options, routeHistory: createMemoryRouteHistory({ initialEntries: ['/detail'] }) });
@@ -247,7 +247,7 @@ describe('route runtime', () => {
     unblock();
     runtime.navigate('/third');
     expect(browser.index).toBe(3);
-    expect(browser.history.state.__mmd_index).toBe(3);
+    expect(browser.history.state.__aw_index).toBe(3);
     runtime.dispose();
   });
 

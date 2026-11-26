@@ -1,6 +1,6 @@
 /** Wire values owned by a server render, not browser DOM nodes. */
 export interface PageContent {
-  readonly $mmd: 'page';
+  readonly $aw: 'page';
   readonly version: 1;
   readonly id: string;
   readonly html: string;
@@ -19,7 +19,7 @@ export interface PageContent {
 export function isPageContent(value: unknown): value is PageContent {
   if (value === null || typeof value !== 'object') return false;
   const page = value as Partial<PageContent>;
-  return page.$mmd === 'page' && page.version === 1 && typeof page.id === 'string' &&
+  return page.$aw === 'page' && page.version === 1 && typeof page.id === 'string' &&
     typeof page.html === 'string' && (page.progress === undefined || typeof page.progress === 'object' && page.progress !== null &&
       typeof page.progress.id === 'string' && page.progress.id.length > 0 && Number.isSafeInteger(page.progress.sequence) && page.progress.sequence > 0 &&
       typeof page.progress.complete === 'boolean' && Array.isArray(page.progress.regions) && page.progress.regions.every(region =>
@@ -40,7 +40,7 @@ export function pageBindingInputs(binding:NonNullable<PageContent['binding']>):r
     let object:unknown=inputs;
     for(let index=0;index<path.length;index++) {
       const key=path[index]!;
-      if(key==='__proto__'||key==='prototype'||key==='constructor'||object===null||typeof object!=='object'||!Object.hasOwn(object,key))throw new TypeError('memo-dom: invalid page binding input path');
+      if(key==='__proto__'||key==='prototype'||key==='constructor'||object===null||typeof object!=='object'||!Object.hasOwn(object,key))throw new TypeError('auwla: invalid page binding input path');
       if(index===path.length-1)(object as Record<string|number,unknown>)[key]=undefined;
       else object=(object as Record<string|number,unknown>)[key];
     }
@@ -50,7 +50,7 @@ export function pageBindingInputs(binding:NonNullable<PageContent['binding']>):r
 const authorized = new WeakSet<object>();
 /** Only generated page transports and their verified SSR restoration call this. */
 export function acceptPageContent(value:unknown):PageContent {
-  if (!isPageContent(value)) throw new TypeError('memo-dom: invalid server page content');
+  if (!isPageContent(value)) throw new TypeError('auwla: invalid server page content');
   authorized.add(value);
   return value;
 }

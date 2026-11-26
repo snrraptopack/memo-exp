@@ -1,4 +1,4 @@
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 import { currentUser, notifications } from './session';
 
 function UserBadge() {

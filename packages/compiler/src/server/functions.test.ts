@@ -80,37 +80,37 @@ describe('server functions', () => {
 
   it('generate facades that call each endpoint: a GET by its query, a body otherwise, a stream for live and generators', () => {
     expect(serverFunctionClient(analyzed('server/functions/users.ts'))).toBe([
-      'import { $fetch as __mmd_fetch } from "@memoized-dom/data";',
-      'export function createUser(name, email) { return __mmd_fetch("/_fn/users/createUser", { method: "POST", body: { name, email } }); }',
-      'export function getUser(id, page, active, tags, role) { return __mmd_fetch("/_fn/users/getUser", { query: { id, page, active, tags, role } }); }',
-      'export function removeUser(input) { return __mmd_fetch("/_fn/users/removeUser", { method: "DELETE", body: JSON.stringify(input), headers: { \'content-type\': \'application/json\' } }); }',
+      'import { $fetch as __aw_fetch } from "@auwla/data";',
+      'export function createUser(name, email) { return __aw_fetch("/_fn/users/createUser", { method: "POST", body: { name, email } }); }',
+      'export function getUser(id, page, active, tags, role) { return __aw_fetch("/_fn/users/getUser", { query: { id, page, active, tags, role } }); }',
+      'export function removeUser(input) { return __aw_fetch("/_fn/users/removeUser", { method: "DELETE", body: JSON.stringify(input), headers: { \'content-type\': \'application/json\' } }); }',
       '',
     ].join('\n'));
     const feed = serverFunctionClient(analyzed('server/functions/stories/feed.ts'));
-    expect(feed).toContain('import { createStreamingSource as __mmd_stream } from "@memoized-dom/data/internal";');
-    expect(feed).toContain('export function searchSchema(input) { return __mmd_fetch("/_fn/stories/feed/searchSchema", { query: { input: JSON.stringify(input) } }); }');
-    expect(feed).toContain('export function streamLog(since) { return __mmd_stream("/_fn/stories/feed/streamLog", { query: { since } }, "generator"); }');
-    expect(feed).toContain('export function watchStories(topic) { return __mmd_stream("/_fn/stories/feed/watchStories", { query: { topic } }, "live"); }');
+    expect(feed).toContain('import { createStreamingSource as __aw_stream } from "@auwla/data/internal";');
+    expect(feed).toContain('export function searchSchema(input) { return __aw_fetch("/_fn/stories/feed/searchSchema", { query: { input: JSON.stringify(input) } }); }');
+    expect(feed).toContain('export function streamLog(since) { return __aw_stream("/_fn/stories/feed/streamLog", { query: { since } }, "generator"); }');
+    expect(feed).toContain('export function watchStories(topic) { return __aw_stream("/_fn/stories/feed/watchStories", { query: { topic } }, "live"); }');
   });
 
   it("check in development that JSON can carry each call's arguments, and only in development", () => {
     // A file passed as an ordinary argument arrived as `{}` without a word (FINALIZE D6).
     const checked = serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { checkArguments: true });
-    expect(checked).toContain('import { checkServerFunctionArguments as __mmd_args } from "@memoized-dom/data/internal";');
-    expect(checked).toContain('export function createUser(name, email) { __mmd_args("/_fn/users/createUser", { name, email }); return __mmd_fetch(');
-    expect(checked).toContain('export function removeUser(input) { __mmd_args("/_fn/users/removeUser", { input }); return __mmd_fetch(');
+    expect(checked).toContain('import { checkServerFunctionArguments as __aw_args } from "@auwla/data/internal";');
+    expect(checked).toContain('export function createUser(name, email) { __aw_args("/_fn/users/createUser", { name, email }); return __aw_fetch(');
+    expect(checked).toContain('export function removeUser(input) { __aw_args("/_fn/users/removeUser", { input }); return __aw_fetch(');
     const stream = serverFunctionClient(analyzed('server/functions/stories/feed.ts'), undefined, { checkArguments: true });
-    expect(stream).toContain('export function getStories() { return __mmd_fetch(');
-    expect(stream).toContain('export function streamLog(since) { __mmd_args("/_fn/stories/feed/streamLog", { since }); return __mmd_stream(');
+    expect(stream).toContain('export function getStories() { return __aw_fetch(');
+    expect(stream).toContain('export function streamLog(since) { __aw_args("/_fn/stories/feed/streamLog", { since }); return __aw_stream(');
     // A production build's facade is the same as before.
-    expect(serverFunctionClient(analyzed('server/functions/users.ts'))).not.toContain('__mmd_args');
+    expect(serverFunctionClient(analyzed('server/functions/users.ts'))).not.toContain('__aw_args');
   });
 
   it('declare the barrel: a GET returns a resolved value, any other method a promise', () => {
     const declarations = serverFunctionDeclarations([analyzed('server/functions/users.ts')], (moduleId) => `../${moduleId.replace(/\.tsx?$/, '.js')}`);
-    expect(declarations).toContain('import type * as __mmd_impl_0 from "../server/functions/users.js";');
-    expect(declarations).toContain('export declare function getUser(...args: ServerFunctionArguments<typeof __mmd_impl_0.getUser>): ResolvedValue<__mmdClientValue<Awaited<ServerFunctionResult<typeof __mmd_impl_0.getUser>>>>;');
-    expect(declarations).toContain('export declare function createUser(...args: ServerFunctionArguments<typeof __mmd_impl_0.createUser>): Promise<__mmdClientValue<Awaited<ServerFunctionResult<typeof __mmd_impl_0.createUser>>>>;');
+    expect(declarations).toContain('import type * as __aw_impl_0 from "../server/functions/users.js";');
+    expect(declarations).toContain('export declare function getUser(...args: ServerFunctionArguments<typeof __aw_impl_0.getUser>): ResolvedValue<__awClientValue<Awaited<ServerFunctionResult<typeof __aw_impl_0.getUser>>>>;');
+    expect(declarations).toContain('export declare function createUser(...args: ServerFunctionArguments<typeof __aw_impl_0.createUser>): Promise<__awClientValue<Awaited<ServerFunctionResult<typeof __aw_impl_0.createUser>>>>;');
     // The browser gets JSON of the value: a `Date` there is a string (`Jsonified`, server tests).
     expect(declarations).toContain('T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;');
   });

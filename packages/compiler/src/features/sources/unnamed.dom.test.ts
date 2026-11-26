@@ -9,7 +9,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -24,7 +24,7 @@ async function load(source: string): Promise<{ App: (id: string, parent: null) =
   const directory = join(import.meta.dirname, '../../../tests/out/unnamed-reads');
   mkdirSync(directory, { recursive: true });
   const file = join(directory, `case-${sequence++}.js`);
-  writeFileSync(file, compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!);
+  writeFileSync(file, compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!);
   setScheduler((run) => run());
   return import(pathToFileURL(file).href);
 }
@@ -39,7 +39,7 @@ function mount(App: (id: string, parent: null) => Node): HTMLElement {
 
 it('an error that is not about a source still throws from a guarded read', async () => {
   const { App } = await load(`
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     const sources = new Map([['user', $read(new Promise(() => {}))]]);
     export function App() {
       return <Group pending={() => <p>loading</p>}><p>{sources.get('missing').name}</p></Group>;
@@ -49,7 +49,7 @@ it('an error that is not about a source still throws from a guarded read', async
 
 it('the same read waits when what it reaches is a source still loading', async () => {
   const { App } = await load(`
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     const sources = new Map([['user', $read(new Promise(() => {}))]]);
     export function App() {
       return <Group pending={() => <p>loading</p>}><p>{sources.get('user').name}</p></Group>;

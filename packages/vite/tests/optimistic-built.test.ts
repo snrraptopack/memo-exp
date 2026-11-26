@@ -1,5 +1,5 @@
 /**
- * `optimistic` in a production build, where the compiler finds `@memoized-dom/utils` by itself
+ * `optimistic` in a production build, where the compiler finds `@auwla/utils` by itself
  * and compiles it as the app's own source (`wiki/compiler/linking.md`, "Publishing and installing
  * one"). The dev-server tests alias the package to its source outside the compiler, so they ran it
  * uncompiled, and a vote in a built app threw "Transparent data value was read before it
@@ -12,10 +12,10 @@ import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { afterEach, expect, it } from 'bun:test';
 import { createBuilder } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { closeBrowser } from '../../../test-support/browser';
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 
 let fixture: string | undefined;
@@ -29,10 +29,10 @@ afterEach(async () => {
 
 const FILES: Record<string, string> = {
   'index.html': '<!doctype html><html><head><title>Votes</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>',
-  'src/main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+  'src/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   'src/App.tsx': `import { getStories, vote } from '#server-functions';
-import { $read, type ResolvedValue } from '@memoized-dom/data';
-import { optimistic } from '@memoized-dom/utils';
+import { $read, type ResolvedValue } from '@auwla/data';
+import { optimistic } from '@auwla/utils';
 export function App() {
   let lastVote = null as ResolvedValue<unknown> | null;
   let votedFor: number | null = null;
@@ -56,7 +56,7 @@ export function App() {
     {votedFor !== null && <p data-status>{$track(lastVote!).pending ? 'Recording' : $track(lastVote!).error !== null ? 'Failed: ' + $track(lastVote!).error?.message : 'Recorded #' + votedFor}</p>}
   </main>;
 }`,
-  'server/define.ts': `import { createDefine } from '@memoized-dom/server'; export const define = createDefine();`,
+  'server/define.ts': `import { createDefine } from '@auwla/server'; export const define = createDefine();`,
   'server/functions/stories.ts': `import { define } from '../define';
 const stories = [{ id: 1, title: 'First', votes: 3 }, { id: 2, title: 'Second', votes: 5 }];
 export const getStories = define.function({ async get() { return stories; } });
@@ -66,7 +66,7 @@ export const vote = define.function({ async post(_context, id: number) {
   story.votes++;
   return { id: story.id, votes: story.votes };
 } });`,
-  'server.ts': `import { serve } from '@memoized-dom/server';
+  'server.ts': `import { serve } from '@auwla/server';
 import { define } from './server/define'; import { App } from './src/App';
 const app = serve({ define }); app.ssr(App); export default app;`,
 };
@@ -80,7 +80,7 @@ it.skipIf(chrome === undefined)('records a vote through optimistic in a built ap
     await writeFile(join(fixture, name), text);
   }
   await (await createBuilder({ root: fixture, configFile: false, logLevel: 'silent', resolve: { preserveSymlinks: true },
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })] })).buildApp();
+    plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })] })).buildApp();
   const backend = await import(pathToFileURL(join(fixture, 'dist/server.js')).href);
   host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: backend.default.fetch });
 

@@ -143,7 +143,7 @@ function attachPreparations(
       const orphan = own[0]!;
       const name = componentName(orphan.module, component);
       throw CompileError.at(
-        `memo-dom: $routed in component '${name}' is never prepared because the component is not attached to a route; `
+        `auwla: $routed in component '${name}' is never prepared because the component is not attached to a route; `
           + `declare its route region with the route attribute (for example <${name} route="/path" />) or remove the preparation`,
         pathOf(orphan.module), orphan.module.source, orphan.call.start,
       );

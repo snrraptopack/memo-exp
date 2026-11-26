@@ -20,7 +20,7 @@ export async function bundleDomPage(entry: string, outfile: string): Promise<voi
         // Profiles name runtime functions only when it is bundled from source;
         // the package build is minified. Timings use the package build.
         if (process.env.BENCH_RUNTIME_SOURCE === '1') {
-          builder.onResolve({ filter: /^@memoized-dom\/runtime$/ }, () => ({
+          builder.onResolve({ filter: /^@auwla\/runtime$/ }, () => ({
             path: resolve(dirname(import.meta.filename), '../../packages/runtime/src/index.ts'),
           }));
         }

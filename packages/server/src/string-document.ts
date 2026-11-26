@@ -5,7 +5,7 @@
  * server rendering without allocating heavyweight DOM element trees.
  */
 
-import type { DocumentLike } from '@memoized-dom/runtime';
+import type { DocumentLike } from '@auwla/runtime';
 import { awaitsSubmitListener, noteSubmitListener } from './submit-guard';
 
 const TEXT_ESCAPE = /[&<>]/;
@@ -251,7 +251,7 @@ export class StringComment implements StringRenderableNode {
   }
 
   toString(markers: boolean, initialBindings = false): string {
-    const initial = /^(?:mmd:initial:(?:when|list):\d+:\d+|\/mmd:initial:(?:when|list))$/.test(this.data);
+    const initial = /^(?:aw:initial:(?:when|list):\d+:\d+|\/aw:initial:(?:when|list))$/.test(this.data);
     if (!(initial ? initialBindings : markers) || this.data.includes('-->') || this.data.endsWith('-')) return numbered(this, '');
     return numbered(this, `<!--${this.data}-->`);
   }
@@ -309,7 +309,7 @@ export class StringText implements StringRenderableNode {
   toString(_markers = false, initialTexts = false): string {
     const value = this._value ?? '';
     if (creationIds?.has(this)) return numbered(this, escapeHtml(value));
-    return initialTexts && value === '' ? '<!--mmd:empty-->' : escapeHtml(value);
+    return initialTexts && value === '' ? '<!--aw:empty-->' : escapeHtml(value);
   }
 }
 
@@ -587,7 +587,7 @@ const HTML_WRITER: NonNullable<DocumentLike['htmlWriter']> = Object.freeze({
 // The retained writer and node serializer give empty bindings the same address.
 const INITIAL_HTML_WRITER: NonNullable<DocumentLike['htmlWriter']> = Object.freeze({
   ...HTML_WRITER,
-  text: (value: string) => value === '' ? '<!--mmd:empty-->' : escapeHtml(value),
+  text: (value: string) => value === '' ? '<!--aw:empty-->' : escapeHtml(value),
 });
 
 const REFLECTED_BOOLEANS: ReadonlyArray<readonly [property: string, attribute: string]> = [

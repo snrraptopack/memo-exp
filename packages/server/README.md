@@ -1,14 +1,14 @@
-# @memoized-dom/server
+# @auwla/server
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
 Server rendering, application composition, and a portable Web-standard router
-for Memoized DOM.
+for Auwla.
 
 | Surface | Import | Purpose |
 | :--- | :--- | :--- |
-| Application and renderers | `@memoized-dom/server` | `serve()`, request context, SSR renderers, and document helpers. |
-| Portable router | `@memoized-dom/server/router` | Method-aware `Request` to `Response` dispatch with no Node request API. |
+| Application and renderers | `@auwla/server` | `serve()`, request context, SSR renderers, and document helpers. |
+| Portable router | `@auwla/server/router` | Method-aware `Request` to `Response` dispatch with no Node request API. |
 
 Every render creates isolated application, route, and data runtimes. Effects,
 cleanup tables, prop boxes, and request data do not leak between concurrent
@@ -22,7 +22,7 @@ shared `define` setup, direct JSX consumption, forms, local bindings, and limits
 ## Response and cookie helpers
 
 ```ts
-import { json, error, getCookie, setCookie, deleteCookie } from '@memoized-dom/server';
+import { json, error, getCookie, setCookie, deleteCookie } from '@auwla/server';
 
 // In a handler or middleware:
 const session = getCookie(context.request, 'session');
@@ -72,7 +72,7 @@ Create one shared server definition, then pass it to `serve()`:
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{
   requestId: string;
@@ -82,7 +82,7 @@ export const define = createDefine<{
 
 ```ts
 // server.ts
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from './server/define';
 import './server/services/database';
 import { App } from './App';
@@ -258,7 +258,7 @@ the client and `mount(..., { onHydrateError(error, scope) })` reports
 whole root (`scope === 'root'`). See `docs/09-ssr.md`.
 
 ```ts
-import { render } from '@memoized-dom/server';
+import { render } from '@auwla/server';
 
 const result = await render(App, {
   url: request.url,
@@ -278,7 +278,7 @@ routed-preparation payload used by `mount()` when it adopts server-rendered
 output.
 
 The LinkeDOM correctness oracle lives on its own entry so production servers
-never load it: `renderWithDom()` from `@memoized-dom/server/dom` returns live
+never load it: `renderWithDom()` from `@auwla/server/dom` returns live
 nodes and a caller-owned runtime for parity tests.
 
 ## Document composition
@@ -290,7 +290,7 @@ import {
   composeDocumentStream,
   loadDocumentTemplate,
   splitDocumentTemplate,
-} from '@memoized-dom/server';
+} from '@auwla/server';
 
 const template = splitDocumentTemplate(html); // one <!--ssr-outlet-->
 const fromDisk = loadDocumentTemplate(new URL('./index.html', import.meta.url));
@@ -303,11 +303,11 @@ const stream = composeDocumentStream({
 
 ## Portable router
 
-`@memoized-dom/server/router` exposes the lower-level dispatcher used by the
+`@auwla/server/router` exposes the lower-level dispatcher used by the
 application layer:
 
 ```ts
-import { createServerRouter } from '@memoized-dom/server/router';
+import { createServerRouter } from '@auwla/server/router';
 
 const router = createServerRouter({
   routes: [{

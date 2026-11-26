@@ -1,5 +1,5 @@
 import { getGlobalControllers } from './global-controllers';
-import { isEffectInvocation } from '@memoized-dom/runtime';
+import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
 import {
   isAbortError,
@@ -323,7 +323,7 @@ class FetchEntry {
       controller.signal,
     )
       .then(response => {
-        this.updates = updateStamps(response.headers.get('x-mmd-updates'));
+        this.updates = updateStamps(response.headers.get('x-aw-updates'));
         return abortable(
         () => decodeResponse(response, this.descriptor.schema),
         controller.signal,
@@ -638,7 +638,7 @@ function fetchDescriptor(
   const method = normalizeFetchMethod(options.method);
   const paused=target===null;
   if (!paused && method !== 'GET' && isSourceComputation() && !isEffectInvocation()) {
-    throw new TypeError(`[memo-dom] ${method} actions must run from an event handler, effect or deferred callback`);
+    throw new TypeError(`[auwla] ${method} actions must run from an event handler, effect or deferred callback`);
   }
   if (!paused && (method === 'GET' || method === 'HEAD') && options.body !== undefined) {
     throw new TypeError(`$fetch ${method} requests cannot include a body`);
@@ -712,13 +712,13 @@ export function resourceController<T>(
 ): ResourceController<T> {
   const controller = controllers.get(resource);
   if (controller === undefined) {
-    throw new TypeError('Value is not a fetch resource from @memoized-dom/data');
+    throw new TypeError('Value is not a fetch resource from @auwla/data');
   }
   return controller as ResourceController<T>;
 }
 
 /**
- * The keys a mutation's response said it changed (`x-mmd-updates`), kept for the promise a non-GET
+ * The keys a mutation's response said it changed (`x-aw-updates`), kept for the promise a non-GET
  * call returns (`transparent-actions.ts`). Its request is disposed once it settles, so this is
  * where a caller holding only the promise, such as `optimistic`, still finds its confirmation.
  */

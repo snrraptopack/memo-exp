@@ -97,7 +97,7 @@ describe('source languages', () => {
 
   it('moves an error found after parsing back to the authored text', () => {
     const source = written(
-      "import { $fetch } from '@memoized-dom/data';",
+      "import { $fetch } from '@auwla/data';",
       'export function App() {',
       "  const saved = $fetch('/save', { method: 'POST' });",
       '  return <p>{saved}</p>;',

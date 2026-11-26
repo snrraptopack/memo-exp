@@ -1,5 +1,5 @@
-import { createApplicationRuntime, runWithApplicationRuntime, setActiveApplicationRuntime, setScheduler, type ApplicationRuntime } from '@memoized-dom/runtime';
-import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@memoized-dom/data';
+import { createApplicationRuntime, runWithApplicationRuntime, setActiveApplicationRuntime, setScheduler, type ApplicationRuntime } from '@auwla/runtime';
+import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@auwla/data';
 import type { BrowserBenchmark, CaseConfig, Diagnostics, Phase } from './types';
 
 /** Actual production runtime/DOM. Frames are explicitly pumped, not wall-clock RAF waits. */

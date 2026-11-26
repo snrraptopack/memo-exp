@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build, type Rollup } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 import { sizeFixtures } from './fixtures';
 import { compilerBaseline } from './compiler-baseline';
 
@@ -64,30 +64,31 @@ const fixtures = {
     './Card.tsx': `export function Card({name}){return <section><h2 title={name}>{'Hello '+name}</h2></section>;}`,
   },
   'request-interactive': { './App.tsx': `export function App(){const user=$fetch('/api/user');let n=0;return <main><h1>{user?.name}</h1><button onClick={()=>n++}>{n}</button></main>;}` },
-  'request-routed-group': { './App.tsx': `import {Group} from '@memoized-dom/data';function Pending(){return <p>Loading</p>;}
+  'request-routed-group': { './App.tsx': `import {Group} from '@auwla/data';function Pending(){return <p>Loading</p>;}
     export function App(){const user=$fetch('/api/user');return <main route="/">
       <nav><a route-to="/">Home</a><a route-to="/about">About</a></nav>
       <section route="/"><Group pending={Pending}><h1>{user?.name}</h1></Group></section>
       <section route="/about"><h2>About directory</h2></section></main>;}` },
 };
 const aliases = (server = false) => Object.entries({
-  '@memoized-dom/runtime/hydrate': 'packages/runtime/dist/hydrate.js',
-  '@memoized-dom/runtime/hydrate-program': 'packages/runtime/dist/hydrate-program.js',
-  '@memoized-dom/runtime/server': 'packages/runtime/dist/server.js',
-  '@memoized-dom/runtime': `packages/runtime/dist/${server ? 'server' : 'index'}.js`,
-  '@memoized-dom/data/internal': 'packages/data/dist/internal.js',
-  '@memoized-dom/data': 'packages/data/dist/index.js',
-  '@memoized-dom/router/internal': 'packages/router/dist/internal.js',
-  '@memoized-dom/router': 'packages/router/dist/index.js',
-  '@memoized-dom/server/router': 'packages/server/dist/http-router.js',
-  '@memoized-dom/server': 'packages/server/dist/index.js',
+  '@auwla/runtime/hydrate': 'packages/runtime/dist/hydrate.js',
+  '@auwla/runtime/hydrate-program': 'packages/runtime/dist/hydrate-program.js',
+  '@auwla/runtime/server': 'packages/runtime/dist/server.js',
+  '@auwla/runtime': `packages/runtime/dist/${server ? 'server' : 'index'}.js`,
+  '@auwla/data/internal': 'packages/data/dist/internal.js',
+  '@auwla/data/json-loss': 'packages/data/dist/json-loss.js',
+  '@auwla/data':'packages/data/dist/index.js',
+  '@auwla/router/internal': 'packages/router/dist/internal.js',
+  '@auwla/router': 'packages/router/dist/index.js',
+  '@auwla/server/router': 'packages/server/dist/http-router.js',
+  '@auwla/server': 'packages/server/dist/index.js',
 }).map(([name, file]) => ({ find: new RegExp(`^${name}$`), replacement: resolve(repository, file) }));
 const rows: Array<{ fixture: string; version: string; html: number; payload: number; javascript: number; gzip: number; chunks: number }> = [];
 const selected = new Set(args.filter(arg => arg.startsWith('--fixture=')).map(arg => arg.slice(10)));
 for (const name of selected) if (!Object.hasOwn(fixtures, name)) throw new Error(`Unknown fixture ${name}`);
 for (const [fixture, sources] of Object.entries(fixtures)) {
   if (selected.size && !selected.has(fixture)) continue;
-  const root = await mkdtemp(join(tmpdir(), 'memoized-dom-ssr-size-'));
+  const root = await mkdtemp(join(tmpdir(), 'auwla-ssr-size-'));
   if (!root.startsWith(resolve(tmpdir()) + sep)) throw new Error('Unexpected temporary fixture path');
   try {
     const user = fixture==='request-variable-extents' ? {name:'Ada',active:true,rows:[{id:1,label:'one',active:true},{id:2,label:'two',active:false}],tags:[{id:11,label:'first'}]} :
@@ -96,8 +97,8 @@ for (const [fixture, sources] of Object.entries(fixtures)) {
       ['request-row-children','request-conditional-list'].includes(fixture) ? {name:'Ada',active:true,rows:[{id:1,label:'one',active:true},{id:2,label:'two',active:false}]} :
       (fixture.startsWith('request-recreated-slot-') || ['request-list','request-list-siblings','request-component-list'].includes(fixture)) ? {name:'Ada',rows:[{id:1,label:'one'},{id:2,label:'two'}]} : {name:'Ada'};
     const files = { ...sources,
-      './main.ts': `import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
-      './server.ts': `import {serve} from '@memoized-dom/server';import {App} from './App';const app=serve();
+      './main.ts': `import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);`,
+      './server.ts': `import {serve} from '@auwla/server';import {App} from './App';const app=serve();
         app.get('/api/user',()=>(${JSON.stringify(user)}));app.ssr(App,{delivery:'buffer'});export default app;`,
       './index.html': `<!doctype html><html><head><title>SSR audit</title></head><body><div id="root">${clientOnly ? '' : '<!--ssr-outlet-->'}</div><script type="module" src="./main.ts"></script></body></html>`,
     };
@@ -105,7 +106,7 @@ for (const [fixture, sources] of Object.entries(fixtures)) {
       const target = resolve(root, file);
       await mkdir(dirname(target), { recursive: true }); await writeFile(target, source);
     }
-    for (const [version, plugin] of [['before', before], ['after', memoizedDom]] as const) {
+    for (const [version, plugin] of [['before', before], ['after', auwla]] as const) {
       const config = (server = false) => ({ root, configFile: false as const, logLevel: 'silent' as const,
         resolve: { alias: aliases(server) }, plugins: [plugin({ clientEntry: 'main.ts', ...(clientOnly ? {} : {serverEntry:'server.ts'}) })] });
       const client = await build({ ...config(), build: { write: false } });
@@ -141,7 +142,7 @@ for (const [fixture, sources] of Object.entries(fixtures)) {
       }
       // All emitted chunks, including shared/imported code and later capabilities.
       const chunks = assets.filter(file => file.type === 'chunk');
-      const payload = html.match(/<script\b[^>]*type="application\/mmd\+json"[^>]*>[^]*?<\/script>/g) ?? [];
+      const payload = html.match(/<script\b[^>]*type="application\/aw\+json"[^>]*>[^]*?<\/script>/g) ?? [];
       const row = { fixture, version, html: Buffer.byteLength(html), payload: Buffer.byteLength(payload.join('')),
         javascript: chunks.reduce((size, file) => size + Buffer.byteLength(file.code), 0),
         gzip: chunks.reduce((size, file) => size + gzipSync(file.code).byteLength, 0), chunks: chunks.length };

@@ -15,8 +15,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { Window } from 'happy-dom';
-import { compileModules } from '@memoized-dom/compiler';
-import { registeredIds, resetScheduler, setScheduler, unregisterSubtree } from '@memoized-dom/runtime/testing';
+import { compileModules } from '@auwla/compiler';
+import { registeredIds, resetScheduler, setScheduler, unregisterSubtree } from '@auwla/runtime/testing';
 
 const FANOUT = Number(process.env.FANOUT ?? 4);
 const DEPTH = Number(process.env.DEPTH ?? 6);
@@ -49,7 +49,7 @@ const outline = `
 // Writes commit at compiled call sites, so every update is driven by a click.
 const CONTROLS = `<button id="rename" onClick={renameDeep} /><button id="select-deep" onClick={selectDeep} /><button id="select-root" onClick={selectRoot} />`;
 const CONTROL_IMPORTS = 'renameDeep, selectDeep, selectRoot';
-const MAIN = "import {mount} from '@memoized-dom/runtime/testing';import {App} from './App';mount('root',App);";
+const MAIN = "import {mount} from '@auwla/runtime/testing';import {App} from './App';mount('root',App);";
 
 const variants: Record<string, Record<string, string>> = {
   recursive: {
@@ -95,7 +95,7 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
 
 async function load(name: string) {
   const output = compileModules({ './main.ts': MAIN, './outline.ts': outline, ...variants[name] },
-    { runtimePath: '@memoized-dom/runtime/testing' });
+    { runtimePath: '@auwla/runtime/testing' });
   const directory = join(import.meta.dirname, 'dist', name.replace('+', '-'));
   mkdirSync(directory, { recursive: true });
   for (const [file, code] of Object.entries(output)) writeFileSync(join(directory, file), code);

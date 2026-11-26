@@ -1,6 +1,6 @@
 import { getExpeditions } from '#server-functions';
-import { Group } from '@memoized-dom/data';
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
+import type { ErrorPolicyComponentProps } from '@auwla/data';
 
 function Loading() {
   return <p class="pending"><span class="spinner" /> Loading expeditions…</p>;

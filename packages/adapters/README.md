@@ -2,13 +2,13 @@
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-Native host boundaries and production asset readers for Memoized DOM.
+Native host boundaries and production asset readers for Auwla.
 
 | Import | Purpose |
 |---|---|
-| `@memoized-dom/adapters/bun` | Bun application handler and filesystem asset delivery |
-| `@memoized-dom/adapters/node` | Node HTTP conversion and filesystem asset delivery |
-| `@memoized-dom/adapters/cloudflare` | Worker asset binding delivery |
+| `@auwla/adapters/bun` | Bun application handler and filesystem asset delivery |
+| `@auwla/adapters/node` | Node HTTP conversion and filesystem asset delivery |
+| `@auwla/adapters/cloudflare` | Worker asset binding delivery |
 
 Applications normally default-export `serve()` or another backend's `fetch`
 handler and use the fullstack launcher/build. The generated integration selects

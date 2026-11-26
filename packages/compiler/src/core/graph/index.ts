@@ -73,7 +73,7 @@ export function buildGraph(
     if (existing !== undefined) return existing;
     const module = modules.get(reference.file);
     if (module === undefined) {
-      throw new Error('memo-dom: graph read belongs to another resolved project');
+      throw new Error('auwla: graph read belongs to another resolved project');
     }
     const node: UnresolvedNode = {
       kind: 'Opaque',
@@ -94,7 +94,7 @@ export function buildGraph(
     const target = binding === null ? unresolvedRead(read.reference) : bindings.get(binding);
     if (target === undefined) {
       // This is a compiler fact error, not rejection of an authored expression.
-      throw new Error('memo-dom: graph dependency is not a runtime binding in this project');
+      throw new Error('auwla: graph dependency is not a runtime binding in this project');
     }
     return { target, reference: read.reference, path: [...(read.path ?? [])], readiness: read.readiness };
   }

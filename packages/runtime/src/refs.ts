@@ -20,7 +20,7 @@
 import { getActiveApplicationRuntime, getActiveEnvironment, getExtensionStore, holdScheduling, releaseScheduling, runWithApplicationRuntime } from './kernel';
 
 function refQueue(): { pending: Set<object>; ready: Set<() => void> } {
-  return getExtensionStore('mmd:pending-refs', () => ({ pending: new Set<object>(), ready: new Set<() => void>() }));
+  return getExtensionStore('aw:pending-refs', () => ({ pending: new Set<object>(), ready: new Set<() => void>() }));
 }
 
 /** Effects wait for authored ref callbacks, including refs installed by an update. */
@@ -62,7 +62,7 @@ export type RefValue<T extends Node = Node> =
   | false;
 
 /** Flags compiler-emitted assignable-target adapters as creation-time safe. */
-const REF_ASSIGN = Symbol('memo-dom.refAssign');
+const REF_ASSIGN = Symbol('auwla.refAssign');
 const refNodes = new WeakSet<object>();
 
 /** Mounted ref nodes are imperative DOM handles, not traversable state roots. */
@@ -148,7 +148,7 @@ export function mountRef<T extends Node>(
       if (rollbackErrors.length > 0) {
         throw new AggregateError(
           [error, ...rollbackErrors],
-          '[memo-dom] ref setup and rollback failed',
+          '[auwla] ref setup and rollback failed',
         );
       }
       throw error;
@@ -184,7 +184,7 @@ export function mountRef<T extends Node>(
     const errors = drain(disposers);
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
-      throw new AggregateError(errors, '[memo-dom] multiple ref cleanups failed');
+      throw new AggregateError(errors, '[auwla] multiple ref cleanups failed');
     }
   };
 }
@@ -271,14 +271,14 @@ function mountValue<T extends Node>(
   }
   if (typeof value !== 'function') {
     throw new TypeError(
-      '[memo-dom] ref value must be a callback, an assignable JSX target, or an array of refs',
+      '[auwla] ref value must be a callback, an assignable JSX target, or an array of refs',
     );
   }
   const disposer = (value as RefCallback<T>)(node);
   if (disposer == null) return;
   if (typeof disposer !== 'function') {
     throw new TypeError(
-      '[memo-dom] ref callback must return a cleanup function or nothing',
+      '[auwla] ref callback must return a cleanup function or nothing',
     );
   }
   disposers.push(disposer);

@@ -148,7 +148,7 @@ describe('prefer const guidance', () => {
     );
 
     const fix = fixes.find(
-      (candidate) => candidate.fixName === 'memoizedDomPreferConst',
+      (candidate) => candidate.fixName === 'auwlaPreferConst',
     )!;
     expect(fix.changes[0]!.textChanges).toEqual([
       {
@@ -174,7 +174,7 @@ function memoDiagnostics(
 ): ts.Diagnostic[] {
   return service
     .getSemanticDiagnostics(fileName)
-    .filter((diagnostic) => diagnostic.source === 'memoized-dom');
+    .filter((diagnostic) => diagnostic.source === 'auwla');
 }
 
 function sourceTextAtDiagnostic(diagnostic: ts.Diagnostic): string {

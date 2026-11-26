@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { ExtensionAPI } from 'typescript/vscode';
-import { closingTagAt } from '@memoized-dom/jsx-plus/editor/tags';
+import { closingTagAt } from '@auwla/jsx-plus/editor/tags';
 
 /**
  * Synthetic checking closers make the virtual TSX balanced, so TypeScript's

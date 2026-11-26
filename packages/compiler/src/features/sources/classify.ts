@@ -128,7 +128,7 @@ export function dataApi(module: Module, value: Node): DataApi | null {
 export function dataExport(module: Module, value: Node): string | null {
   const imported = importedValue(module, value);
 
-  if (imported?.specifier !== '@memoized-dom/data') {
+  if (imported?.specifier !== '@auwla/data') {
     return null;
   }
 
@@ -184,7 +184,7 @@ function handsOn(module: Module, value: Node, parent: Node): boolean {
 
 /**
  * `optimistic({ source: notes })`, or `source: [notes, summary]`: the live requests to protect
- * while the change is pending (`@memoized-dom/utils`). Their payload would protect nothing.
+ * while the change is pending (`@auwla/utils`). Their payload would protect nothing.
  */
 function optimisticSource(module: Module, value: Node, parent: Node): boolean {
   let property: Node | null = parent;
@@ -204,19 +204,19 @@ function optimisticSource(module: Module, value: Node, parent: Node): boolean {
   if (!is.ObjectExpression(options) || !is.CallExpression(call) || call.arguments[0] !== options) return false;
 
   const callee = importedValue(module, call.callee);
-  return callee?.specifier === '@memoized-dom/utils' && callee.name === 'optimistic';
+  return callee?.specifier === '@auwla/utils' && callee.name === 'optimistic';
 }
 
 /**
- * The runtime's own functions for requests (`@memoized-dom/data/internal`: `trackResolvedValue`,
+ * The runtime's own functions for requests (`@auwla/data/internal`: `trackResolvedValue`,
  * `disposeFetchResource`, `subscribeFetchResource`, …) and the functions they return (the release
  * `protectLiveSources` gives). They take a request as it is, never its payload, which a request
  * that is still loading doesn't have. A native package written at the runtime's level calls them:
- * `optimistic` (`@memoized-dom/utils`) tracks and disposes the request it starts. Read as an
+ * `optimistic` (`@auwla/utils`) tracks and disposes the request it starts. Read as an
  * unknown call's argument, a request still loading threw "read before it committed".
  */
 function takesRequestsWhole(module: Module, callee: Node): boolean {
-  if (importedValue(module, callee)?.specifier === '@memoized-dom/data/internal') return true;
+  if (importedValue(module, callee)?.specifier === '@auwla/data/internal') return true;
 
   const value = unwrap(callee as Expression);
   const binding = is.Identifier(value) ? module.bindingOf(value) : null;
@@ -225,7 +225,7 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
   const declaration = variableDeclaration(binding);
   const init = declaration?.init == null ? null : unwrap(declaration.init as Expression);
   return declaration?.id === binding.declarations[0] && is.CallExpression(init)
-    && importedValue(binding.file, init.callee)?.specifier === '@memoized-dom/data/internal';
+    && importedValue(binding.file, init.callee)?.specifier === '@auwla/data/internal';
 }
 
 /**
@@ -241,7 +241,7 @@ export function internalSourceCall(module: Module, callee: Node): boolean {
   const value = unwrap(callee as Expression);
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const imported = binding === null ? undefined : importOf(binding);
-  return imported !== undefined && !imported.typeOnly && imported.specifier === '@memoized-dom/data/internal'
+  return imported !== undefined && !imported.typeOnly && imported.specifier === '@auwla/data/internal'
     && (imported.name === 'createPageSource' || imported.name === 'createStreamingSource');
 }
 

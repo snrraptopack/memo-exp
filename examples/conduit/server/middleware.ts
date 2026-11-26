@@ -1,4 +1,4 @@
-import { getCookie } from '@memoized-dom/server';
+import { getCookie } from '@auwla/server';
 import { define } from './define';
 
 export const SESSION_COOKIE = 'conduit_user';

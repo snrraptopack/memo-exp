@@ -29,7 +29,7 @@ export function TsrxTodoApp() @{
 
     <header>
       <p class="eyebrow">Experimental frontend</p>
-      <h1>Memoized DOM + TSRX</h1>
+      <h1>Auwla + TSRX</h1>
       <p>{remaining} tasks remaining</p>
     </header>
 

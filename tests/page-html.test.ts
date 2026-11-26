@@ -3,7 +3,7 @@ import { encodePageHtml, decodePageHtml } from '../packages/runtime/src/page-htm
 import { isRenderablePage, type PageContent } from '../packages/runtime/src/page-content';
 
 it('transfers rendered HTML directly, with Unicode and safe inert metadata', () => {
-  const page: PageContent = { $mmd:'page', version:1, id:'板/😀', html:'<aside>你好 😀 &amp; welcome</aside>',
+  const page: PageContent = { $aw:'page', version:1, id:'板/😀', html:'<aside>你好 😀 &amp; welcome</aside>',
     binding:{key:'binding',inputs:['</script><img src=x onerror=alert(1)>',undefined],missing:[[1]]},
     styles:['.board::after{content:"</script>"}'] };
   // The encoder receives already JSON-safe inputs from the server projection.
@@ -19,16 +19,16 @@ it('transfers rendered HTML directly, with Unicode and safe inert metadata', () 
 });
 
 it('uses the final metadata block without parsing or executing region markup', () => {
-  const page: PageContent = {$mmd:'page',version:1,id:'passive',html:'<p>First</p><script type="application/mmd-page+json" data-mmd-page="1">not metadata</script><p>Last</p>'};
+  const page: PageContent = {$aw:'page',version:1,id:'passive',html:'<p>First</p><script type="application/aw-page+json" data-aw-page="1">not metadata</script><p>Last</p>'};
   expect(decodePageHtml(encodePageHtml(page))).toEqual(page);
 });
 
 it.each([
   '<p>No metadata</p>',
-  '<p>Truncated</p><script type="application/mmd-page+json" data-mmd-page="1">{}',
-  '<script type="application/mmd-page+json" data-mmd-page="1">null</script>',
-  '<script type="application/mmd-page+json" data-mmd-page="1">{"$mmd":"page","version":2,"id":"bad"}</script>',
-  '<script type="application/mmd-page+json" data-mmd-page="1">{"$mmd":"page","version":1,"id":"bad","html":"override"}</script>',
+  '<p>Truncated</p><script type="application/aw-page+json" data-aw-page="1">{}',
+  '<script type="application/aw-page+json" data-aw-page="1">null</script>',
+  '<script type="application/aw-page+json" data-aw-page="1">{"$aw":"page","version":2,"id":"bad"}</script>',
+  '<script type="application/aw-page+json" data-aw-page="1">{"$aw":"page","version":1,"id":"bad","html":"override"}</script>',
 ])('rejects malformed finite page HTML: %s', body => {
   expect(() => decodePageHtml(body)).toThrow();
 });

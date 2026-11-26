@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { createApplicationRuntime, createPreparedRegion, getActiveApplicationRuntime, markDirty,
-  readPreparationScope, registerEntity, runWithApplicationRuntime, unregisterSubtree } from '@memoized-dom/runtime';
+  readPreparationScope, registerEntity, runWithApplicationRuntime, unregisterSubtree } from '@auwla/runtime';
 
 it('rechecks readiness before queued activation without clearing an already published range',async()=>{
   const runtime=createApplicationRuntime();const host=document.createElement('main');document.body.append(host);

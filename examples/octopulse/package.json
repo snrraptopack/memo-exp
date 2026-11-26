@@ -1,5 +1,5 @@
 {
-  "name": "@memoized-dom/example-octopulse",
+  "name": "@auwla/example-octopulse",
   "type": "module",
   "private": true,
   "scripts": {
@@ -8,13 +8,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@memoized-dom/data": "workspace:*",
-    "@memoized-dom/router": "workspace:*",
-    "@memoized-dom/runtime": "workspace:*"
+    "@auwla/data": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*"
   },
   "devDependencies": {
-    "@memoized-dom/compiler": "workspace:*",
-    "@memoized-dom/vite": "workspace:*",
+    "@auwla/compiler": "workspace:*",
+    "@auwla/vite": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",

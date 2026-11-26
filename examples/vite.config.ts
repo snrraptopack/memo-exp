@@ -1,8 +1,8 @@
 /**
- * Builds the authored refs graph through the public memoized-dom Vite adapter.
+ * Builds the authored refs graph through the public auwla Vite adapter.
  */
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   root: import.meta.dirname,
@@ -10,12 +10,12 @@ export default defineConfig({
     forwardConsole: true,
   },
   plugins: [
-    memoizedDom({
+    auwla({
       // Select an example graph without editing this file:
-      //   MMD_EXAMPLE=workspace/main.ts bun run example:workspace
+      //   AUWLA_EXAMPLE=workspace/main.ts bun run example:workspace
       // Defaults to the workspace example; each example also serves its own
       // graph when visited directly (e.g. /hacker-news/).
-      clientEntry: process.env.MMD_EXAMPLE ?? 'workspace/main.ts',
+      clientEntry: process.env.AUWLA_EXAMPLE ?? 'workspace/main.ts',
     }),
   ],
 });

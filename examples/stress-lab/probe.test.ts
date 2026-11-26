@@ -14,8 +14,8 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compileModules } from '@memoized-dom/compiler';
-import { registeredIds, unregisterSubtree, setScheduler, resetScheduler } from '@memoized-dom/runtime/testing';
+import { compileModules } from '@auwla/compiler';
+import { registeredIds, unregisterSubtree, setScheduler, resetScheduler } from '@auwla/runtime/testing';
 import { cases as round1 } from './cases';
 import { cases as round2 } from './cases-round2';
 import { cases as round3 } from './cases-round3';
@@ -34,10 +34,10 @@ const read = () => document.querySelector('#out')?.textContent ?? '<missing #out
 for (const [index, testCase] of cases.entries()) {
   it(testCase.name, async () => {
     const output = compileModules({
-      './main.ts': "import {mount} from '@memoized-dom/runtime/testing';import {App} from './App';mount('root',App);",
+      './main.ts': "import {mount} from '@auwla/runtime/testing';import {App} from './App';mount('root',App);",
       './App.tsx': testCase.app,
       ...testCase.modules,
-    }, { runtimePath: '@memoized-dom/runtime/testing' });
+    }, { runtimePath: '@auwla/runtime/testing' });
     const directory = join(import.meta.dirname, 'out', String(index));
     mkdirSync(directory, { recursive: true });
     for (const [file, code] of Object.entries(output)) writeFileSync(join(directory, file), code);

@@ -167,7 +167,7 @@ behaves('dynamic import: a lazy module can hold a source', {
     `,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     export function App() {
       let session = null;
       async function load() { session = await import('./session'); }
@@ -645,7 +645,7 @@ behaves('star: forwards a namespace, a component and a source', {
     './public.ts': `export * from './inner';`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { store, user, Badge } from './public';
     export function App() {
       return <main>
@@ -783,7 +783,7 @@ behaves('cycle: two components in two files render each other', {
 behaves('cycle: a source passes between two files that call each other', {
   modules: {
     './first.ts': `
-      import { $track } from '@memoized-dom/data';
+      import { $track } from '@auwla/data';
       import { second } from './second';
       export function first(source, depth) {
         return depth === 0 ? $track(source).pending : second(source, depth - 1);

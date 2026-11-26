@@ -170,7 +170,7 @@ behaves('routes: a component rendered in two route contexts has routes in each',
 behaves('routes: a component reads the route, and follows navigation', {
   url: '/one',
   source: `
-    import { route } from '@memoized-dom/router';
+    import { route } from '@auwla/router';
     export function App() {
       return <main>
         <p id="path">{route.pathname}</p>
@@ -291,7 +291,7 @@ behaves('routes: a component in several contexts that takes props as a name', {
 behaves('routes: a value derived from the route at setup follows a query change', {
   url: '/p/one?tab=board',
   source: `
-    import { route } from '@memoized-dom/router';
+    import { route } from '@auwla/router';
     export function App() {
       const tab = route.query.get('tab');
       const id = route.params.id;
@@ -310,8 +310,8 @@ behaves('routes: a value derived from the route at setup follows a query change'
 behaves('routes: a suspended page with a new param waits behind its loading policy', {
   url: '/reports/one',
   source: `
-    import { route } from '@memoized-dom/router';
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { route } from '@auwla/router';
+    import { $fetch, Group } from '@auwla/data';
     function Detail() {
       const data = $fetch('/destination/' + route.params.id);
       let clicks = 0;
@@ -383,7 +383,7 @@ behaves('routed: the first route is prepared before the app mounts, and again fo
 behaves('routed: a preparation can redirect, and keeps state across visits', {
   url: '/',
   source: `
-    import { redirectRoute } from '@memoized-dom/router';
+    import { redirectRoute } from '@auwla/router';
     function Story() {
       const story = $routed(({ params, routeState }) => {
         if (params.id === 'old') return redirectRoute('/story/new');

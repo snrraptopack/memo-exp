@@ -26,7 +26,7 @@ interface StreamRealm {
   owns(rootId: string): boolean;
   deliver(rootId: string, state: unknown): void;
 }
-const streamRealmKey = Symbol.for('memoized-dom:stream');
+const streamRealmKey = Symbol.for('auwla:stream');
 
 function streamRealm(): StreamRealm {
   const realm = globalThis as unknown as Record<PropertyKey, unknown>;
@@ -56,13 +56,13 @@ interface RouterRuntimeBridge {
   restoreState?(state: unknown): void;
   pendingState?: unknown;
 }
-const routerRuntimeBridgeKey = Symbol.for('memoized-dom:router-runtime-bridge');
+const routerRuntimeBridgeKey = Symbol.for('auwla:router-runtime-bridge');
 
 function restorePayload(rootId: string, host: Element) {
-  const data = getExtensionStore<DataRuntimeBridge>('mmd:data-runtime-active', () => ({}));
+  const data = getExtensionStore<DataRuntimeBridge>('aw:data-runtime-active', () => ({}));
   const script = [...host.ownerDocument.querySelectorAll(
-    'script[type="application/mmd+json"][data-mmd-root]',
-  )].find(candidate => candidate.getAttribute('data-mmd-root') === rootId);
+    'script[type="application/aw+json"][data-aw-root]',
+  )].find(candidate => candidate.getAttribute('data-aw-root') === rootId);
   if (!script?.textContent) return { data, script };
   let parsed: unknown;
   try { parsed = JSON.parse(script.textContent); }

@@ -2,12 +2,12 @@
 
 This directory belongs to the language tooling, independently of any editor
 adapter. The editor metadata and mapper launch contribution are exported from
-`@memoized-dom/jsx-plus/editor`. That export does not load an editor SDK or the
-production compiler facade. `@memoized-dom/jsx-plus/editor/grammar` exports
+`@auwla/jsx-plus/editor`. That export does not load an editor SDK or the
+production compiler facade. `@auwla/jsx-plus/editor/grammar` exports
 `createAuwlaGrammar`, a build-time transformation returning a standalone TextMate
 grammar. `language-configuration.json` provides comment, quote and bracket pairs.
 
-`@memoized-dom/jsx-plus/editor/tags` exports `closingTagAt(source, offset)` for
+`@auwla/jsx-plus/editor/tags` exports `closingTagAt(source, offset)` for
 element/fragment closing proposals after a typed `>`, using the normal syntax
 frontend. It has no editor SDK or filesystem access. The VS Code adapter feeds
 these proposals into native TypeScript auto-insert middleware; other editors
@@ -33,7 +33,7 @@ CSS grammar distributed with Microsoft VS Code 1.126.0, identifying upstream
 tokenizer tests load this copy, including delimiter-like text in CSS strings and
 comments, and verify return to TypeScript after the block.
 
-`@memoized-dom/jsx-plus/styles` exports `createCssSession` for completion, hover
+`@auwla/jsx-plus/styles` exports `createCssSession` for completion, hover
 and validation over an equal-width authored CSS projection. This service has no
 editor SDK or production build dependency. Adapters translate its protocol
 objects and manage document lifetime. It is independent of TypeScript's mapper.

@@ -9,7 +9,7 @@ import { waitFor } from '../../../test-support/helpers';
 import type { NativeDevServer } from '../src/dev';
 import { serveNotesApp } from './support/notes-app';
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 let fixture: string | undefined;
 let server: NativeDevServer | undefined;
@@ -31,12 +31,12 @@ const overviewCount = (page: Page, count: string) => page.waitForFunction(
 );
 
 it.skipIf(!chrome)('keeps live notes in sync across browsers and protects both optimistic sources', async () => {
-  fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-live-notes-'));
+  fixture = await mkdtemp(join(tmpdir(), 'auwla-live-notes-'));
   server = await serveNotesApp(fixture);
   const address = server.origin;
 
   expect(await (await fetch(address)).text()).toContain('Drill site reached');
-  const probe = await fetch(address + '/_fn/notes/getNotes?expeditionId=ice-cores', { headers: { 'x-mmd-stream': 'live' } });
+  const probe = await fetch(address + '/_fn/notes/getNotes?expeditionId=ice-cores', { headers: { 'x-aw-stream': 'live' } });
   expect(probe.headers.get('content-type')).toContain('text/event-stream');
   const probeReader = probe.body!.getReader();
   expect(new TextDecoder().decode((await probeReader.read()).value)).toContain('event: value');
@@ -53,8 +53,8 @@ it.skipIf(!chrome)('keeps live notes in sync across browsers and protects both o
     for (const page of [writer, viewer]) {
       page.on('pageerror', (error) => errors.push(String(error)));
       page.on('console', (message) => {
-        if (message.text().startsWith('[memoized-dom:live]')) diagnostics.push(message.text());
-        if (message.text().startsWith('[memoized-dom:live] protection-started')) {
+        if (message.text().startsWith('[auwla:live]')) diagnostics.push(message.text());
+        if (message.text().startsWith('[auwla:live] protection-started')) {
           protectedSources.push(message.args()[1]!.jsonValue()
             .then((details: unknown) => (details as { source?: string }).source)
             .catch(() => undefined));
@@ -65,7 +65,7 @@ it.skipIf(!chrome)('keeps live notes in sync across browsers and protects both o
     const sessions: string[] = [];
     const subscriptions: string[] = [];
     viewer.on('request', (request) => {
-      if (request.headers()['x-mmd-multiplex'] !== '1') return;
+      if (request.headers()['x-aw-multiplex'] !== '1') return;
       const control = JSON.parse(request.postData()!) as { session?: string; subscribe: { url: string }[] };
       subscriptions.push(...control.subscribe.map((item) => item.url));
       if (!control.session) sessions.push(request.url());
@@ -86,7 +86,7 @@ it.skipIf(!chrome)('keeps live notes in sync across browsers and protects both o
     expect(subscriptions.some((url) => url.includes('/getExpeditions'))).toBe(true);
 
     const wire = await fetch(address + '/_fn/notes/getNotes?expeditionId=ice-cores', {
-      headers: { 'x-mmd-stream': 'live', 'x-mmd-live-patches': '1' },
+      headers: { 'x-aw-stream': 'live', 'x-aw-live-patches': '1' },
     });
     wireReader = wire.body!.getReader();
     expect(new TextDecoder().decode((await wireReader.read()).value)).toContain('event: value');

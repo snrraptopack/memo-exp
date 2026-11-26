@@ -92,11 +92,11 @@ function runCompiler(compiler: string, root: string, args: readonly string[]): {
 }
 
 /**
- * The framework's JSX types (`@memoized-dom/compiler/jsx`, `src/jsx-types.ts`), from the package's
+ * The framework's JSX types (`@auwla/compiler/jsx`, `src/jsx-types.ts`), from the package's
  * installation or else the compiler's own. Found under `node_modules`, so a path keeps it there.
  */
 function findJsxTypes(root: string): string | undefined {
-  const path = join('node_modules', '@memoized-dom', 'compiler', 'src', 'jsx-types.ts');
+  const path = join('node_modules', '@auwla', 'compiler', 'src', 'jsx-types.ts');
   return findUp(root, path) ?? findUp(dirname(createRequire(import.meta.url).resolve('yuku')), path);
 }
 

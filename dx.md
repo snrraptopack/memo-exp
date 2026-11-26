@@ -141,7 +141,7 @@ Prototype project configuration, using the private workspace mapper package:
   },
   "contentMappers": [
     {
-      "package": "@memoized-dom/jsx-plus",
+      "package": "@auwla/jsx-plus",
       "extensions": [".auwla"]
     }
   ],
@@ -949,7 +949,7 @@ and mark a revised decision as superseded rather than erasing its reason.
 | DX-33 | Bare identifier values | Allow `prop=name`, including `onClick=addTask`, without an implicit invocation or handler wrapper | Accepted; spec 0.1 revision 3 |
 | DX-36 | Editor decoupling | Shared checking/mapper tooling and assets stay independent of editor SDKs; separate adapters let other extensions reuse them | First adapter/assets built; [integration evidence and limits](wiki2/tooling.md#editor-extension-planned-p3-editor), desktop acceptance open |
 | DX-37 | Quoted interpolation | Allow `<p>"Count: {count}"</p>`, normalized to a native template with exact expression mappings | Built; spec r7, real LSP completion/hover/rename and shared highlighting checked |
-| DX-38 | Project-level types | Enable the existing framework types once per project, without a per-file JSX type import | Built through `@memoized-dom/jsx-plus/types`; counter example checked |
+| DX-38 | Project-level types | Enable the existing framework types once per project, without a per-file JSX type import | Built through `@auwla/jsx-plus/types`; counter example checked |
 
 ## 18. Suggested prototype and acceptance examples
 

@@ -1,20 +1,20 @@
 # Start
 
-The smallest working Memoized DOM app. Five files, no boilerplate.
+The smallest working Auwla app. Five files, no boilerplate.
 
 ## Install
 
 ```bash
-npm install @memoized-dom/runtime
-npm install -D @memoized-dom/compiler @memoized-dom/vite vite typescript
+npm install @auwla/runtime
+npm install -D @auwla/compiler @auwla/vite vite typescript
 ```
 
 Optional packages, add when you need them:
 
 ```bash
-npm install @memoized-dom/data     # $fetch / $track / server-function sources
-npm install @memoized-dom/router   # routing + $routed
-npm install @memoized-dom/server   # serve() + SSR
+npm install @auwla/data     # $fetch / $track / server-function sources
+npm install @auwla/router   # routing + $routed
+npm install @auwla/server   # serve() + SSR
 ```
 
 ## Layout
@@ -37,8 +37,8 @@ src/
 {
   "type": "module",
   "scripts": {
-    "dev": "memoized-dom dev",
-    "build": "memoized-dom build"
+    "dev": "auwla dev",
+    "build": "auwla build"
   }
 }
 ```
@@ -57,14 +57,14 @@ The [CLI guide](./cli.md) explains these commands, runtime selection, and option
     "jsx": "preserve",
     "strict": true,
     "noEmit": true,
-    "types": ["@memoized-dom/compiler/jsx"]
+    "types": ["@auwla/compiler/jsx"]
   },
   "include": ["src"]
 }
 ```
 
-Two things matter here: `"jsx": "preserve"` (the Memoized DOM compiler owns
-JSX — no React JSX transform) and the `@memoized-dom/compiler/jsx` types,
+Two things matter here: `"jsx": "preserve"` (the Auwla compiler owns
+JSX — no React JSX transform) and the `@auwla/compiler/jsx` types,
 which give you JSX typing plus the ambient [compiler intrinsics](./17-intrinsics.md),
 including `$effect`, `$cleanup`, `$fetch`, `$read`, `$track`, `$forms` and `$routed`.
 
@@ -72,11 +72,11 @@ including `$effect`, `$cleanup`, `$fetch`, `$read`, `$track`, `$forms` and `$rou
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({ clientEntry: 'src/main.ts' }),
+    auwla({ clientEntry: 'src/main.ts' }),
   ],
 });
 ```
@@ -99,7 +99,7 @@ by static import from `clientEntry`.
 `src/main.ts`
 
 ```ts
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 mount('root', App);

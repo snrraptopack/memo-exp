@@ -49,8 +49,10 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
   its feature folder: rules, cases to test, known bugs. JSX+ concepts instead use
   their `wiki2/` page, linking to existing compiler behavior rather than copying
   it. Update both owning pages when a change crosses that boundary.
-- Keep the current names (`memo-dom:`, `mmd_*`, `memoized-dom/*`). The rename to
-  auwla happens later, across all packages at once.
+- The project is named auwla (renamed from memoized-dom on 2026-11-26). Packages are `@auwla/*`,
+  messages start with `auwla:`, and what the browser receives uses the short `aw` prefix
+  (`data-aw-*`, `x-aw-*`, `/_aw/live`, `aw_*`), since it is sent with every page. Generated
+  files go in `.auwla/`, and companion outputs are named `App.aw.tsx`.
 
 ## How to work
 

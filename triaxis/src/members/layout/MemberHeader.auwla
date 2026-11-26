@@ -1,4 +1,4 @@
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 import { SignOutForm } from '../../auth/SignOutForm.auwla';
 import type { Member } from '../membership';
 import { Wordmark } from '../../brand/Wordmark.auwla';

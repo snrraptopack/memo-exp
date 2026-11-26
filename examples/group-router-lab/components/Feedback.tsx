@@ -1,4 +1,4 @@
-import type { PresentationError } from '@memoized-dom/runtime';
+import type { PresentationError } from '@auwla/runtime';
 
 export function InlinePending() {
   return <span class="pending" role="status">Waiting for this read...</span>;

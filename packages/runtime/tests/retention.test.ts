@@ -120,7 +120,7 @@ it('does not retain an application registry through an empty collector', async (
       const computation = createComputation(undefined, entity);
       computation.begin();
       computation.end();
-      const owners = getExtensionStore<Map<string, Set<unknown>>>('mmd:owned-computations', () => new Map());
+      const owners = getExtensionStore<Map<string, Set<unknown>>>('aw:owned-computations', () => new Map());
       const reference = new WeakRef(owners);
       runtime.dispose();
       return { computation, reference };

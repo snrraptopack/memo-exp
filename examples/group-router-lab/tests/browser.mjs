@@ -5,14 +5,14 @@ import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
 
 const executablePath = [
-  process.env.MMD_BROWSER_PATH,
+  process.env.AUWLA_BROWSER_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   '/usr/bin/google-chrome',
   '/usr/bin/chromium',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].find(path => path !== undefined && existsSync(path));
-assert.ok(executablePath, 'Set MMD_BROWSER_PATH to an installed Chrome/Chromium executable.');
+assert.ok(executablePath, 'Set AUWLA_BROWSER_PATH to an installed Chrome/Chromium executable.');
 
 const server = await createServer({
   configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),

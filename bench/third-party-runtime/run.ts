@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import puppeteer, { type Page } from 'puppeteer-core';
-import { compileModules } from '@memoized-dom/compiler';
+import { compileModules } from '@auwla/compiler';
 import { closeBrowser } from '../../test-support/browser';
 import { fixture } from './fixtures';
 import { benchmarkOptions, summary } from './options';
@@ -18,12 +18,12 @@ if (options.help) {
   console.log('bun run bench:third-party-runtime [--smoke] [--samples 7] [--sizes 1,32,128] [--operations 100] [--frames 120] [--warmups 2] [--chrome path] [--output report.json]');
   process.exit(0);
 }
-const candidates = [options.chrome, process.env.MMD_CHROME_PATH, process.env.PUPPETEER_EXECUTABLE_PATH,
+const candidates = [options.chrome, process.env.AUWLA_CHROME_PATH, process.env.PUPPETEER_EXECUTABLE_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/chromium-browser',
   '/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
 const chrome = candidates.find((path): path is string => !!path && existsSync(path));
-if (!chrome) throw new Error('Chrome/Chromium not found. Set MMD_CHROME_PATH or pass --chrome with an absolute executable path. Run bun install and bun run build first.');
+if (!chrome) throw new Error('Chrome/Chromium not found. Set AUWLA_CHROME_PATH or pass --chrome with an absolute executable path. Run bun install and bun run build first.');
 if (options.chrome && resolve(chrome) !== resolve(options.chrome)) throw new Error(`Requested browser does not exist: ${options.chrome}`);
 
 const upstream = join(root, 'tests/fixtures/third-party/dset');
@@ -75,8 +75,8 @@ try {
     const start = performance.now();
     const authored = fixture(config.scenario, config.size);
     const output = config.mode === 'native'
-      ? compileModules({ ...authored, ...packageModules }, { runtimePath: '@memoized-dom/runtime', resolveImport: specifier => packageEntries[specifier] })
-      : compileModules(authored, { runtimePath: '@memoized-dom/runtime' });
+      ? compileModules({ ...authored, ...packageModules }, { runtimePath: '@auwla/runtime', resolveImport: specifier => packageEntries[specifier] })
+      : compileModules(authored, { runtimePath: '@auwla/runtime' });
     const applicationCompilationMs = performance.now() - start;
     if (config.mode === 'native' && output['./node_modules/dset/dist/index.mjs'] === undefined) {
       throw new Error('dset did not compile as part of the graph');
@@ -129,7 +129,7 @@ try {
   if (browserErrors.length) throw new Error(browserErrors.join('\n'));
   // v2: the modes are opaque and native (dset's source in the app's graph), not the old
   // compiler's package artifact.
-  const report = { schema: 'mmd-third-party-runtime-v2', timestamp: new Date().toISOString(), options,
+  const report = { schema: 'aw-third-party-runtime-v2', timestamp: new Date().toISOString(), options,
     environment: { gitRevision: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']).length > 0,
       bun: Bun.version, bunRevision: Bun.revision, nodeCompatibilityVersion: process.version, platform: process.platform, osRelease: release(), arch: process.arch,
       cpu: cpus()[0]?.model, cpuThreads: cpus().length, memoryBytes: totalmem(), browser: await browser.version(), headless: true,

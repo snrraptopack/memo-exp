@@ -1,6 +1,6 @@
 # Compiled native desktop architecture
 
-Date: 2026-10-08. Architecture proposal for Memoized DOM's desktop target. This is the single research document for the desktop architecture. The desktop backend and native scene engine described here are proposed work.
+Date: 2026-10-08. Architecture proposal for Auwla's desktop target. This is the single research document for the desktop architecture. The desktop backend and native scene engine described here are proposed work.
 
 ## The technique we aim to use
 
@@ -60,7 +60,7 @@ Solid already targets reactive updates directly. Our architectural hypothesis th
 
 ## What the existing framework contributes
 
-Memoized DOM already analyzes lexical bindings, source reads and writes, callbacks, component relationships, list/branch structure, and presentation ownership. Shared planning lives under `packages/compiler/src/analysis/` and `packages/compiler/src/planning/`. The DOM backend coordinates lowering and emission under `packages/compiler/src/dom/`.
+Auwla already analyzes lexical bindings, source reads and writes, callbacks, component relationships, list/branch structure, and presentation ownership. Shared planning lives under `packages/compiler/src/analysis/` and `packages/compiler/src/planning/`. The DOM backend coordinates lowering and emission under `packages/compiler/src/dom/`.
 
 Those source facts are the starting point for desktop compilation. The current public compiler entry still invokes the DOM transform. The desktop target needs its own lowering and emission path, with explicit shared inputs; the existing separation does not mean a desktop emitter is implemented.
 
@@ -85,9 +85,9 @@ packages/desktop/
     rust/               scene engine and GPUI integration
 ```
 
-Provide a separately built shared-analysis entry in the compiler package, proposed as `@memoized-dom/compiler/analysis`. The desktop compiler imports that entry. Its exported plans and transitive executable imports must be independent of DOM lowering and desktop host code. The compiler's current root entry includes DOM compilation and does not provide this boundary yet.
+Provide a separately built shared-analysis entry in the compiler package, proposed as `@auwla/compiler/analysis`. The desktop compiler imports that entry. Its exported plans and transitive executable imports must be independent of DOM lowering and desktop host code. The compiler's current root entry includes DOM compilation and does not provide this boundary yet.
 
-Expose desktop build tooling through `@memoized-dom/desktop/compiler`, independently of the desktop application's runtime entry. Keep the dependency direction explicit: desktop compilation depends on shared analysis; shared analysis does not depend on either backend. Desktop application execution does not import the compiler tooling.
+Expose desktop build tooling through `@auwla/desktop/compiler`, independently of the desktop application's runtime entry. Keep the dependency direction explicit: desktop compilation depends on shared analysis; shared analysis does not depend on either backend. Desktop application execution does not import the compiler tooling.
 
 Reuse the same semantic analysis and ownership contracts across targets. Separately built entry points and enforced import boundaries establish this separation; directory placement alone does not. The public entry points above are proposed interfaces to implement and verify.
 

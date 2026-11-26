@@ -59,10 +59,10 @@ export class LiveConnectionSilent extends Error {}
 /**
  * Ends a connection that hears nothing for three heartbeats: one the network lost without closing,
  * like a laptop's after sleep or a phone's that changed network. A server that says nothing of its
- * heartbeat (`x-mmd-heartbeat`) isn't watched. A tab shown again checks at once.
+ * heartbeat (`x-aw-heartbeat`) isn't watched. A tab shown again checks at once.
  */
 export function watchSilence(response: Response, controller: AbortController): { heard(): void; stop(): void } {
-  const heartbeat = Number(response.headers.get('x-mmd-heartbeat'));
+  const heartbeat = Number(response.headers.get('x-aw-heartbeat'));
   if (!Number.isSafeInteger(heartbeat) || heartbeat < 1) return { heard() {}, stop() {} };
   const limit = heartbeat * 3;
   const page = typeof document === 'undefined' ? undefined : document;

@@ -1,4 +1,4 @@
-import type { LibraryConfig } from '@memoized-dom/vite';
+import type { LibraryConfig } from '@auwla/vite';
 
 export default {
   entry: './src/index.ts',

@@ -151,10 +151,10 @@ export function linkModuleNamespaces(
 function privatePath(path: string, occupied: Set<string>): string {
   const extension = posix.extname(path);
   const base = path.slice(0, path.length - extension.length);
-  let candidate = `${base}.mmd${extension}`;
+  let candidate = `${base}.aw${extension}`;
 
   for (let index = 2; occupied.has(candidate); index++) {
-    candidate = `${base}.mmd${index}${extension}`;
+    candidate = `${base}.aw${index}${extension}`;
   }
 
   occupied.add(candidate);

@@ -1,6 +1,6 @@
 # Memoized News
 
-This is the real Vite application used to exercise memoized-dom outside
+This is the real Vite application used to exercise auwla outside
 compiler test fixtures.
 
 ```bash
@@ -16,7 +16,7 @@ already-running process still uses the previous compiler implementation.
 `vite.config.ts` compiles the selected example's connected module graph.
 Every example directory carries its own `index.html` + `main.ts` and serves
 at its own URL (e.g. `/hacker-news/`); the root `/` is a link list. Pick the
-graph for tooling with `MMD_EXAMPLE=<file>` (default `workspace/main.ts`).
+graph for tooling with `AUWLA_EXAMPLE=<file>` (default `workspace/main.ts`).
 The Hacker News client is backed by the live Algolia Hacker News API.
 
 The [Common Ground](common-ground/README.md) example is a complete collaboration
@@ -32,7 +32,7 @@ It demonstrates:
 - compiler-owned `if`, `else-if`, and `else` branches for loading, error, and
   success states without JSX ternaries;
 - nested route regions, parameterized story routes, and a `/*` catch-all;
-- real `@memoized-dom/data` loading, retry, error, and cleanup behavior;
+- real `@auwla/data` loading, retry, error, and cleanup behavior;
 - keyed story pages that are appended as scrolling approaches the document end;
 - retained page results and per-page skeleton states;
 - responsive, deliberately familiar Hacker News presentation.

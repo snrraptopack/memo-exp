@@ -20,7 +20,7 @@
  * empties the underlying store.
  */
 
-import { getExtensionStore } from '@memoized-dom/runtime';
+import { getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 import { installActiveDataRestoration } from './active-restoration';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
@@ -29,7 +29,7 @@ import { registerDataRuntimeDisposer } from './runtime-lifetime';
 
 /** Stable lazy handle placed in the authored binding. */
 export interface ModuleSourceRef {
-  readonly __mmdModuleSource: true;
+  readonly __awModuleSource: true;
   readonly key: string;
 }
 
@@ -67,7 +67,7 @@ export function describeModuleSource<T>(
 }
 
 function runtimeCache(): Map<string, CachedInstance> {
-  return getExtensionStore('mmd:module-source-instances', () => new Map());
+  return getExtensionStore('aw:module-source-instances', () => new Map());
 }
 
 /**
@@ -80,7 +80,7 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
   const described = describedSources.get(ref.key);
   if (described === undefined) {
     throw new Error(
-      `[memo-dom] module source '${ref.key}' has no registered description`,
+      `[auwla] module source '${ref.key}' has no registered description`,
     );
   }
   const cached = cache.get(ref.key);
@@ -113,13 +113,13 @@ export function isModuleSourceRef(value: unknown): value is ModuleSourceRef {
   return (
     typeof value === 'object' &&
     value !== null &&
-    (value as { __mmdModuleSource?: boolean }).__mmdModuleSource === true
+    (value as { __awModuleSource?: boolean }).__awModuleSource === true
   );
 }
 
 /** Compiled form of an authored module-scope declaration. */
 export function sourceRef(key: string): ModuleSourceRef {
-  return { __mmdModuleSource: true, key };
+  return { __awModuleSource: true, key };
 }
 
 /** Compiler-proved requests without body inputs share the same fetch engine. */

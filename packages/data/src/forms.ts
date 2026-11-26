@@ -1,4 +1,4 @@
-import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@memoized-dom/runtime';
+import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@auwla/runtime';
 import { RequestError } from './errors';
 import {
   allocateServerForm, authoredFields, followServerFormRedirect, formIssueErrors, formTextValues,

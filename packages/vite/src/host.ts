@@ -4,7 +4,7 @@
  * aliases, `@/lib/x`) resolved by Vite.
  */
 import { isAbsolute, join, relative } from 'node:path';
-import { fileSystemHost, isSourcePath, projectPath, type ProjectHost, type SourceLanguage } from '@memoized-dom/compiler';
+import { fileSystemHost, isSourcePath, projectPath, type ProjectHost, type SourceLanguage } from '@auwla/compiler';
 import { longPath } from './paths';
 
 /** Vite's resolution of `specifier` from the file `importer`: an id, or null when it finds none. */

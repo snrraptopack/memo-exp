@@ -314,21 +314,21 @@ checks before retention checks as well as in isolation when changing this fixtur
    threw while loading. It now waits with its element (`$spread`, `tests/reference/runtime.ts`); two
    cases in `tests/cases/sources.test.ts` cover it, and both fail on the old compiler.
 
-   **The Vite suite on the compiler** (`MMD_COMPILER=next`, 2026-11-16), each file alone: 142 pass,
-   46 fail, 91 skipped; the skipped ones look only for Chrome, and `MMD_CHROME_PATH` set to Edge runs
+   **The Vite suite on the compiler** (`AUWLA_COMPILER=next`, 2026-11-16), each file alone: 142 pass,
+   46 fail, 91 skipped; the skipped ones look only for Chrome, and `AUWLA_CHROME_PATH` set to Edge runs
    them. Fixed from it, each with a test: literal boolean attributes (`core.md`, "Dynamic attribute
    values"), route types (`routes.md`, "Route types"), a base on a runtime with no location yet
    (`routes.md`, "Base path"), a Worker's bindings and a server built on its own (`server.md`,
    "Delivery and runtimes"), and a dev server page linking the client's stylesheets. By decision:
    fixtures declaring no server folder find no server functions (2026-11-12), the removed
    `compilePackages` option, TSRX, and the old hydration payload and generated text. Still missing:
-   `.memoized/server-config.d.ts` (service and request-state types). The user then put the old
+   `.auwla/server-config.d.ts` (service and request-state types). The user then put the old
    compiler's deletion first (2026-11-17), since the old plugin's architecture (delivery modules for
    each runtime in `packages/vite`) was shaping the fixes; the Vite suite is read again after it.
 
    **Read again on the single plugin** (2026-11-17, step 3 of the deletion). Fixed in the compiler,
    each with a test there: a client module importing the server folder by its path
-   (`server.md`), `.memoized/server-config.d.ts` (`server.md`, "Server types"), a lazy route's
+   (`server.md`), `.auwla/server-config.d.ts` (`server.md`, "Server types"), a lazy route's
    stylesheets in development (`project.md`, "Lazy route stylesheets"), and a linked package's
    config error naming it (`project.md`, "Native packages"). In the plugin: source maps naming
    files, and a missing entry reported. Tests changed by decision: fixtures declare their server
@@ -396,7 +396,7 @@ checks before retention checks as well as in isolation when changing this fixtur
    their case in a server's DOM (`core.md`, "Dynamic attribute values"), and a passive server page's
    progress tracked only the old marker ranges (`server.md`, "Server pages"). Changed by decision
    there: `if` attributes became conditionals, roots are named by component key, adoption markers
-   replace `mmd:l:`/`mmd:w:`, and an effect runs after its refs mount (`effects.md`).
+   replace `aw:l:`/`aw:w:`, and an effect runs after its refs mount (`effects.md`).
    `server/functions.test.ts` states the contract it used to compare with the old compiler.
 
    **Replaying the old tests' programs** (`tests/corpus/replay.test.ts`). Reading 277 assertions one
@@ -465,7 +465,7 @@ the assertions. A review added the `$fetch(null)` case, four source
 destructuring cases and five cases of sources inside ordinary JavaScript
 (`sources.md`). All 185 reference cases pass; package `bun check` passes for 25 files. This is
 still reference development, not permission to start the compiler.
-The old compiler has about 305 distinct `memo-dom:` messages. Most are internal
+The old compiler has about 305 distinct `auwla:` messages. Most are internal
 invariants or contracts of the framework's own APIs (`route-to`, `$routed`, `Group`,
 `page()`, `mount()`, server functions); those stay. Only messages that reject
 ordinary JavaScript become cases.
@@ -533,7 +533,7 @@ for 34 GB. Packages need `--isolate` for the same reason.
 Edge exits at once with code 0 and Puppeteer reports "Failed to launch the browser process: Code:
 0", so every browser test fails there before it runs. The same command from PowerShell (or a
 normal terminal) launches it: `pages.app.test.ts` and `websocket.app.test.ts`, which failed that
-way, pass 11 of 11. Run browser tests from PowerShell, with `MMD_CHROME_PATH` and
+way, pass 11 of 11. Run browser tests from PowerShell, with `AUWLA_CHROME_PATH` and
 `PUPPETEER_EXECUTABLE_PATH` set to Edge.
 
 Reach for CI when one of these is due: at a phase exit, after a change to shared

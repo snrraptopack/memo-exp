@@ -3,7 +3,7 @@ import {
   type DataRuntime,
   type FetchResource,
   type Query,
-} from '@memoized-dom/data';
+} from '@auwla/data';
 import type {
   FeedKind,
   HackerNewsFeedResponse,

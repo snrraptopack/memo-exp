@@ -23,7 +23,7 @@ export function MusicApp() {
   return (
     <div class="music-app">
       <header class="music-header">
-        <h1>🎵 Memoized DOM Player</h1>
+        <h1>🎵 Auwla Player</h1>
         <p class="music-subtitle">
           Showcasing <strong>R28 Module-Level Derivations</strong> and
           deep component composition

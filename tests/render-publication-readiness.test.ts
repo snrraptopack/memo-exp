@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import {
   collectRenderReadiness,
   createApplicationRuntime, runWithApplicationRuntime,
-} from '@memoized-dom/runtime';
-import { commit, markDirty, noteRenderReadiness, register, resetScheduler, setScheduler, unregister, _internals } from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime';
+import { commit, markDirty, noteRenderReadiness, register, resetScheduler, setScheduler, unregister, _internals } from '@auwla/runtime/testing';
 
 afterEach(() => {
   for (const id of _internals().registry.keys()) unregister(id);

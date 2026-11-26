@@ -12,7 +12,7 @@ export function bodySizeBytes(size: BodySize): number {
   const [, amount, unit] = /^(\d+(?:\.\d+)?)(kb|mb|gb)$/.exec(String(size)) ?? [];
   const bytes = amount === undefined ? 0 : Math.floor(Number(amount) * BYTES[unit as keyof typeof BYTES]);
   if (!Number.isSafeInteger(bytes) || bytes < 1) {
-    throw new TypeError(`memo-dom: maxBodySize takes a size like '500kb', '25mb' or '1gb' (got ${JSON.stringify(size)})`);
+    throw new TypeError(`auwla: maxBodySize takes a size like '500kb', '25mb' or '1gb' (got ${JSON.stringify(size)})`);
   }
   return bytes;
 }

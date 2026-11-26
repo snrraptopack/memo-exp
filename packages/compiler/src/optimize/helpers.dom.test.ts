@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { compileModules } from '../pipeline';
 
@@ -16,7 +16,7 @@ afterEach(() => {
 
 function compile(helper: string, optimize = true): string {
   return compileModules({ './App.tsx': app('help'), './model.ts': helper }, {
-    runtimePath: '@memoized-dom/runtime/testing', optimize,
+    runtimePath: '@auwla/runtime/testing', optimize,
   })['./App.tsx']!;
 }
 
@@ -84,7 +84,7 @@ function compileCall(helper: string, argument: string): string {
       }
       function make() { return {}; }`,
     './model.ts': helper,
-  }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
 }
 
 it('converts a parameter only when the call passes a primitive, decided at compile time', () => {
@@ -134,7 +134,7 @@ async function mount(helper: string, optimize: boolean, setup = '') {
   const id = `${sequence++}-${optimize ? 'optimized' : 'general'}`;
   const source = app('help').replace("let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }];",
     `let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }]; ${setup}`);
-  const files = compileModules({ './App.tsx': source, './model.ts': helper }, { runtimePath: '@memoized-dom/runtime/testing', optimize });
+  const files = compileModules({ './App.tsx': source, './model.ts': helper }, { runtimePath: '@auwla/runtime/testing', optimize });
   writeFileSync(join(directory, `model.js`), files['./model.ts']!);
   const file = join(directory, `case-${id}.js`);
   writeFileSync(file, files['./App.tsx']!.replace("from './model'", "from './model.js'"));

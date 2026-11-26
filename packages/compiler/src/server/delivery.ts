@@ -48,7 +48,7 @@ export function deliveryModule(options: DeliveryOptions): string {
   if (options.runtime === 'cloudflare') {
     const binding = JSON.stringify(options.assetsBinding ?? 'ASSETS');
     return `import { env } from 'cloudflare:workers';
-import { createAssetHandler } from '@memoized-dom/adapters/cloudflare';
+import { createAssetHandler } from '@auwla/adapters/cloudflare';
 const page = ${page};
 export default {
   document: () => page,
@@ -57,7 +57,7 @@ export default {
 `;
   }
   const root = JSON.stringify(options.clientRoot ?? './client/');
-  return `import { createAssetHandler } from '@memoized-dom/adapters/${options.runtime}';
+  return `import { createAssetHandler } from '@auwla/adapters/${options.runtime}';
 const page = ${page};
 export default {
   document: () => page,
@@ -96,7 +96,7 @@ export default host;
 export * from ${source};
 export default backend;
 import { createServer } from 'node:http';
-import { toWebRequest, sendNodeResponse } from '@memoized-dom/adapters/node';
+import { toWebRequest, sendNodeResponse } from '@auwla/adapters/node';
 if (import.meta.main) {
   const listener = createServer((incoming, outgoing) => {
     const platform = { incoming, outgoing };
@@ -124,7 +124,7 @@ if (import.meta.main) {
   // a container or a proxy on another machine reaches it.
   const port = Number(backend.port ?? process.env.PORT ?? 3000);
   const listening = () => {
-    console.log('Memoized DOM (node): http://' + (backend.hostname ?? '127.0.0.1') + ':' + listener.address().port);
+    console.log('Auwla (node): http://' + (backend.hostname ?? '127.0.0.1') + ':' + listener.address().port);
   };
   if (backend.hostname === undefined) listener.listen(port, listening);
   else listener.listen(port, backend.hostname, listening);
@@ -164,7 +164,7 @@ export interface WorkerConfigOptions {
  * build can be newer than a local workerd supports, which then refuses to start.
  */
 export const COMPATIBILITY_DATE = '2026-10-01';
-export const SOCKET_BINDING = 'MEMOIZED_WEBSOCKETS';
+export const SOCKET_BINDING = 'AUWLA_WEBSOCKETS';
 export const SOCKET_HOST = 'MemoizedWebSocketHost';
 
 /**

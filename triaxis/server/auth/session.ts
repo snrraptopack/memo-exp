@@ -1,4 +1,4 @@
-import { json } from '@memoized-dom/server';
+import { json } from '@auwla/server';
 import { authConfigured, getAuth, isStaffRole } from './auth';
 import { authRequest, copyCookies, isSameOrigin, originRefused, refuse } from './request';
 

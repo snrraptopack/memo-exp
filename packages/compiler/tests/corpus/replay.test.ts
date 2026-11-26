@@ -219,7 +219,7 @@ if (directory === undefined) {
       }).catch((error: Error) => {
         const message = String(error.message).replace(/\s+/g, ' ').slice(0, 260);
         outcome = /toEqual|Expected|expected/.test(message) ? 'differs'
-          : /the compiler|CompileError|memo-dom:/.test(message) ? 'compile-error'
+          : /the compiler|CompileError|auwla:/.test(message) ? 'compile-error'
             : 'threw';
         detail = message;
       });

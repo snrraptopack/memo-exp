@@ -51,7 +51,7 @@ export interface CompiledModules {
   readonly routeComponents?: Readonly<Record<string, string>>;
   /**
    * Every full route pattern the program renders, sorted (`features/routes/index.ts`). A tool
-   * writes them as `.memoized/routes.d.ts` (`wiki/compiler/routes.md`, "Route types").
+   * writes them as `.auwla/routes.d.ts` (`wiki/compiler/routes.md`, "Route types").
    */
   readonly routes?: readonly string[];
   /**
@@ -170,7 +170,7 @@ function compileAnalyzed(
       splitRouteImports(emitted.tree, splits);
     }
     if (hot !== null) {
-      // A companion output (`./App.mmd.tsx`) has no plan: it defines no components.
+      // A companion output (`./App.aw.tsx`) has no plan: it defines no components.
       addHotRuntime(emitted.tree, hot.get(path) ?? NO_COMPONENTS, options.hotRuntimePath);
     }
     if (maps === undefined) {

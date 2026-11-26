@@ -1,4 +1,4 @@
-import { mount, setScheduler } from '@memoized-dom/runtime';
+import { mount, setScheduler } from '@auwla/runtime';
 import { OctaneBench } from './App';
 
 // Complete commits within the harness's synchronous click window.

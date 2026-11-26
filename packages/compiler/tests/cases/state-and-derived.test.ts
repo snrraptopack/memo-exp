@@ -1008,7 +1008,7 @@ behaves('derived fields: an effect reading only the other field does not re-run 
 
 behaves('derived fields: a field read from a source keeps the local field across its load', {
   source: `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
     export function App() {
       const user = $fetch('/user');
       const state = { name: user.name, input: "" };

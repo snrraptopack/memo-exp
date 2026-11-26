@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { renderToString } from '@memoized-dom/server';
+import { renderToString } from '@auwla/server';
 import type { SharedFrame } from './share-store';
 
 const requestFrame = new AsyncLocalStorage<SharedFrame>();

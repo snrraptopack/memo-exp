@@ -43,7 +43,7 @@ Keep the existing shared definition and discovery layout:
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{ visitor: string }>();
 ```
@@ -304,7 +304,7 @@ ongoing updates are needed.
 
 ```tsx
 import { getNotes, postNote } from '#server-functions';
-import { optimistic } from '@memoized-dom/utils';
+import { optimistic } from '@auwla/utils';
 
 export function Notes(expeditionId: string) {
   const notes = getNotes(expeditionId);
@@ -350,7 +350,7 @@ as a source reference rather than its current payload. Unsupported plain
 arrays/objects produce an error rather than silently failing to protect data.
 Use direct live-source bindings or an explicit array of those bindings inside
 the `source` field. This is carried by the utility's generated package artifact,
-not by compiler recognition of `optimistic` or `@memoized-dom/utils`. Arbitrary
+not by compiler recognition of `optimistic` or `@auwla/utils`. Arbitrary
 derived values and dynamically assembled source lists are outside the current
 compiler-preserved authoring contract.
 
@@ -556,7 +556,7 @@ Pointer `add`, `remove`, and `replace` operations. For example, one overview cou
 can become a replacement at `/2/notes`, rather than retransmitting every row.
 This internal subset is not an author-facing general-purpose patch API.
 
-Updated clients advertise `x-mmd-live-patches: 2`. Version 2 also supports an
+Updated clients advertise `x-aw-live-patches: 2`. Version 2 also supports an
 internal `text` operation for the root `/html` field of a compatible interactive
 server page (same page ID and binding key). It retains the common string prefix
 and suffix and sends the changed middle with UTF-16 offsets. Binding inputs

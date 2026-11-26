@@ -9,10 +9,10 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createServer } from 'vite';
-import { nativePackages, packageLibrary } from '@memoized-dom/compiler';
-import memoizedDom from '../src';
+import { nativePackages, packageLibrary } from '@auwla/compiler';
+import auwla from '../src';
 
-/** `memoized-dom package`, which the compiler's packaging does for every tool. */
+/** `auwla package`, which the compiler's packaging does for every tool. */
 const buildLibrary = (options: { root: string }) => packageLibrary({ ...options, log: () => {} });
 
 let repo: string;
@@ -59,7 +59,7 @@ beforeEach(async () => {
   await write(app, {
     'package.json': JSON.stringify({ name: 'web', type: 'module', dependencies: { kit: 'workspace:*' } }),
     'index.html': `<!doctype html><body><div id="root"></div><script type="module" src="/main.ts"></script>`,
-    'main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+    'main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
     'App.tsx': `
       import { Badge, count, increment } from 'kit';
       import { shown } from 'kit/tabs';
@@ -79,7 +79,7 @@ const viteConfig = () => ({
   root: app,
   configFile: false as const,
   logLevel: 'silent' as const,
-  plugins: [memoizedDom({ clientEntry: './main.ts' })],
+  plugins: [auwla({ clientEntry: './main.ts' })],
 });
 
 async function startAndStopDevServer(): Promise<void> {

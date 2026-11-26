@@ -140,7 +140,7 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
       }
     } catch (error) {
       if (error instanceof Response) return error;
-      console.error('[memo-dom] WebSocket upgrade failed', error);
+      console.error('[auwla] WebSocket upgrade failed', error);
     }
 
     await discardPreparedSocket(prepared);

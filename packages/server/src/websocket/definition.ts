@@ -1,4 +1,4 @@
-const PRIVATE_REPLY = Symbol.for('memo-dom:socket-reply');
+const PRIVATE_REPLY = Symbol.for('auwla:socket-reply');
 
 export interface SocketReply<T> {
   readonly [PRIVATE_REPLY]: true;

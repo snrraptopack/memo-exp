@@ -1,5 +1,5 @@
 /**
- * @memoized-dom/server/dom — LinkeDOM reference renderer.
+ * @auwla/server/dom — LinkeDOM reference renderer.
  *
  * Renders through a real DOM implementation as the correctness oracle for
  * the production string tier. Kept on its own entry so production servers
@@ -7,7 +7,7 @@
  */
 
 import { parseHTML } from 'linkedom';
-import type { ApplicationRuntime, DocumentLike } from '@memoized-dom/runtime/server';
+import type { ApplicationRuntime, DocumentLike } from '@auwla/runtime/server';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
 import { RenderSession, type RenderSettlement } from './session';

@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/router",
+  "name": "@auwla/router",
   "version": "0.0.4",
-  "description": "Compiler-ready URL state, matching, and navigation for memoized-dom",
+  "description": "Compiler-ready URL state, matching, and navigation for auwla",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -28,6 +28,6 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@memoized-dom/runtime": "workspace:*"
+    "@auwla/runtime": "workspace:*"
   }
 }

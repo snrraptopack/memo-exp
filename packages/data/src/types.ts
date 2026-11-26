@@ -165,7 +165,7 @@ export interface GroupProps {
 }
 
 export interface ErrorPolicyComponentProps {
-  readonly error: import('@memoized-dom/runtime').PresentationError;
+  readonly error: import('@auwla/runtime').PresentationError;
   readonly retry: () => Promise<unknown>;
 }
 

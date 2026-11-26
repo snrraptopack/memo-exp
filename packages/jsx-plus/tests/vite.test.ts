@@ -12,9 +12,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, createBuilder, createServer, type Rolldown, type ViteDevServer } from 'vite';
 import { waitFor } from '../../../test-support/helpers';
 // The package export is the built `dist`; Vite's own tests read the source the same way.
-import memoizedDom from '../../vite/src';
+import auwla from '../../vite/src';
 import { createDevServer, type NativeDevServer } from '../../vite/src/dev';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 
 const copies: string[] = [];
 afterAll(() => {
@@ -46,7 +46,7 @@ const config = {
   root,
   configFile: false as const,
   logLevel: 'silent' as const,
-  plugins: [memoizedDom({ clientEntry: 'main.ts', languages: [auwla] })],
+  plugins: [auwla({ clientEntry: 'main.ts', languages: [auwlaSource] })],
 };
 
 it('builds the app with Vite, every .auwla module compiled', async () => {
@@ -122,8 +122,8 @@ async function withoutWindow<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-const directoryPlugins = () => [memoizedDom({
-  clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', languages: [auwla],
+const directoryPlugins = () => [auwla({
+  clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', languages: [auwlaSource],
 })];
 
 it('builds the .auwla directory as a full-stack Vite app: rendered pages, prepared routes, server functions', async () => {
@@ -132,7 +132,7 @@ it('builds the .auwla directory as a full-stack Vite app: rendered pages, prepar
     const builder = await createBuilder({ root: directory, configFile: false, logLevel: 'silent', plugins: directoryPlugins() });
     await builder.buildApp();
     // TypeScript's types for `#server-functions`, from the `.auwla` server functions.
-    expect(readFileSync(join(directory, '.memoized', 'server-functions.d.ts'), 'utf8')).toContain('people.auwla');
+    expect(readFileSync(join(directory, '.auwla', 'server-functions.d.ts'), 'utf8')).toContain('people.auwla');
 
     const { default: host } = await import(pathToFileURL(join(directory, 'dist', 'server.js')).href) as {
       default: { fetch(request: Request): Promise<Response> };

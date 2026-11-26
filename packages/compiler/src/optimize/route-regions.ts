@@ -22,7 +22,7 @@ import { intrinsicTag, unwrap } from '../core/plan/jsx';
 import { importOf } from '../core/resolve/exports';
 import type { Optimization } from '.';
 
-const ROUTER_INTERNAL = '@memoized-dom/router/internal';
+const ROUTER_INTERNAL = '@auwla/router/internal';
 
 /** The inner site's expression for each replaced region, whose inputs the region takes. */
 type Merged = Map<Expression, Expression>;

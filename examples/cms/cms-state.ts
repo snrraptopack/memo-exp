@@ -6,7 +6,7 @@
 export type ContainerTag = 'section' | 'article' | 'aside';
 export type ViewTab = 'preview' | 'code' | 'raw';
 
-export let rawMarkup = `<h2>🚀 Memoized DOM Content Studio</h2>
+export let rawMarkup = `<h2>🚀 Auwla Content Studio</h2>
 <p>This editor demonstrates <strong>R29 (JSX Aliases)</strong>, <strong>R30 (Dynamic Tags)</strong>, <strong>R31 (Reactive innerHTML)</strong>, and <strong>R32 (Module-level Effects)</strong>.</p>
 <ul>
   <li>Fast compilation with static access tables</li>

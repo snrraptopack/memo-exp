@@ -8,7 +8,7 @@ import {
   publishVersions,
   runWithApplicationRuntime,
   trackRead,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
@@ -60,7 +60,7 @@ export class UnresolvedDataReadError extends globalThis.Error {
 
 function compileOnly(name: string): never {
   throw new globalThis.Error(
-    `[memo-dom/data] <${name}> is compile-time syntax and cannot execute without the Memoized DOM compiler`,
+    `[auwla/data] <${name}> is compile-time syntax and cannot execute without the Auwla compiler`,
   );
 }
 
@@ -172,7 +172,7 @@ export function trackExplicitResourceRead(value: unknown): void {
 }
 
 function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): void {
-  const reads = getExtensionStore('mmd:source-read-dependencies', () => new WeakMap<object, SourceReadDependency>());
+  const reads = getExtensionStore('aw:source-read-dependencies', () => new WeakMap<object, SourceReadDependency>());
   let dependency = reads.get(resource);
 
   if (dependency === undefined) {
@@ -493,7 +493,7 @@ export function withRoutedSources<TContext extends { readonly signal: AbortSigna
         if (closed || context.signal.aborted) {
           disposeFetchResource(value);
           context.signal.throwIfAborted();
-          throw new Error('memo-dom: routed preparation source scope is closed');
+          throw new Error('auwla: routed preparation source scope is closed');
         }
         sources.add(value);
       }

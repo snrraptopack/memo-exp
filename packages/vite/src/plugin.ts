@@ -8,14 +8,14 @@
  * (`wiki/compiler/server.md`), so the Bun plugin and the command line do the same.
  *
  * - **Loading:** each module the program compiled is loaded from its output, with its source map;
- *   modules that exist only in the build (`./.memoized/…`, companion outputs) are resolved by
+ *   modules that exist only in the build (`./.auwla/…`, companion outputs) are resolved by
  *   probing a relative import as the compiler does.
  * - **Edits:** `hotUpdate` gives the edited file to `application.update()`, once per change for
  *   both environments, and invalidates exactly the outputs that changed in each. A dev build is
  *   compiled with `hot`, so a module exporting only components replaces its live instances.
  * - **Errors** go to Vite with their file, line and column, and the edit that fixes them sends an
  *   update even when the output is the one before the error.
- * - **Delivery:** the server's document and files come from `virtual:memoized-dom/integration`:
+ * - **Delivery:** the server's document and files come from `virtual:auwla/integration`:
  *   Vite's transformed `index.html` and its middleware in development (`fullstack.ts`), and
  *   the compiler's delivery module for the built client after a build. The production server
  *   entry is the compiler's `hostEntryModule`; the native dev launcher is `dev.ts`, through `api`.
@@ -29,8 +29,8 @@ import {
   nativePackages, normalizeProjectPath, projectPath, standaloneDeliveryModule, writeLinkedTypes,
   type Application, type ApplicationBuild, type ApplicationUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
-} from '@memoized-dom/compiler';
-import type { MemoizedDomViteOptions } from './options';
+} from '@auwla/compiler';
+import type { AuwlaViteOptions } from './options';
 import {
   clientRootPlaceholder, configureDevelopmentDelivery, developmentIntegrationModule,
   integrationVirtualId, resolvedIntegrationVirtualId, productionEntryVirtualId, resolvedProductionEntryVirtualId,
@@ -41,12 +41,12 @@ import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
-const STATEFUL_PACKAGES = ['@memoized-dom/runtime', '@memoized-dom/data', '@memoized-dom/router'];
+const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router'];
 
 type Side = 'client' | 'server';
 
-export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
-  if (options.clientEntry.trim() === '') throw new Error('memoized-dom: clientEntry must not be empty');
+export function auwla(options: AuwlaViteOptions): Plugin {
+  if (options.clientEntry.trim() === '') throw new Error('auwla: clientEntry must not be empty');
   const { clientEntry, serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
   const extensions = languageExtensions(languages);
@@ -84,7 +84,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
   };
 
   function rootOf(): string {
-    if (config === undefined) throw new Error('memoized-dom: used before Vite resolved its config');
+    if (config === undefined) throw new Error('auwla: used before Vite resolved its config');
     return config.root;
   }
 
@@ -99,7 +99,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
   }
 
   function built(): Promise<ApplicationBuild> {
-    if (application === undefined) throw new Error('memoized-dom: used before Vite resolved its config');
+    if (application === undefined) throw new Error('auwla: used before Vite resolved its config');
     building ??= application.build().then(afterBuild);
     return building;
   }
@@ -174,7 +174,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
   /** Resolution through an environment, for `hotUpdate`, which has no plugin context to resolve with. */
   function environmentResolver(environment: DevEnvironment): ViteResolver {
     return async (specifier, importer) => {
-      const self = config?.plugins.filter((plugin) => plugin.name === 'memoized-dom') ?? [];
+      const self = config?.plugins.filter((plugin) => plugin.name === 'auwla') ?? [];
       const resolved = await environment.pluginContainer.resolveId(specifier, importer, {
         skipCalls: self.map((plugin) => ({ id: specifier, importer, plugin })),
       });
@@ -205,7 +205,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
   }
 
   const plugin: Plugin = {
-    name: 'memoized-dom',
+    name: 'auwla',
     enforce: 'pre',
     api,
 
@@ -231,7 +231,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
             client: { build: { outDir: 'dist/client' } },
             ...(runtime === 'cloudflare' ? {} : {
               ssr: {
-                resolve: { noExternal: ['@memoized-dom/adapters'] },
+                resolve: { noExternal: ['@auwla/adapters'] },
                 build: {
                   outDir: 'dist', ssr: true, copyPublicDir: false, emptyOutDir: false,
                   rollupOptions: { input: productionEntryVirtualId, output: { entryFileNames: 'server.js' } },
@@ -283,11 +283,11 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
 
     async buildApp(builder) {
       const client = builder.environments.client;
-      if (client === undefined) throw new Error('memoized-dom: missing client build environment');
+      if (client === undefined) throw new Error('auwla: missing client build environment');
       await builder.build(client);
       if (serverEntry === undefined) return;
       const ssr = builder.environments.ssr;
-      if (ssr === undefined) throw new Error('memoized-dom: missing server build environment');
+      if (ssr === undefined) throw new Error('auwla: missing server build environment');
       const clientDirectory = resolve(client.config.root, client.config.build.outDir);
       const serverDirectory = resolve(ssr.config.root, ssr.config.build.outDir);
       clientFolder = relative(serverDirectory, clientDirectory).replaceAll('\\', '/');
@@ -416,7 +416,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
     /**
      * A route component that loads with its route has a chunk of its own, which brings its
      * stylesheets only when it runs. The server links them on a page it renders
-     * (`@memoized-dom/server`, `route-styles.ts`): here each chunk's CSS is found, with the CSS
+     * (`@auwla/server`, `route-styles.ts`): here each chunk's CSS is found, with the CSS
      * of the chunks it imports, under the key the compiler gave the component.
      */
     async generateBundle(_options, bundle) {
@@ -482,7 +482,7 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
         failedEnvironments.add(environment);
         const failure = viteError(serverProgram.error, fileOf(serverProgram.error.path));
         this.environment.hot.send({ type: 'error', err: {
-          message: failure.message, stack: '', id: failure.id, plugin: 'memoized-dom',
+          message: failure.message, stack: '', id: failure.id, plugin: 'auwla',
           ...(failure.loc === undefined ? {} : { loc: failure.loc }),
         } });
         return [];
@@ -541,7 +541,7 @@ function sideOf(environment: string): Side {
 }
 
 /** The compiler options the Vite options carry; the compiler ignores the old compiler's others. */
-function compileOptions(options: MemoizedDomViteOptions): { runtimePath?: string; languages?: readonly SourceLanguage[] } {
+function compileOptions(options: AuwlaViteOptions): { runtimePath?: string; languages?: readonly SourceLanguage[] } {
   return {
     ...(options.runtimePath === undefined ? {} : { runtimePath: options.runtimePath }),
     ...(options.languages === undefined ? {} : { languages: options.languages }),

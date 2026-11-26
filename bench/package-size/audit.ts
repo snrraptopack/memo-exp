@@ -58,7 +58,7 @@ for (const [fixture, sources] of Object.entries(sizeFixtures)) {
   if (selected.size && !selected.has(fixture)) continue;
   // A fixture the compiler rejects fails the audit: its sizes would be missing from the report.
   const compiled: Record<string, string> = compileModules({ ...sources,
-    './main.ts': `${hydration ? "import '@memoized-dom/runtime/hydrate';" : ''}import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
+    './main.ts': `${hydration ? "import '@auwla/runtime/hydrate';" : ''}import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);`,
   }, { dataDelivery: hydration ? 'universal' : 'client' });
   const modules = new Map(Object.entries(compiled).map(([id, source]) => [posix.resolve('/', id), source]));
   for (const graph of ['package', 'source', ...(baselineRoot ? ['source-before'] : [])]) {
@@ -80,13 +80,13 @@ for (const [fixture, sources] of Object.entries(sizeFixtures)) {
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({
           contents: modules.get(args.path)!, loader: 'ts', resolveDir: root,
         }));
-        if (graph !== 'package') builder.onResolve({ filter: /^@memoized-dom\/runtime(?:\/client|\/hydrate|\/hydrate-program)?$/ }, args => ({
+        if (graph !== 'package') builder.onResolve({ filter: /^@auwla\/runtime(?:\/client|\/hydrate|\/hydrate-program)?$/ }, args => ({
           path: resolve(graphRoot, args.path.endsWith('/hydrate-program') ? 'packages/runtime/src/hydrate-program.ts' : args.path.endsWith('/hydrate') ? 'packages/runtime/src/hydrate.ts' : 'packages/runtime/src/index.ts'),
         }));
-        if (graph !== 'package') builder.onResolve({ filter: /^@memoized-dom\/data(?:\/internal)?$/ }, args => ({
+        if (graph !== 'package') builder.onResolve({ filter: /^@auwla\/data(?:\/internal)?$/ }, args => ({
           path: resolve(graphRoot, args.path.endsWith('/internal') ? 'packages/data/src/internal.ts' : 'packages/data/src/index.ts'),
         }));
-        if (graph !== 'package') builder.onResolve({ filter: /^@memoized-dom\/router(?:\/internal)?$/ }, args => ({
+        if (graph !== 'package') builder.onResolve({ filter: /^@auwla\/router(?:\/internal)?$/ }, args => ({
           path: resolve(graphRoot, args.path.endsWith('/internal') ? 'packages/router/src/internal.ts' : 'packages/router/src/index.ts'),
         }));
       } }],
@@ -113,13 +113,13 @@ for (const [fixture, sources] of Object.entries(sizeFixtures)) {
       check(!(counters && output.text.includes('type:"open",kind:') !== hydration), 'The full region marker parser must be retained only with hydration');
       check(!(fixture === 'request-routed-group' && retains(/router\/(?:src|dist)\/preparation\.(?:ts|js)$/)), 'Ordinary routing must not retain route preparation execution');
       check(!(fixture === 'route-helper' && /new RegExp\(/.test(output.text)), 'Path interpolation must not retain pattern matching expressions');
-      check(!(fixture === 'route-lazy' && output.text.includes('/_memoized/routed')), 'Lazy-only routes must not retain routed data execution');
+      check(!(fixture === 'route-lazy' && output.text.includes('/_aw/routed')), 'Lazy-only routes must not retain routed data execution');
       check(!(fixedRequests && retains(/\/data\/src\/resource-writes\.ts$/)), 'Read-only fetched pages must not retain the optional mutation implementation');
       check(!(fixedRequests && output.text.includes('Cannot rebind a disposed fetch resource')), 'Fixed fetched pages must not retain optional request replay');
       check(!(bodyless && output.text.includes('Request body must be JSON-serializable')), 'Proved bodyless requests must not retain request body encoding');
       check(!(!hydration && bodyless && output.text.includes('Serialized data state sources must be an array')), 'Proved client-only fetches must not retain restoration validation');
       check(!(!hydration && ['static','owner-counter','input-list','request-group','request-routed-group','request-data'].includes(fixture)
-        && output.text.includes('memoized-dom:stream')), 'Client-only programs must not retain streamed document handoff');
+        && output.text.includes('auwla:stream')), 'Client-only programs must not retain streamed document handoff');
       check(!(hydration && fixture.startsWith('request-') && !output.text.includes('Serialized data state sources must be an array')), 'SSR-capable fetches must retain transfer restoration');
     }
     check(!(['request-encoded-body','request-opaque-options'].includes(fixture) && !output.text.includes('Request body must be JSON-serializable')),

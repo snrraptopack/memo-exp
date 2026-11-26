@@ -7,8 +7,8 @@ import {
   invokeRoutedPreparation,
   type ServerMiddleware,
 } from '../src/http-router';
-import { registerRoutedPreparation } from '@memoized-dom/router/internal';
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import { registerRoutedPreparation } from '@auwla/router/internal';
+import type { StandardSchemaV1 } from '@auwla/data';
 
 async function json(response: Response): Promise<unknown> {
   return response.json();
@@ -239,7 +239,7 @@ describe('server HTTP router', () => {
       params: { reportId: '42' },
       state: { visits: 2 },
     }, {
-      request: new Request('https://app.test/_memoized/routed', {
+      request: new Request('https://app.test/_aw/routed', {
         method: 'POST',
       }),
       state: { user: 'Ada' },

@@ -3,7 +3,7 @@
  * its text only when the value changed. It used the old compiler's setter helpers, which went
  * with that compiler (2026-11-18); the guard is written out here instead.
  */
-import { register, markDirty, type EntityId } from '@memoized-dom/runtime';
+import { register, markDirty, type EntityId } from '@auwla/runtime';
 
 export function Counter(id: EntityId, parent: EntityId | null = null): HTMLButtonElement {
   // ---- state: component-local, private to this instance -------------------

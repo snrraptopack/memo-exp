@@ -10,11 +10,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import puppeteer, { type Page } from 'puppeteer-core';
 import { afterEach, expect, it } from 'bun:test';
 import { createBuilder } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { closeBrowser } from '../../../test-support/browser';
 import { waitFor } from '../../../test-support/helpers';
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 
 const IDLE_MILLISECONDS = 125_000;
@@ -44,18 +44,18 @@ async function project(): Promise<string> {
   await mkdir(join(fixture, 'src'));
   await mkdir(join(fixture, 'server/functions'), { recursive: true });
   await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><title>Built live</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-  await writeFile(join(fixture, 'src/main.ts'), `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`);
+  await writeFile(join(fixture, 'src/main.ts'), `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`);
   await writeFile(join(fixture, 'src/App.tsx'), `import { getCount } from '#server-functions';
 export function App() {
   const count = getCount();
   return <main><p data-count>{count}</p><p data-state>{$track(count).error !== null ? 'failing' : $track(count).streaming ? 'live' : 'waiting'}</p></main>;
 }`);
-  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server'; export const define = createDefine();`);
+  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@auwla/server'; export const define = createDefine();`);
   await writeFile(join(fixture, 'server/functions/count.ts'), `import { define } from '../define';
 let count = 0;
 export const getCount = define.function({ live: () => ['count'], async get() { return count; } });
 export const increment = define.function({ updates: () => ['count'], async post() { return ++count; } });`);
-  await writeFile(join(fixture, 'server.ts'), `import { serve } from '@memoized-dom/server';
+  await writeFile(join(fixture, 'server.ts'), `import { serve } from '@auwla/server';
 import { define } from './server/define'; import { App } from './src/App';
 const app = serve({ define, trustProxy: true }); app.ssr(App); export default app;`);
   return fixture;
@@ -153,7 +153,7 @@ const shows = (page: Page, count: number, timeout: number) => page.waitForFuncti
 it.skipIf(!chrome).each(['node', 'bun'] as const)('keeps live reads working on a built %s server', async runtime => {
   const root = await project();
   await (await createBuilder({ root, configFile: false, logLevel: 'silent', resolve: { preserveSymlinks: true },
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime })] })).buildApp();
+    plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime })] })).buildApp();
   const port = freePort();
   const upstream = `http://127.0.0.1:${port}`;
   let server = await start(runtime, root, port);

@@ -4,10 +4,10 @@
  * Combines normalized routes, middleware, page rendering, and the
  * same-origin in-memory `$fetch` bridge behind serve().
  */
-import { createStorage, rootFactoryStore } from '@memoized-dom/runtime/server';
-import { normalizeRoutePath, resolveRoutePath } from '@memoized-dom/router';
-import { RoutedPreparationRedirectError } from '@memoized-dom/router/internal';
-import { createDataRuntime, runWithDataRuntime } from '@memoized-dom/data';
+import { createStorage, rootFactoryStore } from '@auwla/runtime/server';
+import { normalizeRoutePath, resolveRoutePath } from '@auwla/router';
+import { RoutedPreparationRedirectError } from '@auwla/router/internal';
+import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 import {
   createServerRouter,
   installServerPageFetch,
@@ -151,7 +151,7 @@ interface ActiveServerContext {
 }
 
 const activeServerContext = createStorage<ActiveServerContext>(
-  'memoized-dom:server-context',
+  'auwla:server-context',
 );
 const MAX_DISPATCH_DEPTH = 8;
 const DEFAULT_TIMEOUT = 10_000;
@@ -171,7 +171,7 @@ function prepareDocument<
 ): DocumentTemplate | undefined {
   if (options.document !== undefined && options.documentTemplate !== undefined) {
     throw new TypeError(
-      'memo-dom: application handler accepts either a document or documentTemplate, not both',
+      'auwla: application handler accepts either a document or documentTemplate, not both',
     );
   }
   const template = options.documentTemplate !== undefined
@@ -184,7 +184,7 @@ function prepareDocument<
     template === undefined && options.resolveDocumentTemplate === undefined
   ) {
     throw new TypeError(
-      'memo-dom: SSR requires a document template',
+      'auwla: SSR requires a document template',
     );
   }
   return template;
@@ -206,7 +206,7 @@ function serverContextMiddleware<
       },
       async () => {
         if (normalizeRoutePath(context.url.pathname).startsWith('/_fn/')) installServerPageFetch(context, requestFetch(context));
-        if (normalizeRoutePath(context.url.pathname) !== '/_memoized/routed') return next();
+        if (normalizeRoutePath(context.url.pathname) !== '/_aw/routed') return next();
         const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
         const cancel = () => data.clear();
         context.request.signal.addEventListener('abort', cancel, { once: true });
@@ -264,7 +264,7 @@ function createServerFetch<
     const dispatchDepth = (current?.dispatchDepth ?? 0) + 1;
     if (dispatchDepth > MAX_DISPATCH_DEPTH) {
       return Promise.reject(new Error(
-        'memo-dom: in-memory $fetch dispatch exceeded the maximum depth; a route handler appears to fetch itself',
+        'auwla: in-memory $fetch dispatch exceeded the maximum depth; a route handler appears to fetch itself',
       ));
     }
     return activeServerContext.run(
@@ -369,7 +369,7 @@ async function renderPage<
       // A page whose render failed still reaches the browser (an empty outlet
       // the client mounts fresh, or a 500); without onRender, say why here.
       if (outcome === 'error' || outcome === 'deadline') {
-        console.error(`[memoized-dom] server render of ${context.url.pathname} failed (${outcome}):`, detail.error);
+        console.error(`[auwla] server render of ${context.url.pathname} failed (${outcome}):`, detail.error);
       }
       return;
     }
@@ -389,7 +389,7 @@ async function renderPage<
 
   try {
     if (initial && (initial.key !== contract?.key || initial.target !== contract.target || initial.browser !== contract.browser)) {
-      throw new Error('memo-dom: page template and server root compiler delivery contracts do not match');
+      throw new Error('auwla: page template and server root compiler delivery contracts do not match');
     }
     if (delivery === 'buffer') {
       const result = await render(target.component, renderOptions);
@@ -441,7 +441,7 @@ async function renderPage<
         location = new URL(resolveRoutePath(context.url.pathname, to), context.url);
       } catch (cause) {
         failure = new TypeError(
-          `memo-dom: route preparation redirect '${to}' must stay on the application origin`,
+          `auwla: route preparation redirect '${to}' must stay on the application origin`,
           { cause },
         );
       }
@@ -457,7 +457,7 @@ async function renderPage<
  * dev server installs this function in its process and gives the markup of its error overlay
  * (`packages/vite/src/dev-recovery.ts`). A built server has none, and the outlet stays empty.
  */
-const DEVELOPMENT_RENDER_FAILURE = Symbol.for('memoized-dom:development-render-failure');
+const DEVELOPMENT_RENDER_FAILURE = Symbol.for('auwla:development-render-failure');
 
 function developmentRenderFailure(error: unknown, url: URL): string | undefined {
   const show = (globalThis as Record<symbol, unknown>)[DEVELOPMENT_RENDER_FAILURE];
@@ -482,7 +482,7 @@ export function createApplicationHandler<
   const template = prepareDocument(options);
   const nativeFormPaths = new Set(
     (options.routes ?? [])
-      .filter(route => (route as InternalServerFunctionRoute<TLocals, TPlatform, TServices>).__memoizedNativeForm)
+      .filter(route => (route as InternalServerFunctionRoute<TLocals, TPlatform, TServices>).__awNativeForm)
       .map(route => route.path),
   );
   let router: ServerRouter<TLocals, TPlatform, TServices>;

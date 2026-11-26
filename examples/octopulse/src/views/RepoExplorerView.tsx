@@ -106,7 +106,7 @@ export function RepoExplorerView() {
             <input
               ref={searchInput}
               defaultValue={queryText}
-              placeholder="Search repositories (e.g. memoized-dom, rust, react, bun, vite)..."
+              placeholder="Search repositories (e.g. auwla, rust, react, bun, vite)..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-base border border-line focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-ink text-sm outline-none transition-all placeholder:text-ink-faint font-medium"
             />
           </div>

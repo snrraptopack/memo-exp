@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const keyPattern = /\.\/[A-Za-z0-9./_-]+#[A-Za-z0-9._-]+(?:\\(?:0|u0000)memo-dom:list-structure-reader)?/g;
+const keyPattern = /\.\/[A-Za-z0-9./_-]+#[A-Za-z0-9._-]+(?:\\(?:0|u0000)auwla:list-structure-reader)?/g;
 
 for (const directory of process.argv.slice(2)) {
   const root = resolve(directory);

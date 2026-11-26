@@ -50,7 +50,7 @@ it("refreshes the inbox once when a scheduled check finds a transfer's new statu
   const frames: string[][] = [];
   const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
   const open = async (path: string) => {
-    const response = await app.fetch(new Request(`https://app.test${path}`, { headers: { 'x-mmd-stream': 'live' } }));
+    const response = await app.fetch(new Request(`https://app.test${path}`, { headers: { 'x-aw-stream': 'live' } }));
     const reader = response.body!.getReader();
     readers.push(reader);
     const received: string[] = [];

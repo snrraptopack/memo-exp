@@ -189,7 +189,7 @@ describe('StringDocument tree operations', () => {
       const doc = new StringDocument();
       const start = performance.now();
       const body = doc.createElement('tbody') as unknown as StringRenderableNode;
-      const anchor = doc.createComment('/mmd') as unknown as StringRenderableNode;
+      const anchor = doc.createComment('/aw') as unknown as StringRenderableNode;
       body.appendChild(anchor);
       for (let index = 0; index < rows; index++) {
         const row = doc.createElement('tr') as unknown as StringRenderableNode;

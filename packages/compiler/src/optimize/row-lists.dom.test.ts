@@ -3,8 +3,8 @@ import { afterEach, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
-import * as runtime from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
+import * as runtime from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { compileModules } from '../pipeline';
 
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function compile(source: string, optimize: boolean): string {
-  return compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing', optimize })['./App.tsx']!;
+  return compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing', optimize })['./App.tsx']!;
 }
 
 async function mount(source: string, optimize: boolean) {

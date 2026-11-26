@@ -14,7 +14,7 @@ function registerSite(component: string, kind: 'event' | 'conditional', location
   if (!diagnosticsEnabled()) return;
   try {
     const realm = globalThis as typeof globalThis & { [key: symbol]: Set<() => void> | undefined };
-    const key = Symbol.for('memoized-dom:diagnostic-providers:v1');
+    const key = Symbol.for('auwla:diagnostic-providers:v1');
     const providers = realm[key] ??= new Set();
     if (providers.size >= 512) return;
     const siteId = `trace-site-${++siteSequence}`;
@@ -41,11 +41,11 @@ export function diagnosticsEnabled(): boolean {
     : (typeof process !== 'undefined' && process.env.NODE_ENV === 'development');
 }
 
-/** Set `globalThis.__MEMOIZED_DOM_TRACE__` from DevTools; false disables it. */
+/** Set `globalThis.__AUWLA_TRACE__` from DevTools; false disables it. */
 function consoleTraceConfiguration(): true | TraceOptions | undefined {
   if (!diagnosticsEnabled()) return undefined;
   try {
-    const option: unknown = (globalThis as typeof globalThis & { __MEMOIZED_DOM_TRACE__?: unknown }).__MEMOIZED_DOM_TRACE__;
+    const option: unknown = (globalThis as typeof globalThis & { __AUWLA_TRACE__?: unknown }).__AUWLA_TRACE__;
     if (option === true) return true;
     return option !== null && typeof option === 'object' ? option as TraceOptions : undefined;
   } catch { return undefined; }
@@ -54,7 +54,7 @@ function consoleTraceConfiguration(): true | TraceOptions | undefined {
 function inspectorHook(): { trace?: boolean; emit?: (domain: string, event: string, details: unknown) => void } | undefined {
   if (!diagnosticsEnabled()) return;
   try {
-    return (globalThis as typeof globalThis & { [key: symbol]: ReturnType<typeof inspectorHook> })[Symbol.for('memoized-dom:diagnostics:v1')];
+    return (globalThis as typeof globalThis & { [key: symbol]: ReturnType<typeof inspectorHook> })[Symbol.for('auwla:diagnostics:v1')];
   } catch { return; }
 }
 function traceConfiguration(): true | TraceOptions | undefined {
@@ -85,7 +85,7 @@ function report(event: string, details: Record<string, unknown>): void {
       if (filter.source !== undefined && (typeof filter.source !== 'string' || !Array.isArray(sources) || !sources.some(source => typeof source === 'string' && source.includes(filter.source!)))) return;
     }
     const consoleMetadata = { ...metadata }; delete consoleMetadata.location;
-    console.debug(`[memoized-dom:trace] ${name}`, consoleMetadata);
+    console.debug(`[auwla:trace] ${name}`, consoleMetadata);
   };
   try {
     const now = Date.now();

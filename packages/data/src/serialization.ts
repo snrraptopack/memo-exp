@@ -1,5 +1,5 @@
 /** Optional data transfer producer; browser restoration stays in FetchStore. */
-import { isPageContent } from '@memoized-dom/runtime';
+import { isPageContent } from '@auwla/runtime';
 import { fetchTransferContract, fetchTransferIdentity } from './request-transfer';
 import type { FetchStore } from './resource';
 import { fetchStoreForRuntime, installFetchTransferIdentity, type CoreDataRuntime } from './runtime-core';
@@ -53,7 +53,7 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
   // A partial page followed by a terminal transport failure is not a completed
   // success. Preserve the error policy across SSR instead of leaving hydration
   // waiting for a generation which can no longer finish.
-  const incompletePageError = snapshot.error && fetchTransferContract(entry.descriptor.schema) === 'mmd-fetch/v1:page:1' &&
+  const incompletePageError = snapshot.error && fetchTransferContract(entry.descriptor.schema) === 'aw-fetch/v1:page:1' &&
     isPageContent(snapshot.data) && snapshot.data.progress?.complete === false;
   if (snapshot.status === 'success' && !incompletePageError) {
     if (!isJsonTransferValue(snapshot.data)) return undefined;

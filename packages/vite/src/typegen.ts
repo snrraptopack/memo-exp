@@ -6,7 +6,7 @@ export async function generateProjectTypes(config: InlineConfig): Promise<void> 
   const resolved = await resolveConfig({
     ...config,
     plugins: [...(config.plugins ?? []), {
-      name: 'memoized-dom:types',
+      name: 'auwla:types',
       enforce: 'post',
       config: { order: 'post', handler(userConfig) {
         // Override explicit application optimizer includes as well. This must
@@ -19,9 +19,9 @@ export async function generateProjectTypes(config: InlineConfig): Promise<void> 
       } },
     }],
   }, 'serve', 'development');
-  const plugin = resolved.plugins.find(candidate => candidate.name === 'memoized-dom');
+  const plugin = resolved.plugins.find(candidate => candidate.name === 'auwla');
   if (plugin === undefined) {
-    throw new Error('memoized-dom: types requires the memoizedDom() Vite plugin');
+    throw new Error('auwla: types requires the auwla() Vite plugin');
   }
   const environment = new DevEnvironment('client', resolved, { hot: false });
   try {

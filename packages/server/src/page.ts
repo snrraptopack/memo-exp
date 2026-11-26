@@ -1,9 +1,9 @@
 /** Render compiler-selected page definitions in isolated server sessions. */
-import { registerRootFactory } from '@memoized-dom/runtime/server';
+import { registerRootFactory } from '@auwla/runtime/server';
 import { render } from './render';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';
-import { encodePageHtml, encodePageFrame, encodePageFailure, type PageContent } from '@memoized-dom/runtime';
+import { encodePageHtml, encodePageFrame, encodePageFailure, type PageContent } from '@auwla/runtime';
 import { isServerPage, pageUpdates, type ServerPageDefinition, type ServerPageUpdates } from './page-definition';
 import { encodePageInputs } from './page-inputs';
 import { RenderSession } from './session';
@@ -45,10 +45,10 @@ export function serverPageUpdates(page: ServerPageDefinition,
         let html = serialize(root);
         // One stable owner scopes marker lookup, even for authored fragments.
         if (page.wrapped) {
-          if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('memo-dom: invalid progressive page root');
-          html = `<div style="display:contents" data-mmd-page-render="${generation}" data-mmd-page-sequence="${sequence}">` + html.slice(5);
-        } else html = `<div style="display:contents" data-mmd-page-render="${generation}" data-mmd-page-sequence="${sequence}">` + html + '</div>';
-        return { $mmd: 'page', version: 1, id: page.id, html,
+          if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('auwla: invalid progressive page root');
+          html = `<div style="display:contents" data-aw-page-render="${generation}" data-aw-page-sequence="${sequence}">` + html.slice(5);
+        } else html = `<div style="display:contents" data-aw-page-render="${generation}" data-aw-page-sequence="${sequence}">` + html + '</div>';
+        return { $aw: 'page', version: 1, id: page.id, html,
           ...(page.styles?.length ? { styles: page.styles } : {}),
           progress: { id: generation, sequence, complete, regions: [...changes.values()].sort((a,b) => a.sequence - b.sequence) },
         };
@@ -92,7 +92,7 @@ export async function serverPageStreamResponse(updates: ServerPageUpdates, reque
     },
     cancel: stop,
   }, { highWaterMark: 1 }), { headers: {
-    'content-type': 'text/html; charset=utf-8', 'x-mmd-page': '2',
+    'content-type': 'text/html; charset=utf-8', 'x-aw-page': '2',
     'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff',
   } });
 }
@@ -101,7 +101,7 @@ export async function serverPageStreamResponse(updates: ServerPageUpdates, reque
 export function serverPageResponse(page: PageContent): Response {
   return new Response(encodePageHtml(page), { headers: {
     'content-type': 'text/html; charset=utf-8',
-    'x-mmd-page': '1',
+    'x-aw-page': '1',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   } });
@@ -133,14 +133,14 @@ export async function renderServerPage(
   }
   let html = result.html;
   if (page.wrapped) {
-    if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('memo-dom: invalid compiled page root');
+    if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('auwla: invalid compiled page root');
     html = page.binding ? '<div style="display:contents">' + html.slice(5) : html.slice(5, -6);
   } else if (page.contained && page.binding) {
     // Keep the page's numbered range inside its own element. The containing
     // application's adoption treats that element as a single creation.
     html = '<div style="display:contents">' + html + '</div>';
   }
-  return { $mmd: 'page', version: 1, id: page.id, html,
+  return { $aw: 'page', version: 1, id: page.id, html,
     ...(page.styles?.length ? {styles:page.styles} : {}),
     ...(page.binding ? { binding: { key: page.binding.key, ...encodePageInputs(page.binding.inputs()) } } : {}),
   };

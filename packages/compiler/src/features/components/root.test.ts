@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { MountedApplication } from '@memoized-dom/runtime/testing';
+import type { MountedApplication } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { behaves } from '../../../tests/harness/run';
 import { compileModules } from '../../pipeline';
@@ -20,7 +20,7 @@ afterEach(() => {
 
 it.each([true, false])('preserves an authored root-factory override on the callable adapter (optimize: %p)', async (optimize) => {
   const source = `
-    import { mount, registerRootFactory } from '@memoized-dom/runtime/testing';
+    import { mount, registerRootFactory } from '@auwla/runtime/testing';
     export function App() { return <p>original</p>; }
     const first = App;
     export const same = first === App;
@@ -34,7 +34,7 @@ it.each([true, false])('preserves an authored root-factory override on the calla
   `;
   const code = compileModules({ './App.tsx': source }, {
     optimize,
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
   })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/component-root');
   const file = join(directory, `case-${sequence++}.js`);

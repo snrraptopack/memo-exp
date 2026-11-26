@@ -7,12 +7,12 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { fileURLToPath } from 'node:url';
-import { createProject, fileSystemHost, type ProjectHost, type SourceLanguage } from '@memoized-dom/compiler';
+import { createProject, fileSystemHost, type ProjectHost, type SourceLanguage } from '@auwla/compiler';
 // The compiler's Bun plugin has no package export yet; the test reads it as the CLI does.
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 
 const root = fileURLToPath(new URL('./fixtures/apps/notes/', import.meta.url));
 const entry = fileURLToPath(new URL('./fixtures/apps/notes/main.ts', import.meta.url));
@@ -31,8 +31,8 @@ async function bundle(optimize: boolean, sourcemap: 'none' | 'external' = 'none'
     target: 'browser',
     format: 'esm',
     sourcemap,
-    external: ['@memoized-dom/*'],
-    plugins: [memoizedDom({ client: './main.ts', root, optimize, languages: [auwla] })],
+    external: ['@auwla/*'],
+    plugins: [auwla({ client: './main.ts', root, optimize, languages: [auwlaSource] })],
   });
 }
 
@@ -44,7 +44,7 @@ async function start(optimize: boolean) {
 
   const module = toModuleFunction(code);
   const imports = module.specifiers.map((specifier) => {
-    expect(specifier).toBe('@memoized-dom/runtime');
+    expect(specifier).toBe('@auwla/runtime');
     return runtime;
   });
   runtime.setScheduler((run) => run());
@@ -60,7 +60,7 @@ async function start(optimize: boolean) {
 }
 
 it('collects the app through the compiler\'s project, .auwla modules under their own paths', async () => {
-  const build = await createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwla] }).build();
+  const build = await createProject({ entries: ['./main.ts'], host: fileSystemHost(root), languages: [auwlaSource] }).build();
   expect(build.ok).toBe(true);
   expect([...build.modules].sort()).toEqual([
     './App.auwla', './NoteForm.auwla', './components/NoteList.auwla', './components/index.ts', './main.ts', './notes.ts',
@@ -78,9 +78,9 @@ it('normalizes each .auwla module once per change, though the project asks twice
   const answers = new Map<string, Set<unknown>>();
   const calls = new Map<string, number>();
   const watched: SourceLanguage = {
-    extensions: auwla.extensions,
+    extensions: auwlaSource.extensions,
     toTsx(text, path) {
-      const result = auwla.toTsx(text, path);
+      const result = auwlaSource.toTsx(text, path);
       calls.set(path, (calls.get(path) ?? 0) + 1);
       answers.set(path, (answers.get(path) ?? new Set()).add(result));
       return result;
@@ -108,8 +108,8 @@ it('normalizes each .auwla module once per change, though the project asks twice
 
   // A syntax error is reported again, the same error, without normalizing again.
   const broken = '<p>"a" <b>"x"</p>;\n';
-  const first = (() => { try { auwla.toTsx(broken, './Broken.auwla'); } catch (error) { return error; } })();
-  const second = (() => { try { auwla.toTsx(broken, './Broken.auwla'); } catch (error) { return error; } })();
+  const first = (() => { try { auwlaSource.toTsx(broken, './Broken.auwla'); } catch (error) { return error; } })();
+  const second = (() => { try { auwlaSource.toTsx(broken, './Broken.auwla'); } catch (error) { return error; } })();
   expect(first).toBeInstanceOf(Error);
   expect(second).toBe(first);
 });
@@ -153,7 +153,7 @@ it('reports a broken .auwla module at its authored place through the project', a
   const files = fileSystemHost(root);
   const broken = 'export function NoteForm() {\n  return <form>"unfinished</form>;\n}\n';
   const host: ProjectHost = { ...files, readFile: (path) => (path === './NoteForm.auwla' ? broken : files.readFile(path)) };
-  const build = await createProject({ entries: ['./main.ts'], host, languages: [auwla] }).build();
+  const build = await createProject({ entries: ['./main.ts'], host, languages: [auwlaSource] }).build();
   expect(build.ok).toBe(false);
   if (!build.ok) {
     expect(build.error.path).toBe('./NoteForm.auwla');

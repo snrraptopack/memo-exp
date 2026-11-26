@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yuku';
 import { findAll } from '../../core/syntax';
-import { getExtensionStore, registeredIds, setScheduler, unregisterSubtree } from '@memoized-dom/runtime/testing';
+import { getExtensionStore, registeredIds, setScheduler, unregisterSubtree } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -32,7 +32,7 @@ const failedMounts = [
 
 it.each(failedMounts)('releases every setup resource after failure in $name and permits a retry', async ({ setup, markup }) => {
   const { root, module } = await compile(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     let permitted = false;
     function fail() {
       if (!permitted) throw new Error('setup failure');
@@ -44,7 +44,7 @@ it.each(failedMounts)('releases every setup resource after failure in $name and 
     export function start(host) { return mount(host, App); }
     export function allow() { permitted = true; }
   `, false);
-  const computations = getExtensionStore('mmd:owned-computations', () => new Map());
+  const computations = getExtensionStore('aw:owned-computations', () => new Map());
   const before = computations.size;
   expect(() => module.start(root)).toThrow('setup failure');
   expect(root.childNodes).toHaveLength(0);
@@ -61,7 +61,7 @@ it.each(failedMounts)('releases every setup resource after failure in $name and 
 
 it('disposes a failed child mount while its existing parent remains mounted', async () => {
   const { root, module } = await compile(`
-    import { flushWritesBeforeAwait } from '@memoized-dom/runtime/testing';
+    import { flushWritesBeforeAwait } from '@auwla/runtime/testing';
     let allowed = false;
     export let select;
     function Child({ value }) {
@@ -147,7 +147,7 @@ afterEach(() => {
 
 async function compile(source: string, mountRoot = true) {
   const code = compileModules({ './App.tsx': source }, {
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
   })['./App.tsx']!;
   const parsed = parse(code, { lang: 'js', sourceType: 'module' });
   expect(parsed.diagnostics).toEqual([]);
@@ -331,7 +331,7 @@ it('tracks module-owned dynamic tags even when their props stay unchanged', asyn
 
 it('registers a root factory for an authored mount entry and removes it cleanly', async () => {
   const { root, module } = await compile(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     function Child({ value }) { return <p>{value}</p>; }
     export function App() {
       let count = 0;

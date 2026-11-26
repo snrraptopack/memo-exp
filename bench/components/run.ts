@@ -9,12 +9,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { Window } from 'happy-dom';
-import { compile, compileModules } from '@memoized-dom/compiler';
+import { compile, compileModules } from '@auwla/compiler';
 import {
   resetScheduler,
   setScheduler,
   unregister,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 
 const outDir = new URL('./dist/', import.meta.url);
 mkdirSync(outDir, { recursive: true });
@@ -48,12 +48,12 @@ const splitSources = {
 writeFileSync(
   new URL('same.ts', outDir),
   compile(sameFileSource, {
-    runtimePath: '@memoized-dom/runtime',
+    runtimePath: '@auwla/runtime',
     moduleId: './bench/components/same.tsx',
   }),
 );
 const splitOutput = compileModules(splitSources, {
-  runtimePath: '@memoized-dom/runtime',
+  runtimePath: '@auwla/runtime',
 });
 writeFileSync(new URL('child.ts', outDir), splitOutput['./bench/components/child.tsx']!);
 writeFileSync(new URL('app.ts', outDir), splitOutput['./bench/components/app.tsx']!);

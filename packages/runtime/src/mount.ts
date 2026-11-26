@@ -23,7 +23,7 @@ interface HydrationRuntimeBridge {
 }
 
 const hydrationRuntimeBridgeKey = Symbol.for(
-  'memoized-dom:hydration-runtime-bridge',
+  'auwla:hydration-runtime-bridge',
 );
 
 function hydrationRuntimeBridge(): HydrationRuntimeBridge {
@@ -38,7 +38,7 @@ function hydrationRuntimeBridge(): HydrationRuntimeBridge {
 }
 
 /**
- * Installed by the optional '@memoized-dom/runtime/hydrate' entry. Keeping
+ * Installed by the optional '@auwla/runtime/hydrate' entry. Keeping
  * the adoption machinery behind this bridge keeps it out of browser bundles
  * that only ever perform fresh client mounts.
  */
@@ -88,7 +88,7 @@ export function mount(
   const hydrate = hydrationRuntimeBridge().hydrate;
   if (hydrate === undefined) {
     console.warn(
-      "memoized-dom: server markup found but the hydration runtime is not installed; add `import '@memoized-dom/runtime/hydrate'` to the client entry to adopt it. Falling back to a fresh client mount.",
+      "auwla: server markup found but the hydration runtime is not installed; add `import '@auwla/runtime/hydrate'` to the client entry to adopt it. Falling back to a fresh client mount.",
     );
     host.innerHTML = '';
     return createApplication(host, definition);

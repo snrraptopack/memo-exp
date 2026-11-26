@@ -30,7 +30,7 @@ export interface PublicEntry {
 }
 
 export function libraryError(message: string): never {
-  throw new Error(`memoized-dom package: ${message}`);
+  throw new Error(`auwla package: ${message}`);
 }
 
 /** The config `text` (the file `file`) holds, as data. */

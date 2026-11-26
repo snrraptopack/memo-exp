@@ -1,4 +1,4 @@
-import type { FetchResource } from '@memoized-dom/data';
+import type { FetchResource } from '@auwla/data';
 import type { Task } from './types';
 import { serverConfig } from './mock-server';
 

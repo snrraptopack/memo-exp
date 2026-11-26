@@ -4,7 +4,7 @@ import fixtures from '../../../wiki2/spec/cases.json';
 import flowFixtures from './fixtures/checking-flow.json';
 import * as runtime from '../../runtime/src/index';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
-import { CompileError } from '@memoized-dom/compiler';
+import { CompileError } from '@auwla/compiler';
 import { compile, JsxPlusError, normalize } from '../src';
 import * as taskBoardActions from './fixtures/apps/task-board/actions';
 
@@ -26,7 +26,7 @@ function start(source: string, optimize: boolean, options: StartOptions = {}) {
   const output = compile(source, { optimize, moduleId: options.moduleId });
   const module = toModuleFunction(output);
   const exports: Record<string, unknown> = {};
-  const available: Record<string, unknown> = { '@memoized-dom/runtime': runtime, ...options.modules };
+  const available: Record<string, unknown> = { '@auwla/runtime': runtime, ...options.modules };
   const imports = module.specifiers.map((specifier) => {
     expect(Object.keys(available)).toContain(specifier);
     return available[specifier];
@@ -94,7 +94,7 @@ it('reports a compiler error found after parsing at its authored .auwla position
   // same line, the quoted text and bare child before it gain braces in the TSX, so its column there
   // differs; only a mapped position lands on `$fetch` in the authored line.
   const line = "export function Badge() { return <b>\"New\"; \" badge\"</b>; } export function App() { const saved = $fetch('/save', { method: 'POST' }); return <p>saved</p>; }";
-  const source = `import { $fetch } from '@memoized-dom/data';\n${line}`;
+  const source = `import { $fetch } from '@auwla/data';\n${line}`;
   let caught: unknown;
   try {
     compile(source, { moduleId: './App.auwla' });

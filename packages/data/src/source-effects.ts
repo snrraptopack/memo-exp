@@ -1,5 +1,5 @@
 /** Effects retain runtime scheduling and cleanup while their source inputs wait. */
-import { ownedEffect, readPreparationScope, type EffectCallback } from '@memoized-dom/runtime';
+import { ownedEffect, readPreparationScope, type EffectCallback } from '@auwla/runtime';
 import { waitingSourceInputs } from './source-readiness';
 import { resolvedValuesError } from './transparent';
 

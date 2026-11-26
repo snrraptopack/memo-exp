@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { compileModules } from '../pipeline';
 
@@ -18,7 +18,7 @@ afterEach(() => {
 
 function compile(source: string, optimize: boolean): string {
   return compileModules({ './App.tsx': source }, {
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
     optimize,
   })['./App.tsx']!;
 }
@@ -293,9 +293,9 @@ it('observes nothing for a method of a tracked handle, but does for its payload'
     }
   `, true).includes('observeMutation(');
 
-  const data = "import { $fetch, $track } from '@memoized-dom/data';";
+  const data = "import { $fetch, $track } from '@auwla/data';";
   expect(observed(data, '$track(items)', 'handle.refresh();')).toBe(false);
-  expect(observed("import { $fetch, $track as watch } from '@memoized-dom/data';", 'watch(items)', 'handle.refresh();')).toBe(false);
+  expect(observed("import { $fetch, $track as watch } from '@auwla/data';", 'watch(items)', 'handle.refresh();')).toBe(false);
 
   // A known edit of the payload reports itself; an unknown method of it is observed.
   expect(compile(`
@@ -309,7 +309,7 @@ it('observes nothing for a method of a tracked handle, but does for its payload'
   expect(observed(data, '$track(items)', 'handle.data.touch();')).toBe(true);
   expect(observed(data, '$track(items)', 'handle.refresh(items);')).toBe(true);
   // A function of the program with that name is not the framework's.
-  expect(observed("import { $fetch } from '@memoized-dom/data'; function $track(value) { return { refresh() { value.n = 1; }, refreshing: false }; }", '$track(items)', 'handle.refresh();')).toBe(true);
+  expect(observed("import { $fetch } from '@auwla/data'; function $track(value) { return { refresh() { value.n = 1; }, refreshing: false }; }", '$track(items)', 'handle.refresh();')).toBe(true);
 });
 
 it('does not watch a step of a derived value that can edit nothing', () => {

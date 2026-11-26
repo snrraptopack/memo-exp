@@ -1,6 +1,6 @@
 /** Native form navigation over the same endpoints used by enhanced submissions. */
-import { formActionField, formInstanceField } from '@memoized-dom/runtime';
-import { formIssueErrors, type ServerFormState } from '@memoized-dom/data/internal';
+import { formActionField, formInstanceField } from '@auwla/runtime';
+import { formIssueErrors, type ServerFormState } from '@auwla/data/internal';
 import { fromAnotherOrigin } from './request-origin';
 
 export function isFormRequest(request: Request): boolean {
@@ -28,7 +28,7 @@ interface FormRender {
 
 /** Fetch follows redirects itself. An enhanced form needs its document to follow instead. */
 export async function enhancedFormResponse(request: Request, response: Response): Promise<Response> {
-  if (request.headers.get('x-mmd-form-action') !== '1' || response.status < 300 || response.status >= 400) {
+  if (request.headers.get('x-aw-form-action') !== '1' || response.status < 300 || response.status >= 400) {
     return response;
   }
 
@@ -72,7 +72,7 @@ export async function submitNativeForm(
   const headers = new Headers(request.headers);
   headers.delete('content-type');
   headers.delete('content-length');
-  headers.delete('x-mmd-stream');
+  headers.delete('x-aw-stream');
   const result = await dispatch(new Request(new URL(path, request.url), {
     method: 'POST',
     headers,

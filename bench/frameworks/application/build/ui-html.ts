@@ -85,7 +85,7 @@ const HTML = `<!doctype html>
       </article>
 
       <article class="panel progress-card">
-        <div class="progress-copy"><strong id="progress-text">0 of 49 workflows</strong><span id="current-run">Preparing memoized-dom preview…</span></div>
+        <div class="progress-copy"><strong id="progress-text">0 of 49 workflows</strong><span id="current-run">Preparing auwla preview…</span></div>
         <div class="track"><div class="bar" id="progress-bar"></div></div>
       </article>
 

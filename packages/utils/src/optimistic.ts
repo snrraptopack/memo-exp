@@ -1,6 +1,6 @@
-import { $read } from '@memoized-dom/data';
-import type { FetchResource, RequestError, ResolvedValue } from '@memoized-dom/data';
-import { disposeFetchResource, isFetchResource, subscribeFetchResource, trackResolvedValue, protectLiveSources, liveDiagnosticsEnabled, reportLiveDiagnostic } from '@memoized-dom/data/internal';
+import { $read } from '@auwla/data';
+import type { FetchResource, RequestError, ResolvedValue } from '@auwla/data';
+import { disposeFetchResource, isFetchResource, subscribeFetchResource, trackResolvedValue, protectLiveSources, liveDiagnosticsEnabled, reportLiveDiagnostic } from '@auwla/data/internal';
 
 type OperationResult =
   | PromiseLike<unknown>

@@ -32,7 +32,7 @@ export interface RoutedProgram {
   readonly components: ReadonlyMap<string, string>;
   /**
    * Every full pattern the program routes (`/profile/:name`), sorted and once each. A tool writes
-   * them as `.memoized/routes.d.ts`, which types `route-to` and `navigate` (`wiki/compiler/routes.md`,
+   * them as `.auwla/routes.d.ts`, which types `route-to` and `navigate` (`wiki/compiler/routes.md`,
    * "Route types").
    */
   readonly patterns: readonly string[];

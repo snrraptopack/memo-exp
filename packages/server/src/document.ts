@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { readInitialBootstrap, type InitialBootstrap } from '@memoized-dom/runtime/server';
+import { readInitialBootstrap, type InitialBootstrap } from '@auwla/runtime/server';
 
 /** A page document split at the SSR outlet for streaming composition. */
 export interface DocumentTemplate {
@@ -26,11 +26,11 @@ export function splitDocumentTemplate(
   if (bootstrap) template = bootstrap.html;
   const index = template.indexOf(SSR_OUTLET);
   if (index === -1) {
-    throw new TypeError(`memo-dom: ${source} is missing the ${SSR_OUTLET} marker`);
+    throw new TypeError(`auwla: ${source} is missing the ${SSR_OUTLET} marker`);
   }
   if (template.indexOf(SSR_OUTLET, index + SSR_OUTLET.length) !== -1) {
     throw new TypeError(
-      `memo-dom: ${source} contains more than one ${SSR_OUTLET} marker`,
+      `auwla: ${source} contains more than one ${SSR_OUTLET} marker`,
     );
   }
   return {

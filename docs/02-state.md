@@ -1,6 +1,6 @@
 # State
 
-Memoized DOM is a reactive programming model wearing plain TypeScript. There
+Auwla is a reactive programming model wearing plain TypeScript. There
 are no signals, stores, hooks, or wrappers. You write normal variables,
 objects, arrays, and classes — the **compiler** watches who reads and who
 writes, and the runtime updates only the DOM that depends on what changed.

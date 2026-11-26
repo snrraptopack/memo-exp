@@ -10,7 +10,7 @@ import {
   trackRead,
   type BuildFrame,
   type BuildScope,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import {
   isResolvedSource,
   readResolvedValue,
@@ -457,7 +457,7 @@ export function sourceSwitchInputs(
 export function readSourceValue<T>(value: T): T {
   if (value instanceof WaitingSourceInputs) {
     if (value.sources.length > 0) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
-    throw new Error('[memo-dom] a compiler readiness guard missed a pending computation');
+    throw new Error('[auwla] a compiler readiness guard missed a pending computation');
   }
 
   if (isResolvedSource(value)) return readResolvedValue(value as ResolvedValue<unknown>) as T;

@@ -1,4 +1,4 @@
-import { getActiveEnvironment } from '@memoized-dom/runtime';
+import { getActiveEnvironment } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 import { installActiveDataRestoration } from './active-restoration';
 import { enableRequestEncoding } from './request-encoding';
@@ -64,10 +64,10 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       const pageDecoder = responseStreamDecoder(descriptor.schema);
       const server = getActiveEnvironment().mode.startsWith('server-');
       const snapshot = server && !pageDecoder;
-      headers.set('x-mmd-stream', snapshot ? 'snapshot' : descriptor.stream!);
-      if (!snapshot && descriptor.stream === 'live') headers.set('x-mmd-live-patches', '2');
-      else headers.delete('x-mmd-live-patches');
-      if (!snapshot && pageDecoder) headers.set('x-mmd-page-stream', '1');
+      headers.set('x-aw-stream', snapshot ? 'snapshot' : descriptor.stream!);
+      if (!snapshot && descriptor.stream === 'live') headers.set('x-aw-live-patches', '2');
+      else headers.delete('x-aw-live-patches');
+      if (!snapshot && pageDecoder) headers.set('x-aw-page-stream', '1');
       const response = await environment.fetch()(descriptor.url, {
         method: descriptor.method, headers, body: descriptor.body, signal,
       });
@@ -79,15 +79,15 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       if (snapshot) {
         const data = await decodeResponse(response, descriptor.schema);
         let stamp: LiveStamp | undefined;
-        try { stamp = liveStamp(JSON.parse(response.headers.get('x-mmd-live') ?? 'null')); } catch {}
+        try { stamp = liveStamp(JSON.parse(response.headers.get('x-aw-live') ?? 'null')); } catch {}
         value(data, stamp);
         delivery.state(false);
         return true;
       }
       if (descriptor.stream === 'page') {
-        delivery.updates(updateStamps(response.headers.get('x-mmd-updates')));
+        delivery.updates(updateStamps(response.headers.get('x-aw-updates')));
         delivery.state(true);
-        if (response.headers.get('x-mmd-page') === '2' && pageDecoder) {
+        if (response.headers.get('x-aw-page') === '2' && pageDecoder) {
           for await (const input of pageDecoder(response, signal)) {
             const decoded = descriptor.schema ? await validateValue(descriptor.schema, input) : input;
             if (!signal.aborted) value(decoded);

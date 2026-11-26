@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import {
   createDataRuntime,
   setActiveDataRuntime,
-} from '@memoized-dom/data';
+} from '@auwla/data';
 
 function makeRuntime(options: {
   responses: Array<Record<string, unknown>>;

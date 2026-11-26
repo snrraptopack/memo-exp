@@ -5,18 +5,18 @@
     "moduleResolution": "Bundler",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "preserve",
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "strict": true,
     "noEmit": true,
     // The JSX types come through `jsxImportSource`, from the repository's compiler (`paths`): this
     // example's own `node_modules` holds only its libraries.
     "types": [],
     "paths": {
-      "@memoized-dom/compiler/jsx": ["../../packages/compiler/src/jsx-types.ts"],
-      "@memoized-dom/compiler/jsx-runtime": ["../../packages/compiler/src/jsx-runtime.ts"],
+      "@auwla/compiler/jsx": ["../../packages/compiler/src/jsx-types.ts"],
+      "@auwla/compiler/jsx-runtime": ["../../packages/compiler/src/jsx-runtime.ts"],
       "#server/*": ["./server/*"],
-      "#server-functions": ["./.memoized/server-functions.d.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"]
     }
   },
-  "include": ["*.ts", "*.tsx", "src", "server", ".memoized/**/*.d.ts"]
+  "include": ["*.ts", "*.tsx", "src", "server", ".auwla/**/*.d.ts"]
 }

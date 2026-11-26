@@ -3,7 +3,7 @@
  * route region, wakes its readers only when its own value changes.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { createComputation } from '@memoized-dom/runtime';
+import { createComputation } from '@auwla/runtime';
 import { createRouteRuntime, route, setActiveRouteRuntime, type RouteRuntime } from '../src/index';
 import { installRouteTable, registerRoutedPreparation, routeRegion } from '../src/internal';
 

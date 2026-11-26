@@ -64,7 +64,7 @@ export interface MemoryRouteHistoryOptions {
   readonly origin?: string | URL;
 }
 
-const MEMORY_ORIGIN = 'http://memoized-dom.local';
+const MEMORY_ORIGIN = 'http://auwla.local';
 
 function entryInput(
   value: string | URL | MemoryRouteHistoryEntry,

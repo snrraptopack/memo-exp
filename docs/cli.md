@@ -1,9 +1,9 @@
-# Memoized DOM CLI
+# Auwla CLI
 
-`@memoized-dom/vite` installs the `memoized-dom` command. It uses the normal
+`@auwla/vite` installs the `auwla` command. It uses the normal
 `vite.config.ts` to compile the application, run development, generate project
 types, and build for production.
-Reusable libraries use `memoized-dom package` and a single `.lib.config.ts`
+Reusable libraries use `auwla package` and a single `.lib.config.ts`
 instead; that flow does not load an application Vite configuration.
 
 Applications can also opt ordinary installed ESM dependencies into compilation
@@ -19,8 +19,8 @@ Use the same scripts for browser-only, Bun, Node, and Cloudflare applications:
 ```json
 {
   "scripts": {
-    "dev": "memoized-dom dev",
-    "build": "memoized-dom build"
+    "dev": "auwla dev",
+    "build": "auwla build"
   }
 }
 ```
@@ -41,10 +41,10 @@ Configure the application target in the Vite plugin:
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
-  plugins: [memoizedDom({
+  plugins: [auwla({
     clientEntry: 'src/main.ts',
     serverEntry: 'server.ts',
     runtime: 'bun',
@@ -66,14 +66,14 @@ preserving the working directory, arguments, and environment. There is no need
 to force `--bun` or invoke the CLI file through `node` yourself.
 
 Cloudflare applications still configure `cloudflare()` from
-`@memoized-dom/vite/cloudflare` and their Wrangler settings. The CLI does not
+`@auwla/vite/cloudflare` and their Wrangler settings. The CLI does not
 replace Worker bindings or deployment configuration. See
 [SSR — Cloudflare Workers](./09-ssr.md#cloudflare-workers).
 
 ## `dev`
 
 ```sh
-memoized-dom dev
+auwla dev
 ```
 
 With a server entry, the backend owns the public listener. A private Vite
@@ -85,12 +85,12 @@ Ctrl+C closes development. When the CLI starts another runtime, it forwards
 termination signals and propagates the child process's exit status. Restart
 after changing runtime selection, native listener options, or plugin code.
 
-Without an explicit subcommand, `memoized-dom` starts development.
+Without an explicit subcommand, `auwla` starts development.
 
 ## `build`
 
 ```sh
-memoized-dom build
+auwla build
 ```
 
 Builds run under Node. The configured target determines the generated output,
@@ -106,11 +106,11 @@ Use `vite preview` for browser/Worker preview and `wrangler deploy` for Workers.
 ## `types`
 
 ```sh
-memoized-dom types
-memoized-dom types --config examples/fullstack/vite.config.ts
+auwla types
+auwla types --config examples/fullstack/vite.config.ts
 ```
 
-Generate `.memoized/server-functions.d.ts`, `server-config.d.ts`, and route
+Generate `.auwla/server-functions.d.ts`, `server-config.d.ts`, and route
 declarations from the configured source graph without a production build.
 Declarations that are no longer needed are removed by the normal generators;
 unchanged declarations retain their timestamps. This uses the configured Vite
@@ -124,7 +124,7 @@ For a Bun application, keep type generation ahead of the type checker:
 ```json
 {
   "scripts": {
-    "typecheck": "memoized-dom types && bun check"
+    "typecheck": "auwla types && bun check"
   }
 }
 ```
@@ -147,7 +147,7 @@ export default {
 ```
 
 ```sh
-memoized-dom package
+auwla package
 ```
 
 Build a reusable library through one configuration, without a Vite config,
@@ -175,8 +175,8 @@ native listener options can take precedence over the configured port.
 For a repository containing several examples:
 
 ```sh
-memoized-dom dev --config examples/fieldnotes/vite.config.ts
-memoized-dom dev --config examples/fullstack/vite.cloudflare.config.ts
+auwla dev --config examples/fieldnotes/vite.config.ts
+auwla dev --config examples/fullstack/vite.cloudflare.config.ts
 ```
 
 Only the selected configuration changes; the command shape stays the same.
@@ -193,10 +193,10 @@ bun run typecheck
 
 The repository's `types` and example scripts invoke `node packages/vite/dist/cli.js`
 directly. During the first install that file has not been built yet, so the
-package manager may not create a `memoized-dom` bin link. Direct invocation avoids
+package manager may not create a `auwla` bin link. Direct invocation avoids
 depending on that link; no second install is required after building. It still
 uses the same CLI runtime selection. Installed application packages keep using
-the normal `memoized-dom dev`, `build`, `types`, and `package` commands shown above.
+the normal `auwla dev`, `build`, `types`, and `package` commands shown above.
 
 ## Browser cannot connect while the server is running
 

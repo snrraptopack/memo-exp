@@ -4,7 +4,7 @@ import {
   publishVersions,
   runWithApplicationRuntime,
   trackRead,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 
 export interface SocketTracker {
   readonly status: 'connecting' | 'open' | 'closed' | 'error';

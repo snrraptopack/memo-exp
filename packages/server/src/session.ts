@@ -28,24 +28,24 @@ import {
   serverPageHead,
   valueComponent,
   type ServerHeadTag,
-} from '@memoized-dom/runtime/server';
+} from '@auwla/runtime/server';
 import {
   createMemoryRouteHistory,
   createRouteRuntime,
   runWithRouteRuntime,
   type RouteRuntime,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
   serializeRoutedPreparationState,
-} from '@memoized-dom/router/internal';
+} from '@auwla/router/internal';
 import {
   createDataRuntime,
   runWithDataRuntime,
   type DataRuntime,
-} from '@memoized-dom/data';
-import { nextDataRuntimeSettlement, restoreServerForm } from '@memoized-dom/data/internal';
+} from '@auwla/data';
+import { nextDataRuntimeSettlement, restoreServerForm } from '@auwla/data/internal';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
 import { writeCreations, type StringRenderableNode } from './string-document';
@@ -131,7 +131,7 @@ export class RenderSession {
     const delivery = rootFactoryStore().get(component)?.initialDelivery;
     if (options.initialKey !== undefined && delivery?.key !== options.initialKey) {
       this.dispose();
-      throw new Error('memo-dom: server HTML and browser binding contracts do not match');
+      throw new Error('auwla: server HTML and browser binding contracts do not match');
     }
     this.initialDelivery = options.initialKey === undefined ? undefined : delivery;
     if (this.initialBindings) tier.configureInitialBindings?.();
@@ -226,7 +226,7 @@ export class RenderSession {
     this.signal.throwIfAborted();
     if (this.initialDelivery?.html !== undefined) {
       const writer = this.tier.document.htmlWriter;
-      if (writer === undefined) throw new Error('memo-dom: initial delivery requires the string renderer');
+      if (writer === undefined) throw new Error('auwla: initial delivery requires the string renderer');
       const html = this.initialDelivery.html;
       return writer.create(() => html);
     }
@@ -249,7 +249,7 @@ export class RenderSession {
     );
     this.signal.throwIfAborted();
     if (!settled && this.initialDelivery && this.initialDelivery.html===undefined) {
-      throw new DOMException('memo-dom: request-only HTML did not settle before its timeout','TimeoutError');
+      throw new DOMException('auwla: request-only HTML did not settle before its timeout','TimeoutError');
     }
     return (this.settlement = Object.freeze({
       status: settled ? 'complete' : 'timeout',
@@ -303,7 +303,7 @@ export class RenderSession {
   /** Wrap serialized application HTML in the hydration root marker pair. */
   wrap(html: string): string {
     return this.markers
-      ? `<!--mmd:r:${this.rootId}-->${html}<!--/mmd-->`
+      ? `<!--aw:r:${this.rootId}-->${html}<!--/aw-->`
       : html;
   }
 

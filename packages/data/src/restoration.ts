@@ -1,5 +1,5 @@
 /** Optional transfer consumer and hydration handoff on the existing fetch store. */
-import {getActiveEnvironment} from '@memoized-dom/runtime';
+import {getActiveEnvironment} from '@auwla/runtime';
 import {RequestError, type RequestErrorKind} from './errors';
 import {fetchTransferContract, fetchTransferIdentity} from './request-transfer';
 import { restoreServerForm } from './server-form-state';
@@ -22,7 +22,7 @@ function seedEntryFromRecord(
   const { snapshot } = record;
   if (snapshot.status === 'success') {
     let data=snapshot.data;
-    if(fetchTransferContract(entry.descriptor.schema)==='mmd-fetch/v1:page:1') {
+    if(fetchTransferContract(entry.descriptor.schema)==='aw-fetch/v1:page:1') {
       const validated=entry.descriptor.schema!['~standard'].validate(data);
       const result=(value:Awaited<typeof validated>)=>{
         if(value.issues)throw new RequestError('Invalid restored server page',{kind:'validation',issues:value.issues});
@@ -95,7 +95,7 @@ function isSerializedSourceRecord(value: unknown): value is SerializedSourceReco
   return typeof value.sourceId === 'string' &&
     value.sourceId.length > 0 &&
     typeof value.contractId === 'string' &&
-    value.contractId.startsWith('mmd-fetch/v1:') &&
+    value.contractId.startsWith('aw-fetch/v1:') &&
     value.requestFingerprint === value.sourceId &&
     isSerializedSnapshot(value.snapshot);
 }

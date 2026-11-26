@@ -98,7 +98,7 @@ function createBatchIndex(): WeakMap<Entity, LocalWriteBatch> {
 }
 
 function batchIndex(): WeakMap<Entity, LocalWriteBatch> {
-  return getExtensionStore('mmd:write-batches', createBatchIndex);
+  return getExtensionStore('aw:write-batches', createBatchIndex);
 }
 
 onEntityRender((entity) => {

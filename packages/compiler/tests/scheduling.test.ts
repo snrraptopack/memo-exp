@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mount, resetScheduler, setScheduler, type MountedApplication } from '@memoized-dom/runtime';
+import { mount, resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime';
 import { compileModules } from '../src';
 
 let mounted: MountedApplication | undefined;

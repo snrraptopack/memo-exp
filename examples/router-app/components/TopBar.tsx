@@ -1,4 +1,4 @@
-import { navigate, back, forward } from '@memoized-dom/router';
+import { navigate, back, forward } from '@auwla/router';
 
 interface TopBarProps {
   currentPath: string;

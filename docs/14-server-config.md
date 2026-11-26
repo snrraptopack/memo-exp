@@ -3,7 +3,7 @@
 `server/define.ts` is the central server contract:
 
 ```ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<RequestState, HostPlatform>();
 ```
@@ -66,7 +66,7 @@ Vite generates the shared service typings during dev/build. Each resolved
 service type is available through the injected `services` context in server
 functions, `define.middleware()` handlers, ordinary HTTP routes, and
 server-backed `$routed` callbacks. Your tsconfig must include
-`.memoized/**/*.d.ts` so the generated registry participates in type checking.
+`.auwla/**/*.d.ts` so the generated registry participates in type checking.
 This does not create global service variables or expose services to browser
 code.
 
@@ -75,7 +75,7 @@ request `state` or `platform`, because a shared service must not retain data
 from whichever request initialized it. Read request values from handler or
 middleware context instead.
 
-When using `@memoized-dom/server` without the Vite integration, import service
+When using `@auwla/server` without the Vite integration, import service
 modules before calling `serve()` so their declarations register on `define`.
 
 Next: [15 — server context](./15-server-context.md)

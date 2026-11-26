@@ -10,7 +10,7 @@ function compile(source: string, modules: Record<string, string> = {}): string {
 describe('readiness reach', () => {
   it('leaves values that can never hold a source native', () => {
     const output = compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function App() {
         let count = 0;
         const user = $fetch('/user');
@@ -31,7 +31,7 @@ describe('readiness reach', () => {
 
   it('follows a source through a prop, and only that prop', () => {
     const output = compile(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
       function Stat({ label, value }) {
         return <p>{label}: {value}</p>;
       }
@@ -46,7 +46,7 @@ describe('readiness reach', () => {
 
   it('keeps guarded member refs assignable', () => {
     const output = compile(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
       export function App({ editor, key }) {
         const label = $read(Promise.resolve('ready'));
         return <main>
@@ -62,7 +62,7 @@ describe('readiness reach', () => {
 
   it('keeps readiness in the function when a nested block has shared state', () => {
     const source = `
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
       export function build(box) {
         if (box.items) {
           const size = measure(box);
@@ -83,7 +83,7 @@ describe('readiness reach', () => {
 
   it('assumes values from unknown code can hold one once a raw source reaches it', () => {
     const output = compile(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
       export function App() {
         const boxes = [$read(Promise.resolve({ name: 'Ada' }))];
         return <p>{boxes.map((box) => box.name).join(',')}</p>;
@@ -95,7 +95,7 @@ describe('readiness reach', () => {
   describe('mount', () => {
     // A component that waits, and a call this proof cannot see into. If something unknown
     // could run the component, that call could wait too, and every such call is guarded.
-    const app = `import { $fetch } from '@memoized-dom/data';
+    const app = `import { $fetch } from '@auwla/data';
       export function App() {
         const user = $fetch('/user');
         const label = String(Math.random());
@@ -106,7 +106,7 @@ describe('readiness reach', () => {
       const alone = compileModules({ './App.tsx': app })['./App.tsx']!;
       const mounted = compileModules({
         './App.tsx': app,
-        './main.ts': `import { mount } from '@memoized-dom/runtime';
+        './main.ts': `import { mount } from '@auwla/runtime';
           import { App } from './App';
           mount('root', App);`,
       })['./App.tsx']!;
@@ -117,7 +117,7 @@ describe('readiness reach', () => {
     it('does not count as unknown code running a component from the same file', () => {
       const alone = compileModules({ './App.tsx': app })['./App.tsx']!;
       const mounted = compileModules({
-        './App.tsx': `import { mount } from '@memoized-dom/runtime';
+        './App.tsx': `import { mount } from '@auwla/runtime';
           ${app}
           mount('root', App);`,
       })['./App.tsx']!;
@@ -152,15 +152,15 @@ describe('readiness reach', () => {
     it("does not count a server app's ssr(App) or its handlers as unknown code", () => {
       const alone = compileModules({ './App.tsx': app })['./App.tsx']!;
 
-      expect(server(`import { serve } from '@memoized-dom/server'; const app = serve({});`)).toBe(alone);
-      expect(server(`import { serve } from '@memoized-dom/server'; const app = serve({}).get('/', () => 'ok');`)).toBe(alone);
+      expect(server(`import { serve } from '@auwla/server'; const app = serve({});`)).toBe(alone);
+      expect(server(`import { serve } from '@auwla/server'; const app = serve({}).get('/', () => 'ok');`)).toBe(alone);
     });
 
     it('still counts the same calls on a value from code the proof cannot see', () => {
       const alone = compileModules({ './App.tsx': app })['./App.tsx']!;
 
       expect(server(`function serve() { return globalThis.server; } const app = serve();`)).not.toBe(alone);
-      expect(server(`import { serve } from '@memoized-dom/server'; let app = serve({}); app = globalThis.server;`)).not.toBe(alone);
+      expect(server(`import { serve } from '@auwla/server'; let app = serve({}); app = globalThis.server;`)).not.toBe(alone);
     });
   });
 
@@ -170,7 +170,7 @@ describe('readiness reach', () => {
     it('follows what the graph passes to an export that is not an entry', () => {
       const modules = {
         './helper.ts': helper,
-        './App.tsx': `import { $fetch } from '@memoized-dom/data';
+        './App.tsx': `import { $fetch } from '@auwla/data';
           import { shown } from './helper';
           export function App() {
             const user = $fetch('/user');
@@ -187,7 +187,7 @@ describe('readiness reach', () => {
     it('still sees a source the graph passes to that export', () => {
       const modules = {
         './helper.ts': helper,
-        './App.tsx': `import { $fetch } from '@memoized-dom/data';
+        './App.tsx': `import { $fetch } from '@auwla/data';
           import { shown } from './helper';
           export function App() {
             const user = $fetch('/user');
@@ -201,7 +201,7 @@ describe('readiness reach', () => {
       const modules = {
         './helper.ts': helper,
         './barrel.ts': `export * from './helper';`,
-        './App.tsx': `import { $fetch } from '@memoized-dom/data';
+        './App.tsx': `import { $fetch } from '@auwla/data';
           import { shown } from './barrel';
           export function App() {
             const user = $fetch('/user');
@@ -218,7 +218,7 @@ describe('readiness reach', () => {
     ])('counts an export the entry forwards through %s as used from outside', (_name, forwarding) => {
       const modules = {
         './helper.ts': helper,
-        './App.tsx': `import { $fetch } from '@memoized-dom/data';
+        './App.tsx': `import { $fetch } from '@auwla/data';
           ${forwarding}
           export function App() { const user = $fetch('/user'); return <p>{user.name}</p>; }`,
       };
@@ -233,7 +233,7 @@ describe('readiness reach', () => {
     ])('keeps what it cannot follow by name: %s', (_name, source, imports, use) => {
       const modules = {
         './helper.ts': source,
-        './App.tsx': `import { $fetch } from '@memoized-dom/data';
+        './App.tsx': `import { $fetch } from '@auwla/data';
           ${imports}
           export function App() { const user = $fetch('/user'); return <p>{${use}}</p>; }`,
       };
@@ -243,7 +243,7 @@ describe('readiness reach', () => {
 
   it('assumes code outside the graph can create sources', () => {
     const output = compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       import { load } from 'some-library';
       export function App() {
         const user = $fetch('/user');
@@ -259,10 +259,10 @@ describe('readiness reach', () => {
     // from unknown code possible sources across the whole app, so a component that shows only
     // markup got readiness code and the data package's internals.
     const files = (extra: string) => ({
-      './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       // The call is what a library's values could reach; a module of plain markup reads none.
       './Footer.tsx': `${extra}\nexport function Footer() { return <footer>{'Triaxis'.toUpperCase()}</footer>; }`,
-      './App.tsx': `import { $fetch } from '@memoized-dom/data';
+      './App.tsx': `import { $fetch } from '@auwla/data';
         import { Footer } from './Footer';
         export function App() {
           const items = $fetch('/items');
@@ -273,17 +273,17 @@ describe('readiness reach', () => {
 
     const styled = compileModules(files(`import './Footer.css';`), options)['./Footer.tsx']!;
     expect(styled).toContain(`import './Footer.css'`);
-    expect(styled).not.toContain('@memoized-dom/data');
+    expect(styled).not.toContain('@auwla/data');
 
     const library = compileModules(files(`import 'some-library';`), options)['./Footer.tsx']!;
-    expect(library).toContain('@memoized-dom/data/internal');
+    expect(library).toContain('@auwla/data/internal');
   });
 
   it("reads a component's closing tag as no call of its own", () => {
     // `</Panel>` names Panel again. Before, that reference counted as unknown code running Panel,
     // whose props read a source, so every call to unknown code (here `toUpperCase`) could wait.
     const files = (panel: string) => ({
-      './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './Panel.tsx': 'export function Panel({ busy, children }) { return <section>{busy ? "Saving" : children}</section>; }',
       './App.tsx': `import { Panel } from './Panel';
         export function App() {
@@ -305,7 +305,7 @@ describe('readiness reach', () => {
     // a source counted as unknown code running a function that waits, so every call to unknown
     // code (here `toUpperCase`) could wait.
     const files = (form: string) => ({
-      './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './App.tsx': `
         function save(name) { return $fetch('/save', { method: 'POST', body: { name } }); }
         export function App() {
@@ -327,12 +327,12 @@ describe('readiness reach', () => {
   });
 
   it("hands a request whole to the runtime's own functions, and to the functions they return", () => {
-    // `optimistic` (`@memoized-dom/utils`) is compiled with the app, and tracks and disposes the
+    // `optimistic` (`@auwla/utils`) is compiled with the app, and tracks and disposes the
     // request it starts. Read as an unknown call's argument, the request, still loading, threw
     // "read before it committed" when a vote was clicked in a built app.
     const output = compileModules({ './start.ts': `
-      import { $read } from '@memoized-dom/data';
-      import { trackResolvedValue, protectLiveSources } from '@memoized-dom/data/internal';
+      import { $read } from '@auwla/data';
+      import { trackResolvedValue, protectLiveSources } from '@auwla/data/internal';
       export function start(promise, sources) {
         const release = protectLiveSources(sources);
         const request = $read(promise);
@@ -352,7 +352,7 @@ describe('readiness reach', () => {
     // A source inside an object literal counts as reaching unknown code. Before, that made every
     // module in the app need readiness, even a footer that evaluates nothing.
     const files = (footer: string) => ({
-      './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './Footer.tsx': `export function Footer() { return <footer>${footer}</footer>; }`,
       './App.tsx': `import { Footer } from './Footer';
         export function App() {
@@ -364,11 +364,11 @@ describe('readiness reach', () => {
     const options = { entries: ['./main.ts'] };
 
     const plain = compileModules(files('<p class="mark">"Triaxis"</p>'), options)['./Footer.tsx']!;
-    expect(plain).not.toContain('@memoized-dom/data');
+    expect(plain).not.toContain('@auwla/data');
 
     // A global could hold anything code outside the graph put there.
     const global = compileModules(files('<p>{location.host}</p>'), options)['./Footer.tsx']!;
-    expect(global).toContain('@memoized-dom/data/internal');
+    expect(global).toContain('@auwla/data/internal');
   });
 
   it("brings in nothing unknown through a route's lazy page, unlike an authored import()", () => {
@@ -376,7 +376,7 @@ describe('readiness reach', () => {
     // goes straight to the router. Before, any `import()` made every value from unknown code a
     // possible source, so the handler's `event.preventDefault()` was wrapped in readiness.
     const files = (extra: string) => ({
-      './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './Page.tsx': 'export function Page() { return <p>page</p>; }',
       './App.tsx': `import { Page } from './Page';
         export function App() {
@@ -402,9 +402,9 @@ describe('readiness reach', () => {
     // program made every unknown value one: a server's program showed its page as `[object Object]`.
     for (const creator of ['createPageSource', 'createStreamingSource']) {
       const output = compileModules({
-        './main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
-        './board.ts': `import { ${creator} as __mmd_source } from '@memoized-dom/data/internal';
-          export function getBoard() { return __mmd_source('/_fn/boards/getBoard', {}, 'live'); }`,
+        './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+        './board.ts': `import { ${creator} as __aw_source } from '@auwla/data/internal';
+          export function getBoard() { return __aw_source('/_fn/boards/getBoard', {}, 'live'); }`,
         './App.tsx': `import { getBoard } from './board';
           export function App() { const board = getBoard(); return <main>{board}</main>; }`,
       }, { entries: ['./main.ts'] })['./App.tsx']!;
@@ -415,7 +415,7 @@ describe('readiness reach', () => {
 
   it('keeps every guard when eval is present', () => {
     const output = compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function App() {
         let count = 0;
         const user = $fetch('/user');

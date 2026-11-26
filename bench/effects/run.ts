@@ -6,8 +6,8 @@
  * verifies render counts plus zero guarded writes before timing either path.
  */
 
-import { installAccessTable, resetAccessTable } from '@memoized-dom/runtime';
-import { commitWrites } from '@memoized-dom/runtime';
+import { installAccessTable, resetAccessTable } from '@auwla/runtime';
+import { commitWrites } from '@auwla/runtime';
 import {
   commit,
   markDirtySubtree,
@@ -15,7 +15,7 @@ import {
   resetScheduler,
   setScheduler,
   unregister,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 
 interface Counters {
   renders: number;

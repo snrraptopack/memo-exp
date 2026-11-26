@@ -11,7 +11,7 @@ export interface PresentationError extends Error {
   readonly issues?: readonly unknown[];
 }
 
-const requestErrorMarker = Symbol.for('memoized-dom:request-error');
+const requestErrorMarker = Symbol.for('auwla:request-error');
 const normalized = new WeakMap<object, Map<PresentationErrorKind, PresentationError>>();
 const presentationErrors = new WeakSet<object>();
 

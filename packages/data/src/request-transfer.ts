@@ -6,17 +6,17 @@ const compilerContracts = new WeakMap<StandardSchemaV1,string>();
 export function registerCompilerTransferContract(schema:StandardSchemaV1,contract:string):void {compilerContracts.set(schema,contract);}
 
 export function fetchTransferContract(schema: StandardSchemaV1 | undefined): string {
-  if (schema === undefined) return 'mmd-fetch/v1:raw';
+  if (schema === undefined) return 'aw-fetch/v1:raw';
   const compiled = compilerContracts.get(schema);
   if (compiled !== undefined) return compiled;
   const standard = schema['~standard'];
   const validator = textIdentity('schema', standard.validate.toString());
-  return `mmd-fetch/v1:validated:${standard.vendor}:${validator}`;
+  return `aw-fetch/v1:validated:${standard.vendor}:${validator}`;
 }
 
 function transferableTarget(target: string | URL, url: string): string | null {
   try {
-    const parsed = new URL(url, 'http://memoized-dom.invalid');
+    const parsed = new URL(url, 'http://auwla.invalid');
     if (parsed.username !== '' || parsed.password !== '') return null;
     // Generated GET functions transfer by the complete evaluated request.
     // Ordinary query-bearing fetches retain the conservative transfer policy.

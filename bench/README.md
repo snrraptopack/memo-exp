@@ -13,11 +13,11 @@ bun run bench:vm
 
 `bench:vm` (`vm.ts`) builds the packages and runs, compiled by the compiler:
 
-1. the DOM suite: memoized-dom against vanilla JS, with component and inline
+1. the DOM suite: auwla against vanilla JS, with component and inline
    rows, every state placement, and mutable/immutable updates (`dom/`);
 2. the navigation suite: an app with component routes, compiled with and without
    the route-regions pass and with no pass at all (`navigation/`);
-3. the pinned Octane suite: memoized-dom against nine frameworks (`octane/`).
+3. the pinned Octane suite: auwla against nine frameworks (`octane/`).
    Its dependencies and Chromium are installed on first use.
 
 Every report lands in one folder, `bench/results/<time>-<commit>/`,
@@ -47,7 +47,7 @@ numbers across runs. The run's summary page shows the results table.
 The builds use this checkout's compiler (`packages/compiler`). A snapshot compiler,
 selected with `BENCH_COMPILER=<entry>` (`load-compiler.ts`), writes beside it instead of over
 it: `dom/compiled-*.custom.ts`, `dom/state-placement-results.custom.md` and
-`octane/memoized-dom/dist.custom/`. The old compiler was deleted with Phase 10's exit; a
+`octane/auwla/dist.custom/`. The old compiler was deleted with Phase 10's exit; a
 baseline commit that has it, such as `d6e678b`, brings it along through `--before-ref`.
 
 `bun run bench:size:html` builds stable authored fixtures through the production
@@ -80,7 +80,7 @@ latest measurements, limits, and interpretation.
 | [`router`](./router/) | `bun run bench:router` | Cached, warm-varied, construction, and runtime routing paths |
 | [`package-size`](./package-size/) | `bun run bench:size` | Built package and real todo browser bundle size |
 | [`frameworks`](./frameworks/) | `bun run bench:frameworks` | Current framework update-completion scenarios |
-| [`octane`](./octane/) | `bun run bench:octane` | Pinned upstream js-framework and keyed-reorder suites, including memoized-dom |
+| [`octane`](./octane/) | `bun run bench:octane` | Pinned upstream js-framework and keyed-reorder suites, including auwla |
 | [`application`](./frameworks/application/) | `bun run bench:application` | Structured cross-framework application workflows |
 
 Numbers are machine-local and must be compared using repeated processes on the

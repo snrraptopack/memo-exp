@@ -1,9 +1,10 @@
 import { encodeLiveFrame as frame, LivePatchEncoder } from './live-patch';
-import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from '@memoized-dom/data/internal';
+import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from '@auwla/data/internal';
 import { isServerPageUpdates, type ServerPageUpdates } from './page-definition';
-import { isPageContent, type PageContent } from '@memoized-dom/runtime';
+import { isPageContent, type PageContent } from '@auwla/runtime';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
-import { errorReference, inDevelopment } from './handler-results';
+import { errorReference } from './handler-results';
+import { inDevelopment } from './json-check';
 import type { LiveRefreshScope, RefreshSample, RefreshValue } from './live-refresh';
 
 /** Internal invalidation and delivery protocol; no authored SSE endpoints. */
@@ -13,13 +14,13 @@ type StreamErrorReporter = (error: unknown) => void | Promise<void>;
 
 export async function reportStreamError(error: unknown, request: Request, report?: StreamErrorReporter): Promise<void> {
   if (report === undefined) {
-    console.error(`[memoized-dom] Stream failed: ${request.method} ${new URL(request.url).pathname} (reference ${errorReference(error)})`, error);
+    console.error(`[auwla] Stream failed: ${request.method} ${new URL(request.url).pathname} (reference ${errorReference(error)})`, error);
     return;
   }
   try { await report(error); }
   catch (reportError) {
-    console.error('[memoized-dom] Stream error reporter failed', reportError);
-    console.error('[memoized-dom] Original stream failure', error);
+    console.error('[auwla] Stream error reporter failed', reportError);
+    console.error('[auwla] Original stream failure', error);
   }
 }
 
@@ -34,14 +35,14 @@ export function liveRefreshMilliseconds(value: unknown): number {
   const match = typeof value === 'string' ? /^(\d+(?:\.\d+)?)(s|m)$/.exec(value) : null;
   const milliseconds = match === null ? NaN : Number(match[1]) * (match[2] === 'm' ? 60_000 : 1000);
   if (!(milliseconds >= 1000)) {
-    throw new TypeError(`memo-dom: refresh takes a duration like '30s' or '5m', at least '1s' (got ${JSON.stringify(value)})`);
+    throw new TypeError(`auwla: refresh takes a duration like '30s' or '5m', at least '1s' (got ${JSON.stringify(value)})`);
   }
   return milliseconds;
 }
 
 // The native host and generated routes can load separate module instances, so a brand on
 // the error, not `instanceof`, recognizes a rejection.
-const REJECTION = Symbol.for('memoized-dom:live-query-rejection');
+const REJECTION = Symbol.for('auwla:live-query-rejection');
 
 /** What an `error()` returned by a live read tells its reader, as a plain GET would. */
 export interface LiveRejection { readonly message: string; readonly status: number; readonly data: unknown }
@@ -429,7 +430,7 @@ export function liveResponse(hub: LiveHub, key: string, request: Request,
 ): Response {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
   const subscription=createLiveSubscription(hub,key,request,query,onError,refresh,sharedRefresh);
-  const version=request.headers.get('x-mmd-live-patches');
+  const version=request.headers.get('x-aw-live-patches');
   const patches=version==='1'||version==='2'?new LivePatchEncoder(version==='2'):undefined;
   let pending:Promise<IteratorResult<LiveQueryValue>>|undefined;
   let heartbeat:ReturnType<typeof setTimeout>|undefined;
@@ -463,7 +464,7 @@ export function liveResponse(hub: LiveHub, key: string, request: Request,
     'cache-control': 'no-cache, no-transform',
     'x-accel-buffering': 'no',
     // The longest the stream stays quiet: a browser that hears nothing for longer knows it is gone.
-    'x-mmd-heartbeat': String(interval),
+    'x-aw-heartbeat': String(interval),
   } });
 }
 

@@ -1,5 +1,5 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
-import { createBuildScope, createComputation, currentBuildFrame, getExtensionStore, ownCleanup, type BuildFrame } from '@memoized-dom/runtime';
+import { createBuildScope, createComputation, currentBuildFrame, getExtensionStore, ownCleanup, type BuildFrame } from '@auwla/runtime';
 import { describeModuleSource, isModuleSourceRef, sourceRef, type ModuleSourceRef } from './transparent-module';
 import { isResolvedSource, ownResolvedValue, rebindResolvedValueFromFactory, resolvedValueSnapshot } from './transparent';
 import type { ResolvedValue } from './types';
@@ -19,7 +19,7 @@ interface RetainedSource {
 const owners = new WeakMap<object, SourceOwner>();
 
 function entityOwners(): Map<string, SourceOwner> {
-  return getExtensionStore('mmd:source-owners', () => new Map());
+  return getExtensionStore('aw:source-owners', () => new Map());
 }
 
 /** Helpers and factories inherit the component that actually invoked them. */

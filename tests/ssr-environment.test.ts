@@ -21,7 +21,7 @@ import {
   setScheduler,
   unregister,
   type DocumentLike,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 
 function makeStubDocument() {
   const created: string[] = [];

@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import { and, count, desc, eq, gt, gte, isNotNull, lt, lte, ne } from 'drizzle-orm';
 import type { Member } from '../../../src/members/membership';
 import { findPlan, planAxes } from '../../../src/members/plans';

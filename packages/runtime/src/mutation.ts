@@ -65,7 +65,7 @@ interface RootStore {
   readonly unwalked: Set<Slot>;
 }
 function roots(): RootStore {
-  return getExtensionStore('mmd:mutation-roots', () => ({
+  return getExtensionStore('aw:mutation-roots', () => ({
     entities: new Map(), holders: new WeakMap(), unwalked: new Set(),
   }));
 }
@@ -581,7 +581,7 @@ interface MutationStore {
 }
 
 function mutationStore(): MutationStore {
-  return getExtensionStore('mmd:mutations', () => ({
+  return getExtensionStore('aw:mutations', () => ({
     pending: new Set(),
     unrecovered: new Map(),
     queued: false,

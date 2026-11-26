@@ -5,13 +5,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compileModules } from '@memoized-dom/compiler';
-import { resetScheduler, setScheduler } from '@memoized-dom/runtime';
+import { compileModules } from '@auwla/compiler';
+import { resetScheduler, setScheduler } from '@auwla/runtime';
 import { createDefine, serve, type RenderPolicy, type RenderReport, type ServerComponent } from '../../packages/server/src/index';
 import { TABLE_SOURCE, DASHBOARD_SOURCE } from './scenarios';
 
 const FEED_SOURCE = `
-import { $fetch, Group } from '@memoized-dom/data';
+import { $fetch, Group } from '@auwla/data';
 function Pending() { return <p class="pending">Loading feed</p>; }
 function Item({ entry }) {
   return <li class={entry.hot ? 'hot' : 'cold'}><a href={entry.href}>{entry.title}</a> <span>{entry.score}</span></li>;
@@ -23,7 +23,7 @@ export function Feed() {
   </Group></main>;
 }`;
 const ROUTED_SOURCE = `
-import { $routed, redirectRoute } from '@memoized-dom/router';
+import { $routed, redirectRoute } from '@auwla/router';
 export function Report() {
   const page = $routed(async ({ params, state, services, signal }) => {
     if (state.token === 'redirect') return redirectRoute('/login');
@@ -39,7 +39,7 @@ async function load(name: string, source: string) {
   const component = name === 'feed' ? 'Feed' : name === 'routed' ? 'Report' : 'App';
   const output = compileModules({
     [id]: source,
-    './main.ts': `import { mount } from '@memoized-dom/runtime'; import { ${component} } from '${id}'; mount('root', ${component});`,
+    './main.ts': `import { mount } from '@auwla/runtime'; import { ${component} } from '${id}'; mount('root', ${component});`,
   }, { routedEnvironment: 'server' });
   const path = join(outDir, `${name}.http.compiled.ts`);
   writeFileSync(path, output[id]!);
@@ -179,7 +179,7 @@ async function request(harness: ReturnType<typeof createApp>, scenario: Scenario
     else if (scenario.disconnect || scenario.expected === 'deadline') assert.equal(html, PREFIX + SUFFIX);
     else {
       assert(html.startsWith(PREFIX) && html.endsWith(SUFFIX));
-      assert(html.includes('<!--mmd:r:') && html.includes('application/mmd+json'));
+      assert(html.includes('<!--aw:r:') && html.includes('application/aw+json'));
       if (scenario.kind === 'table') assert.equal((html.match(/<td>/g) ?? []).length, 3000);
       if (scenario.kind === 'dashboard') {
         assert.equal((html.match(/class="card"/g) ?? []).length, 4);

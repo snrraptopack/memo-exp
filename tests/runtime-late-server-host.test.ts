@@ -8,12 +8,12 @@ import { expect, it } from 'bun:test';
 
 it('installs async request context after client initialization and binds queued work within another request', () => {
   const output=execFileSync(process.execPath,['--input-type=module','-e',`
-    import * as client from '@memoized-dom/runtime/client';
+    import * as client from '@auwla/runtime/client';
     const ambient=client.getActiveApplicationRuntime();
     const probe=client.createApplicationRuntime('client-probe');
     client.runWithApplicationRuntime(probe,()=>client.registerEntity({id:'Probe',parent:null,render(){}}));
     probe.dispose();
-    const host=await import('@memoized-dom/runtime/server');
+    const host=await import('@auwla/runtime/server');
     const a=host.createApplicationRuntime('a'),b=host.createApplicationRuntime('b');
     const identities=await Promise.all([a,b].map(runtime=>host.runWithApplicationRuntime(runtime,async()=>{
       await new Promise(resolve=>setTimeout(resolve,1));
@@ -36,7 +36,7 @@ it('installs async request context after client initialization and binds queued 
 });
 
 it('shares request scope with a late external kernel copy without resetting active requests', async () => {
-  const fixture = await mkdtemp(join(tmpdir(), 'mmd-server-runtime-copies-'));
+  const fixture = await mkdtemp(join(tmpdir(), 'aw-server-runtime-copies-'));
   try {
     const first = join(fixture, 'host.mjs'), second = join(fixture, 'library.mjs');
     for (const outfile of [first, second]) await build({

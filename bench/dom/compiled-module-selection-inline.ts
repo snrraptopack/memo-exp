@@ -1,5 +1,5 @@
 /* oxlint-disable no-unused-expressions -- compiler-generated mutation sequences */
-import * as _MD from "@memoized-dom/runtime";
+import * as _MD from "@auwla/runtime";
 _MD.defineComponent(BenchModuleSelectionInline, "./bench/dom/AppModuleSelectionInline.tsx#BenchModuleSelectionInline");
 const _template = _MD.createTemplateCache([["div", 0, ["div", ["class", "toolbar"], ["button", 0, "create1k"], ["button", 0, "create10k"], ["button", 0, "append1k"], ["button", 0, "prepend1k"], ["button", 0, "pop1k"], ["button", 0, "update"], ["button", 0, "swap"], ["button", 0, "reverse"], ["button", 0, "remove"], ["button", 0, "remove100"], ["button", 0, "clear"]], ["ul", 0, ""]]]);
 const _template2 = _MD.createTemplateCache([["li", 0, ""]]);

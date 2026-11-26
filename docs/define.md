@@ -12,7 +12,7 @@ middleware, services, server functions, ordinary HTTP routes, SSR, and
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export interface State {
   requestId: string;
@@ -48,7 +48,7 @@ The existing server root remains the hard server-only boundary:
 
 ```ts
 // vite.config.ts
-memoizedDom({
+auwla({
   clientEntry: 'src/main.ts',
   serverEntry: 'server.ts',
   server: 'server',
@@ -86,7 +86,7 @@ split however the application prefers under the server-only root.
 
 ```ts
 // server.ts
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from './server/define';
 import { logger } from './server/middleware/logger';
 import Main from './src/Main';
@@ -200,7 +200,7 @@ call is not automatically discovered. The `services/` folder is organization
 only, while `functions/` is reserved for client-callable functions.
 
 During dev/build, Vite generates the server registry. Include
-`.memoized/**/*.d.ts` in your tsconfig to make the resolved service types
+`.auwla/**/*.d.ts` in your tsconfig to make the resolved service types
 available through handler contexts. Functions, middleware, ordinary routes,
 and server-backed `$routed` callbacks receive typed `services` without importing
 each definition or maintaining a separate services interface:

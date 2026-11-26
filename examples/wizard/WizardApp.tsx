@@ -88,7 +88,7 @@ export function WizardApp() {
   return (
     <div class="wizard-app-container">
       <header class="wizard-header">
-        <h1>🧙‍♂️ Memoized DOM Checkout Wizard</h1>
+        <h1>🧙‍♂️ Auwla Checkout Wizard</h1>
         <p class="step-title">{ stepTitle}</p>
         <p class="subtitle">Demonstrating <strong>R27 Prelude Replay</strong>, <strong>Early Returns</strong>, and <strong>Prop Callback Mutations</strong>.</p>
 

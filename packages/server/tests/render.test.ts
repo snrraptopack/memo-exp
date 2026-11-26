@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { compileModules } from '../../compiler/src';
-import { resetScheduler, unregister } from '@memoized-dom/runtime';
-import { _internals } from '@memoized-dom/runtime/testing';
+import { resetScheduler, unregister } from '@auwla/runtime';
+import { _internals } from '@auwla/runtime/testing';
 import { render, renderToString, renderToReadableStream } from '../src/index';
 import { renderWithDom } from '../src/dom';
 
@@ -75,8 +75,8 @@ describe('LinkeDOM reference renderer', () => {
     mkdirSync(outDir, { recursive: true });
     const output = compileModules(
       { './server-render.tsx': source,
-        './main.ts': `import {mount} from '@memoized-dom/runtime';import {App} from './server-render';mount('root',App);` },
-      { runtimePath: '@memoized-dom/runtime' },
+        './main.ts': `import {mount} from '@auwla/runtime';import {App} from './server-render';mount('root',App);` },
+      { runtimePath: '@auwla/runtime' },
     );
     writeFileSync(fixture, output['./server-render.tsx']!);
     writeFileSync(fixture + '.client.mjs', output['./server-render.tsx']!);
@@ -112,9 +112,9 @@ describe('LinkeDOM reference renderer', () => {
       compileFixture('named-server-root', 'export function Dashboard() { return <main>Ready</main>; }', {}, 'Dashboard'));
     const result = await render(serverModule.Dashboard, { markers: true });
     // The compiler names a root by its component's key (`wiki/compiler/components.md`, "Keys").
-    expect(result.html).toContain('<!--mmd:r:./named-server-root.tsx#Dashboard-->');
-    expect(result.scriptTag).toContain('data-mmd-root="./named-server-root.tsx#Dashboard"');
-    expect(result.html).not.toContain('<!--mmd:r:App-->');
+    expect(result.html).toContain('<!--aw:r:./named-server-root.tsx#Dashboard-->');
+    expect(result.scriptTag).toContain('data-aw-root="./named-server-root.tsx#Dashboard"');
+    expect(result.html).not.toContain('<!--aw:r:App-->');
   });
 
   it('renders deterministic HTML through the server document', () => {

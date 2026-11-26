@@ -1,5 +1,5 @@
 /** Browser JSX contracts derived from the platform DOM maps (`../jsx-types.ts`). Types only. */
-import type { NativeFormAction } from '@memoized-dom/runtime';
+import type { NativeFormAction } from '@auwla/runtime';
 type Scalar = string | number | boolean | null | undefined;
 type ClassValue = Scalar | Readonly<Record<string, Scalar>> | readonly ClassValue[];
 type AttributeValue<T> = T extends number

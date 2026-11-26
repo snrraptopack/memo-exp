@@ -1,4 +1,4 @@
-import type { SourceStylesheetRecipe } from '@memoized-dom/compiler';
+import type { SourceStylesheetRecipe } from '@auwla/compiler';
 
 /** Syntax-only views. Ref and semantic binding nodes stay in compiler. */
 export type Range = readonly [number, number];

@@ -18,7 +18,7 @@ export function ControlPanel({
       <div class="control-panel-group">
         <span class="control-panel-title">🛠️ Data Layer & Reactivity Simulator</span>
         <p class="control-panel-desc">
-          Test Memoized DOM's <code>$fetch</code> identity sharing, optimistic mutation rollbacks, and frame reactivity.
+          Test Auwla's <code>$fetch</code> identity sharing, optimistic mutation rollbacks, and frame reactivity.
         </p>
       </div>
 

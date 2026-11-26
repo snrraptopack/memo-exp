@@ -13,7 +13,7 @@ describe('live delivery diagnostics', () => {
         const protection = new LiveProtection(() => {}, { source: liveDiagnosticName(source + '?private=secret'), method: 'GET' });
         protection.receive([], stamp(0)); protection.protect()();
       }
-      const starts = debug.mock.calls.filter(call => call[0] === '[memoized-dom:live] protection-started');
+      const starts = debug.mock.calls.filter(call => call[0] === '[auwla:live] protection-started');
       expect(starts.map(call => call[1])).toEqual([
         { source: 'getNotes', method: 'GET', key: '["notes"]', pending: 1 },
         { source: 'getSummary', method: 'GET', key: '["notes"]', pending: 1 },
@@ -42,18 +42,18 @@ describe('live delivery diagnostics', () => {
       protection.receive('new instance payload', stamp(0, 'new-instance'));
       expect(values).toEqual(['private payload', 'confirmed payload', 'new instance payload']);
       const calls = debug.mock.calls;
-      expect(calls).toContainEqual(['[memoized-dom:live] snapshot-held', {
+      expect(calls).toContainEqual(['[auwla:live] snapshot-held', {
         reason: 'optimistic-pending', stamp: stamp(1), pending: 1,
       }]);
-      expect(calls).toContainEqual(['[memoized-dom:live] snapshot-held', {
+      expect(calls).toContainEqual(['[auwla:live] snapshot-held', {
         reason: 'awaiting-mutation-confirmation', stamp: stamp(1), required: stamp(3),
       }]);
-      expect(calls).toContainEqual(['[memoized-dom:live] confirmation-ignored', {
+      expect(calls).toContainEqual(['[auwla:live] confirmation-ignored', {
         reason: 'unrelated-key', queryKey: '["notes"]', mutationKey: '["users"]',
       }]);
-      expect(calls.some(call => call[0] === '[memoized-dom:live] snapshot-rejected')).toBe(true);
-      expect(calls.some(call => call[0] === '[memoized-dom:live] confirmation-epoch-changed')).toBe(true);
-      expect(calls.at(-1)).toEqual(['[memoized-dom:live] snapshot-applied', { stamp: stamp(0, 'new-instance') }]);
+      expect(calls.some(call => call[0] === '[auwla:live] snapshot-rejected')).toBe(true);
+      expect(calls.some(call => call[0] === '[auwla:live] confirmation-epoch-changed')).toBe(true);
+      expect(calls.at(-1)).toEqual(['[auwla:live] snapshot-applied', { stamp: stamp(0, 'new-instance') }]);
       expect(JSON.stringify(calls)).not.toContain('payload');
     } finally {
       debug.mockRestore();

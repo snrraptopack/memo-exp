@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { build, createBuilder, createServer, type ViteDevServer } from 'vite';
 import { waitFor } from '../../../test-support/helpers';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 
 // Inside the package, so a build finds the workspace's packages as an app finds its own.
@@ -33,7 +33,7 @@ function write(path: string, text: string): void {
 /** A counter app under `folder`, importing its label through the `@` alias. */
 function clientApp(folder: string): string {
   write(`${folder}/index.html`, '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
-  write(`${folder}/src/main.ts`, `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+  write(`${folder}/src/main.ts`, `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
   write(`${folder}/src/App.tsx`, `import { label } from '@/label';\nexport function App() {\n  let count = 0;\n  return <button onClick={() => count++}>{label} {count}</button>;\n}\n`);
   write(`${folder}/src/label.ts`, `export let label = 'Count';\nexport function rename(next: string) { label = next; }\n`);
   return join(root, folder);
@@ -56,7 +56,7 @@ function viteConfig(app: string) {
     configFile: false as const,
     logLevel: 'silent' as const,
     resolve: { alias: { '@': join(app, 'src') } },
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+    plugins: [auwla({ clientEntry: 'src/main.ts' })],
   };
 }
 
@@ -77,7 +77,7 @@ describe('the Vite plugin', () => {
 
   it('builds a page that cannot change as HTML, with its stylesheets and no script', async () => {
     write('static/index.html', '<!doctype html><html><head><title>static</title></head><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('static/src/main.ts', `import './base.css';\nimport { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('static/src/main.ts', `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('static/src/base.css', 'body { margin: 0; }\n');
     write('static/src/Page.tsx', `export function Page() { return <main><h1>Static</h1></main>; }\n`);
     const app = join(root, 'static');
@@ -166,10 +166,10 @@ describe('the Vite plugin', () => {
 
   it('renders the page in development, and renders an edit on the next request', async () => {
     write('live/index.html', '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('live/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('live/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('live/src/Page.tsx', `export function Page() { return <main><h1>Live</h1></main>; }`);
-    write('live/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.get('/health', () => ({ ok: true }));\napp.ssr(Page);\nexport default app;\n`);
-    write('live/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('live/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.get('/health', () => ({ ok: true }));\napp.ssr(Page);\nexport default app;\n`);
+    write('live/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     write('live/server/functions/time.ts', `import { define } from '../define';\nexport const getAnswer = define.function({ async get() { return 42; } });\n`);
     const app = join(root, 'live');
 
@@ -177,7 +177,7 @@ describe('the Vite plugin', () => {
       root: app,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     const origin = nativeServer.origin;
@@ -196,24 +196,24 @@ describe('the Vite plugin', () => {
 
   it('sends a page\'s <head> tags in its HTML, keeping the template\'s title for the browser', async () => {
     write('headed/index.html', '<!doctype html><html><head><title>Site</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('headed/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('headed/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('headed/src/Page.tsx', `export function Page() { const name = 'Pricing'; return <main><head><title>{name + ' · Site'}</title><meta name="description" content="Plans" /></head><h1>{name}</h1></main>; }`);
-    write('headed/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('headed/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('headed/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('headed/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
 
     nativeServer = await createDevServer({
       root: join(root, 'headed'),
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     const page = await (await fetch(`${nativeServer.origin}/`)).text();
     const head = page.slice(0, page.indexOf('</head>'));
 
-    expect(head).toContain('<title data-mmd-head>Pricing · Site</title>');
-    expect(head).toContain('<meta name="description" content="Plans" data-mmd-head>');
-    expect(head).toContain('<template data-mmd-head-original><title>Site</title></template>');
+    expect(head).toContain('<title data-aw-head>Pricing · Site</title>');
+    expect(head).toContain('<meta name="description" content="Plans" data-aw-head>');
+    expect(head).toContain('<template data-aw-head-original><title>Site</title></template>');
     // Nothing is left where <head> was written in the page.
     expect(page).toContain('<h1>Pricing</h1>');
     expect(page.slice(page.indexOf('</head>'))).not.toContain('<title');
@@ -221,16 +221,16 @@ describe('the Vite plugin', () => {
 
   it('starts while a page fails to compile, shows the error, and renders the page once it is fixed', async () => {
     write('starts-broken/index.html', '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('starts-broken/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('starts-broken/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('starts-broken/src/Page.tsx', `export function Page() { return <main><h1>{</h1></main>; }`);
-    write('starts-broken/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('starts-broken/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('starts-broken/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('starts-broken/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
 
     nativeServer = await createDevServer({
       root: join(root, 'starts-broken'),
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     const page = () => fetch(`${nativeServer!.origin}/`, { headers: { accept: 'text/html' } });
@@ -250,10 +250,10 @@ describe('the Vite plugin', () => {
 
   it('builds a server that renders its page, serves its files and answers its server functions', async () => {
     write('full/index.html', '<!doctype html><html><head><title>full</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('full/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('full/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('full/src/Page.tsx', `export function Page() { return <main><h1>Built</h1></main>; }`);
-    write('full/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('full/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('full/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('full/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     write('full/server/functions/time.ts', `import { define } from '../define';\nexport const getAnswer = define.function({ async get() { return 42; } });\n`);
     const app = join(root, 'full');
 
@@ -261,12 +261,12 @@ describe('the Vite plugin', () => {
       root: app,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
     });
     await builder.buildApp();
     expect(existsSync(join(app, 'dist', 'client', 'index.html'))).toBe(true);
     // TypeScript's types for `#server-functions`.
-    expect(readFileSync(join(app, '.memoized', 'server-functions.d.ts'), 'utf8')).toContain('getAnswer');
+    expect(readFileSync(join(app, '.auwla', 'server-functions.d.ts'), 'utf8')).toContain('getAnswer');
 
     const { default: host } = await import(pathToFileURL(join(app, 'dist', 'server.js')).href);
     const html = await (await host.fetch(new Request('http://localhost/'))).text();
@@ -283,7 +283,7 @@ describe('the Vite plugin', () => {
 
   it('links a lazy route\'s styles in the head of a page the server renders', async () => {
     write('styled/index.html', '<!doctype html><html><head><title>styled</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('styled/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('styled/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
     write('styled/src/App.tsx', `import { Profile } from './Profile';
 export function App() {
   return <main><p route="/">Home</p><Profile route="/profile" /></main>;
@@ -292,15 +292,15 @@ export function App() {
     // Imported only for its route, so the browser loads it, and its stylesheet, with the route.
     write('styled/src/Profile.tsx', `import './profile.css';\nexport function Profile() { return <h2 class="profile">Profile</h2>; }\n`);
     write('styled/src/profile.css', '.profile { color: rebeccapurple; }\n');
-    write('styled/server.ts', `import { serve } from '@memoized-dom/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
-    write('styled/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('styled/server.ts', `import { serve } from '@auwla/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
+    write('styled/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     const app = join(root, 'styled');
 
     const builder = await createBuilder({
       root: app,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
     });
     await builder.buildApp();
     const { default: host } = await import(pathToFileURL(join(app, 'dist', 'server.js')).href);
@@ -327,7 +327,7 @@ export function App() {
 
   it('links only the matched route\'s styles in a page rendered in development, as after a build', async () => {
     write('dev-styled/index.html', '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('dev-styled/src/main.ts', `import './base.css';\nimport { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('dev-styled/src/main.ts', `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
     write('dev-styled/src/App.tsx', `import { Home } from './Home';
 import { Detail } from './Detail';
 export function App() {
@@ -340,14 +340,14 @@ export function App() {
     // Both color the same element: a page showing the other route's stylesheet would show it wrong.
     write('dev-styled/src/home.css', 'p { color: blue; }\n');
     write('dev-styled/src/detail.css', 'p { color: red; }\n');
-    write('dev-styled/server.ts', `import { serve } from '@memoized-dom/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
-    write('dev-styled/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('dev-styled/server.ts', `import { serve } from '@auwla/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
+    write('dev-styled/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
 
     nativeServer = await createDevServer({
       root: join(root, 'dev-styled'),
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     const head = async (path: string) => {
@@ -367,7 +367,7 @@ export function App() {
 
   it('builds a server-backed $routed page: rendered with its value, prepared on request, kept out of the client', async () => {
     write('routed/index.html', '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    write('routed/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('routed/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
     write('routed/src/App.tsx', `import { Person } from './Person';
 export function App() {
   return <main><a class="home" route-to="/">Home</a><p route="/">Everyone</p><Person route="/people/:id" /></main>;
@@ -383,15 +383,15 @@ export function Person() {
     write('routed/server/people.ts', `const people = [{ id: '1', name: 'Ada', role: 'Engineer-only-on-the-server' }];
 export function findPerson(id: string) { return people.find((person) => person.id === id) ?? null; }
 `);
-    write('routed/server.ts', `import { serve } from '@memoized-dom/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
-    write('routed/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('routed/server.ts', `import { serve } from '@auwla/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
+    write('routed/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     const app = join(root, 'routed');
 
     const builder = await createBuilder({
       root: app,
       configFile: false,
       logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
     });
     await builder.buildApp();
     const { default: host } = await import(pathToFileURL(join(app, 'dist', 'server.js')).href);
@@ -401,7 +401,7 @@ export function findPerson(id: string) { return people.find((person) => person.i
     expect(html).toContain('<h2>Ada, Engineer-only-on-the-server</h2>');
 
     // The endpoint a client navigation asks.
-    const prepared = await host.fetch(new Request('http://localhost/_memoized/routed', {
+    const prepared = await host.fetch(new Request('http://localhost/_aw/routed', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id: './src/Person.tsx#routed:Person:0', href: '/people/1', params: { id: '1' }, state: {} }),
@@ -412,7 +412,7 @@ export function findPerson(id: string) { return people.find((person) => person.i
     // The client asks for it instead: the server-only module never ships.
     const assets = join(app, 'dist', 'client', 'assets');
     const client = readdirSync(assets).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(assets, file), 'utf8')).join('\n');
-    expect(client).toContain('/_memoized/routed');
+    expect(client).toContain('/_aw/routed');
     expect(client).not.toContain('Engineer-only-on-the-server');
   }, 60_000);
 });

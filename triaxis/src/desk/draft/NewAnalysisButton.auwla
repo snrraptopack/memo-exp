@@ -1,5 +1,5 @@
 import { startAnalysis } from '#server-functions';
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 
 <style>
   .create-error {

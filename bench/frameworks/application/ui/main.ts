@@ -100,9 +100,9 @@ async function initialize(): Promise<void> {
 
   try {
     const count = Number(countSelect.value);
-    await host.preview('memoized-dom', 'load', count);
+    await host.preview('auwla', 'load', count);
     currentRun.textContent =
-      `memoized-dom · Load tickets · ${count.toLocaleString()} tickets`;
+      `auwla · Load tickets · ${count.toLocaleString()} tickets`;
     setStatus('Ready to run the complete benchmark', 'success');
   } catch (error) {
     setStatus(errorMessage(error), 'error');

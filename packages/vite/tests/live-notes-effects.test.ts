@@ -9,7 +9,7 @@ import { waitFor } from '../../../test-support/helpers';
 import type { NativeDevServer } from '../src/dev';
 import { NOTES_APP, serveNotesApp } from './support/notes-app';
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 let fixture: string | undefined;
 let server: NativeDevServer | undefined;
@@ -80,7 +80,7 @@ function appWithNoteComponents(): string {
 }
 
 it.skipIf(!chrome)('delivers add, edit and delete to isolated browsers with effect-owning note components', async () => {
-  fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-live-note-effects-'));
+  fixture = await mkdtemp(join(tmpdir(), 'auwla-live-note-effects-'));
   server = await serveNotesApp(fixture, {
     'Notes.tsx': notes,
     'App.tsx': appWithNoteComponents(),
@@ -101,7 +101,7 @@ it.skipIf(!chrome)('delivers add, edit and delete to isolated browsers with effe
       page.on('pageerror', (error) => errors.push(String(error)));
       page.on('console', (message) => {
         if (message.text().startsWith('note-effect:')) effects[index]++;
-        if (message.text().startsWith('[memoized-dom:live] snapshot-applied')) snapshots[index]++;
+        if (message.text().startsWith('[auwla:live] snapshot-applied')) snapshots[index]++;
       });
     }
     await Promise.all(pages.map((page) => page.goto(address, { waitUntil: 'domcontentloaded' })));

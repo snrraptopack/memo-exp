@@ -64,7 +64,7 @@ export function mayHaveRoutes(source: string): boolean {
 
 export function collectRoutes(entry: ResolvedModule, components: ReadonlySet<FunctionNode>): ModuleRoutes {
   const module = entry.module;
-  const mounts = module.imports.some((imported) => imported.name === 'mount' && imported.specifier.startsWith('@memoized-dom/runtime'));
+  const mounts = module.imports.some((imported) => imported.name === 'mount' && imported.specifier.startsWith('@auwla/runtime'));
   const preparations = mayHaveRoutes(module.source) ? collectPreparations(module, components) : [];
   if (!entry.hasJsx) return { templates: [], calls: [], links: [], preparations, mounts };
   return { ...collectMarkup(entry, components), preparations, mounts };

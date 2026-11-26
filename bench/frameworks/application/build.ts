@@ -5,7 +5,7 @@ import { build, type BuildOptions, type Plugin } from 'esbuild';
 import { solidPlugin } from '../build/solid-plugin';
 import { sveltePlugin } from '../build/svelte-plugin';
 import { vuePlugin } from '../build/vue-plugin';
-import { compileMemoizedApplication } from './build/memoized';
+import { compileAuwlaApplication } from './build/auwla';
 import { writeApplicationHtml } from './build/html';
 import { writeApplicationUi } from './build/ui-html';
 
@@ -66,7 +66,7 @@ async function bundle(spec: BundleSpec): Promise<void> {
 rmSync(output, { force: true, recursive: true });
 mkdirSync(output, { recursive: true });
 
-const memoizedEntry = compileMemoizedApplication(root);
+const auwlaEntry = compileAuwlaApplication(root);
 
 await Promise.all([
   bundle({ entry: 'adapters/vanilla.ts', id: 'vanilla' }),
@@ -100,7 +100,7 @@ await Promise.all([
     packageName: 'vue',
     plugins: [vuePlugin],
   }),
-  bundle({ entry: memoizedEntry, id: 'memoized-dom' }),
+  bundle({ entry: auwlaEntry, id: 'auwla' }),
   bundle({
     applicationPage: false,
     entry: 'ui/main.ts',

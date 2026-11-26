@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import type { StandardSchemaV1 } from '@auwla/data';
 import type { Task, TaskPriority } from './types';
 
 // Initial dataset representing a production sprint board
@@ -66,7 +66,7 @@ export function resetDatabase() {
 export const TaskListSchema: StandardSchemaV1<unknown, Task[]> = {
   '~standard': {
     version: 1,
-    vendor: 'memoized-dom-example',
+    vendor: 'auwla-example',
     validate(value: unknown) {
       if (!Array.isArray(value)) {
         return { issues: [{ message: 'Response payload must be an array of Tasks' }] };

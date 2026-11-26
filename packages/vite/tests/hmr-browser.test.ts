@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { createServer, type ViteDevServer } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 
 const repository = resolve(import.meta.dirname, '../../..');
 const runtime = resolve(repository, 'packages/runtime/src/index.ts');
@@ -15,7 +15,7 @@ const routerInternal = resolve(repository, 'packages/router/src/internal.ts');
 
 function chromeExecutable(): string | null {
   const candidates = [
-    process.env.MMD_CHROME_PATH,
+    process.env.AUWLA_CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     '/usr/bin/google-chrome',
@@ -51,7 +51,7 @@ describe('browser HMR', () => {
       return;
     }
 
-    fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-hmr-'));
+    fixture = await mkdtemp(join(tmpdir(), 'auwla-hmr-'));
     const source = resolve(fixture, 'src');
     await mkdir(source, { recursive: true });
     await writeFile(resolve(fixture, 'index.html'), `
@@ -59,7 +59,7 @@ describe('browser HMR', () => {
       <script type="module" src="/src/main.ts"></script>
     `);
     await writeFile(resolve(source, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       const loads = Number(sessionStorage.getItem('loads') ?? '0') + 1;
       sessionStorage.setItem('loads', String(loads));
@@ -81,11 +81,11 @@ describe('browser HMR', () => {
       logLevel: 'silent',
       resolve: {
         alias: [
-          { find: '@memoized-dom/runtime/hot', replacement: runtimeHot },
-          { find: '@memoized-dom/runtime', replacement: runtime },
+          { find: '@auwla/runtime/hot', replacement: runtimeHot },
+          { find: '@auwla/runtime', replacement: runtime },
         ],
       },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     await server.listen();
@@ -137,14 +137,14 @@ describe('browser HMR', () => {
 
       return;
     }
-    fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-lazy-hmr-'));
+    fixture = await mkdtemp(join(tmpdir(), 'auwla-lazy-hmr-'));
     const source = resolve(fixture, 'src');
     await mkdir(source, { recursive: true });
     await writeFile(resolve(fixture, 'index.html'), `
       <div id="root"></div><script type="module" src="/src/main.ts"></script>
     `);
     await writeFile(resolve(source, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));
       mount('root', App);
@@ -164,12 +164,12 @@ describe('browser HMR', () => {
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: [
-        { find: '@memoized-dom/runtime/hot', replacement: runtimeHot },
-        { find: '@memoized-dom/runtime', replacement: runtime },
-        { find: '@memoized-dom/router/internal', replacement: routerInternal },
-        { find: '@memoized-dom/router', replacement: router },
+        { find: '@auwla/runtime/hot', replacement: runtimeHot },
+        { find: '@auwla/runtime', replacement: runtime },
+        { find: '@auwla/router/internal', replacement: routerInternal },
+        { find: '@auwla/router', replacement: router },
       ] },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     await server.listen();

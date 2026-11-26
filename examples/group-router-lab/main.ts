@@ -1,5 +1,5 @@
-import { createDataRuntime, setActiveDataRuntime } from '@memoized-dom/data';
-import { mount } from '@memoized-dom/runtime';
+import { createDataRuntime, setActiveDataRuntime } from '@auwla/data';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 import { createDemoFetch } from './data/transport';
 import './styles.css';

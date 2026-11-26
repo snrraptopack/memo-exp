@@ -1,4 +1,4 @@
-import { route, navigate } from '@memoized-dom/router';
+import { route, navigate } from '@auwla/router';
 import type { OrganizationSettings } from '../types';
 
 interface SettingsViewProps {

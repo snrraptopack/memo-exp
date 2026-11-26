@@ -6,9 +6,9 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import '@memoized-dom/runtime/hydrate';
-import { HydrationMismatchError, mount, setScheduler, type MountedApplication } from '@memoized-dom/runtime';
-import { render, renderToString } from '@memoized-dom/server';
+import '@auwla/runtime/hydrate';
+import { HydrationMismatchError, mount, setScheduler, type MountedApplication } from '@auwla/runtime';
+import { render, renderToString } from '@auwla/server';
 import { compileModules } from '../../src';
 
 let mounted: MountedApplication | undefined;
@@ -42,7 +42,7 @@ function serve(App: unknown, selectors: readonly string[]): { host: HTMLElement;
 
 it('holds back a server-rendered form until its submit handler is attached', async () => {
   const { App } = await load('submit-readiness', `
-    import { $forms } from '@memoized-dom/data';
+    import { $forms } from '@auwla/data';
 
     function ForwardedForm(props) {
       return <form {...props}><button type="submit">Forwarded</button></form>;
@@ -128,7 +128,7 @@ it('takes the server nodes of a page with text, a branch, a component and rows, 
 // numbers still agree: the loaded branch and everything after it are taken, and nothing mismatches.
 it("takes a branch the server built after its data settled, and what follows it", async () => {
   const { App } = await load('settled', `
-    import { $fetch } from '@memoized-dom/data';
+    import { $fetch } from '@auwla/data';
     export function App() {
       const user = $fetch('/api/user');
       let n = 1;
@@ -168,7 +168,7 @@ it("takes a branch the server built after its data settled, and what follows it"
 // again from nothing, so a request that failed on the server was made again and showed pending.
 it('takes a root that starts with a Group, and keeps the error a server request ended in', async () => {
   const { App } = await load('group-error', `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
     function Loading() { return <p class="loading">Loading</p>; }
     function Failed({ retry }) { return <p class="failed">failed<button onClick={retry}>Retry</button></p>; }
     export function App() {
@@ -211,7 +211,7 @@ it('takes a root that starts with a Group, and keeps the error a server request 
 // section was refused for it and the root mounted again from nothing.
 it("takes an element that follows a value slot's opening comment", async () => {
   const { App } = await load('slot-comment', `
-    import { $fetch, $track } from '@memoized-dom/data';
+    import { $fetch, $track } from '@auwla/data';
     export function App() {
       const items = $fetch('/api/items');
       return <section>

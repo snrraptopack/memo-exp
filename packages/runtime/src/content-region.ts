@@ -21,7 +21,7 @@ function pageNodes(value: PageContent, current: () => PageContent, creations: Cr
     const html = document.htmlWriter.create(() => current().html);
     if (id !== undefined) creations!.note?.(html, id);
     const styles = document.htmlWriter.create(() => (current().styles ?? [])
-      .map(css=>'<style data-mmd-page-style>'+css.replaceAll('<','\\3c ')+'</style>').join(''));
+      .map(css=>'<style data-aw-page-style>'+css.replaceAll('<','\\3c ')+'</style>').join(''));
     return [html, styles];
   }
   const taken = id === undefined ? undefined : creations!.take?.(id);
@@ -29,7 +29,7 @@ function pageNodes(value: PageContent, current: () => PageContent, creations: Cr
   template.innerHTML = value.html;
   const parsed: Node[] = Array.from(template.content.childNodes);
   const nodes = taken !== undefined && fitsPage(taken, parsed) ? [taken] : parsed;
-  nodes.push(...(value.styles ?? []).map(css=>{const style=document.createElement('style');style.setAttribute('data-mmd-page-style','');style.textContent=css;return style;}));
+  nodes.push(...(value.styles ?? []).map(css=>{const style=document.createElement('style');style.setAttribute('data-aw-page-style','');style.textContent=css;return style;}));
   return nodes;
 }
 
@@ -42,20 +42,20 @@ function fitsPage(taken: Node, parsed: readonly Node[]): boolean {
   if (parsed.length !== 1 || parsed[0]!.nodeType !== 1 || taken.nodeType !== 1) return false;
   const expected = parsed[0] as Element, server = taken as Element;
   return server.localName === expected.localName
-    && server.getAttribute('data-mmd-page-render') === expected.getAttribute('data-mmd-page-render');
+    && server.getAttribute('data-aw-page-render') === expected.getAttribute('data-aw-page-render');
 }
 
 /** The element a progressive page's later regions are found in. */
 function progressRoot(nodes: readonly Node[]): Element | undefined {
-  return nodes.find(node => node.nodeType === 1 && !(node as Element).matches('style[data-mmd-page-style]')) as Element | undefined;
+  return nodes.find(node => node.nodeType === 1 && !(node as Element).matches('style[data-aw-page-style]')) as Element | undefined;
 }
 
 /** Runs the page's registered binding program over its one root element. */
 function bindPage(value: PageContent, nodes: readonly Node[]): PageBindingHandle {
   const bind = pageBinder(value.binding!.key);
-  const roots=nodes.filter(node=>node.nodeType !== 1 || !(node as Element).matches('style[data-mmd-page-style]'));
+  const roots=nodes.filter(node=>node.nodeType !== 1 || !(node as Element).matches('style[data-aw-page-style]'));
   if (!bind || roots.length !== 1 || roots[0]?.nodeType !== 1) {
-    throw new Error(`memo-dom: server page binding contract is unavailable or has an invalid root (binding=${Boolean(bind)}, roots=${nodes.map(node=>node.nodeName).join(',')})`);
+    throw new Error(`auwla: server page binding contract is unavailable or has an invalid root (binding=${Boolean(bind)}, roots=${nodes.map(node=>node.nodeName).join(',')})`);
   }
   return bind(roots[0] as Element, pageBindingInputs(value.binding!));
 }

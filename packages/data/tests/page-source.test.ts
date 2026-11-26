@@ -3,24 +3,24 @@ import { createDataRuntime, runWithDataRuntime } from '../src';
 import { createPageSource } from '../src/page-source';
 import type { FetchResource } from '../src/types';
 import { fetchStoreForRuntime } from '../src/runtime-core';
-import { encodePageHtml, encodePageFrame, type PageContent } from '@memoized-dom/runtime';
+import { encodePageHtml, encodePageFrame, type PageContent } from '@auwla/runtime';
 import { deliverStreamedDataState, endDataStream } from '../src/restoration';
 import { trackResolvedValue } from '../src/transparent';
 import { waitFor } from '../../../test-support/helpers';
 
 function pageResponse(value: PageContent): Response {
-  return new Response(encodePageHtml(value), {headers:{'content-type':'text/html; charset=utf-8','x-mmd-page':'1'}});
+  return new Response(encodePageHtml(value), {headers:{'content-type':'text/html; charset=utf-8','x-aw-page':'1'}});
 }
 
 function progressive(sequence:number,complete=false):PageContent {
-  return {$mmd:'page',version:1,id:'progressive',html:`<p>${sequence}</p>`,progress:{id:'render',sequence,complete,regions:[]}};
+  return {$aw:'page',version:1,id:'progressive',html:`<p>${sequence}</p>`,progress:{id:'render',sequence,complete,regions:[]}};
 }
 
 it('lets a finite page action finish once after its partial content has arrived, beside a later one',async()=>{
   const channels:ReadableStreamDefaultController<Uint8Array>[]=[],signals:AbortSignal[]=[];
   const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async(_url,init)=>{
     signals.push(init!.signal!);
-    return new Response(new ReadableStream({start(controller){channels.push(controller);}}),{headers:{'content-type':'text/html','x-mmd-page':'2'}});
+    return new Response(new ReadableStream({start(controller){channels.push(controller);}}),{headers:{'content-type':'text/html','x-aw-page':'2'}});
   }});
   try {
     const first=runWithDataRuntime(runtime,()=>createPageSource('/save',{method:'POST'},undefined,()=>{}));
@@ -40,8 +40,8 @@ it('delivers finite partial pages immediately but keeps settlement pending until
   let channel!:ReadableStreamDefaultController<Uint8Array>;
   let requests=0;
   const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async(_url,init)=>{
-    requests++;expect(new Headers(init?.headers).get('x-mmd-page-stream')).toBe('1');
-    return new Response(new ReadableStream({start(controller){channel=controller;}}),{headers:{'content-type':'text/html','x-mmd-page':'2'}});
+    requests++;expect(new Headers(init?.headers).get('x-aw-page-stream')).toBe('1');
+    return new Response(new ReadableStream({start(controller){channel=controller;}}),{headers:{'content-type':'text/html','x-aw-page':'2'}});
   }});
   try {
     const source=runWithDataRuntime(runtime,()=>createPageSource('/page',{method:'POST'},undefined,()=>{})) as unknown as FetchResource<PageContent>;
@@ -84,7 +84,7 @@ it('restores successive partial page values without refetching and recovers uncl
 });
 
 it('does not transfer a truncated progressive page as a completed success',async()=>{
-  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>new Response(encodePageFrame(progressive(1)),{headers:{'content-type':'text/html','x-mmd-page':'2'}})});
+  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>new Response(encodePageFrame(progressive(1)),{headers:{'content-type':'text/html','x-aw-page':'2'}})});
   try {
     runtime.serializeState();
     const source=runWithDataRuntime(runtime,()=>createPageSource('/page',{},undefined,()=>{})) as unknown as FetchResource<PageContent>;
@@ -96,7 +96,7 @@ it('reconstructs a live page text edit before validation and binding delivery', 
   let channel: ReadableStreamDefaultController<Uint8Array>;
   let cancelled = false;
   const runtime = createDataRuntime({baseURL:'https://app.test',fetch:async(_input, init)=>{
-    expect(new Headers(init?.headers).get('x-mmd-live-patches')).toBe('2');
+    expect(new Headers(init?.headers).get('x-aw-live-patches')).toBe('2');
     return new Response(new ReadableStream<Uint8Array>({start(controller){channel=controller;},cancel(){cancelled=true;}}),{headers:{'content-type':'text/event-stream'}});
   }});
   const encoder = new TextEncoder();
@@ -106,7 +106,7 @@ it('reconstructs a live page text edit before validation and binding delivery', 
   const loader=(id:string,key:string|undefined)=>{loaded.push([id,key]);};
   try {
     const source=runWithDataRuntime(runtime,()=>createPageSource('/board',{},'live',loader)) as unknown as FetchResource<PageContent>;
-    const initial:PageContent={$mmd:'page',version:1,id:'board',html:'<p>🌍 first</p>',binding:{key:'contract',inputs:[0]}};
+    const initial:PageContent={$aw:'page',version:1,id:'board',html:'<p>🌍 first</p>',binding:{key:'contract',inputs:[0]}};
     emit('value',{value:initial,stamp:stamp(0),seq:1});await runtime.settle();
     expect(source.data).toEqual(initial);
     emit('patch',{base:1,seq:2,stamp:stamp(1),patch:[
@@ -123,18 +123,18 @@ it('reconstructs a live page text edit before validation and binding delivery', 
 
 it('does not expose a finite page until its allowlisted binding loader finishes', async () => {
   const ready=Promise.withResolvers<void>(); let loads=0;
-  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse({$mmd:'page',version:1,id:'board',html:'<p>Board</p>',binding:{key:'binding',inputs:[]}})});
+  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse({$aw:'page',version:1,id:'board',html:'<p>Board</p>',binding:{key:'binding',inputs:[]}})});
   try {
     const source=runWithDataRuntime(runtime,()=>createPageSource('/board',{},undefined,async(id,key)=>{
       expect(id).toBe('board');expect(key).toBe('binding');loads++;await ready.promise;
     })) as unknown as FetchResource<unknown>;
     await Bun.sleep(5);expect(source.pending).toBe(true);expect(source.data).toBeUndefined();
-    ready.resolve();await runtime.settle();expect(loads).toBe(1);expect(source.data).toMatchObject({$mmd:'page'});
+    ready.resolve();await runtime.settle();expect(loads).toBe(1);expect(source.data).toMatchObject({$aw:'page'});
   }finally{runtime.clear();}
 });
 
 it('reports unknown contracts through normal source errors rather than inserting HTML', async () => {
-  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse({$mmd:'page',version:1,id:'unknown',html:'<p>No</p>'})});
+  const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse({$aw:'page',version:1,id:'unknown',html:'<p>No</p>'})});
   try {
     const source=runWithDataRuntime(runtime,()=>createPageSource('/board',{},undefined,async()=>{throw new Error('Unknown page');})) as unknown as FetchResource<unknown>;
     await runtime.settle();expect(source.error?.message).toContain('Unknown page');expect(source.data).toBeUndefined();
@@ -142,7 +142,7 @@ it('reports unknown contracts through normal source errors rather than inserting
 });
 
 it('waits for bindings when a successful page arrives as late SSR state, without refetching it',async()=>{
-  const value:PageContent={$mmd:'page',version:1,id:'board',html:'<p>Late</p>',binding:{key:'late',inputs:[]}};
+  const value:PageContent={$aw:'page',version:1,id:'board',html:'<p>Late</p>',binding:{key:'late',inputs:[]}};
   const server=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse(value)});
   const client=createDataRuntime({baseURL:'https://app.test',fetch:async()=>{throw new Error('Unnecessary request');}});
   try {
@@ -160,7 +160,7 @@ it('waits for bindings when a successful page arrives as late SSR state, without
 });
 
 it('keeps ordinary HTML fetches as text even when they carry valid page metadata',async()=>{
-  const value:PageContent={$mmd:'page',version:1,id:'board',html:'<p>Only text</p>'};
+  const value:PageContent={$aw:'page',version:1,id:'board',html:'<p>Only text</p>'};
   const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>pageResponse(value)});
   try {
     const source=runtime.$fetch('/ordinary');
@@ -170,8 +170,8 @@ it('keeps ordinary HTML fetches as text even when they carry valid page metadata
 
 it.each([
   () => new Response('<p>Not a page protocol</p>',{headers:{'content-type':'text/html'}}),
-  () => new Response('<p>Truncated</p>',{headers:{'content-type':'text/html','x-mmd-page':'1'}}),
-  () => Response.json({$mmd:'page',version:1,id:'board',html:'<p>Wrong transport</p>'}),
+  () => new Response('<p>Truncated</p>',{headers:{'content-type':'text/html','x-aw-page':'1'}}),
+  () => Response.json({$aw:'page',version:1,id:'board',html:'<p>Wrong transport</p>'}),
 ])('rejects unversioned, incomplete or JSON finite page delivery',async(response)=>{
   let loads=0;
   const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async()=>response()});

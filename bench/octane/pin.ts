@@ -8,7 +8,7 @@ export const fixtureDirectory = resolve(upstream, 'benchmarks/js-framework');
 export const upstreamCommit = '874ca5f139c6ed6f29b4970a567bc7e22b0b3ca4';
 export const pnpmVersion = '11.15.1';
 export const targetNames = ['octane-tsrx', 'octane-jsx', 'react', 'ripple',
-  'solid', 'vue-vapor', 'preact', 'svelte', 'inferno', 'memoized-dom'] as const;
+  'solid', 'vue-vapor', 'preact', 'svelte', 'inferno', 'auwla'] as const;
 
 export function git(args: string[], cwd = repository): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

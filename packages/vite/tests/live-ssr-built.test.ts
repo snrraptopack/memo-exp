@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'bun:test';
 import { createBuilder } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 
 let fixture: string | undefined;
 afterEach(async () => {
@@ -18,7 +18,7 @@ afterEach(async () => {
 
 const FILES: Record<string, string> = {
   'index.html': '<!doctype html><html><head><title>Live</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>',
-  'src/main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+  'src/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   'src/session.ts': `import { getMe } from '#server-functions';\nexport const me = getMe();`,
   'src/App.tsx': `import { getCount } from '#server-functions';
 import { me } from './session';
@@ -26,11 +26,11 @@ export function App() {
   const count = getCount();
   return <main><p data-me>{me?.name ?? 'nobody'}</p><p data-count>{count}</p></main>;
 }`,
-  'server/define.ts': `import { createDefine } from '@memoized-dom/server'; export const define = createDefine();`,
+  'server/define.ts': `import { createDefine } from '@auwla/server'; export const define = createDefine();`,
   'server/functions/live.ts': `import { define } from '../define';
 export const getMe = define.function({ live: () => ['me'], async get() { return { name: 'Ada' }; } });
 export const getCount = define.function({ live: () => ['count'], async get() { return 7; } });`,
-  'server.ts': `import { serve } from '@memoized-dom/server';
+  'server.ts': `import { serve } from '@auwla/server';
 import { define } from './server/define'; import { App } from './src/App';
 const app = serve({ define }); app.ssr(App); export default app;`,
 };
@@ -54,7 +54,7 @@ it.each([['both', FILES['src/App.tsx']!], ['component', COMPONENT_ONLY], ['modul
     await writeFile(join(fixture, name), text);
   }
   await (await createBuilder({ root: fixture, configFile: false, logLevel: 'silent', resolve: { preserveSymlinks: true },
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })] })).buildApp();
+    plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })] })).buildApp();
   const backend = await import(pathToFileURL(join(fixture, 'dist/server.js')).href);
   const html = (await (await backend.default.fetch(new Request('http://localhost/'))).text()).replace(/<!--[^>]*-->/g, '');
   expect(html).toMatch(/<p data-me[^>]*>Ada<\/p>/);

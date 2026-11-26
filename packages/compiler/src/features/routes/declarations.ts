@@ -1,5 +1,5 @@
 /**
- * `.memoized/routes.d.ts` (`wiki/compiler/routes.md`, "Route types"): the app's route patterns as
+ * `.auwla/routes.d.ts` (`wiki/compiler/routes.md`, "Route types"): the app's route patterns as
  * the router's `RouteTable`, so TypeScript checks `route-to` and `navigate` against the routes the
  * app really has, with each pattern's parameters. Every tool writes this text as it is
  * (`wiki/rules.md`, rule 17), so it is made here once.
@@ -13,7 +13,7 @@ export function routeDeclarations(patterns: readonly string[]): string | null {
   }
 
   const entries = [...new Set(patterns)].sort().map(routeEntry).join('\n');
-  return `declare module '@memoized-dom/router' {
+  return `declare module '@auwla/router' {
   interface RouteTable {
 ${entries}
   }

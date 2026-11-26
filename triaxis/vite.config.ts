@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig, loadEnv, normalizePath } from 'vite';
-import auwla from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 const root = import.meta.dirname;
 

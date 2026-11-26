@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'bun:test';
 import {Window} from 'happy-dom';
-import {createApplicationRuntime, runWithApplicationRuntime} from '@memoized-dom/runtime';
+import {createApplicationRuntime, runWithApplicationRuntime} from '@auwla/runtime';
 import {createCoreDataRuntime, fetchStoreForRuntime} from '../src/runtime-core';
 import {enableDataRestoration, resumeDataHydration, cancelDataHydration, deliverStreamedDataState} from '../src/restoration';
 import {exposeDataRuntime} from '../src/client';

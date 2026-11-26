@@ -72,7 +72,7 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
     });
   } else {
     const rows = context.rowComponents;
-    if (rows === undefined) throw new Error('memo-dom: a component row list needs the module\'s row components');
+    if (rows === undefined) throw new Error('auwla: a component row list needs the module\'s row components');
     const owner = names.fresh('_rowOwner');
     const value = renderOwner({ ...context, namespace });
     if (value.type === 'ObjectExpression') {

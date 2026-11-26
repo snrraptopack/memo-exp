@@ -26,7 +26,7 @@ describe('route types', () => {
   it('types each pattern with what a link takes and what the router reads back', () => {
     const text = routeDeclarations(['/profile/:name', '/', '/files/*', '/'])!;
 
-    expect(text).toContain("declare module '@memoized-dom/router'");
+    expect(text).toContain("declare module '@auwla/router'");
     expect(text).toContain('"/": { input: {}; params: {}; };');
     expect(text).toContain('"/profile/:name": { input: { "name": string | number | boolean | bigint }; params: { "name": string }; };');
     expect(text).toContain('"/files/*": { input: { "*": string | number | boolean | bigint }; params: { "*": string }; };');

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from '#server/define';
 import { sharedDocument } from '#server/SharedFrame.auwla';
 import { loadShare, loadSharedImage, saveShare } from '#server/share-store';

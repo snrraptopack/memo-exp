@@ -1,4 +1,4 @@
-import { compile } from '@memoized-dom/compiler';
+import { compile } from '@auwla/compiler';
 
 export const TABLE_SOURCE = `
 let rows = Array.from({ length: 1000 }, (_, i) => ({
@@ -74,5 +74,5 @@ export function App() {
 `;
 
 export function compileScenario(source: string): string {
-  return compile(source, { runtimePath: '@memoized-dom/runtime' });
+  return compile(source, { runtimePath: '@auwla/runtime' });
 }

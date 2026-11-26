@@ -9,10 +9,10 @@ afterEach(() => document.body.replaceChildren());
 it('restores before initial bindings and completes after the shared mount owns the retained root',()=>{
   const runtime=createApplicationRuntime('payload-success',{document});
   try { runWithApplicationRuntime(runtime,()=>{
-    document.body.innerHTML='<div id="root"><main>Kept</main></div><script type="application/mmd+json" data-mmd-root="App">{"version":1,"state":"server"}</script>';
+    document.body.innerHTML='<div id="root"><main>Kept</main></div><script type="application/aw+json" data-aw-root="App">{"version":1,"state":"server"}</script>';
     const main=document.querySelector('main')!;
     const order:string[]=[];
-    const bridge=getExtensionStore<Record<string,unknown>>('mmd:data-runtime-active',()=>({}));
+    const bridge=getExtensionStore<Record<string,unknown>>('aw:data-runtime-active',()=>({}));
     bridge.restoreState=(value:unknown)=>order.push(`restore:${value}`);
     bridge.completeHydration=()=>order.push('complete');bridge.cancelHydration=vi.fn();
     // As the hydration entry hands the payload over (`hydrate-program.ts`).
@@ -33,8 +33,8 @@ it('restores before initial bindings and completes after the shared mount owns t
 it.each([false,true])('unregisters failed initializers and finishes the data handoff (recoverable=%s)',recoverable=>{
   const runtime=createApplicationRuntime('payload-failure',{document});
   try { runWithApplicationRuntime(runtime,()=>{
-    document.body.innerHTML='<div id="root"></div><script type="application/mmd+json" data-mmd-root="App">{"version":1}</script>';
-    const bridge=getExtensionStore<Record<string,unknown>>('mmd:data-runtime-active',()=>({}));
+    document.body.innerHTML='<div id="root"></div><script type="application/aw+json" data-aw-root="App">{"version":1}</script>';
+    const bridge=getExtensionStore<Record<string,unknown>>('aw:data-runtime-active',()=>({}));
     const complete=vi.fn(),cancel=vi.fn(),dispose=vi.fn();
     bridge.completeHydration=complete;bridge.cancelHydration=cancel;
     const failure=new Error('adopter failed');

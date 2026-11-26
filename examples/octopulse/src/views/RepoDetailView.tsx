@@ -3,12 +3,12 @@
  * 
  * Demonstrates:
  * 1. Reading route parameters from compiler-managed router (`route.params['owner']`, `route.params['name']`)
- * 2. Multi-resource data fetching with `@memoized-dom/data`
+ * 2. Multi-resource data fetching with `@auwla/data`
  * 3. Sibling conditions and mapped issue items with stable domain keys
  * 4. Declarative back navigation with `route-to`
  */
 
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 import { createGithubApi, type GithubRepoItem, type GithubIssueItem } from '../services/api';
 
 export function RepoDetailView() {

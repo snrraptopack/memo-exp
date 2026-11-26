@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
+import type { ErrorPolicyComponentProps } from '@auwla/data';
 import { changeCount, getBoard, getReceipt, renameOrchard, getProgressiveBoard } from '#server-functions';
 
 function Loading() {
@@ -26,7 +26,7 @@ export function App() {
   return (
     <main class="app">
       <header>
-        <p class="eyebrow">Memoized DOM / server-owned UI</p>
+        <p class="eyebrow">Auwla / server-owned UI</p>
         <h1>A page can be a region.</h1>
         <p class="intro">Two live boards. One finite action. No document refresh.</p>
         <button class="shell-counter" data-shell onClick={() => shellClicks++}>

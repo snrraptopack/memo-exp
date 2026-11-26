@@ -1,4 +1,4 @@
-import { replyToSocket, type SocketReply } from '@memoized-dom/server';
+import { replyToSocket, type SocketReply } from '@auwla/server';
 import type { Project } from '../../model/types';
 import type { RoomCommand, RoomInitial, RoomResponse, RoomUpdate } from '../../rooms/protocol';
 import { define } from '../define';

@@ -109,7 +109,7 @@ bun test --isolate ./tests/third-party-callback-compilation.test.ts ./tests/link
 ```
 
 The timer tests use a deterministic clock. Production-browser tests use real
-timers and require Chrome/Chromium; set `MMD_CHROME_PATH` if it is not discovered.
+timers and require Chrome/Chromium; set `AUWLA_CHROME_PATH` if it is not discovered.
 They are explicitly skipped when no browser is available.
 
 ## Consumer workflow: compile an installed dependency
@@ -120,10 +120,10 @@ is needed for an ordinary third-party dependency:
 
 ```ts
 import { defineConfig } from 'vite';
-import { memoizedDom } from '@memoized-dom/vite';
+import { auwla } from '@auwla/vite';
 
 export default defineConfig({
-  plugins: [memoizedDom({
+  plugins: [auwla({
     clientEntry: './src/main.ts',
     compilePackages: ['dset', 'throttle-debounce'],
   })],
@@ -155,7 +155,7 @@ The build tool owns this pipeline:
 5. Link each application import to the matching compiled copy and its metadata.
 
 The installed package's files and manifest remain unchanged. Output lives under
-`<vite cacheDir>/memoized-dom-packages/<content-key>/`, normally inside
+`<vite cacheDir>/auwla-packages/<content-key>/`, normally inside
 `node_modules/.vite`. This is generated cache storage, not a modified dependency.
 Warm builds reuse verified emitted code and metadata; they still inspect inputs
 and resolutions to establish that the cache matches. They do not skip all build
@@ -192,8 +192,8 @@ key and invalidates its managed application importers. Generated cache files are
 not watched as source and are not compiled a second time. Normal application HMR
 still decides whether an update can retain state or needs a reload.
 
-Libraries authored for Memoized DOM continue to use `.lib.config.ts` and
-`memoized-dom package`. Consuming an already published compiler-aware package
+Libraries authored for Auwla continue to use `.lib.config.ts` and
+`auwla package`. Consuming an already published compiler-aware package
 still requires no opt-in or recompile.
 
 A publisher's existing artifact takes precedence even if its package appears in
@@ -205,7 +205,7 @@ does not bypass them by recompiling the package.
 This option is experimental and deliberately bounded:
 
 - ESM `.mjs`, or `.js`/`.jsx` in a `type: module` scope. Public JSX must fit the
-  existing Memoized DOM component contract; React components are not converted.
+  existing Auwla component contract; React components are not converted.
 - Root entries and explicit JavaScript subpaths in `exports`. Wildcard exports
   and legacy deep imports without an explicit exports map are not supported yet.
 - Static local imports/re-exports, including `export *`, are collected without
@@ -242,7 +242,7 @@ Correct notifications are the first goal, not a claim of perfect precision.
 
 Compiling a debounce implementation does not automatically supply a safe lifetime
 for its retained callbacks. Compiling an external store does not invent its
-notification protocol. Another framework's components do not become Memoized DOM
+notification protocol. Another framework's components do not become Auwla
 components merely because their JavaScript parses. Unsupported required effects
 must be diagnosed or explicitly integrated, never silently advertised as native.
 

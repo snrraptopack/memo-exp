@@ -11,18 +11,18 @@
 
     "plugins": [
       {
-       "name": "@memoized-dom/language-service"
+       "name": "@auwla/language-service"
       }
     ],
 
     // Bundler mode
     "moduleResolution": "bundler",
     // Generated client facade declarations (written by the Vite adapter's
-    // dev server / build into each example's .memoized/ directory).
+    // dev server / build into each example's .auwla/ directory).
     "paths": {
-      "@memoized-dom/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
+      "@auwla/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
       "#server/*": ["./examples/fullstack/server/*"],
-      "#server-functions": ["./examples/fullstack/.memoized/server-functions.d.ts"]
+      "#server-functions": ["./examples/fullstack/.auwla/server-functions.d.ts"]
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
@@ -48,7 +48,7 @@
   "include": [
     "packages/*/src",
     "examples",
-    "examples/fullstack/.memoized/**/*.d.ts",
+    "examples/fullstack/.auwla/**/*.d.ts",
     "bench/router",
     "globals.d.ts"
   ],

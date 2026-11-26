@@ -24,7 +24,7 @@ export function projectPageInputs(inputs: readonly unknown[], paths: readonly (r
     let node = selection;
     for (const part of path) {
       const key = String(part);
-      if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new TypeError('memo-dom: unsafe page input path');
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new TypeError('auwla: unsafe page input path');
       let child = node.children.get(key);
       if (!child) node.children.set(key,child={children:new Map()});
       node = child;
@@ -35,19 +35,19 @@ export function projectPageInputs(inputs: readonly unknown[], paths: readonly (r
     if (value === null || value === undefined) return value;
     if (node.leaf) {
       if (typeof value === 'object' || typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') {
-        throw new TypeError('memo-dom: page bindings require explicit serializable fields, not whole objects or server closures');
+        throw new TypeError('auwla: page bindings require explicit serializable fields, not whole objects or server closures');
       }
-      if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('memo-dom: non-finite page binding input');
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('auwla: non-finite page binding input');
       return value;
     }
-    if (typeof value !== 'object') throw new TypeError('memo-dom: page binding input shape does not match its compiled projection');
+    if (typeof value !== 'object') throw new TypeError('auwla: page binding input shape does not match its compiled projection');
     if (Array.isArray(value)) {
       const output = new Array(value.length).fill(null);
       const row = node.children.get('*');
       const specific = new Map<number, Selection>();
       for (const [key,child] of node.children) if (key !== '*' && key !== 'length') {
         const index = Number(key);
-        if (!Number.isInteger(index) || index < 0 || index >= value.length) throw new TypeError('memo-dom: invalid page array projection');
+        if (!Number.isInteger(index) || index < 0 || index >= value.length) throw new TypeError('auwla: invalid page array projection');
         specific.set(index,merge(specific.get(index),child));
       }
       for (let index=0; index<value.length; index++) {
@@ -58,11 +58,11 @@ export function projectPageInputs(inputs: readonly unknown[], paths: readonly (r
       return output;
     }
     const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) throw new TypeError('memo-dom: services and class instances cannot be page binding inputs');
+    if (prototype !== Object.prototype && prototype !== null) throw new TypeError('auwla: services and class instances cannot be page binding inputs');
     const output: Record<string, unknown> = Object.create(null);
     for (const [key,child] of node.children) {
       const descriptor = Object.getOwnPropertyDescriptor(value,key);
-      if (descriptor && !('value' in descriptor)) throw new TypeError('memo-dom: page inputs cannot invoke getters');
+      if (descriptor && !('value' in descriptor)) throw new TypeError('auwla: page inputs cannot invoke getters');
       output[String(key)]=project(descriptor?.value,child);
     }
     return output;

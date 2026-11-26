@@ -11,7 +11,7 @@ export default {
 ```
 
 ```sh
-memoized-dom package
+auwla package
 ```
 
 The root entry may export any number of helpers and components. The tool follows
@@ -105,7 +105,7 @@ and a subpath: `store.ts` above is one module with one state however it is reach
 ### Publishing it
 
 ```sh
-memoized-dom package
+auwla package
 cd dist
 npm publish
 ```
@@ -127,7 +127,7 @@ Publish `dist`, not the project root. For the config above, the generated export
 | `my-package/tabs` | `./src/public/tabs.tsx` | `./entries/tabs.d.ts` |
 | `my-package/forms` | `./src/public/forms/index.ts` | `./entries/forms.d.ts` |
 
-`memoized-dom package` compiles the package once, so one that cannot compile never gets
+`auwla package` compiles the package once, so one that cannot compile never gets
 published. It adds the framework packages it needs as peer dependencies, including the data
 package for `$fetch`, which your source need not import. It stops if something would break
 for a user:
@@ -154,7 +154,7 @@ import { Button, count, increment } from 'my-package';
 import { Tabs } from 'my-package/tabs';
 ```
 
-The package needs the app to build it with the memoized-dom Vite plugin, since what it
+The package needs the app to build it with the auwla Vite plugin, since what it
 publishes is source.
 
 ### Developing it beside an app
@@ -191,7 +191,7 @@ dist/
   entries/                      # public subpath entries, when requested
   chunks/                       # shared implementation chunks, when needed
   .types/                       # declaration implementation graph
-  memoized-dom.package.json      # generated compiler facts, contracts and hashes
+  auwla.package.json      # generated compiler facts, contracts and hashes
 ```
 
 Publish **the generated directory**, not the project root:
@@ -230,7 +230,7 @@ JavaScript. No compiler metadata is needed in the source manifest.
 ## Options in the same file
 
 ```ts
-import type { LibraryConfig } from '@memoized-dom/vite'; // optional type assistance
+import type { LibraryConfig } from '@auwla/vite'; // optional type assistance
 
 export default {
   entry: './src/index.ts',

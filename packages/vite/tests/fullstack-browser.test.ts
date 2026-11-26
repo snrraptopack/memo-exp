@@ -6,7 +6,7 @@ import puppeteer, { type Browser } from 'puppeteer-core';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createDevServer } from '../src/dev';
 import type { NativeDevServer } from '../src/dev';
-import memoizedDom from '../src';
+import auwla from '../src';
 
 const repository = resolve(import.meta.dirname, '../../..');
 const runtime = resolve(repository, 'packages/runtime/src/index.ts');
@@ -15,13 +15,14 @@ const runtimeHydrate = resolve(repository, 'packages/runtime/src/hydrate.ts');
 const runtimeServer = resolve(repository, 'packages/runtime/src/server.ts');
 const data = resolve(repository, 'packages/data/src/index.ts');
 const dataInternal = resolve(repository, 'packages/data/src/internal.ts');
+const dataJsonLoss = resolve(repository, 'packages/data/src/json-loss.ts');
 const router = resolve(repository, 'packages/router/src/index.ts');
 const routerInternal = resolve(repository, 'packages/router/src/internal.ts');
 const serverIndex = resolve(repository, 'packages/server/src/index.ts');
 const serverRouter = resolve(repository, 'packages/server/src/http-router.ts');
 
 function chromeExecutable(): string | null {
-  const configured = process.env.MMD_CHROME_PATH;
+  const configured = process.env.AUWLA_CHROME_PATH;
   const candidates = [
     configured,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -59,11 +60,11 @@ describe('fullstack browser integration', () => {
       return;
     }
 
-    fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-fullstack-browser-'));
+    fixture = await mkdtemp(join(tmpdir(), 'auwla-fullstack-browser-'));
     const functions = resolve(fixture, 'server/functions');
     await mkdir(functions, { recursive: true });
     await writeFile(resolve(fixture, 'server/define.ts'), `
-      import { createDefine } from '@memoized-dom/server';
+      import { createDefine } from '@auwla/server';
       export const define = createDefine();
     `);
     await writeFile(resolve(fixture, 'index.html'), `
@@ -118,8 +119,8 @@ describe('fullstack browser integration', () => {
     `);
     await writeFile(resolve(fixture, 'App.tsx'), `
       import { getStories, getStory, postVote } from '#server-functions';
-      import { $read, $track } from '@memoized-dom/data';
-      import { route } from '@memoized-dom/router';
+      import { $read, $track } from '@auwla/data';
+      import { route } from '@auwla/router';
       export function App() {
         let selectedId = null as number | null;
         let lastVote = null as { id: number; votes: number } | null;
@@ -176,13 +177,13 @@ describe('fullstack browser integration', () => {
       }
     `);
     await writeFile(resolve(fixture, 'main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App';
       import './styles.css';
       mount('root', App);
     `);
     await writeFile(resolve(fixture, 'server.ts'), `
-      import { serve } from '@memoized-dom/server';
+      import { serve } from '@auwla/server';
       import { App } from './App';
       import { define } from './server/define';
       const app = serve({ define });
@@ -197,19 +198,20 @@ describe('fullstack browser integration', () => {
       logLevel: 'silent',
       resolve: {
         alias: [
-          { find: '@memoized-dom/runtime/server', replacement: runtimeServer },
-          { find: '@memoized-dom/runtime/hot', replacement: runtimeHot },
-          { find: '@memoized-dom/runtime/hydrate', replacement: runtimeHydrate },
-          { find: '@memoized-dom/runtime', replacement: runtime },
-          { find: '@memoized-dom/data/internal', replacement: dataInternal },
-          { find: '@memoized-dom/data', replacement: data },
-          { find: '@memoized-dom/router/internal', replacement: routerInternal },
-          { find: '@memoized-dom/router', replacement: router },
-          { find: '@memoized-dom/server/router', replacement: serverRouter },
-          { find: '@memoized-dom/server', replacement: serverIndex },
+          { find: '@auwla/runtime/server', replacement: runtimeServer },
+          { find: '@auwla/runtime/hot', replacement: runtimeHot },
+          { find: '@auwla/runtime/hydrate', replacement: runtimeHydrate },
+          { find: '@auwla/runtime', replacement: runtime },
+          { find: '@auwla/data/internal', replacement: dataInternal },
+          { find: '@auwla/data/json-loss', replacement: dataJsonLoss },
+          { find: '@auwla/data', replacement: data },
+          { find: '@auwla/router/internal', replacement: routerInternal },
+          { find: '@auwla/router', replacement: router },
+          { find: '@auwla/server/router', replacement: serverRouter },
+          { find: '@auwla/server', replacement: serverIndex },
         ],
       },
-      plugins: [memoizedDom({
+      plugins: [auwla({
         clientEntry: 'main.ts',
         serverEntry: 'server.ts',
         server: 'server',
@@ -224,9 +226,9 @@ describe('fullstack browser integration', () => {
     expect(html).toContain('Activity panel');
     expect(html).not.toContain('Board panel');
     expect(html).toContain(
-      '<link rel="stylesheet" href="/styles.css" data-memoized-dom-dev>',
+      '<link rel="stylesheet" href="/styles.css" data-auwla-dev>',
     );
-    expect(html.indexOf('data-memoized-dom-dev')).toBeLessThan(
+    expect(html.indexOf('data-auwla-dev')).toBeLessThan(
       html.indexOf('</head>'),
     );
 

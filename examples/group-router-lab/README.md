@@ -13,7 +13,7 @@ bunx vite --config examples/group-router-lab/vite.config.ts
 Open the root URL printed by Vite. Direct visits to the nested routes also work.
 
 To run the real-browser smoke checks (requires installed Chrome/Chromium, or
-`MMD_BROWSER_PATH`):
+`AUWLA_BROWSER_PATH`):
 
 ```powershell
 node examples/group-router-lab/tests/browser.mjs

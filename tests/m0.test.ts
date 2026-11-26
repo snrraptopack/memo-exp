@@ -7,7 +7,7 @@ import {
   register,
   unregister,
   _internals,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 import { Counter } from './fixtures/hand-compiled/counter';
 
 describe('M0 kernel', () => {

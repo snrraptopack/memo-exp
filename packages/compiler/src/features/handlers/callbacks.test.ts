@@ -12,7 +12,7 @@ describe('a handed-out callback keeps what other features put in its body', () =
     // that body with the authored one, so the records were used but never declared.
     const output = compileModules({
       './App.tsx': `
-        import { $fetch } from '@memoized-dom/data';
+        import { $fetch } from '@auwla/data';
         import { register, wrap } from 'lib';
         register({ prepare: wrap(async (state, read) => {
           const result = await read($fetch('/api/items'));

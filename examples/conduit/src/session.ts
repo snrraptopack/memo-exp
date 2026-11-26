@@ -1,4 +1,4 @@
-import { $read, $track } from '@memoized-dom/data';
+import { $read, $track } from '@auwla/data';
 import { getMe, logout } from '#server-functions';
 
 /** The signed-in reader, shared by every page. */

@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/utils",
+  "name": "@auwla/utils",
   "version": "0.0.1",
-  "description": "Optional utilities for memoized-dom applications",
+  "description": "Optional utilities for auwla applications",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -14,7 +14,7 @@
       "default": "./dist/src/index.ts"
     }
   },
-  "memoized-dom": {
+  "auwla": {
     "source": true
   },
   "scripts": {
@@ -22,7 +22,7 @@
     "test": "bun test --isolate ./tests && bun check -p tsconfig.test.json"
   },
   "peerDependencies": {
-    "@memoized-dom/data": "workspace:*"
+    "@auwla/data": "workspace:*"
   },
   "engines": {
     "node": ">=24.11.0"

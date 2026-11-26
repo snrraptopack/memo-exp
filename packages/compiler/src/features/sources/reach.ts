@@ -1227,9 +1227,9 @@ function evaluatesNothingUnknown(module: Module): boolean {
   return nothing;
 }
 
-/** Framework packages: their exports are known and create sources only through `@memoized-dom/data`. */
+/** Framework packages: their exports are known and create sources only through `@auwla/data`. */
 function isFramework(specifier: string): boolean {
-  return specifier.startsWith('@memoized-dom/');
+  return specifier.startsWith('@auwla/');
 }
 
 /**
@@ -1288,7 +1288,7 @@ function frameworkValueCall(module: Module, call: Node): boolean {
 
 /**
  * A callee imported from a framework package other than the data package, by its specifier. A
- * server build compiles the entry's `@memoized-dom/server` as a generated module wrapping the
+ * server build compiles the entry's `@auwla/server` as a generated module wrapping the
  * package's `serve()` (`server/application.ts`), which `frameworkImport` no longer counts.
  */
 function namesFramework(module: Module, callee: Node): boolean {
@@ -1299,7 +1299,7 @@ function namesFramework(module: Module, callee: Node): boolean {
 }
 
 function isDataPackage(specifier: string): boolean {
-  return specifier === '@memoized-dom/data' || specifier.startsWith('@memoized-dom/data/');
+  return specifier === '@auwla/data' || specifier.startsWith('@auwla/data/');
 }
 
 /** A call to a framework export other than the data package's. */
@@ -1307,5 +1307,5 @@ function frameworkImport(module: Module, callee: Node): boolean {
   const value = unwrap(callee as Expression);
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const specifier = binding === null ? null : frameworkPackage(binding);
-  return specifier !== null && !specifier.startsWith('@memoized-dom/data');
+  return specifier !== null && !specifier.startsWith('@auwla/data');
 }

@@ -1,4 +1,4 @@
-import { json } from '@memoized-dom/server';
+import { json } from '@auwla/server';
 import { emailConfigured } from '../email/resend';
 import { authConfigured, getAuth } from './auth';
 import { authRequest, isSameOrigin, originRefused, refuse } from './request';

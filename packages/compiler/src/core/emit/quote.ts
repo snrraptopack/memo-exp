@@ -17,7 +17,7 @@ export function statements(code: string, holes: Readonly<Record<string, Hole>> =
   if (template === undefined) {
     const result = parse(code, { lang: 'js', sourceType: 'module' });
     if (result.diagnostics.length > 0) {
-      throw new Error(`memo-dom: emitter snippet does not parse: ${result.diagnostics[0]!.message}\n${code}`);
+      throw new Error(`auwla: emitter snippet does not parse: ${result.diagnostics[0]!.message}\n${code}`);
     }
     template = result.program.body as Statement[];
     // Offsets into the snippet are no place in any module. Zero, as for a node built with `b`,
@@ -33,13 +33,13 @@ export function statements(code: string, holes: Readonly<Record<string, Hole>> =
 
 export function statement(code: string, holes: Readonly<Record<string, Hole>> = {}): Statement {
   const [only, ...rest] = statements(code, holes);
-  if (only === undefined || rest.length > 0) throw new Error(`memo-dom: expected one statement in snippet\n${code}`);
+  if (only === undefined || rest.length > 0) throw new Error(`auwla: expected one statement in snippet\n${code}`);
   return only;
 }
 
 export function expression(code: string, holes: Readonly<Record<string, Hole>> = {}): Expression {
   const only = statement(`(${code});`, holes);
-  if (!is.ExpressionStatement(only)) throw new Error(`memo-dom: expected an expression snippet\n${code}`);
+  if (!is.ExpressionStatement(only)) throw new Error(`auwla: expected an expression snippet\n${code}`);
   let value = only.expression;
   while (is.ParenthesizedExpression(value)) value = value.expression;
   return value;
@@ -90,7 +90,7 @@ function fillCopy(value: unknown, holes: Readonly<Record<string, Hole>>, code: s
   if (node.type === 'Identifier' && typeof node.name === 'string' && node.name.startsWith('$$')) {
     const name = node.name.slice(2);
     const hole = holes[name];
-    if (hole === undefined) throw new Error(`memo-dom: emitter snippet has no value for $$${name}\n${code}`);
+    if (hole === undefined) throw new Error(`auwla: emitter snippet has no value for $$${name}\n${code}`);
     return typeof hole === 'string' ? identifier(hole) : hole;
   }
   const output: Record<string, unknown> = {};

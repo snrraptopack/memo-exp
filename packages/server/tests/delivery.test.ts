@@ -20,7 +20,7 @@ let fixture: CompiledTiers;
 
 beforeAll(async () => {
   fixture = await compileFixture('delivery-app', `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
 
     function Pending() {
       return <p class="pending">Loading</p>;
@@ -90,10 +90,10 @@ describe('SSR delivery', () => {
     harness.release();
     const rest = await readAll(reader);
     // The root by its component's key, then the numbered elements of the render (the compiler).
-    expect(rest).toMatch(/^<!--mmd:r:\.\/delivery-app\.tsx#App-->(?:<!--[^>]*-->)*<main>(?:<!--[^>]*-->)*<h1>/);
+    expect(rest).toMatch(/^<!--aw:r:\.\/delivery-app\.tsx#App-->(?:<!--[^>]*-->)*<main>(?:<!--[^>]*-->)*<h1>/);
     expect(rest).toContain('Ada');
     expect(rest).not.toContain('class="pending"');
-    expect(rest).toContain('<script type="application/mmd+json"');
+    expect(rest).toContain('<script type="application/aw+json"');
     expect(rest.endsWith('</body>')).toBe(true);
     await waitFor(async () => expect(await (() => harness.reports.map(report => report.outcome))())
       .toEqual(['complete']));
@@ -106,13 +106,13 @@ describe('SSR delivery', () => {
 
     const html = await response.text();
     expect(html).toBe(TEMPLATE.replace('<!--ssr-outlet-->', ''));
-    expect(html).not.toContain('mmd:r:');
+    expect(html).not.toContain('aw:r:');
     expect(harness.reports.map(report => report.outcome)).toEqual(['deadline']);
     expect(harness.apiSignals[0]!.aborted).toBe(true);
   });
 
   it('shows a failed render where the page would have been, when a development host says how', async () => {
-    const key = Symbol.for('memoized-dom:development-render-failure');
+    const key = Symbol.for('auwla:development-render-failure');
     const seen: string[] = [];
     Reflect.set(globalThis, key, (error: unknown, url: URL) => {
       seen.push(`${url.pathname}: ${(error as Error).name}`);
@@ -182,7 +182,7 @@ describe('SSR delivery', () => {
     const html = await response.text();
     expect(html).toContain('class="pending"');
     expect(html).not.toContain('<!--');
-    expect(html).not.toContain('application/mmd+json');
+    expect(html).not.toContain('application/aw+json');
     expect(response.headers.get('server-timing')).toMatch(/^ssr;dur=[\d.]+;desc="shell"$/);
     expect(harness.reports.map(report => [report.delivery, report.outcome]))
       .toEqual([['buffer', 'shell']]);

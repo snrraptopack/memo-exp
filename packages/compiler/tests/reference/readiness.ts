@@ -34,7 +34,7 @@ export function captureModuleRead(module: Module, binding: Binding, value: Expre
   return runtimeCall('$captureRead', [stringLiteral(key), thunk(value)]);
 }
 
-/** Whether `node` calls `name` imported from `@memoized-dom/data` (under any local name). */
+/** Whether `node` calls `name` imported from `@auwla/data` (under any local name). */
 export function isDataCall(module: Module, node: Node, name: string): boolean {
   if (!is.CallExpression(node) || !is.Identifier(node.callee)) return false;
 
@@ -44,7 +44,7 @@ export function isDataCall(module: Module, node: Node, name: string): boolean {
   if (!is.ImportSpecifier(specifier) || !isNamed(specifier.imported, name)) return false;
 
   const imported = module.parentOf(specifier);
-  return is.ImportDeclaration(imported) && imported.source.value === '@memoized-dom/data';
+  return is.ImportDeclaration(imported) && imported.source.value === '@auwla/data';
 }
 
 export interface SourceUses {
@@ -1071,7 +1071,7 @@ export function rewriteDataImports(module: Module, runtimeUrl: string): void {
   const supported = new Set(['$fetch', '$read', '$track', '$forms', 'Group']);
 
   module.program.body = module.program.body.flatMap((statement) => {
-    if (!is.ImportDeclaration(statement) || statement.source.value !== '@memoized-dom/data') return [statement];
+    if (!is.ImportDeclaration(statement) || statement.source.value !== '@auwla/data') return [statement];
 
     const reference = statement.specifiers.filter((specifier) => {
       return is.ImportSpecifier(specifier) && is.Identifier(specifier.imported) && supported.has(specifier.imported.name);

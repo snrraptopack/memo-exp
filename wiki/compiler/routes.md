@@ -52,7 +52,7 @@ route region gets the same tracking, adoption and delivery as any conditional:
 | `features/routes/lower.ts` | The text edits, the table and the `route:context` prop |
 | `features/routes/base.ts` | The `base` option: checked, `/app/` read as `/app`, and written in front of a link (below, "Base path") |
 | `features/routes/patterns.ts` | Pattern rules: leading `/`, no query/hash/empty segment, terminal `*`, unique params |
-| `features/routes/declarations.ts` | `.memoized/routes.d.ts` from the full patterns (below, "Route types"); tested in `declarations.test.ts` |
+| `features/routes/declarations.ts` | `.auwla/routes.d.ts` from the full patterns (below, "Route types"); tested in `declarations.test.ts` |
 | `features/routes/routed.ts` | `$routed` calls: their checks, server classification and the sources they make |
 | `features/routes/routes.test.ts` | Output shape and every compile error, routes and `$routed` |
 | `features/routes/routed.dom.test.ts` | Sources made inside a preparation are settled before it caches or returns them |
@@ -82,7 +82,7 @@ parameter to every route-owning component.
 
 ## Reading the route
 
-`route` (`@memoized-dom/router`) is a facade whose getters report a read of one field
+`route` (`@auwla/router`) is a facade whose getters report a read of one field
 (`trackRouteRead`). A navigation publishes the key of each field whose value changed, so
 `route.params.id` runs again when the params change and not when only the hash does. `params`,
 `matches` and `matched` compare by value. `query` is one field, compared by the search string: a
@@ -135,12 +135,12 @@ Checked on 2026-11-14 with real builds and the real server, no new code needed:
 
 - **the compiler's Bun plugin** (`packages/jsx-plus/tests/server.test.ts`, the directory app):
   the server renders `/people/2` with the value its preparation read from `#server/people`. A
-  link click in the client sends `POST /_memoized/routed`. A client that starts on a
+  link click in the client sends `POST /_aw/routed`. A client that starts on a
   server-rendered `/people/1` adopts the page with the value the server prepared: no request,
   and its nodes stay. Coming back to it later is a navigation, which asks again. Both optimization
   modes.
 - **`packages/vite`** (`tests/next-plugin.test.ts`): the built server
-  renders the page with its prepared value and answers `/_memoized/routed`. The client's chunks
+  renders the page with its prepared value and answers `/_aw/routed`. The client's chunks
   hold the endpoint and not the server-only module's data.
 
 ## A lazy route's styles
@@ -262,13 +262,13 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
 
 ## Route types
 
-`.memoized/routes.d.ts` gives the router's `RouteTable` the app's full patterns, so TypeScript checks
+`.auwla/routes.d.ts` gives the router's `RouteTable` the app's full patterns, so TypeScript checks
 `route-to` and `navigate` against routes the app has: each pattern's `input` (what building a link
 takes) and `params` (what the router reads back, always text). The route lowering reports every full
 pattern, sorted and once each (`CompiledModules.routes`); `routeDeclarations` makes the file's text
 and the application gives it as `ApplicationBuild.routeDeclarations`: null when the app has no
 routes, undefined when the client failed to build, so a tool keeps the file it has. A tool only
-writes the text (`../rules.md`, rule 17); `memoized-dom types` asks the Vite plugin to build for it.
+writes the text (`../rules.md`, rule 17); `auwla types` asks the Vite plugin to build for it.
 
 ## Rules
 

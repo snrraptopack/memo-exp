@@ -18,7 +18,7 @@ describe('diagnostics', () => {
     expect(diagnostic!.path).toBe('./Row.tsx');
     expect(diagnostic!.line).toBe(1);
     expect(diagnostic!.column).toBeGreaterThan(0);
-    expect(diagnostic!.message).not.toStartWith('memo-dom:');
+    expect(diagnostic!.message).not.toStartWith('auwla:');
     expect(diagnostic!.message).toContain('<Row>');
   });
 

@@ -87,7 +87,7 @@ it('numbers clones, root by root for several roots, and does not count building 
 it('takes a server node that fits, resetting its static parts, and makes a new one otherwise', () => {
   runWithApplicationRuntime(createApplicationRuntime(), () => {
     const host = document.createElement('div');
-    host.innerHTML = '<!--mmd:r:App--><!--[0--><p class="stale" title="t">old<!--extra--></p><!--[1--><section></section><!--/mmd-->';
+    host.innerHTML = '<!--aw:r:App--><!--[0--><p class="stale" title="t">old<!--extra--></p><!--[1--><section></section><!--/aw-->';
     const server = host.querySelector('p');
     const cache = createTemplateCache([['p', 0, 'x', null]]);
     runWithRenderEnvironment({ document: document as unknown as DocumentLike }, () => {
@@ -110,7 +110,7 @@ it('keeps a scrolled element where it was while its nodes are detached and taken
   runWithApplicationRuntime(createApplicationRuntime(), () => {
     const host = document.createElement('div');
     document.body.append(host);
-    host.innerHTML = '<!--mmd:r:App--><!--[0--><ul><li>a</li></ul><!--/mmd-->';
+    host.innerHTML = '<!--aw:r:App--><!--[0--><ul><li>a</li></ul><!--/aw-->';
     const list = host.querySelector('ul')!;
     list.scrollTop = 40;
     const cache = createTemplateCache([['ul', 0, ['li', 0, 'a']]]);
@@ -151,7 +151,7 @@ it('keeps CSS animations where they were while their elements are detached and t
     const host = document.createElement('div');
     const outside = document.createElement('aside');
     document.body.append(host, outside);
-    host.innerHTML = '<!--mmd:r:App--><!--[0--><h1><span>a</span></h1><!--/mmd-->';
+    host.innerHTML = '<!--aw:r:App--><!--[0--><h1><span>a</span></h1><!--/aw-->';
     const heading = host.querySelector('h1')!;
     const word = host.querySelector('span')!;
     const animations = fakeAnimations(document);

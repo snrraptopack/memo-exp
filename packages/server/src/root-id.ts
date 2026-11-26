@@ -1,4 +1,4 @@
-import { rootFactoryStore } from '@memoized-dom/runtime/server';
+import { rootFactoryStore } from '@auwla/runtime/server';
 
 /** A compiled application root factory: `function App(_id, _parent)`. */
 export type ServerComponent = (id: string, parent: null) => Node;
@@ -12,7 +12,7 @@ export type ServerComponent = (id: string, parent: null) => Node;
 export function serverRootId(component: ServerComponent): string {
   const root = rootFactoryStore().get(component);
   if (!root) {
-    throw new Error('memoized-dom: server render received a component that is not a compiled application root');
+    throw new Error('auwla: server render received a component that is not a compiled application root');
   }
   return root.id;
 }

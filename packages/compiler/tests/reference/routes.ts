@@ -54,7 +54,7 @@ interface Call {
 }
 
 export function lowerReferenceRoutes(sources: Readonly<Record<string, string>>, resolve: Resolve): Record<string, string> {
-  const usesRoutes = (source: string) => /\sroute(?:-to)?\s*=|\$routed\b/.test(source) || source.includes('@memoized-dom/router');
+  const usesRoutes = (source: string) => /\sroute(?:-to)?\s*=|\$routed\b/.test(source) || source.includes('@auwla/router');
   if (!Object.values(sources).some(usesRoutes)) return { ...sources };
 
   const modules = Object.entries(sources).map(([path, source]) => parseModule(path, source, resolve));
@@ -207,7 +207,7 @@ export function lowerReferenceRoutes(sources: Readonly<Record<string, string>>, 
 function followRouteReads(module: Parsed): void {
   const locals = new Set<string>();
   for (const statement of module.program.body) {
-    if (!is.ImportDeclaration(statement) || statement.source.value !== '@memoized-dom/router') continue;
+    if (!is.ImportDeclaration(statement) || statement.source.value !== '@auwla/router') continue;
     for (const specifier of statement.specifiers) {
       if (!is.ImportSpecifier(specifier)) continue;
       const imported = is.Identifier(specifier.imported) ? specifier.imported.name : String(specifier.imported.value);

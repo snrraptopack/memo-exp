@@ -7,7 +7,7 @@ import puppeteer from 'puppeteer-core';
 import { closeBrowser } from '../../../test-support/browser';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createBuilder, createLogger } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 import { waitFor } from '../../../test-support/helpers';
 
@@ -24,15 +24,15 @@ const component = (label: string) => `export function App() {
   return <main><h1>${label}</h1><button onClick={() => count++}>{count}</button></main>;
 }`;
 const backend = (label: string) => `import { Hono } from 'hono';
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { App } from './src/App';
 import { define } from './server/define';
-const mmd = serve({ define });
-mmd.get('/api/framework', context => ({ label: '${label}', nativePort: context.platform?.port }));
-mmd.ssr(App);
+const aw = serve({ define });
+aw.get('/api/framework', context => ({ label: '${label}', nativePort: context.platform?.port }));
+aw.ssr(App);
 const backend = new Hono();
 backend.get('/api/native', c => c.json({ label: '${label}', bun: Bun.version, port: c.env.port }));
-backend.all('*', c => mmd.fetch(c.req.raw, { platform: c.env }));
+backend.all('*', c => aw.fetch(c.req.raw, { platform: c.env }));
 export default backend;`;
 
 async function project(): Promise<string> {
@@ -44,10 +44,10 @@ async function project(): Promise<string> {
   await mkdir(join(fixture, 'public'));
   await writeFile(join(fixture, 'public/robots.txt'), 'User-agent: *');
   await writeFile(join(fixture, 'index.html'), '<!doctype html><html><head><title>Native host</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-  await writeFile(join(fixture, 'src/main.ts'), `import './style.css'; import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`);
+  await writeFile(join(fixture, 'src/main.ts'), `import './style.css'; import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`);
   await writeFile(join(fixture, 'src/style.css'), 'h1 { color: rgb(12, 34, 56); }');
   await writeFile(join(fixture, 'src/App.tsx'), component('Before'));
-  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server';
+  await writeFile(join(fixture, 'server/define.ts'), `import { createDefine } from '@auwla/server';
 export const define = createDefine<Record<string, never>, { port: number }>();`);
   await writeFile(join(fixture, 'server.ts'), backend('before'));
   await writeFile(join(fixture, 'server/functions/greeting.ts'), `import { define } from '../define';
@@ -63,7 +63,7 @@ describe('backend-owned fullstack integration', () => {
       export function App() { return <h1>"Styled on first paint"</h1>; }
     `);
     await writeFile(join(root, 'src/main.ts'), `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { App } from './App.auwla';
       mount('root', App);
     `);
@@ -71,7 +71,7 @@ describe('backend-owned fullstack integration', () => {
 
     development = await createDevServer({
       root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { port: 0 },
     });
     const html = await (await fetch(development.origin)).text();
@@ -83,7 +83,7 @@ describe('backend-owned fullstack integration', () => {
     });
     expect(stylesheet.status).toBe(200);
     expect(stylesheet.headers.get('content-type')).toContain('text/css');
-    expect(await stylesheet.text()).toMatch(/h1:where\(\[data-mmd-s-.*12, 34, 56/);
+    expect(await stylesheet.text()).toMatch(/h1:where\(\[data-aw-s-.*12, 34, 56/);
   }, 30_000);
 
   it('disposes initialized application services when the native listener cannot start', async () => {
@@ -94,7 +94,7 @@ describe('backend-owned fullstack integration', () => {
     const occupied = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('Occupied') });
     try {
       await expect(createDevServer({ root, configFile: false, logLevel: 'silent',
-        plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+        plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
         server: { port: occupied.port } })).rejects.toThrow();
       expect(await readFile(marker, 'utf8')).toBe('closed');
     } finally { await occupied.stop(true); }
@@ -103,7 +103,7 @@ describe('backend-owned fullstack integration', () => {
   it('runs Hono on native Bun, installs nested SSR/functions/assets, and reloads server modules', async () => {
     const root = await project();
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
     expect(development.runtime).toBe('bun');
     const origin = development.origin;
     const native = await (await fetch(origin + '/api/native')).json();
@@ -112,7 +112,7 @@ describe('backend-owned fullstack integration', () => {
     const html = await (await fetch(origin)).text();
     expect(html).toContain('<h1>Before</h1>');
     expect(html).toContain('/@vite/client');
-    expect(html).toContain('data-memoized-dom-dev');
+    expect(html).toContain('data-auwla-dev');
     expect((await fetch(origin + '/src/main.ts')).headers.get('content-type')).toContain('javascript');
     expect(await (await fetch(origin + '/_fn/greeting/greeting?name=Ada')).json()).toEqual({ greeting: 'Hello Ada' });
     const toolingAddress = development.vite.httpServer!.address();
@@ -135,7 +135,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
     }
   }, 60_000);
 
-  const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+  const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
     .find((path): path is string => !!path && existsSync(path));
 
   it.skipIf(!chrome)('opens a new server-prepared route after overlapping dev edits', async () => {
@@ -150,7 +150,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
     let serverSawRouteEdit = false;
     development = await createDevServer({
       root, configFile: false, logLevel: 'silent', server: { port: 0 },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' }), {
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' }), {
         name: 'overlap-dev-edits',
         enforce: 'post',
         async hotUpdate(update) {
@@ -198,7 +198,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       await page.waitForFunction(() => document.documentElement.dataset.clientEdit === 'done');
       const [preparation] = await Promise.all([
         page.waitForResponse(response => response.request().method() === 'POST'
-          && new URL(response.url()).pathname === '/_memoized/routed', { timeout: 10_000 }),
+          && new URL(response.url()).pathname === '/_aw/routed', { timeout: 10_000 }),
         page.click('a[href="/drafts"]'),
       ]);
       expect(preparation.status()).toBe(200);
@@ -213,7 +213,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
   it.skipIf(!chrome)('hydrates and updates components and CSS without a browser reload on native Bun', async () => {
     const root = await project();
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
     const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
     try {
       const page = await browser.newPage();
@@ -248,7 +248,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
     export function dispose() { (globalThis[${JSON.stringify(key)}] ??= []).push('${version}'); }`;
     await writeFile(join(root, 'server.ts'), streamBackend('old'));
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
     const stream = await fetch(development.origin + '/stream');
     const reader = stream.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe('old:start');
@@ -270,13 +270,13 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       export const observe=define.function({get:async()=>({label:'${label}'}),live:()=>['demo']});`;
     await writeFile(filename, source('before'));
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
     const origin = development.origin;
     const url = origin + '/_fn/greeting/observe';
     const connect = () => transport === 'direct'
-      ? fetch(url, { headers: { 'x-mmd-stream': 'live' } })
-      : fetch(origin + '/_memoized/live', { method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-mmd-multiplex': '1', origin },
+      ? fetch(url, { headers: { 'x-aw-stream': 'live' } })
+      : fetch(origin + '/_aw/live', { method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', origin },
         body: JSON.stringify({ version: 1, revision: 1, subscribe: [{ id: 'notes', url, page: false }], unsubscribe: [] }) });
     const readLabel = async (reader: ReadableStreamDefaultReader<Uint8Array>, label: string) => {
       let text = '';
@@ -313,7 +313,7 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       websocket: { message(socket, message) { socket.send(socket.data.label + ':' + message); } }
     };`);
     development = await createDevServer({ root, configFile: false, logLevel: 'silent',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })], server: { port: 0 } });
     const socket = new WebSocket(development.origin.replace('http:', 'ws:'));
     try {
       const message = new Promise<string>((done, reject) => {
@@ -328,17 +328,17 @@ export const greeting = define.function({ get: async (_context, name: string) =>
   it('runs actual Node in development and production with native request bindings and server HMR', async () => {
     const root = await project();
     const source = (label: string) => `import { Hono } from 'hono';
-      import { serve } from '@memoized-dom/server'; import { App } from './src/App';
+      import { serve } from '@auwla/server'; import { App } from './src/App';
       import { define } from './server/define';
       const app = serve({ define }); app.ssr(App);
       const backend = new Hono();
       backend.get('/api/native', c => c.json({ label: '${label}', node: process.versions.node, method: c.env.incoming.method }));
       backend.all('*', c => app.fetch(c.req.raw, { platform: c.env })); export default backend;`;
     await writeFile(join(root, 'server.ts'), source('before'));
-    await writeFile(join(root, 'launch.mjs'), `import { createDevServer } from '@memoized-dom/vite/dev';
-      import memoizedDom from '@memoized-dom/vite';
+    await writeFile(join(root, 'launch.mjs'), `import { createDevServer } from '@auwla/vite/dev';
+      import auwla from '@auwla/vite';
       const server = await createDevServer({ root: import.meta.dirname, configFile: false, logLevel: 'silent',
-        plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'node' })], server: { port: 0 } });
+        plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'node' })], server: { port: 0 } });
       console.log(JSON.stringify({ origin: server.origin, runtime: server.runtime }));
       process.on('SIGTERM', async () => { await server.close(); process.exit(0); });`);
     const child = spawn('node', [join(root, 'launch.mjs')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -362,8 +362,8 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       "export default { port: 0, hostname: '127.0.0.1', fetch: backend.fetch };"));
     await (await createBuilder({ root, configFile: false, logLevel: 'silent',
       resolve: { preserveSymlinks: true },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'node' })] })).buildApp();
-    expect(await readFile(join(root, 'dist/server.js'), 'utf8')).not.toMatch(/['"]@memoized-dom\/adapters(?:\/|['"])/);
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'node' })] })).buildApp();
+    expect(await readFile(join(root, 'dist/server.js'), 'utf8')).not.toMatch(/['"]@auwla\/adapters(?:\/|['"])/);
     const production = spawn('node', [join(root, 'dist/server.js')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     output = ''; errors = '';
     production.stdout.on('data', chunk => { output += chunk.toString(); });
@@ -391,15 +391,15 @@ export const greeting = define.function({ get: async (_context, name: string) =>
     const logger = createLogger('silent');
     logger.warn = message => { warned.push(message); };
     await (await createBuilder({ root, configFile: false, customLogger: logger, resolve: { preserveSymlinks: true },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] })).buildApp();
-    const warnings = warned.filter(message => message.startsWith('memo-dom: warning:'));
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] })).buildApp();
+    const warnings = warned.filter(message => message.startsWith('auwla: warning:'));
     expect(warnings).toEqual([expect.stringContaining('`document` is read while App renders')]);
     expect(warnings[0]).toEndWith('(./src/App.tsx:2:21)');
   }, 60_000);
 
   it.each(['hono', 'serve'])('builds a movable %s backend with production SSR and assets without user installation', async kind => {
     const root = await project();
-    if (kind === 'serve') await writeFile(join(root, 'server.ts'), `import { serve } from '@memoized-dom/server';
+    if (kind === 'serve') await writeFile(join(root, 'server.ts'), `import { serve } from '@auwla/server';
       import { App } from './src/App';
       import { define } from './server/define';
       const app = serve({ define }); app.ssr(App);
@@ -409,12 +409,12 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       // Installed packages are externalized by default. Keep their paths in
       // node_modules so this covers that case instead of workspace linking.
       resolve: { preserveSymlinks: true },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] });
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] });
     await builder.buildApp();
     const moved = join(root, 'relocated');
     await cp(join(root, 'dist'), moved, { recursive: true });
     await rm(join(root, 'dist'), { recursive: true, force: true });
-    expect(await readFile(join(moved, 'server.js'), 'utf8')).not.toMatch(/['"]@memoized-dom\/adapters(?:\/|['"])/);
+    expect(await readFile(join(moved, 'server.js'), 'utf8')).not.toMatch(/['"]@auwla\/adapters(?:\/|['"])/);
     const { default: application } = await import(/* @vite-ignore */ pathToFileURL(join(moved, 'server.js')).href);
     const listener = Bun.serve({ port: 0, fetch: application.fetch });
     try {

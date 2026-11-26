@@ -3,10 +3,10 @@
   "compilerOptions": {
     "incremental": false,
     "noEmit": true,
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "paths": {
-      "@memoized-dom/compiler/jsx": ["./src/jsx-types.ts"],
-      "@memoized-dom/compiler/jsx-runtime": ["./src/jsx-runtime.ts"]
+      "@auwla/compiler/jsx": ["./src/jsx-types.ts"],
+      "@auwla/compiler/jsx-runtime": ["./src/jsx-runtime.ts"]
     }
   },
   "include": ["src/jsx-types.ts", "src/jsx-runtime.ts", "src/jsx/dom-types.ts", "tests/jsx-types"]

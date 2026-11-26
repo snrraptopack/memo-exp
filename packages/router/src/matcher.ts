@@ -1,5 +1,5 @@
 /**
- * @fileoverview High-throughput Radix Segment Trie route matcher for @memoized-dom/router.
+ * @fileoverview High-throughput Radix Segment Trie route matcher for @auwla/router.
  *
  * Implements an O(path_depth) hierarchical search tree for multi-route tables:
  * - Specificity priority: Exact Static Segment > Dynamic Param Segment (:id) > Terminal Wildcard (*)

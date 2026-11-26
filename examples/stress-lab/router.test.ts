@@ -4,15 +4,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeAll, beforeEach, expect, it } from 'bun:test';
-import { compileModules } from '@memoized-dom/compiler';
-import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@memoized-dom/data';
-import { createRouteRuntime, setActiveRouteRuntime, type RouteRuntime } from '@memoized-dom/router';
-import { _internals, resetScheduler, setScheduler, unregister } from '@memoized-dom/runtime/testing';
+import { compileModules } from '@auwla/compiler';
+import { createDataRuntime, setActiveDataRuntime, type DataRuntime } from '@auwla/data';
+import { createRouteRuntime, setActiveRouteRuntime, type RouteRuntime } from '@auwla/router';
+import { _internals, resetScheduler, setScheduler, unregister } from '@auwla/runtime/testing';
 
 const sources = {
   './Detail.tsx': `
-    import { route } from '@memoized-dom/router';
-    import { $fetch, $track } from '@memoized-dom/data';
+    import { route } from '@auwla/router';
+    import { $fetch, $track } from '@auwla/data';
     export function Detail() {
       const data = $fetch('/detail/' + route.params.id);
       return <article id="detail"><span>{data.name}</span><b>{$track(data).pending ? 'P' : ''}{$track(data).refreshing ? 'R' : ''}</b></article>;
@@ -28,7 +28,7 @@ const sources = {
   `,
   './App.tsx': `
     import { Detail, Atomic, Prepared } from './Detail';
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     function Loading() { return <i class="loading">Loading</i>; }
     export function App() {
       return <main route="/">

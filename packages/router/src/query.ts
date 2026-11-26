@@ -1,5 +1,5 @@
 /**
- * @fileoverview High-performance query-string serialization and parsing for @memoized-dom/router.
+ * @fileoverview High-performance query-string serialization and parsing for @auwla/router.
  *
  * Designed for extreme hotpath throughput:
  * - Bypasses Web IDL URLSearchParams host object allocation.

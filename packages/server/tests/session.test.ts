@@ -19,7 +19,7 @@ let preparationSignals: AbortSignal[];
 
 beforeAll(async () => {
   data = await compileFixture('session-data', `
-    import { $fetch, Group } from '@memoized-dom/data';
+    import { $fetch, Group } from '@auwla/data';
 
     function Pending() {
       return <p class="pending">Loading</p>;
@@ -37,7 +37,7 @@ beforeAll(async () => {
     }
   `);
   routed = await compileFixture('session-routed', `
-    import { $routed } from '@memoized-dom/router';
+    import { $routed } from '@auwla/router';
 
     export function Report() {
       const page = $routed(({ signal }) => {

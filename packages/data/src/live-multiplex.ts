@@ -1,11 +1,11 @@
 /**
  * The shared live connection: every live read of one origin and one set of request headers
- * shares a single stream (`/_memoized/live`), and adds or removes itself through control
+ * shares a single stream (`/_aw/live`), and adds or removes itself through control
  * requests. Only the transport is pooled here; each read's cache, readiness and optimistic state
  * stay with its `FetchEntry`. A read the server can't serve on the shared stream, or an origin
  * without it, falls back to its own direct stream (`direct`).
  */
-import { getActiveEnvironment } from '@memoized-dom/runtime';
+import { getActiveEnvironment } from '@auwla/runtime';
 import { RequestError, canHeal, liveFrameError, toRequestError } from './errors';
 import { abortable } from './request';
 import { liveStamp } from './live-protocol';
@@ -45,7 +45,7 @@ interface Slot {
 
 class SessionExpired extends Error {}
 
-const endpoint = '/_memoized/live';
+const endpoint = '/_aw/live';
 /** Per-read and per-connection limits on frames received and not yet handled. */
 const SLOT_BYTES = 2_097_152;
 const CONNECTION_BYTES = 8_388_608;
@@ -270,7 +270,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     requestHeaders(): Headers {
       const headers = new Headers(this.headers);
       headers.set('content-type', 'application/json');
-      headers.set('x-mmd-multiplex', '1');
+      headers.set('x-aw-multiplex', '1');
       return headers;
     }
 
@@ -389,7 +389,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
               await response.body?.cancel();
               throw new RequestError('Live session rejected', { kind: 'http', status: response.status });
             }
-            if (response.headers.get('x-mmd-multiplex') !== '1') {
+            if (response.headers.get('x-aw-multiplex') !== '1') {
               await response.body?.cancel();
               throw new StreamProtocolError('Unsupported live multiplex protocol');
             }

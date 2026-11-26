@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { parse } from 'yuku';
 import { findAll } from '../../core/syntax';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
 let sequence = 0;
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 async function compile(source: string) {
-  const code = compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  const code = compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const parsed = parse(code, { lang: 'js', sourceType: 'module' });
   expect(parsed.diagnostics).toEqual([]);
   expect(findAll(parsed.program, 'TryStatement')).toHaveLength(0);

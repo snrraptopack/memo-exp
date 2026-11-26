@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { compileModulesDetailed } from '../../pipeline';
 import { htmlKeepsItsShape } from './html-shape';
 
-const MAIN = `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`;
+const MAIN = `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`;
 
 function plan(app: string, modules: Record<string, string> = {}, main = MAIN) {
   return compileModulesDetailed({ './main.ts': main, './App.tsx': app, ...modules });
@@ -149,11 +149,11 @@ describe('a page that needs the browser', () => {
       './initialize.ts': `import { shared } from './shared'; shared.label = 'after';`,
       './index.ts': `import './initialize'; export { App } from './App';`,
     };
-    const entry = `import { mount } from '@memoized-dom/runtime'; import { App } from './index'; mount('root', App);`;
+    const entry = `import { mount } from '@auwla/runtime'; import { App } from './index'; mount('root', App);`;
     const render = plan(app, modules, entry).initialRender;
     expect(render.kind === 'html' ? render.html : null).toBe('<p>after</p>');
     const renamed = { ...modules, './index.ts': `import './initialize'; export { App as Root } from './App';` };
-    const viaRename = plan(app, renamed, `import { mount } from '@memoized-dom/runtime'; import { Root } from './index'; mount('root', Root);`).initialRender;
+    const viaRename = plan(app, renamed, `import { mount } from '@auwla/runtime'; import { Root } from './index'; mount('root', Root);`).initialRender;
     expect(viaRename.kind === 'html' ? viaRename.html : null).toBe('<p>after</p>');
   });
 

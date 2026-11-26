@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import {
   createApplicationRuntime, getActiveEnvironment, prepareRequestModuleStates, runWithApplicationRuntime,
   type ApplicationRuntime,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
 const OUT = join(import.meta.dirname, '../../../tests/out/request-state');
@@ -21,7 +21,7 @@ type Exports = Record<string, (...args: unknown[]) => unknown>;
 
 function compileServer(modules: Modules, options: { serverOnly?: string[] } = {}): Modules {
   return compileModules(modules, {
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
     routedEnvironment: 'server',
     entries: Object.keys(modules),
     ...options,
@@ -200,7 +200,7 @@ describe('module state that stays shared', () => {
     // A module source is described once per process; each render follows it with its own record's
     // inputs. Describing it again per render would replace the description, as a hot update does.
     const code = compileServer({
-      './App.tsx': `import { $fetch } from '@memoized-dom/data';
+      './App.tsx': `import { $fetch } from '@auwla/data';
         export let search = 'Ada';
         export const users = $fetch('/api/users', { query: { search } });
         export function setSearch(next: string) { search = next; }

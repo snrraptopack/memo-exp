@@ -5,7 +5,7 @@
  *
  * Both builds read the same files through one host, each through its own view of it:
  *
- * - `#server-functions` is a generated barrel of facades (`./.memoized/server-functions.ts`), which
+ * - `#server-functions` is a generated barrel of facades (`./.auwla/server-functions.ts`), which
  *   call each endpoint over HTTP, in both builds. A component rendered on the server calls them
  *   as the browser does.
  * - In the client build, `#server/*` is never followed: those modules are server-only. A
@@ -14,8 +14,8 @@
  *   runtime, so it adopts the server's markup.
  * - In the server build, `#server/*` resolves into the server folder the application is given
  *   (`server.folder`; no folder is server-only by its name), and the entry's
- *   `@memoized-dom/server` import resolves to a generated module whose `serve()` installs the
- *   server function routes (`./.memoized/server-functions.server.ts`) and the tool's delivery
+ *   `@auwla/server` import resolves to a generated module whose `serve()` installs the
+ *   server function routes (`./.auwla/server-functions.server.ts`) and the tool's delivery
  *   module (the page's document and its assets, which depend on where the app runs).
  */
 import { parse, type Node } from 'yuku';
@@ -62,10 +62,10 @@ export interface ServerOptions {
   readonly functions?: string;
   /**
    * The module the server build imports for the page's document and its assets: a default export
-   * with `document(request)` and `assets(request)` (`@memoized-dom/server`, `ServerIntegration`),
+   * with `document(request)` and `assets(request)` (`@auwla/server`, `ServerIntegration`),
    * and optionally `routeStyles`, the stylesheets each lazily loaded route component's chunk
    * brings, by the client build's `routeComponents` keys. The tool supplies it. Default
-   * `virtual:memoized-dom/delivery`.
+   * `virtual:auwla/delivery`.
    */
   readonly delivery?: string;
   /**
@@ -84,13 +84,13 @@ export interface ApplicationBuild {
   /** The `#server-functions` declarations a tool writes for TypeScript; null without functions. */
   readonly declarations: string | null;
   /**
-   * `.memoized/routes.d.ts`, which types the app's route patterns for `route-to` and `navigate`
+   * `.auwla/routes.d.ts`, which types the app's route patterns for `route-to` and `navigate`
    * (`features/routes/declarations.ts`). Null when the app has no routes; undefined when the client
    * failed to build, so a tool keeps the file it has.
    */
   readonly routeDeclarations?: string | null;
   /**
-   * `.memoized/server-config.d.ts`, which types each request's `state`, `platform` and `services`
+   * `.auwla/server-config.d.ts`, which types each request's `state`, `platform` and `services`
    * from the server folder's `define` module and services (`config-declarations.ts`). Null
    * without a `define` module.
    */
@@ -104,9 +104,9 @@ export interface ApplicationBuild {
  */
 export function declarationFiles(build: ApplicationBuild): Record<string, string | null> {
   return {
-    './.memoized/server-functions.d.ts': build.declarations,
+    './.auwla/server-functions.d.ts': build.declarations,
     [SERVER_CONFIG_DECLARATIONS]: build.serverConfigDeclarations,
-    ...(build.routeDeclarations === undefined ? {} : { './.memoized/routes.d.ts': build.routeDeclarations }),
+    ...(build.routeDeclarations === undefined ? {} : { './.auwla/routes.d.ts': build.routeDeclarations }),
   };
 }
 
@@ -123,14 +123,14 @@ export interface Application {
 
 /** Where generated modules live, as project paths. */
 export const GENERATED = {
-  barrel: './.memoized/server-functions.ts',
-  registry: './.memoized/server-functions.server.ts',
-  server: './.memoized/server-application.ts',
-  socketHost: './.memoized/websocket-host.ts',
-  facades: './.memoized/functions/',
+  barrel: './.auwla/server-functions.ts',
+  registry: './.auwla/server-functions.server.ts',
+  server: './.auwla/server-application.ts',
+  socketHost: './.auwla/websocket-host.ts',
+  facades: './.auwla/functions/',
 } as const;
 
-const HYDRATE = "\nimport '@memoized-dom/runtime/hydrate';\n";
+const HYDRATE = "\nimport '@auwla/runtime/hydrate';\n";
 
 export function createApplication(options: ApplicationOptions): Application {
   const { client, server, host, ...compile } = options;
@@ -139,7 +139,7 @@ export function createApplication(options: ApplicationOptions): Application {
   const { languages } = compile;
   const clientEntry = normalizeProjectPath(client);
   const serverEntry = server === undefined ? undefined : normalizeProjectPath(server.entry);
-  const delivery = server?.delivery ?? 'virtual:memoized-dom/delivery';
+  const delivery = server?.delivery ?? 'virtual:auwla/delivery';
   /** The declared server-only folder, or null: then nothing is server-only. */
   const root = server?.folder === undefined ? null : folderPath(server.folder);
   const functionsFolder = server?.functions !== undefined ? folderPath(server.functions) : root === null ? null : `${root}/functions`;
@@ -211,7 +211,7 @@ export function createApplication(options: ApplicationOptions): Application {
           return serverFunctionRegistry(GENERATED.registry, functionsFolder ?? '', generated.modules, generated.services);
         }
         if (side === 'server' && path === GENERATED.server) {
-          // A relative delivery module is relative to the project, and the wrapper is in `.memoized/`.
+          // A relative delivery module is relative to the project, and the wrapper is in `.auwla/`.
           const specifier = delivery.startsWith('.') ? relativeModule(GENERATED.server, normalizeProjectPath(delivery), true) : delivery;
           return serverApplication(specifier, server?.runtime ?? 'bun', socketPaths());
         }
@@ -236,15 +236,15 @@ export function createApplication(options: ApplicationOptions): Application {
       },
       async resolve(specifier, importer) {
         if (specifier === '#server-functions') return GENERATED.barrel;
-        if (specifier === 'virtual:memoized-dom/page-bindings') return PAGES.table;
+        if (specifier === 'virtual:auwla/page-bindings') return PAGES.table;
         if (specifier.startsWith('#server/')) {
           // Left unresolved, it stays in the output, where `checkServerOnly` reports it.
           if (side === 'client' || root === null) return false;
           return serverModule(root, specifier.slice('#server/'.length), host, languages);
         }
         if (side === 'server') {
-          if (specifier === 'virtual:memoized-dom/server-functions') return GENERATED.registry;
-          if (specifier === '@memoized-dom/server' && importer !== GENERATED.server && await importsServe(host, importer, languages)) {
+          if (specifier === 'virtual:auwla/server-functions') return GENERATED.registry;
+          if (specifier === '@auwla/server' && importer !== GENERATED.server && await importsServe(host, importer, languages)) {
             return GENERATED.server;
           }
         }
@@ -489,7 +489,7 @@ function functionBase(functionsFolder: string, path: string, languages: readonly
   return language !== undefined ? inside.slice(0, -language.length) : inside.replace(/\.[cm]?[jt]sx?$/, '');
 }
 
-/** `./server/functions/users.tsx` → `./.memoized/functions/users.ts`: a facade has no markup. */
+/** `./server/functions/users.tsx` → `./.auwla/functions/users.ts`: a facade has no markup. */
 function facadePath(functionsFolder: string, path: string, languages: readonly SourceLanguage[] | undefined): string {
   return `${GENERATED.facades}${functionBase(functionsFolder, path, languages)}.ts`;
 }
@@ -505,7 +505,7 @@ async function serverModule(
 }
 
 /**
- * The module the server entry's `@memoized-dom/server` import becomes: everything the package
+ * The module the server entry's `@auwla/server` import becomes: everything the package
  * exports, with `serve()` installing the application's routes and the tool's delivery.
  *
  * On Cloudflare, the exported application may be the Worker itself, which the runtime calls as
@@ -514,15 +514,15 @@ async function serverModule(
  */
 function serverApplication(delivery: string, runtime: 'bun' | 'node' | 'cloudflare', sockets: readonly string[]): string {
   const socketImport = sockets.length === 0 ? '' : socketHostImport(runtime, sockets);
-  const application = '__mmd_integrate(__mmd_serve(options), __mmd_integration)';
-  const attach = sockets.length === 0 ? application : `__mmd_sockets(${application}, ${JSON.stringify(sockets)})`;
+  const application = '__aw_integrate(__aw_serve(options), __aw_integration)';
+  const attach = sockets.length === 0 ? application : `__aw_sockets(${application}, ${JSON.stringify(sockets)})`;
   const serve = runtime === 'cloudflare'
     ? `export function serve(options) {
-  const application = __mmd_integrate(__mmd_serve(options), __mmd_integration);
+  const application = __aw_integrate(__aw_serve(options), __aw_integration);
   const dispatch = application.fetch;
   application.fetch = (request, options, executionCtx) => {
-    ${sockets.length === 0 ? '' : `if (executionCtx !== undefined && __mmd_isSocket(request)) {
-      return __mmd_forwardSocket(request, options, ${JSON.stringify(SOCKET_BINDING)});
+    ${sockets.length === 0 ? '' : `if (executionCtx !== undefined && __aw_isSocket(request)) {
+      return __aw_forwardSocket(request, options, ${JSON.stringify(SOCKET_BINDING)});
     }`}
     return dispatch(request, executionCtx === undefined ? options : { platform: { env: options, executionCtx } });
   };
@@ -531,15 +531,15 @@ function serverApplication(delivery: string, runtime: 'bun' | 'node' | 'cloudfla
     : `export function serve(options) {
   return ${attach};
 }`;
-  return `export * from '@memoized-dom/server';
-import { serve as __mmd_serve, integrateApplication as __mmd_integrate } from '@memoized-dom/server';
-import { serverFunctionRoutes as __mmd_routes } from ${JSON.stringify(`./${GENERATED.registry.slice('./.memoized/'.length)}`)};
-import __mmd_delivery from ${JSON.stringify(delivery)};
-${socketImport}const __mmd_integration = {
-  routes: __mmd_routes,
-  document: (request) => __mmd_delivery.document?.(request),
-  assets: (request, platform) => __mmd_delivery.assets?.(request, platform),
-  routeStyles: __mmd_delivery.routeStyles,
+  return `export * from '@auwla/server';
+import { serve as __aw_serve, integrateApplication as __aw_integrate } from '@auwla/server';
+import { serverFunctionRoutes as __aw_routes } from ${JSON.stringify(`./${GENERATED.registry.slice('./.auwla/'.length)}`)};
+import __aw_delivery from ${JSON.stringify(delivery)};
+${socketImport}const __aw_integration = {
+  routes: __aw_routes,
+  document: (request) => __aw_delivery.document?.(request),
+  assets: (request, platform) => __aw_delivery.assets?.(request, platform),
+  routeStyles: __aw_delivery.routeStyles,
 };
 ${serve}
 `;
@@ -547,25 +547,25 @@ ${serve}
 
 function socketHostImport(runtime: 'bun' | 'node' | 'cloudflare', sockets: readonly string[]): string {
   if (runtime === 'cloudflare') {
-    return `import { forwardCloudflareSocket as __mmd_forwardSocket, matchesCloudflareSocket as __mmd_matchesSocket } from '@memoized-dom/server/ws-cloudflare';
-const __mmd_socketPaths = new Set(${JSON.stringify(sockets)});
-const __mmd_isSocket = (request) => __mmd_matchesSocket(request, __mmd_socketPaths);
+    return `import { forwardCloudflareSocket as __aw_forwardSocket, matchesCloudflareSocket as __aw_matchesSocket } from '@auwla/server/ws-cloudflare';
+const __aw_socketPaths = new Set(${JSON.stringify(sockets)});
+const __aw_isSocket = (request) => __aw_matchesSocket(request, __aw_socketPaths);
 `;
   }
   const attach = runtime === 'bun' ? 'attachBunSockets' : 'attachNodeSockets';
-  return `import { ${attach} as __mmd_sockets } from '@memoized-dom/server/ws-${runtime}';\n`;
+  return `import { ${attach} as __aw_sockets } from '@auwla/server/ws-${runtime}';\n`;
 }
 
 function cloudflareSocketHostModule(entry: string, sockets: readonly string[]): string {
   // Read the default backend only on dispatch, after the entry's exports initialize.
   return `import backend from ${JSON.stringify(relativeModule(GENERATED.socketHost, entry, true))};
-import { cloudflareSocketHost } from '@memoized-dom/server/ws-cloudflare';
+import { cloudflareSocketHost } from '@auwla/server/ws-cloudflare';
 export const ${SOCKET_HOST} = cloudflareSocketHost((request, platform) =>
   backend.fetch(request, { platform }), ${JSON.stringify(sockets)});
 `;
 }
 
-/** From `./.memoized/server-functions.d.ts`, the real module of a function, by its output name. */
+/** From `./.auwla/server-functions.d.ts`, the real module of a function, by its output name. */
 function implementationSpecifier(moduleId: string): string {
   return `../${moduleId.replace(/^\.\//, '').replace(/\.[cm]?[jt]sx?$/, '.js')}`;
 }
@@ -639,15 +639,15 @@ function serverFolderImport(
 }
 
 /**
- * The authored module of an output path: a companion output (`./db.mmd.ts`, which holds the
+ * The authored module of an output path: a companion output (`./db.aw.ts`, which holds the
  * module's state; `wiki/compiler/project.md`) is its module's (`./db.ts`).
  */
 function authoredModule(path: string): string {
-  return path.replace(/\.mmd(\.[cm]?[jt]sx?)$/, '$1');
+  return path.replace(/\.aw(\.[cm]?[jt]sx?)$/, '$1');
 }
 
 /**
- * Whether a module takes `serve` from `@memoized-dom/server` (by name, as a namespace, or by
+ * Whether a module takes `serve` from `@auwla/server` (by name, as a namespace, or by
  * re-exporting it). Only those get the generated `serve()`: a module taking `createDefine` from
  * the package, such as the app's `define.ts`, keeps the package itself, since the generated module
  * imports every server function, and server functions import `define`; sending `define.ts` there
@@ -660,8 +660,8 @@ async function importsServe(host: ProjectHost, importer: string, languages: read
   const { text, lang } = moduleText(importer, authored, languages);
   const { program } = parse(text, { lang, sourceType: 'module' });
   for (const statement of program.body as Node[]) {
-    if (is.ExportAllDeclaration(statement) && statement.source.value === '@memoized-dom/server') return true;
-    if ((is.ImportDeclaration(statement) || is.ExportNamedDeclaration(statement)) && statement.source?.value === '@memoized-dom/server') {
+    if (is.ExportAllDeclaration(statement) && statement.source.value === '@auwla/server') return true;
+    if ((is.ImportDeclaration(statement) || is.ExportNamedDeclaration(statement)) && statement.source?.value === '@auwla/server') {
       for (const specifier of statement.specifiers) {
         if (is.ImportNamespaceSpecifier(specifier)) return true;
         const name = is.ImportSpecifier(specifier) ? specifier.imported : is.ExportSpecifier(specifier) ? specifier.local : null;

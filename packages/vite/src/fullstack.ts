@@ -10,13 +10,13 @@ import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { clientStyles } from './dev-assets';
 
-export const integrationVirtualId = 'virtual:memoized-dom/integration';
+export const integrationVirtualId = 'virtual:auwla/integration';
 export const resolvedIntegrationVirtualId = `\0${integrationVirtualId}`;
-export const productionEntryVirtualId = 'virtual:memoized-dom/host-entry';
+export const productionEntryVirtualId = 'virtual:auwla/host-entry';
 export const resolvedProductionEntryVirtualId = `\0${productionEntryVirtualId}`;
-const documentEndpoint = '/__memoized/document';
+const documentEndpoint = '/__aw/document';
 /** Replaced, in each server chunk, by the client folder relative to that chunk (`relocateClientRoot`). */
-export const clientRootPlaceholder = '__MEMOIZED_CLIENT_ROOT__';
+export const clientRootPlaceholder = '__AUWLA_CLIENT_ROOT__';
 
 export interface FullstackPluginApi {
   readonly serverEntry?: string;
@@ -31,7 +31,7 @@ export interface FullstackPluginApi {
    */
   serverBuildFailed?: (error: Error | undefined) => void;
   cloudflareAssetsBinding?: string;
-  /** Build now and write the declarations the build made (`memoized-dom types`). */
+  /** Build now and write the declarations the build made (`auwla types`). */
   writeDeclarations?: () => Promise<void>;
 }
 
@@ -55,7 +55,7 @@ export function configureDevelopmentDelivery(server: ViteDevServer): void {
       // them on a page of that route (`dev-assets.ts`).
       const styles = clientStyles(server);
       const links = styles.eager.filter(style => !document.includes(`href="${style}"`))
-        .map(style => `<link rel="stylesheet" href="${style.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" data-memoized-dom-dev>`).join('');
+        .map(style => `<link rel="stylesheet" href="${style.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" data-auwla-dev>`).join('');
       document = document.replace(/<\/head\s*>/i, close => links + close);
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({ document, routeStyles: styles.routes }));
@@ -71,7 +71,7 @@ export function configureDevelopmentDelivery(server: ViteDevServer): void {
 export function developmentIntegrationModule(server: ViteDevServer, runtime: FullstackPluginApi['runtime'] = 'bun', assetsBinding = 'ASSETS'): string {
   const address = server.httpServer?.address();
   if (runtime !== 'cloudflare' && (!address || typeof address === 'string')) {
-    throw new Error('memoized-dom: start the native development launcher before loading the server entry');
+    throw new Error('auwla: start the native development launcher before loading the server entry');
   }
   const bound = typeof address === 'object' ? address : undefined;
   const host = !bound || bound.address === '::' || bound.address === '0.0.0.0' ? '127.0.0.1' : bound.address;
@@ -88,7 +88,7 @@ export default {
     const incoming = new URL(request.url);
     url.searchParams.set('path', incoming.pathname + incoming.search);
     const response = await fetch(url, { signal: request.signal });
-    if (!response.ok) throw new Error('memoized-dom: development document preparation failed: ' + await response.text());
+    if (!response.ok) throw new Error('auwla: development document preparation failed: ' + await response.text());
     const prepared = await response.json();
     if (prepared === null) return undefined;
     for (const key of Object.keys(routeStyles)) delete routeStyles[key];

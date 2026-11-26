@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -23,7 +23,7 @@ it('observes descriptor and prototype edits without invoking an unused getter', 
 it('observes an imported value passed to an unknown call, but not to a framework call', () => {
   const output = compileModules({
     './App.tsx': 'export const items = []; export function App() { return <p>{items.length}</p>; }',
-    './main.ts': `import { mount } from '@memoized-dom/runtime';
+    './main.ts': `import { mount } from '@auwla/runtime';
       import { App, items } from './App';
       record(items);
       mount('root', App);`,
@@ -47,7 +47,7 @@ it("marks the reads holding a package's value, here or through an import, and no
         return <main><p>{store.getState().count}:{local.getState().n}:{alias.getState().n}:{plain.count}</p>
           <button onClick={() => { store.setState((s) => ({ count: s.count + 1 })); alias.setState(() => ({ n: 1 })); plain.add(); }}>+</button></main>;
       }`,
-    './main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+    './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   });
   const app = output['./App.tsx']!;
   expect(app).toMatch(/observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\]\)\.finish\(store\.setState/);
@@ -60,7 +60,7 @@ async function compile(body: string, handlers: string) {
     export function App() { ${body}
       run = () => { ${handlers} };
       return <main><p>{item.count}:{item.other ?? '-'}</p><button onClick={run}>run</button></main>;
-    }` }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+    }` }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `case-${sequence++}.js`);
@@ -81,7 +81,7 @@ it('does not make an effect depend on state it only edits', async () => {
       return <p>watching</p>;
     }
     export function App() { return <main><Watcher /><button onClick={() => note('clicked')}>add</button></main>; }` },
-  { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   // The edit's receiver is read untracked; nothing else changes.
   expect(code).toContain('editArray(_MD.untracked(_read_log), "push"');
   const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
@@ -113,7 +113,7 @@ it('keeps an effect following state it reads after it also writes it', async () 
       return <p>watching</p>;
     }
     export function App() { return <main><Watcher /><button onClick={() => log.push('clicked')}>add</button></main>; }` },
-  { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `case-${sequence++}.js`);

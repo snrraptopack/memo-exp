@@ -7,7 +7,7 @@
  * before.
  */
 
-import { createStorage } from '@memoized-dom/runtime';
+import { createStorage } from '@auwla/runtime';
 import {
   createCoreDataRuntime,
   type CoreDataRuntime,

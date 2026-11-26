@@ -2,9 +2,9 @@
  * The Vite plugin's options. Everything else an app needs is the compiler's, the same under
  * every tool (`wiki/rules.md`, rule 17).
  */
-import type { SourceLanguage } from '@memoized-dom/compiler';
+import type { SourceLanguage } from '@auwla/compiler';
 
-export interface MemoizedDomViteOptions {
+export interface AuwlaViteOptions {
   /** The browser's entry: the module that mounts the app (`src/main.ts`, or an `.auwla` with `mount`). */
   clientEntry: string;
   /** The server's entry (`server.ts`). Omit for a browser-only application. */
@@ -23,6 +23,6 @@ export interface MemoizedDomViteOptions {
    * hot-updated and mapped like `.tsx` files.
    */
   languages?: readonly SourceLanguage[];
-  /** Where compiled modules import the runtime from. Default `@memoized-dom/runtime`. */
+  /** Where compiled modules import the runtime from. Default `@auwla/runtime`. */
   runtimePath?: string;
 }

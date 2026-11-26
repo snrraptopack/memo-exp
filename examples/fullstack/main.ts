@@ -5,7 +5,7 @@
  * the compiled tree adopts the marked DOM. Server-function calls can reuse
  * SSR data without manual runtime setup or refetching.
  */
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { Main } from "./src/Main.tsx"
 
 mount('root', Main);
