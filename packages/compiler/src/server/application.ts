@@ -168,7 +168,8 @@ export function createApplication(options: ApplicationOptions): Application {
       const module = analyzeServerFunctions(path, text, functionsFolder, languages);
       modules.push({ path, module });
       if (!isMiddlewareFile(path) && module.functions.length > 0) {
-        facades.set(facadePath(functionsFolder, path, languages), serverFunctionClient(module));
+        // A dev server's build (`hot`) checks each call's arguments: JSON drops a file unannounced.
+        facades.set(facadePath(functionsFolder, path, languages), serverFunctionClient(module, undefined, { checkArguments: compile.hot === true }));
       }
       // Server pages (`page-build.ts`): only a module that returns markup or names `page`.
       const hasMarkup = module.functions.some((fn) => fn.page === true);

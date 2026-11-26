@@ -109,6 +109,18 @@ the client can read the 413 and keep the connection (`adapters/src/node.ts`). Th
 gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
 `File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
 
+**What JSON can't carry** (`FINALIZE.md` D6). Results: the barrel types a result as `Jsonified<T>`
+(a `Date` is a `string` in the browser), and in development a result JSON would send without part of
+it (a `Map`, a `Set`, a file, a function, a class whose getters hold the data) fails, naming the
+function and the place (`jsonLoss`, `packages/data`; `assertNothingLost`, `packages/server`).
+Arguments (2026-11-26): a file passed as an ordinary argument arrived as `{}` with no error. In a dev
+server's build (`hot`), each facade function with parameters first calls
+`checkServerFunctionArguments(path, { …parameters })` (`server/generate.ts`, `checkArguments`), which
+fails with the endpoint, the argument's place and what to send: a file goes in a form. A production
+build's facades are unchanged, so this costs no bytes there; a type error was not chosen, since it
+would change every app's argument types. Tests: `server/functions.test.ts`, `server/application.test.ts`,
+`packages/data/tests/server-function-arguments.test.ts`.
+
 ## Cookies
 
 `setCookie` (`server/src/cookies.ts`) writes `HttpOnly`, `Secure` and `SameSite=Lax` unless its

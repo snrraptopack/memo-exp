@@ -93,6 +93,19 @@ describe('server functions', () => {
     expect(feed).toContain('export function watchStories(topic) { return __mmd_stream("/_fn/stories/feed/watchStories", { query: { topic } }, "live"); }');
   });
 
+  it("check in development that JSON can carry each call's arguments, and only in development", () => {
+    // A file passed as an ordinary argument arrived as `{}` without a word (FINALIZE D6).
+    const checked = serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { checkArguments: true });
+    expect(checked).toContain('import { checkServerFunctionArguments as __mmd_args } from "@memoized-dom/data/internal";');
+    expect(checked).toContain('export function createUser(name, email) { __mmd_args("/_fn/users/createUser", { name, email }); return __mmd_fetch(');
+    expect(checked).toContain('export function removeUser(input) { __mmd_args("/_fn/users/removeUser", { input }); return __mmd_fetch(');
+    const stream = serverFunctionClient(analyzed('server/functions/stories/feed.ts'), undefined, { checkArguments: true });
+    expect(stream).toContain('export function getStories() { return __mmd_fetch(');
+    expect(stream).toContain('export function streamLog(since) { __mmd_args("/_fn/stories/feed/streamLog", { since }); return __mmd_stream(');
+    // A production build's facade is the same as before.
+    expect(serverFunctionClient(analyzed('server/functions/users.ts'))).not.toContain('__mmd_args');
+  });
+
   it('declare the barrel: a GET returns a resolved value, any other method a promise', () => {
     const declarations = serverFunctionDeclarations([analyzed('server/functions/users.ts')], (moduleId) => `../${moduleId.replace(/\.tsx?$/, '.js')}`);
     expect(declarations).toContain('import type * as __mmd_impl_0 from "../server/functions/users.js";');
