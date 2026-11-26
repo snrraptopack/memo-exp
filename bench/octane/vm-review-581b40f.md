@@ -50,7 +50,7 @@ An initial attempt overlapped another benchmark and was discarded. Final runs st
 | preact | preact@10.29.8 |
 | svelte | svelte@5.56.7 |
 | inferno | inferno@9.1.0 |
-| memoized-dom | @memoized-dom/runtime@0.0.9 |
+| auwla | @auwla/runtime@0.0.9 |
 
 ## DOM state-placement matrix
 
@@ -293,7 +293,7 @@ Samples: 8. Status: PASS.
 | select_lots | 0.400 | 7.400 | 3.600 | 0.200 | 3.400 |
 | clear | 60.000 | 67.200 | 119.500 | 63.400 | 64.800 |
 
-| Operation | vue-vapor | preact | svelte | inferno | memoized-dom |
+| Operation | vue-vapor | preact | svelte | inferno | auwla |
 | --- | --- | --- | --- | --- | --- |
 | run | 8.400 | 20.100 | 10.500 | 10.200 | 7.100 |
 | replace | 13.000 | 30.400 | 13.900 | 13.000 | 11.200 |
@@ -306,7 +306,7 @@ Samples: 8. Status: PASS.
 | select_lots | 0.300 | 5.000 | 8.700 | 3.400 | 0.100 |
 | clear | 61.400 | 97.200 | 66.100 | 98.000 | 65.000 |
 
-#### Memoized DOM timing dispersion
+#### Auwla timing dispersion
 
 | Operation | Median ms | Minimum ms | p95 ms | RME % | Samples |
 | --- | --- | --- | --- | --- | --- |
@@ -342,7 +342,7 @@ Samples: 8. Status: PASS.
 | displace6 | 0.210 | 0.670 | 0.340 | 0.150 | 0.395 |
 | displace8 | 0.375 | 0.690 | 0.405 | 0.165 | 0.365 |
 
-| Operation | vue-vapor | preact | svelte | inferno | memoized-dom |
+| Operation | vue-vapor | preact | svelte | inferno | auwla |
 | --- | --- | --- | --- | --- | --- |
 | reverse | 3.375 | 6.525 | 28.075 | 3.125 | 3.675 |
 | shuffle | 4.075 | 5.450 | 3.975 | 3.575 | 4.175 |
@@ -370,9 +370,9 @@ Samples: 8. Status: PASS.
 | preact | pass |
 | svelte | pass |
 | inferno | pass |
-| memoized-dom | pass |
+| auwla | pass |
 
-#### Memoized DOM timing dispersion
+#### Auwla timing dispersion
 
 | Operation | Median ms | Minimum ms | p95 ms | RME % | Samples |
 | --- | --- | --- | --- | --- | --- |
@@ -393,7 +393,7 @@ Samples: 8. Status: PASS.
 
 ## Provenance and reproduction
 
-The upstream checkout is pinned and clean. Memoized-dom dirty status refers to generated benchmark outputs; tracked diffs are listed in source-status.json.
+The upstream checkout is pinned and clean. Auwla dirty status refers to generated benchmark outputs; tracked diffs are listed in source-status.json.
 
 ```sh
 git checkout 581b40f958eb20201ef7efc968fcf9ac26a2d46d

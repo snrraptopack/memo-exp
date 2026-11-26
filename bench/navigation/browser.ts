@@ -5,8 +5,8 @@
  * Every operation is checked outside the timing: one page on screen, its heading, and the count
  * the app passed down. Timed loops check the state they end in.
  */
-import { setScheduler, mount, type MountedApplication } from '@memoized-dom/runtime';
-import { createMemoryRouteHistory, createRouteRuntime, navigate, setActiveRouteRuntime } from '@memoized-dom/router';
+import { setScheduler, mount, type MountedApplication } from '@auwla/runtime';
+import { createMemoryRouteHistory, createRouteRuntime, navigate, setActiveRouteRuntime } from '@auwla/router';
 
 // The router runs on a memory history, as router benchmarks do. Browsers throttle the History API
 // (about 200 calls in 10 seconds) and drop the rest, so thousands of navigations would time the

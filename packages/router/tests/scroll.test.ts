@@ -17,11 +17,11 @@ describe('scroll restoration coordinator', () => {
 
   /** What an earlier document stored: `[key, x, y]` entries, oldest first. */
   function seed(entries: Array<[string, number, number]>) {
-    sessionStorage.setItem('__mmd_scroll#positions', JSON.stringify(entries));
+    sessionStorage.setItem('__aw_scroll#positions', JSON.stringify(entries));
   }
 
   function stored(): Array<[string, number, number]> {
-    return JSON.parse(sessionStorage.getItem('__mmd_scroll#positions') ?? '[]');
+    return JSON.parse(sessionStorage.getItem('__aw_scroll#positions') ?? '[]');
   }
 
   function deferredFrames() {
@@ -348,7 +348,7 @@ describe('scroll restoration coordinator', () => {
 
   it('ignores invalid stored coordinates and falls back to the top', () => {
     const frames = deferredFrames();
-    sessionStorage.setItem('__mmd_scroll#positions', '[["invalid",null,"820"],"junk",["other",0]]');
+    sessionStorage.setItem('__aw_scroll#positions', '[["invalid",null,"820"],"junk",["other",0]]');
     const coordinator = createScrollCoordinator();
     coordinator.restore(new URL('http://localhost/invalid'), 'pop', 'invalid');
     frames.flush();
@@ -547,7 +547,7 @@ describe('scroll restoration coordinator', () => {
     // 1. Navigate with custom object state
     runtime.navigate('/settings', { state: { tab: 'security', filter: 'active' } });
 
-    // User-facing route.state is pure and clean (zero __mmd_key leakage)
+    // User-facing route.state is pure and clean (zero __aw_key leakage)
     expect(runtime.route.state).toEqual({ tab: 'security', filter: 'active' });
 
     // 2. Navigate with primitive state

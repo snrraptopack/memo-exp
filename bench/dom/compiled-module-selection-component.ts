@@ -1,5 +1,5 @@
 /* oxlint-disable no-unused-expressions -- compiler-generated mutation sequences */
-import * as _MD from "@memoized-dom/runtime";
+import * as _MD from "@auwla/runtime";
 _MD.defineComponent(BenchModuleSelectionComponent, "./bench/dom/AppModuleSelectionComponent.tsx#BenchModuleSelectionComponent");
 function _Row_row(props, _rowOwner2) {
   const _rowWrites = _rowOwner2.batch;

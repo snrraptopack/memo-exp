@@ -1,4 +1,4 @@
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { RouterApp } from './RouterApp';
 import './styles.css';
 

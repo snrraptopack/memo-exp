@@ -1,4 +1,4 @@
-import { error, type ErrorResponse } from '@memoized-dom/server';
+import { error, type ErrorResponse } from '@auwla/server';
 import { and, count, eq, or } from 'drizzle-orm';
 import { findPlan, isPaymentMethod, planAxes } from '../../src/members/plans';
 import type { Member } from '../../src/members/membership';

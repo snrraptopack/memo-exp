@@ -9,11 +9,11 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": ["bun", "@memoized-dom/compiler/jsx"],
+    "types": ["bun", "@auwla/compiler/jsx"],
     "paths": {
-      "#server-functions": ["./.memoized/server-functions.d.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"]
     }
   },
-  "include": ["*.ts", "src", "server", ".memoized/**/*.d.ts"],
+  "include": ["*.ts", "src", "server", ".auwla/**/*.d.ts"],
   "exclude": ["dist"]
 }

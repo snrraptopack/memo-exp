@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { CssDirectoryEntry, CssSourceHost } from '@memoized-dom/jsx-plus/styles/sources';
+import type { CssDirectoryEntry, CssSourceHost } from '@auwla/jsx-plus/styles/sources';
 
 function missing(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error

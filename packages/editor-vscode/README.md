@@ -18,7 +18,7 @@ Version 0.0.15 shows no reactivity hints in backend code: a `.auwla` file inside
 derived. Reload VS Code after installation.
 
 Version 0.0.14 adds closing tags/fragments through TypeScript's existing
-auto-insert handler, backed by `@memoized-dom/jsx-plus/editor/tags`. It follows
+auto-insert handler, backed by `@auwla/jsx-plus/editor/tags`. It follows
 the native `js/ts.autoClosingTags.enabled` setting (falling back to
 `typescript.autoClosingTags`), cancellation and document-version checks. Unfinished tag names retain
 native HTML/component completion; unclosed/mismatched messages identify the
@@ -82,7 +82,7 @@ or `: source`. A value that loads data and re-runs when its inputs change, such 
 `getPeople(search)`, is `: derived ← search`. Hover the declared name for what it
 means. Turn them off with **Auwla › Reactivity Hints** (`auwla.reactivityHints`).
 They need no TypeScript extension. The shared core
-(`@memoized-dom/jsx-plus/editor/hints`) decides them from the compiler's
+(`@auwla/jsx-plus/editor/hints`) decides them from the compiler's
 analysis; this adapter only shows them.
 
 They are editor decorations rather than inlay hints, because VS Code draws every
@@ -152,7 +152,7 @@ written, what runs again and what reads it. A value the component body assigns
 (`if (count > 10) message = "yeah"`) is derived from what those statements read,
 and a local nothing changes gets no hint.
 
-The installed adapter resolves `@memoized-dom/jsx-plus` from open workspace folders,
+The installed adapter resolves `@auwla/jsx-plus` from open workspace folders,
 then falls back to the adapter directory for development hosts. The content mapper
 still launches with Bun from that shared package, which must remain installed
 with its workspace dependencies. This local VSIX is not a self-contained mapper
@@ -160,7 +160,7 @@ or a published cross-runtime distribution. Open this checkout or its task-board
 example as the workspace when trying the installed prototype.
 Configured projects keep their `contentMappers`/type settings; the task-board
 tsconfig is the authoring example. The counter's examples config enables the
-shared `@memoized-dom/jsx-plus/types` entry once, without a per-file type import,
+shared `@auwla/jsx-plus/types` entry once, without a per-file type import,
 and sets `jsx: "preserve"`. Registration also supplies an inferred-project
 manifest, but complete standalone JSX type setup remains unverified.
 

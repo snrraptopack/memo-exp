@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import { redirectRoute } from '@memoized-dom/router';
+import { Group } from '@auwla/data';
+import { redirectRoute } from '@auwla/router';
 import { watchCryptoCheckout } from '#server-functions';
 import { getMember } from '#server/members/access';
 import { LoadingSection, RequestFailure } from '../../../shared/ui/LiveSection.auwla';

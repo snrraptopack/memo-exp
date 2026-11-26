@@ -9,7 +9,7 @@ import { build, type BuildOptions, type Plugin } from 'esbuild';
 import { compileAngular } from './build/angular';
 import { angularLinkerPlugin } from './build/angular-linker-plugin';
 import { writeAdapterHtml } from './build/html';
-import { compileMemoized } from './build/memoized';
+import { compileAuwla } from './build/auwla';
 import { solidPlugin } from './build/solid-plugin';
 import { sveltePlugin } from './build/svelte-plugin';
 import { vuePlugin } from './build/vue-plugin';
@@ -62,7 +62,7 @@ rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 
 const angularEntry = compileAngular(root);
-const memoizedEntry = compileMemoized(root);
+const auwlaEntry = compileAuwla(root);
 
 await Promise.all([
   bundle({ id: 'vanilla', entry: 'adapters/vanilla.ts' }),
@@ -102,7 +102,7 @@ await Promise.all([
     packageName: 'preact',
     jsxImportSource: 'preact',
   }),
-  bundle({ id: 'memoized-dom', entry: memoizedEntry }),
+  bundle({ id: 'auwla', entry: auwlaEntry }),
 ]);
 
 console.log('Built isolated production framework benchmark pages.');

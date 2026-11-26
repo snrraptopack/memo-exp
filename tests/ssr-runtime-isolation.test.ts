@@ -21,8 +21,8 @@ import {
   setScheduler,
   unregister,
   type Entity,
-} from '@memoized-dom/runtime';
-import { _internals } from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime';
+import { _internals } from '@auwla/runtime/testing';
 
 function makeEntity(id: string, renders: string[] = []): Entity {
   return {

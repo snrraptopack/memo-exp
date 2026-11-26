@@ -193,7 +193,7 @@ behaves('installed: a package hands the app a source, and a Group in the app wai
   modules: {
     './node_modules/kit/index.ts': `export { useUser, Name } from './user';`,
     './node_modules/kit/user.tsx': `
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       export function useUser(id) { return $fetch('/installed/user/' + id); }
       export function Name({ user }) {
         const request = $track(user);
@@ -202,7 +202,7 @@ behaves('installed: a package hands the app a source, and a Group in the app wai
     `,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { useUser, Name } from 'kit';
     export function App() {
       const user = useUser(1);

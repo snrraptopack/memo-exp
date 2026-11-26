@@ -1,4 +1,4 @@
-import { createDataRuntime } from '@memoized-dom/data';
+import { createDataRuntime } from '@auwla/data';
 import { mockFetch, TaskListSchema } from './mock-server';
 import type { Task, TaskPriority, TaskStatus, CreateTaskInput } from './types';
 import { TaskCard } from './TaskCard';
@@ -158,7 +158,7 @@ export function DataReactivityApp() {
       <header class="app-header">
         <div class="header-content">
           <div class="brand">
-            <span class="brand-badge">MEMOIZED DOM DATA LAYER</span>
+            <span class="brand-badge">AUWLA DATA LAYER</span>
             <h1>Sprint Command & Data Reactivity Studio</h1>
             <p class="subtitle">
               High-performance data management powered by <code>$fetch</code>, <code>$track</code>, ordinary optimistic writes, and schema validation.

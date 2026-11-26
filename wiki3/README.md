@@ -40,4 +40,4 @@ not yet done across all three tracks is listed in [FINALIZE.md](../FINALIZE.md).
   that model is a decision for the user, recorded in decisions.md.
 - Research and proposals stay local files until the user accepts them; commit when the
   user asks.
-- Keep the current names (`memo-dom:`, `mmd_*`, `memoized-dom/*`), as the other tracks do.
+- Keep the current names (`auwla:`, `aw_*`, `auwla/*`), as the other tracks do.

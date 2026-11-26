@@ -34,7 +34,7 @@ export function App() {
       {/* Persistent Status Footer */}
       <footer className="border-t border-line bg-base py-6 text-center text-xs text-ink-faint font-mono">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>OctoPulse Command Center · Powered by Memoized DOM Compiler</span>
+          <span>OctoPulse Command Center · Powered by Auwla Compiler</span>
           <span className="text-emerald-500/80">Direct Real-DOM Updates · Zero VDOM Overhead</span>
         </div>
       </footer>

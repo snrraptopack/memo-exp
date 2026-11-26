@@ -45,14 +45,14 @@ describe('the command line', () => {
   });
 
   it('prints what a server render would fail on, and still checks the application', async () => {
-    write('wide/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('wide/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('wide/src/Page.tsx', 'export function Page() {\n  return <p>{window.innerWidth}</p>;\n}\n');
-    write('wide/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('wide/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('wide/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('wide/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     const lines: string[] = [];
     const command = parseArguments(['check', 'src/main.ts', '--server', 'server.ts', '--server-folder', 'server'], join(root, 'wide'));
     expect(await run(command as never, (line) => lines.push(line))).toBe(0);
-    const warnings = lines.filter((line) => line.startsWith('memo-dom: warning:'));
+    const warnings = lines.filter((line) => line.startsWith('auwla: warning:'));
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('`window` is read while Page renders');
     expect(warnings[0]).toEndWith('(./src/Page.tsx:2:14)');
@@ -72,7 +72,7 @@ describe('the command line', () => {
 
   it('builds a page that cannot change as HTML, with its stylesheet and no script', async () => {
     write('static/index.html', '<!doctype html><html><head><title>static</title></head><body><div id="root"></div><script type="module" src="./src/main.ts"></script></body></html>');
-    write('static/src/main.ts', `import './base.css';\nimport { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('static/src/main.ts', `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('static/src/base.css', 'body { margin: 0; }\n');
     write('static/src/Page.tsx', 'export function Page() { return <main><h1>Static</h1></main>; }\n');
     const app = join(root, 'static');
@@ -88,7 +88,7 @@ describe('the command line', () => {
   });
 
   it('builds a component imported only for its route as a chunk of its own', async () => {
-    write('lazy/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('lazy/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
     write('lazy/src/App.tsx', `import { Profile } from './pages/Profile';\nexport function App() { return <main><p route="/">Home</p><Profile route="/profile" /></main>; }\n`);
     write('lazy/src/pages/Profile.tsx', `export function Profile() { return <h1>ProfilePageMarker</h1>; }\n`);
     const app = join(root, 'lazy');
@@ -107,10 +107,10 @@ describe('the command line', () => {
 
   it('builds a server that serves its page, its files and its server functions', async () => {
     write('full/index.html', '<!doctype html><html><head><title>full</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
-    write('full/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('full/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('full/src/Page.tsx', `export function Page() { return <main><h1>Built</h1></main>; }`);
-    write('full/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('full/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('full/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('full/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     write('full/server/functions/time.ts', `import { define } from '../define';\nexport const getAnswer = define.function({ async get() { return 42; } });\n`);
 
     const full = join(root, 'full');
@@ -139,10 +139,10 @@ describe('the command line', () => {
 
   it('builds the server as a Cloudflare Worker that renders, serves its assets and answers in workerd', async () => {
     write('worker/index.html', '<!doctype html><html><head><title>worker</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
-    write('worker/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('worker/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
     write('worker/src/Page.tsx', `let visits = 0;\nexport function Page() { visits++; return <main><h1>On a Worker</h1><p>{visits}</p></main>; }`);
-    write('worker/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
-    write('worker/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    write('worker/server.ts', `import { serve } from '@auwla/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('worker/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
     write('worker/server/functions/time.ts', `import { define } from '../define';\nexport const getAnswer = define.function({ async get() { return 42; } });\n`
       // A Worker's bindings reach the application as `platform.env` (`server/application.ts`).
       + `export const getMessage = define.function({ async get(context) { return context.platform.env.MESSAGE; } });\n`);

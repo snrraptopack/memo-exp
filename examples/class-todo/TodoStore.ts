@@ -13,7 +13,7 @@ export type TodoFilter = 'all' | 'active' | 'completed';
 
 export class TodoStore {
   todos: TodoItem[] = [
-    { id: 1, text: 'Learn memoized-dom class stores', completed: true },
+    { id: 1, text: 'Learn auwla class stores', completed: true },
     { id: 2, text: 'Verify AST mutation analysis on class methods', completed: false },
     { id: 3, text: 'Build a production web app', completed: false },
   ];

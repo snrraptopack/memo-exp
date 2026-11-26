@@ -14,8 +14,8 @@ import { clearRequests, fetchForCase, rejectRequest, respond } from './requests'
 import { compileModulesDetailed } from '../../src';
 import { clearCompiledApps, comparisonCompilers, importAsServer, type Compiler } from './compilers';
 import { serialize } from './serialize';
-import { createRouteRuntime, setActiveRouteRuntime } from '@memoized-dom/router';
-import { prepareInitialRoute } from '@memoized-dom/router/internal';
+import { createRouteRuntime, setActiveRouteRuntime } from '@auwla/router';
+import { prepareInitialRoute } from '@auwla/router/internal';
 
 const OUT = join(import.meta.dirname, '..', 'out');
 const RUNTIME_URL = pathToFileURL(join(import.meta.dirname, '..', 'reference', 'runtime.ts')).href;
@@ -71,7 +71,7 @@ function checkDelivery(testCase: Case, reference: Observations): void {
   const { initialRender } = compileModulesDetailed({
     ...testCase.modules,
     './App.tsx': testCase.source,
-    './main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+    './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   });
   if (initialRender.kind !== 'html') return;
 

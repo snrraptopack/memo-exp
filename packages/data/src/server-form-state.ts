@@ -1,5 +1,5 @@
 /** Request-local state for an HTML submission and its hydration handoff. */
-import { formActionField, formInstanceField } from '@memoized-dom/runtime';
+import { formActionField, formInstanceField } from '@auwla/runtime';
 import type { FormError } from './forms';
 import type { StandardSchemaIssue } from './types';
 

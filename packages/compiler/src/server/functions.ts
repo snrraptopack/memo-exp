@@ -101,10 +101,10 @@ export function analyzeServerFunctions(
     }
     const binding = bindings.get(exported.local);
     if (binding === undefined) {
-      fail(`[MMD-S003] Server function module export '${exported.exported}' must be created by define.function() with one get, post, put, patch, delete, or websocket handler; only defined functions and 'middleware' may cross the client boundary`, exported.at);
+      fail(`[AW-S003] Server function module export '${exported.exported}' must be created by define.function() with one get, post, put, patch, delete, or websocket handler; only defined functions and 'middleware' may cross the client boundary`, exported.at);
     }
     if (binding!.method !== 'WEBSOCKET' && !binding!.handler.async) {
-      fail(`[MMD-S003] Server function '${exported.exported}' handler must be async before it can cross the client boundary`, exported.at);
+      fail(`[AW-S003] Server function '${exported.exported}' handler must be async before it can cross the client boundary`, exported.at);
     }
     if (moduleName === '') {
       fail('server/functions root cannot contain endpoints; place functions in a named module', exported.at);
@@ -288,14 +288,14 @@ function exportedLocals(body: readonly Node[], fail: Fail): Array<{ exported: st
   const exports: Array<{ exported: string; local: string; at: Node }> = [];
   for (const statement of body) {
     if (is.ExportDefaultDeclaration(statement)) {
-      fail('[MMD-S003] server/functions modules use named exports; default exports cannot cross the client boundary', statement);
+      fail('[AW-S003] server/functions modules use named exports; default exports cannot cross the client boundary', statement);
     }
     if (is.ExportAllDeclaration(statement)) {
-      fail('[MMD-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
+      fail('[AW-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
     }
     if (!is.ExportNamedDeclaration(statement) || statement.exportKind === 'type') continue;
     if (statement.source != null) {
-      fail('[MMD-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
+      fail('[AW-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
     }
     const declaration = statement.declaration;
     if (is.FunctionDeclaration(declaration) && declaration.id != null) {
@@ -320,7 +320,7 @@ function exportedLocals(body: readonly Node[], fail: Fail): Array<{ exported: st
 
 function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInput: boolean, fail: Fail): ServerFunctionParameter[] {
   if (schemaInput && handler.params.length > 2) {
-    fail('[MMD-S013] a server function with input validation receives at most one schema-owned input after its injected request argument', handler);
+    fail('[AW-S013] a server function with input validation receives at most one schema-owned input after its injected request argument', handler);
   }
   if (schemaInput) return [{ name: 'input', optional: false }];
 
@@ -328,7 +328,7 @@ function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInpu
     const defaulted = is.AssignmentPattern(written);
     const parameter = defaulted ? written.left : written;
     if (!is.Identifier(parameter)) {
-      fail('[MMD-S013] server function parameters must be named identifiers so the HTTP query/body contract is stable', written);
+      fail('[AW-S013] server function parameters must be named identifiers so the HTTP query/body contract is stable', written);
     }
     const name = (parameter as Extract<Node, { type: 'Identifier' }>).name;
     const optional = defaulted || (parameter as { optional?: boolean }).optional === true;
@@ -339,7 +339,7 @@ function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInpu
       ? (defaulted ? defaultKind(written.right) : null) ?? 'string'
       : queryKindOf(annotation);
     if (queryKind === null) {
-      fail(`[MMD-S003] GET server function parameter '${name}' must use one string, number, or boolean query type; received '${annotation?.type ?? 'unknown'}'`, parameter);
+      fail(`[AW-S003] GET server function parameter '${name}' must use one string, number, or boolean query type; received '${annotation?.type ?? 'unknown'}'`, parameter);
     }
     return { name, optional, queryKind: queryKind! };
   });

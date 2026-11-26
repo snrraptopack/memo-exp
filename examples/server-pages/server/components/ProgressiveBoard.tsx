@@ -1,4 +1,4 @@
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 import { getBoardSummary, getBoardActivity } from '#server-functions';
 
 function Loading() {

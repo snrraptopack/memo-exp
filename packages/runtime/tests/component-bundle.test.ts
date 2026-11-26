@@ -42,6 +42,6 @@ it.each([
 
   // These anchors belong to the generic value/list renderer, not the metadata
   // needed to create an adapted value. Keep that capability out of root graphs.
-  expect(code.includes('mmd:value')).toBe(opaque);
-  expect(code.includes('mmd:list')).toBe(opaque);
+  expect(code.includes('aw:value')).toBe(opaque);
+  expect(code.includes('aw:list')).toBe(opaque);
 }, BUNDLE_TIMEOUT);

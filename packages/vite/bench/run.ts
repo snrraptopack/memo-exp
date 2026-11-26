@@ -8,7 +8,7 @@ import {
   normalizePath,
   type EnvironmentModuleNode,
 } from 'vite';
-import memoizedDom from '../src';
+import auwla from '../src';
 
 const packageRoot = resolve(import.meta.dirname, '..');
 const fixtureRoot = resolve(packageRoot, 'tests/fixtures/vite-app');
@@ -24,7 +24,7 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false },
   resolve: { alias: { '@': resolve(fixtureRoot, 'src') } },
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts',
     }),
   ],

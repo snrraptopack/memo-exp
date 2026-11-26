@@ -2,21 +2,21 @@
 
 Console tracing is enabled with the settings below. A visual inspector is being rewritten.
 
-Run `memoized-dom dev`, enable **Verbose** in the browser's Console, and enable
+Run `auwla dev`, enable **Verbose** in the browser's Console, and enable
 tracing from that Console:
 
 ```js
-globalThis.__MEMOIZED_DOM_TRACE__ = true;
+globalThis.__AUWLA_TRACE__ = true;
 ```
 
-Interact with the application and filter the Console for `[memoized-dom:trace]`.
+Interact with the application and filter the Console for `[auwla:trace]`.
 No application imports, handler wrappers, or changes to component authoring are
 needed. Broad tracing is off by default, even when Verbose is visible.
 
 Disable it immediately:
 
 ```js
-globalThis.__MEMOIZED_DOM_TRACE__ = false;
+globalThis.__AUWLA_TRACE__ = false;
 ```
 
 This setting belongs to the current browser page. Reloading resets it; enabling
@@ -27,13 +27,13 @@ It does not enable server tracing or change another tab's settings.
 
 ```js
 // Owner IDs include the component/region/row path.
-globalThis.__MEMOIZED_DOM_TRACE__ = { component: 'ExpeditionDetail' };
+globalThis.__AUWLA_TRACE__ = { component: 'ExpeditionDetail' };
 
 // Only messages attributed to an expression/write mentioning this name.
-globalThis.__MEMOIZED_DOM_TRACE__ = { source: 'count' };
+globalThis.__AUWLA_TRACE__ = { source: 'count' };
 
 // Both filters must match. Matching is case-sensitive substring matching.
-globalThis.__MEMOIZED_DOM_TRACE__ = {
+globalThis.__AUWLA_TRACE__ = {
   component: 'Counter',
   source: 'count',
 };
@@ -150,7 +150,7 @@ logging. These debugging helpers are compiler-owned, not application APIs.
 
 ## Relate this to live diagnostics
 
-[Live diagnostics](./live-diagnostics.md) continue using `[memoized-dom:live]`
+[Live diagnostics](./live-diagnostics.md) continue using `[auwla:live]`
 and are independent of the broad tracing flag. Each live protection message
 now includes its source's HTTP method, name (for example, `getNotes`), and an
 opaque source ID. Two protected sources sharing one invalidation key are

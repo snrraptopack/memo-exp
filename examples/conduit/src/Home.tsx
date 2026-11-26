@@ -1,4 +1,4 @@
-import { $track, Group } from '@memoized-dom/data';
+import { $track, Group } from '@auwla/data';
 import { getArticles, getTags } from '#server-functions';
 import { ArticlePreview, Pager } from './components';
 import { me } from './session';

@@ -12,7 +12,7 @@ function memoryHost(files: Record<string, string>): ProjectHost {
 }
 
 const FILES: Record<string, string> = {
-  './src/main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+  './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
   './src/App.tsx': `
 import { getUser, saveUser } from '#server-functions';
 export function App() {
@@ -21,7 +21,7 @@ export function App() {
 }
 `,
   './server.ts': `
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 import { App } from './src/App';
 import { database } from '#server/database';
 const app = serve({ define: createDefine(), services: { database } });
@@ -54,7 +54,7 @@ describe('applications', () => {
       client: './src/main.ts', server: { ...SERVER, functions: './api' }, host: memoryHost(files),
     }).build();
     expect(build.functions.map((module) => module.moduleName)).toEqual(['users']);
-    expect(build.server?.ok && build.server.output['./.memoized/server-functions.server.ts']).toContain('"/_fn/users/getUser"');
+    expect(build.server?.ok && build.server.output['./.auwla/server-functions.server.ts']).toContain('"/_fn/users/getUser"');
   });
 
   it('build the client with facades, never the server code', async () => {
@@ -64,39 +64,39 @@ describe('applications', () => {
 
     const modules = [...build.client.modules].sort();
     expect(modules).toContain(GENERATED.barrel);
-    expect(modules).toContain('./.memoized/functions/users.ts');
+    expect(modules).toContain('./.auwla/functions/users.ts');
     expect(modules.some((path) => path.startsWith('./server'))).toBe(false);
-    expect(build.client.output['./.memoized/functions/users.ts']).toContain('"/_fn/users/getUser"');
-    expect(build.client.output['./.memoized/functions/users.ts']).not.toContain('services.database');
+    expect(build.client.output['./.auwla/functions/users.ts']).toContain('"/_fn/users/getUser"');
+    expect(build.client.output['./.auwla/functions/users.ts']).not.toContain('services.database');
     // Only a dev server's build (`hot`) checks that JSON can carry each call's arguments.
-    expect(build.client.output['./.memoized/functions/users.ts']).not.toContain('checkServerFunctionArguments');
+    expect(build.client.output['./.auwla/functions/users.ts']).not.toContain('checkServerFunctionArguments');
     const development = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(FILES), hot: true }).build();
-    expect(development.client.ok && development.client.output['./.memoized/functions/users.ts']).toContain('checkServerFunctionArguments');
+    expect(development.client.ok && development.client.output['./.auwla/functions/users.ts']).toContain('checkServerFunctionArguments');
     // With a server, the client adopts its markup.
-    expect(build.client.output['./src/main.ts']).toContain('@memoized-dom/runtime/hydrate');
+    expect(build.client.output['./src/main.ts']).toContain('@auwla/runtime/hydrate');
   });
 
   it("compile a component without data the same way in the browser and in the server's program", async () => {
-    // The server entry's `@memoized-dom/server` becomes a generated module, and its `app.ssr(App)`
+    // The server entry's `@auwla/server` becomes a generated module, and its `app.ssr(App)`
     // once counted as unknown code running a component that waits. Every call anywhere could then
     // wait, so the server compiled `Badge` with readiness and the browser without: the server's
     // HTML did not fit the browser's template, and hydration mounted the page again.
     const files: Record<string, string> = {
       './src/main.ts': FILES['./src/main.ts']!,
-      './src/App.tsx': `import { $fetch } from '@memoized-dom/data';
+      './src/App.tsx': `import { $fetch } from '@auwla/data';
 import { Badge } from './Badge';
 export function App() { const user = $fetch('/api/user'); return <main><h1>{user.name}</h1><Badge /></main>; }`,
       './src/Badge.tsx': `export function Badge() { let count = 0; return <button onClick={() => count++}>{'go'.toUpperCase()} {count}</button>; }`,
     };
     const servers = [
-      `import { serve } from '@memoized-dom/server';
+      `import { serve } from '@auwla/server';
 import { App } from './src/App';
 const app = serve({});
 app.get('/api/user', () => ({ name: 'Ada' }));
 app.ssr(App);
 export default app;`,
       // A backend from a package, outside the program.
-      `import { serve } from '@memoized-dom/server';
+      `import { serve } from '@auwla/server';
 import { Hono } from 'hono';
 import { App } from './src/App';
 const api = new Hono();
@@ -112,8 +112,8 @@ export default { fetch: (request) => api.fetch(request) };`,
       expect(build.client.ok && build.server?.ok).toBe(true);
       if (!build.client.ok || !build.server?.ok) return;
 
-      expect(build.client.output['./src/Badge.tsx']).not.toContain('@memoized-dom/data');
-      expect(build.server.output['./src/Badge.tsx']).not.toContain('@memoized-dom/data');
+      expect(build.client.output['./src/Badge.tsx']).not.toContain('@auwla/data');
+      expect(build.server.output['./src/Badge.tsx']).not.toContain('@auwla/data');
     }
   });
 
@@ -130,9 +130,9 @@ export default { fetch: (request) => api.fetch(request) };`,
     ]));
     const registry = build.server.output[GENERATED.registry]!;
     expect(registry).toContain('"/_fn/users/saveUser"');
-    expect(registry).toContain('/_memoized/routed');
+    expect(registry).toContain('/_aw/routed');
     // Resolved imports are printed as the modules they name, so a bundler needs no aliases.
-    expect(build.server.output['./server.ts']).toContain('from "./.memoized/server-application.ts"');
+    expect(build.server.output['./server.ts']).toContain('from "./.auwla/server-application.ts"');
     expect(build.server.output['./server.ts']).toContain('from "./server/database.ts"');
     expect(build.server.output[GENERATED.server]).toContain('from "../delivery.ts"');
     // The entry's top-level code runs once and needs no reactive machinery. (The wrapper's
@@ -178,16 +178,16 @@ export default { fetch: (request) => api.fetch(request) };`,
     // Nothing to register without a `define` module.
     expect(without.serverConfigDeclarations).toBeNull();
 
-    const files = { ...FILES, './server/define.ts': `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine<{ user: string }>();\n` };
+    const files = { ...FILES, './server/define.ts': `import { createDefine } from '@auwla/server';\nexport const define = createDefine<{ user: string }>();\n` };
     const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
     const types = build.serverConfigDeclarations!;
-    expect(types).toContain('import type { define as __MemoizedDomDefinition } from "../server/define";');
-    expect(types).toContain('import type { mailer as __MemoizedDomService0 } from "../server/services";');
-    expect(types).toContain(`"mailer": import('@memoized-dom/server').ServiceValue<typeof __MemoizedDomService0>;`);
-    expect(types).toContain("state: import('@memoized-dom/server').DefinitionState<typeof __MemoizedDomDefinition>;");
-    expect(types).toContain("declare module '@memoized-dom/server/router'");
-    expect(types).toContain("declare module '@memoized-dom/router'");
-    expect(declarationFiles(build)['./.memoized/server-config.d.ts']).toBe(types);
+    expect(types).toContain('import type { define as __AuwlaDefinition } from "../server/define";');
+    expect(types).toContain('import type { mailer as __AuwlaService0 } from "../server/services";');
+    expect(types).toContain(`"mailer": import('@auwla/server').ServiceValue<typeof __AuwlaService0>;`);
+    expect(types).toContain("state: import('@auwla/server').DefinitionState<typeof __AuwlaDefinition>;");
+    expect(types).toContain("declare module '@auwla/server/router'");
+    expect(types).toContain("declare module '@auwla/router'");
+    expect(declarationFiles(build)['./.auwla/server-config.d.ts']).toBe(types);
   });
 
   it('report client code importing the server folder by its path, at the import', async () => {
@@ -214,7 +214,7 @@ import { getBoard, getReceipt } from '#server-functions';
 export function App() { const board = getBoard(); const receipt = getReceipt(); return <main>{board}{receipt}</main>; }
 `,
       './server/functions/boards.tsx': `
-import { page } from '@memoized-dom/server';
+import { page } from '@auwla/server';
 import { Board } from '../components/Board';
 import { Receipt } from '../components/Receipt';
 export const getBoard = define.function({ async get() { return page(<Board count={1} />); } });
@@ -233,7 +233,7 @@ export function Receipt({ text }) { return <aside>{markdown(text)}</aside>; }`,
     expect(build.client.ok, !build.client.ok ? build.client.error.message : '').toBe(true);
     if (!build.client.ok) return;
     const shipped = Object.keys(build.client.output).filter((path) => path.startsWith('./server/')).sort();
-    expect(shipped).toEqual(['./server/components/Board.tsx', './server/components/Counter.mmd.tsx', './server/components/Counter.tsx']);
+    expect(shipped).toEqual(['./server/components/Board.tsx', './server/components/Counter.aw.tsx', './server/components/Counter.tsx']);
     for (const code of Object.values(build.client.output)) expect(code).not.toContain('MARKDOWN_LIBRARY');
 
     // The interactive page reaching the database is refused, at the component's import.
@@ -257,7 +257,7 @@ export function App() { const post = getPost(); return <main>{post}</main>; }
 `,
       // The handler renders the Markdown, and the interactive page gets the result.
       './server/functions/posts.tsx': `
-import { page } from '@memoized-dom/server';
+import { page } from '@auwla/server';
 import { markdown } from '../markdown';
 import { Post } from '../components/Post';
 export const getPost = define.function({ async get() { return page(<Post html={markdown('**hi**')} />); } });
@@ -392,7 +392,7 @@ export const saveUser = define.function({ async post({ services }, name) { retur
     if (!build.client.ok || build.server?.ok !== true) return;
     // The endpoint is named without the language's extension, and the facade is plain `.ts`.
     expect(build.functions.map((module) => module.moduleName)).toEqual(['users']);
-    expect(build.client.output['./.memoized/functions/users.ts']).toContain('"/_fn/users/getUser"');
+    expect(build.client.output['./.auwla/functions/users.ts']).toContain('"/_fn/users/getUser"');
     expect(build.client.output[GENERATED.barrel]).toContain('./functions/users.ts');
     const registry = build.server.output[GENERATED.registry]!;
     expect(registry).toContain('from "../server/functions/users.toy"');
@@ -415,7 +415,7 @@ export const saveUser = define.function({ async post({ services }, name) { retur
 
     files['./server/functions/users.ts'] = FILES['./server/functions/users.ts']!.replace("id: string", "id: string, full = false");
     const update = await application.update(['./server/functions/users.ts']);
-    expect(update.client.changed).toContain('./.memoized/functions/users.ts');
+    expect(update.client.changed).toContain('./.auwla/functions/users.ts');
     expect(update.server?.changed).toEqual(expect.arrayContaining(['./server/functions/users.ts', GENERATED.registry]));
   });
 

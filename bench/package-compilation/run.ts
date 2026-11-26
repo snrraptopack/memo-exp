@@ -4,7 +4,7 @@
  * and semantic artifact, which that choice replaced, went with the old compiler; git history up
  * to Phase 10's exit has the runs that compared them.
  */
-import { compileModules } from '@memoized-dom/compiler';
+import { compileModules } from '@auwla/compiler';
 
 interface Measurement {
   readonly helpers: number;
@@ -34,7 +34,7 @@ function packageSources(helpers: number): Record<string, string> {
   for (let index = 0; index < helpers; index++) {
     const local = `helper${index}`;
     modules[`./node_modules/bench-package/${local}.ts`] = `
-      import { $track } from '@memoized-dom/data';
+      import { $track } from '@auwla/data';
       export function ${local}(source) {
         return $track(source).pending ? 'pending-${index}' : source.length;
       }
@@ -76,7 +76,7 @@ function checkInGraph(packageModules: Record<string, string>, output: Record<str
   }
 
   // Each helper reads its source's status, so it must keep the source itself, not its payload.
-  if (!output['./node_modules/bench-package/helper0.ts']?.includes('@memoized-dom/data')) {
+  if (!output['./node_modules/bench-package/helper0.ts']?.includes('@auwla/data')) {
     throw new Error('the package did not compile as part of the graph');
   }
 }

@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 const root = resolve(import.meta.dirname, '../..');
 const entries = {
   runtime: { '.': 'index.ts', '/client': 'index.ts', '/server': 'server.ts', '/hydrate': 'hydrate.ts', '/hydrate-program': 'hydrate-program.ts' },
-  data: { '.': 'index.ts', '/internal': 'internal.ts' },
+  data: { '.': 'index.ts', '/internal': 'internal.ts', '/json-loss': 'json-loss.ts' },
   router: { '.': 'index.ts', '/internal': 'internal.ts' },
   utils: { '.': 'index.ts' },
   adapters: { '.': 'index.ts', '/bun': 'bun.ts', '/node': 'node.ts' },
@@ -16,13 +16,13 @@ const entries = {
 };
 
 export const capabilityProbes = {
-  optimistic: { code: `export {optimistic} from '@memoized-dom/utils';`, platform: 'browser' },
-  'adapter-html': { code: `export {htmlResponse} from '@memoized-dom/adapters';`, platform: 'browser' },
-  'adapter-stream': { code: `export {createDocumentStream} from '@memoized-dom/adapters';`, platform: 'browser' },
-  'adapter-bun': { code: `export {createBunFetch} from '@memoized-dom/adapters/bun';`, platform: 'node' },
-  'adapter-node-request': { code: `export {toWebRequest} from '@memoized-dom/adapters/node';`, platform: 'node' },
-  'server-json': { code: `export {json} from '@memoized-dom/server';`, platform: 'node' },
-  'server-string': { code: `export {renderToString} from '@memoized-dom/server';`, platform: 'node' },
+  optimistic: { code: `export {optimistic} from '@auwla/utils';`, platform: 'browser' },
+  'adapter-html': { code: `export {htmlResponse} from '@auwla/adapters';`, platform: 'browser' },
+  'adapter-stream': { code: `export {createDocumentStream} from '@auwla/adapters';`, platform: 'browser' },
+  'adapter-bun': { code: `export {createBunFetch} from '@auwla/adapters/bun';`, platform: 'node' },
+  'adapter-node-request': { code: `export {toWebRequest} from '@auwla/adapters/node';`, platform: 'node' },
+  'server-json': { code: `export {json} from '@auwla/server';`, platform: 'node' },
+  'server-string': { code: `export {renderToString} from '@auwla/server';`, platform: 'node' },
 } as const;
 
 export async function measureCapability(name: keyof typeof capabilityProbes, graph: 'source' | 'package') {
@@ -30,7 +30,7 @@ export async function measureCapability(name: keyof typeof capabilityProbes, gra
   const alias: Record<string, string> = {};
   if (graph === 'source') for (const [pkg, paths] of Object.entries(entries)) {
     for (const [subpath, entry] of Object.entries(paths)) {
-      alias[`@memoized-dom/${pkg}${subpath === '.' ? '' : subpath}`] = resolve(root,
+      alias[`@auwla/${pkg}${subpath === '.' ? '' : subpath}`] = resolve(root,
         `packages/${pkg}/src/${pkg === 'runtime' && subpath === '.' && probe.platform === 'node' ? 'server.ts' : entry}`);
     }
   }

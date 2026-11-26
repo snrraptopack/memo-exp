@@ -101,7 +101,7 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
 }
 
 function missing(index: number): never {
-  throw new Error(`memo-dom: template node ${index} does not exist`);
+  throw new Error(`auwla: template node ${index} does not exist`);
 }
 
 /** A text site's placeholder is an empty text node; a region's is a comment. */

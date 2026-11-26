@@ -6,7 +6,7 @@
  * 2. Importing global Tailwind CSS styles
  */
 
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 import './styles.css';
 

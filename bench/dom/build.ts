@@ -23,12 +23,12 @@ const compiledAppTsx = compileModules(
     './bench/dom/App.tsx': appTsxSource,
     './bench/dom/data.ts': dataSource,
     './bench/dom/entry.ts': `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { BenchApp } from './App';
       mount('root', BenchApp);
     `,
   },
-  { runtimePath: '@memoized-dom/runtime' },
+  { runtimePath: '@auwla/runtime' },
 )['./bench/dom/App.tsx']!;
 
 const compiledTsxAppContent = `/* oxlint-disable no-unused-expressions -- compiler-generated mutation sequences */
@@ -67,12 +67,12 @@ const compiledAppInline = compileModules(
     './bench/dom/AppInline.tsx': appInlineSource,
     './bench/dom/data.ts': dataSource,
     './bench/dom/entry-inline.ts': `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { BenchAppInline } from './AppInline';
       mount('root', BenchAppInline);
     `,
   },
-  { runtimePath: '@memoized-dom/runtime' },
+  { runtimePath: '@auwla/runtime' },
 )['./bench/dom/AppInline.tsx']!;
 
 const compiledInlineAppContent = `/* oxlint-disable no-unused-expressions -- compiler-generated mutation sequences */

@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import { and, eq } from 'drizzle-orm';
 import { canEdit, type StaffMember } from '../../src/desk/analysis';
 import { isSignalAvailability } from '../../src/signals/availability';

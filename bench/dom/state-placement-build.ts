@@ -25,11 +25,11 @@ for (const [file, component, output, factory] of variants) {
     [moduleId]: readFileSync(resolve(directory, `${file}.tsx`), 'utf-8'),
     './bench/dom/data.ts': dataSource,
     './bench/dom/entry.ts': `
-      import { mount } from '@memoized-dom/runtime';
+      import { mount } from '@auwla/runtime';
       import { ${component} } from './${file}';
       mount('root', ${component});
     `,
-  }, { runtimePath: '@memoized-dom/runtime' })[moduleId]!;
+  }, { runtimePath: '@auwla/runtime' })[moduleId]!;
   writeFileSync(resolve(directory, `${output}${suffix}.ts`), `/* oxlint-disable no-unused-expressions -- compiler-generated mutation sequences */
 ${compiled}
 

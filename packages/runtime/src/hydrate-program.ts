@@ -12,8 +12,8 @@ export function installProgramHydration(): void {
       if (serverRootId !== definition.id) {
         throw new HydrationMismatchError(
           definition.id,
-          `<!--mmd:r:${definition.id}-->`,
-          `<!--mmd:r:${serverRootId}-->`,
+          `<!--aw:r:${definition.id}-->`,
+          `<!--aw:r:${serverRootId}-->`,
         );
       }
       // The server numbers the nodes it made, and the client render takes them (`adoption.ts`).
@@ -43,9 +43,9 @@ function rootRange(host: Element): { open: Node; end: Node } | null {
     if (node.nodeType !== 8) continue;
     if (open === null && parseRootHydrationIdentity((node as Comment).data) !== null) open = node;
   }
-  // A region at the top of the page closes with `/mmd` too; the root's close is the last.
+  // A region at the top of the page closes with `/aw` too; the root's close is the last.
   let end: Node | null = host.lastChild;
-  while (end !== null && !(end.nodeType === 8 && (end as Comment).data === '/mmd')) end = end.previousSibling;
+  while (end !== null && !(end.nodeType === 8 && (end as Comment).data === '/aw')) end = end.previousSibling;
   return open === null || end === null || end === open ? null : { open, end };
 }
 

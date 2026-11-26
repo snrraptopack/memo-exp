@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { ExtensionAPI } from 'typescript/vscode';
-import { createMapperContribution } from '@memoized-dom/jsx-plus/editor';
+import { createMapperContribution } from '@auwla/jsx-plus/editor';
 import { findMapperPackage } from './mapper-package';
 import { registerCss } from './css';
 import { registerReactivityHints } from './hints';

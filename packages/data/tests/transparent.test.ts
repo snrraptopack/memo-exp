@@ -1,6 +1,6 @@
 import { waitFor, type FetchStub } from '../../../test-support/helpers';
 import { describe, expect, it, vi } from 'bun:test';
-import { createBuildScope } from '@memoized-dom/runtime';
+import { createBuildScope } from '@auwla/runtime';
 import { ownSourceFrame } from '../src/source-scope';
 import {
   $fetch,

@@ -1,6 +1,6 @@
 # Router Benchmarks
 
-Production-output benchmarks for `@memoized-dom/router`. The command builds the
+Production-output benchmarks for `@auwla/router`. The command builds the
 router before Bun imports its public package entry, so results cannot silently
 come from an older ignored `dist` directory.
 
@@ -88,7 +88,7 @@ This suite does not currently measure:
   work.
 
 Those should be added as separate integration or real-browser suites when the
-corresponding Memoized DOM layers exist. A fair external comparison must run the
+corresponding Auwla layers exist. A fair external comparison must run the
 same fixture and validate equivalent output before timing; this suite is an
 internal regression baseline, not a competitor leaderboard.
 

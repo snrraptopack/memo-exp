@@ -37,7 +37,7 @@ function internals<
 describe('serve', () => {
   it('dispatches server-backed preparation fetches in memory with isolated state', async () => {
     const fixture = await compileFixture('serve-routed-fetch', `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function App() {
         const page = $routed(({ state, routeState }) => {
           const me = $fetch('/api/me');
@@ -66,10 +66,10 @@ describe('serve', () => {
     app.use((context, next) => { context.state.visits++; return next(); });
     app.get('/api/me', ({ state, request }) => ({ name: state.user + ':' + request.headers.get('cookie') }));
     app.get('/api/other', ({ state }) => ({ name: state.user + ':other' }));
-    app.post('/_memoized/routed', async context => invokeRoutedPreparation(await context.request.json(), context));
+    app.post('/_aw/routed', async context => invokeRoutedPreparation(await context.request.json(), context));
     app.ssr(fixture.serverModule.App);
     internals(app).installDocumentTemplate('<!doctype html><body><!--ssr-outlet--></body>');
-    const responses = await Promise.all(['Ada', 'Grace'].map(user => app.fetch(new Request('https://app.test/_memoized/routed', {
+    const responses = await Promise.all(['Ada', 'Grace'].map(user => app.fetch(new Request('https://app.test/_aw/routed', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: user, cookie: `sid=${user}` },
       body: JSON.stringify({ id: './serve-routed-fetch.tsx#routed:App:0', href: '/', params: {} }),
     })).then(response => response.json())));
@@ -81,7 +81,7 @@ describe('serve', () => {
     expect(await response.text()).toContain('<h1>SSR:sid=SSR/SSR:other</h1>');
     for (const user of ['Ada', 'Grace', 'SSR']) {
       const owned = states.get(user)!;
-      const outerPath = user === 'SSR' ? '/' : '/_memoized/routed';
+      const outerPath = user === 'SSR' ? '/' : '/_aw/routed';
       expect(owned.map(state => state.path).sort()).toEqual([outerPath, '/api/me', '/api/other'].sort());
       expect(new Set(owned).size).toBe(3);
       expect(owned.every(state => state.visits === 1)).toBe(true);
@@ -265,7 +265,7 @@ describe('serve', () => {
       reports: { find(id: string): { title: string } };
     };
     const fixture = await compileFixture('serve-routed', `
-      import { $routed, redirectRoute } from '@memoized-dom/router';
+      import { $routed, redirectRoute } from '@auwla/router';
 
       export function Reports() {
         const page = $routed(({ routeState, params, state, services }) => {
@@ -316,7 +316,7 @@ describe('serve', () => {
 
   it('forwards the page request credentials to in-memory $fetch like a browser would', async () => {
     const fixture = await compileFixture('serve-credentials', `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function App() {
         const me = $fetch('/api/me');
         const localized = $fetch('/api/whoami', { headers: { 'accept-language': 'de' } });
@@ -355,7 +355,7 @@ describe('serve', () => {
 
   it('keeps route preparation redirects on the application origin', async () => {
     const fixture = await compileFixture('serve-redirect-origin', `
-      import { $routed, redirectRoute } from '@memoized-dom/router';
+      import { $routed, redirectRoute } from '@auwla/router';
 
       export function Login() {
         const page = $routed(({ query }) => redirectRoute(query.get('next') ?? 'welcome'));
@@ -386,7 +386,7 @@ describe('serve', () => {
 
   it('streams pending regions through serve() with a per-request CSP nonce', async () => {
     const fixture = await compileFixture('serve-region-stream', `
-      import { $fetch, Group } from '@memoized-dom/data';
+      import { $fetch, Group } from '@auwla/data';
       function Skeleton() {
         return <i class="skeleton">Loading</i>;
       }
@@ -426,7 +426,7 @@ describe('serve', () => {
     expect(response.status).toBe(200);
     expect(chunks.findIndex(chunk => chunk.includes('class="skeleton"')))
       .toBeLessThan(chunks.findIndex(chunk => chunk.includes('Fresh')));
-    expect(html).toContain('<template data-mmd-region=');
+    expect(html).toContain('<template data-aw-region=');
     const inlineScripts = html.match(/<script(?! type=)[^>]*>/g) ?? [];
     expect(inlineScripts.length).toBeGreaterThan(1);
     expect(inlineScripts.every(tag => tag === '<script nonce="n0nce">')).toBe(true);

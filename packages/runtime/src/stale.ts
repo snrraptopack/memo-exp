@@ -12,7 +12,7 @@
  * hold, and what it reads.
  *
  * Only after a commit: an edit nobody heard starts no commit of its own, but the next one, from
- * any click, finds what it left behind. Set `globalThis.__MEMOIZED_DOM_STALE_CHECKS__ = false`
+ * any click, finds what it left behind. Set `globalThis.__AUWLA_STALE_CHECKS__ = false`
  * to turn the checks off.
  */
 import {
@@ -56,7 +56,7 @@ interface StaleStore {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const STORE = 'mmd:stale-checks';
+const STORE = 'aw:stale-checks';
 
 /** Long enough for an update's own follow-up work (a source settling, an effect) to finish. */
 const AFTER_COMMIT_MS = 300;
@@ -72,7 +72,7 @@ function existingStore(): StaleStore | undefined {
 
 function turnedOff(): boolean {
   try {
-    return (globalThis as { __MEMOIZED_DOM_STALE_CHECKS__?: unknown }).__MEMOIZED_DOM_STALE_CHECKS__ === false;
+    return (globalThis as { __AUWLA_STALE_CHECKS__?: unknown }).__AUWLA_STALE_CHECKS__ === false;
   } catch {
     return false;
   }
@@ -208,7 +208,7 @@ function report(component: string, check: StaleCheck, held: unknown, fresh: unkn
   const [file, name] = splitComponent(component);
   const inputs = check.inputs.length === 0 ? '' : ` (${check.inputs.map((input) => `\`${input}\``).join(', ')})`;
   const lines = [
-    `[memoized-dom] \`${check.name}\` in ${name} (${file}) is out of date.`,
+    `[auwla] \`${check.name}\` in ${name} (${file}) is out of date.`,
     `It holds ${describe(held)}, but computing it again gives ${describe(fresh)}.`,
     `Nothing it reads${inputs} reported a change, so it didn't update.`,
     'Something edited that data where the compiler couldn\'t see it: in a file it doesn\'t compile, '

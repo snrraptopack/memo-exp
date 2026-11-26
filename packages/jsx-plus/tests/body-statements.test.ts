@@ -18,7 +18,7 @@ afterEach(() => {
 function start(source: string, modules: Record<string, unknown>) {
   const module = toModuleFunction(compile(source, {}));
   const exports: Record<string, unknown> = {};
-  const available: Record<string, unknown> = { '@memoized-dom/runtime': runtime, ...modules };
+  const available: Record<string, unknown> = { '@auwla/runtime': runtime, ...modules };
   new Function('_imports', '_exports', '_exportStar', ...module.globals, module.body)(
     module.specifiers.map((specifier) => available[specifier]), exports, () => {},
     ...module.globals.map((name) => (globalThis as Record<string, unknown>)[name]),

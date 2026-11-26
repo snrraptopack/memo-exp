@@ -1,5 +1,5 @@
 import { parentPort } from 'node:worker_threads';
-import { reactivityHints, type ReactivityHint } from '@memoized-dom/jsx-plus/editor/hints';
+import { reactivityHints, type ReactivityHint } from '@auwla/jsx-plus/editor/hints';
 
 export interface HintRequest {
   readonly source: string;

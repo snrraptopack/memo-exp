@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import type { StandardSchemaV1 } from '@auwla/data';
 import {
   liveHub,
   liveRefreshMilliseconds,
@@ -242,7 +242,7 @@ export interface ServiceDescriptor<
   ) => TValue | Promise<TValue>;
 }
 
-const SERVER_DEFINITION = Symbol('memoized-dom.server-definition');
+const SERVER_DEFINITION = Symbol('auwla.server-definition');
 
 interface ServerDefinitionRuntime {
   readonly services: Map<string, ServiceDefinition>;
@@ -302,7 +302,7 @@ function createFunctionDefinition<
         & { readonly input?: StandardSchemaV1 }),
   ) => {
     if (typeof descriptor !== 'object' || descriptor === null) {
-      throw new TypeError('memo-dom: define.function() requires an object definition');
+      throw new TypeError('auwla: define.function() requires an object definition');
     }
     const methods = (['get', 'post', 'put', 'patch', 'delete'] as const)
       .filter(method => Object.hasOwn(descriptor, method));
@@ -310,7 +310,7 @@ function createFunctionDefinition<
       if (methods.length > 0 || typeof descriptor.websocket !== 'function' || 'updates' in descriptor
         || descriptor.websocket.constructor.name === 'AsyncGeneratorFunction'
         || typeof descriptor.live !== 'function') {
-        throw new TypeError('memo-dom: websocket requires one handler and a live key callback');
+        throw new TypeError('auwla: websocket requires one handler and a live key callback');
       }
 
       return Object.freeze({
@@ -322,26 +322,26 @@ function createFunctionDefinition<
       });
     }
     if (methods.length !== 1) {
-      throw new TypeError('memo-dom: define.function() requires exactly one HTTP method: get, post, put, patch, or delete');
+      throw new TypeError('auwla: define.function() requires exactly one HTTP method: get, post, put, patch, or delete');
     }
     const method = methods[0]!;
     const handler = descriptor[method];
     if (typeof handler !== 'function') {
-      throw new TypeError(`memo-dom: define.function() '${method}' must be a function`);
+      throw new TypeError(`auwla: define.function() '${method}' must be a function`);
     }
     if (descriptor.live !== undefined && (method !== 'get' || descriptor.updates !== undefined ||
       handler.constructor.name === 'AsyncGeneratorFunction')) {
-      throw new TypeError('memo-dom: live requires an ordinary GET handler without updates');
+      throw new TypeError('auwla: live requires an ordinary GET handler without updates');
     }
     if (descriptor.updates !== undefined && method === 'get') {
-      throw new TypeError('memo-dom: updates belongs to mutation functions, not GET');
+      throw new TypeError('auwla: updates belongs to mutation functions, not GET');
     }
     if ((descriptor.live !== undefined && typeof descriptor.live !== 'function') ||
       (descriptor.updates !== undefined && typeof descriptor.updates !== 'function')) {
-      throw new TypeError('memo-dom: live and updates must be key callbacks');
+      throw new TypeError('auwla: live and updates must be key callbacks');
     }
     if (descriptor.refresh !== undefined && descriptor.live === undefined) {
-      throw new TypeError('memo-dom: refresh needs a live key: it keeps a live read fresh while someone reads it');
+      throw new TypeError('auwla: refresh needs a live key: it keeps a live read fresh while someone reads it');
     }
     return Object.freeze({
       method: method.toUpperCase() as ServerFunctionMethod,
@@ -377,10 +377,10 @@ export function createDefine<
     value: (() => TValue | Promise<TValue>) | ServiceDescriptor<ServiceDependencies, TValue>,
   ): ServiceDefinition<TName, TValue> => {
     if (name.length === 0) {
-      throw new TypeError('memo-dom: define.service() requires a non-empty name');
+      throw new TypeError('auwla: define.service() requires a non-empty name');
     }
     if (runtime.services.has(name)) {
-      throw new TypeError(`memo-dom: service '${name}' is already defined`);
+      throw new TypeError(`auwla: service '${name}' is already defined`);
     }
     const descriptor = typeof value === 'function'
       ? { dependencies: Object.freeze({}), create: () => value() }
@@ -423,7 +423,7 @@ export function createServiceResolver<
   const resolveService = (service: ServiceDefinition): Promise<unknown> => {
     if (runtime.services.get(service.name) !== service) {
       return Promise.reject(new Error(
-        `memo-dom: service dependency '${service.name}' must be registered on the same define object`,
+        `auwla: service dependency '${service.name}' must be registered on the same define object`,
       ));
     }
     const cached = values.get(service);
@@ -433,7 +433,7 @@ export function createServiceResolver<
       const cycle = [...resolving.slice(cycleAt), service]
         .map(item => item.name)
         .join(' -> ');
-      return Promise.reject(new Error(`memo-dom: service dependency cycle: ${cycle}`));
+      return Promise.reject(new Error(`auwla: service dependency cycle: ${cycle}`));
     }
     resolving.push(service);
     const pending = Promise.all(Object.entries(service.dependencies).map(

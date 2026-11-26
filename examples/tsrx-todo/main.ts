@@ -1,4 +1,4 @@
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { TsrxTodoApp } from './TsrxTodoApp.tsrx';
 import './styles.css';
 

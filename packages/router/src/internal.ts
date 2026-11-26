@@ -1,4 +1,4 @@
-import { whileApplicationMounted } from '@memoized-dom/runtime';
+import { whileApplicationMounted } from '@auwla/runtime';
 import type { CoreRouteRuntime } from './runtime';
 import { enableGeneralNavigation } from './general-navigation';
 import { readRouteRegion, trackRouteRead } from './route-reads';
@@ -110,7 +110,7 @@ export async function prepareInitialRoute(): Promise<void> {
   // Adoption normally restores this at mount(). Entry preparation happens
   // earlier, so deliver only the routed envelope now to avoid running gates twice.
   if (typeof document !== 'undefined') {
-    const script = document.querySelector('script[type="application/mmd+json"][data-mmd-root]');
+    const script = document.querySelector('script[type="application/aw+json"][data-aw-root]');
     if (script?.textContent) {
       try {
         const payload = JSON.parse(script.textContent);

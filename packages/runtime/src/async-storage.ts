@@ -5,7 +5,7 @@ export interface StorageShim<T> {
 
 export type StorageFactory = <T>() => StorageShim<T>;
 
-const GLOBAL_STORAGE_KEY = '__MMD_ASYNC_STORAGE_V2__';
+const GLOBAL_STORAGE_KEY = '__AUWLA_ASYNC_STORAGE_V2__';
 
 interface StorageRegistry {
   factory: StorageFactory;

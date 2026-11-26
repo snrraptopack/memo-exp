@@ -1,4 +1,4 @@
-import { CompileError, inspectMarkup, type MarkupOwnership } from '@memoized-dom/compiler/analysis';
+import { CompileError, inspectMarkup, type MarkupOwnership } from '@auwla/compiler/analysis';
 import type { StyleBlock } from '../blocks';
 import { assemble, insertGenerated, nearestAuthoredOffset, type Piece } from '../../source';
 
@@ -14,7 +14,7 @@ function attributeFor(filename: string, owner: string): string {
     first = Math.imul(first ^ code, 16777619);
     second = Math.imul(second ^ code, 2246822519);
   }
-  return `data-mmd-s-${(first >>> 0).toString(36)}-${(second >>> 0).toString(36)}`;
+  return `data-aw-s-${(first >>> 0).toString(36)}-${(second >>> 0).toString(36)}`;
 }
 
 /** Share the compiler's native-element and component-boundary facts, never its emitter. */

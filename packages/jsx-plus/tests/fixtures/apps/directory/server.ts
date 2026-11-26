@@ -1,4 +1,4 @@
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { define } from '#server/define';
 import { api } from '#server/status';
 import { App } from './src/App.auwla';

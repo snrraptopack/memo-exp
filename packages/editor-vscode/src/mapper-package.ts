@@ -6,12 +6,12 @@ export function findMapperPackage(workspaceDirectories: readonly string[], exten
   for (const directory of [...workspaceDirectories, extensionDirectory]) {
     const require = createRequire(join(directory, 'package.json'));
     try {
-      return dirname(require.resolve('@memoized-dom/jsx-plus/package.json'));
+      return dirname(require.resolve('@auwla/jsx-plus/package.json'));
     } catch (error) {
       if (!(error instanceof Error) || !('code' in error) || error.code !== 'MODULE_NOT_FOUND') {
         throw error;
       }
     }
   }
-  throw new Error('Open a project with @memoized-dom/jsx-plus installed so Auwla can locate its shared mapper.');
+  throw new Error('Open a project with @auwla/jsx-plus installed so Auwla can locate its shared mapper.');
 }

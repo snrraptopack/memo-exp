@@ -47,8 +47,8 @@ export function registerPageComponent(key: string, component: Function): void {
       const open = root.firstChild;
       const end = root.lastChild;
       if (
-        open?.nodeType === 8 && (open as Comment).data.startsWith('mmd:r:') &&
-        end?.nodeType === 8 && (end as Comment).data === '/mmd' &&
+        open?.nodeType === 8 && (open as Comment).data.startsWith('aw:r:') &&
+        end?.nodeType === 8 && (end as Comment).data === '/aw' &&
         carriesCreations(open)
       ) {
         return adoptRoot(open, end, mount);

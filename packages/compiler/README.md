@@ -1,6 +1,6 @@
 # The compiler
 
-The Memoized DOM compiler. It takes ordinary TypeScript and JSX and emits plain JavaScript that
+The Auwla compiler. It takes ordinary TypeScript and JSX and emits plain JavaScript that
 updates exactly what changed, with no virtual DOM. It was written beside the old compiler as
 `packages/compiler-next` and took its place and name at the end of Phase 10
 (`../../wiki/compiler/plan.md`).

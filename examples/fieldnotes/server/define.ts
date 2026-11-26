@@ -1,4 +1,4 @@
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{
   requestId: string;

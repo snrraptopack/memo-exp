@@ -295,7 +295,7 @@ export function pageInputPaths(sources: PageSources, root: string, component: st
   };
 
   const fn = declaration(root, component);
-  if (fn === undefined) throw new Error(`memo-dom: the page module '${root}' has no component '${component}'`);
+  if (fn === undefined) throw new Error(`auwla: the page module '${root}' has no component '${component}'`);
   const inputs = new Map<string, Value>(Array.from({ length: count }, (_, index) => [String(index), { path: [index] }]));
   invoke(root, fn.node, [{ fields: inputs }]);
   return [...paths.values()];

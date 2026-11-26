@@ -16,8 +16,8 @@ the helper from the shared definition module if desired:
 
 ```ts
 // server/define.ts
-import { createDefine } from '@memoized-dom/server';
-export { page } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
+export { page } from '@auwla/server';
 
 export const define = createDefine<{
   user?: { id: string };
@@ -61,8 +61,8 @@ Import the generated function and interpolate its result directly:
 
 ```tsx
 import { getExpeditionPage } from '#server-functions';
-import { Group } from '@memoized-dom/data';
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
+import type { ErrorPolicyComponentProps } from '@auwla/data';
 
 function Loading() {
   return <p>Loading expedition…</p>;
@@ -324,7 +324,7 @@ necessarily public; projection is not permission to put secrets there.
 Browser code dependencies must be reviewed as browser code.
 
 The client accepts only generated/verified page transports and known binding
-contracts. Ordinary JSON that happens to contain `$mmd: 'page'` remains text,
+contracts. Ordinary JSON that happens to contain `$aw: 'page'` remains text,
 not executable HTML. No response-selected module URL, `eval`, or JavaScript
 source string is executed. Vite rejects client access to private server-page
 artifact modules. Development edits to page dependencies trigger a full reload
@@ -333,9 +333,9 @@ so stale contracts are not reused.
 ## What streams today
 
 Without progressive negotiation, finite page GETs and mutations return `text/html; charset=utf-8`, with
-`x-mmd-page: 1`. The response body starts with the rendered region, not a JSON
+`x-aw-page: 1`. The response body starts with the rendered region, not a JSON
 object containing an HTML string. It ends with an inert
-`<script type="application/mmd-page+json" data-mmd-page="1">` metadata block
+`<script type="application/aw-page+json" data-aw-page="1">` metadata block
 containing the page identity, optional binding inputs, and scoped styles.
 Metadata is escaped for HTML embedding and is parsed as data, never executed.
 The generated source removes the transport metadata before inserting the region
@@ -422,7 +422,7 @@ selecting/delivering protected content. Keep independent data work in render-tim
 sources when it should not block the shell.
 
 A finite GET or mutation uses one `text/html` response containing length-framed,
-inert HTML page values (`x-mmd-page: 2`), then closes after all regions settle.
+inert HTML page values (`x-aw-page: 2`), then closes after all regions settle.
 The decoder does not execute streamed scripts. `$forms` remains pending until
 completion, and the action runs once. Ordinary requests without negotiation and
 older clients retain the complete version-1 HTML response. Live pages use their

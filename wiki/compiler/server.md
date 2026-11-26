@@ -11,7 +11,7 @@ SSR without Vite, so that Vite and the Bun plugin are thin adapters with the sam
 
 Running it found two things, both fixed:
 
-- `serve()` was redirected for every `@memoized-dom/server` import, including the app's
+- `serve()` was redirected for every `@auwla/server` import, including the app's
   `define.ts` (`createDefine`). The generated module imports every server function and server
   functions import `define`, so that made a cycle, and a function read `define` before it was set.
   Only a module that takes `serve` (by name, as a namespace, or re-exported) gets it now, as the old
@@ -80,7 +80,7 @@ barrel's types, and every error.
 A page of another website can make a signed-in user's browser send a `text/plain` or form body here
 with the user's cookies, without asking permission. So the router (`http-router.ts`) answers 403,
 before any middleware, to a `post`, `put`, `patch` or `delete` server function, a WebSocket upgrade
-and `$routed` work (`/_memoized/routed`) that such a page asks for. The live session and the form
+and `$routed` work (`/_aw/routed`) that such a page asks for. The live session and the form
 posts of a page refuse in the same way. `request-origin.ts` decides: an origin that
 `serve({ trustedOrigins })` names is accepted first (a sibling subdomain is only `same-site`), then
 the browser's `Sec-Fetch-Site`, then `Origin`. A request with neither is not from a page. A `get` is
@@ -181,34 +181,34 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   the server folder (or a functions folder outside it) reached by a relative path
   (`../server/functions/users`): it is reported at the importing module, naming the import, and
   pointing to `#server-functions` (`serverFolderImport`; found by the Vite tests, 2026-11-17). With a
-  server, the entry gets `import '@memoized-dom/runtime/hydrate'` appended, so it adopts the
+  server, the entry gets `import '@auwla/runtime/hydrate'` appended, so it adopts the
   server's markup (appended, so the entry's offsets and map stay in place).
 - **Server build:** `routedEnvironment: 'server'`, `dataDelivery: 'universal'`. `#server/*`
-  resolves into the server folder. The entry's `@memoized-dom/server` import resolves to a
-  generated module (`./.memoized/server-application.ts`) that re-exports the package, with
+  resolves into the server folder. The entry's `@auwla/server` import resolves to a
+  generated module (`./.auwla/server-application.ts`) that re-exports the package, with
   `serve()` installing the routes and the delivery module through `integrateApplication`.
-- **Both:** `#server-functions` is the generated barrel (`./.memoized/server-functions.ts`) of
-  facades (`./.memoized/functions/<module>.ts`). A component rendered on the server calls them as
+- **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
+  facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.
 - **Generated modules** are virtual files of the host's views, so they are compiled, mapped and
   updated like any module. Resolved imports are printed as relative paths
   (`link/specifiers.ts`), so a tool loads the output without knowing these rules.
-- **The registry** (`./.memoized/server-functions.server.ts`, `server/registry.ts`) imports each
+- **The registry** (`./.auwla/server-functions.server.ts`, `server/registry.ts`) imports each
   handler by name (not as a namespace, which the compiler would follow as a live input), and
   gives each route its folders' `_middleware.ts`, its module's and its own middleware, plus the
   endpoint that runs a server-backed `$routed` preparation. Services (`define.service('name')`
   anywhere in the server folder) are imported for their registration.
-- **Delivery** (`delivery`, default `virtual:memoized-dom/delivery`) is the tool's module with
+- **Delivery** (`delivery`, default `virtual:auwla/delivery`) is the tool's module with
   `document(request)` and `assets(request)`: the page's HTML shell and its files depend on where
   the app runs (a dev server, built files, Workers); the routes do not. A relative one is relative
   to the project.
-- `declarations` is the text of `.memoized/server-functions.d.ts`, which a tool writes for
+- `declarations` is the text of `.auwla/server-functions.d.ts`, which a tool writes for
   TypeScript; null without functions.
-- **Server types:** `serverConfigDeclarations` is the text of `.memoized/server-config.d.ts`
+- **Server types:** `serverConfigDeclarations` is the text of `.auwla/server-config.d.ts`
   (`server/config-declarations.ts`): the folder's `define` module (`createDefine<State,
   Platform>()`) gives each request's `state` and `platform`, and each `define.service('name')` a
-  field of `services`, registered in `@memoized-dom/server/router`'s `ServerTypeRegistry` and
-  `@memoized-dom/router`'s `RoutedTypeRegistry`. Null without a `define` module. Ported from the old
+  field of `services`, registered in `@auwla/server/router`'s `ServerTypeRegistry` and
+  `@auwla/router`'s `RoutedTypeRegistry`. Null without a `define` module. Ported from the old
   Vite plugin's `server-config.ts`.
 - `declarationFiles(build)` lists the declaration files by project path (null removes one; route
   types are left out while the client fails), so every tool writes the same set. A failed discovery
@@ -219,7 +219,7 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   language's module in the server folder is a server function module, a service module or a
   `#server/` target like a `.ts` one. It is analyzed as its TSX, with errors at the authored line.
   Its endpoint name and facade drop the language's extension (`functions/people.auwla` →
-  `/_fn/people/...`, `.memoized/functions/people.ts`); `#server/people` probes its extensions as a
+  `/_fn/people/...`, `.auwla/functions/people.ts`); `#server/people` probes its extensions as a
   relative import does. The declarations import the module by its own path (`people.auwla`).
 
 Found while building it, and fixed: every module-level object got a reader and a version, even with
@@ -363,10 +363,10 @@ read by the integration). `server/delivery.ts` generates it for the runtime the 
 deployment target is the compiler's, not a bundler plugin's (`../decisions.md`, 2026-11-14):
 
 - `bun`: the client sits beside the server in `./client/`, read from disk
-  (`@memoized-dom/adapters/bun`).
+  (`@auwla/adapters/bun`).
 - `cloudflare`: a Worker has no disk. The client is uploaded as the Worker's static assets and read
   through its assets binding, `env.ASSETS` from `cloudflare:workers`
-  (`@memoized-dom/adapters/cloudflare`). `workerConfig` writes the `wrangler.json` that says so: the
+  (`@auwla/adapters/cloudflare`). `workerConfig` writes the `wrangler.json` that says so: the
   Worker runs first for every request, `nodejs_compat` for request context (`AsyncLocalStorage`),
   and `COMPATIBILITY_DATE`, a date the framework is tested with rather than the day of the build,
   which a local workerd may not support yet (found by the test: workerd refused to start).
@@ -422,7 +422,7 @@ How a connection comes back (`packages/data/src/live-reconnect.ts`, both transpo
 doubles from 1 s to 30 s and is a random time between half of it and all of it, so the tabs a deploy
 dropped together don't return together; it is never shorter than an SSE `retry:` field asks; it
 ends at once when the browser is back `online` or the tab is shown again. A server says how long a
-live stream can stay quiet in `x-mmd-heartbeat`, its heartbeat interval; a browser that hears
+live stream can stay quiet in `x-aw-heartbeat`, its heartbeat interval; a browser that hears
 nothing for three of them closes the connection and reconnects, and checks as soon as the tab is
 shown again, which is when a laptop that slept finds its connection gone. About 760 bytes gzip.
 Tests: `packages/data/tests/live-reconnect.test.ts`.
@@ -474,7 +474,7 @@ The [authoring guide](../../docs/12-server-functions.md#websocket-rooms) shows t
 
 Status (2026-11-15): built, on (a) below (`../decisions.md`, 2026-11-15). `server/pages.app.test.ts`
 builds an application with the command line and checks the built server and, where a Chromium is
-installed (`MMD_CHROME_PATH`; this machine has Edge, not Chrome), the browser: the page in the
+installed (`AUWLA_CHROME_PATH`; this machine has Edge, not Chrome), the browser: the page in the
 document, an endpoint's versioned HTML carrying only the fields the browser reads, a passive page
 with no binding and no code in the client, the interactive page bound, a later page of the same call
 site updating it in place with its local state and nodes, and another page replacing it.
@@ -492,9 +492,9 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
 1. **Extract** (`server/pages.ts`). In a server function module, each `page(<JSX/>)` call becomes
    `createComponentPage(id, Page<n>, [captures], contract)` in the server build's copy of the
    handler (appended imports, so the authored offsets stay). `page` is recognized by where it comes
-   from, never its name: `@memoized-dom/server`, or a project module re-exporting it, which
+   from, never its name: `@auwla/server`, or a project module re-exporting it, which
    `page-build.ts` follows through the host (`export { page } from …`, or import then export). Its
-   JSX moves into `./.memoized/pages/<module>.tsx` as `Page<n>(inputs)`, whose inputs are the values
+   JSX moves into `./.auwla/pages/<module>.tsx` as `Page<n>(inputs)`, whose inputs are the values
    the JSX captures (`identifierUses`, `core/resolve`); component tags must be imports, which the
    page module imports from its own folder. The handler stays plain backend code; the page module
    is UI, compiled like any component in both builds. The old compiler's errors stay: one JSX
@@ -543,12 +543,12 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
 4. **Styles travel with the page** (`page-build.ts`). The contract's `styles` hold the CSS of the
    `<style>` blocks of every language module the page reaches, `@use` across files resolved as the
    project resolves it (`project/style-sources.ts`), and of the handler module itself, whose JSX
-   moved into the page. The server sends them with the page's HTML (`<style data-mmd-page-style>`,
+   moved into the page. The server sends them with the page's HTML (`<style data-aw-page-style>`,
    in the document too), so a page that ships no code still arrives styled: its component's
    stylesheet never reaches the client build. A plain `.css` file a page imports is not carried yet.
-5. **The browser's table** (`./.memoized/page-bindings.ts`): `virtual:memoized-dom/page-bindings`,
+5. **The browser's table** (`./.auwla/page-bindings.ts`): `virtual:auwla/page-bindings`,
    which the facades import, resolves to it in both builds. It holds each page's id and contract
-   key, and for a page with bindings a lazy import of `./.memoized/pages/<module>.bindings.ts`,
+   key, and for a page with bindings a lazy import of `./.auwla/pages/<module>.bindings.ts`,
    which calls `registerPageComponent(key, Page<n>)`. The server's copy loads nothing. With a page
    that has bindings, the browser's entry also imports `page-hydration.ts`, whose top-level
    `await preparePageHydration()` loads the bindings of the pages in the document's source
@@ -592,8 +592,8 @@ ended, five seconds later, and the page then failed its own settle budget. Four 
   element when the page's HTML has it as its one root, so its input keeps what was typed and its
   focus. `collectCreations` pools that element whole: the numbers inside are the page's own
   render's. Its styles follow it, parsed again.
-- `@memoized-dom/runtime`'s `sideEffects` named only `dist/hydrate.js`, so a build aliasing the
-  runtime to its `src` (the Vite tests) dropped `import '@memoized-dom/runtime/hydrate'` and
+- `@auwla/runtime`'s `sideEffects` named only `dist/hydrate.js`, so a build aliasing the
+  runtime to its `src` (the Vite tests) dropped `import '@auwla/runtime/hydrate'` and
   mounted afresh; `src/hydrate.ts` and `src/server.ts` are listed too.
 
 The test waited for `onclick` to become a function to know the app had mounted, which only the old
@@ -675,7 +675,7 @@ command line (`project/cli.test.ts`) and Vite (`packages/vite/tests/native-host.
 | `server/generate.ts` | The client facade of a module, and the barrel's declarations |
 | `server/functions.test.ts` | Analysis, facades, declarations and errors, compared with the old compiler |
 | `server/registry.ts` | The server function routes module, the `#server-functions` barrel, and services |
-| `server/config-declarations.ts` | `.memoized/server-config.d.ts`: request state, platform and service types from `define.ts` and the services |
+| `server/config-declarations.ts` | `.auwla/server-config.d.ts`: request state, platform and service types from `define.ts` and the services |
 | `server/application.ts` | `createApplication`: the client and server builds, their views of the host, the server entry's integration |
 | `server/delivery.ts` | A built server's delivery module for Bun or a Cloudflare Worker, or for a server built on its own, and the Worker's `wrangler.json` |
 | `server/pages.ts` | Server pages: `page(<JSX/>)` extracted into a page module, the handler's replacement, its errors |

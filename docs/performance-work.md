@@ -648,7 +648,7 @@ The runtime build, lint and 65 focused tests passed, including all 720 six-row
 permutations against an independent minimum-move oracle, multi-node cyclic
 windows, key/update ordering, hydration and setter/proxy fallbacks. The nine
 DOM variants passed all 21 scenarios and mixed selection/structure sequences
-with retained identity checks. Memoized-dom also passed the pinned Octane
+with retained identity checks. Auwla also passed the pinned Octane
 canonical and reorder smoke gates. Smoke timings are only execution checks;
 the other nine Octane framework targets were unchanged and were not rerun.
 
@@ -672,7 +672,7 @@ between the entity ID and hydration marker. Client-created rows without entity
 IDs skip serialization because they emit no row marker. Server and hydration
 paths retain encoded keys, escaping and synthetic-ID behavior.
 
-A local paired Chromium comparison compiled the existing memoized-dom Octane
+A local paired Chromium comparison compiled the existing auwla Octane
 fixture through the compiler and bundled identical output against `7e1d310`
 and the new runtime. Both versions used source runtime entries, production
 minification and synchronous scheduling. Five warmups preceded 25 fresh-list
@@ -761,7 +761,7 @@ loop require conservative replay under the existing proof. It now checks that
 fallback; separate literal-record regressions continue to check targeted
 refresh. Lint reports three pre-existing `any` warnings in that test.
 All nine DOM variants passed 21 scenarios plus identity and mixed-sequence
-checks. The pinned memoized-dom Octane canonical and reorder smoke gates
+checks. The pinned auwla Octane canonical and reorder smoke gates
 passed; their one-sample timings are execution checks. The other nine Octane
 targets were unchanged and were not rerun.
 
@@ -817,7 +817,7 @@ between the two current DOM runs. Both full matrices are preserved, without
 selecting the faster result or pooling their medians.
 
 Selection remains around 0.1–0.2 ms at 10k in the DOM matrix. Canonical Octane
-records memoized-dom at 7.1 ms for 1k creation, 11.2 ms replacement, 0.6 ms update
+records auwla at 7.1 ms for 1k creation, 11.2 ms replacement, 0.6 ms update
 and 0.2 ms selection. Those are competitive within that suite; they do not
 cancel the DOM partial-update, structural and teardown gaps listed above.
 Canonical removal is 1.2 ms with 64.22% RME and a 4.5 ms p95, so its median
@@ -885,7 +885,7 @@ The proof now checks the final removal extent and trims staged survivors.
 The runtime build, lint, 105 focused tests and all nine DOM variants passed,
 including hydration, failed-frame disposal, permutation, identity and mixed
 selection/reorder/removal checks.
-The pinned Octane memoized-dom target also passed canonical and reorder smoke
+The pinned Octane auwla target also passed canonical and reorder smoke
 checks; their single-sample timings are correctness checks, not performance
 evidence. Other framework targets were unchanged and were not rerun locally.
 
@@ -1106,7 +1106,7 @@ six-row permutation with an independent minimum-move oracle, mixed additions and
 removals, SameValueZero, in-frame refresh/size observations, removal-hook effects,
 retained identity, selective reasons, exception ownership and hydration.
 The regenerated DOM suite passed all 21 scenarios across nine variants, including
-identity and mixed-operation gates. The memoized-dom target passed the pinned
+identity and mixed-operation gates. The auwla target passed the pinned
 Octane canonical and reorder smoke checks. Its first reorder navigation timed out
 before tests; a sequential retry passed both suites. Smoke timings are correctness
 checks here, not evidence of relative framework performance. The upstream pin,
@@ -1194,11 +1194,11 @@ Partial updates ranged from 1.1 to 1.6 ms against 0.3 ms, and clear ranged from
 2.2 to 2.5 ms against 0.6 ms. Conservative row replay for opaque data producers,
 creation/replacement and lightweight-row disposal therefore remain relevant.
 
-In the pinned Octane canonical suite, memoized-dom measured 0.4 ms for partial
+In the pinned Octane canonical suite, auwla measured 0.4 ms for partial
 update and 0.1 ms for selection, while 10k creation measured 47.3 ms against
 38.8 ms for Ripple and 39.7 ms for Solid. The reorder matrix measured reverse at
 2.825 ms against 2.125/2.150 ms for those adapters. Displacement workloads remain
-a concrete candidate: memoized-dom measured 0.275–0.430 ms for displacing 3–8
+a concrete candidate: auwla measured 0.275–0.430 ms for displacing 3–8
 rows, compared with Ripple's 0.100–0.130 ms. These are results for the authored
 workloads, with validation outside timing, not universal framework rankings.
 Near-zero selection timings approach browser timer resolution.
@@ -1554,7 +1554,7 @@ equivalents, 8 GiB limit, Chrome Headless Shell 149.0.7827.55. DOM uses seven
 samples; Octane uses eight. All state-placement, update-style and reorder
 identity checks passed. This baseline predates the pull/helper changes below.
 
-| Workload | Memoized-dom median ms | Comparison from the same run |
+| Workload | Auwla median ms | Comparison from the same run |
 | --- | --- | --- |
 | DOM update 10k | Component rows 1.30–2.10; inline 1.10–1.40 | Vanilla 0.30 |
 | DOM replacement 10k | 14.00–16.10 | Vanilla 9.50 |

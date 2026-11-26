@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import { and, eq } from 'drizzle-orm';
 import { isExchange, type ExchangeId } from '../../src/members/exchanges/exchanges';
 import { demoExchangeConnections } from '../database/schema';

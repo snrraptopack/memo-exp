@@ -4,17 +4,18 @@
  * This is all JSX+ gives a build. The compiler reads each `.auwla` module as the TSX `normalize`
  * returns, and does everything else itself, as for a `.tsx` module: imports between files,
  * routes, planning, emission, source maps, projects, and the Bun and Vite plugins. Pass it to any
- * of them:
+ * of them. The compiler already reads `.auwla` with no option (`compiler/src/core/parse/built-in.ts`),
+ * so passing it only matters to replace or extend it:
  *
  * ```ts
- * import { auwla } from '@memoized-dom/jsx-plus';
- * compileModules(files, { languages: [auwla] });
- * memoizedDom({ client: './src/main.ts', languages: [auwla] }); // Bun, or Vite's plugin
+ * import { auwlaSource } from '@auwla/jsx-plus';
+ * compileModules(files, { languages: [auwlaSource] });
+ * auwla({ client: './src/main.ts', languages: [auwlaSource] }); // Bun, or Vite's plugin
  * ```
  *
  * It reads no files and uses no runtime's APIs, so it runs wherever the compiler runs.
  */
-import type { SourceLanguage, TextOrigin } from '@memoized-dom/compiler';
+import type { SourceLanguage, TextOrigin } from '@auwla/compiler';
 import type { VerbatimMapping } from './model';
 import { normalizeForLanguage } from './normalize';
 
@@ -27,7 +28,7 @@ type Tsx = ReturnType<SourceLanguage['toTsx']>;
  */
 const latest = new Map<string, { readonly text: string; readonly result: Tsx } | { readonly text: string; readonly error: unknown }>();
 
-export const auwla: SourceLanguage = {
+export const auwlaSource: SourceLanguage = {
   extensions: ['.auwla'],
   toTsx(text, path) {
     const known = latest.get(path);

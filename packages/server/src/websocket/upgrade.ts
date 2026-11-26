@@ -2,7 +2,7 @@ import type { ServerSocketSession } from './definition';
 
 // Native listeners and generated routes can be in different bundles. The
 // capability is on the in-memory request and cannot be set by an HTTP client.
-const UPGRADE = Symbol.for('memo-dom:socket-upgrade');
+const UPGRADE = Symbol.for('auwla:socket-upgrade');
 
 export interface PreparedSocket {
   readonly room: string;
@@ -29,7 +29,7 @@ export async function discardPreparedSocket(prepared: PreparedSocket | undefined
   try {
     await prepared?.session.close?.();
   } catch (error) {
-    console.error('[memo-dom] Rejected WebSocket cleanup failed', error);
+    console.error('[auwla] Rejected WebSocket cleanup failed', error);
   }
 }
 

@@ -5,8 +5,8 @@ import {
   clearDataRuntime,
   createDataRuntime,
   setActiveDataRuntime,
-} from '@memoized-dom/data';
-import { error, pending, refreshing, status, streaming } from '@memoized-dom/utils';
+} from '@auwla/data';
+import { error, pending, refreshing, status, streaming } from '@auwla/utils';
 import { waitFor } from '../../../test-support/helpers';
 
 function deferred<T>() {

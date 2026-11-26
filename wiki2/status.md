@@ -241,9 +241,9 @@ with no browser window (the preload's happy-dom window made the render act as a 
 list from `listPeople()` with its transferred data, `/people/2` prepared by the server-backed
 `$routed`, the not-found branch, and the `.auwla` endpoint. Then, in both compiler modes, the
 client starts on the server's page with `fetch` sent to that server: it adopts the server's nodes
-with no request, a link asks `POST /_memoized/routed` for the person, and the form posts
+with no request, a link asks `POST /_aw/routed` for the person, and the form posts
 `createPerson` then reads the list again. 3 pass. `examples/directory/preview.ts` serves it
-(port 3033) and writes `.memoized/server-functions.d.ts`; with it, `tsc` over the example's
+(port 3033) and writes `.auwla/server-functions.d.ts`; with it, `tsc` over the example's
 `tsconfig.json` reports no errors, `#server-functions` typed from the `.auwla` module.
 
 Editor finding (the user hit it): TypeScript 7.1 with `contentMappers` loads a `.auwla` module only
@@ -258,7 +258,7 @@ use the explicit extension).
 Vite full-stack, checked after the user asked: `tests/vite.test.ts` builds a copy of the
 directory with `createBuilder` (`serverEntry`, `server`, `languages`) and asks the built
 `dist/server.js` for the home page, its hydrating client asset, `/people/2` prepared on the
-server and the `.auwla` endpoint; the `.memoized/server-functions.d.ts` it writes names
+server and the `.auwla` endpoint; the `.auwla/server-functions.d.ts` it writes names
 `people.auwla`. Vite's SSR dev server (`createDevServer`) renders the same pages and shows an
 edit to `Person.auwla` on the next request. No change was needed. The example gained an
 `index.html` with the SSR outlet for Vite.

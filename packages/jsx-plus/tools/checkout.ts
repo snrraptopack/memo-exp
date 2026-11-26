@@ -1,7 +1,7 @@
 /**
  * Development tool: bundle this checkout's runtime, data, router and server sources instead of
  * their packages' `dist`, which can be older than the compiler that emits calls into them. A
- * subpath such as `@memoized-dom/router/internal` is `src/internal.ts`. Used by the examples'
+ * subpath such as `@auwla/router/internal` is `src/internal.ts`. Used by the examples'
  * previews and by the tests that bundle their fixture apps; it lives in neither folder, since
  * tests never depend on the examples.
  *
@@ -30,8 +30,8 @@ export function checkoutPackagesFor(target: 'browser' | 'server'): BunPlugin {
   return {
     name: `example-checkout-packages-${target}`,
     setup(builder) {
-      builder.onResolve({ filter: /^@memoized-dom\/(?:runtime|data|router|server)(?:\/[a-z-]+)?$/ }, ({ path }) => {
-        const [, name, subpath = 'index'] = /^@memoized-dom\/([a-z-]+)(?:\/([a-z-]+))?$/.exec(path)!;
+      builder.onResolve({ filter: /^@auwla\/(?:runtime|data|router|server)(?:\/[a-z-]+)?$/ }, ({ path }) => {
+        const [, name, subpath = 'index'] = /^@auwla\/([a-z-]+)(?:\/([a-z-]+))?$/.exec(path)!;
         const file = RENAMED[target][`${name}/${subpath}`] ?? `${name}/src/${subpath}.ts`;
         return { path: fileURLToPath(new URL(file, PACKAGES)) };
       });

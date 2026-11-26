@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/server",
+  "name": "@auwla/server",
   "version": "0.0.3",
-  "description": "Server rendering reference for memoized-dom (LinkeDOM tier)",
+  "description": "Server rendering reference for auwla (LinkeDOM tier)",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -47,9 +47,9 @@
     "test": "bun check -p tsconfig.test.json && bun test --isolate ./tests"
   },
   "dependencies": {
-    "@memoized-dom/data": "workspace:*",
-    "@memoized-dom/router": "workspace:*",
-    "@memoized-dom/runtime": "workspace:*",
+    "@auwla/data": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
     "crossws": "^0.4.17",
     "linkedom": "^0.18.0"
   },

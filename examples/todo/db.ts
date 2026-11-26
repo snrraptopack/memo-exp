@@ -5,7 +5,7 @@ export interface Todo {
 
 // Exported array state
 export let todos: Todo[] = [
-  { id: 1, text: 'Master Cross-Module Memoized DOM State' },
+  { id: 1, text: 'Master Cross-Module Auwla State' },
   { id: 2, text: 'Test Multi-File Component Architecture' },
   { id: 3, text: 'Verify Cross-File API Services' }
 ];

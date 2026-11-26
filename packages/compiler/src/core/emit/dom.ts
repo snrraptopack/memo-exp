@@ -105,7 +105,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
   // A file that only reads imported state needs its readers and nothing of the runtime.
   const hoisted: Statement[] = usesRuntime ? [statement(`import * as $$runtime from ${runtimePath};`, { runtime })] : [];
   if (plan.sourceFlow !== undefined) {
-    hoisted.push(statement('import * as $$data from "@memoized-dom/data/internal";', { data }));
+    hoisted.push(statement('import * as $$data from "@auwla/data/internal";', { data }));
   }
   const lifecycle = emitLifecycleCalls(plan, names, runtime, data);
   if (snapshots) emitSnapshots(module, runtime, lifecycle);

@@ -1,5 +1,5 @@
 import { getBoard, saveBoard, getDenied } from '#server-functions';
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 
 function Loading() {
   return <p class="loading">"Waiting for the server"</p>;

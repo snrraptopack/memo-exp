@@ -80,13 +80,13 @@ export function serverFunctionRegistry(
 ): string {
   const specifier = (path: string) => JSON.stringify(relativeModule(registryPath, path, true));
   const imports = [
-    `import { createServerFunctionRoutes as __mmd_create_routes, invokeRoutedPreparation as __mmd_invoke_routed } from '@memoized-dom/server/router';`,
+    `import { createServerFunctionRoutes as __aw_create_routes, invokeRoutedPreparation as __aw_invoke_routed } from '@auwla/server/router';`,
     ...[...new Set(services.map((service) => service.path))].map((path) => `import ${specifier(path)};`),
   ];
 
   // Named imports of exactly what the routes use, rather than namespaces: a namespace read is a
   // live input to the compiler (`linking.md`), and these definitions never change.
-  const local = (index: number, name: string) => `__mmd_server_${index}_${name.replace(/[^\w$]/g, '_')}`;
+  const local = (index: number, name: string) => `__aw_server_${index}_${name.replace(/[^\w$]/g, '_')}`;
   modules.forEach((entry, index) => {
     const names = [...entry.module.functions.map((fn) => fn.exported), ...(entry.module.middlewareExport ? ['middleware'] : [])];
     if (names.length === 0) {
@@ -139,12 +139,12 @@ export function serverFunctionRegistry(
 
   return `${imports.join('\n')}
 export const serverFunctionManifest = ${JSON.stringify(manifest)};
-const __mmd_function_routes = __mmd_create_routes([
+const __aw_function_routes = __aw_create_routes([
 ${definitions.join(',\n')}
 ]);
-export const serverFunctionRoutes = [...__mmd_function_routes, {
+export const serverFunctionRoutes = [...__aw_function_routes, {
   method: 'POST',
-  path: '/_memoized/routed',
+  path: '/_aw/routed',
   middleware: [],
   async handler(context) {
     const input = await context.request.json();
@@ -158,7 +158,7 @@ export const serverFunctionRoutes = [...__mmd_function_routes, {
     ) {
       return Response.json({ error: 'invalid_routed_preparation_input' }, { status: 400 });
     }
-    return __mmd_invoke_routed(input, context);
+    return __aw_invoke_routed(input, context);
   }
 }];
 `;

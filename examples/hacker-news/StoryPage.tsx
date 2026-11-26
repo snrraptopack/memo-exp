@@ -1,4 +1,4 @@
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 import { commentText, createHackerNewsData, loadStory, storyDomain, timeAgo } from './api';
 import type { HackerNewsComment } from './types';
 

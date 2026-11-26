@@ -18,8 +18,8 @@ import {
   resetScheduler,
   setScheduler,
   unregister,
-} from '@memoized-dom/runtime';
-import { _internals } from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime';
+import { _internals } from '@auwla/runtime/testing';
 import { renderToString } from '../src/index';
 import {
   compileFixture,
@@ -322,7 +322,7 @@ describe('CSR-equivalence corpus', () => {
     const tiers = await compileFixture(
       'parity-routes',
       `
-      import { route } from '@memoized-dom/router';
+      import { route } from '@auwla/router';
 
       function Home() {
         return <main><h1>Home</h1></main>;
@@ -372,7 +372,7 @@ describe('CSR-equivalence corpus', () => {
     const tiers = await compileFixture(
       'parity-data',
       `
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
 
       interface Todo {
         id: number;
@@ -415,7 +415,7 @@ describe('CSR-equivalence corpus', () => {
     const tiers = await compileFixture(
       'parity-request-isolation',
       `
-      import { route } from '@memoized-dom/router';
+      import { route } from '@auwla/router';
 
       export function App() {
         const projectId = route.params['projectId'] ?? 'none';

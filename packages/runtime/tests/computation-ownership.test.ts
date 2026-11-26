@@ -16,7 +16,7 @@ it('registers only after a computation starts subscribing, then disposes it with
     registerEntity(entity);
     let notifications = 0;
     const computation = createComputation(() => notifications++, entity);
-    const owners = getExtensionStore<Map<string, Set<unknown>>>('mmd:owned-computations', () => new Map());
+    const owners = getExtensionStore<Map<string, Set<unknown>>>('aw:owned-computations', () => new Map());
     expect(owners.size).toBe(0);
 
     computation.begin();

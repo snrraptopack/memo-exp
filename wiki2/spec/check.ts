@@ -97,7 +97,7 @@ async function baseline(fixture: any, optimize: boolean): Promise<void> {
   const module = toModuleFunction(code);
   const exports: Record<string, any> = {};
   const imports = module.specifiers.map((specifier) => {
-    assert.equal(specifier, '@memoized-dom/runtime');
+    assert.equal(specifier, '@auwla/runtime');
     return runtime;
   });
 

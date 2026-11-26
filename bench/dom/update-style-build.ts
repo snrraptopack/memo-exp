@@ -20,7 +20,7 @@ for (const placement of statePlacements) for (const rows of rowStyles) for (cons
   const compiled = compileModules({
     [moduleId]: updateStyleSource(placement,rows,style,rootId),
     './bench/dom/data.ts': data,
-    './bench/dom/dist/update-style/entry.ts': `import {mount} from '@memoized-dom/runtime'; import {${rootId}} from './${name}'; mount('root',${rootId});`,
+    './bench/dom/dist/update-style/entry.ts': `import {mount} from '@auwla/runtime'; import {${rootId}} from './${name}'; mount('root',${rootId});`,
   })[moduleId]!;
   writeFileSync(resolve(output,name+suffix+'.ts'),compiled);
   const binding = 'App' + imports.length;

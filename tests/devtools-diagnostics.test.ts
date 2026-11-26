@@ -4,17 +4,17 @@ import { LiveProtection } from '../packages/data/src/live-protocol';
 import { reportLiveDiagnostic } from '../packages/data/src/live-diagnostics';
 import { registerEntity, unregister } from '../packages/runtime/src/kernel';
 
-const key = Symbol.for('memoized-dom:diagnostics:v1');
+const key = Symbol.for('auwla:diagnostics:v1');
 type Hook = { trace?: boolean; emit(domain: string, event: string, details: unknown): void };
-const realm = globalThis as typeof globalThis & { [key: symbol]: Hook | undefined; __MEMOIZED_DOM_TRACE__?: unknown };
-const original = realm[key], flag = realm.__MEMOIZED_DOM_TRACE__, environment = process.env.NODE_ENV;
+const realm = globalThis as typeof globalThis & { [key: symbol]: Hook | undefined; __AUWLA_TRACE__?: unknown };
+const original = realm[key], flag = realm.__AUWLA_TRACE__, environment = process.env.NODE_ENV;
 afterEach(() => {
   if (original) realm[key] = original; else delete realm[key];
-  if (flag === undefined) delete realm.__MEMOIZED_DOM_TRACE__; else realm.__MEMOIZED_DOM_TRACE__ = flag;
+  if (flag === undefined) delete realm.__AUWLA_TRACE__; else realm.__AUWLA_TRACE__ = flag;
   if (environment === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = environment;
 });
 it('streams structured runtime metadata without enabling console tracing or changing handler semantics', () => {
-  process.env.NODE_ENV = 'development'; realm.__MEMOIZED_DOM_TRACE__ = false;
+  process.env.NODE_ENV = 'development'; realm.__AUWLA_TRACE__ = false;
   const events: { domain: string; event: string; details: unknown }[] = [];
   realm[key] = { trace: true, emit(domain, event, details) { events.push({ domain, event, details }); } };
   const console = spyOn(globalThis.console, 'debug').mockImplementation(() => {});
@@ -45,7 +45,7 @@ it('announces attached handlers before invocation, replays them on inspector ope
   const site = events[0]!.details as {siteId:string};
   events.length = 0;
   const providers = globalThis as typeof globalThis & {[key:symbol]:Set<()=>void>|undefined};
-  for (const replay of providers[Symbol.for('memoized-dom:diagnostic-providers:v1')] ?? []) replay();
+  for (const replay of providers[Symbol.for('auwla:diagnostic-providers:v1')] ?? []) replay();
   expect(events.some(event => event.event === 'event-registered' && (event.details as {siteId?:string}).siteId === site.siteId)).toBe(true);
   events.length = 0; expect(handler()).toBe(4);
   expect(events.map(event => event.event)).toEqual(['event-started','event-returned']);
@@ -55,7 +55,7 @@ it('announces attached handlers before invocation, replays them on inspector ope
 it('replays active source metadata without values and removes its provider at source disposal', () => {
   process.env.NODE_ENV = 'development'; const calls: unknown[] = [];
   realm[key] = { emit(_domain, _event, details) { calls.push(details); } };
-  const providerKey = Symbol.for('memoized-dom:diagnostic-providers:v1');
+  const providerKey = Symbol.for('auwla:diagnostic-providers:v1');
   const providers = globalThis as typeof globalThis & { [key: symbol]: Set<() => void> | undefined };
   const initial = providers[providerKey]?.size ?? 0;
   const console = spyOn(globalThis.console, 'debug').mockImplementation(() => {});
@@ -73,7 +73,7 @@ it('replays active source metadata without values and removes its provider at so
 });
 it('does not activate either structured reporter outside development', () => {
   process.env.NODE_ENV = 'production'; let events = 0;
-  realm[key] = { trace: true, emit() { events++; } }; realm.__MEMOIZED_DOM_TRACE__ = true;
+  realm[key] = { trace: true, emit() { events++; } }; realm.__AUWLA_TRACE__ = true;
   traceWrite('Counter', ['count']); reportLiveDiagnostic('snapshot-applied', { source: 'getNotes' });
   expect(traceEvent('Counter', 'onClick', () => 'unchanged')()).toBe('unchanged'); expect(events).toBe(0);
 });

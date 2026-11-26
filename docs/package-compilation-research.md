@@ -40,7 +40,7 @@ following gaps. These were compilation probes, not runtime or performance tests.
 Given a linked helper:
 
 ```js
-import { $track } from '@memoized-dom/data';
+import { $track } from '@auwla/data';
 
 export function busy(source) {
   return $track(source).pending;
@@ -129,7 +129,7 @@ when reused for SSR.
   package source does not enter the application graph.
 - [Transparent read analysis](../packages/compiler/src/analysis/transparent-reads.ts)
   now relies on linked function summaries for package helpers. The former
-  `@memoized-dom/utils`/`optimistic()` source-field exception has been removed.
+  `@auwla/utils`/`optimistic()` source-field exception has been removed.
 
 ## External research
 
@@ -191,13 +191,13 @@ artifact still exposes only argument-relative effects.
 The artifact supports argument-relative request-state reads, payload reads,
 writes, and transparent-source provenance. Namespace imports remain unsupported
 because they do not identify one reactive export. Vite resolves bare imports,
-reads the package's `memoized-dom.artifact` declaration, watches both the
+reads the package's `auwla.artifact` declaration, watches both the
 manifest and artifact, and passes the summary to the application linker. Direct
 compiler callers pass artifacts explicitly. Entry matching is exact.
 
 ### Optimistic utility proof
 
-`@memoized-dom/utils` is now compiled into the same artifact as the request-state
+`@auwla/utils` is now compiled into the same artifact as the request-state
 projection helpers. Its generated summary says that `options.source` consumes
 request-holder identity. That general property-path relationship works through
 an aliased import and through inline arrays of multiple sources. The compiler no

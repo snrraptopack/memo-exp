@@ -92,7 +92,7 @@ for (const variant of ['before', 'after'] as const) {
     const compiled = compilers[variant].compileModules({
       [id]: readFileSync(resolve(import.meta.dirname, `${file}.tsx`), 'utf8'),
       './bench/dom/data.ts': data,
-      './bench/dom/entry.ts': `import {mount} from '@memoized-dom/runtime';import {${component}} from './${file}';mount('root',${component});`,
+      './bench/dom/entry.ts': `import {mount} from '@auwla/runtime';import {${component}} from './${file}';mount('root',${component});`,
     })[id];
     // The adapter is authored harness code; the component is always compiler output.
     writeFileSync(resolve(output, `${module}.ts`), `${compiled}
@@ -110,7 +110,7 @@ export function ${factory}(){
     plugins: [{ name: 'isolated-dom-inputs', setup(builder) {
       builder.onResolve({ filter: /^\.\/compiled-/ }, ({ path, importer }) =>
         importer === entry ? { path: resolve(output, `${path}.ts`) } : undefined);
-      builder.onResolve({ filter: /^@memoized-dom\/runtime(?:\/client)?$/ }, () =>
+      builder.onResolve({ filter: /^@auwla\/runtime(?:\/client)?$/ }, () =>
         ({ path: resolve(runtimeRoot, 'packages/runtime/src/index.ts') }));
     } }],
   });

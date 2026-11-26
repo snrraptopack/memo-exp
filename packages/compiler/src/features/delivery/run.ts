@@ -8,10 +8,10 @@
  * and `alert` in a component's body is. This is about determinism, not security: a project's own
  * code already runs during its build, through its Vite config and plugins.
  */
-import * as runtime from '@memoized-dom/runtime';
-import { renderToString } from '@memoized-dom/server';
-import type { ServerComponent } from '@memoized-dom/server';
-import { noteEventListeners } from '@memoized-dom/server/internal';
+import * as runtime from '@auwla/runtime';
+import { renderToString } from '@auwla/server';
+import type { ServerComponent } from '@auwla/server';
+import { noteEventListeners } from '@auwla/server/internal';
 import { toModuleFunction } from '../../core/parse/module-function';
 import { isPlainStylesheet } from '../../core/resolve/imports';
 import { STABLE_GLOBALS } from '../../optimize/effects';

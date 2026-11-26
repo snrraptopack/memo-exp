@@ -1,8 +1,8 @@
 import { expect, it } from 'bun:test';
-import { decodePageFrames, encodePageFrame, encodePageFailure, type PageContent } from '@memoized-dom/runtime';
+import { decodePageFrames, encodePageFrame, encodePageFailure, type PageContent } from '@auwla/runtime';
 
 function value(sequence: number, complete = false): PageContent {
-  return {$mmd:'page',version:1,id:'test',html:'<p>汉字 😀 <!--mmd:page-value:4--> </p>',
+  return {$aw:'page',version:1,id:'test',html:'<p>汉字 😀 <!--aw:page-value:4--> </p>',
     progress:{id:'render',sequence,complete,regions:[]}};
 }
 function bytes(body: string, width = 7): ReadableStream<Uint8Array> {
@@ -26,7 +26,7 @@ it('rejects truncated, out-of-order, cross-generation and post-completion frames
   for(const body of ['',encodePageFrame(value(1)),encodePageFrame(value(1,true)).slice(0,-1),
     encodePageFrame(value(2,true)),encodePageFrame(value(1))+encodePageFrame({...value(2,true),progress:{...value(2,true).progress!,id:'other'}}),
     encodePageFrame(value(1,true))+encodePageFrame(value(2,true)),encodePageFailure(),
-    '<!--mmd:page-value:9000000-->']) {
+    '<!--aw:page-value:9000000-->']) {
     await expect(collect(bytes(body))).rejects.toThrow();
   }
 });

@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/jsx-plus",
+  "name": "@auwla/jsx-plus",
   "version": "0.0.0",
-  "description": "The .auwla language for memoized-dom: markup with components, read by the compiler and the editor",
+  "description": "The .auwla language for auwla: markup with components, read by the compiler and the editor",
   "type": "module",
   "files": [
     "dist",
@@ -48,7 +48,7 @@
     "check": "bun check"
   },
   "dependencies": {
-    "@memoized-dom/compiler": "workspace:*",
+    "@auwla/compiler": "workspace:*",
     "css-tree": "3.2.1",
     "vscode-jsonrpc": "9.0.2",
     "vscode-css-languageservice": "6.3.10",
@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@types/css-tree": "3.2.0",
-    "@memoized-dom/runtime": "workspace:*",
+    "@auwla/runtime": "workspace:*",
     "typescript": "7.1.0-beta",
     "vscode-textmate": "9.3.2",
     "vscode-oniguruma": "2.0.1"

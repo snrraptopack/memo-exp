@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 import { composeDocumentStream } from '../src/document';
 import { splitDocumentTemplate } from '../src/document';
-import { initialBootstrapDescriptor } from '@memoized-dom/runtime/server';
+import { initialBootstrapDescriptor } from '@auwla/runtime/server';
 
 describe('compiler document identity', () => {
   const key = 'a'.repeat(64);
@@ -27,8 +27,8 @@ describe('compiler document identity', () => {
 
   it.each([
     initialBootstrapDescriptor({ key, target: 'root', browser: 'none' }).repeat(2),
-    '<!--mmd:initial-delivery:%invalid-->',
-    '<!--mmd:initial-delivery:%7B%7D-->',
+    '<!--aw:initial-delivery:%invalid-->',
+    '<!--aw:initial-delivery:%7B%7D-->',
   ])('rejects malformed build identity rather than switching bootstraps', descriptor => {
     expect(() => splitDocumentTemplate(shell(script) + descriptor)).toThrow('invalid compiler delivery descriptor');
   });

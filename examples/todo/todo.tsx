@@ -15,7 +15,7 @@ export function TodoApp() {
 
   return (
     <div class="todo-card">
-      <h1>⚡ Multi-Module Memoized DOM App</h1>
+      <h1>⚡ Multi-Module Auwla App</h1>
       <p class="subtitle">{state.statusMessage}</p>
 
       {/* Stats Bar */}

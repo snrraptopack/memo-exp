@@ -30,7 +30,7 @@ interface WaitingRegistry {
   readonly initializers: WeakSet<object>;
 }
 
-const WAITING_KEY = Symbol.for('memoized-dom:waiting-module-state');
+const WAITING_KEY = Symbol.for('auwla:waiting-module-state');
 
 function waitingRegistry(): WaitingRegistry {
   const realm = globalThis as unknown as Record<symbol, WaitingRegistry | undefined>;
@@ -56,7 +56,7 @@ export async function prepareRequestModuleStates(): Promise<void> {
     return;
   }
 
-  const records = getExtensionStore<Records>('mmd:module-state', () => new Map());
+  const records = getExtensionStore<Records>('aw:module-state', () => new Map());
   for (const initialize of [...waitingRegistry().setups.values()]) {
     if (records.has(initialize)) continue;
 
@@ -85,7 +85,7 @@ export function requestModuleState<T extends object>(process: T, initialize: (re
     return process;
   }
 
-  const records = getExtensionStore<Records>('mmd:module-state', () => new Map());
+  const records = getExtensionStore<Records>('aw:module-state', () => new Map());
   const existing = records.get(initialize);
   if (existing !== undefined) {
     return existing as T;
@@ -93,7 +93,7 @@ export function requestModuleState<T extends object>(process: T, initialize: (re
   if (waitingRegistry().initializers.has(initialize)) {
     // Silently using the process's copy would hand one user's writes to the next.
     throw new Error(
-      'memo-dom: this module\'s state waits (`await` in its setup), so a server render builds it '
+      'auwla: this module\'s state waits (`await` in its setup), so a server render builds it '
         + 'before it starts; this render did not. Render with render() or a stream, not renderToString().',
     );
   }

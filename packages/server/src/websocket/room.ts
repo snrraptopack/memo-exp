@@ -157,7 +157,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
       connection.state = 'open';
       room.delivery.send(peer, ready);
     }).catch(error => {
-      console.error('[memo-dom] WebSocket initial read failed', error);
+      console.error('[auwla] WebSocket initial read failed', error);
       peer.close(1011, 'WebSocket initial read failed');
     });
     return connection;
@@ -179,7 +179,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
       const result = await connection.session.message(frame.value);
       deliverResult(connection, frame.id, result);
     }).catch(error => {
-      console.error('[memo-dom] WebSocket message failed', error);
+      console.error('[auwla] WebSocket message failed', error);
       if (connection.state === 'open') {
         const failure = encode({ type: 'error', id: frame.id, message: 'WebSocket message failed' });
         connection.room.delivery.send(connection.peer, failure);
@@ -206,7 +206,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     void enqueue(room, async () => {
       const value = await session.close?.();
       if (!isSocketReply(value)) broadcast(room, value);
-    }).catch(error => console.error('[memo-dom] WebSocket close handler failed', error));
+    }).catch(error => console.error('[auwla] WebSocket close handler failed', error));
   }
 
   return { open, message, close };

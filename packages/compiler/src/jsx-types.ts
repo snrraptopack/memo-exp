@@ -1,18 +1,18 @@
 /**
- * The JSX an application writes, as TypeScript sees it (`@memoized-dom/compiler/jsx`), and the
+ * The JSX an application writes, as TypeScript sees it (`@auwla/compiler/jsx`), and the
  * framework's ambient calls. Types only: the compiler reads JSX and emits no factory. Every app's
  * `tsconfig` and the `.auwla` editor types point here.
  */
-import type { RouteTable } from '@memoized-dom/router';
+import type { RouteTable } from '@auwla/router';
 import type { DOMIntrinsicElements } from './jsx/dom-types';
 
 declare global {
   /** Compiler-owned calls; the compiler supplies runtime imports when needed (`core/resolve/ambient.ts`). */
-  const $fetch: typeof import('@memoized-dom/data').$fetch;
-  const $read: typeof import('@memoized-dom/data').$read;
-  const $track: typeof import('@memoized-dom/data').$track;
-  const $forms: typeof import('@memoized-dom/data').$forms;
-  const $routed: typeof import('@memoized-dom/router').$routed;
+  const $fetch: typeof import('@auwla/data').$fetch;
+  const $read: typeof import('@auwla/data').$read;
+  const $track: typeof import('@auwla/data').$track;
+  const $forms: typeof import('@auwla/data').$forms;
+  const $routed: typeof import('@auwla/router').$routed;
   function $cleanup(disposer: () => void): () => void;
   function $effect(callback: () => void | (() => void)): void;
   /** Capture `value` once. The binding does not follow later changes to its sources. */
@@ -24,11 +24,11 @@ declare global {
     interface Element extends globalThis.Node {}
 
     /** Structural wire result; JSX typing does not depend on the runtime implementation. */
-    interface ServerContent { readonly $mmd: 'page'; readonly version: 1; readonly id: string; readonly html: string }
+    interface ServerContent { readonly $aw: 'page'; readonly version: 1; readonly id: string; readonly html: string }
     type Child = Element | ServerContent | string | number | bigint | boolean | null | undefined | readonly Child[];
     type ElementType = keyof IntrinsicElements | ((props: never) => Child);
 
-    /** Application route patterns from the generated `.memoized/routes.d.ts`. */
+    /** Application route patterns from the generated `.auwla/routes.d.ts`. */
     type RoutePaths = Extract<keyof RouteTable, string>;
 
     /**

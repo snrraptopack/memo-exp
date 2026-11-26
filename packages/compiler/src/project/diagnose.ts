@@ -11,10 +11,10 @@ import { compileModules } from '../pipeline';
 /** The code every compiler diagnostic carries in an editor. */
 export const COMPILER_DIAGNOSTIC_CODE = 98000;
 /** The source an editor shows beside a compiler diagnostic. */
-export const COMPILER_DIAGNOSTIC_SOURCE = 'memoized-dom';
+export const COMPILER_DIAGNOSTIC_SOURCE = 'auwla';
 
 export interface CompilerDiagnostic {
-  /** What is wrong, without the `memo-dom:` prefix or the place. */
+  /** What is wrong, without the `auwla:` prefix or the place. */
   readonly message: string;
   /** The module the error is in, by its key in the modules given; absent when the error names none. */
   readonly path?: string;

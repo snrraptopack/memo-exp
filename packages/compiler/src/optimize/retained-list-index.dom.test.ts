@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { compileModules } from '../pipeline';
 
@@ -45,7 +45,7 @@ it.each([
     }
   `;
   const code = compileModules({ './App.tsx': source }, {
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
     optimize,
   })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../tests/out/retained-list-native');

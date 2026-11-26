@@ -4,7 +4,7 @@
  * with `.auwla` as a source language; nothing here compiles anything. The built server answers
  * every request except the browser's files.
  *
- * It also writes `.memoized/server-functions.d.ts`, which types `#server-functions` for TypeScript
+ * It also writes `.auwla/server-functions.d.ts`, which types `#server-functions` for TypeScript
  * in the editor (the example's `tsconfig.json`), as the Vite plugin does.
  *
  * It stays running: a saved change builds both programs again, loads the new server and reloads
@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BuildArtifact, BuildOutput } from 'bun';
 // The compiler has no package export for this yet.
-import { memoizedDomApplication } from '../../compiler/src/project/bun';
+import { auwlaApplication } from '../../compiler/src/project/bun';
 import { checkoutPackagesFor } from '../tools/checkout';
 import { liveReload, watchFolder } from './watch';
 
@@ -53,7 +53,7 @@ export async function serverPreview(folder: URL, name: string, defaultPort: numb
   rmSync(outdir, { recursive: true, force: true });
 
   // One application, compiled once per change, for the declarations, the browser and the server.
-  const app = memoizedDomApplication({ client: options.client, server: SERVER, delivery: options.delivery, root });
+  const app = auwlaApplication({ client: options.client, server: SERVER, delivery: options.delivery, root });
   /**
    * Each build's server goes to a folder of its own (`server/1/`, `server/2/`, ...): Bun keeps
    * a module it has loaded by its path, also when the URL has a different query.
@@ -64,8 +64,8 @@ export async function serverPreview(folder: URL, name: string, defaultPort: numb
   const build = async (): Promise<Served | undefined> => {
     const application = await app.build();
     if (application.declarations !== null) {
-      mkdirSync(join(root, '.memoized'), { recursive: true });
-      writeFileSync(join(root, '.memoized', 'server-functions.d.ts'), application.declarations);
+      mkdirSync(join(root, '.auwla'), { recursive: true });
+      writeFileSync(join(root, '.auwla', 'server-functions.d.ts'), application.declarations);
     }
     const client = await Bun.build({
       entrypoints: [join(root, options.client)],
@@ -102,7 +102,7 @@ export async function serverPreview(folder: URL, name: string, defaultPort: numb
   }
   if (process.argv.includes('--build')) {
     const script = await first.assets.get(`/${options.entryName}.js`)!.text();
-    console.log(`${name} built: ${options.entryName}.js ${script.length} bytes (${Bun.gzipSync(script).length} gzipped); .memoized/server-functions.d.ts written`);
+    console.log(`${name} built: ${options.entryName}.js ${script.length} bytes (${Bun.gzipSync(script).length} gzipped); .auwla/server-functions.d.ts written`);
     return;
   }
 

@@ -50,7 +50,7 @@ interface ComputationStore {
 }
 
 function store(): ComputationStore {
-  return getExtensionStore('mmd:computation', () => ({
+  return getExtensionStore('aw:computation', () => ({
     current: null,
     notifying: null,
     queuedRecovery: false,
@@ -62,13 +62,13 @@ const subscribers = new WeakMap<object, Set<Computation>>();
 type OwnedComputations = Map<string, Set<Computation>>;
 
 function owned(): OwnedComputations {
-  return getExtensionStore('mmd:owned-computations', () => new Map<string, Set<Computation>>());
+  return getExtensionStore('aw:owned-computations', () => new Map<string, Set<Computation>>());
 }
 
 function ownershipReference(): WeakRef<OwnedComputations> {
   // Share one weak handle per application. Keeping an empty collector alive
   // must not retain every other collector through the application's registry.
-  return getExtensionStore('mmd:computation-ownership-reference', () => new WeakRef(owned()));
+  return getExtensionStore('aw:computation-ownership-reference', () => new WeakRef(owned()));
 }
 
 /** Create the callback outside a notification wave's lexical environment. */

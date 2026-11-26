@@ -4,12 +4,12 @@
  * Builds the packages, then runs, with this checkout's compiler (or a snapshot's,
  * `--compiler=<entry>`, `bench/load-compiler.ts`):
  *
- * 1. the DOM suite: memoized-dom against vanilla JS, every state placement
+ * 1. the DOM suite: auwla against vanilla JS, every state placement
  *    (component rows, inline rows, module/component state) and the mutable/
  *    immutable update styles, in headless Chrome (`bench/dom/`);
  * 2. the navigation suite: an app with component routes, with and without the route-regions pass
  *    and with no pass, in headless Chrome (`bench/navigation/`);
- * 3. the pinned Octane suite: memoized-dom against nine frameworks
+ * 3. the pinned Octane suite: auwla against nine frameworks
  *    (`bench/octane/`), set up on first use.
  *
  * Every report is copied into `bench/results/<time>-<commit>/` (`-custom` for a snapshot),
@@ -116,7 +116,7 @@ if (!args.includes('--no-build')) {
 }
 
 if (only === undefined || only === 'dom') {
-  await step('DOM suite: memoized-dom against vanilla JS', async () => {
+  await step('DOM suite: auwla against vanilla JS', async () => {
     try {
       await run([bun, 'run', 'bench/dom/build.ts']);
       await run([bun, 'run', 'bench/dom/state-placement-build.ts']);
@@ -162,7 +162,7 @@ if (only === undefined || only === 'navigation') {
 }
 
 if (only === undefined || only === 'octane') {
-  await step('Octane suite: memoized-dom against nine frameworks', async () => {
+  await step('Octane suite: auwla against nine frameworks', async () => {
     const ready = git('-C', 'bench/octane/upstream', 'rev-parse', 'HEAD') !== ''
       && existsSync(resolve(octane, 'upstream/benchmarks/js-framework/node_modules'));
     if (!ready) await run([bun, 'run', 'bench/octane/setup.ts']);

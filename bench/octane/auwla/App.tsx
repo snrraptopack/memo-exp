@@ -1,7 +1,7 @@
 import { buildData, updateRows, swapRows, shuffleRows, removeRow, type Row } from './model';
 
 // Component-owned state and inline keyed rows, with the same immutable array
-// operations as Octane's tuned JSX/TSRX fixtures. Compiled by memoized-dom.
+// operations as Octane's tuned JSX/TSRX fixtures. Compiled by auwla.
 export function OctaneBench() {
   let items: Row[] = [];
   let selected = 0;
@@ -29,7 +29,7 @@ export function OctaneBench() {
 
   return <div class="container">
     <div class="jumbotron"><div class="row">
-      <div class="col-md-6"><h1>memoized-dom</h1></div>
+      <div class="col-md-6"><h1>auwla</h1></div>
       <div class="col-md-6"><div class="row">
         <div class="col-sm-6 smallpad"><button type="button" class="btn btn-primary btn-block" id="run" onClick={run}>Create 1,000 rows</button></div>
         <div class="col-sm-6 smallpad"><button type="button" class="btn btn-primary btn-block" id="runlots" onClick={runLots}>Create 10,000 rows</button></div>

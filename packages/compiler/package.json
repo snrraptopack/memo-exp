@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/compiler",
+  "name": "@auwla/compiler",
   "version": "0.0.0",
-  "description": "The memoized-dom compiler: components, server functions and pages, for every build tool",
+  "description": "The auwla compiler: components, server functions and pages, for every build tool",
   "type": "module",
   "files": [
     "dist",
@@ -40,11 +40,11 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@memoized-dom/data": "workspace:*",
-    "@memoized-dom/jsx-plus": "workspace:*",
-    "@memoized-dom/router": "workspace:*",
-    "@memoized-dom/runtime": "workspace:*",
-    "@memoized-dom/server": "workspace:*",
+    "@auwla/data": "workspace:*",
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/server": "workspace:*",
     "yuku": "0.28.1"
   },
   "devDependencies": {

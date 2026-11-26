@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 
 /** A refusal with `message` for the form to show. */
 export function refuse(message: string, status: number, headers?: HeadersInit) {

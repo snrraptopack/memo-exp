@@ -314,7 +314,7 @@ export interface MatchPatternOptions {
 
 /**
  * Open application route registry. The Vite plugin's generated
- * `.memoized/routes.d.ts` augments this interface with the application's
+ * `.auwla/routes.d.ts` augments this interface with the application's
  * expanded route patterns; outside an application (or before generation)
  * it stays empty so path types fall back to `string` instead of `never`.
  */

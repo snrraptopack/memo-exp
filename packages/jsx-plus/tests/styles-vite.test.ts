@@ -4,9 +4,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import { build, createServer, type Rolldown, type ViteDevServer } from 'vite';
 import { waitFor } from '../../../test-support/helpers';
-import memoizedDom from '../../vite/src';
-import { memoizedDom as compilerBun } from '../../compiler/src/project/bun';
-import { auwla } from '../src';
+import auwla from '../../vite/src';
+import { auwla as compilerBun } from '../../compiler/src/project/bun';
+import { auwlaSource } from '../src';
 import { readStyleBlocks } from '../src/styles/blocks';
 
 const copies: string[] = [];
@@ -35,7 +35,7 @@ const config = {
   root,
   configFile: false as const,
   logLevel: 'silent' as const,
-  plugins: [memoizedDom({ clientEntry: 'main.ts', languages: [auwla] })],
+  plugins: [auwla({ clientEntry: 'main.ts', languages: [auwlaSource] })],
 };
 
 it('builds the real HTML entry with native CSS imports, URLs and stylesheet links', async () => {
@@ -126,7 +126,7 @@ it('keeps generated CSS when a fully static page ships without a script', async 
 
   const bun = await Bun.build({
     entrypoints: [join(staticRoot, 'index.html')], target: 'browser',
-    plugins: [compilerBun({ root: staticRoot, client: './main.ts', languages: [auwla] })],
+    plugins: [compilerBun({ root: staticRoot, client: './main.ts', languages: [auwlaSource] })],
   });
   expect(bun.success).toBe(true);
   const bunCss = bun.outputs.find((output) => output.path.endsWith('.css'))!;
@@ -140,7 +140,7 @@ it('builds the real scope gallery through native Vite CSS delivery', async () =>
   const assets = outputs.flatMap((output) => output.output);
   const css = assets.find((asset): asset is Rolldown.OutputAsset => asset.type === 'asset' && asset.fileName.endsWith('.css'))!;
   const html = assets.find((asset): asset is Rolldown.OutputAsset => asset.type === 'asset' && asset.fileName.endsWith('.html'))!;
-  expect(String(css.source)).toContain(':where([data-mmd-s-');
+  expect(String(css.source)).toContain(':where([data-aw-s-');
   expect(String(css.source)).not.toContain('@use');
   expect(String(css.source)).not.toContain('@.');
   expect(String(html.source)).toContain(css.fileName);

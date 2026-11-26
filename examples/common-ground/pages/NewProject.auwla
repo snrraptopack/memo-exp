@@ -1,4 +1,4 @@
-import { navigate } from "@memoized-dom/router";
+import { navigate } from "@auwla/router";
 import { briefs } from "../data";
 import { createBrief, useBrief } from "../state";
 import { Icon } from "../components/ui.auwla";

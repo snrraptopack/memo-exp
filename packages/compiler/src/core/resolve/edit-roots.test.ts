@@ -7,10 +7,10 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mount, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { mount, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
-const OPTIONS = { runtimePath: '@memoized-dom/runtime/testing' } as const;
+const OPTIONS = { runtimePath: '@auwla/runtime/testing' } as const;
 
 let sequence = 0;
 const mounted: { app: MountedApplication; host: HTMLElement }[] = [];

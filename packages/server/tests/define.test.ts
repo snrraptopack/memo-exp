@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'bun:test';
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import type { StandardSchemaV1 } from '@auwla/data';
 import {
   createDefine,
   serve,

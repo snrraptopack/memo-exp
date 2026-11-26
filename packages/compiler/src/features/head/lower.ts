@@ -23,7 +23,7 @@ import { applyEditsWithOrigin, UNEDITED, type Edit, type TextOrigin } from '../.
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 
-const RUNTIME = '@memoized-dom/runtime';
+const RUNTIME = '@auwla/runtime';
 const ALLOWED = new Set(['title', 'meta', 'link']);
 
 /** A quick look before parsing: most modules have no `<head>`. */

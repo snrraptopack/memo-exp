@@ -14,8 +14,8 @@ import type { CompileModulesOptions } from '../../options';
 import { unwrap } from '../../core/plan/jsx';
 import { fetchMethod, staticPropertyName } from './classify';
 
-const PUBLIC_DATA = '@memoized-dom/data';
-const INTERNAL_DATA = '@memoized-dom/data/internal';
+const PUBLIC_DATA = '@auwla/data';
+const INTERNAL_DATA = '@auwla/data/internal';
 const EXPLICIT = '_markExplicitResource';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;

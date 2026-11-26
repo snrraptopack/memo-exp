@@ -1,5 +1,5 @@
 /** Compile-only JSX assertions run by `bun run typecheck:jsx`. */
-import type {} from '@memoized-dom/compiler/jsx';
+import type {} from '@auwla/compiler/jsx';
 
 type Assert<T extends true> = T;
 type IsAny<T> = 0 extends 1 & T ? true : false;

@@ -5,16 +5,16 @@ export interface InitialBootstrap {
   readonly browser: 'none' | 'bindings';
 }
 
-const DESCRIPTOR = /<!--mmd:initial-delivery:([^]*?)-->/g;
+const DESCRIPTOR = /<!--aw:initial-delivery:([^]*?)-->/g;
 
 export function initialBootstrapDescriptor(value: InitialBootstrap): string {
-  return `<!--mmd:initial-delivery:${encodeURIComponent(JSON.stringify(value))}-->`;
+  return `<!--aw:initial-delivery:${encodeURIComponent(JSON.stringify(value))}-->`;
 }
 
 export function readInitialBootstrap(html: string): { descriptor: InitialBootstrap; html: string } | undefined {
   const matches = [...html.matchAll(DESCRIPTOR)];
   if (!matches.length) return undefined;
-  const invalid = (): never => { throw new TypeError('memo-dom: invalid compiler delivery descriptor in page template'); };
+  const invalid = (): never => { throw new TypeError('auwla: invalid compiler delivery descriptor in page template'); };
   if (matches.length !== 1) return invalid();
   let value: InitialBootstrap;
   try { value = JSON.parse(decodeURIComponent(matches[0]![1]!)); } catch { return invalid(); }

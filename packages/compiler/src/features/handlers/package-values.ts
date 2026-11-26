@@ -35,7 +35,7 @@ function decide(binding: Binding): boolean {
   const imported = importOf(binding);
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
-    if (imported.resolvedFile === null) return !imported.specifier.startsWith('@memoized-dom/');
+    if (imported.resolvedFile === null) return !imported.specifier.startsWith('@auwla/');
     const definition = importedDefinition(binding);
     return definition !== null && holdsPackageValue(definition);
   }

@@ -247,7 +247,7 @@ behaves('linking: source readiness crosses a helper barrel without duplicate req
     './package/index.ts': `export { userName as title } from './read';`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { title } from './package';
     export function App() {
       return <Group pending={() => <i>loading</i>}><p>{title()}</p></Group>;
@@ -356,11 +356,11 @@ behaves('linking: authored paths and helper-like export names never collide with
       export const _read_count = 11;
       export const _observe_count = 12;
     `,
-    './store.mmd.ts': 'export const marker = 8;',
+    './store.aw.ts': 'export const marker = 8;',
   },
   source: `
     import * as store from './store';
-    import { marker } from './store.mmd';
+    import { marker } from './store.aw';
     export function App() {
       return <main><p>{store.count}:{store._read_count}:{store._observe_count}:{marker}</p>
         <button onClick={store.increment}>increment</button></main>;

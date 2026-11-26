@@ -1,5 +1,5 @@
-import type { PageContent } from '@memoized-dom/runtime';
-import { assertNothingLost, inDevelopment } from './handler-results';
+import type { PageContent } from '@auwla/runtime';
+import { assertNothingLost, inDevelopment } from './json-check';
 
 /** Type-only marker for JSON body inference in generated client declarations. */
 declare const jsonBodyType: unique symbol;

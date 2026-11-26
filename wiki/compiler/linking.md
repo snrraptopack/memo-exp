@@ -108,7 +108,7 @@ So a module reached by `import()` that exports something that can change (`openN
 it. A property read of any value that might be one asks the runtime first:
 
 ```js
-// In store.mmd.ts, the implementation of the module:
+// In store.aw.ts, the implementation of the module:
 import * as _namespace from "./store.ts";
 _namespaces.observeNamespace(_namespace, () => { _observe_count(); _observe_twice(); });
 
@@ -196,11 +196,11 @@ export default { entry: './src/index.ts', subpaths: ['./src/public'], source: tr
 ```
 
 `entry` is the file exporting the public API, and each file under a `subpaths` directory is
-a public subpath. `memoized-dom package` then generates the package to publish:
+a public subpath. `auwla package` then generates the package to publish:
 
 - the files the public entries reach, exactly as written, and nothing else;
 - a `package.json` with an `exports` map pointing at that source, and the marker
-  `"memoized-dom": { "source": true }`;
+  `"auwla": { "source": true }`;
 - declarations, unless turned off.
 
 `source: true` is temporary. `packages/utils` and the tests of the older output still use
@@ -227,19 +227,19 @@ A published package has no such file, and one shipping it anyway stays inside `n
 pnpm's store included, where it is not read.
 
 TypeScript cannot find those imports without help. Three things were tried against a real
-type check. A declared module in `.memoized` cannot work: `declare module` rejects relative
+type check. A declared module in `.auwla` cannot work: `declare module` rejects relative
 and absolute paths alike (TS2439), which `skipLibCheck` hides, leaving every import empty.
 Writing `types` into the author's `package.json` breaks the promise that it is only read.
 Generated `paths` need every app to change its tsconfig. So the plugin writes `index.d.ts` and
 `tabs.d.ts` in the package's root, where TypeScript looks by itself. They hold relative paths
 only and can be committed. A file the author wrote at such a path is left alone, and
-`.memoized/linked-types.json` in the package records what to remove when a subpath goes.
+`.auwla/linked-types.json` in the package records what to remove when a subpath goes.
 
 With the compiler, finding and resolving native packages is the project's job, not a plugin's
 (`project.md`, "Native packages"): `fileSystemHost` resolves an import of one to its source file,
 for Vite, Bun and the command line alike, and reads `.lib.config.ts` as a literal object without
 running it. The paragraphs above describe the old plugin, which still does it itself. Packaging
-is the project's as well (`packageLibrary`, `cli.ts package`); `memoized-dom package` hands every
+is the project's as well (`packageLibrary`, `cli.ts package`); `auwla package` hands every
 `source: true` config to it.
 `packages/vite/tests/native-package.test.ts` and `native-package-workspace.test.ts` cover the
 whole path, including built apps run in happy-dom, and a real type check. Not covered: a dev

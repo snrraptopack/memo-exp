@@ -10,7 +10,7 @@
  * the compiler's public analysis entry, through `checking/facts.ts`; nothing here classifies
  * bindings itself.
  */
-import { CompileError } from '@memoized-dom/compiler/analysis';
+import { CompileError } from '@auwla/compiler/analysis';
 import { inspectCheckingFacts, type CheckingFacts } from '../checking/facts';
 
 export type ReactivityHintKind = 'state' | 'derived' | 'writable' | 'source';

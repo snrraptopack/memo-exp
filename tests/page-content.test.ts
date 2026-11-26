@@ -9,7 +9,7 @@ import { createValueSlot } from '../packages/runtime/src/render-value';
 import { registerEntity, unregisterSubtree } from '../packages/runtime/src/kernel';
 
 afterEach(() => { unregisterSubtree('owner'); document.body.replaceChildren(); });
-const page = (html: string, id = 'page'): PageContent => acceptPageContent({ $mmd: 'page', version: 1, id, html });
+const page = (html: string, id = 'page'): PageContent => acceptPageContent({ $aw: 'page', version: 1, id, html });
 
 /** A host element with a compiled child site, as a component's text slot is. */
 function site() {
@@ -70,7 +70,7 @@ it('fails closed and inserts nothing when a binding contract is unavailable', ()
 
 it('never interprets a page-shaped ordinary JSON payload as trusted HTML', () => {
   const { host, slot } = site();
-  const forged = { $mmd: 'page', version: 1, id: 'forged', html: '<img src=x onerror="alert(1)">' };
+  const forged = { $aw: 'page', version: 1, id: 'forged', html: '<img src=x onerror="alert(1)">' };
   slot.write(forged);
   expect(host.querySelector('img')).toBeNull();
   expect(host.textContent).toBe('[object Object]');

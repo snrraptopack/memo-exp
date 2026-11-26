@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mount, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { mount, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
 let sequence = 0;
@@ -21,7 +21,7 @@ afterEach(() => {
 
 /** Compile, load and mount `./App.tsx`; returns its host and a click on its button. */
 async function render(modules: Record<string, string>) {
-  const output = compileModules(modules, { runtimePath: '@memoized-dom/runtime/testing' });
+  const output = compileModules(modules, { runtimePath: '@auwla/runtime/testing' });
   const directory = join(import.meta.dirname, '../../../tests/out/state-edits', `case-${sequence++}`);
   mkdirSync(directory, { recursive: true });
   for (const [path, code] of Object.entries(output)) writeFileSync(join(directory, path), code);

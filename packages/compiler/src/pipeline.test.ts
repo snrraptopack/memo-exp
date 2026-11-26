@@ -34,10 +34,10 @@ describe('compileModules', () => {
       export { log };
     `;
     const enabled = compileModules({ './App.tsx': source }, {
-      runtimePath: '@memoized-dom/runtime/testing',
+      runtimePath: '@auwla/runtime/testing',
     });
     const disabled = compileModules({ './App.tsx': source }, {
-      runtimePath: '@memoized-dom/runtime/testing',
+      runtimePath: '@auwla/runtime/testing',
       optimize: false,
     });
     const fast = await importCompiled('optimization-enabled', enabled, 'App.js');
@@ -77,7 +77,7 @@ describe('compileModules', () => {
 
   it('compiles static JSX to a fresh DOM tree for each invocation', async () => {
     const output = compileModules({ './App.tsx': 'export const App = () => <p>Hello</p>;' }, {
-      runtimePath: '@memoized-dom/runtime/testing',
+      runtimePath: '@auwla/runtime/testing',
     });
     const module = await importCompiled('static-markup', output, 'App.js');
     const first = module.App('first', null) as HTMLElement;

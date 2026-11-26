@@ -11,10 +11,10 @@ remaining creation/teardown work still matter. Bundle-size work remains deferred
 pinned to `874ca5f139c6ed6f29b4970a567bc7e22b0b3ca4`. We run its
 `benchmarks/js-framework/run.mjs` and `run-reorder.mjs` unchanged. Its own
 `pnpm-lock.yaml` and pnpm **11.15.1** pin the benchmark dependencies separately
-from memoized-dom. The runner rejects a different upstream commit or tracked edits.
+from auwla. The runner rejects a different upstream commit or tracked edits.
 
 Default targets: Octane TSRX, Octane JSX, React, Ripple, Solid, Vue Vapor,
-Preact, Svelte, Inferno and memoized-dom. This is the upstream suite's target
+Preact, Svelte, Inferno and auwla. This is the upstream suite's target
 list plus our adapter; its optional naive/deopt fixtures are not selected.
 These are the versions at this source pin, not a claim to use each project's
 newest release.
@@ -22,13 +22,13 @@ newest release.
 ```text
 bench/octane/
   upstream/           # pinned Octane repo; contains the nine framework apps
-  memoized-dom/       # our App.tsx, model.ts and runtime entry main.ts
+  auwla/       # our App.tsx, model.ts and runtime entry main.ts
   setup.ts            # prepares the pinned dependencies and browser
   run.ts              # runs all ten apps through both upstream harnesses
   results/            # one combined report per run
 ```
 
-`memoized-dom/App.tsx` is compiler-owned memoized-dom source, with component-owned state
+`auwla/App.tsx` is compiler-owned auwla source, with component-owned state
 and inline keyed table rows. Its array replacements, every-tenth-row immutable
 updates, data generator and deterministic shuffle match the tuned Octane
 fixtures. Generated code is rebuilt using `compileModules`; it is never edited
@@ -44,7 +44,7 @@ The compiler injects the runtime helpers needed by `App.tsx`.
 
 ## VM commands
 
-From the memoized-dom repository root, with Git, Node (>=24.11) and Bun available:
+From the auwla repository root, with Git, Node (>=24.11) and Bun available:
 
 ```sh
 git pull
@@ -61,8 +61,8 @@ command. To run Octane alone:
 bun run bench:octane
 ```
 
-The app is built into `memoized-dom/dist/`; a snapshot compiler (`--compiler=<path>`) builds
-into `memoized-dom/dist.custom/`. The report records the compiler. With `--before-ref=COMMIT`
+The app is built into `auwla/dist/`; a snapshot compiler (`--compiler=<path>`) builds
+into `auwla/dist.custom/`. The report records the compiler. With `--before-ref=COMMIT`
 the baseline keeps that commit's own `packages/compiler` and runtime (the old compiler at
 `d6e678b`), and the after build uses this checkout's compiler and runtime.
 
@@ -77,7 +77,7 @@ suite remains the performance gate.
 Setup initializes the exact submodule pin, keeps a sparse checkout of the
 benchmark, Octane package and required patches, installs its selected workspace
 from the frozen lockfile, and installs Playwright Chromium. Installation scripts
-are disabled. It doesn't install dependencies into the memoized-dom workspace.
+are disabled. It doesn't install dependencies into the auwla workspace.
 On a minimal Linux VM, install the browser's OS libraries once if needed:
 
 ```sh
@@ -102,8 +102,8 @@ bun run bench:octane --before-ref=3c90d2f --samples=8
 bun run bench:octane --before-ref=3c90d2f --samples=8 --comparison-order=after-first
 ```
 
-Each report includes all nine upstream targets plus `memoized-dom-before` and
-`memoized-dom`. Both memoized-dom variants use one captured copy of the current
+Each report includes all nine upstream targets plus `auwla-before` and
+`auwla`. Both auwla variants use one captured copy of the current
 authored adapter, isolated compiler/runtime source, the same dependency lock and
 the same browser. The baseline is read from a Git archive under ignored results;
 the checkout and compiled adapter sources are not edited. Changed dependency
@@ -113,7 +113,7 @@ Comparison runs build both variants from source and say so in metadata.
 
 The two orders help expose temporal drift; they do not eliminate it. Keep both
 reports. Adapter and minified JavaScript hashes are recorded; identical artifacts
-cannot establish a code-driven speed difference. `--smoke --targets=memoized-dom`
+cannot establish a code-driven speed difference. `--smoke --targets=auwla`
 checks just the two variants and is labelled as a limited integration check.
 These commands compare CPU/correctness, not request HTML/state payload sizes.
 The HTML/package audits remain separate. Upstream HTML currently loads Bootstrap
@@ -122,7 +122,7 @@ failed/missing suites are recorded as incomplete and exit nonzero.
 
 ```sh
 bun run bench:octane --quick                         # three measured samples
-bun run bench:octane --smoke --targets=memoized-dom   # adapter integration check
+bun run bench:octane --smoke --targets=auwla   # adapter integration check
 bun run bench:octane --samples=16                    # longer VM run
 ```
 

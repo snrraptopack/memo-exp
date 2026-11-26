@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import { and, eq } from 'drizzle-orm';
 import type { StaffMember } from '../../src/desk/analysis';
 import { users } from '../database/schema';

@@ -71,7 +71,7 @@ export function subscribeRouteModuleState(
 /** Compiler-owned route module cache. Re-registration replaces an HMR predecessor. */
 export function registerRouteComponent(key: string, component: unknown): unknown {
   if (typeof component !== 'function') {
-    throw new TypeError(`memo-dom: lazy route component '${key}' is not a function export`);
+    throw new TypeError(`auwla: lazy route component '${key}' is not a function export`);
   }
   routeComponents.set(key, component);
   registrations.set(key, (registrations.get(key) ?? 0) + 1);
@@ -84,7 +84,7 @@ export function registerRouteComponent(key: string, component: unknown): unknown
 export function readRouteComponent(key: string): (...args: unknown[]) => unknown {
   const component = routeComponents.get(key);
   if (typeof component !== 'function') {
-    throw new Error(`memo-dom: lazy route component '${key}' was mounted before loading`);
+    throw new Error(`auwla: lazy route component '${key}' was mounted before loading`);
   }
   return component as (...args: unknown[]) => unknown;
 }
@@ -109,7 +109,7 @@ export async function prepareRouteModules(
       const registered = registrations.get(key) ?? 0;
       loading = Promise.resolve().then(loader).then(() => {
         if (!routeComponents.has(key) || (registrations.get(key) ?? 0) === registered) {
-          throw new Error(`memo-dom: lazy route component '${key}' did not register`);
+          throw new Error(`auwla: lazy route component '${key}' did not register`);
         }
         loadedBy.set(key, loader);
         setRouteModuleState(key, { status: 'ready', error: null });

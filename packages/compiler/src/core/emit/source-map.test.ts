@@ -106,8 +106,8 @@ export function App() {
       './App.ts': `import values = require('./values');\nexport let total: number = values.first + 1;\nexport function add() { total++; }\n`,
       './values.ts': 'export let first = 1;\nexport function bump() { first++; }\n',
     };
-    // Module state moves to `./App.mmd.ts`; its map's source is still `./App.ts`.
-    expectNamesMapped(modules, './App.ts', ['total', 'first'], './App.mmd.ts');
+    // Module state moves to `./App.aw.ts`; its map's source is still `./App.ts`.
+    expectNamesMapped(modules, './App.ts', ['total', 'first'], './App.aw.ts');
   });
 
   it('leave code the compiler wrote unmapped rather than on the first line', () => {
@@ -116,7 +116,7 @@ export function App() {
     const outputLines = lineStarts(output);
     const trace = new TraceMap({ ...map, sources: [...map.sources], sourcesContent: [...map.sourcesContent], names: [] });
     // The runtime import is the compiler's: nothing authored is on line 1 at all.
-    const runtimeLine = output.split('\n').findIndex((line) => line.includes('@memoized-dom/runtime')) + 1;
+    const runtimeLine = output.split('\n').findIndex((line) => line.includes('@auwla/runtime')) + 1;
     expect(originalPositionFor(trace, { line: runtimeLine, column: 0 }).line).toBeNull();
     expect(outputLines.length).toBeGreaterThan(1);
   });

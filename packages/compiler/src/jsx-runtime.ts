@@ -1,5 +1,5 @@
 /**
- * `jsxImportSource` types (`@memoized-dom/compiler/jsx-runtime`), for a project that types JSX
+ * `jsxImportSource` types (`@auwla/compiler/jsx-runtime`), for a project that types JSX
  * through `jsxImportSource` rather than the global namespace (`jsx-types.ts`). Types only.
  */
 import type {} from './jsx-types';

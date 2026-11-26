@@ -37,11 +37,11 @@ it('keeps the idle timeout and the other options a backend sets', async () => {
 it('has a Node server listen on every address unless the backend names one', async () => {
   writeFileSync(join(folder, 'node-backend.ts'), `export default { fetch: () => new Response('node'), port: 0 };`);
   writeFileSync(join(folder, 'node-host.ts'), hostEntryModule('node', './node-backend.ts'));
-  const built = await Bun.build({ entrypoints: [join(folder, 'node-host.ts')], target: 'node', format: 'esm', outdir: join(folder, 'node-out'), external: ['@memoized-dom/adapters/node'] });
+  const built = await Bun.build({ entrypoints: [join(folder, 'node-host.ts')], target: 'node', format: 'esm', outdir: join(folder, 'node-out'), external: ['@auwla/adapters/node'] });
   expect(built.success).toBe(true);
   const adapters = join(import.meta.dir, '../../../adapters/dist/node.js');
   const entry = built.outputs[0]!.path;
-  writeFileSync(entry, (await Bun.file(entry).text()).replace('@memoized-dom/adapters/node', pathToFileURL(adapters).href));
+  writeFileSync(entry, (await Bun.file(entry).text()).replace('@auwla/adapters/node', pathToFileURL(adapters).href));
   const child = Bun.spawn(['node', entry], { stdout: 'pipe', stderr: 'inherit' });
   const reader = child.stdout.getReader();
   let line = '';

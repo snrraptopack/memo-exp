@@ -14,10 +14,10 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { waitFor } from '../../../test-support/helpers';
 // The compiler's Bun plugin has no package export yet; the tests read it as the CLI does.
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { auwla } from '../../compiler/src/project/bun';
 import { decodePageHtml } from '../../runtime/src/page-html';
 import { checkoutPackagesFor } from '../tools/checkout';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 
 const root = fileURLToPath(new URL('./fixtures/apps/server-pages/', import.meta.url));
 const builds = mkdtempSync(join(import.meta.dir, '../.server-pages-test-'));
@@ -42,7 +42,7 @@ beforeAll(async () => {
     outdir,
     target: 'bun',
     plugins: [
-      memoizedDom({ client: './src/main.ts', server: SERVER, target: 'server', delivery: DELIVERY, root, languages: [auwla] }),
+      auwla({ client: './src/main.ts', server: SERVER, target: 'server', delivery: DELIVERY, root, languages: [auwlaSource] }),
       checkoutPackagesFor('server'),
     ],
   });
@@ -57,7 +57,7 @@ beforeAll(async () => {
     outdir: clientOut,
     // `main.js`, and `main.css` for the styles the client's components bring.
     naming: { entry: '[name].[ext]' },
-    plugins: [memoizedDom({ client: './src/main.ts', server: SERVER, root, languages: [auwla] }), checkoutPackagesFor('browser')],
+    plugins: [auwla({ client: './src/main.ts', server: SERVER, root, languages: [auwlaSource] }), checkoutPackagesFor('browser')],
   });
   if (!browser.success) throw new AggregateError(browser.logs, 'the client did not build');
   client = join(clientOut, 'main.js');
@@ -91,21 +91,21 @@ it('renders the .auwla page into the document, keeping unread fields off the wir
   expect(html).toMatch(/<h1[^>]*>Ada<\/h1>/);
   expect(html).not.toContain('SERVER_SECRET');
   // The page's styles are in the document with it, for the first paint.
-  expect(html).toMatch(/<style data-mmd-page-style>[^<]*border: 1px solid teal/);
+  expect(html).toMatch(/<style data-aw-page-style>[^<]*border: 1px solid teal/);
   expect(html).not.toContain('Waiting for the server');
 });
 
 it('answers the page endpoints: the board with the inputs it reads, the denial page as HTML only', async () => {
-  const board = await ask('/_fn/boards/getBoard', { headers: { 'x-mmd-stream': 'snapshot' } });
+  const board = await ask('/_fn/boards/getBoard', { headers: { 'x-aw-stream': 'snapshot' } });
   const text = await board.text();
-  expect(board.headers.get('x-mmd-page')).toBe('1');
+  expect(board.headers.get('x-aw-page')).toBe('1');
   expect(text).not.toContain('SERVER_SECRET');
   const content = decodePageHtml(text) as { binding?: { inputs: unknown[] }; styles?: string[] };
   expect(content.binding?.inputs).toEqual([0, { name: 'Ada', hint: 'Event-only' }]);
   // Each page's CSS travels with its HTML: the board's component style.
   expect(content.styles?.join('\n')).toContain('border: 1px solid teal');
 
-  const denied = decodePageHtml(await (await ask('/_fn/boards/getDenied', { headers: { 'x-mmd-stream': 'snapshot' } })).text()) as { html: string; binding?: unknown; styles?: string[] };
+  const denied = decodePageHtml(await (await ask('/_fn/boards/getDenied', { headers: { 'x-aw-stream': 'snapshot' } })).text()) as { html: string; binding?: unknown; styles?: string[] };
   expect(denied.html).toContain('denied');
   expect(denied.binding).toBeUndefined();
   // The server function module's own style, though the browser never gets its code.

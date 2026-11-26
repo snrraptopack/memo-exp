@@ -1,9 +1,9 @@
 /**
  * Server functions as ordinary router routes. Each definition the compiler discovered becomes a
  * route under `/_fn/`: its arguments are decoded (`server-function-arguments.ts`), and its value
- * is answered in the way the request asks (`x-mmd-stream`): a live subscription, a generator
+ * is answered in the way the request asks (`x-aw-stream`): a live subscription, a generator
  * stream, a snapshot that stays consistent with its live key, or a plain response with the keys a
- * mutation changed (`x-mmd-updates`). A WebSocket function prepares its room instead.
+ * mutation changed (`x-aw-updates`). A WebSocket function prepares its room instead.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
@@ -115,8 +115,8 @@ export function createServerFunctionRoutes<
     const refreshPool = definition.method === 'GET' && definition.live !== undefined ? new LiveRefreshPool() : undefined;
     const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
       [SERVER_FUNCTION_ROUTE_KEY]: true,
-      __memoizedLive: definition.method === 'GET' && definition.live !== undefined,
-      __memoizedNativeForm: definition.method === 'POST' && definition.nativeForm === true,
+      __awLive: definition.method === 'GET' && definition.live !== undefined,
+      __awNativeForm: definition.method === 'POST' && definition.nativeForm === true,
       id: definition.id,
       method: definition.method,
       path: definition.path,
@@ -142,7 +142,7 @@ export function createServerFunctionRoutes<
           const hub = liveHub(context.services);
           const key = definition.live?.(context, ...args);
           const update = () => definition.updates === undefined ? [] : [hub.invalidate(definition.updates(context, ...args))];
-          const mode = context.request.headers.get('x-mmd-stream');
+          const mode = context.request.headers.get('x-aw-stream');
           if (key !== undefined && mode === 'live') {
             const liveKey = hub.key(key);
             // A timer's check can run for any reader. This reader's own reads, and the checks it
@@ -246,8 +246,8 @@ export function createServerFunctionRoutes<
           const stamps = update();
           if (stamps.length === 0 && snapshotStamp === undefined) return response;
           const headers = new Headers(response.headers);
-          if (stamps.length > 0) headers.set('x-mmd-updates', JSON.stringify(stamps));
-          if (snapshotStamp !== undefined) headers.set('x-mmd-live', JSON.stringify(snapshotStamp));
+          if (stamps.length > 0) headers.set('x-aw-updates', JSON.stringify(stamps));
+          if (snapshotStamp !== undefined) headers.set('x-aw-live', JSON.stringify(snapshotStamp));
           return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
         } catch (error) {
           if (error instanceof ServerFunctionInputError) {

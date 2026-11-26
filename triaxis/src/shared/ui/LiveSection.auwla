@@ -1,4 +1,4 @@
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import type { ErrorPolicyComponentProps } from '@auwla/data';
 
 export function LoadingSection() {
   return <p role="status">"Loading…"</p>;

@@ -1,5 +1,5 @@
 import { verifyEmailAddress } from '#server-functions';
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 import { AuthForm } from '../../members/auth/AuthForm.auwla';
 import { MemberHeader } from '../../members/layout/MemberHeader.auwla';
 import { checkoutQuery, checkoutUrl } from '../../members/subscribe/checkout-query';

@@ -1,4 +1,4 @@
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 import type { StaffMember } from '../src/desk/analysis';
 import type { Member } from '../src/members/membership';
 

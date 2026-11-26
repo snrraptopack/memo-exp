@@ -1,7 +1,7 @@
 /** Fullstack server composition using the public serve() application API. */
 import {
   serve,
-} from '@memoized-dom/server';
+} from '@auwla/server';
 import { Main } from './src/Main.tsx';
 import { define } from '#server/define';
 import { Hono } from 'hono';

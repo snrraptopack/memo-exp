@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import { route } from '@memoized-dom/router';
+import { Group } from '@auwla/data';
+import { route } from '@auwla/router';
 import { Board } from '../components/Board';
 import { RowPending } from '../components/Feedback';
 

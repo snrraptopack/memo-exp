@@ -11,7 +11,7 @@ declare global {
 }
 
 // Stable authored sources shared by development and production integration checks.
-export const routedApp = `import {Group} from '@memoized-dom/data';import {Detail} from './Detail';
+export const routedApp = `import {Group} from '@auwla/data';import {Detail} from './Detail';
   function Pending(){return <p>Loading</p>;}
   export function App(){const user=$fetch('/api/user');return <main route="/">
     <nav><a class="home" route-to="/demo/">Home</a><a class="detail" route-to="/demo/detail">Detail</a></nav>

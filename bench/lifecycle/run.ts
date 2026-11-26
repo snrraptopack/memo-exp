@@ -6,8 +6,8 @@
  */
 
 import { performance } from 'node:perf_hooks';
-import { cleanup } from '@memoized-dom/runtime';
-import { register, unregister } from '@memoized-dom/runtime';
+import { cleanup } from '@auwla/runtime';
+import { register, unregister } from '@auwla/runtime';
 
 interface Scenario {
   name: string;

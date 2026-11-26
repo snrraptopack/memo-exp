@@ -5,14 +5,14 @@ import { join, resolve } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createDevServer, type NativeDevServer } from '../src/dev';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { routedApp, routedDetail, routedOpaque, initializeRoutedLifecycles, checkRoutedLifecycles } from './fixtures/routed-lifecycles';
 
 const repository = resolve(import.meta.dirname, '../../..');
 
 function chromeExecutable(): string | null {
   return [
-    process.env.MMD_CHROME_PATH,
+    process.env.AUWLA_CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     '/usr/bin/google-chrome',
@@ -41,34 +41,35 @@ describe('route-only component chunks', () => {
 
       return;
     }
-    fixture = await mkdtemp(join(tmpdir(), 'memoized-dom-lazy-lifecycles-'));
+    fixture = await mkdtemp(join(tmpdir(), 'auwla-lazy-lifecycles-'));
     await mkdir(join(fixture, 'src'));
     await mkdir(join(fixture, 'server'));
     await writeFile(join(fixture, 'index.html'), '<!doctype html><html><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
-    await writeFile(join(fixture, 'src/main.ts'), "import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);");
+    await writeFile(join(fixture, 'src/main.ts'), "import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);");
     await writeFile(join(fixture, 'src/App.tsx'), routedApp);
     await writeFile(join(fixture, 'src/Detail.tsx'), routedDetail);
     await writeFile(join(fixture, 'src/opaque.mjs'), routedOpaque);
-    await writeFile(join(fixture, 'server/define.ts'), "import {createDefine} from '@memoized-dom/server';export const define=createDefine();");
-    await writeFile(join(fixture, 'server.ts'), "import {serve} from '@memoized-dom/server';import {define} from './server/define';import {App} from './src/App';const app=serve({define});app.get('/api/user',()=>({name:'Ada'}));app.ssr(App);export default app;");
+    await writeFile(join(fixture, 'server/define.ts'), "import {createDefine} from '@auwla/server';export const define=createDefine();");
+    await writeFile(join(fixture, 'server.ts'), "import {serve} from '@auwla/server';import {define} from './server/define';import {App} from './src/App';const app=serve({define});app.get('/api/user',()=>({name:'Ada'}));app.ssr(App);export default app;");
     const entries = {
-      '@memoized-dom/runtime/server': 'runtime/src/server.ts',
-      '@memoized-dom/runtime/hot': 'runtime/src/hot.ts',
-      '@memoized-dom/runtime/hydrate': 'runtime/src/hydrate.ts',
-      '@memoized-dom/runtime': 'runtime/src/index.ts',
-      '@memoized-dom/data/internal': 'data/src/internal.ts',
-      '@memoized-dom/data': 'data/src/index.ts',
-      '@memoized-dom/router/internal': 'router/src/internal.ts',
-      '@memoized-dom/router': 'router/src/index.ts',
-      '@memoized-dom/server/router': 'server/src/http-router.ts',
-      '@memoized-dom/server': 'server/src/index.ts',
+      '@auwla/runtime/server': 'runtime/src/server.ts',
+      '@auwla/runtime/hot': 'runtime/src/hot.ts',
+      '@auwla/runtime/hydrate': 'runtime/src/hydrate.ts',
+      '@auwla/runtime': 'runtime/src/index.ts',
+      '@auwla/data/internal': 'data/src/internal.ts',
+      '@auwla/data/json-loss': 'data/src/json-loss.ts',
+      '@auwla/data': 'data/src/index.ts',
+      '@auwla/router/internal': 'router/src/internal.ts',
+      '@auwla/router': 'router/src/index.ts',
+      '@auwla/server/router': 'server/src/http-router.ts',
+      '@auwla/server': 'server/src/index.ts',
     };
     vite = await createDevServer({
       root: fixture, configFile: false, appType: 'custom', logLevel: 'silent',
       resolve: { alias: Object.entries(entries).map(([name, path]) => ({
         find: new RegExp(`^${name}$`), replacement: resolve(repository, 'packages', path),
       })) },
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
       server: { host: '127.0.0.1', port: 0 },
     });
     const origin = vite.origin;

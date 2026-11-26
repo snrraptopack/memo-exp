@@ -17,7 +17,7 @@
  * own keeps them (`own-routes.ts`).
  */
 
-import { createStorage } from '@memoized-dom/runtime';
+import { createStorage } from '@auwla/runtime';
 import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { enableNavigationBlockers } from './navigation-blockers';

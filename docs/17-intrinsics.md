@@ -1,6 +1,6 @@
 # Compiler intrinsics
 
-These names are available in compiled memoized-dom source without imports:
+These names are available in compiled auwla source without imports:
 
 | Name | Purpose | Reference |
 |---|---|---|
@@ -26,13 +26,13 @@ export function Profile() {
 }
 ```
 
-Include `@memoized-dom/compiler/jsx` in TypeScript's `types` list for JSX and
-ambient intrinsic declarations. Install `@memoized-dom/data` when using the data
+Include `@auwla/compiler/jsx` in TypeScript's `types` list for JSX and
+ambient intrinsic declarations. Install `@auwla/data` when using the data
 intrinsics. The compiler supplies their runtime imports; request isolation,
 transparent reads, form notifications and route preparation retain their normal
 semantics. No JavaScript globals are installed.
 
-The compiler's dependency on `@memoized-dom/data` supplies the ambient data
+The compiler's dependency on `@auwla/data` supplies the ambient data
 signatures, including overloads and generic inference. This introduces no
 dependency version change.
 

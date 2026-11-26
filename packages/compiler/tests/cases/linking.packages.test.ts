@@ -6,7 +6,7 @@ import { requestedUrls } from '../harness/requests';
 behaves('package contract: forwarded status helpers remain available through loading and refresh', {
   modules: {
     './package/status.ts': `
-      import { $track } from '@memoized-dom/data';
+      import { $track } from '@auwla/data';
       export function status(value) {
         const request = $track(value);
         return request.pending || request.refreshing ? 'waiting' : 'ready';
@@ -40,7 +40,7 @@ behaves('package contract: forwarded status helpers remain available through loa
 behaves('package contract: a helper reading both status and payload waits through a forwarding barrel', {
   modules: {
     './package/summary.ts': `
-      import { $track } from '@memoized-dom/data';
+      import { $track } from '@auwla/data';
       export function summary(value) { return $track(value).status + ':' + value.name.toUpperCase(); }
     `,
     './package/index.ts': `
@@ -49,7 +49,7 @@ behaves('package contract: a helper reading both status and payload waits throug
     `,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { label } from './package/index';
     export function App() {
       const user = $fetch('/package/summary');
@@ -67,7 +67,7 @@ behaves('package contract: a helper reading both status and payload waits throug
 behaves('package contract: a returned source preserves status and payload across helper forwarding', {
   modules: {
     './package/user.ts': `
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       export function userFor(id) { return $fetch('/package/users/' + id, { cache: false }); }
     `,
     './package/index.ts': `
@@ -102,7 +102,7 @@ behaves('package contract: a returned source preserves status and payload across
 behaves('package contract: a helper\'s value follows the status of the source beside it', {
   modules: {
     './package/user.ts': `
-      import { $fetch, $track } from '@memoized-dom/data';
+      import { $fetch, $track } from '@auwla/data';
       export function userFor(id) {
         const user = $fetch('/package/named/' + id, { cache: false });
         const waiting = $track(user).pending;
@@ -217,7 +217,7 @@ behaves('package contract: a Group passes through a component that uses no sourc
     './Reader.tsx': `export function Reader() { const user = $fetch('/package/reader'); return <b>{user.name}</b>; }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { Layout } from './package/Layout';
     import { Reader } from './Reader';
     export function App() {
@@ -240,7 +240,7 @@ behaves('package contract: a component that uses no sources shows a child that d
     './Reader.tsx': `export function Reader() { const user = $fetch('/package/framed'); return <b>{user.name}</b>; }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { Frame } from './package/Frame';
     export function App() {
       return <Group pending={() => <i>loading</i>}><Frame /></Group>;
@@ -258,7 +258,7 @@ behaves('package contract: a source given to a component that does nothing else 
     './package/Plain.tsx': `export function Plain({ text }) { return <em>{text}</em>; }`,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     import { Name } from './package/Name';
     import { Plain } from './package/Plain';
     export function App() {
@@ -277,13 +277,13 @@ behaves('package contract: a source given to a component that does nothing else 
 behaves('a component behaves the same when another file mounts it', {
   modules: {
     './start.ts': `
-      import { mount } from '@memoized-dom/runtime/testing';
+      import { mount } from '@auwla/runtime/testing';
       import { App } from './App';
       export function start(host) { return mount(host, App); }
     `,
   },
   source: `
-    import { Group } from '@memoized-dom/data';
+    import { Group } from '@auwla/data';
     function Reader() {
       const user = $fetch('/package/mounted');
       const label = String(user.name.length);
@@ -302,7 +302,7 @@ behaves('a component behaves the same when another file mounts it', {
 
 behaves('a component behaves the same when its own file mounts it', {
   source: `
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     export function App() {
       const user = $fetch('/package/self-mounted');
       const label = String(1 + 1);

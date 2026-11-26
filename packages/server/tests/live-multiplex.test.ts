@@ -4,9 +4,9 @@ import {liveHub} from '../src/live';
 import {error} from '../src/error';
 import {waitFor} from '../../../test-support/helpers';
 
-const origin='https://app.test',path=origin+'/_memoized/live';
+const origin='https://app.test',path=origin+'/_aw/live';
 const descriptor=(id:string,key=id)=>({id,url:'/_fn/notes?id='+key,page:false});
-function request(body:object,headers:HeadersInit={}){return new Request(path,{method:'POST',headers:{'content-type':'application/json','x-mmd-multiplex':'1',...headers},body:JSON.stringify({version:1,...body})});}
+function request(body:object,headers:HeadersInit={}){return new Request(path,{method:'POST',headers:{'content-type':'application/json','x-aw-multiplex':'1',...headers},body:JSON.stringify({version:1,...body})});}
 async function read(reader:ReadableStreamDefaultReader<Uint8Array>){
   const next=await reader.read();if(next.done)throw new Error('Unexpected end');
   const text=new TextDecoder().decode(next.value);
@@ -83,7 +83,7 @@ describe('multiplexed live server transport',()=>{
   it('adds and removes subscriptions without rerunning siblings or resetting their patch sequences',async()=>{
     let count=0;const {router,hub,calls}=fixture(id=>({id,count,padding:'unchanged'.repeat(100)}));
     const response=await router.fetch(request({revision:1,subscribe:[descriptor('one')],unsubscribe:[]}));
-    expect(response.headers.get('x-mmd-multiplex')).toBe('1');const reader=response.body!.getReader();
+    expect(response.headers.get('x-aw-multiplex')).toBe('1');const reader=response.body!.getReader();
     try{
       const session=(await read(reader)).data.session;
       expect((await read(reader)).data).toMatchObject({sub:'one',seq:1,value:{id:'one',count:0}});
@@ -144,7 +144,7 @@ describe('multiplexed live server transport',()=>{
     const initial={revision:1,subscribe:[descriptor('one')],unsubscribe:[]};
     expect((await router.fetch(request(initial,{origin:'https://evil.test'}))).status).toBe(403);
     expect((await router.fetch(request(initial,{'sec-fetch-site':'cross-site'}))).status).toBe(403);
-    for(const url of ['https://evil.test/_fn/notes','/_fn/missing','/','/_memoized/live']){
+    for(const url of ['https://evil.test/_fn/notes','/_fn/missing','/','/_aw/live']){
       expect((await router.fetch(request({...initial,subscribe:[{...descriptor('one'),url}]}))).status).toBe(400);
     }
     expect((await router.fetch(request({...initial,subscribe:Array.from({length:65},(_,i)=>descriptor('s'+i))}))).status).toBe(429);

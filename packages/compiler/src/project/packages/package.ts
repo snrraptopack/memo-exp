@@ -8,7 +8,7 @@
  * package is compiled once, so one that cannot compile is never published.
  *
  * `packageLibrary` is the whole command; the command line (`cli.ts package`) and the old Vite
- * plugin's `memoized-dom package` both call it.
+ * plugin's `auwla package` both call it.
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -56,7 +56,7 @@ export async function packageLibrary(options: PackageOptions = {}): Promise<stri
   }
 
   // Everything is written to a staging folder first, and moved into place only once complete.
-  const staging = join(root, '.memoized');
+  const staging = join(root, '.auwla');
   mkdirSync(staging, { recursive: true });
   const stage = mkdtempSync(join(staging, 'package-'));
   const output = join(stage, 'output');
@@ -74,7 +74,7 @@ export async function packageLibrary(options: PackageOptions = {}): Promise<stri
   replaceDirectory(outDir, output, stage);
   rmSync(stage, { recursive: true, force: true });
   const log = options.log ?? console.log;
-  log(`memoized-dom: packaged ${String(manifest.name)} (${entries.length} public ${entries.length === 1 ? 'entry' : 'entries'}) → ${packagePath(root, outDir)}`);
+  log(`auwla: packaged ${String(manifest.name)} (${entries.length} public ${entries.length === 1 ? 'entry' : 'entries'}) → ${packagePath(root, outDir)}`);
   return outDir;
 }
 
@@ -107,7 +107,7 @@ function outputDirectory(root: string, config: LibraryConfig, configFile: string
   if (config.outDir !== undefined && (typeof config.outDir !== 'string' || config.outDir === '')) libraryError('outDir must be a directory path');
   const outDir = resolve(root, (config.outDir as string | undefined) ?? 'dist');
   const path = relative(root, outDir).split(sep).join('/');
-  if (outDir === root || !inside(root, outDir) || /^(?:node_modules|\.git|\.memoized)(?:\/|$)/.test(path)) {
+  if (outDir === root || !inside(root, outDir) || /^(?:node_modules|\.git|\.auwla)(?:\/|$)/.test(path)) {
     libraryError('outDir must be a dedicated output directory inside the package');
   }
   if (inside(outDir, configFile) || inside(outDir, join(root, 'package.json'))) {
@@ -214,7 +214,7 @@ function describeExports(manifest: Manifest, config: LibraryConfig, entries: rea
     ...(config.declarations === false ? {} : { types: `./${entry.output}.d.ts` }),
     default: published(entry),
   }]));
-  manifest['memoized-dom'] = { source: true };
+  manifest['auwla'] = { source: true };
 }
 
 function listedDependencies(manifest: Manifest): Set<string> {
@@ -271,7 +271,7 @@ function collectSource(root: string, outDir: string, entries: readonly PublicEnt
         libraryError(`'${specifier}' imported by '${id}' only means something in this project; use a relative import in published source`);
       } else if (!isBuiltin(specifier)) {
         const name = packageNameOf(specifier);
-        if (name !== manifest.name && !name.startsWith('@memoized-dom/') && !listed.has(name)) {
+        if (name !== manifest.name && !name.startsWith('@auwla/') && !listed.has(name)) {
           libraryError(`'${specifier}' imported by '${id}' is not listed in dependencies or peerDependencies`);
         }
       }
@@ -290,7 +290,7 @@ function localFile(importer: string, specifier: string): string | null {
   return found === undefined ? null : realpathSync.native(found);
 }
 
-const FRAMEWORK_IMPORT = /["'](@memoized-dom\/(?:runtime|data|router))(?:\/[^"']*)?["']/g;
+const FRAMEWORK_IMPORT = /["'](@auwla\/(?:runtime|data|router))(?:\/[^"']*)?["']/g;
 
 /**
  * Compiles the package once, as an app would, so one that cannot compile is never published. The
@@ -300,7 +300,7 @@ function frameworkPackages(source: PackageSource): Set<string> {
   const output = compileModules({ ...source.modules }, {
     resolveImport: (specifier, importer) => source.resolutions.get(`${importer}\0${specifier}`),
   });
-  const packages = new Set(['@memoized-dom/runtime']);
+  const packages = new Set(['@auwla/runtime']);
   for (const code of [...Object.values(output), ...Object.values(source.modules)]) {
     for (const match of code.matchAll(FRAMEWORK_IMPORT)) packages.add(match[1]!);
   }

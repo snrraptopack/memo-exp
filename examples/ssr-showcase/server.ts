@@ -1,7 +1,7 @@
 /** Server entry composed with the public serve() application API. */
 import {
   serve,
-} from '@memoized-dom/server';
+} from '@auwla/server';
 import { App } from './App';
 import { define } from './server/define';
 
@@ -10,7 +10,7 @@ const SESSION = { name: 'Ada Lovelace', role: 'admin', avatar: 'A' };
 const STORIES = [
   {
     id: 1,
-    title: 'Memoized DOM ships streaming SSR with payload transport',
+    title: 'Auwla ships streaming SSR with payload transport',
     category: 'Release',
     author: 'team',
     votes: 42,

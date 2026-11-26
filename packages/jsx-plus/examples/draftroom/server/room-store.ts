@@ -19,7 +19,7 @@ let db: Database | undefined;
 function database(): Database {
   if (db !== undefined) return db;
 
-  const root = join(process.env.DRAFTROOM_ROOT ?? process.cwd(), '.memoized');
+  const root = join(process.env.DRAFTROOM_ROOT ?? process.cwd(), '.auwla');
   mkdirSync(root, { recursive: true });
   db = new Database(join(root, 'rooms.sqlite'));
   db.exec(`

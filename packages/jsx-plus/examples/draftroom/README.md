@@ -30,7 +30,7 @@ bun run ../../node_modules/typescript/lib/tsc.js --project examples/draftroom/ts
 - Hold `Space` and drag to pan. You can press `Space` before or after the pointer goes down. If you were moving or drawing an object, the preview clears and the board pans from your current pointer position. `Ctrl` or `⌘` plus the wheel zooms around the pointer. The zoom controls can fit the drawing, and clicking the minimap recenters the viewport.
 - **Export** saves the current page as PNG or all pages as a JSON project. **Open** loads that project format. The current workspace autosaves in this browser's local storage. Undo history and camera position are session state.
 
-The editable workspace autosaves to the current browser origin. Sharing publishes a frozen image and text of the selected frame to the host. Anyone who can reach the host and has the link can open it. The local preview stores snapshots in the example's ignored `.memoized/shares/` directory across restarts. A hosted instance needs a public origin and writable persistent storage for share links.
+The editable workspace autosaves to the current browser origin. Sharing publishes a frozen image and text of the selected frame to the host. Anyone who can reach the host and has the link can open it. The local preview stores snapshots in the example's ignored `.auwla/shares/` directory across restarts. A hosted instance needs a public origin and writable persistent storage for share links.
 
 ## Read the code
 

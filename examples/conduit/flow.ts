@@ -3,9 +3,9 @@ import puppeteer, { type Page } from 'puppeteer-core';
 import { browserExecutable } from '../../test-support/browser';
 
 const origin = process.argv[2] ?? 'http://127.0.0.1:5400';
-// Chrome, or Edge where Chrome is not installed (`MMD_CHROME_PATH` picks another).
+// Chrome, or Edge where Chrome is not installed (`AUWLA_CHROME_PATH` picks another).
 const executablePath = browserExecutable();
-if (executablePath === null) throw new Error('no Chromium browser found; set MMD_CHROME_PATH');
+if (executablePath === null) throw new Error('no Chromium browser found; set AUWLA_CHROME_PATH');
 const browser = await puppeteer.launch({ executablePath, headless: true });
 const problems: string[] = [];
 let currentPage: Page | undefined;

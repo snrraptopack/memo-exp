@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
@@ -8,7 +8,7 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts',
     }),
   ],

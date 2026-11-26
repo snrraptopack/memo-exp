@@ -151,7 +151,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
     },
     run<T>(render: () => T): T {
       if (status === 'disposed') {
-        throw new Error('[memo-dom] cannot render a disposed preparation');
+        throw new Error('[auwla] cannot render a disposed preparation');
       }
       return inRuntime(() => {
         if (status === 'active') return render();
@@ -163,7 +163,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
           captureRetries();
           try { preparation.dispose(); }
           catch (rollback) {
-            throw new AggregateError([error, rollback], '[memo-dom] preparation and rollback failed');
+            throw new AggregateError([error, rollback], '[auwla] preparation and rollback failed');
           }
           throw error;
         }
@@ -174,7 +174,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
       return preparation.run(() => {
         if (status === 'active') return render();
         if (!entities.has(owner)) {
-          throw new Error(`[memo-dom] preparation read owner '${owner}' is not registered`);
+          throw new Error(`[auwla] preparation read owner '${owner}' is not registered`);
         }
         const previous = collecting;
         const current = { owner, site, keys: new Set<object>() };
@@ -239,11 +239,11 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
     },
     attach(entity) {
       if (status === 'disposed') {
-        throw new Error('[memo-dom] cannot attach to a disposed preparation');
+        throw new Error('[auwla] cannot attach to a disposed preparation');
       }
       if (status === 'active') return;
       if (getEntity(entity.id) !== undefined) {
-        throw new Error(`[memo-dom] preparation cannot overwrite live entity '${entity.id}'`);
+        throw new Error(`[auwla] preparation cannot overwrite live entity '${entity.id}'`);
       }
       entity.preparation = preparation;
       const render = entity.render;
@@ -268,7 +268,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
     },
     deferRef(activate) {
       if (status !== 'pending') {
-        throw new Error('[memo-dom] refs can only be queued during preparation');
+        throw new Error('[auwla] refs can only be queued during preparation');
       }
       refs.add(activate);
       return () => { refs.delete(activate); };
@@ -276,7 +276,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
     activate() {
       if (status !== 'pending') return;
       if (ownReadiness() !== 'ready') {
-        throw new Error('[memo-dom] cannot activate before consumed resources and render discovery are ready');
+        throw new Error('[auwla] cannot activate before consumed resources and render discovery are ready');
       }
       // Nested generations may become ready independently, but their mounted
       // lifecycle must remain held until the uncommitted outer generation.
@@ -285,7 +285,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
       inRuntime(() => {
         for (const child of children) {
           if (child.status === 'pending' && !isReady(child)) {
-            throw new Error('[memo-dom] cannot activate before nested preparation is ready');
+            throw new Error('[auwla] cannot activate before nested preparation is ready');
           }
         }
         const previous = runtime.state.preparation;
@@ -296,7 +296,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
         } catch (error) {
           try { preparation.dispose(); }
           catch (rollback) {
-            throw new AggregateError([error, rollback], '[memo-dom] activation and rollback failed');
+            throw new AggregateError([error, rollback], '[auwla] activation and rollback failed');
           }
           throw error;
         } finally {
@@ -342,7 +342,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
       notifications.delete(preparation);
       notify();
       if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) throw new AggregateError(errors, '[memo-dom] preparation rollback failed');
+      if (errors.length > 1) throw new AggregateError(errors, '[auwla] preparation rollback failed');
     },
   };
   readiness.set(preparation, () => ready);

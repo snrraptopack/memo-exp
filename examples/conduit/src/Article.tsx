@@ -1,5 +1,5 @@
-import { $read, $track, Group } from '@memoized-dom/data';
-import { navigate, route } from '@memoized-dom/router';
+import { $read, $track, Group } from '@auwla/data';
+import { navigate, route } from '@auwla/router';
 import { z } from 'zod';
 import { addComment, deleteArticle, deleteComment, getArticle, getComments } from '#server-functions';
 import { AuthorLine, Avatar, FavoriteButton, FollowButton, Markdown, TagList } from './components';

@@ -1,6 +1,6 @@
 // Session and role middleware for server functions.
 // A guard that refuses answers with `error()`, so the page's `$forms` shows the message.
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import type { StaffMember } from '../../src/desk/analysis';
 import type { Member } from '../../src/members/membership';
 import { define, type RequestState } from '../define';

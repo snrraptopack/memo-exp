@@ -18,12 +18,12 @@ async function open(
 ) {
   const url = '/_fn/payment' + (options.query ?? '');
   const response = await router.fetch(options.multiplex
-    ? new Request('https://app.test/_memoized/live', {
+    ? new Request('https://app.test/_aw/live', {
       method: 'POST',
-      headers: { ...options.headers, 'content-type': 'application/json', 'x-mmd-multiplex': '1' },
+      headers: { ...options.headers, 'content-type': 'application/json', 'x-aw-multiplex': '1' },
       body: JSON.stringify({ version: 1, revision: 1, subscribe: [{ id: 'payment', url, page: false }], unsubscribe: [] }),
     })
-    : new Request('https://app.test' + url, { headers: { ...options.headers, 'x-mmd-stream': 'live' } }));
+    : new Request('https://app.test' + url, { headers: { ...options.headers, 'x-aw-stream': 'live' } }));
   const reader = response.body!.getReader();
   const frames: string[] = [];
   void (async () => {

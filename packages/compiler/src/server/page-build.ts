@@ -2,14 +2,14 @@
  * Server pages in an application (`wiki/compiler/server.md`, "Server pages"): for each server
  * function module that returns `page(...)`, the generated modules both builds read.
  *
- * - The page module (`./.memoized/pages/<module>.tsx`, both builds): the pages' components
+ * - The page module (`./.auwla/pages/<module>.tsx`, both builds): the pages' components
  *   (`pages.ts`).
  * - The handler, in the server build only: each call replaced by `createComponentPage(...)` with
  *   its contract.
- * - Its bindings module (`./.memoized/pages/<module>.bindings.ts`, browser): registers the
+ * - Its bindings module (`./.auwla/pages/<module>.bindings.ts`, browser): registers the
  *   components of the pages that can change by themselves.
- * - The browser's table (`./.memoized/page-bindings.ts`, both builds), which the facades import
- *   as `virtual:memoized-dom/page-bindings`: each page's contract key, and a lazy import of its
+ * - The browser's table (`./.auwla/page-bindings.ts`, both builds), which the facades import
+ *   as `virtual:auwla/page-bindings`: each page's contract key, and a lazy import of its
  *   bindings module. With `page-hydration.ts`, which the browser's entry imports so that pages
  *   the server rendered into the document are bound before it mounts.
  *
@@ -29,9 +29,9 @@ import { pageInputPaths } from './page-inputs';
 import { extractPages, type PageContract } from './pages';
 
 export const PAGES = {
-  folder: './.memoized/pages/',
-  table: './.memoized/page-bindings.ts',
-  hydration: './.memoized/page-hydration.ts',
+  folder: './.auwla/pages/',
+  table: './.auwla/page-bindings.ts',
+  hydration: './.auwla/page-hydration.ts',
 } as const;
 
 /** The generated text of one server function module's pages. */
@@ -125,7 +125,7 @@ export async function modulePages(context: PageBuildContext, path: string, text:
   const bindingsPath = `${PAGES.folder}${base}.bindings.ts`;
   const registered = extraction.pages.filter((page) => contracts.get(page.id)!.browser === 'bindings');
   const bindings = registered.length === 0 ? undefined : [
-    "import { registerPageComponent } from '@memoized-dom/runtime';",
+    "import { registerPageComponent } from '@auwla/runtime';",
     `import { ${registered.map((page) => page.component).join(', ')} } from ${JSON.stringify(relativeModule(bindingsPath, modulePath))};`,
     ...registered.map((page) => `registerPageComponent(${JSON.stringify(contracts.get(page.id)!.key)}, ${page.component});`),
     '',
@@ -162,17 +162,17 @@ export async function preparePageHydration() {
   const pending = [];
   const visit = (value) => {
     if (value === null || typeof value !== 'object') return;
-    if (value.$mmd === 'page' && value.version === 1) {
+    if (value.$aw === 'page' && value.version === 1) {
       const loading = loadPageBinding(value.id, value.binding?.key);
       if (loading !== undefined) pending.push(loading);
       return;
     }
     for (const item of Object.values(value)) visit(item);
   };
-  for (const script of document.querySelectorAll('script[type="application/mmd+json"]')) {
+  for (const script of document.querySelectorAll('script[type="application/aw+json"]')) {
     const payload = JSON.parse(script.textContent || 'null');
     for (const record of payload?.state?.sources ?? payload?.sources ?? []) {
-      if (record.contractId === 'mmd-fetch/v1:page:1' && record.snapshot?.status === 'success') visit(record.snapshot.data);
+      if (record.contractId === 'aw-fetch/v1:page:1' && record.snapshot?.status === 'success') visit(record.snapshot.data);
     }
   }
   await Promise.all(pending);
@@ -186,7 +186,7 @@ const loaded = new Map();
 /** A page's bindings, loaded once per contract; an unknown or stale contract is an error. */
 export function loadPageBinding(id, key) {
   const page = Object.hasOwn(pages, id) ? pages[id] : undefined;
-  if (page === undefined || (key !== undefined && key !== page.key)) throw new Error('memo-dom: unknown or stale page binding contract');
+  if (page === undefined || (key !== undefined && key !== page.key)) throw new Error('auwla: unknown or stale page binding contract');
   if (key === undefined || page.load === null || loaded.get(key) === true) return undefined;
   if (loaded.has(key)) return loaded.get(key);
   const pending = page.load().then(() => { loaded.set(key, true); }, (error) => { loaded.delete(key); throw error; });
@@ -202,7 +202,7 @@ ${hydration}
 export const PAGE_HYDRATION = "import { preparePageHydration } from './page-bindings';\nawait preparePageHydration();\n";
 
 /**
- * Every `source\0imported` pair of the module's imports that names `@memoized-dom/server`'s
+ * Every `source\0imported` pair of the module's imports that names `@auwla/server`'s
  * `page`: directly, or through modules of the project that re-export it.
  */
 async function frameworkPageImports(context: PageBuildContext, path: string, text: string): Promise<Set<string>> {
@@ -223,7 +223,7 @@ async function frameworkPageImports(context: PageBuildContext, path: string, tex
 
 /** Whether `imported` of `source`, imported by `importer`, is the framework's `page`. */
 async function namesPage(context: PageBuildContext, source: string, imported: string, importer: string, seen: Set<string>): Promise<boolean> {
-  if (source === '@memoized-dom/server') return imported === 'page';
+  if (source === '@auwla/server') return imported === 'page';
   const file = await projectModule(context, source, importer);
   if (file === null || seen.has(`${file}\0${imported}`)) return false;
   seen.add(`${file}\0${imported}`);
@@ -282,7 +282,7 @@ async function reachableSources(context: PageBuildContext, start: string, startT
       if (source == null) continue;
       if ((is.ImportDeclaration(statement) && statement.importKind === 'type')) continue;
       const specifier = String(source.value);
-      if (specifier.startsWith('@memoized-dom/') || isStylesheet(specifier)) continue;
+      if (specifier.startsWith('@auwla/') || isStylesheet(specifier)) continue;
       const file = await projectModule(context, specifier, path);
       if (file === null) {
         if (specifier.startsWith('.')) continue;

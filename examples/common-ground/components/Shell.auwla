@@ -1,4 +1,4 @@
-import { route } from "@memoized-dom/router";
+import { route } from "@auwla/router";
 import { crewIds, savedIds } from "../state";
 import { Icon } from "./ui.auwla";
 

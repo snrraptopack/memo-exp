@@ -1,4 +1,4 @@
-# @memoized-dom/runtime
+# @auwla/runtime
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
@@ -42,7 +42,7 @@ Application source does not need to import reactive primitives. The ordinary
 browser entry imports only the mounting boundary:
 
 ```ts
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 mount('root', App);
@@ -51,7 +51,7 @@ mount('root', App);
 Generated modules import this package as one namespace:
 
 ```js
-import * as MD from '@memoized-dom/runtime';
+import * as MD from '@auwla/runtime';
 ```
 
 `mount()` resolves string targets with `document.getElementById()`, owns only
@@ -60,7 +60,7 @@ handle, and keeps the compiler's private factory ABI out of authored code.
 
 ## Adopting server HTML
 
-With `import '@memoized-dom/runtime/hydrate'`, `mount()` adopts the server's
+With `import '@auwla/runtime/hydrate'`, `mount()` adopts the server's
 HTML for its root (`hydrate-program.ts`, `adoption.ts`). The server numbers each
 node a creation makes; the client render takes node N for creation N when it
 fits, and makes its own where it does not. HTML without numbers is a mismatch:

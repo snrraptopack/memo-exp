@@ -52,8 +52,8 @@ describe('SSR marker serialization', () => {
     mkdirSync(outDir, { recursive: true });
     const output = compileModules(
       { './markers.tsx': source,
-        './main.ts': `import {mount} from '@memoized-dom/runtime';import {App} from './markers';mount('root',App);` },
-      { runtimePath: '@memoized-dom/runtime' },
+        './main.ts': `import {mount} from '@auwla/runtime';import {App} from './markers';mount('root',App);` },
+      { runtimePath: '@auwla/runtime' },
     );
     writeFileSync(fixture, output['./markers.tsx']!);
   });
@@ -78,12 +78,12 @@ describe('SSR marker serialization', () => {
 
     const bodies = comments(html);
     // The compiler's adoption markers (`wiki/compiler/delivery.md`): the application root opens
-    // with `mmd:r:`, a conditional region with `mmd:g:`, each closing with `/mmd`; every element a
+    // with `aw:r:`, a conditional region with `aw:g:`, each closing with `/aw`; every element a
     // render created is numbered (`[n`), a list's rows by row (`[4r0:0`).
-    expect(bodies.some((body) => body.startsWith('mmd:r:'))).toBe(true);
-    expect(bodies.some((body) => body.startsWith('mmd:g:'))).toBe(true);
+    expect(bodies.some((body) => body.startsWith('aw:r:'))).toBe(true);
+    expect(bodies.some((body) => body.startsWith('aw:g:'))).toBe(true);
     expect(bodies.filter((body) => /^\[\d+r\d+:/.test(body))).toHaveLength(2);
-    expect(bodies.filter((body) => body === '/mmd')).toHaveLength(2);
+    expect(bodies.filter((body) => body === '/aw')).toHaveLength(2);
     // Content is unchanged by the marker mode.
     expect(html).toContain('<footer>static</footer>');
   });

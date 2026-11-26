@@ -2,7 +2,7 @@ import { bench, describe } from './harness';
 import {
   createRouteMatcher,
   matchRoutePattern,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   consume,
   invariant,

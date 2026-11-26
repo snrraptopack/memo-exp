@@ -1,10 +1,10 @@
 import { bench, describe } from './harness';
-import { createRouteRuntime } from '@memoized-dom/router';
+import { createRouteRuntime } from '@auwla/router';
 import type {
   RouteLocationSnapshot,
   RouteMatch,
   RoutePatternDefinition,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   consume,
   invariant,

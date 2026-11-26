@@ -6,17 +6,17 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resetScheduler, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
 const ACCEPT = 'import.meta.hot.accept(';
-const HOT_IMPORT = 'import * as __mmd_hot from "@memoized-dom/runtime/hot";';
+const HOT_IMPORT = 'import * as __aw_hot from "@auwla/runtime/hot";';
 
 function compileHot(modules: Record<string, string>, entries = ['./main.tsx']): Record<string, string> {
   return compileModules(modules, { entries, hot: true });
 }
 
-const MAIN = `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount(document.body, App);`;
+const MAIN = `import { mount } from '@auwla/runtime'; import { App } from './App'; mount(document.body, App);`;
 
 it('a module exporting only components accepts its own update', () => {
   const output = compileHot({
@@ -106,7 +106,7 @@ function writeBuild(output: Record<string, string>): string {
 
 it('an edited component replaces its live instances, and its parent keeps its state', async () => {
   const app = `
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     import { Label } from './Label';
     export function App() {
       let count = 0;
@@ -115,7 +115,7 @@ it('an edited component replaces its live instances, and its parent keeps its st
     export function start(host) { return mount(host, App); }
   `;
   const options = {
-    entries: ['./App.tsx'], hot: true, runtimePath: '@memoized-dom/runtime/testing',
+    entries: ['./App.tsx'], hot: true, runtimePath: '@auwla/runtime/testing',
   } as const;
   const first = compileModules({
     './App.tsx': app,
@@ -140,7 +140,7 @@ it('an edited component replaces its live instances, and its parent keeps its st
   expect(second['./App.tsx']).toBe(first['./App.tsx']);
   const after = writeBuild({ './Label.tsx': second['./Label.tsx']! });
   await import(pathToFileURL(join(after, 'Label.tsx')).href);
-  const hot = await import('@memoized-dom/runtime/hot');
+  const hot = await import('@auwla/runtime/hot');
   hot.acceptComponents();
 
   expect(host.textContent).toBe('1second hi');

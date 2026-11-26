@@ -22,7 +22,7 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => path !== undefined && existsSync(path));
 
 function write(path: string, text: string): void {
@@ -31,10 +31,10 @@ function write(path: string, text: string): void {
 }
 
 write('index.html', '<!doctype html><html><head><title>pages</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
-write('src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+write('src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
 write('src/App.tsx', `
 import { getBoard, saveBoard, getDenied } from '#server-functions';
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 function Loading() { return <p data-loading>Waiting for server UI</p>; }
 export function App() {
   let board = getBoard();
@@ -61,7 +61,7 @@ export function Board({ count, user, subtitle = 'No subtitle' }) {
   </section>;
 }
 `);
-write('server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\nexport { page } from '@memoized-dom/server';\n`);
+write('server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\nexport { page } from '@auwla/server';\n`);
 write('server/functions/boards.tsx', `
 import { define, page } from '../define';
 import { Board } from '../../src/Board';
@@ -85,7 +85,7 @@ export const saveBoard = define.function({
 });
 export const getDenied = define.function({ async get() { return page(<p data-denied>Denied</p>); } });
 `);
-write('server.ts', `import { serve } from '@memoized-dom/server';\nimport { define } from '#server/define';\nimport { App } from './src/App';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
+write('server.ts', `import { serve } from '@auwla/server';\nimport { define } from '#server/define';\nimport { App } from './src/App';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
 
 /** The built server, built once for every test. */
 const built = (async () => {
@@ -108,11 +108,11 @@ it('renders the page into the document and keeps unread fields off the wire', as
 
 it('answers a page endpoint with versioned HTML and the inputs the browser reads', async () => {
   const app = await built;
-  const response = await app.fetch(new Request('http://localhost/_fn/boards/getBoard', { headers: { 'x-mmd-stream': 'snapshot' } }));
+  const response = await app.fetch(new Request('http://localhost/_fn/boards/getBoard', { headers: { 'x-aw-stream': 'snapshot' } }));
   const content = await response.text();
   expect(response.status, content).toBe(200);
   expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
-  expect(response.headers.get('x-mmd-page')).toBe('1');
+  expect(response.headers.get('x-aw-page')).toBe('1');
   expect(content).not.toContain('SERVER_SECRET');
   const page = decodePageHtml(content) as { html: string; binding?: { key: string; inputs: unknown[] } };
   expect(page.html).toContain('Ada');
@@ -122,7 +122,7 @@ it('answers a page endpoint with versioned HTML and the inputs the browser reads
 
 it('sends a page that cannot change as plain HTML, with no binding', async () => {
   const app = await built;
-  const content = await (await app.fetch(new Request('http://localhost/_fn/boards/getDenied', { headers: { 'x-mmd-stream': 'snapshot' } }))).text();
+  const content = await (await app.fetch(new Request('http://localhost/_fn/boards/getDenied', { headers: { 'x-aw-stream': 'snapshot' } }))).text();
   const page = decodePageHtml(content) as { html: string; binding?: unknown };
   expect(page.html).toContain('data-denied');
   expect(page.binding).toBeUndefined();

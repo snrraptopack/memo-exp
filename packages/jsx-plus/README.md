@@ -5,12 +5,12 @@ in [wiki2](../../wiki2/README.md).
 
 This package owns the additional authoring syntax. `normalize()` returns standard
 TSX, syntax views and exact copied-span mappings. `compile()` passes that TSX to
-the existing `@memoized-dom/compiler` API, which owns reactivity, refs, lists,
+the existing `@auwla/compiler` API, which owns reactivity, refs, lists,
 optimization and runtime output. Checking also uses its public read-only analysis
 entry; extended syntax and checking transformations stay in this package.
 
 ```ts
-import { compile, normalize } from '@memoized-dom/jsx-plus';
+import { compile, normalize } from '@auwla/jsx-plus';
 
 const source = 'export function App({ name }) { return <p>"Hello "; name</p>; }';
 const normalized = normalize(source); // <p>{"Hello "}{name}</p> in the module
@@ -64,7 +64,7 @@ a `.tsx` `moduleId` keeps its existing JSX semantics. Server functions written i
 itself preserves host code outside markup, including backend-style imports.
 
 The initial TypeScript content mapper is registered in this package's manifest.
-It shares `normalize()` through the separate `@memoized-dom/jsx-plus/checking`
+It shares `normalize()` through the separate `@auwla/jsx-plus/checking`
 entry, returning TSX and exact copied spans without DOM compilation. The valid
 [checking example](examples/checking/App.auwla) and its
 [configuration](examples/checking/tsconfig.json) run with the pinned TypeScript:
@@ -108,7 +108,7 @@ validate seeds before widening them, preserving contextual parameter types and
 authored argument diagnostics. Body-assignment and generic-helper examples also
 execute correctly in both compiler modes.
 
-The opt-in `@memoized-dom/jsx-plus/checking/facts` entry now obtains snapshots
+The opt-in `@auwla/jsx-plus/checking/facts` entry now obtains snapshots
 through the compiler's public `./analysis` entry. It maps identities and ranges
 without DOM emission, distinguishes exact/enclosing/unmapped locations and refuses
 shifted lowering offsets. The active flow planner consumes the same public

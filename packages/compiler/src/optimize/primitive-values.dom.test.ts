@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { getExtensionStore, mount, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { getExtensionStore, mount, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../tests/harness/compilers';
 import { behaves } from '../../tests/harness/run';
 import { compileModules } from '../pipeline';
@@ -15,7 +15,7 @@ let sequence = 0;
 async function nativeModule(source: string, optimize: boolean) {
   const code = compileModules({ './App.tsx': source }, {
     optimize,
-    runtimePath: '@memoized-dom/runtime/testing',
+    runtimePath: '@auwla/runtime/testing',
   })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../tests/out/primitive-lifetime');
   const file = join(directory, `case-${sequence++}.js`);
@@ -29,7 +29,7 @@ afterEach(() => {
   for (const app of applications.splice(0)) app.unmount();
   clearCompiledApps();
   for (const host of hosts.splice(0)) host.remove();
-  delete (globalThis as { __mmdPrimitiveStop?: () => void }).__mmdPrimitiveStop;
+  delete (globalThis as { __awPrimitiveStop?: () => void }).__awPrimitiveStop;
 });
 
 behaves('primitive sites retain derived replay, callback writes and later takeover', {
@@ -85,7 +85,7 @@ behaves('iterable declarations keep implicit child values general inside stored 
 
 behaves('primitive source results retain their pending presentation', {
   source: `
-    import { $read, Group } from '@memoized-dom/data';
+    import { $read, Group } from '@auwla/data';
     export function App() {
       const user = $read(defer('user'));
       const total = user.value * 2;
@@ -103,7 +103,7 @@ it.each([true, false])('ignores later text writes when coercion disposes a store
     export function App() {
       let count = 0;
       const view = <section title={{ toString() {
-        if (count > 0) globalThis.__mmdPrimitiveStop();
+        if (count > 0) globalThis.__awPrimitiveStop();
         return '';
       } }}><span>{count}</span></section>;
       return <main>{view}<button onClick={() => count++}>inc</button></main>;
@@ -118,7 +118,7 @@ it.each([true, false])('ignores later text writes when coercion disposes a store
   const app = mount(host, module.App);
   applications.push(app);
   const text = host.querySelector('span')!.firstChild as Text;
-  (globalThis as { __mmdPrimitiveStop?: () => void }).__mmdPrimitiveStop = () => app.unmount();
+  (globalThis as { __awPrimitiveStop?: () => void }).__awPrimitiveStop = () => app.unmount();
 
   host.querySelector<HTMLButtonElement>('button')!.click();
 

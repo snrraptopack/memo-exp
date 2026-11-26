@@ -19,7 +19,7 @@ function server(handler: ServerFunctionRouteDefinition<State, unknown, object>['
   const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
   const open = async (user: string, shop = 'one', cookie = 'session=1') => {
     const response = await router.fetch(new Request(`https://app.test/_fn/orders?shop=${shop}`, {
-      headers: { 'x-mmd-stream': 'live', 'x-user': user, cookie },
+      headers: { 'x-aw-stream': 'live', 'x-user': user, cookie },
     }));
     const reader = response.body!.getReader();
     readers.push(reader);

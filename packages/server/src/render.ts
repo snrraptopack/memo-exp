@@ -8,7 +8,7 @@ import type { ServerComponent } from './root-id';
 export function createPayloadScriptTag(rootId:string,payload:RenderPayload):string {
   const safeJson=escapeJsonForScriptTag(JSON.stringify(payload));
   const safeRootId=rootId.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  return `<script type="application/mmd+json" data-mmd-root="${safeRootId}">${safeJson}</script>`;
+  return `<script type="application/aw+json" data-aw-root="${safeRootId}">${safeJson}</script>`;
 }
 function serializeString(session:RenderSession,root:Node):string {
   return session.wrap(session.serialize(root as unknown as StringRenderableNode));
@@ -24,7 +24,7 @@ export async function render(component:ServerComponent,options:RenderOptions={})
 /** Synchronous shell only; routed preparation and request settlement need render(). */
 export function renderToString(component:ServerComponent,options:Omit<RenderOptions,'mode'|'timeout'|'deadline'|'signal'>={}):string {
   return RenderSession.execute(component,options,stringTier(),session=>{
-    if(session.initialDelivery&&session.initialDelivery.html===undefined)throw new Error('memo-dom: request-only HTML requires asynchronous rendering');
+    if(session.initialDelivery&&session.initialDelivery.html===undefined)throw new Error('auwla: request-only HTML requires asynchronous rendering');
     return serializeString(session,session.mount());
   });
 }

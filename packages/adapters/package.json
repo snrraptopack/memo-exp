@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/adapters",
+  "name": "@auwla/adapters",
   "version": "0.0.1",
-  "description": "Web-standard and Node runtime adapters for memoized-dom fullstack handlers",
+  "description": "Web-standard and Node runtime adapters for auwla fullstack handlers",
   "type": "module",
   "sideEffects": false,
   "files": [

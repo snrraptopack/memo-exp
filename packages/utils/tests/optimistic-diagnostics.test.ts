@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'bun:test';
-import { $fetch, createDataRuntime, runWithDataRuntime, type FetchResource } from '@memoized-dom/data';
-import { createStreamingSource } from '@memoized-dom/data/internal';
-import { optimistic } from '@memoized-dom/utils';
+import { $fetch, createDataRuntime, runWithDataRuntime, type FetchResource } from '@auwla/data';
+import { createStreamingSource } from '@auwla/data/internal';
+import { optimistic } from '@auwla/utils';
 import { waitFor } from '../../../test-support/helpers';
 
 type Note = { id: string; text: string };
@@ -36,7 +36,7 @@ async function fixture() {
   return { runtime, notes, rows, response, emit,
     save: () => runtime.$fetch<Note>('/save', { method: 'POST' }),
     succeed() { response.resolve(Response.json({ id: 'saved', text: 'Saved' }, {
-      headers: { 'x-mmd-updates': JSON.stringify([stamp(2)]) },
+      headers: { 'x-aw-updates': JSON.stringify([stamp(2)]) },
     })); },
   };
 }
@@ -72,7 +72,7 @@ it.each(['promise', 'async-void'] as const)('explains pending-only protection wi
     expect(data.rows.data?.[0]?.text).toBe('Optimistic');
     work.resolve({ id: 'saved', text: 'Saved' });
     await waitFor(() => expect(logs.warn).toHaveBeenCalledTimes(1));
-    expect(logs.warn.mock.calls[0]).toEqual(['[memoized-dom:live] missing-mutation-confirmation',
+    expect(logs.warn.mock.calls[0]).toEqual(['[auwla:live] missing-mutation-confirmation',
       expect.objectContaining({ reason: 'pending-only-protection', keys: ['["notes"]'] })]);
     await waitFor(() => expect(data.rows.data?.[0]?.id).toBe('external'));
   } finally { work.resolve({ id: 'saved', text: 'Saved' }); data.runtime.clear(); logs.restore(); }
@@ -102,7 +102,7 @@ it('accepts a Note mutation result for a Note[] live source and retains its ackn
 });
 
 // A server function's POST is the public `$fetch`, which returns a promise, not the request. Its
-// response's confirmation (`x-mmd-updates`) must still release the protection, with no warning.
+// response's confirmation (`x-aw-updates`) must still release the protection, with no warning.
 it('keeps the confirmation of a mutation that returns a promise', async () => {
   const data = await fixture(), logs = diagnostics();
   try {
@@ -141,7 +141,7 @@ it.each(['reconcile', 'rollback'] as const)('identifies a failed %s callback wit
     if (phase === 'reconcile') data.succeed();
     else data.response.resolve(Response.json({ message: 'Rejected' }, { status: 400 }));
     await waitFor(() => expect(reported).toHaveBeenCalledWith(callbackError));
-    expect(logs.warn.mock.calls).toContainEqual(['[memoized-dom:live] optimistic-callback-failed',
+    expect(logs.warn.mock.calls).toContainEqual(['[auwla:live] optimistic-callback-failed',
       expect.objectContaining({ phase, operationId: expect.any(String), error: callbackError })]);
     data.emit([{ id: 'current', text: 'Current' }], 3);
     await waitFor(() => expect(data.rows.data?.[0]?.id).toBe('current'));

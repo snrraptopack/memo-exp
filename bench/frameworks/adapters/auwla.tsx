@@ -1,6 +1,6 @@
 /**
- * @file memoized.tsx
- * Authors the memoized-dom comparison entirely in compiler-owned TSX.
+ * @file auwla.tsx
+ * Authors the auwla comparison entirely in compiler-owned TSX.
  */
 import type { BenchMode, BenchScenario } from '../contract';
 import {
@@ -15,21 +15,21 @@ const store: { snapshot: Snapshot } = { snapshot: makeSnapshot(0) };
 let mode: BenchMode = 'reactive';
 let forcedRevision = 0;
 
-interface MemoizedControls {
+interface AuwlaControls {
   reset(count: number, mode: BenchMode): void;
   run(scenario: BenchScenario): void;
 }
 
-export let memoizedControls: MemoizedControls;
+export let auwlaControls: AuwlaControls;
 
-function publishMemoizedControls(
-  reset: MemoizedControls['reset'],
-  run: MemoizedControls['run'],
+function publishAuwlaControls(
+  reset: AuwlaControls['reset'],
+  run: AuwlaControls['run'],
 ): void {
-  memoizedControls = { reset, run };
+  auwlaControls = { reset, run };
 }
 
-function MemoizedRow(props: { todo: Todo; forcedRevision: number }) {
+function AuwlaRow(props: { todo: Todo; forcedRevision: number }) {
   return (
     <li
       class={props.todo.completed ? 'completed' : ''}
@@ -40,7 +40,7 @@ function MemoizedRow(props: { todo: Todo; forcedRevision: number }) {
   );
 }
 
-export function MemoizedApp() {
+export function AuwlaApp() {
   const reset = (count: number, nextMode: BenchMode): void => {
     store.snapshot = makeSnapshot(count);
     mode = nextMode;
@@ -54,14 +54,14 @@ export function MemoizedApp() {
       mutatePlain(store.snapshot, scenario);
     }
   };
-  publishMemoizedControls(reset, run);
+  publishAuwlaControls(reset, run);
 
   return (
     <div>
       <span>{store.snapshot.revision ? '' : ''}</span>
       <ul>
         {store.snapshot.todos.map((todo) => (
-          <MemoizedRow
+          <AuwlaRow
             key={todo.id}
             todo={todo}
             forcedRevision={mode === 'forced' ? forcedRevision : 0}

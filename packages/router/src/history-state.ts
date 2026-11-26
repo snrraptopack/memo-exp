@@ -15,20 +15,20 @@ export interface HistoryPosition {
 }
 
 export function wrapHistoryState(userState: unknown, key: string, index: number): unknown {
-  return { __mmd_val: userState, __mmd_key: key, __mmd_index: index };
+  return { __aw_val: userState, __aw_key: key, __aw_index: index };
 }
 
 export function unwrapHistoryState(storedState: unknown): { userState: unknown; key: string | null; index: number | null } {
   if (storedState !== null && typeof storedState === 'object') {
     const obj = storedState as Record<string, unknown>;
-    const key = typeof obj.__mmd_key === 'string' ? obj.__mmd_key : null;
-    const index = key !== null && Number.isInteger(obj.__mmd_index)
-      ? obj.__mmd_index as number : null;
-    if (key !== null && '__mmd_val' in obj) {
-      return { userState: obj.__mmd_val, key, index };
+    const key = typeof obj.__aw_key === 'string' ? obj.__aw_key : null;
+    const index = key !== null && Number.isInteger(obj.__aw_index)
+      ? obj.__aw_index as number : null;
+    if (key !== null && '__aw_val' in obj) {
+      return { userState: obj.__aw_val, key, index };
     }
     if (key !== null) {
-      const { __mmd_key, __mmd_index, ...rest } = obj;
+      const { __aw_key, __aw_index, ...rest } = obj;
       return { userState: rest, key, index };
     }
   }

@@ -149,11 +149,11 @@ you so):
 
 ### Programmatic escape hatch
 
-When a click isn't the trigger, `navigate` from `@memoized-dom/router` takes
+When a click isn't the trigger, `navigate` from `@auwla/router` takes
 the same pattern + params shape:
 
 ```ts
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 
 navigate('/story/:id', { params: { id: story.id } });
 ```

@@ -9,13 +9,13 @@ import { pageInputPaths } from './page-inputs';
 import { extractPages, type PageImport } from './pages';
 
 const PATH = './server/functions/board.tsx';
-const MODULE = './.memoized/pages/board.tsx';
-const framework: PageImport = (source, imported) => source === '@memoized-dom/server' && imported === 'page';
+const MODULE = './.auwla/pages/board.tsx';
+const framework: PageImport = (source, imported) => source === '@auwla/server' && imported === 'page';
 const extract = (text: string, isPage: PageImport = framework) => extractPages(PATH, text, MODULE, isPage);
 
 describe('server page extraction', () => {
   it('moves the JSX into a page module and keeps the handler as backend code', () => {
-    const result = extract(`import { page } from '@memoized-dom/server';
+    const result = extract(`import { page } from '@auwla/server';
       import { Board } from '../components/Board';
       import { database } from '../database';
       export async function getBoard(id: string) {
@@ -26,8 +26,8 @@ describe('server page extraction', () => {
     const handler = result.handler(new Map());
     expect(handler).toContain('await database.all(id)');
     expect(handler).not.toContain('<Board');
-    expect(handler).toContain('__mmd_page("server/functions/board.tsx#Page0", __mmd_Page0, [id, notes], null)');
-    expect(handler).toContain(`import { Page0 as __mmd_Page0 } from "../../.memoized/pages/board"`);
+    expect(handler).toContain('__aw_page("server/functions/board.tsx#Page0", __aw_Page0, [id, notes], null)');
+    expect(handler).toContain(`import { Page0 as __aw_Page0 } from "../../.auwla/pages/board"`);
     // The page module imports the component from its own folder, and nothing of the handler's.
     expect(result.module).toContain(`import { Board } from "../../server/components/Board";`);
     expect(result.module).toContain('const [id, notes] = inputs;');
@@ -48,14 +48,14 @@ describe('server page extraction', () => {
   });
 
   it('captures enclosing values, not row bindings or property names', () => {
-    const result = extract(`import {page} from '@memoized-dom/server';
+    const result = extract(`import {page} from '@auwla/server';
       export async function make(notes, suffix) { return page(<ul>{notes.map(note => <li key={note.id}>{note.text}{suffix}</li>)}</ul>); }`)!;
     expect(result.pages[0]?.captures).toEqual(['notes', 'suffix']);
     expect(result.module).toContain('note.text');
   });
 
   it('captures module values and keeps each return branch', () => {
-    const result = extract(`import {page} from '@memoized-dom/server';
+    const result = extract(`import {page} from '@auwla/server';
       const reason='Denied';export async function post(user, notes) {
         if (!user) return page(<p>{reason}</p>);
         return page(<section>{notes.length}</section>);
@@ -66,7 +66,7 @@ describe('server page extraction', () => {
   });
 
   it('keeps event handlers for the browser binding', () => {
-    const result = extract(`import {page} from '@memoized-dom/server';
+    const result = extract(`import {page} from '@auwla/server';
       export async function make(id) { return page(<button onClick={()=>console.log(id)}>Open</button>); }`)!;
     expect(result.module).toContain('onClick');
     expect(result.pages[0]?.captures).toEqual(['id']);
@@ -74,17 +74,17 @@ describe('server page extraction', () => {
 
   it('leaves a module without the framework page alone, and avoids authored names', () => {
     expect(extract(`export function page(value) { return value; } page('not framework JSX');`)).toBeNull();
-    const result = extract(`import {page} from '@memoized-dom/server';
-      const __mmd_Page0=1;const __mmd_page=2;
-      export async function make(){return page(<p>{__mmd_Page0+__mmd_page}</p>);}`)!;
+    const result = extract(`import {page} from '@auwla/server';
+      const __aw_Page0=1;const __aw_page=2;
+      export async function make(){return page(<p>{__aw_Page0+__aw_page}</p>);}`)!;
     const handler = result.handler(new Map());
-    expect(handler).toContain('createComponentPage as __mmd_page_');
-    expect(handler).toContain('Page0 as __mmd_Page0_');
+    expect(handler).toContain('createComponentPage as __aw_page_');
+    expect(handler).toContain('Page0 as __aw_Page0_');
   });
 
   it("writes a source language's handler in its authored text, at the call's authored place", () => {
     // A toy language: the authored module starts with a line of its own, which its TSX drops.
-    const tsx = `import { page } from '@memoized-dom/server';
+    const tsx = `import { page } from '@auwla/server';
       export async function make(name) { return page(<h1>{name}</h1>); }`;
     const authored = `@language toy\n${tsx}`;
     const shift = '@language toy\n'.length;
@@ -94,22 +94,22 @@ describe('server page extraction', () => {
     })!;
     const handler = result.handler(new Map());
     expect(handler.startsWith('@language toy\n')).toBe(true);
-    expect(handler).toContain('return __mmd_page("server/functions/board.auwla#Page0", __mmd_Page0, [name], null); }');
+    expect(handler).toContain('return __aw_page("server/functions/board.auwla#Page0", __aw_Page0, [name], null); }');
     // The page module is TSX.
     expect(result.module).toContain('return (<h1>{name}</h1>);');
   });
 
   it('rejects other arguments, an escaping page and nested or local component tags', () => {
     for (const body of [`page('html')`, 'page(<p/>, {})', 'page()']) {
-      expect(() => extract(`import {page} from '@memoized-dom/server';export async function make(){return ${body};}`))
+      expect(() => extract(`import {page} from '@auwla/server';export async function make(){return ${body};}`))
         .toThrow('requires one JSX element or fragment');
     }
-    expect(() => extract(`import {page} from '@memoized-dom/server';
+    expect(() => extract(`import {page} from '@auwla/server';
       const other=page;export async function make(){return page(<p/>);}`)).toThrow('cannot escape');
-    expect(() => extract(`import {page} from '@memoized-dom/server';const other=page;`)).toThrow('cannot escape');
-    expect(() => extract(`import {page} from '@memoized-dom/server';
+    expect(() => extract(`import {page} from '@auwla/server';const other=page;`)).toThrow('cannot escape');
+    expect(() => extract(`import {page} from '@auwla/server';
       export async function make(){return page(<div>{page(<p/>)}</div>);}`)).toThrow('nested page()');
-    expect(() => extract(`import {page} from '@memoized-dom/server';
+    expect(() => extract(`import {page} from '@auwla/server';
       function Local(){return <p/>;}export async function make(){return page(<Local/>);}`)).toThrow('must currently be imported');
   });
 });

@@ -1,4 +1,4 @@
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { DataReactivityApp } from './DataReactivityApp';
 import './styles.css';
 

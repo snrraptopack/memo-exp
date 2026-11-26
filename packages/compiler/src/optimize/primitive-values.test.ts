@@ -86,7 +86,7 @@ it('uses binding identity in branches and stored views, retaining props and shad
 
 it.each([
   "export function App() { let value = 0; eval('value = []'); return <p>{value}</p>; }",
-  "import { $read } from '@memoized-dom/data'; export function App() { const input = $read(load()); let value = 0; return <p>{value}{input}</p>; }",
+  "import { $read } from '@auwla/data'; export function App() { const input = $read(load()); let value = 0; return <p>{value}{input}</p>; }",
 ])('keeps dynamic scope and source presentation on the general path: %s', (source) => {
   const { plan, graph } = inspect(source);
   expect(primitiveBindings(plan, graph).size).toBe(0);

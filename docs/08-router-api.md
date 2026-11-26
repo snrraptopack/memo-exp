@@ -1,6 +1,6 @@
 # Router API
 
-The public surface of `@memoized-dom/router`. `route`/`route-to` attributes
+The public surface of `@auwla/router`. `route`/`route-to` attributes
 cover the common cases — this is what you reach for when you need the URL in
 code, imperative navigation, or navigation lifecycle hooks.
 
@@ -14,7 +14,7 @@ import {
   blockNavigation,
   subscribeNavigation,
   redirectRoute,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 ```
 
 ## `route` — the current location, reactively
@@ -23,7 +23,7 @@ import {
 derivations and it updates on every navigation:
 
 ```tsx
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 
 export function Breadcrumb() {
   return (

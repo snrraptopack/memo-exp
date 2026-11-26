@@ -1,6 +1,6 @@
 /** `Jsonified`: what a server function's value is in the browser. Checked by `bun check`. */
 import type { Jsonified } from '../src/index';
-import type { PageContent } from '@memoized-dom/runtime';
+import type { PageContent } from '@auwla/runtime';
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 function expectType<T extends true>(_value?: T): void {}

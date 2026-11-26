@@ -1,4 +1,4 @@
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 import { InlinePending, Failure } from './components/Feedback';
 import { DemoRoutes } from './pages/DemoRoutes';
 

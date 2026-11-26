@@ -1,5 +1,5 @@
-import { redirectRoute } from '@memoized-dom/router';
-import { Group } from '@memoized-dom/data';
+import { redirectRoute } from '@auwla/router';
+import { Group } from '@auwla/data';
 import { watchDeskAnalyses, watchMyDrafts, watchPaymentQueue } from '#server-functions';
 import { authConfigured, getAnalyst } from '#server/auth/auth';
 import { loadAnalysis } from '#server/desk/analyses';

@@ -3,10 +3,10 @@
   "compilerOptions": {
     "incremental": false,
     "noEmit": true,
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "paths": {
-      "@memoized-dom/compiler/jsx": ["../../../../compiler/src/jsx-types.ts"],
-      "@memoized-dom/compiler/jsx-runtime": ["../../../../compiler/src/jsx-runtime.ts"]
+      "@auwla/compiler/jsx": ["../../../../compiler/src/jsx-types.ts"],
+      "@auwla/compiler/jsx-runtime": ["../../../../compiler/src/jsx-runtime.ts"]
     }
   },
   "include": ["editor.tsx", "framework-shim.d.ts"]

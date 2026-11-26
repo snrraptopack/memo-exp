@@ -11,11 +11,11 @@ dispatch bridge.
 bun run example:fullstack
 ```
 
-Both the Bun and Cloudflare scripts use `memoized-dom dev` and
-`memoized-dom build`; their configuration selects the host, not the command.
+Both the Bun and Cloudflare scripts use `auwla dev` and
+`auwla build`; their configuration selects the host, not the command.
 
 Then open http://localhost:3000/. Hono owns `/api/backend`; the delegated
-Memoized DOM application owns its API routes, generated functions, SSR, and
+Auwla application owns its API routes, generated functions, SSR, and
 frontend assets. Vite supplies transforms and HMR through private tooling.
 
 ```bash
@@ -80,7 +80,7 @@ curl -X DELETE localhost:3000/_fn/stories/removeStory \
   -H 'content-type: application/json' -H 'x-admin: yes' -d '{"id":3}'
 
 # The page itself: resolved SSR + hydration payload
-curl localhost:3000/ | grep -o 'mmd:r:App\|application/mmd+json'
+curl localhost:3000/ | grep -o 'aw:r:App\|application/aw+json'
 ```
 
 Watch the server log: `[http]` lines come from the global middleware, `[fn]`

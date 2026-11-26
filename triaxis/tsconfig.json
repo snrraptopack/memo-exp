@@ -8,15 +8,15 @@
     "noEmit": true,
     "skipLibCheck": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": ["@memoized-dom/jsx-plus/types", "bun", "node", "vite/client"],
+    "types": ["@auwla/jsx-plus/types", "bun", "node", "vite/client"],
     "paths": {
-      "@memoized-dom/compiler/jsx": ["../packages/compiler/src/jsx-types.ts"],
+      "@auwla/compiler/jsx": ["../packages/compiler/src/jsx-types.ts"],
       "#server/*": ["./server/*"],
-      "#server-functions": ["./.memoized/server-functions.d.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"]
     }
   },
   "contentMappers": [
-    { "package": "@memoized-dom/jsx-plus", "extensions": [".auwla"] }
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
-  "include": ["src", "server", "server.ts", "tests", "vite.config.ts", ".memoized/**/*.d.ts"]
+  "include": ["src", "server", "server.ts", "tests", "vite.config.ts", ".auwla/**/*.d.ts"]
 }

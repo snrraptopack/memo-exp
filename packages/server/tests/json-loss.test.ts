@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createServerFunctionRoutes, createServerRouter } from '../src/http-router';
 import { json } from '../src/index';
-import { jsonLoss } from '@memoized-dom/data/internal';
+import { jsonLoss } from '@auwla/data/internal';
 
 const environment = process.env.NODE_ENV;
 afterEach(() => {
@@ -47,7 +47,7 @@ function call(handler: () => unknown, live = false) {
   const router = createServerRouter({ routes: createServerFunctionRoutes([{
     id: 'orders', path: '/_fn/orders', method: 'GET', parameters: [], ...(live ? { live: () => ['orders'] } : {}), handler,
   }]) });
-  return router.fetch(new Request('https://app.test/_fn/orders', live ? { headers: { 'x-mmd-stream': 'live' } } : {}));
+  return router.fetch(new Request('https://app.test/_fn/orders', live ? { headers: { 'x-aw-stream': 'live' } } : {}));
 }
 
 it('fails in development, naming the function, the place and what to send', async () => {

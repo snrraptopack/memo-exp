@@ -3,7 +3,7 @@ import {
   validateRoutePattern,
   validateRoutePatterns,
   type RouteTableMatcher,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   createApplicationHandler,
   type ApplicationHandler,
@@ -326,7 +326,7 @@ export function serve<
   ): void => {
     if (pipeline.length === 0) {
       throw new TypeError(
-        `memo-dom: ${routeMethod} route '${path}' requires a handler`,
+        `auwla: ${routeMethod} route '${path}' requires a handler`,
       );
     }
     const routeMiddleware = pipeline.slice(0, -1) as
@@ -366,7 +366,7 @@ export function serve<
       if (typeof first === 'string') {
         if (rest.length === 0) {
           throw new TypeError(
-            `memo-dom: app.use('${first}') requires at least one middleware`,
+            `auwla: app.use('${first}') requires at least one middleware`,
           );
         }
         groups.push({
@@ -446,7 +446,7 @@ export function serve<
     ) {
       if (typeof pathOrComponent === 'function') {
         if (fallback !== undefined) {
-          throw new TypeError('memo-dom: app.ssr() fallback is already registered');
+          throw new TypeError('auwla: app.ssr() fallback is already registered');
         }
         fallback = {
           component: pathOrComponent,
@@ -455,7 +455,7 @@ export function serve<
       } else {
         if (typeof componentOrPolicy !== 'function') {
           throw new TypeError(
-            `memo-dom: app.ssr('${pathOrComponent}') requires a component`,
+            `auwla: app.ssr('${pathOrComponent}') requires a component`,
           );
         }
         const registration: SsrRegistration = {

@@ -1,4 +1,4 @@
-import { createDataRuntime, setActiveDataRuntime } from "@memoized-dom/data";
+import { createDataRuntime, setActiveDataRuntime } from "@auwla/data";
 /**
  * Mock workspace API — realistic shape: one injected client, JSON endpoints,
  * artificial latency so pending/error arms are actually visible.

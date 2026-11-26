@@ -16,7 +16,7 @@ const EMPTY_INPUTS: SourceInputPlan = { reads: [], branches: [] };
 
 export function hasSourceFlow(graph: SemanticGraph): boolean {
   return graph.resolved.modules.some(({ module }) => module.imports.some((imported) => {
-    return !imported.typeOnly && imported.specifier.startsWith('@memoized-dom/data');
+    return !imported.typeOnly && imported.specifier.startsWith('@auwla/data');
   }));
 }
 

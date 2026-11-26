@@ -12,9 +12,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { waitFor } from '../../../test-support/helpers';
 // The compiler's Bun plugin has no package export yet; the tests read it as the CLI does.
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { auwla } from '../../compiler/src/project/bun';
 import { checkoutPackages } from '../tools/checkout';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 
 const root = fileURLToPath(new URL('./fixtures/apps/team/', import.meta.url));
 const builds = mkdtempSync(join(import.meta.dir, '../.routes-test-'));
@@ -92,7 +92,7 @@ async function build(optimize: boolean) {
     splitting: true,
     outdir,
     naming: { entry: 'main.js', chunk: 'chunk-[hash].js' },
-    plugins: [memoizedDom({ client: './main.ts', root, optimize, languages: [auwla] }), checkoutPackages],
+    plugins: [auwla({ client: './main.ts', root, optimize, languages: [auwlaSource] }), checkoutPackages],
   });
   if (!result.success) throw new AggregateError(result.logs, 'the team example did not build');
   const files = new Map<string, string>();

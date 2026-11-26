@@ -10,7 +10,7 @@ The vite plugin takes one more option besides `clientEntry`/`serverEntry`:
 
 ```ts
 // vite.config.ts
-memoizedDom({
+auwla({
   clientEntry: 'src/main.ts',
   serverEntry: 'server.ts',
   server: 'server',        // server-only root — the default
@@ -37,10 +37,10 @@ feature uses:
   "compilerOptions": {
     "paths": {
       "#server/*": ["./server/*"],
-      "#server-functions": ["./.memoized/server-functions.d.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"]
     }
   },
-  "include": ["src", ".memoized/**/*.d.ts"]
+  "include": ["src", ".auwla/**/*.d.ts"]
 }
 ```
 
@@ -52,7 +52,7 @@ running the real code.
 
 It's also not a real file on disk — it's a virtual module the plugin
 resolves at build time. The `paths` entry above points TypeScript at the
-generated `.memoized/server-functions.d.ts` declarations (written on
+generated `.auwla/server-functions.d.ts` declarations (written on
 dev/build), so the calls are fully typed end to end: rename a function or
 change a parameter and the client call sites fail typecheck, not runtime.
 
@@ -180,7 +180,7 @@ export const chat = define.function({
 ```
 
 ```ts
-import { $track } from '@memoized-dom/data';
+import { $track } from '@auwla/data';
 import { chat } from '#server-functions';
 
 const room = chat('design');
@@ -201,7 +201,7 @@ room.close();
   receives it. A lazy reader runs in order with messages in the room.
 - A returned message reaches every connected client in the room, including
   the sender. `send()` also resolves with the handler's result. Return
-  `replyToSocket(value)` from `@memoized-dom/server` for a sender-only result,
+  `replyToSocket(value)` from `@auwla/server` for a sender-only result,
   or return `undefined` to acknowledge without broadcasting.
 - `ready` resolves with the first initial value. `onMessage` receives the initial
   value, public updates, and a fresh initial value after reconnecting. `$track`
@@ -213,7 +213,7 @@ room.close();
   remaining room members. SSR renders without opening a socket.
 
 Bun and Node host rooms within the server process. The Cloudflare CLI build
-generates a `MEMOIZED_WEBSOCKETS` Durable Object binding and migration. With
+generates a `AUWLA_WEBSOCKETS` Durable Object binding and migration. With
 custom Worker configuration, bind that name to the generated
 `MemoizedWebSocketHost` class and add it to `new_sqlite_classes`. The object keeps
 its sockets awake because sessions can hold application closures.
@@ -224,7 +224,7 @@ A server function can return a normal Web `Response`, just like an HTTP route.
 The optional `json()` helper is a short, typed way to create one:
 
 ```ts
-import { json } from '@memoized-dom/server';
+import { json } from '@auwla/server';
 
 export const postLogin = define.function({
   async post(_context, email: string, password: string) {
@@ -271,7 +271,7 @@ A mutation's return value is the server's truth for what it changed.
 — use that to reconcile local state:
 
 ```ts
-import { optimistic } from '@memoized-dom/utils';
+import { optimistic } from '@auwla/utils';
 
 const saveNote = optimistic({
   action: (text: string) => postNote(expeditionId, text),

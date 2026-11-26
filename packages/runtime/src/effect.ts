@@ -119,7 +119,7 @@ export function registerEffect(
       scope.leave(frame);
       const accept = (value: void | CleanupDisposer): void => {
         if (value !== undefined && typeof value !== 'function') {
-          throw new TypeError(`[memo-dom] effect '${id}' must return a cleanup function or undefined`);
+          throw new TypeError(`[auwla] effect '${id}' must return a cleanup function or undefined`);
         }
         if (typeof value !== 'function') return;
         if (!active || run !== generation) batch.listener(value)();

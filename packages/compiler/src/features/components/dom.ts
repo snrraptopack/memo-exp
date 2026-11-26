@@ -109,5 +109,5 @@ function tagExpression(tag: Node): Expression {
       optional: false,
     });
   }
-  throw new Error('memo-dom: invalid JSX tag syntax');
+  throw new Error('auwla: invalid JSX tag syntax');
 }

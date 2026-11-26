@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createDevServer, type NativeDevServer } from '../../src/dev';
-import memoizedDom from '../../src';
+import auwla from '../../src';
 
 const repository = resolve(import.meta.dirname, '../../../..');
 
@@ -79,8 +79,8 @@ export const deleteNote = define.function({
 
 /** The overview (counts, live) and the open expedition's notes, with optimistic adds and deletes. */
 const app = `
-import { $read, type ResolvedValue } from '@memoized-dom/data';
-import { optimistic } from '@memoized-dom/utils';
+import { $read, type ResolvedValue } from '@auwla/data';
+import { optimistic } from '@auwla/utils';
 import { deleteNote, getNotes, getSummary, postNote } from '#server-functions';
 import { Overview } from './Overview';
 
@@ -187,11 +187,11 @@ export function Overview() {
 
 export const NOTES_APP: Readonly<Record<string, string>> = {
   'index.html': '<!doctype html><html><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/main.ts"></script></body></html>',
-  'main.ts': "import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);",
-  'server/define.ts': "import { createDefine } from '@memoized-dom/server'; export const define = createDefine<{ visitor: string }>();",
+  'main.ts': "import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);",
+  'server/define.ts': "import { createDefine } from '@auwla/server'; export const define = createDefine<{ visitor: string }>();",
   'server/store.ts': store,
   'server/functions/notes.ts': functions,
-  'server.ts': "import { serve } from '@memoized-dom/server'; import { define } from './server/define'; import { App } from './App'; const app = serve({ define, state: () => ({ visitor: 'anonymous' }) }); app.ssr(App); export default app;",
+  'server.ts': "import { serve } from '@auwla/server'; import { define } from './server/define'; import { App } from './App'; const app = serve({ define, state: () => ({ visitor: 'anonymous' }) }); app.ssr(App); export default app;",
   'App.tsx': app,
   'Overview.tsx': overview,
 };
@@ -203,16 +203,16 @@ export async function serveNotesApp(directory: string, changes: Record<string, s
     await mkdir(resolve(file, '..'), { recursive: true });
     await writeFile(file, source);
   }
-  const packages = ['runtime/server', 'runtime/hot', 'runtime/hydrate-program', 'runtime/hydrate', 'runtime', 'data/internal', 'data',
+  const packages = ['runtime/server', 'runtime/hot', 'runtime/hydrate-program', 'runtime/hydrate', 'runtime', 'data/internal', 'data/json-loss', 'data',
     'router/internal', 'router', 'server/internal', 'server/router', 'server', 'utils', 'adapters/bun'];
   const alias = packages.map((name) => ({
-    find: new RegExp(`^@memoized-dom/${name}$`),
+    find: new RegExp(`^@auwla/${name}$`),
     replacement: resolve(repository, 'packages', name.split('/')[0]!, 'src',
       name.includes('/') ? (name.endsWith('/router') ? 'http-router' : name.split('/')[1]!) + '.ts' : 'index.ts'),
   }));
   return createDevServer({
     root: directory, configFile: false, logLevel: 'silent', resolve: { alias },
-    plugins: [memoizedDom({ clientEntry: 'main.ts', serverEntry: 'server.ts', server: 'server' })],
+    plugins: [auwla({ clientEntry: 'main.ts', serverEntry: 'server.ts', server: 'server' })],
     server: { host: '127.0.0.1', port: 0 },
   });
 }

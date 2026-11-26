@@ -3,12 +3,12 @@
  * (`checkServerFunctionArguments`), since JSON sends a file as `{}` without a word (FINALIZE D6).
  */
 import { expect, it } from 'bun:test';
-import { checkServerFunctionArguments } from '@memoized-dom/data/internal';
+import { checkServerFunctionArguments } from '@auwla/data/internal';
 
 it('refuses a file passed as an ordinary argument, naming the endpoint, the argument and a form', () => {
   const photo = new File(['bytes'], 'photo.png', { type: 'image/png' });
   expect(() => checkServerFunctionArguments('/_fn/notes/saveNote', { text: 'hi', photo })).toThrow(
-    'memo-dom: /_fn/notes/saveNote was called with a file at photo, which JSON can\'t send whole. '
+    'auwla: /_fn/notes/saveNote was called with a file at photo, which JSON can\'t send whole. '
       + 'Send it in a form instead: `<form action={…}>`, or `$forms`.',
   );
   // Inside an argument too, at its place.

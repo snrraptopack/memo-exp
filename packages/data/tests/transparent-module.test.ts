@@ -8,7 +8,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   createApplicationRuntime,
   runWithApplicationRuntime,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import {
   createDataRuntime,
   getActiveDataRuntime,

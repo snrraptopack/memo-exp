@@ -195,7 +195,7 @@ describe('$routed preparations', () => {
 
   it('a preparation no route runs, in an application that mounts', () => {
     expect(() => compileModules({
-      './main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+      './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
       './App.tsx': `export function App() { const page = $routed(({ services }) => services.reports.load()); return <main>{page.title}</main>; }`,
     })).toThrow(/\$routed in component 'App' is never prepared/);
   });

@@ -26,7 +26,7 @@ Chrome/Chromium must be installed. Chrome on common Windows/macOS/Linux paths
 and Edge on its common Windows path are detected automatically. Otherwise:
 
 ```powershell
-$env:MMD_CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$env:AUWLA_CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 bun run bench:third-party-runtime
 ```
 

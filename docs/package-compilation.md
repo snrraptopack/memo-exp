@@ -1,6 +1,6 @@
 # Packaging compiler-aware libraries
 
-Memoized DOM packages may ship a small semantic artifact beside their ordinary
+Auwla packages may ship a small semantic artifact beside their ordinary
 JavaScript and declarations. The artifact lets the application compiler retain
 reactive relationships hidden behind a package import without recognizing the
 package or helper by name.
@@ -13,10 +13,10 @@ narrow component boundary. Exported compiler-owned package state is not portable
 Nothing beyond a normal import:
 
 ```ts
-import { pending, optimistic } from '@memoized-dom/utils';
+import { pending, optimistic } from '@auwla/utils';
 ```
 
-The Memoized DOM Vite plugin resolves that bare import, finds the package
+The Auwla Vite plugin resolves that bare import, finds the package
 manifest, loads its artifact, and watches both files during development. The
 artifact is compiler metadata, not executable code, and does not add a runtime
 import.
@@ -61,7 +61,7 @@ export default {
 };
 ```
 
-Run `memoized-dom package` and publish the generated output directory. No Vite
+Run `auwla package` and publish the generated output directory. No Vite
 configuration, module/export list, artifact script or compiler-specific source
 manifest fields are needed. Output includes the generated artifact:
 
@@ -72,7 +72,7 @@ my-package/
     package.json
     index.js
     index.d.ts
-    memoized-dom.package.json
+    auwla.package.json
 ```
 
 The tool writes this declaration in the **generated** `dist/package.json`:
@@ -80,8 +80,8 @@ The tool writes this declaration in the **generated** `dist/package.json`:
 ```json
 {
   "name": "my-package",
-  "memoized-dom": {
-    "artifact": "./memoized-dom.package.json",
+  "auwla": {
+    "artifact": "./auwla.package.json",
     "integrity": true
   }
 }
@@ -95,11 +95,11 @@ specifier it wants the compiler to understand.
 ## Low-level compiler host API
 
 The following is for custom tool hosts, not the ordinary publishing workflow.
-`memoized-dom package` handles these operations automatically.
+`auwla package` handles these operations automatically.
 
 ```ts
 import { readFile, writeFile } from 'node:fs/promises';
-import { experimentalCompilePackage } from '@memoized-dom/compiler';
+import { experimentalCompilePackage } from '@auwla/compiler';
 
 const modules = {
   './index.ts': await readFile(new URL('../src/index.ts', import.meta.url), 'utf8'),
@@ -151,20 +151,20 @@ stamp and write the artifact **last**:
 
 ```ts
 import { fileURLToPath } from 'node:url';
-import { experimentalFinalizePackage } from '@memoized-dom/compiler';
+import { experimentalFinalizePackage } from '@auwla/compiler';
 
 const publication = await experimentalFinalizePackage(compiled.artifact, {
   packageRoot: fileURLToPath(new URL('../', import.meta.url)),
   outputDirectory: 'dist', // default; use the actual final output directory
 });
 await writeFile(
-  new URL('../dist/memoized-dom.package.json', import.meta.url),
+  new URL('../dist/auwla.package.json', import.meta.url),
   `${JSON.stringify(publication, null, 2)}\n`,
 );
 ```
 
 The helper generates the hashes; authors do not type integrity metadata. It
-requires `"memoized-dom": { "artifact": "…", "integrity": true }` in the
+requires `"auwla": { "artifact": "…", "integrity": true }` in the
 package manifest. The flag makes a missing stamp an error, including accidentally
 publishing an older unfinalized artifact. Consumers still use normal imports;
 the current Vite plugin verifies the package automatically before linking it.
@@ -235,7 +235,7 @@ entry/package context is available. Runtime package manifests join the semantic 
 inputs, and each new graph checks again after dependency edits.
 
 The framework runtime declares its supported ABI list in its own `package.json`
-under `memoized-dom.runtimeABI`. Currently the compiler and generated runtime
+under `auwla.runtimeABI`. Currently the compiler and generated runtime
 contract are version 1. Different package versions declaring support for ABI 1
 are accepted; a missing declaration, unsupported ABI, unresolved runtime, or
 virtual runtime without an inspectable owning manifest produces an error. A
@@ -314,7 +314,7 @@ packs it with `bun pm pack`, installs the tarball into an isolated consumer,
 and deletes the producer directory before checking the consumer. Consumer
 typechecking uses `bun check`. It exercises named barrels, a public subpath,
 SSR, development dependency optimization, production builds, and unused-export
-tree shaking. With Chrome available (`MMD_CHROME_PATH` or a detected local
+tree shaking. With Chrome available (`AUWLA_CHROME_PATH` or a detected local
 installation), it also tests events, request-state subscriptions, retained input
 drafts, slot fallback/projection, and conditional removal/remounting in both
 development and production.
@@ -330,8 +330,8 @@ requests when another server entry loads. That does not make incompatible
 runtime versions interchangeable.
 
 In a monorepo, build ordering matters: build the compiler before packages which
-generate artifacts. The root Memoized DOM build does this for
-`@memoized-dom/utils`. The Vite CLI is built before utils because utils now uses
+generate artifacts. The root Auwla build does this for
+`@auwla/utils`. The Vite CLI is built before utils because utils now uses
 the shared `package` command.
 
 The repository's `bun run bench:package-compilation` command compares compiling
@@ -346,7 +346,7 @@ For example, a runtime function which stores request-holder identity without
 reading its payload needs a summary saying so:
 
 ```ts
-import { definePackageBoundaries } from '@memoized-dom/compiler';
+import { definePackageBoundaries } from '@auwla/compiler';
 
 const dependencyArtifact = definePackageBoundaries({
   'runtime-package/internal': {
@@ -363,7 +363,7 @@ experimentalCompilePackage(modules, {
 ```
 
 This is dependency information at the opaque boundary, not a special case for
-the public helper. `@memoized-dom/utils` uses this mechanism for
+the public helper. `@auwla/utils` uses this mechanism for
 `protectLiveSources`; the resulting public `optimistic` summary is inferred as
 `options.source` holder usage. A nested argument path can be written as
 `{ argument: 0, path: ['source'] }`. Package authors do not write the complete

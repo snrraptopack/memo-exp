@@ -8,7 +8,7 @@ import { viteHost } from '../src/host';
 // which lives inside the project. Compiled as a project module, it became a second copy of the
 // package in the server program, and a Worker's Hono met objects from the other copy.
 it('treats a pre-bundled dependency in the cache folder as a package, and a project file as a module', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'memoized-dom-host-'));
+  const root = await mkdtemp(join(tmpdir(), 'auwla-host-'));
   try {
     const answers: Record<string, string> = {
       hono: join(root, '.vite/deps/hono.js') + '?v=1a2b',

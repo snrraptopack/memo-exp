@@ -35,7 +35,7 @@ describe('transparent live multiplexing',()=>{
     const shared=source('one');disposeFetchResource(one);await Promise.resolve();expect(requests).toHaveLength(2);
     disposeFetchResource(three);await waitFor(()=>expect(requests).toHaveLength(3));
     update();await waitFor(()=>expect(two.data?.count).toBe(1));expect(shared.data?.count).toBe(1);
-    expect(requests.filter(request=>request.headers.get('x-mmd-multiplex')==='1')).toHaveLength(3);
+    expect(requests.filter(request=>request.headers.get('x-aw-multiplex')==='1')).toHaveLength(3);
     disposeFetchResource(shared);disposeFetchResource(two);
     await waitFor(()=>expect(Reflect.get(hub,'listeners').size).toBe(0));
   });
@@ -83,7 +83,7 @@ describe('transparent live multiplexing',()=>{
     await runtime.settle();
     expect(resourceController(value).snapshot.error).toBeNull();expect(value.data?.count).toBe(0);
     // It stays on the shared stream: a connection per live read runs out of the browser's per-site limit.
-    expect(requests.every(request=>request.headers.get('x-mmd-multiplex')==='1')).toBe(true);
+    expect(requests.every(request=>request.headers.get('x-aw-multiplex')==='1')).toBe(true);
     count=1;hub.invalidate(['value']);await waitFor(()=>expect(value.data?.count).toBe(1));
     disposeFetchResource(value);await waitFor(()=>expect(Reflect.get(hub,'listeners').size).toBe(0));
   });
@@ -99,7 +99,7 @@ describe('transparent live multiplexing',()=>{
     expect(plain.status).toBe(503);
     for(const shared of [true,false]){
       const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async(input,init)=>{
-        if(!shared&&String(input).endsWith('/_memoized/live'))return new Response(null,{status:404});
+        if(!shared&&String(input).endsWith('/_aw/live'))return new Response(null,{status:404});
         return router.fetch(new Request(input,init));
       }});runtimes.push(runtime);
       const tracking=runWithDataRuntime(runtime,()=>createStreamingSource('/_fn/tracking',{},'live')) as unknown as FetchResource<unknown>;
@@ -124,7 +124,7 @@ describe('transparent live multiplexing',()=>{
         },
       }]) });
       const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (input, init) => {
-        if (!shared && String(input).endsWith('/_memoized/live')) return new Response(null, { status: 404 });
+        if (!shared && String(input).endsWith('/_aw/live')) return new Response(null, { status: 404 });
         return router.fetch(new Request(input, init));
       } }); runtimes.push(runtime);
       const orders = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/orders', {}, 'live')) as unknown as FetchResource<{ count: number }>;
@@ -214,7 +214,7 @@ describe('transparent live multiplexing',()=>{
         send('session', { version: 1, session: 'session-' + attempts });
         send('value', { sub, value: { attempt: attempts }, seq: 1, stamp: { epoch: 'e' + attempts, key: '["orders"]', revision: 0 } });
         closeConnection = () => controller.close();
-      } }), { headers: { 'content-type': 'text/event-stream', 'x-mmd-multiplex': '1' } });
+      } }), { headers: { 'content-type': 'text/event-stream', 'x-aw-multiplex': '1' } });
     } }); runtimes.push(runtime);
     const orders = runWithDataRuntime(runtime, () => createStreamingSource<{ attempt: number }>('/_fn/orders', {}, 'live')) as unknown as FetchResource<{ attempt: number }>;
     await waitFor(() => expect(orders.data?.attempt).toBe(1));
@@ -237,7 +237,7 @@ describe('transparent live multiplexing',()=>{
     for(const shared of [true,false]){
       outside='pending';
       const runtime=createDataRuntime({baseURL:'https://app.test',fetch:async(input,init)=>{
-        if(!shared&&String(input).endsWith('/_memoized/live'))return new Response(null,{status:404});
+        if(!shared&&String(input).endsWith('/_aw/live'))return new Response(null,{status:404});
         return router.fetch(new Request(input,init));
       }});runtimes.push(runtime);
       const status=runWithDataRuntime(runtime,()=>createStreamingSource<{outside:string}>('/_fn/status',{},'live')) as unknown as FetchResource<{outside:string}>;
@@ -251,7 +251,7 @@ describe('transparent live multiplexing',()=>{
   it('falls back to direct live SSE when the multiplex endpoint is unavailable',async()=>{
     let probes=0,direct=0;const controllers:ReadableStreamDefaultController<Uint8Array>[]=[];
     const runtime=createDataRuntime({baseURL:'https://old.test',fetch:async(input)=>{
-      if(String(input).endsWith('/_memoized/live')){probes++;return new Response(null,{status:404});}
+      if(String(input).endsWith('/_aw/live')){probes++;return new Response(null,{status:404});}
       direct++;return new Response(new ReadableStream({start(controller){controllers.push(controller);controller.enqueue(new TextEncoder().encode(`event: value\ndata: {"value":${direct},"stamp":{"epoch":"e","key":"[1]","revision":0}}\n\n`));}}),{headers:{'content-type':'text/event-stream'}});
     }});runtimes.push(runtime);
     const one=runWithDataRuntime(runtime,()=>createStreamingSource('/_fn/one',{},'live')) as unknown as FetchResource<number>;
@@ -271,7 +271,7 @@ function wireFixture(){
     if(body.session){controls.push(body);return new Response(null,{status:forbid?403:expire?409:204});}
     let wire:Wire;
     return new Response(new ReadableStream<Uint8Array>({start(controller){wire={controller,body,cancelled:false};wires.push(wire);emit(wire,'session',{version:1,session:'session-'+wires.length});},cancel(){wire.cancelled=true;}}),
-      {headers:{'content-type':'text/event-stream','x-mmd-multiplex':'1'}});
+      {headers:{'content-type':'text/event-stream','x-aw-multiplex':'1'}});
   }});runtimes.push(runtime);
   const source=(name:string)=>runWithDataRuntime(runtime,()=>createStreamingSource<{count:number}>('/_fn/'+name,{},'live')) as unknown as FetchResource<{count:number}>;
   const stamp=(revision:number)=>({epoch:'e',key:'["value"]',revision});

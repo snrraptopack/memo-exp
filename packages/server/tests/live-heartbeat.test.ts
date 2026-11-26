@@ -24,12 +24,12 @@ describe('live heartbeat policy', () => {
             handler({ services }) { hub = liveHub(services); calls++; return value; },
           }]));
         const response = await app.fetch(multiplex
-          ? new Request('https://app.test/_memoized/live', {
-            method: 'POST', headers: { 'content-type': 'application/json', 'x-mmd-multiplex': '1' },
+          ? new Request('https://app.test/_aw/live', {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1' },
             body: JSON.stringify({ version: 1, revision: 1, unsubscribe: [],
               subscribe: ['one', 'two'].map(id => ({ id, url: '/_fn/heartbeat', page: false })) }),
           })
-          : new Request('https://app.test/_fn/heartbeat', { headers: { 'x-mmd-stream': 'live' } }));
+          : new Request('https://app.test/_fn/heartbeat', { headers: { 'x-aw-stream': 'live' } }));
         reader = response.body!.getReader();
         const subscriptions = multiplex ? 2 : 1;
         if (multiplex) expect(decode(await reader.read())).toStartWith('event: session');
@@ -75,12 +75,12 @@ describe('live heartbeat policy', () => {
       id: 'quiet', path: '/_fn/quiet', method: 'GET', parameters: [], live: () => ['quiet'], handler: () => 1,
     }]) });
     const response = await router.fetch(multiplex
-      ? new Request('https://app.test/_memoized/live', {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-mmd-multiplex': '1' },
+      ? new Request('https://app.test/_aw/live', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1' },
         body: JSON.stringify({ version: 1, revision: 1, unsubscribe: [], subscribe: [{ id: 'one', url: '/_fn/quiet', page: false }] }),
       })
-      : new Request('https://app.test/_fn/quiet', { headers: { 'x-mmd-stream': 'live' } }));
-    expect(response.headers.get('x-mmd-heartbeat')).toBe('20000');
+      : new Request('https://app.test/_fn/quiet', { headers: { 'x-aw-stream': 'live' } }));
+    expect(response.headers.get('x-aw-heartbeat')).toBe('20000');
     await response.body?.cancel();
   });
 

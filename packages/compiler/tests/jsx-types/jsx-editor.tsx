@@ -1,4 +1,4 @@
-import type {} from '@memoized-dom/compiler/jsx';
+import type {} from '@auwla/compiler/jsx';
 
 export const EditorComponent = ({ label }: { label: string }) => (
   <button onClick={(event) => [label, event.currentTarget.disabled]}>{label}</button>

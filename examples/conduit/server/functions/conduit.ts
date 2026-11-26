@@ -1,4 +1,4 @@
-import { deleteCookie, error, json, setCookie } from '@memoized-dom/server';
+import { deleteCookie, error, json, setCookie } from '@auwla/server';
 import { SESSION_COOKIE } from '../middleware';
 import { define } from '../define';
 import type { ArticleQuery } from '../store';

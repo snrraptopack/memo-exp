@@ -115,7 +115,7 @@ See [live queries](./live-streaming-design.md) and
 
 ## Internal protocol and bounds
 
-`POST /_memoized/live` opens a session with protocol version 1 and an initial
+`POST /_aw/live` opens a session with protocol version 1 and an initial
 subscription list. A `session` event returns its private capability. Later POSTs
 carry that capability and increasing control revisions, returning 204 after the
 requested subscription changes are accepted. Subscription authorization/read

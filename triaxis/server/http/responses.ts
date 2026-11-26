@@ -24,7 +24,7 @@ export const protectPageResponses = define.middleware(async ({ url }, next) => {
   const sensitive = sensitivePages.has(path) || path.startsWith('/analyst-invite/');
   const html = response.headers.get('Content-Type')?.includes('text/html');
   const redirect = response.status >= 300 && response.status < 400 && response.headers.has('Location');
-  if (sensitive || html || redirect || path === '/_memoized/routed') {
+  if (sensitive || html || redirect || path === '/_aw/routed') {
     return privateResponse(response, sensitive);
   }
 

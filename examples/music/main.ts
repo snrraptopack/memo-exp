@@ -1,4 +1,4 @@
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { MusicApp } from './MusicApp';
 
 mount('root', MusicApp);

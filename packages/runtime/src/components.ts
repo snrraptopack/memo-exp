@@ -250,7 +250,7 @@ export function valueComponent(value: Function): Function {
 export function componentSetup(component: Component): (...args: unknown[]) => void {
   const callable = (valueComponents.get(component) ?? component) as Component;
   return (...args: unknown[]) => {
-    const id = `mmd:setup:${nextChild++}`;
+    const id = `aw:setup:${nextChild++}`;
     callable(id, null, createPropsCell(args[0], args), 'html', true);
     unregisterSubtree(id);
   };

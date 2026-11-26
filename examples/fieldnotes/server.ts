@@ -1,4 +1,4 @@
-import { serve } from '@memoized-dom/server';
+import { serve } from '@auwla/server';
 import { Main } from './App';
 import { define } from '#server/define';
 import { logger, session } from '#server/middleware';

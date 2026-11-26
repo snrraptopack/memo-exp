@@ -41,7 +41,7 @@ export type SourceMode = 'loading' | 'inline';
 export function printProgram(program: Program, mode: SourceMode = 'loading'): Case {
   const hasSources = program.sources.length > 0;
   const lines: string[] = [];
-  if (hasSources) lines.push("import { $fetch, Group } from '@memoized-dom/data';", '');
+  if (hasSources) lines.push("import { $fetch, Group } from '@auwla/data';", '');
   lines.push('export function App() {');
 
   program.sources.forEach((payload, i) => {

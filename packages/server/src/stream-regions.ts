@@ -2,20 +2,20 @@
  * stream-regions.ts — out-of-order region streaming.
  *
  * After the shell is sent, the request render keeps running. Every pending
- * data read sits inside a compiler-owned marker range (`mmd:g`, `mmd:c`,
- * `mmd:l`), so each settlement re-serializes those ranges and sends the ones
+ * data read sits inside a compiler-owned marker range (`aw:g`, `aw:c`,
+ * `aw:l`), so each settlement re-serializes those ranges and sends the ones
  * that changed, outermost first, as `<template>` chunks in completion order.
  * An inline script patches them into place before the browser program mounts;
  * afterwards the mounted root owns its DOM and only receives the data.
  */
 
-import type { SerializedDataState, SerializedSourceRecord } from '@memoized-dom/data';
+import type { SerializedDataState, SerializedSourceRecord } from '@auwla/data';
 import { escapeJsonForScriptTag } from './json-script';
 import type { StringRenderableNode } from './string-document';
-import { isPageContent } from '@memoized-dom/runtime';
+import { isPageContent } from '@auwla/runtime';
 
-const RANGE_OPEN = /^mmd:([cgl]):(.+)$/;
-const PAIRED_OPEN = /^mmd:[rcgl]:/;
+const RANGE_OPEN = /^aw:([cgl]):(.+)$/;
+const PAIRED_OPEN = /^aw:[rcgl]:/;
 
 interface MarkerRange {
   readonly id: string;
@@ -38,7 +38,7 @@ function closeOf(open: StringRenderableNode): StringRenderableNode | null {
     const data = commentData(node);
     if (data === null) continue;
     if (PAIRED_OPEN.test(data)) depth++;
-    else if (data === '/mmd') {
+    else if (data === '/aw') {
       if (depth === 0) return node;
       depth--;
     }
@@ -88,7 +88,7 @@ function sameApartFromPages(previous: string, current: string, pageChanges: read
   if (pageChanges.length === 0) return false;
   let before = previous, after = current;
   for (const [index, page] of pageChanges.entries()) {
-    const token = `<!--mmd:page-progress:${index}-->`;
+    const token = `<!--aw:page-progress:${index}-->`;
     before = before.replaceAll(page.before, token); after = after.replaceAll(page.after, token);
   }
   return before === after;
@@ -206,7 +206,7 @@ export class RegionTracker {
         // omit an enclosing HTML replacement when every other byte is equal.
         // Unique request-generation attributes make these exact owned extents.
         for (const [index, page] of pageChanges.entries()) {
-          const token = `<!--mmd:page-progress:${index}-->`;
+          const token = `<!--aw:page-progress:${index}-->`;
           before = before.replaceAll(page.before, token); after = after.replaceAll(page.after, token);
         }
         if (before === after) { this.#record([range]); continue; }
@@ -262,15 +262,15 @@ function inlineScript(source: string, nonce: string | undefined): string {
 }
 
 /**
- * Browser half of the protocol, sent once after the shell. `__mmdS(root, ids)`
+ * Browser half of the protocol, sent once after the shell. `__awS(root, ids)`
  * reads the preceding data delta, then either patches the server DOM and the
  * root's payload (before mount) or hands the data to the mounted root.
  */
-const CLIENT_STREAM = `(function(){var K=Symbol.for("memoized-dom:stream");` +
+const CLIENT_STREAM = `(function(){var K=Symbol.for("auwla:stream");` +
   `function pages(state){state.sources.forEach(function(record){var value=record.snapshot.data,p=value&&value.progress;` +
-  `if(record.contractId!=="mmd-fetch/v1:page:1"||record.snapshot.status!=="success"||!p)return;` +
-  `document.querySelectorAll("[data-mmd-page-render]").forEach(function(root){` +
-  `if(root.getAttribute("data-mmd-page-render")!==p.id)return;var sequence=Number(root.getAttribute("data-mmd-page-sequence"));` +
+  `if(record.contractId!=="aw-fetch/v1:page:1"||record.snapshot.status!=="success"||!p)return;` +
+  `document.querySelectorAll("[data-aw-page-render]").forEach(function(root){` +
+  `if(root.getAttribute("data-aw-page-render")!==p.id)return;var sequence=Number(root.getAttribute("data-aw-page-sequence"));` +
   `p.regions.forEach(function(region){if(region.sequence<=sequence)return;var walker=document.createTreeWalker(root,128),open,node,depth=0;` +
   // A numbered page region (compiler output) is the element after its marker, as in `swap`.
   // Before 2026-11-22 only marker ranges were looked for, so a compiled page's sections stayed
@@ -278,11 +278,12 @@ const CLIENT_STREAM = `(function(){var K=Symbol.for("memoized-dom:stream");` +
   `if(region.id.charAt(0)==="["){while(node=walker.nextNode())if(node.data===region.id){open=node.nextSibling;` +
   `if(open&&open.nodeType===1){var numbered=document.createElement("template");numbered.innerHTML=region.html;` +
   `open.parentNode.removeChild(open);node.parentNode.replaceChild(numbered.content,node)}return}return}` +
-  `while(node=walker.nextNode()){if(!open){if(/^mmd:[cgl]:/.test(node.data)&&node.data.slice(6)===region.id)open=node;continue}` +
-  `if(/^mmd:[rcgl]:/.test(node.data))depth++;else if(node.data==="/mmd"){if(!depth)break;depth--}}` +
+  // `aw:g:` and its kin are five characters, then the region's id.
+  `while(node=walker.nextNode()){if(!open){if(/^aw:[cgl]:/.test(node.data)&&node.data.slice(5)===region.id)open=node;continue}` +
+  `if(/^aw:[rcgl]:/.test(node.data))depth++;else if(node.data==="/aw"){if(!depth)break;depth--}}` +
   `if(!open||!node||open.parentNode!==node.parentNode)return;var template=document.createElement("template");template.innerHTML=region.html;` +
   `while(open.nextSibling!==node)open.parentNode.removeChild(open.nextSibling);node.parentNode.insertBefore(template.content,node)});` +
-  `root.setAttribute("data-mmd-page-sequence",p.sequence)})})}` +
+  `root.setAttribute("data-aw-page-sequence",p.sequence)})})}` +
   `function find(selector,attribute,value,use){var list=document.querySelectorAll(selector);` +
   `for(var i=0;i<list.length;i++)if(list[i].getAttribute(attribute)===value)return use(list[i])}` +
   `function swap(id,template){var walker=document.createTreeWalker(document,128),open,node,depth=0;` +
@@ -290,21 +291,21 @@ const CLIENT_STREAM = `(function(){var K=Symbol.for("memoized-dom:stream");` +
   // the marker and the element again.
   `if(id.charAt(0)==="["){while(node=walker.nextNode())if(node.data===id){open=node.nextSibling;` +
   `if(open&&open.nodeType===1){open.parentNode.removeChild(open);node.parentNode.replaceChild(template.content,node)}return}return}` +
-  `while(node=walker.nextNode())if(/^mmd:[cgl]:/.test(node.data)&&node.data.slice(6)===id){open=node;break}` +
+  `while(node=walker.nextNode())if(/^aw:[cgl]:/.test(node.data)&&node.data.slice(5)===id){open=node;break}` +
   `if(!open)return;for(node=open.nextSibling;node;node=node.nextSibling){if(node.nodeType!==8)continue;` +
-  `if(/^mmd:[rcgl]:/.test(node.data))depth++;else if(node.data==="/mmd"){if(!depth)break;depth--}}` +
+  `if(/^aw:[rcgl]:/.test(node.data))depth++;else if(node.data==="/aw"){if(!depth)break;depth--}}` +
   `if(!node)return;while(open.nextSibling!==node)open.parentNode.removeChild(open.nextSibling);` +
   `node.parentNode.insertBefore(template.content,node)}` +
-  `function merge(root,state){find('script[type="application/mmd+json"][data-mmd-root]',"data-mmd-root",root,function(script){` +
+  `function merge(root,state){find('script[type="application/aw+json"][data-aw-root]',"data-aw-root",root,function(script){` +
   `var payload=JSON.parse(script.textContent),target=payload.state||(payload.state={formatVersion:1,sources:[]});` +
   `state.sources.forEach(function(record){for(var i=0;i<target.sources.length;i++)` +
   `if(target.sources[i].sourceId===record.sourceId){target.sources[i]=record;return}target.sources.push(record)});` +
   `script.textContent=JSON.stringify(payload)})}` +
-  `self.__mmdS=function(root,ids){var script=document.currentScript,delta=script&&script.previousElementSibling,` +
+  `self.__awS=function(root,ids){var script=document.currentScript,delta=script&&script.previousElementSibling,` +
   `api=self[K],live=!!(api&&api.owns(root)),state;` +
-  `if(delta&&delta.getAttribute("data-mmd-delta")===root){state=JSON.parse(delta.textContent);delta.parentNode.removeChild(delta)}` +
+  `if(delta&&delta.getAttribute("data-aw-delta")===root){state=JSON.parse(delta.textContent);delta.parentNode.removeChild(delta)}` +
   `if(state){if(live)api.deliver(root,state);else {pages(state);merge(root,state)}}` +
-  `ids.forEach(function(id){find("template[data-mmd-region]","data-mmd-region",id,function(template){` +
+  `ids.forEach(function(id){find("template[data-aw-region]","data-aw-region",id,function(template){` +
   `if(!live)swap(id,template);template.parentNode.removeChild(template)})});` +
   `if(script)script.parentNode.removeChild(script)};` +
   `var self_=document.currentScript;if(self_)self_.parentNode.removeChild(self_)})()`;
@@ -323,13 +324,13 @@ export function streamChunk(
   const root = escapeAttribute(rootId);
   let html = '';
   for (const region of regions) {
-    html += `<template data-mmd-region="${escapeAttribute(region.id)}">${region.html}</template>`;
+    html += `<template data-aw-region="${escapeAttribute(region.id)}">${region.html}</template>`;
   }
   if (sources.length > 0) {
     const state: SerializedDataState = { formatVersion: 1, sources };
-    html += `<script type="application/mmd+json" data-mmd-delta="${root}">` +
+    html += `<script type="application/aw+json" data-aw-delta="${root}">` +
       `${escapeJsonForScriptTag(JSON.stringify(state))}</script>`;
   }
-  const call = `__mmdS(${JSON.stringify(rootId)},${JSON.stringify(regions.map(region => region.id))})`;
+  const call = `__awS(${JSON.stringify(rootId)},${JSON.stringify(regions.map(region => region.id))})`;
   return html + inlineScript(escapeJsonForScriptTag(call), nonce);
 }

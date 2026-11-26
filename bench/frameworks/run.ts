@@ -13,7 +13,7 @@ import type { FrameworkResult, FrameworkRun } from './results';
 const root = dirname(fileURLToPath(import.meta.url));
 const defaultIds = [
   'vanilla',
-  'memoized-dom',
+  'auwla',
   'solid',
   'svelte',
   'vue',

@@ -16,8 +16,8 @@
 import { $waiting, enterSourceOwner, Group, noteReplacement, Source, Waiting } from './sources';
 import { childPosition, elementPosition, isElement, Preparation } from './preparation';
 import { types } from 'node:util';
-import { buildRoutePath, createRouteMatcher, getActiveRouteRuntime, matchRoutePattern, route } from '@memoized-dom/router';
-import { prepareInitialRoute, readRoutedPreparation, registerRoutedPreparation } from '@memoized-dom/router/internal';
+import { buildRoutePath, createRouteMatcher, getActiveRouteRuntime, matchRoutePattern, route } from '@auwla/router';
+import { prepareInitialRoute, readRoutedPreparation, registerRoutedPreparation } from '@auwla/router/internal';
 import { classValue, setStyleValue } from '../../../runtime/src/dom-values';
 export {
   $branch, $chain, $fetch, $forms, $passed, $path, $read, $switch, $track, $value, $waiting, $when, $sourceState, Group,

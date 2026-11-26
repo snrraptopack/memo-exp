@@ -21,27 +21,27 @@ export function acceptsNativeForm(fn: ServerFunctionDefinition): boolean {
  */
 export function serverFunctionClient(
   module: ServerFunctionModule,
-  dataModule = '@memoized-dom/data',
+  dataModule = '@auwla/data',
   options: { readonly checkArguments?: boolean } = {},
 ): string {
-  const lines = [`import { $fetch as __mmd_fetch } from ${JSON.stringify(dataModule)};`];
+  const lines = [`import { $fetch as __aw_fetch } from ${JSON.stringify(dataModule)};`];
   const checkArguments = options.checkArguments === true && module.functions.some((fn) => fn.parameters.length > 0);
   if (checkArguments) {
-    lines.push(`import { checkServerFunctionArguments as __mmd_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    lines.push(`import { checkServerFunctionArguments as __aw_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some(acceptsNativeForm)) {
-    lines.push(`import { serverFormAction as __mmd_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    lines.push(`import { serverFormAction as __aw_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.method === 'WEBSOCKET')) {
-    lines.push(`import { createSocketConnection as __mmd_socket } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    lines.push(`import { createSocketConnection as __aw_socket } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.method !== 'WEBSOCKET' && (fn.live || fn.generator))) {
-    lines.push(`import { createStreamingSource as __mmd_stream } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    lines.push(`import { createStreamingSource as __aw_stream } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.page)) {
     lines.push(
-      `import { createPageSource as __mmd_page } from ${JSON.stringify(`${dataModule}/internal`)};`,
-      `import { loadPageBinding as __mmd_pageBinding } from 'virtual:memoized-dom/page-bindings';`,
+      `import { createPageSource as __aw_page } from ${JSON.stringify(`${dataModule}/internal`)};`,
+      `import { loadPageBinding as __aw_pageBinding } from 'virtual:auwla/page-bindings';`,
     );
   }
   for (const fn of module.functions) lines.push(clientFunction(fn, checkArguments));
@@ -54,13 +54,13 @@ function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): 
   const path = JSON.stringify(fn.path);
   const method = JSON.stringify(fn.method);
   // The statement each body starts with in development.
-  const check = checkArguments && !none ? `__mmd_args(${path}, { ${parameters} }); ` : '';
+  const check = checkArguments && !none ? `__aw_args(${path}, { ${parameters} }); ` : '';
 
   if (fn.method === 'WEBSOCKET') {
     const query = fn.schemaInput
       ? `{ input: JSON.stringify(${parameters}) }`
       : `{ args: JSON.stringify({ ${parameters} }) }`;
-    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_socket(${path}, ${query}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __aw_socket(${path}, ${query}); }`;
   }
 
   if (fn.page) {
@@ -68,27 +68,27 @@ function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): 
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{query:{input:JSON.stringify(${parameters})}}` : `{query:{${parameters}}}`
       : `{method:${method}${none ? '' : fn.schemaInput ? `,body:JSON.stringify(${parameters}),headers:{'content-type':'application/json'}` : `,body:{${parameters}}`}}`;
-    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_page(${path}, ${options}, ${fn.live ? '"live"' : 'undefined'}, __mmd_pageBinding); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __aw_page(${path}, ${options}, ${fn.live ? '"live"' : 'undefined'}, __aw_pageBinding); }`;
   }
 
   if (fn.live || fn.generator) {
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{ query: { input: JSON.stringify(${parameters}) } }` : `{ query: { ${parameters} } }`
       : `{ method: ${method}, ${none ? '' : fn.schemaInput ? `body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }` : `body: { ${parameters} }`} }`;
-    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_stream(${path}, ${options}, ${JSON.stringify(fn.live ? 'live' : 'generator')}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __aw_stream(${path}, ${options}, ${JSON.stringify(fn.live ? 'live' : 'generator')}); }`;
   }
 
   if (fn.method === 'GET') {
     const options = none ? '' : fn.schemaInput ? `, { query: { input: JSON.stringify(${parameters}) } }` : `, { query: { ${parameters} } }`;
-    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_fetch(${path}${options}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __aw_fetch(${path}${options}); }`;
   }
   const body = none ? '' : fn.schemaInput
     ? `, body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }`
     : `, body: { ${parameters} }`;
-  const request = `__mmd_fetch(${path}, { method: ${method}${body} })`;
+  const request = `__aw_fetch(${path}, { method: ${method}${body} })`;
   // Pure, so a build still drops the functions a page never uses.
   return acceptsNativeForm(fn)
-    ? `export const ${fn.exported} = /* @__PURE__ */ __mmd_form((${parameters}) => ${check === '' ? request : `{ ${check}return ${request}; }`}, ${path}, __mmd_fetch);`
+    ? `export const ${fn.exported} = /* @__PURE__ */ __aw_form((${parameters}) => ${check === '' ? request : `{ ${check}return ${request}; }`}, ${path}, __aw_fetch);`
     : `export function ${fn.exported}(${parameters}) { ${check}return ${request}; }`;
 }
 
@@ -100,38 +100,38 @@ function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): 
 export function serverFunctionDeclarations(
   modules: readonly ServerFunctionModule[],
   resolveImplementation: (moduleId: string) => string,
-  dataModule = '@memoized-dom/data',
+  dataModule = '@auwla/data',
 ): string {
   const lines = [
-    '// Generated by @memoized-dom/compiler — client facade declarations for the application server functions.',
+    '// Generated by @auwla/compiler — client facade declarations for the application server functions.',
     `import type { ResolvedValue } from ${JSON.stringify(dataModule)};`,
-    `import type { ErrorResponse, Jsonified, JsonResponse, ServerFunctionArguments, ServerFunctionResult } from '@memoized-dom/server';`,
+    `import type { ErrorResponse, Jsonified, JsonResponse, ServerFunctionArguments, ServerFunctionResult } from '@auwla/server';`,
     // What the browser receives: JSON of the value, so a `Date` is a string there (`Jsonified`).
-    'type __mmdClientValue<T> = T extends ErrorResponse ? never : T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;',
+    'type __awClientValue<T> = T extends ErrorResponse ? never : T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;',
   ];
   const owners = new Map<string, string>();
   const statements: string[] = [];
   let aliases = 0;
 
   if (modules.some(module => module.functions.some(acceptsNativeForm))) {
-    lines.push(`import type { NativeFormAction } from '@memoized-dom/runtime';`);
+    lines.push(`import type { NativeFormAction } from '@auwla/runtime';`);
   }
 
   if (modules.some((module) => module.functions.some((fn) => fn.method === 'WEBSOCKET'))) {
     lines.push(
       `import type { SocketConnection } from ${JSON.stringify(dataModule)};`,
-      `import type { ServerSocketInput, ServerSocketEvent, ServerSocketResult, ServerSocketInitial } from '@memoized-dom/server';`,
+      `import type { ServerSocketInput, ServerSocketEvent, ServerSocketResult, ServerSocketInitial } from '@auwla/server';`,
     );
   }
 
   for (const module of modules) {
     if (module.functions.length === 0) continue;
-    const alias = `__mmd_impl_${aliases++}`;
+    const alias = `__aw_impl_${aliases++}`;
     lines.push(`import type * as ${alias} from ${JSON.stringify(resolveImplementation(module.moduleId))};`);
     for (const fn of module.functions) {
       const owner = owners.get(fn.exported);
       if (owner !== undefined) {
-        throw new CompileError(`[MMD-S012] server function name '${fn.exported}' is exported by both '${owner}' and '${module.moduleId}'; the '#server-functions' barrel requires unique exported names`, module.moduleId);
+        throw new CompileError(`[AW-S012] server function name '${fn.exported}' is exported by both '${owner}' and '${module.moduleId}'; the '#server-functions' barrel requires unique exported names`, module.moduleId);
       }
       owners.set(fn.exported, module.moduleId);
       const target = `${alias}.${fn.exported}`;
@@ -140,7 +140,7 @@ export function serverFunctionDeclarations(
         statements.push(`export declare function ${fn.exported}(...args: ServerFunctionArguments<typeof ${target}>): SocketConnection<ServerSocketInput<${session}>, ServerSocketEvent<${session}>, ServerSocketResult<${session}>, ServerSocketInitial<${session}>>;`);
         continue;
       }
-      const result = `__mmdClientValue<Awaited<ServerFunctionResult<typeof ${target}>>>`;
+      const result = `__awClientValue<Awaited<ServerFunctionResult<typeof ${target}>>>`;
       const returned = fn.method === 'GET' ? `ResolvedValue<${result}>` : `Promise<${result}>`;
       const signature = `(...args: ServerFunctionArguments<typeof ${target}>)`;
       statements.push(acceptsNativeForm(fn)

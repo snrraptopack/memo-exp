@@ -35,7 +35,7 @@ behaves('lazy routes: a page gets its props, children and params', {
   url: '/people/ada',
   modules: {
     './person.tsx': `
-      import { route } from '@memoized-dom/router';
+      import { route } from '@auwla/router';
       export function Person(props) {
         return <article><h1 id="name">{props.greeting}, {route.params.id}</h1>{props.children}</article>;
       }`,

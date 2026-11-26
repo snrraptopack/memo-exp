@@ -18,7 +18,7 @@ const SHELL = '<!doctype html><html><head><title>Page</title></head><body><div i
 
 /** A static page importing three stylesheets: the entry's, then the card's (a dependency), then the app's. */
 const STATIC_APP = {
-  './src/main.ts': `import './base.css';\nimport { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+  './src/main.ts': `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
   './src/App.tsx': `import { Card } from './Card';\nimport './app.css';\nexport function App() { return <main><Card title="Hello" /></main>; }\n`,
   './src/Card.tsx': `import './card.css';\nexport function Card({ title }: { title: string }) { return <h1>{title}</h1>; }\n`,
 };
@@ -31,7 +31,7 @@ describe('the build-time page', () => {
 
   it('lists the stylesheets each route component brings with its route, apart from the eager ones', async () => {
     const build = await built({
-      './src/main.ts': `import './base.css';\nimport { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './src/main.ts': `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './src/App.tsx': `import { Home } from './Home';\nimport { Detail } from './Detail';\nexport function App() { return <main><Home route="/" /><Detail route="/detail" /></main>; }\n`,
       './src/Home.tsx': `import './home.css';\nimport './base.css';\nexport function Home() { return <p>Home</p>; }\n`,
       './src/Detail.tsx': `import './detail.css';\nexport function Detail() { return <p>Detail</p>; }\n`,
@@ -67,7 +67,7 @@ describe('the build-time page', () => {
 
   it('leaves an interactive page to its browser program', async () => {
     const build = await built({
-      './src/main.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './src/App.tsx': `export function App() { let count = 0; return <button onClick={() => count++}>{count}</button>; }\n`,
     });
     expect(build.initialRender.kind).toBe('browser');

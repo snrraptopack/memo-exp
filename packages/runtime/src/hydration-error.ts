@@ -6,7 +6,7 @@ export class HydrationMismatchError extends Error {
 
   constructor(boundary: string, expected: string, actual: string) {
     super(
-      `memoized-dom: hydration mismatch in '${boundary}': expected ${expected}, found ${actual}`,
+      `auwla: hydration mismatch in '${boundary}': expected ${expected}, found ${actual}`,
     );
     this.name = 'HydrationMismatchError';
     this.boundary = boundary;

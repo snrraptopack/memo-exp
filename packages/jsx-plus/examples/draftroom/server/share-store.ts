@@ -13,7 +13,7 @@ const MAX_UPLOAD = 8 * 1024 * 1024;
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
 function directory(): string {
-  return join(process.env.DRAFTROOM_ROOT ?? process.cwd(), '.memoized', 'shares');
+  return join(process.env.DRAFTROOM_ROOT ?? process.cwd(), '.auwla', 'shares');
 }
 
 function validId(id: string): boolean {

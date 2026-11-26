@@ -1,6 +1,6 @@
-import { route, matchRoutePattern } from '@memoized-dom/router';
-import { connectRouter, subscribeRoute } from '@memoized-dom/router/internal';
-import { createDataRuntime } from '@memoized-dom/data';
+import { route, matchRoutePattern } from '@auwla/router';
+import { connectRouter, subscribeRoute } from '@auwla/router/internal';
+import { createDataRuntime } from '@auwla/data';
 import type {
   CloudService,
   DeployActionInput,

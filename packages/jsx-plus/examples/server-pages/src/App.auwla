@@ -4,9 +4,9 @@
 //
 // This file is also the browser's entry: `index.html` loads it, and its last line mounts the app.
 // There is no separate `main.ts`.
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { createTask, getBoard, getFacts, listProjects } from '#server-functions';
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 
 // Global: the design tokens and the page's base, for the shell and every server page.
 <style global>

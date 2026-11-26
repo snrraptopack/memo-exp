@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { createServer, type ViteDevServer } from 'vite';
 import { browserExecutable, closeBrowser } from '../../../test-support/browser';
-import memoizedDom from '../src';
+import auwla from '../src';
 
 const executablePath = browserExecutable();
 
@@ -66,7 +66,7 @@ function state(page: Page) {
 it.skipIf(executablePath === null)('replaces edited components in place in a browser, keeping the rest of the page', async () => {
   write('index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
   write('src/main.ts', [
-    "import { mount } from '@memoized-dom/runtime';",
+    "import { mount } from '@auwla/runtime';",
     "import { App } from './App';",
     "sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? '0') + 1));",
     "mount('root', App);",
@@ -87,7 +87,7 @@ it.skipIf(executablePath === null)('replaces edited components in place in a bro
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts' })],
+    plugins: [auwla({ clientEntry: 'src/main.ts' })],
     server: { host: '127.0.0.1', port: 0 },
   });
   await server.listen();

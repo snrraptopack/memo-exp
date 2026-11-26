@@ -31,7 +31,7 @@ function setNativeFormAction(element: Element, value: unknown): boolean {
   const hidden = (name: string, field: string): Element => {
     const input = document.createElement('input');
     input.setAttribute('type', 'hidden');
-    input.setAttribute('data-mmd-form-field', '');
+    input.setAttribute('data-aw-form-field', '');
     input.setAttribute('name', name);
     input.setAttribute('value', field);
     element.appendChild(input);

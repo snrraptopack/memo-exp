@@ -7,7 +7,7 @@ describe('application benchmark live export', () => {
       [
         {
           count: 1000,
-          framework: 'memoized-dom',
+          framework: 'auwla',
           heapDeltaBytes: 1024,
           mutationRecords: 4,
           p25Ms: 19,
@@ -41,7 +41,7 @@ describe('application benchmark live export', () => {
       warmup: 1,
     });
     expect(run.results.map((result) => result.id)).toEqual([
-      'memoized-dom',
+      'auwla',
       'solid',
     ]);
     expect(run.results[0]!.measurements[0]).toMatchObject({

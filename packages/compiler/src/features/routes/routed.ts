@@ -43,7 +43,7 @@ export interface RoutedPreparation {
 export function collectPreparations(module: Module, components: ReadonlySet<FunctionNode>): RoutedPreparation[] {
   const preparations: RoutedPreparation[] = [];
   const counters = new Map<FunctionNode, number>();
-  const fail = (message: string, node: Node) => CompileError.at(`memo-dom: ${message}`, pathOf(module), module.source, node.start);
+  const fail = (message: string, node: Node) => CompileError.at(`auwla: ${message}`, pathOf(module), module.source, node.start);
 
   for (const call of findAll(module.program, 'CallExpression')) {
     if (!isRoutedCall(module, call)) continue;
@@ -89,7 +89,7 @@ function isRoutedCall(module: Module, call: Extract<Node, { type: 'CallExpressio
   const binding = module.referenceOf(call.callee)?.binding ?? null;
   if (binding === null) return true;
   const imported = module.imports.find((entry) => entry.local === binding);
-  return imported?.specifier === '@memoized-dom/router' && imported.name === '$routed';
+  return imported?.specifier === '@auwla/router' && imported.name === '$routed';
 }
 
 function nearestFunction(module: Module, node: Node): FunctionNode | null {
@@ -196,6 +196,6 @@ function makesSource(module: Module, callee: Extract<Node, { type: 'Identifier' 
   if (binding === null) return callee.name === '$fetch' || callee.name === '$read';
   const imported = module.imports.find((entry) => entry.local === binding);
   if (imported === undefined) return false;
-  return (imported.specifier === '@memoized-dom/data' && (imported.name === '$fetch' || imported.name === '$read'))
+  return (imported.specifier === '@auwla/data' && (imported.name === '$fetch' || imported.name === '$read'))
     || imported.specifier === '#server-functions';
 }

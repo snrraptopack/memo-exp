@@ -1,9 +1,9 @@
 {
-  "name": "@memoized-dom/runtime",
+  "name": "@auwla/runtime",
   "version": "0.0.9",
-  "description": "Dependency-free runtime for compiler-analyzed memoized DOM updates",
+  "description": "Dependency-free runtime for auwla's compiler-analyzed DOM updates",
   "type": "module",
-  "memoized-dom": {
+  "auwla": {
     "runtimeABI": [1]
   },
   "sideEffects": [

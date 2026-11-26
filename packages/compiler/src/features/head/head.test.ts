@@ -7,10 +7,10 @@ import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resetScheduler, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
-const OPTIONS = { entries: ['./App.tsx'], runtimePath: '@memoized-dom/runtime/testing' } as const;
+const OPTIONS = { entries: ['./App.tsx'], runtimePath: '@auwla/runtime/testing' } as const;
 const applications: MountedApplication[] = [];
 let sequence = 0;
 
@@ -44,7 +44,7 @@ function title(): string {
 /** The head's tags, as text: what the browser shows and crawlers read. */
 function head(): string {
   return [...document.head.children].map((tag) => {
-    const attributes = [...tag.attributes].filter((attribute) => attribute.name !== 'data-mmd-head')
+    const attributes = [...tag.attributes].filter((attribute) => attribute.name !== 'data-aw-head')
       .map((attribute) => ` ${attribute.name}="${attribute.value}"`).join('');
     return `<${tag.tagName.toLowerCase()}${attributes}>${tag.textContent}`;
   }).join(' ');
@@ -52,7 +52,7 @@ function head(): string {
 
 it('puts its tags in the document head, follows what they read, and leaves nothing in the page', async () => {
   const host = await mountApp(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     export function App() {
       let count = 1;
       return (
@@ -81,7 +81,7 @@ it('puts its tags in the document head, follows what they read, and leaves nothi
 
 it('lets the deepest component win for a key, and brings back what it covered when it goes', async () => {
   const host = await mountApp(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     function Page() {
       return <section><head><title>Payments</title></head><p>page</p></section>;
     }
@@ -113,7 +113,7 @@ it('lets the deepest component win for a key, and brings back what it covered wh
 
 it('reads the head afresh once every block is gone, as after hot replacement', async () => {
   const app = `
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     export function App() { return <main><head><title>Mounted</title></head></main>; }
     export function start(host) { return mount(host, App); }
   `;

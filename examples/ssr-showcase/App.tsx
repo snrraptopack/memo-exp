@@ -17,8 +17,8 @@
  * arms while sources are in flight; ordinary data writes propagate to every
  * dependent reader immediately.
  */
-import { route } from '@memoized-dom/router';
-import { Group } from '@memoized-dom/data';
+import { route } from '@auwla/router';
+import { Group } from '@auwla/data';
 import {
   currentUser,
   stories,
@@ -204,7 +204,7 @@ export function App() {
     // the compiler renders only the one whose path matches the current URL.
     <div class="shell" route="/">
       <header class="topbar">
-        <span class="brand">⚡ Memoized DOM</span>
+        <span class="brand">⚡ Auwla</span>
         <Nav />
         <SessionBadge />
       </header>

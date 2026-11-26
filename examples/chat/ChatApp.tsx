@@ -1,4 +1,4 @@
-import { createDataRuntime } from '@memoized-dom/data';
+import { createDataRuntime } from '@auwla/data';
 import {
   currentUser,
   mockFetch,

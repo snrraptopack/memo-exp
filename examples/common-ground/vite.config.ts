@@ -1,10 +1,10 @@
 import { defineConfig } from "vite";
-import memoizedDom from "@memoized-dom/vite";
+import auwla from "@auwla/vite";
 
 // `.auwla` needs no option: the compiler reads it. The app routes from `/`, so it is served from
 // the root (a deep link such as `/people/ama` loads `index.html`, which then shows that page).
 export default defineConfig({
   root: import.meta.dirname,
   base: "/",
-  plugins: [memoizedDom({ clientEntry: "main.ts" })],
+  plugins: [auwla({ clientEntry: "main.ts" })],
 });

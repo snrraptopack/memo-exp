@@ -38,7 +38,7 @@ function store(object: object, key: PropertyKey, value: unknown): void {
 /** Inspect resource ownership, rather than relying on a noisy heap-size threshold. */
 function holders(object: object): number {
   const index = getExtensionStore<{ holders: WeakMap<object, Set<unknown>> }>(
-    'mmd:mutation-roots',
+    'aw:mutation-roots',
     () => { throw new Error('The fixture must register its mutation roots first.'); },
   );
   return index.holders.get(object)?.size ?? 0;

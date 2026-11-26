@@ -15,7 +15,7 @@ old Vite plugin did that itself (`packages/vite/src/graph/collector.ts`), so eve
 would have had to do it again. A project does it once, for any tool:
 
 ```ts
-import { createProject, fileSystemHost } from '@memoized-dom/compiler';
+import { createProject, fileSystemHost } from '@auwla/compiler';
 
 const project = createProject({ entries: ['./src/main.tsx'], host: fileSystemHost(root) });
 const build = await project.build();          // { ok, output, initialRender, modules } or { ok: false, error }
@@ -92,7 +92,7 @@ output has a map back to the text the caller gave, with that text as its `source
   rewrite was. Code the compiler builds after analysis (snippets, `b` builders) has no place;
   the printer reports offset 0 for it, and it becomes an unmapped segment rather than a pointer to
   the first line.
-- Module state that moves to a companion output (`./App.mmd.ts`) has its own map, whose source is
+- Module state that moves to a companion output (`./App.aw.ts`) has its own map, whose source is
   still the authored module.
 
 ## Hot replacement
@@ -102,7 +102,7 @@ in place, keeping the state that can be kept. With `hot: true` (a compiler optio
 gives it to the client build only), the compiler's output works with any dev server that has
 `import.meta.hot` (Vite, and Bun's):
 
-- **The runtime watches instances.** Importing `@memoized-dom/runtime/hot` installs hooks
+- **The runtime watches instances.** Importing `@auwla/runtime/hot` installs hooks
   (`installComponentHooks`, `runtime/src/components.ts`) at the two places a compiled component is
   called: a value slot mounting it, and `mount()` creating the root. Each instance's id, parent,
   props cell and nodes are remembered. A production page never imports it and pays one null check
@@ -242,7 +242,7 @@ pre-rendered nodes) will write their pages through the same function.
 
 ## Vite
 
-`memoizedDom({ clientEntry, serverEntry?, server?, runtime?, languages?, runtimePath? })` is the
+`auwla({ clientEntry, serverEntry?, server?, runtime?, languages?, runtimePath? })` is the
 Vite plugin over an application (`packages/vite/src/plugin.ts`), the only one since the old
 compiler's plugin was deleted (2026-11-17, `../decisions.md`). `server` is the server-only folder,
 and must be given: no folder is server-only by its name (the old plugin assumed `server`). The
@@ -251,7 +251,7 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
 - **Loading:** every module the program compiled is loaded from its output with its source map:
   the client program for the `client` environment, the server's for `ssr`. A relative import from a
   compiled module is probed as the compiler probes it, which finds modules that exist only in the
-  build (`./.memoized/…`, companion outputs).
+  build (`./.auwla/…`, companion outputs).
 - **Aliases** (`@/label`) are resolved by Vite (`host.ts`): a resolved file under the root that
   is source is compiled; a package or a virtual module is left to Vite.
 - **Paths:** a Windows short name in an id (`C:\Users\THEOPH~1\…`) is spelled out before the id is
@@ -268,7 +268,7 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   server folder, and new or deleted files are compiled again.
 - **Errors** go to Vite's overlay with file, line and column; the fix sends an update even when its
   output is the one before the error.
-- **Delivery and the server:** the server's delivery module is `virtual:memoized-dom/integration`.
+- **Delivery and the server:** the server's delivery module is `virtual:auwla/integration`.
   In development it is the Vite half (`fullstack.ts`): the page from Vite's transformed
   `index.html`, the client's files through Vite. After a build it is the compiler's
   `deliveryModule` (`server.md`, "Delivery and runtimes") with the client's `base`, assets folder,
@@ -278,8 +278,8 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   `buildApp` and the native dev launcher (`dev.ts`, which re-imports the server after an edit) are
   Vite's, through the plugin's `api`.
 - The declaration files (`server-functions.d.ts`, `routes.d.ts`, `server-config.d.ts` in
-  `.memoized/`) are written after each build and update from the compiler's `declarationFiles`
-  (`server.md`); `memoized-dom types` asks the plugin to build for it.
+  `.auwla/`) are written after each build and update from the compiler's `declarationFiles`
+  (`server.md`); `auwla types` asks the plugin to build for it.
 - **Styles in development:** a page the server renders links the stylesheets every page needs in its
   head, through the document (`dev-assets.ts`), and a lazy route's own (`routeStylesheets`, "Lazy
   route stylesheets" below) only on that route's pages: they go to the server as the dev delivery's
@@ -295,9 +295,9 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   transform, which would ask for React. The old plugin served what it could reach from the module
   asked for; the compiler builds from the configured entry.
 - `packages/vite`'s `dist` imports the compiler's own built `dist` ("Package build"), so the
-  `memoized-dom` command line, which always runs Vite under Node, works once the packages are built
+  `auwla` command line, which always runs Vite under Node, works once the packages are built
   (`bun run build`). Until 2026-11-16 it bundled a private copy, which would have given JSX+
-  (loading the compiler's `analysis` entry) a second `CompileError` class. `memoized-dom package`
+  (loading the compiler's `analysis` entry) a second `CompileError` class. `auwla package`
   is the compiler's `packageLibrary`.
 - **Native packages** are found and resolved by the project (`fileSystemHost`, "Native packages"
   below); the plugin only keeps them out of prebundling and SSR externals, allows a linked
@@ -340,7 +340,7 @@ files. `fileSystemHost` resolves a bare import through `project/packages/native.
 
 - Node's lookup from the importing file's real folder, so two installed copies at two paths are two
   modules, and a package two packages share through one hoisted copy is one.
-- An installed package is native when its `package.json` has `"memoized-dom": { "source": true }`;
+- An installed package is native when its `package.json` has `"auwla": { "source": true }`;
   its `exports` map (`default` or `import`) names the source file of each public import.
 - A linked package is one outside any `node_modules` with a `.lib.config.ts` saying `source: true`;
   its `entry` and `subpaths` name the public imports, so a stale `dist` is never what compiles.
@@ -367,13 +367,13 @@ the package, a project-only `#x`), compiles the package once with the compiler s
 compile is never published, adds the framework packages the compiled output imports as peers, and
 generates the `package.json` with `exports` pointing at the source and the marker. Declarations
 come from the package's own `tsc` (`project/packages/declarations.ts`). The framework's JSX types
-are `src/jsx-types.ts` (`@memoized-dom/compiler/jsx`), TypeScript source: a declaration file in the
+are `src/jsx-types.ts` (`@auwla/compiler/jsx`), TypeScript source: a declaration file in the
 staging folder imports them by their `node_modules` path, so `tsc` reads them as a library's
 instead of emitting them outside `rootDir`. Until 2026-11-18 it looked for the old compiler's
 `dist/jsx-types.d.ts`, which went with it, and `native-package.test.ts` caught it. The result is written to a
-staging folder under `.memoized/` and moved into `outDir` once complete. It publishes source only:
+staging folder under `.auwla/` and moved into `outDir` once complete. It publishes source only:
 a config without `source: true`, or with an option describing compiled output, is refused.
-`cli.ts package` runs it, and `memoized-dom package` (`packages/vite/src/cli.ts`) hands every
+`cli.ts package` runs it, and `auwla package` (`packages/vite/src/cli.ts`) hands every
 `source: true` config to it.
 
 **Where they go** (the user's direction, `decisions.md` 2026-11-12): each is built in the project
@@ -390,14 +390,14 @@ the same way and none drifts. A plugin keeps only what is its tool's:
 
 ## Bun
 
-`memoizedDom({ client, server?, target?, delivery?, root?, ...options })` (`project/bun.ts`) is a
+`auwla({ client, server?, target?, delivery?, root?, ...options })` (`project/bun.ts`) is a
 Bun plugin over an application (`server.md`), for `Bun.build` and for Bun's runtime (`Bun.plugin`):
 
 ```ts
-await Bun.build({ entrypoints: ['./src/main.ts'], plugins: [memoizedDom({ client: './src/main.ts' })] });
+await Bun.build({ entrypoints: ['./src/main.ts'], plugins: [auwla({ client: './src/main.ts' })] });
 await Bun.build({
   entrypoints: ['./server.ts'], target: 'bun',
-  plugins: [memoizedDom({ client: './src/main.ts', server: { entry: './server.ts', folder: './server' }, target: 'server', delivery })],
+  plugins: [auwla({ client: './src/main.ts', server: { entry: './server.ts', folder: './server' }, target: 'server', delivery })],
 });
 ```
 
@@ -408,22 +408,22 @@ await Bun.build({
   names it (`createProject`), so before 2026-11-16 a reused plugin built the old sources on every
   `Bun.build` after the first: a watching build never saw an edit (test: `bun.test.ts`, "builds
   after an edit").
-- Each `memoizedDom` plugin has an application of its own, and its build compiles both programs.
-  `memoizedDomApplication(options)` makes one application for several builds of the same app,
+- Each `auwla` plugin has an application of its own, and its build compiles both programs.
+  `auwlaApplication(options)` makes one application for several builds of the same app,
   compiled once: `app.build()` (whose `declarations` a caller can write), `app.plugin('client')`
   and `app.plugin('server')`. Its plugins never compile again by themselves; `app.rebuild()` does.
   `app.rebuild(changed)` is given the files that changed, relative to `root`, and reads only those
   again (the application's `update`); `app.rebuild()` reads every file again. The delivery module is the server program's alone, so one application with it serves both. The
   server pages example's preview compiled the app three times per start before (2026-11-16).
 - A compiled module's code goes to Bun as JavaScript with its source map inline.
-- Modules that exist only in the build (companion outputs such as `./App.mmd.tsx`, the generated
-  `.memoized/` modules) are resolved by the plugin, probing a relative import as the compiler does,
+- Modules that exist only in the build (companion outputs such as `./App.aw.tsx`, the generated
+  `.auwla/` modules) are resolved by the plugin, probing a relative import as the compiler does,
   since generated imports leave out the extension. A module the program does not reach (a
   package, a file-backed stylesheet) is left to Bun. A source language's generated
   CSS companion comes from the program's `css` map and uses Bun's CSS loader;
   its relative imports and URLs stay relative to the owning module's directory.
 - `delivery` is the source of the server's delivery module (the page's document and its assets),
-  served as `./.memoized/delivery.ts`, so its own imports resolve from the app's folder.
+  served as `./.auwla/delivery.ts`, so its own imports resolve from the app's folder.
 - A compile error fails the build, with its module in Bun's log.
 
 ## Command line
@@ -453,14 +453,14 @@ bun packages/compiler/src/project/cli.ts package [--root packages/kit] [--config
 - **With a server:** the client in `<out>/client`, then the server in `<out>/server.js`, whose
   delivery module serves the built page as the document (or a generated page with the
   `<!--ssr-outlet-->` marker when there is no `index.html`) and the client's files through
-  `@memoized-dom/adapters/bun`. `bun dist/server.js` runs it, as in `docs/09-ssr.md`.
+  `@auwla/adapters/bun`. `bun dist/server.js` runs it, as in `docs/09-ssr.md`.
 
 ## Diagnostics
 
 `diagnoseModules(modules, options)` (`project/diagnose.ts`, 2026-11-17) compiles the modules and
-returns the error that stops them: its message without the `memo-dom:` prefix, the module it names
+returns the error that stops them: its message without the `auwla:` prefix, the module it names
 and a one-based line and column, under the code `COMPILER_DIAGNOSTIC_CODE` (98000) and the source
-`memoized-dom`. A failure inside the compiler comes back without a place, so an editor still shows
+`auwla`. A failure inside the compiler comes back without a place, so an editor still shows
 something. The TypeScript language service (`packages/language-service`) shows it in the editor and
 only maps the place onto its own positions: the smallest node there, a whole JSX attribute for its
 name, a whole element for its opening tag.
@@ -490,7 +490,7 @@ runtime has optimized it. So what the compiler does on each compile still counts
   output the full pass gave (fresh nodes, none shared, no origins).
 - **JSX+ forked CSS Tree's grammar when it loaded** (~50 ms), for apps with no `<style>` too. The
   fork is made on the first stylesheet parsed (`jsx-plus/src/styles/syntax.ts`).
-- **The server pages preview compiled its app three times** (`memoizedDomApplication`, "Bun").
+- **The server pages preview compiled its app three times** (`auwlaApplication`, "Bun").
 
 Median of seven fresh processes, first compile and later compile: team 414 → 308 ms and
 223 → 119 ms; notes 173 → 147 ms and 48 → 36 ms; task board 279 → 207 ms and 94 → 58 ms. Every

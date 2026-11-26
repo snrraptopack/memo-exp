@@ -9,11 +9,11 @@ before JavaScript loads. `mount` then *adopts* that markup — no re-render.
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts',
       serverEntry: 'server.ts',   // one new line
       runtime: 'bun',
@@ -44,7 +44,7 @@ is a template error.
 
 ```ts
 // server.ts
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 import { App } from './src/App';
 
 const define = createDefine();
@@ -60,7 +60,7 @@ receive rendered HTML plus a hydration payload; generated assets are served
 separately. `src/main.ts` doesn't change:
 
 ```ts
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 mount('root', App);   // detects the server markup and hydrates
@@ -76,8 +76,8 @@ For a Bun production target, add its start command:
 ```json
 {
   "scripts": {
-    "dev": "memoized-dom dev",
-    "build": "memoized-dom build",
+    "dev": "auwla dev",
+    "build": "auwla build",
     "start": "bun dist/server.js"
   }
 }
@@ -107,19 +107,19 @@ You do not import a Bun or Node adapter in `server.ts`: the generated host
 helpers are bundled into the server output. Keep the server and backend
 packages your own entry imports as production dependencies.
 
-For Node, select `runtime: 'node'` and use `memoized-dom dev`,
-`memoized-dom build`, and `node dist/server.js`. The launcher runs in Node
+For Node, select `runtime: 'node'` and use `auwla dev`,
+`auwla build`, and `node dist/server.js`. The launcher runs in Node
 by default; the package's Node engine requirement applies. Bun/Node development
 uses the launching runtime, while `runtime` selects the production target.
 
 ## Using Hono in the same entry
 
-Hono can own backend routes and delegate remaining requests to Memoized DOM:
+Hono can own backend routes and delegate remaining requests to Auwla:
 
 ```ts
 // server.ts (Bun or Node)
 import { Hono } from 'hono';
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 import { App } from './src/App';
 
 const define = createDefine();
@@ -142,12 +142,12 @@ Use the normal `vite.config.ts`:
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
-import { cloudflare } from '@memoized-dom/vite/cloudflare';
+import auwla from '@auwla/vite';
+import { cloudflare } from '@auwla/vite/cloudflare';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts', serverEntry: 'server.ts', runtime: 'cloudflare',
     }),
     cloudflare(),
@@ -176,7 +176,7 @@ Native Worker objects with `fetch(request, env, executionCtx)` also work, and
 their additional Worker handlers remain on the export. Backend dependencies
 must support Workers; Bun APIs are available only on the Bun host.
 
-Run `memoized-dom dev` and `memoized-dom build` with Node. Use `vite preview`
+Run `auwla dev` and `auwla build` with Node. Use `vite preview`
 for the built Worker locally and `wrangler deploy` to deploy it. The same
 backend entry runs in development and production, with automatic SSR and
 client assets. Server, SSR, server-function, and browser hot updates use the
@@ -188,7 +188,7 @@ when `serverEntry` is configured. Outside the plugin, add one import to the
 client entry:
 
 ```ts
-import '@memoized-dom/runtime/hydrate';
+import '@auwla/runtime/hydrate';
 ```
 
 If server markup is found without the hydration runtime installed, `mount`
@@ -251,7 +251,7 @@ Buffered delivery waits for a `stream` render's data like `resolve`.
 
 `mount(target, component, options?)` has these paths:
 
-1. **Server markup present** (the `data-mmd-root` marker matches the
+1. **Server markup present** (the `data-aw-root` marker matches the
    component) → **hydrate**: adopt existing nodes, attach handlers,
    restore the embedded payload. Nothing is rebuilt.
 2. **No server markup** → plain client mount, same as always.

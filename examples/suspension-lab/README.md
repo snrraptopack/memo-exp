@@ -1,6 +1,6 @@
 # Suspension Lab
 
-A routed mixed-frontend application for comparing Memoized DOM's two initial
+A routed mixed-frontend application for comparing Auwla's two initial
 data reveal strategies.
 
 `SuspensionLabApp.tsx` owns only the persistent shell. The linked
@@ -20,7 +20,7 @@ The in-app Fetch-compatible transport returns ordinary `Response` objects after
 deterministic delays of 0.9 s, 2.1 s, and 3.4 s.
 
 ```bash
-MMD_EXAMPLE=suspension-lab/main.ts bun run example:dev
+AUWLA_EXAMPLE=suspension-lab/main.ts bun run example:dev
 ```
 
 Then open `/suspension-lab/`.

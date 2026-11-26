@@ -145,7 +145,7 @@ function withAmbientDataImports(source: string, path: string): string {
   // A module that assigns the global itself keeps it.
   for (const name of written) names.delete(name);
   if (names.size === 0) return source;
-  return `${source}\nimport { ${[...names].sort().join(', ')} } from '@memoized-dom/data';\n`;
+  return `${source}\nimport { ${[...names].sort().join(', ')} } from '@auwla/data';\n`;
 }
 
 export function toReference(source: string, path: string, runtimeUrl: string): string {

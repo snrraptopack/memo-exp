@@ -1,9 +1,9 @@
-# @memoized-dom/language-service
+# @auwla/language-service
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-TypeScript editor diagnostics and code fixes for memoized-dom. Compiler errors
-come from `@memoized-dom/compiler`'s structured graph diagnostic API, so the
+TypeScript editor diagnostics and code fixes for auwla. Compiler errors
+come from `@auwla/compiler`'s structured graph diagnostic API, so the
 editor, Vite overlay, and direct compiler report the same restrictions.
 Compiler diagnostics preserve the authored ESTree start/end range, so route
 attributes, invalid writes, and other failures are underlined at their actual
@@ -15,10 +15,10 @@ Add the plugin to the application `tsconfig.json`:
 {
   "compilerOptions": {
     "jsx": "preserve",
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "plugins": [
       {
-        "name": "@memoized-dom/language-service"
+        "name": "@auwla/language-service"
       }
     ]
   }
@@ -36,7 +36,7 @@ checks their context, transported parameters, middleware, validation schema,
 and result without a language-service-only annotation overlay.
 
 The first diagnostic suggests `const` for initialized `let` bindings that are
-never reassigned. Its message explains that memoized-dom reactivity follows
+never reassigned. Its message explains that auwla reactivity follows
 reads and writes rather than declaration keywords; `const` arrays and objects
 can still mutate their contents. The editor fix changes only the declaration
 keyword.

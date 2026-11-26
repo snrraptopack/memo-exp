@@ -14,16 +14,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect } from 'bun:test';
 import { compileModules } from '../../compiler/src';
-import type { ApplicationRuntime } from '@memoized-dom/runtime';
+import type { ApplicationRuntime } from '@auwla/runtime';
 import {
   createDataRuntime,
   setActiveDataRuntime,
-} from '@memoized-dom/data';
+} from '@auwla/data';
 import {
   createMemoryRouteHistory,
   createRouteRuntime,
   setActiveRouteRuntime,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import { renderToString, type RenderOptions } from '../src/index';
 import { renderWithDom, syncBooleanAttributes } from '../src/dom';
 
@@ -45,9 +45,9 @@ export async function compileFixture(
   const outputPath = join(outDir, `${name}.compiled.ts`);
   const output = compileModules(
     { [`./${name}.tsx`]: source,
-      './main.ts': `import {mount} from '@memoized-dom/runtime';import {${root}} from './${name}';mount('root',${root});` },
+      './main.ts': `import {mount} from '@auwla/runtime';import {${root}} from './${name}';mount('root',${root});` },
     {
-      runtimePath: '@memoized-dom/runtime',
+      runtimePath: '@auwla/runtime',
       ...compilerOptions,
     },
   );

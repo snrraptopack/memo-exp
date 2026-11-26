@@ -15,7 +15,7 @@ export function checkServerFunctionArguments(path: string, values: Record<string
       ? 'it in a form instead: `<form action={…}>`, or `$forms`'
       : loss.instead;
     throw new TypeError(
-      `memo-dom: ${path} was called with ${loss.kind} at ${loss.path}, which JSON can't send whole. Send ${instead}.`,
+      `auwla: ${path} was called with ${loss.kind} at ${loss.path}, which JSON can't send whole. Send ${instead}.`,
     );
   }
 }

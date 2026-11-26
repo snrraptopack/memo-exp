@@ -5,15 +5,15 @@ import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 import { closeBrowser } from '../../../test-support/browser';
-import memoizedDom from '../src';
+import auwla from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 import { waitFor } from '../../../test-support/helpers';
 
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 const app = `import {getBoard} from '#server-functions';export function App(){const board=getBoard();return <main><h1>Recovery</h1>{board}</main>}`;
 const board = (label: string) => `export function Board(){return <section data-board>${label}</section>}`;
-const backend = `import {ready} from './server/health';import {serve} from '@memoized-dom/server';import {define} from './server/define';import {App} from './src/App';if(!ready)throw new Error('Not ready');const app=serve({define});app.ssr(App);export default app;`;
+const backend = `import {ready} from './server/health';import {serve} from '@auwla/server';import {define} from './server/define';import {App} from './src/App';if(!ready)throw new Error('Not ready');const app=serve({define});app.ssr(App);export default app;`;
 
 async function project(): Promise<string> {
   const parent = resolve(import.meta.dirname, 'fixtures/out');
@@ -21,11 +21,11 @@ async function project(): Promise<string> {
   const root = await mkdtemp(resolve(parent, 'dev-recovery-'));
   const files: Record<string, string> = {
     'index.html': '<!doctype html><html><head><link rel="icon" href="data:,"></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>',
-    'src/main.ts': `import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
+    'src/main.ts': `import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);`,
     'src/App.tsx': app,
     'server/Board.tsx': board('Before'),
     'server/health.ts': 'export const ready=true;',
-    'server/define.ts': `import {createDefine} from '@memoized-dom/server';export const define=createDefine();export {page} from '@memoized-dom/server';`,
+    'server/define.ts': `import {createDefine} from '@auwla/server';export const define=createDefine();export {page} from '@auwla/server';`,
     'server/functions/boards.tsx': `import {define,page} from '../define';import {Board} from '../Board';export const getBoard=define.function({async get(){return page(<Board/>);}});`,
     'server.ts': backend,
   };
@@ -38,15 +38,15 @@ async function project(): Promise<string> {
 
 function start(root: string): Promise<NativeDevServer> {
   return createDevServer({ root, configFile: false, logLevel: 'silent',
-    plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+    plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
     server: { host: '127.0.0.1', port: 0 } });
 }
 
 async function startNode(root: string): Promise<Pick<NativeDevServer, 'origin' | 'close'>> {
-  await writeFile(resolve(root, 'launch.mjs'), `import {createDevServer} from '@memoized-dom/vite/dev';
-    import memoizedDom from '@memoized-dom/vite';
+  await writeFile(resolve(root, 'launch.mjs'), `import {createDevServer} from '@auwla/vite/dev';
+    import auwla from '@auwla/vite';
     const dev=await createDevServer({root:import.meta.dirname,configFile:false,logLevel:'silent',
-      plugins:[memoizedDom({clientEntry:'src/main.ts',serverEntry:'server.ts',server:'server',runtime:'node'})],server:{host:'127.0.0.1',port:0}});
+      plugins:[auwla({clientEntry:'src/main.ts',serverEntry:'server.ts',server:'server',runtime:'node'})],server:{host:'127.0.0.1',port:0}});
     console.log(JSON.stringify({origin:dev.origin}));
     process.on('SIGTERM',async()=>{await dev.close();process.exit(0)});`);
   const child = spawn('node', [resolve(root, 'launch.mjs')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

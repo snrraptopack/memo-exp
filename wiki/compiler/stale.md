@@ -25,13 +25,13 @@ The report names the value, its component and file, what it holds and what it sh
 what it reads:
 
 ```
-[memoized-dom] `open` in App (./App.tsx) is out of date.
+[auwla] `open` in App (./App.tsx) is out of date.
 It holds 2 items, but computing it again gives 1 item.
 Nothing it reads (`rows`) reported a change, so it didn't update.
 …
 ```
 
-`globalThis.__MEMOIZED_DOM_STALE_CHECKS__ = false` turns the checks off.
+`globalThis.__AUWLA_STALE_CHECKS__ = false` turns the checks off.
 
 ## What is registered
 

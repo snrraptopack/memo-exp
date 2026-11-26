@@ -7,7 +7,7 @@
  */
 
 interface AdoptedFragmentHolder {
-  __mmdAdoptedChildren?: readonly Node[];
+  __awAdoptedChildren?: readonly Node[];
 }
 
 export function rootNodes(root: Node): Node[] {
@@ -15,11 +15,11 @@ export function rootNodes(root: Node): Node[] {
   if (
     typeof root === 'object' &&
     root !== null &&
-    '__mmdAdoptedChildren' in root
+    '__awAdoptedChildren' in root
   ) {
     const holder = root as AdoptedFragmentHolder;
-    if (holder.__mmdAdoptedChildren !== undefined) {
-      return [...holder.__mmdAdoptedChildren];
+    if (holder.__awAdoptedChildren !== undefined) {
+      return [...holder.__awAdoptedChildren];
     }
   }
   return Array.from(root.childNodes);

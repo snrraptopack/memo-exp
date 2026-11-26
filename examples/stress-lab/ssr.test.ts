@@ -4,14 +4,14 @@ import { afterEach, expect, it } from 'bun:test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { compileModules } from '@memoized-dom/compiler';
-import { render } from '@memoized-dom/server';
-import { mount, type MountedApplication } from '@memoized-dom/runtime';
-import '@memoized-dom/runtime/hydrate';
+import { compileModules } from '@auwla/compiler';
+import { render } from '@auwla/server';
+import { mount, type MountedApplication } from '@auwla/runtime';
+import '@auwla/runtime/hydrate';
 import { stubGlobal, unstubAllGlobals, waitFor } from '../../test-support/helpers';
 
 const source = `
-  import { $fetch, $track, Group } from '@memoized-dom/data';
+  import { $fetch, $track, Group } from '@auwla/data';
   function Loading() { return <p class="loading">Loading…</p>; }
   function Failed({ error, retry }) { return <p class="failed">{error.message}<button class="retry" onClick={retry}>Retry</button></p>; }
 
@@ -66,7 +66,7 @@ const app: Record<string, Component> = {};
 for (const root of ['Profile', 'Rows', 'Editor', 'Broken', 'Inline']) {
   const output = join(outDir, `ssr-${root}.compiled.ts`);
   writeFileSync(output, compileModules({
-    './main.ts': `import { mount } from '@memoized-dom/runtime'; import { ${root} } from './app'; mount('root', ${root});`,
+    './main.ts': `import { mount } from '@auwla/runtime'; import { ${root} } from './app'; mount('root', ${root});`,
     './app.tsx': source,
   }, {})['./app.tsx']!);
   app[root] = (await import(pathToFileURL(output).href) as Record<string, Component>)[root]!;

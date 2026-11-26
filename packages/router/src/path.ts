@@ -1,5 +1,5 @@
 /**
- * @fileoverview Path manipulation, pattern validation, and template interpolation for @memoized-dom/router.
+ * @fileoverview Path manipulation, pattern validation, and template interpolation for @auwla/router.
  *
  * Implements high-throughput URL pattern matching and path interpolation:
  * - Pre-compiled regex and chunked template caches.
@@ -114,7 +114,7 @@ export function normalizeRoutePath(path: string): string {
   return normalized;
 }
 
-const RELATIVE_ROUTE_ORIGIN = 'http://memoized-dom.relative';
+const RELATIVE_ROUTE_ORIGIN = 'http://auwla.relative';
 const RELATIVE_ROUTE_URL = new URL(RELATIVE_ROUTE_ORIGIN);
 
 /**

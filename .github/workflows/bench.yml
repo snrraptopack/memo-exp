@@ -4,7 +4,7 @@
 #   gh run download <id> --repo amiheretheophilus/auwla -n bench-results
 #
 # A shared runner is noisier than the benchmark VM. Compare columns within one
-# run (memoized-dom against vanilla JS, Octane's frameworks, or `before_ref`
+# run (auwla against vanilla JS, Octane's frameworks, or `before_ref`
 # side by side), not numbers across runs.
 name: bench
 

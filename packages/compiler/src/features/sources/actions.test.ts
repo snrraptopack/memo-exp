@@ -8,7 +8,7 @@ function compile(source: string, modules: Record<string, string> = {}): void {
 describe('action execution contracts', () => {
   it('rejects a known action before component setup can dispatch it', () => {
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       export function App() {
         const saved = $fetch('/save', { method: 'POST' });
@@ -19,12 +19,12 @@ describe('action execution contracts', () => {
 
   it('rejects module actions and follows called local helpers', () => {
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
       const saved = $fetch('/save', { method: 'DELETE' });
     `)).toThrow('DELETE action');
 
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       function save() {
         return $fetch('/save', { method: 'PATCH' });
@@ -39,7 +39,7 @@ describe('action execution contracts', () => {
 
   it('rejects an action inside a body if and a destructuring default', () => {
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       export function App(props) {
         if (props.ready) {
@@ -50,7 +50,7 @@ describe('action execution contracts', () => {
     `)).toThrow('PUT action');
 
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       export function App(props) {
         const { saved = $fetch('/save', { method: 'POST' }) } = props;
@@ -69,14 +69,14 @@ describe('action execution contracts', () => {
       }
     `, {
       './client.ts': `
-        import { $fetch } from '@memoized-dom/data';
+        import { $fetch } from '@auwla/data';
         export const save = () => $fetch('/save', { method: 'POST' });`,
     })).toThrow('`save` is a POST action');
   });
 
   it('allows event and effect actions without treating callback creation as invocation', () => {
     compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       function save() {
         return $fetch('/save', { method: 'POST' });
@@ -92,7 +92,7 @@ describe('action execution contracts', () => {
 
   it('keeps unknown methods opaque and permits paused requests', () => {
     expect(() => compile(`
-      import { $fetch } from '@memoized-dom/data';
+      import { $fetch } from '@auwla/data';
 
       export function App() {
         const unknown = $fetch('/data', { method });

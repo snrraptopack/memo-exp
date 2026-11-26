@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 import { sizeFixtures } from './fixtures';
 import { compilerBaseline } from './compiler-baseline';
 
@@ -16,7 +16,7 @@ const reference=args.find(arg=>arg.startsWith('--before-ref='))?.slice(13);
 const baseline=reference===undefined?undefined:execFileSync('git',['rev-parse','--verify','--end-of-options',`${reference}^{commit}`],{cwd:repository,encoding:'utf8'}).trim();
 if(baseline!==undefined && !/^[a-f0-9]{40,64}$/.test(baseline)) throw new Error('Invalid compiler baseline');
 const output = resolve(import.meta.dirname, baseline?`dist/html-before-${baseline.slice(0,8)}`:'dist/html');
-let compilerPlugin=memoizedDom;
+let compilerPlugin=auwla;
 if(baseline) {
   compilerPlugin=await compilerBaseline(repository,baseline,resolve(output,'compiler-baseline'));
 }
@@ -86,10 +86,10 @@ const selected=new Set(args.filter(arg=>arg.startsWith('--fixture=')).map(arg=>a
 for(const name of selected) if(!Object.hasOwn(fixtures,name)) throw new Error(`Unknown fixture ${name}`);
 for (const [name, sources] of Object.entries(fixtures)) {
   if(selected.size && !selected.has(name)) continue;
-  const root = await mkdtemp(join(tmpdir(), 'memoized-dom-html-audit-'));
+  const root = await mkdtemp(join(tmpdir(), 'auwla-html-audit-'));
   try {
     const authored = { ...sources,
-      './main.ts': `import {mount} from '@memoized-dom/runtime';import {App} from './App';mount('root',App);`,
+      './main.ts': `import {mount} from '@auwla/runtime';import {App} from './App';mount('root',App);`,
       './index.html': '<!doctype html><html><head><title>Bundle audit</title></head><body><div id="root"></div><script type="module" src="./main.ts"></script></body></html>',
     };
     for (const [file, code] of Object.entries(authored)) {
@@ -98,7 +98,7 @@ for (const [name, sources] of Object.entries(fixtures)) {
       await writeFile(path, code);
     }
     const result = await build({ root, configFile: false, logLevel: 'silent',
-      resolve: { alias: { '@memoized-dom/runtime': resolve(repository, 'packages/runtime/dist/index.js') } },
+      resolve: { alias: { '@auwla/runtime': resolve(repository, 'packages/runtime/dist/index.js') } },
       plugins: [compilerPlugin({ clientEntry: 'main.ts' })], build: { write: false },
     });
     const files = (Array.isArray(result) ? result : [result]).flatMap(result => result.output);
@@ -111,7 +111,7 @@ for (const [name, sources] of Object.entries(fixtures)) {
     if (name.startsWith('mixed-') || name.startsWith('bindings-') || name.startsWith('conditions-') || name.startsWith('list-') || name.startsWith('empty-todo-') || name.startsWith('future-composition-') || name.startsWith('future-markup-') || name==='input-list' || name.endsWith('-counter')) {
       // Same authored graph through the ordinary JS-entry DOM creation target.
       const creation = await build({root,configFile:false,logLevel:'silent',
-        resolve:{alias:{'@memoized-dom/runtime':resolve(repository,'packages/runtime/dist/index.js')}},
+        resolve:{alias:{'@auwla/runtime':resolve(repository,'packages/runtime/dist/index.js')}},
         plugins:[compilerPlugin({clientEntry:'main.ts'})],
         build:{write:false,rollupOptions:{input:resolve(root,'main.ts')}},
       });

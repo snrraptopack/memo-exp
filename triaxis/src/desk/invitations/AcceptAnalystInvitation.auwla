@@ -1,5 +1,5 @@
 import { acceptAnalystInvitation, memberLogin, signUp } from '#server-functions';
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 import { viewAnalystInvitation } from '#server/staff/invitations/invitations';
 import { AuthSplit } from '../../auth/AuthSplit.auwla';
 import { PasswordField } from '../../auth/PasswordField.auwla';

@@ -61,8 +61,8 @@ describe('a connection that goes quiet without closing', () => {
     const opened: { url: string; heartbeat: string }[] = [];
     const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (input, init) => {
       const url = String(input);
-      if (url.endsWith('/_memoized/live') && !shared) return new Response(null, { status: 404 });
-      const body = url.endsWith('/_memoized/live') ? JSON.parse(String(init?.body)) : undefined;
+      if (url.endsWith('/_aw/live') && !shared) return new Response(null, { status: 404 });
+      const body = url.endsWith('/_aw/live') ? JSON.parse(String(init?.body)) : undefined;
       if (body?.session) return new Response(null, { status: 204 });
       opened.push({ url, heartbeat: '30' });
       const count = opened.length;
@@ -72,7 +72,7 @@ describe('a connection that goes quiet without closing', () => {
           + `event: value\ndata: ${JSON.stringify({ sub: body.subscribe[0].id, value: { count }, seq: 1, stamp: { epoch: 'e', key: '["q"]', revision: count } })}\n\n`;
       return new Response(new ReadableStream<Uint8Array>({ start(controller) {
         controller.enqueue(new TextEncoder().encode(lines));
-      } }), { headers: { 'content-type': 'text/event-stream', 'x-mmd-heartbeat': '30', ...(body === undefined ? {} : { 'x-mmd-multiplex': '1' }) } });
+      } }), { headers: { 'content-type': 'text/event-stream', 'x-aw-heartbeat': '30', ...(body === undefined ? {} : { 'x-aw-multiplex': '1' }) } });
     } });
     runtimes.push(runtime);
     const read = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/q', {}, 'live')) as unknown as FetchResource<{ count: number }>;

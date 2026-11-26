@@ -5,10 +5,10 @@
     "moduleResolution": "Bundler",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "preserve",
-    "jsxImportSource": "@memoized-dom/compiler",
+    "jsxImportSource": "@auwla/compiler",
     "strict": true,
     "noEmit": true,
-    "types": ["@memoized-dom/compiler/jsx", "vite/client"]
+    "types": ["@auwla/compiler/jsx", "vite/client"]
   },
   "include": ["src", "vite.config.ts"]
 }

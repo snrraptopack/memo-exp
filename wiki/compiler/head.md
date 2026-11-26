@@ -22,7 +22,7 @@ function AnalysisPage() {
 
 - **Compiler** (`src/features/head/lower.ts`, exported by `src/features/head/index.ts`), at parse time after slots (`core/parse/index.ts`,
   `lowerMarkup`): `<head>…</head>` becomes `{$headValue(<>…</>)}`, `headValue` imported from
-  `@memoized-dom/runtime`. Only the tags are rewritten, so the content keeps its place and its
+  `@auwla/runtime`. Only the tags are rewritten, so the content keeps its place and its
   errors their positions. It is then a value its site shows like any other, so the tags follow
   what they read with nothing special in later stages.
 - **Runtime** (`runtime/src/head.ts`): the value's program builds the tags in a holder off the
@@ -30,7 +30,7 @@ function AnalysisPage() {
   block mounts, updates or goes away, the head is worked out again. Tags are keyed: `title`,
   `meta[name]`, `meta[property]`, `link[rel=canonical]`. For each key the block of the deepest
   component wins (entity depth), and of two at one depth the later one; other tags all show. In a
-  browser the winners are copied into `document.head`, marked `data-mmd-head`. `index.html`'s tag
+  browser the winners are copied into `document.head`, marked `data-aw-head`. `index.html`'s tag
   for a key a block sets is set aside, a comment keeping its place, and comes back when no block
   sets that key. Once no block is left, the next one reads the head afresh (after hot replacement,
   or another app in the runtime).
@@ -38,7 +38,7 @@ function AnalysisPage() {
   session reads the winners (`serverPageHead`), and the handler writes them before `</head>`, in
   both deliveries. Streaming waits only for that first render, which runs at once after
   preparation, so `$routed` data is in the title. The template's tag for a key the page sets is
-  moved into a `<template data-mmd-head-original>`, which the browser reads back as `index.html`'s
+  moved into a `<template data-aw-head-original>`, which the browser reads back as `index.html`'s
   originals, and the tags the server wrote are dropped there for the blocks' own copies.
 - **JSX+** (`jsx-plus/src/styles/scopes/markers.ts`): no scope attribute on `title`, `meta` or
   `link`. Head tags are never shown, so no style applies to them, and in a `<head>` block they

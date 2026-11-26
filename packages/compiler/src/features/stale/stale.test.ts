@@ -7,10 +7,10 @@ import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resetScheduler, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 
-const OPTIONS = { entries: ['./App.tsx'], staleChecks: true, runtimePath: '@memoized-dom/runtime/testing' } as const;
+const OPTIONS = { entries: ['./App.tsx'], staleChecks: true, runtimePath: '@auwla/runtime/testing' } as const;
 
 it('registers the derived values computed from their initializer alone', () => {
   const output = compileModules({
@@ -91,7 +91,7 @@ function checksDone(): Promise<void> {
 
 it('reports a derived value an unseen edit left out of date', async () => {
   const host = await mountApp(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     import { keep, editKept } from './outside.js';
     export function App() {
       const rows = [{ id: 1, done: false }, { id: 2, done: false }];
@@ -116,7 +116,7 @@ it('reports a derived value an unseen edit left out of date', async () => {
 
 it('stays quiet when every edit is seen, and for a value that reads chance', async () => {
   const host = await mountApp(`
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     export function App() {
       const rows = [{ id: 1, done: false }, { id: 2, done: false }];
       let clicks = 0;

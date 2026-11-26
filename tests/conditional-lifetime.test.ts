@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'bun:test';
-import { createCondRegion } from '@memoized-dom/runtime';
+import { createCondRegion } from '@auwla/runtime';
 
 afterEach(()=>document.body.replaceChildren());
 it('removes initial anchors when construction throws, including undefined',()=>{

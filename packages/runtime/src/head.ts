@@ -14,10 +14,10 @@
  * - what `index.html` has for a key is set aside while a block sets that key, and comes back
  *   when none does.
  *
- * In a browser the winners are copied into `document.head`, marked `data-mmd-head`. On a server
+ * In a browser the winners are copied into `document.head`, marked `data-aw-head`. On a server
  * nothing is copied: the render's winners are read once (`serverPageHead`) and written into the
- * page's head by `@memoized-dom/server`, which keeps the template's overridden tags in a
- * `<template data-mmd-head-original>` so the browser can bring them back.
+ * page's head by `@auwla/server`, which keeps the template's overridden tags in a
+ * `<template data-aw-head-original>` so the browser can bring them back.
  */
 import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
 import { getActiveEnvironment } from './kernel';
@@ -41,11 +41,11 @@ interface HeadStore {
   readonly places: Map<string, Comment>;
 }
 
-const MARK = 'data-mmd-head';
-const ORIGINAL = 'data-mmd-head-original';
+const MARK = 'data-aw-head';
+const ORIGINAL = 'data-aw-head-original';
 
 function store(): HeadStore {
-  return getExtensionStore('mmd:head', () => ({
+  return getExtensionStore('aw:head', () => ({
     blocks: new Set(), order: 0, copies: new Map(), originals: null, places: new Map(),
   }));
 }
@@ -137,7 +137,7 @@ function reconcile(state: HeadStore): void {
     show(state, head, key, source);
     const original = state.originals.get(key);
     if (original?.parentNode === head) {
-      const place = head.ownerDocument.createComment(`mmd-head ${key}`);
+      const place = head.ownerDocument.createComment(`aw-head ${key}`);
       head.insertBefore(place, original);
       head.removeChild(original);
       state.places.set(key, place);
@@ -194,7 +194,7 @@ function show(state: HeadStore, head: HTMLHeadElement, id: string | Element, sou
 
 /**
  * `index.html`'s keyed tags, as it was before any block: in the head, or kept by the server in a
- * `<template data-mmd-head-original>` because the page it rendered overrode them. The tags the
+ * `<template data-aw-head-original>` because the page it rendered overrode them. The tags the
  * server wrote for its render are dropped: the blocks show their own.
  */
 function readOriginals(head: HTMLHeadElement): Map<string, Element> {
@@ -229,7 +229,7 @@ export interface ServerHeadTag {
  * the render's application runtime, after the first render.
  */
 export function serverPageHead(): readonly ServerHeadTag[] {
-  const state = getActiveApplicationRuntime().state.extensions.get('mmd:head') as HeadStore | undefined;
+  const state = getActiveApplicationRuntime().state.extensions.get('aw:head') as HeadStore | undefined;
   if (state === undefined) return [];
   const { keyed, unkeyed } = chosen(state);
   return [

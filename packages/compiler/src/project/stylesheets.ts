@@ -53,7 +53,7 @@ export function stylesheetsOf(
  * The stylesheets each route component that loads with its route brings, by its key
  * (`CompiledProject.routeComponents`): those its module reaches that the rest of the program does
  * not. A browser gets them with the route's chunk; a page the server renders for that route links
- * them in its head, in development as in a build (`@memoized-dom/server`, `route-styles.ts`), so
+ * them in its head, in development as in a build (`@auwla/server`, `route-styles.ts`), so
  * another route's styles never apply to it. Undefined when no route component brings one.
  */
 export function routeStylesheetsOf(

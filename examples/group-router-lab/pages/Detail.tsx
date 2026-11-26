@@ -1,4 +1,4 @@
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 import { loadEntry } from '../data/entry';
 
 export function Detail() {

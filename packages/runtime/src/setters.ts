@@ -59,7 +59,7 @@ export interface SharedListener {
 }
 
 function sharedListener(batch: WriteBatch, event: string): SharedListener {
-  const key = `$mmd:${event}`;
+  const key = `$aw:${event}`;
   return {
     key,
     listener: batch.listener(function (this: Record<string, Function>, ...args: unknown[]) {

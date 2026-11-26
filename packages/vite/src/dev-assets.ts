@@ -5,7 +5,7 @@
  *
  * The eager ones go in every page's document (`configureDevelopmentDelivery`). Those a route
  * component brings go, by its key, to the server, which links them only on a page that renders
- * that route (`@memoized-dom/server`, `route-styles.ts`), as it does after a build.
+ * that route (`@auwla/server`, `route-styles.ts`), as it does after a build.
  */
 import { isAbsolute, relative, sep } from 'node:path';
 import type { ViteDevServer } from 'vite';

@@ -6,7 +6,7 @@ export function SuspensionLabApp() {
       <header class="lab-header">
         <a class="brand" route-to="/">
           <span class="brand-mark">M</span>
-          <span><strong>Suspension Lab</strong><small>Memoized DOM · ESTree</small></span>
+          <span><strong>Suspension Lab</strong><small>Auwla · ESTree</small></span>
         </a>
         <nav aria-label="Experiments">
           <a route-to="/colorless-tsx">TSX colorless</a>

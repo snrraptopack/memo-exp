@@ -12,7 +12,7 @@ const repository = resolve(import.meta.dirname, '../../..');
 const cli = join(repository, 'packages/vite/dist/cli.js');
 const plugin = pathToFileURL(join(repository, 'packages/vite/dist/index.js')).href;
 const workerPlugin = pathToFileURL(join(repository, 'packages/vite/dist/cloudflare.js')).href;
-const chrome = [process.env.MMD_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
+const chrome = [process.env.AUWLA_CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium']
   .find((path): path is string => !!path && existsSync(path));
 let fixture: string | undefined;
 let child: ChildProcess | undefined;
@@ -37,11 +37,11 @@ async function project(runtime: 'bun' | 'node' | 'cloudflare' | 'browser'): Prom
   await mkdir(parent, { recursive: true });
   fixture = await mkdtemp(join(parent, 'cli-'));
   await mkdir(join(fixture, 'src'));
-  await writeFile(join(fixture, 'src/main.ts'), `import { mount } from '@memoized-dom/runtime';
+  await writeFile(join(fixture, 'src/main.ts'), `import { mount } from '@auwla/runtime';
     import { App } from './App'; mount('root', App);`);
   await writeFile(join(fixture, 'src/App.tsx'), 'export function App() { return <h1>CLI fixture</h1>; }');
   await writeFile(join(fixture, 'index.html'), '<!doctype html><title>CLI fixture</title><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script>');
-  await writeFile(join(fixture, 'server.ts'), `import { createDefine, serve } from '@memoized-dom/server';
+  await writeFile(join(fixture, 'server.ts'), `import { createDefine, serve } from '@auwla/server';
     import { App } from './src/App';
     const app = serve({ define: createDefine() });
     app.get('/api/native', ({ platform }) => ({
@@ -52,11 +52,11 @@ async function project(runtime: 'bun' | 'node' | 'cloudflare' | 'browser'): Prom
     app.ssr(App);
     export default app;`);
   await writeFile(join(fixture, 'vite.config.mts'), `
-    import memoizedDom from ${JSON.stringify(plugin)};
+    import auwla from ${JSON.stringify(plugin)};
     ${runtime === 'cloudflare' ? `import { cloudflare } from ${JSON.stringify(workerPlugin)};` : ''}
     export default {
       root: import.meta.dirname, logLevel: 'error',
-      plugins: [memoizedDom({ clientEntry: 'src/main.ts',
+      plugins: [auwla({ clientEntry: 'src/main.ts',
         ${runtime === 'browser' ? '' : `serverEntry: 'server.ts', server: 'server', runtime: '${runtime}',`}
       }), ${runtime === 'cloudflare' ? `cloudflare({ config: { name: 'cli-fixture', compatibility_date: '2026-09-01' },
         inspectorPort: false, persistState: false, remoteBindings: false })` : ''}],
@@ -81,7 +81,7 @@ function launch(caller: 'bun' | 'node', root: string, args: string[] = []): { ou
 async function origin(log: ReturnType<typeof launch>, runtime: string): Promise<string> {
   let address = '';
   await waitFor(() => {
-    const match = log.output().match(new RegExp(`Memoized DOM \\(${runtime}\\): (http[^\\s]+)`));
+    const match = log.output().match(new RegExp(`Auwla \\(${runtime}\\): (http[^\\s]+)`));
     expect(match, log.output() + log.errors()).not.toBeNull();
     address = match![1]!;
   }, runtime === 'cloudflare' ? 90_000 : 60_000);
@@ -103,18 +103,18 @@ describe('consistent CLI launcher', () => {
       const page = await browser.newPage();
       const traces: string[] = [], errors: string[] = [];
       page.on('pageerror', error => errors.push(String(error)));
-      page.on('console', message => { if (message.text().startsWith('[memoized-dom:trace]')) traces.push(message.text()); });
+      page.on('console', message => { if (message.text().startsWith('[auwla:trace]')) traces.push(message.text()); });
       await page.goto(address, { waitUntil: 'networkidle0', timeout: 60_000 });
       await page.click('button');
       await page.waitForFunction(() => document.querySelector('button')!.textContent === '1');
       expect(traces).toEqual([]);
-      await page.evaluate(() => { (globalThis as typeof globalThis & { __MEMOIZED_DOM_TRACE__?: unknown }).__MEMOIZED_DOM_TRACE__ = { component: 'App' }; });
+      await page.evaluate(() => { (globalThis as typeof globalThis & { __AUWLA_TRACE__?: unknown }).__AUWLA_TRACE__ = { component: 'App' }; });
       await page.click('button');
       await page.waitForFunction(() => document.querySelector('button')!.textContent === '2');
       for (const stage of ['event-started', 'write-published', 'binding-evaluated', 'dom-write']) {
         expect(traces.some(message => message.includes(stage)), traces.join('\n')).toBe(true);
       }
-      await page.evaluate(() => { (globalThis as typeof globalThis & { __MEMOIZED_DOM_TRACE__?: unknown }).__MEMOIZED_DOM_TRACE__ = false; });
+      await page.evaluate(() => { (globalThis as typeof globalThis & { __AUWLA_TRACE__?: unknown }).__AUWLA_TRACE__ = false; });
       const count = traces.length;
       await page.click('button');
       await page.waitForFunction(() => document.querySelector('button')!.textContent === '3');
@@ -133,8 +133,8 @@ describe('consistent CLI launcher', () => {
     expect(scripts.length).toBeGreaterThan(0);
     for (const script of scripts) {
       const code = await readFile(join(assets, script), 'utf8');
-      expect(code).not.toContain('__MEMOIZED_DOM_TRACE__');
-      expect(code).not.toContain('memoized-dom:trace');
+      expect(code).not.toContain('__AUWLA_TRACE__');
+      expect(code).not.toContain('auwla:trace');
       expect(code).not.toContain('/diagnostics');
     }
   }, 90_000);
@@ -143,7 +143,7 @@ describe('consistent CLI launcher', () => {
     const manifest = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8'));
     expect(manifest.scripts.types).toBe('node packages/vite/dist/cli.js types --config examples/fullstack/vite.config.ts');
     for (const script of Object.values(manifest.scripts) as string[]) {
-      expect(script).not.toMatch(/\bmemoized-dom\s+(?:dev|build|types)\b/);
+      expect(script).not.toMatch(/\bauwla\s+(?:dev|build|types)\b/);
     }
     const root = await project('browser');
     await mkdir(join(root, 'packages/vite'), { recursive: true });
@@ -152,7 +152,7 @@ describe('consistent CLI launcher', () => {
     await writeFile(join(root, 'examples/fullstack/vite.config.ts'), "export { default } from '../../vite.config.mts';");
     await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: { types: manifest.scripts.types } }));
     await writeFile(join(root, 'src/App.tsx'), 'export function App() { return <main route="/fresh">Fresh checkout</main>; }');
-    expect(existsSync(join(root, 'node_modules/.bin/memoized-dom'))).toBe(false);
+    expect(existsSync(join(root, 'node_modules/.bin/auwla'))).toBe(false);
     child = spawn('bun', ['run', 'types'], {
       cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
@@ -162,15 +162,15 @@ describe('consistent CLI launcher', () => {
     child.on('error', error => { output += String(error); });
     await waitFor(() => expect(child!.exitCode, output).toBe(0), 30_000);
     expect(output).toContain('project types generated');
-    expect(await readFile(join(root, '.memoized/routes.d.ts'), 'utf8')).toContain('/fresh');
-    expect(existsSync(join(root, 'node_modules/.bin/memoized-dom'))).toBe(false);
+    expect(await readFile(join(root, '.auwla/routes.d.ts'), 'utf8')).toContain('/fresh');
+    expect(existsSync(join(root, 'node_modules/.bin/auwla'))).toBe(false);
     expect(existsSync(join(root, 'dist'))).toBe(false);
   }, 60_000);
 
   it.each(['node', 'bun'] as const)('generates project types from %s without starting a backend or emitting bundles', async caller => {
     const root = await project('node');
     await mkdir(join(root, 'server/functions'), { recursive: true });
-    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server';
+    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@auwla/server';
       export const define = createDefine<{ user: string }>();`);
     await writeFile(join(root, 'server/database.ts'), `import { define } from './define';
       export const database = define.service('database', () => { throw new Error('Services must not execute during types'); });`);
@@ -183,12 +183,12 @@ describe('consistent CLI launcher', () => {
     await writeFile(join(root, 'src/Story.tsx'), 'export function Story() { return <p>Story page</p>; }');
     await writeFile(join(root, 'src/Custom.tsx'), 'export function Custom() { return <p>Custom resolved page</p>; }');
     await writeFile(join(root, 'server.ts'), 'throw new Error("Backend must not execute during types");');
-    await writeFile(join(root, 'vite.config.mts'), `import memoizedDom from ${JSON.stringify(plugin)};
+    await writeFile(join(root, 'vite.config.mts'), `import auwla from ${JSON.stringify(plugin)};
       export default {
         root: import.meta.dirname, logLevel: 'error',
         resolve: { alias: { '@views': import.meta.dirname + '/src' } },
         optimizeDeps: { include: ['not-installed-optimizer-dependency'] },
-        plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' }), {
+        plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' }), {
           name: 'assert-types-only',
           resolveId(id) { if (id === 'custom:view') return import.meta.dirname + '/src/Custom.tsx'; },
           configureServer() { throw new Error('Types must not configure a dev server'); },
@@ -198,11 +198,11 @@ describe('consistent CLI launcher', () => {
     const log = launch(caller, root, ['types', '--config', 'vite.config.mts']);
     await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(0), 30_000);
     expect(log.output()).toContain('project types generated');
-    const declaration = join(root, '.memoized/server-functions.d.ts');
+    const declaration = join(root, '.auwla/server-functions.d.ts');
     expect(await readFile(declaration, 'utf8')).toContain('getStories');
-    expect(await readFile(join(root, '.memoized/routes.d.ts'), 'utf8')).toContain('/stories/:id');
-    expect(await readFile(join(root, '.memoized/routes.d.ts'), 'utf8')).toContain('/custom');
-    const configTypes = await readFile(join(root, '.memoized/server-config.d.ts'), 'utf8');
+    expect(await readFile(join(root, '.auwla/routes.d.ts'), 'utf8')).toContain('/stories/:id');
+    expect(await readFile(join(root, '.auwla/routes.d.ts'), 'utf8')).toContain('/custom');
+    const configTypes = await readFile(join(root, '.auwla/server-config.d.ts'), 'utf8');
     expect(configTypes).toContain('database'); expect(configTypes).toContain('DefinitionState');
     expect(existsSync(join(root, 'dist'))).toBe(false);
     expect(existsSync(join(root, 'node_modules/.vite'))).toBe(false);
@@ -215,7 +215,7 @@ describe('consistent CLI launcher', () => {
     const removed = launch(caller, root, ['types']);
     await waitFor(() => expect(child!.exitCode, removed.output() + removed.errors()).toBe(0), 30_000);
     expect(existsSync(declaration)).toBe(false);
-    expect(existsSync(join(root, '.memoized/routes.d.ts'))).toBe(false);
+    expect(existsSync(join(root, '.auwla/routes.d.ts'))).toBe(false);
     await writeFile(join(root, 'vite.config.mts'), 'throw new Error("Type generation config failure");');
     const failed = launch(caller, root, ['types']);
     await waitFor(() => expect(child!.exitCode, failed.output() + failed.errors()).toBe(1), 30_000);
@@ -228,25 +228,25 @@ describe('consistent CLI launcher', () => {
     await writeFile(join(root, 'src/App.tsx'), 'export function App() { return <main route="/worker">Worker</main>; }');
     const log = launch('node', root, ['types']);
     await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(0), 60_000);
-    expect(await readFile(join(root, '.memoized/routes.d.ts'), 'utf8')).toContain('/worker');
+    expect(await readFile(join(root, '.auwla/routes.d.ts'), 'utf8')).toContain('/worker');
     expect(existsSync(join(root, 'dist'))).toBe(false);
   }, 90_000);
 
   it.each(['node', 'cloudflare'] as const)('streams declared queries and generator functions on %s', async runtime => {
     const root = await project(runtime);
     await mkdir(join(root, 'server/functions'), { recursive: true });
-    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server'; export const define = createDefine();`);
+    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@auwla/server'; export const define = createDefine();`);
     await writeFile(join(root, 'server/functions/live.ts'), `import { define } from '../define';
       let count = 0;
       export const getCount = define.function({ live: () => ['count'], async get() { return count; } });
       export const increment = define.function({ updates: () => ['count', 'one'], async post() { return ++count; } });
       export const answer = define.function({ async *post() { yield 'a'; yield 'ab'; return 'ignored'; } });`);
-    await writeFile(join(root, 'server.ts'), `import { createDefine, serve } from '@memoized-dom/server';
+    await writeFile(join(root, 'server.ts'), `import { createDefine, serve } from '@auwla/server';
       import { define } from './server/define'; import { App } from './src/App';
       const app = serve({ define }); app.ssr(App); export default app;`);
     const log = launch('node', root, ['dev']);
     const address = await origin(log, runtime);
-    const response = await fetch(address + '/_fn/live/getCount', { headers: { 'x-mmd-stream': 'live' }, signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(address + '/_fn/live/getCount', { headers: { 'x-aw-stream': 'live' }, signal: AbortSignal.timeout(20_000) });
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     const reader = response.body!.getReader();
     const decoder = new TextDecoder();
@@ -268,10 +268,10 @@ describe('consistent CLI launcher', () => {
       expect(await nextValue()).toBe(0);
       const result = await fetch(address + '/_fn/live/increment', { method: 'POST' });
       expect(await result.json()).toBe(1);
-      expect(result.headers.has('x-mmd-updates')).toBe(true);
+      expect(result.headers.has('x-aw-updates')).toBe(true);
       expect(await nextValue()).toBe(1);
     } finally { await reader.cancel(); }
-    const generated = await fetch(address + '/_fn/live/answer', { method: 'POST', headers: { 'x-mmd-stream': 'generator' }, signal: AbortSignal.timeout(10_000) });
+    const generated = await fetch(address + '/_fn/live/answer', { method: 'POST', headers: { 'x-aw-stream': 'generator' }, signal: AbortSignal.timeout(10_000) });
     const events = await generated.text();
     expect(events).toContain('"value":"a"'); expect(events).toContain('"value":"ab"');
     expect(events).toContain('event: done'); expect(events).not.toContain('ignored');
@@ -280,7 +280,7 @@ describe('consistent CLI launcher', () => {
   it.skipIf(!chrome)('hydrates routed source caches as arrays and reuses them after browser navigation', async () => {
     const root = await project('bun');
     await mkdir(join(root, 'server/functions'), { recursive: true });
-    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@memoized-dom/server'; export const define = createDefine();`);
+    await writeFile(join(root, 'server/define.ts'), `import { createDefine } from '@auwla/server'; export const define = createDefine();`);
     await writeFile(join(root, 'server/functions/items.ts'), `import { define } from '../define';
       export const getExpeditions = define.function({ async get() { return [{ id: 'one', name: 'First' }]; } });`);
     await writeFile(join(root, 'src/App.tsx'), `import { getExpeditions } from '#server-functions';
@@ -370,14 +370,14 @@ describe('consistent CLI launcher', () => {
     // packed packages, FINALIZE G1.1).
     const root = await project('browser');
     for (const [caller, args, said] of [
-      ['node', ['dev', '--host', '127.0.0.1'], "memoized-dom: Unknown option '--host'."],
-      ['bun', ['dev', '--host', '127.0.0.1'], "memoized-dom: Unknown option '--host'."],
-      ['node', ['serve'], 'Usage: memoized-dom'],
+      ['node', ['dev', '--host', '127.0.0.1'], "auwla: Unknown option '--host'."],
+      ['bun', ['dev', '--host', '127.0.0.1'], "auwla: Unknown option '--host'."],
+      ['node', ['serve'], 'Usage: auwla'],
     ] as const) {
       const log = launch(caller, root, [...args]);
       await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(2), 30_000);
       expect(log.errors()).toContain(said);
-      expect(log.errors()).toContain('Usage: memoized-dom [dev|build|types|package]');
+      expect(log.errors()).toContain('Usage: auwla [dev|build|types|package]');
       expect(log.errors()).not.toMatch(/\n\s+at /);
     }
   }, 90_000);

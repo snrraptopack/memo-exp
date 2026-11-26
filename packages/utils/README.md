@@ -1,12 +1,12 @@
-# @memoized-dom/utils
+# @auwla/utils
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-Optional helpers for Memoized DOM applications.
+Optional helpers for Auwla applications.
 
 ## Building and publishing
 
-`bun run build` uses the shared `memoized-dom package` command and `.lib.config.ts`.
+`bun run build` uses the shared `auwla package` command and `.lib.config.ts`.
 It discovers the source graph and public exports, compiles and bundles it, emits
 declarations, and writes the manifest and finalized compiler metadata in `dist`.
 There is no manual artifact script or module/export list. Publish from `dist`.
@@ -23,7 +23,7 @@ import {
   refreshing,
   status,
   streaming,
-} from '@memoized-dom/utils';
+} from '@auwla/utils';
 
 const stories = getStories();
 const failure = error(stories);
@@ -51,7 +51,7 @@ state.
 ## Optimistic updates
 
 ```tsx
-import { optimistic } from '@memoized-dom/utils';
+import { optimistic } from '@auwla/utils';
 
 const vote = optimistic({
   action: (direction: 'up' | 'down') => saveVote(story.id, direction),
@@ -66,7 +66,7 @@ const vote = optimistic({
 });
 ```
 
-`action` starts a fresh operation and returns an MMD trackable source or a
+`action` starts a fresh operation and returns an AW trackable source or a
 promise. `vote` returns that same result. The `apply` callback runs immediately
 and receives the operation ID as an optional second parameter. Its rollback
 function runs only if that operation fails; it may ignore the error parameter.

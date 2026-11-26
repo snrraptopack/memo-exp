@@ -43,8 +43,8 @@ import { relativeModule } from '../../core/resolve/imports';
 import type { CompileModulesOptions } from '../../options';
 import { mountedPath, routeBase } from './base';
 
-const INTERNAL = '@memoized-dom/router/internal';
-const DATA_INTERNAL = '@memoized-dom/data/internal';
+const INTERNAL = '@auwla/router/internal';
+const DATA_INTERNAL = '@auwla/data/internal';
 
 /** The hidden prop that carries a route context into a component rendered in several. */
 const CONTEXT_PROP = 'route:context';

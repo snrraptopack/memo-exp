@@ -1,6 +1,6 @@
 # Virtual run — DOM and pinned Octane comparison
 
-Memoized DOM commit: `1fd4911f09aa656a3707015bec8574ef8bff50de`.
+Auwla commit: `1fd4911f09aa656a3707015bec8574ef8bff50de`.
 
 ## Run status
 
@@ -80,7 +80,7 @@ Both harnesses time JavaScript and completed DOM commits, excluding completed pa
 
 | Adapter | Dependencies |
 | --- | --- |
-| memoized-dom | @memoized-dom/runtime@0.0.9 |
+| auwla | @auwla/runtime@0.0.9 |
 
 ## DOM placement suite
 
@@ -327,7 +327,7 @@ Samples: 8. Status: PASS
 | select_lots | 0.300 | 4.400 | 2.000 | 0.200 | 2.400 |
 | clear | 54.000 | 56.400 | 105.100 | 49.600 | 59.300 |
 
-| Operation | vue-vapor | preact | svelte | inferno | memoized-dom |
+| Operation | vue-vapor | preact | svelte | inferno | auwla |
 | --- | --- | --- | --- | --- | --- |
 | run | 5.100 | 13.300 | 6.900 | 5.900 | 5.000 |
 | replace | 11.200 | 23.600 | 12.700 | 11.200 | 10.700 |
@@ -361,7 +361,7 @@ Samples: 8. Status: PASS
 | displace6 | 0.190 | 0.540 | 0.315 | 0.125 | 0.250 |
 | displace8 | 0.205 | 0.700 | 0.355 | 0.155 | 0.240 |
 
-| Operation | vue-vapor | preact | svelte | inferno | memoized-dom |
+| Operation | vue-vapor | preact | svelte | inferno | auwla |
 | --- | --- | --- | --- | --- | --- |
 | reverse | 3.250 | 5.575 | 25.625 | 2.825 | 3.175 |
 | shuffle | 3.925 | 5.325 | 3.550 | 3.000 | 3.225 |
@@ -396,15 +396,15 @@ Samples: 8. Status: PASS
 
 - inferno: {"identityGate": "pass"}
 
-- memoized-dom: {"identityGate": "pass"}
+- auwla: {"identityGate": "pass"}
 
 ## Findings
 
 DOM: selection remains near timer resolution across placements. Partial updates and several broad replay operations measured lower than the corrected 9811e0c run. Creation is mixed. These historical runs do not isolate the text-cache change.
 
-Octane canonical: memoized-dom is competitive in creation and partial updates, with fast large-list selection. Ripple leads several operations; Solid here is 2.0.0-beta.20 and Vue Vapor is 3.6.0-rc.1, unlike the earlier framework suite.
+Octane canonical: auwla is competitive in creation and partial updates, with fast large-list selection. Ripple leads several operations; Solid here is 2.0.0-beta.20 and Vue Vapor is 3.6.0-rc.1, unlike the earlier framework suite.
 
-Octane reorder: memoized-dom passes every identity gate but does not lead the suite. Its removal-first, reverse/shuffle and rotation results reveal costs that the simple selection workload does not exercise. Svelte reverse is an outlier in this run; no cause or universal ranking is established.
+Octane reorder: auwla passes every identity gate but does not lead the suite. Its removal-first, reverse/shuffle and rotation results reveal costs that the simple selection workload does not exercise. Svelte reverse is an outlier in this run; no cause or universal ranking is established.
 
 ## Reproduction
 

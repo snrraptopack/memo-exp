@@ -1,4 +1,4 @@
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<{
   /** Username of the signed-in reader, from the `conduit_user` cookie. */

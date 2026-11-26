@@ -1,4 +1,4 @@
-import { setScheduler, unregister } from '@memoized-dom/runtime';
+import { setScheduler, unregister } from '@auwla/runtime';
 import { variants } from './dist/update-style/apps';
 import type { UpdateStyleRow } from './update-style-report';
 

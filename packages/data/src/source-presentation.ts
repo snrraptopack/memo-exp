@@ -15,7 +15,7 @@ import {
   readPreparationScope,
   registerEntity,
   unregisterSubtree,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import { consumeSourceWaiting, presentSourceValue, readSourceValue, waitingSourceInputs, type SourcePresentation } from './source-readiness';
 import { ownSourceFrame } from './source-scope';
 

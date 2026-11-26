@@ -2,11 +2,11 @@ import { afterEach, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { generate, parse } from 'css-tree';
-import { compileModulesDetailed } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla, normalize } from '../src';
+import { auwlaSource, normalize } from '../src';
 import { createCssSession } from '../src/styles/tooling';
 import fixtures from '../../../wiki2/spec/style-conditions.cases.json';
 
@@ -97,7 +97,7 @@ it('keeps current-source CSS checking available through typed condition prefixes
 
 it('reports malformed condition syntax at the original module location', () => {
   const source = 'const emoji = "😀";\r\n<style global>\r\n.a { color:red @.loading:; }\r\n</style>';
-  expect(() => compileModulesDetailed({ './Card.auwla': source }, { languages: [auwla] }))
+  expect(() => compileModulesDetailed({ './Card.auwla': source }, { languages: [auwlaSource] }))
     .toThrow('./Card.auwla:3:16');
 });
 
@@ -115,8 +115,8 @@ afterEach(() => {
 for (const optimize of [true, false]) {
   it(`runs the real class-condition example and applies its emitted CSS, optimize=${optimize}`, async () => {
     const result = await Bun.build({
-      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@memoized-dom/*'],
-      plugins: [memoizedDom({ root, client: './main.ts', languages: [auwla], optimize })],
+      entrypoints: [`${root}/main.ts`], target: 'browser', external: ['@auwla/*'],
+      plugins: [auwla({ root, client: './main.ts', languages: [auwlaSource], optimize })],
     });
     expect(result.success).toBe(true);
     const css = await result.outputs.find((output) => output.path.endsWith('.css'))!.text();
@@ -131,7 +131,7 @@ for (const optimize of [true, false]) {
     expect(code).not.toContain('border-color');
     const module = toModuleFunction(code);
     const imports = module.specifiers.map((specifier) => {
-      expect(specifier).toBe('@memoized-dom/runtime');
+      expect(specifier).toBe('@auwla/runtime');
       return runtime;
     });
     const container = document.createElement('div');

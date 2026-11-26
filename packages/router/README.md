@@ -1,8 +1,8 @@
-# `@memoized-dom/router`
+# `@auwla/router`
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-`@memoized-dom/router` is Memoized DOM's compiler-first, renderer-independent routing engine. It owns immutable URL state, deterministic route matching, compiler-extracted nested manifests, history management, scroll restoration, cancellation, and synchronous navigation guards.
+`@auwla/router` is Auwla's compiler-first, renderer-independent routing engine. It owns immutable URL state, deterministic route matching, compiler-extracted nested manifests, history management, scroll restoration, cancellation, and synchronous navigation guards.
 
 There are no router context providers, component wrappers, or hooks. Routing declarations compile to stable, mutually exclusive real-DOM regions.
 
@@ -13,7 +13,7 @@ There are no router context providers, component wrappers, or hooks. Routing dec
 Import the getter-backed `route` object in any component, helper, or derived state. Reads are compiler-tracked and re-render only the subtrees that consume changed fields:
 
 ```ts
-import { route } from '@memoized-dom/router';
+import { route } from '@auwla/router';
 
 // Reactive URL properties:
 route.pathname;             // e.g. "/projects/compiler"
@@ -74,7 +74,7 @@ import {
   blockNavigation,
   redirectRoute,
   subscribeNavigation,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 
 // Parameterized path navigation with query and history state:
 navigate('/organizations/:orgId/projects/:projectId', {
@@ -170,7 +170,7 @@ result belongs to navigation and is ready when the destination component
 starts rendering.
 
 ```tsx
-import { $routed } from '@memoized-dom/router';
+import { $routed } from '@auwla/router';
 
 interface ReportPageData {
   report: { id: string; title: string };
@@ -239,7 +239,7 @@ the callback server-backed. The compiler removes that callback body from the
 browser graph and generates the route-preparation transport automatically.
 
 ```tsx
-import { $routed, redirectRoute } from '@memoized-dom/router';
+import { $routed, redirectRoute } from '@auwla/router';
 
 export function AdminReportPage() {
   const page = $routed(({ params, state, services, signal }) => {
@@ -336,7 +336,7 @@ const state = route.state as { draftOrderId?: number; step?: number } | null;
 
 ## 6. Deterministic Scroll Restoration Engine
 
-`@memoized-dom/router` includes an automatic, zero-configuration scroll coordinator:
+`@auwla/router` includes an automatic, zero-configuration scroll coordinator:
 
 1. **Manual Restoration Enforcement**: Disables native browser scroll snapping (`history.scrollRestoration = 'manual'`) so asynchronous component rendering never gets clamped to `(0, 0)`.
 2. **History-Keyed Tracking**: Automatically captures viewport `(x, y)` scroll positions per history entry, in memory (the newest 100). Navigating never touches `sessionStorage`, whose calls are synchronous: every offset is written there at once, as one value, when the page is hidden (`pagehide`, or `visibilitychange` to hidden, since a hidden tab may be discarded without a `pagehide`), and read back the first time a later document needs one.
@@ -353,7 +353,7 @@ A reload is never intercepted, with or without the Navigation API: `location.rel
 An app served below a prefix sets Vite's `base` (or the compiler's `base` option):
 
 ```ts
-export default defineConfig({ base: '/app/', plugins: [memoizedDom({ clientEntry: 'main.ts' })] });
+export default defineConfig({ base: '/app/', plugins: [auwla({ clientEntry: 'main.ts' })] });
 ```
 
 Routes stay written from `/`. `route.pathname` is read below the base (`/app/about` is `/about`), `<a route-to="/about">` compiles to `href="/app/about"`, and `navigate('/about')` goes to `/app/about`. A link outside the base loads as an ordinary document navigation. A runtime made by hand takes `createRouteRuntime({ basePath: '/app' })`.
@@ -369,7 +369,7 @@ import {
   createRouteRuntime,
   createMemoryRouteHistory,
   runWithRouteRuntime,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 
 const routeHistory = createMemoryRouteHistory({
   initialEntries: ['/stories?sort=desc'],
@@ -390,7 +390,7 @@ runWithRouteRuntime(runtime, () => {
 For tools, static analyzers, and headless routing:
 
 ```ts
-import { createRouteManifest, matchRoutePattern } from '@memoized-dom/router';
+import { createRouteManifest, matchRoutePattern } from '@auwla/router';
 
 const manifest = createRouteManifest([
   { id: 'root', pattern: '/', metadata: { layout: true } },

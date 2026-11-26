@@ -17,7 +17,7 @@ import type {
   RoutedPreparation,
 } from './types';
 
-const ROUTED_ENDPOINT = '/_memoized/routed';
+const ROUTED_ENDPOINT = '/_aw/routed';
 
 export interface RoutedPreparationDefinition {
   readonly id: string;
@@ -169,7 +169,7 @@ async function invokeBrowserServerPreparation(
   });
   if (!response.ok) {
     throw new Error(
-      `memo-dom: route preparation '${id}' failed with ${response.status}`,
+      `auwla: route preparation '${id}' failed with ${response.status}`,
     );
   }
   return await response.json() as RoutedPreparationOutcome;
@@ -180,7 +180,7 @@ export function registerRoutedPreparation(
   definition: RoutedPreparationDefinition,
 ): void {
   if (definition.id.trim() === '') {
-    throw new TypeError('memo-dom: routed preparation IDs must not be empty');
+    throw new TypeError('auwla: routed preparation IDs must not be empty');
   }
   definitions.set(definition.id, Object.freeze({ ...definition }));
 }
@@ -200,7 +200,7 @@ export function createRoutePreparationTransaction(
         if (input.reusePrepared && preparedByRuntime.get(runtime)?.has(key)) continue;
         const definition = definitions.get(id);
         if (definition === undefined) {
-          throw new Error(`memo-dom: missing routed preparation '${id}'`);
+          throw new Error(`auwla: missing routed preparation '${id}'`);
         }
         if (
           definition.server &&
@@ -208,7 +208,7 @@ export function createRoutePreparationTransaction(
           definition.prepare !== undefined
         ) {
           throw new Error(
-            `memo-dom: server routed preparation '${id}' requires an active server request context`,
+            `auwla: server routed preparation '${id}' requires an active server request context`,
           );
         }
         const outcome: RoutedPreparationOutcome = await awaitRouteWork(
@@ -301,7 +301,7 @@ export function serializeRoutedPreparationState(
       transportedData = jsonClone(data);
     } catch (error) {
       throw new TypeError(
-        `memo-dom: routed preparation '${id}' returned data that cannot be transported`,
+        `auwla: routed preparation '${id}' returned data that cannot be transported`,
         { cause: error },
       );
     }
@@ -359,7 +359,7 @@ export function readRoutedPreparation(
   const key = match === undefined ? id : preparationKey(match.id, id);
   if (values?.has(key) !== true) {
     throw new Error(
-      `memo-dom: routed preparation '${id}' was read before it became ready`,
+      `auwla: routed preparation '${id}' was read before it became ready`,
     );
   }
   return values.get(key);
@@ -377,7 +377,7 @@ export async function invokeServerRoutedPreparation(
 ): Promise<RoutedPreparationOutcome> {
   const definition = definitions.get(input.id);
   if (definition?.prepare === undefined) {
-    throw new Error(`memo-dom: missing server routed preparation '${input.id}'`);
+    throw new Error(`auwla: missing server routed preparation '${input.id}'`);
   }
   const url = new URL(input.href, context.request.url);
   const state: RoutedCacheState = { ...input.state };
@@ -418,7 +418,7 @@ interface RouterPreparationBridge {
 }
 
 const routerRuntimeBridgeKey = Symbol.for(
-  'memoized-dom:router-runtime-bridge',
+  'auwla:router-runtime-bridge',
 );
 const routedBridgeRealm = globalThis as unknown as Record<PropertyKey, unknown>;
 const routedBridgeExisting = routedBridgeRealm[routerRuntimeBridgeKey];

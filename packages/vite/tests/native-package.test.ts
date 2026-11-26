@@ -9,10 +9,10 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createServer } from 'vite';
-import { nativePackages, packageLibrary } from '@memoized-dom/compiler';
-import memoizedDom from '../src';
+import { nativePackages, packageLibrary } from '@auwla/compiler';
+import auwla from '../src';
 
-/** `memoized-dom package`, which the compiler's packaging does for every tool. */
+/** `auwla package`, which the compiler's packaging does for every tool. */
 const buildLibrary = (options: { root: string }) => packageLibrary({ ...options, log: () => {} });
 
 let fixture: string;
@@ -79,12 +79,12 @@ it('generates the package from the config alone', async () => {
   const output = await buildLibrary({ root: author });
   const manifest = await json(join(output, 'package.json'));
 
-  expect(manifest['memoized-dom']).toEqual({ source: true });
+  expect(manifest['auwla']).toEqual({ source: true });
   expect(manifest.exports).toEqual({
     '.': { default: './src/index.ts' },
     './tabs': { default: './src/public/tabs.ts' },
   });
-  expect(manifest.peerDependencies['@memoized-dom/runtime']).toBe('*');
+  expect(manifest.peerDependencies['@auwla/runtime']).toBe('*');
   expect(manifest.scripts).toBeUndefined();
   expect(manifest.devDependencies).toBeUndefined();
 
@@ -94,7 +94,7 @@ it('generates the package from the config alone', async () => {
   expect(existsSync(join(output, 'src/unused.ts'))).toBe(false);
   expect(existsSync(join(output, 'tests'))).toBe(false);
   expect(existsSync(join(output, '.lib.config.ts'))).toBe(false);
-  expect(existsSync(join(output, 'memoized-dom.package.json'))).toBe(false);
+  expect(existsSync(join(output, 'auwla.package.json'))).toBe(false);
 }, 60_000);
 
 it('gives each file in a subpath directory its public path, as the docs show', async () => {
@@ -126,7 +126,7 @@ it('generates declarations for each public entry', async () => {
   expect(await readFile(join(output, '.types/src/public/tabs.d.ts'), 'utf8')).toContain('shown');
   // Nothing published names a path on the machine that built it: the JSX types the build reads
   // from there stay behind.
-  expect(existsSync(join(output, '.types/.memoized'))).toBe(false);
+  expect(existsSync(join(output, '.types/.auwla'))).toBe(false);
   expect(await readFile(join(output, 'index.d.ts'), 'utf8')).not.toContain('reference path');
   expect(await readFile(join(output, 'index.d.ts'), 'utf8')).not.toContain(resolve(import.meta.dirname, '../../..').split(sep).join('/'));
 }, 120_000);
@@ -135,7 +135,7 @@ it('finds the data package a package needs without importing it', async () => {
   await write(author, { 'src/index.ts': `export function load() { return $fetch('/user'); }` });
   const manifest = await json(join(await buildLibrary({ root: author }), 'package.json'));
 
-  expect(manifest.peerDependencies['@memoized-dom/data']).toBe('*');
+  expect(manifest.peerDependencies['@auwla/data']).toBe('*');
 }, 60_000);
 
 it('publishes a stylesheet, and keeps its import from being dropped', async () => {
@@ -174,7 +174,7 @@ it('tells a native package from an ordinary one by reading its manifest', async 
     'node_modules/ordinary/package.json': JSON.stringify({ name: 'ordinary', version: '1.0.0' }),
     'node_modules/ordinary/index.js': `export const x = 1;`,
     'node_modules/ordinary/esm/package.json': `{ "type": "module" }`,
-    'node_modules/tool/package.json': JSON.stringify({ name: 'tool', 'memoized-dom': { source: true } }),
+    'node_modules/tool/package.json': JSON.stringify({ name: 'tool', 'auwla': { source: true } }),
     'node_modules/@acme/kit/src/nested/package.json': `{ "type": "module" }`,
   });
 
@@ -185,10 +185,10 @@ it('tells a native package from an ordinary one by reading its manifest', async 
 it('follows a native package through another, but not through an ordinary one', async () => {
   await write(app, {
     'package.json': JSON.stringify({ name: 'app', dependencies: { outer: '*', plain: '*' } }),
-    'node_modules/outer/package.json': JSON.stringify({ name: 'outer', 'memoized-dom': { source: true }, dependencies: { inner: '*' } }),
-    'node_modules/inner/package.json': JSON.stringify({ name: 'inner', 'memoized-dom': { source: true } }),
+    'node_modules/outer/package.json': JSON.stringify({ name: 'outer', 'auwla': { source: true }, dependencies: { inner: '*' } }),
+    'node_modules/inner/package.json': JSON.stringify({ name: 'inner', 'auwla': { source: true } }),
     'node_modules/plain/package.json': JSON.stringify({ name: 'plain', dependencies: { hidden: '*' } }),
-    'node_modules/hidden/package.json': JSON.stringify({ name: 'hidden', 'memoized-dom': { source: true } }),
+    'node_modules/hidden/package.json': JSON.stringify({ name: 'hidden', 'auwla': { source: true } }),
   });
 
   expect([...nativePackages(app).names].sort()).toEqual(['inner', 'outer']);
@@ -197,7 +197,7 @@ it('follows a native package through another, but not through an ordinary one', 
 const consumer = {
   'package.json': JSON.stringify({ name: 'app', type: 'module', dependencies: { '@acme/kit': '*' } }),
   'index.html': `<!doctype html><body><div id="root"></div><script type="module" src="/main.ts"></script>`,
-  'main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App'; mount('root', App);`,
+  'main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   'App.tsx': `
     import { Badge, count, increment } from '@acme/kit';
     import { shown } from '@acme/kit/tabs';
@@ -216,7 +216,7 @@ const viteConfig = () => ({
   root: app,
   configFile: false as const,
   logLevel: 'silent' as const,
-  plugins: [memoizedDom({ clientEntry: './main.ts' })],
+  plugins: [auwla({ clientEntry: './main.ts' })],
 });
 
 it('keeps a native package out of prebundling and SSR externals with no configuration', async () => {

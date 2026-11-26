@@ -216,7 +216,7 @@ and otherwise reports a mismatch to `onHydrateError` (`'root'`) and mounts the r
 The old compiler's claim-plan hydration (`hydration.ts`, its list and markup claims, and the
 `environment.hydration` branches in conditionals, prepared regions and markup) went with that
 compiler on 2026-11-18. A root whose content starts with a value slot (a `Group`, a list) opens with that
-slot's anchors (`mmd:list`, `mmd:value`), so its first number comes after them. Before 2026-11-18 only
+slot's anchors (`aw:list`, `aw:value`), so its first number comes after them. Before 2026-11-18 only
 the first node was looked at, and such a root was mounted again from nothing, asking again for a
 source that had failed on the server (`tests/delivery/adopt.test.ts`, "takes a root that starts with a
 Group").
@@ -241,10 +241,10 @@ Every server serialization of a page goes through `RenderSession.serialize`, so 
 numbered too, and a region the server streams after its data settles is reused like the rest.
 
 **What a stream sends** (`packages/server/src/stream-regions.ts`). The old compiler's regions are
-marker ranges (`mmd:g`, `mmd:c`, `mmd:l`); the compiler's output has none, so its regions are its
+marker ranges (`aw:g`, `aw:c`, `aw:l`); the compiler's output has none, so its regions are its
 numbered elements. After each settlement the tracker compares every numbered element's HTML with what
 it sent. One whose own HTML changed (with the numbered elements inside it left out) is sent whole, as
-`<template data-mmd-region="[N">`; one whose change is all inside its numbered elements sends those
+`<template data-aw-region="[N">`; one whose change is all inside its numbered elements sends those
 instead. Before the program runs, the inline script replaces the marker `<!--[N-->` and the element
 after it with the template's copy, which carries the same numbers, so adoption then reuses it. A
 change outside any numbered element is not streamed: its data arrives, and the client render shows it.

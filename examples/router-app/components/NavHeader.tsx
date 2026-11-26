@@ -1,4 +1,4 @@
-import { route, navigate, back, forward } from '@memoized-dom/router';
+import { route, navigate, back, forward } from '@auwla/router';
 
 interface NavHeaderProps {
   clusterStatus: string;

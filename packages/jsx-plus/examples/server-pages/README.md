@@ -10,7 +10,7 @@ bun run examples/server-pages/preview.ts
 ```
 
 Open `http://127.0.0.1:3038` (`AUWLA_EXAMPLE_PORT` picks another port). `--build` builds, writes
-`.memoized/server-functions.d.ts` for the editor, reports the bundle's size and exits. Then check
+`.auwla/server-functions.d.ts` for the editor, reports the bundle's size and exits. Then check
 the types with:
 
 ```text

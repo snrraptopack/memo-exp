@@ -5,7 +5,7 @@ import { createProject, type ProjectHost } from '../../project';
 import { languageExtensions, languageOf, type SourceLanguage } from './languages';
 
 const FILES = {
-  './main.ts': `import { mount } from '@memoized-dom/runtime'; import { App } from './App.auwla'; mount('root', App);`,
+  './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App.auwla'; mount('root', App);`,
   './App.auwla': `
 export function App() {
   let count = 0;

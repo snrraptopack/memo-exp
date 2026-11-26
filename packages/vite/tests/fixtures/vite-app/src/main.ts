@@ -1,5 +1,5 @@
 /** Ordinary TypeScript browser bootstrap and compiler graph entry. */
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 const host = document.createElement('div');

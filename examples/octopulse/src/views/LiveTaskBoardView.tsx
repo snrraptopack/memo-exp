@@ -2,7 +2,7 @@
  * Live Engineering Task Board (`/tasks`)
  *
  * Demonstrates:
- * 1. `@memoized-dom/data` tracked HTTP write operations
+ * 1. `@auwla/data` tracked HTTP write operations
  * 2. Optimistic UI mutations with `resource.mutate(...)`
  * 3. Pure derived counters (`completedCount`, `openCount`, `completionRate`)
  * 4. DOM ref on task input for instant submission

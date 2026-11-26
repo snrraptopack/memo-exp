@@ -1,7 +1,7 @@
 {
-  "name": "@memoized-dom/vite",
+  "name": "@auwla/vite",
   "version": "0.0.9",
-  "description": "Vite 8 adapter for connected memoized-dom module graphs",
+  "description": "Vite 8 adapter for connected auwla module graphs",
   "type": "module",
   "engines": {
     "node": ">=24.11.0"
@@ -26,7 +26,7 @@
     }
   },
   "bin": {
-    "memoized-dom": "./dist/cli.js"
+    "auwla": "./dist/cli.js"
   },
   "scripts": {
     "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && tsc -p tsconfig.build.json",
@@ -34,14 +34,14 @@
     "bench": "bun run ./bench/run.ts"
   },
   "dependencies": {
-    "@memoized-dom/adapters": "workspace:*",
-    "@memoized-dom/compiler": "workspace:*",
-    "@memoized-dom/server": "workspace:*",
+    "@auwla/adapters": "workspace:*",
+    "@auwla/compiler": "workspace:*",
+    "@auwla/server": "workspace:*",
     "magic-string": "0.30.21"
   },
   "peerDependencies": {
     "@cloudflare/vite-plugin": "^1.63.1",
-    "@memoized-dom/runtime": "workspace:*",
+    "@auwla/runtime": "workspace:*",
     "vite": "^8.3.8"
   },
   "peerDependenciesMeta": {

@@ -1,5 +1,5 @@
 /** Optional SSR handoff, installed before requests materialize. */
-import {getExtensionStore} from '@memoized-dom/runtime';
+import {getExtensionStore} from '@auwla/runtime';
 import {getActiveDataRuntime, installActiveRuntimeInitializer} from './active-runtime';
 import {enableDataRestoration, resumeDataHydration, cancelDataHydration, deliverStreamedDataState, endDataStream} from './restoration';
 import type {SerializedDataState} from './types';
@@ -18,7 +18,7 @@ let installed = false;
 export function installActiveDataRestoration(): void {
   if (installed) return;
   installed = true;
-  const bridge = getExtensionStore<ActiveDataRuntimeBridge>('mmd:data-runtime-active', () => ({}));
+  const bridge = getExtensionStore<ActiveDataRuntimeBridge>('aw:data-runtime-active', () => ({}));
   installActiveRuntimeInitializer(runtime => {
     const restored = enableDataRestoration(runtime);
     if (bridge.pendingState !== undefined) {

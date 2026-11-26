@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { setStorageFactory } from './async-storage';
 import { installApplicationRuntimeStorage } from './application-scope';
 
-setStorageFactory(<T>() => new AsyncLocalStorage<T>(), Symbol.for('memoized-dom:node-async-storage'));
+setStorageFactory(<T>() => new AsyncLocalStorage<T>(), Symbol.for('auwla:node-async-storage'));
 // External compiled libraries may only read the active runtime, never enter it.
 // Attach every server kernel copy before its first render read.
 installApplicationRuntimeStorage();

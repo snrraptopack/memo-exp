@@ -75,8 +75,8 @@ const MAX_BROWSER_RAW = 30_000;
 const MAX_BROWSER_GZIP = 11_000;
 const forbiddenBrowserRuntime = [
   'node:async_hooks',
-  'memoized-dom-hmr',
-  'memoized-dom: hydrate',
+  'auwla-hmr',
+  'auwla: hydrate',
   'application-root marker',
 ] as const;
 const browserSource = browser.files

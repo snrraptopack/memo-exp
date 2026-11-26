@@ -9,7 +9,7 @@
  * waits until the payload exists: `$when` checks the inputs first, and returns a
  * `Waiting` value instead of running the authored code too early.
  */
-import type { FetchOptions } from '@memoized-dom/data';
+import type { FetchOptions } from '@auwla/data';
 
 export const Group = Symbol('reference Group');
 

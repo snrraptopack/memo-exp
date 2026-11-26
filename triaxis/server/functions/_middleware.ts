@@ -1,4 +1,4 @@
-import { error } from '@memoized-dom/server';
+import { error } from '@auwla/server';
 import { isSameOrigin } from '../auth/request';
 import { define } from '../define';
 import { privateResponse } from '../http/responses';

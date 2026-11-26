@@ -81,7 +81,7 @@ Detailed builds can supply `assetSources`; projects collect those files themselv
 ## Static CSS transformation
 
 Each eligible native element receives a deterministic static attribute. A local
-declaration selector gains `:where([data-mmd-s-…])` on its subject (the last
+declaration selector gains `:where([data-aw-s-…])` on its subject (the last
 compound), before any pseudo-element. `:where` contributes zero specificity. Ancestor qualifiers
 such as `body.dark .title`, selector lists, `:is`/`:not`/`:has`, grouping rules
 and native nesting keep their CSS meaning. A rule with nested selectors retains

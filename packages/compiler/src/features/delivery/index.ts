@@ -67,7 +67,7 @@ export function planInitialRender(
 export function planInitialDelivery(plan: InitialRender, modules: Readonly<Record<string, string>>): InitialDelivery | undefined {
   if (plan.kind !== 'html') return undefined;
   const sources = Object.entries(modules).sort(([left], [right]) => (left < right ? -1 : 1));
-  const key = createHash('sha256').update(JSON.stringify(['mmd:initial-delivery:2', plan.target, plan.html, sources])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify(['aw:initial-delivery:2', plan.target, plan.html, sources])).digest('hex');
   return { key, html: plan.html, target: plan.target, browser: 'none' };
 }
 
@@ -103,7 +103,7 @@ function findApplicationRoot(resolved: Resolved): ApplicationRoot | null {
       if (!is.ImportDeclaration(statement)) return false;
       if (statement.specifiers.length === 0) {
         const source = String(statement.source.value);
-        return source.startsWith('@memoized-dom/') || isPlainStylesheet(source);
+        return source.startsWith('@auwla/') || isPlainStylesheet(source);
       }
       return statement.specifiers.every((specifier) => {
         const binding = module.bindings.find((candidate) => candidate.declarations[0] === specifier.local);

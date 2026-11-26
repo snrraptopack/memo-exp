@@ -1,4 +1,4 @@
-import { redirectRoute } from '@memoized-dom/router';
+import { redirectRoute } from '@auwla/router';
 import { getAnalyst } from '#server/auth/auth';
 import { AnalystInvitations } from '../invitations/AnalystInvitations.auwla';
 import { DeskShell } from '../layout/DeskShell.auwla';

@@ -30,7 +30,7 @@ export class RequestError<TData = unknown> extends Error {
   constructor(message: string, options: RequestErrorOptions<TData>) {
     super(message, { cause: options.cause });
     this.name = 'RequestError';
-    Object.defineProperty(this, Symbol.for('memoized-dom:request-error'), { value: true });
+    Object.defineProperty(this, Symbol.for('auwla:request-error'), { value: true });
     this.kind = options.kind;
     this.status = options.status ?? null;
     this.statusText = options.statusText ?? null;
@@ -50,7 +50,7 @@ export class RequestError<TData = unknown> extends Error {
 export function liveFrameError(frame: Record<string, unknown>, fallback: string, url?: string): RequestError {
   const reference = typeof frame.reference === 'string' ? frame.reference : null;
   if (typeof frame.cause === 'string' && url !== undefined && liveDiagnosticsEnabled()) {
-    console.error(`[memoized-dom] live read ${new URL(url, 'http://memoized.invalid').pathname} failed on the server: ${frame.cause}${reference === null ? '' : ` (reference ${reference})`}`);
+    console.error(`[auwla] live read ${new URL(url, 'http://memoized.invalid').pathname} failed on the server: ${frame.cause}${reference === null ? '' : ` (reference ${reference})`}`);
   }
   return new RequestError(typeof frame.message === 'string' ? frame.message : fallback, {
     kind: 'http',

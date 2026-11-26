@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   createApplicationRuntime, getActiveEnvironment, runWithApplicationRuntime, setScheduler,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 import { compileModules } from '../../pipeline';
 import { parse } from 'yuku';
 import { is } from 'yuku/utils';
@@ -50,7 +50,7 @@ it.each([true, false])('completes a shared frame that ends in return only throug
       });
       return <p>{member.name}</p>;
     }
-  ` }, { runtimePath: '@memoized-dom/runtime/testing', optimize })['./App.tsx']!;
+  ` }, { runtimePath: '@auwla/runtime/testing', optimize })['./App.tsx']!;
   expect(code).toContain('_completeShared');
   expect(unreachable(code)).toEqual([]);
 });
@@ -69,7 +69,7 @@ it.each([
     }
     export function replace() { data = []; return data.length; }
     export function App() { return <p>{copy.length}</p>; }
-  ` }, { runtimePath: '@memoized-dom/runtime/testing', optimize })['./App.tsx']!;
+  ` }, { runtimePath: '@auwla/runtime/testing', optimize })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/shared-native');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `retention-${mode}.js`);
@@ -101,7 +101,7 @@ it('updates two applications sharing a module and releases a disposed consumer',
   const code = compileModules({ './App.tsx': `let count = 1; const twice = count * 2;
     export function inc() { count++; }
     export function App() { return <main><p>{count}:{twice}</p><button onClick={inc}>inc</button></main>; }`,
-  }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/shared-native');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, 'applications.js');

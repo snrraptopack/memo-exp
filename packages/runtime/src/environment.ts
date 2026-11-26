@@ -71,7 +71,7 @@ export interface RenderEnvironment {
 function ambientDocument(): DocumentLike & Document {
   if (typeof document === 'undefined') {
     throw new Error(
-      '[memo-dom] no document available - server environments must inject a DocumentLike into their application runtime',
+      '[auwla] no document available - server environments must inject a DocumentLike into their application runtime',
     );
   }
   return document;

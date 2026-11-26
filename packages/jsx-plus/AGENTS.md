@@ -9,9 +9,9 @@ and `wiki2/syntax.md`.
 - Production compilation depends on the compiler's public exports and yuku. It does
   not copy the compiler's graph, optimizer, emitters, runtime or ref feature.
 - DX-39 (2026-11-13): JSX+ is a standalone template layer. For builds it gives only
-  `auwla`, a compiler source language (`src/language.ts`). Projects, imports
+  `auwlaSource`, a compiler source language (`src/language.ts`). Projects, imports
   across files, applications, the CLI, the Bun and Vite plugins, source maps and hot
-  updates are the compiler's: pass `languages: [auwla]` to them. Never add a project
+  updates are the compiler's, which reads `.auwla` with no option (DX-52). Never add a project
   wrapper, build graph, bundler plugin or map composer here, and never use Bun or
   Node APIs in `src/` (examples and tests may). A missing build capability belongs in
   the compiler's generic hook, recorded under DX-34. The user rejected and discarded

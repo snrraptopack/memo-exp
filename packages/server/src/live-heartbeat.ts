@@ -1,6 +1,6 @@
 // Native hosts and generated routes may load separate server module instances.
 // Carry the policy on the server-created context, never in an HTTP header.
-export const LIVE_HEARTBEAT_INTERVAL = Symbol.for('memoized-dom:live-heartbeat-interval');
+export const LIVE_HEARTBEAT_INTERVAL = Symbol.for('auwla:live-heartbeat-interval');
 
 /**
  * Seconds a Bun server lets a connection stay quiet: more than the heartbeat, which keeps a live

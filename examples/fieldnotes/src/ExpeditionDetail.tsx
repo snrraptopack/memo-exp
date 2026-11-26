@@ -1,6 +1,6 @@
-import { redirectRoute, blockNavigation } from '@memoized-dom/router';
+import { redirectRoute, blockNavigation } from '@auwla/router';
 import { postNote, deleteNote, getNotes, getExpeditionSummary } from '#server-functions';
-import { optimistic } from '@memoized-dom/utils';
+import { optimistic } from '@auwla/utils';
 
 export function ExpeditionDetail() {
   // Server-backed preparation: services never ships to the browser — the

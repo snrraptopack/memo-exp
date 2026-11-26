@@ -4,7 +4,7 @@ import {
   redirectRoute,
   registerRouteComponent,
   registerRoutedPreparation,
-} from '@memoized-dom/router/internal';
+} from '@auwla/router/internal';
 
 describe('lazy route preparation', () => {
   it('keeps the current route committed until its module is ready', async () => {

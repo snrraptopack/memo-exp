@@ -704,7 +704,7 @@ All 25 DOM browser variants pass identity and mixed-sequence checks. Compiler
 regeneration leaves tracked DOM output unchanged. Reduced cache lookup work is
 verified independently of timings; end-to-end gains require the next VM run.
 The pinned Octane canonical and reorder smoke suites also pass for the
-memoized-dom target, including per-operation identity/correctness gates.
+auwla target, including per-operation identity/correctness gates.
 The local single-sample timings are not used as comparative performance evidence.
 
 ## Validation of removal refresh protection
@@ -720,7 +720,7 @@ image-search form cases pass.
 
 All 25 DOM browser variants pass identity and mixed-sequence checks; compiler
 regeneration leaves tracked benchmark output unchanged. The pinned Octane
-canonical and reorder smoke suites pass for memoized-dom. These gates establish
+canonical and reorder smoke suites pass for auwla. These gates establish
 correctness and removal of redundant callback replay; they do not establish
 comparative timing gains or complete owner-state structural-write proof.
 

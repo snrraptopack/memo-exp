@@ -10,8 +10,8 @@ export interface NativeFormAction {
   readonly [formActionBrand]: true;
 }
 
-export const formActionField = '__mmd_form_action';
-export const formInstanceField = '__mmd_form_instance';
+export const formActionField = '__aw_form_action';
+export const formInstanceField = '__aw_form_instance';
 
 export interface FormTarget {
   /** The server function's endpoint, named by the form's hidden field. */

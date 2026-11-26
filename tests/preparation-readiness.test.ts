@@ -4,9 +4,9 @@ import {
   createApplicationRuntime, createRenderPreparation, getEntity, markDirty,
   register, runWithApplicationRuntime, setScheduler, unregister,
   type ApplicationRuntime,
-} from '@memoized-dom/runtime/testing';
-import { createDataRuntime, type ResolvedValue } from '@memoized-dom/data';
-import { resolvedValuesError, resolvedValueSnapshot } from '@memoized-dom/data/internal';
+} from '@auwla/runtime/testing';
+import { createDataRuntime, type ResolvedValue } from '@auwla/data';
+import { resolvedValuesError, resolvedValueSnapshot } from '@auwla/data/internal';
 
 function dependency() {
   let status: 'pending' | 'ready' | 'error' = 'pending';

@@ -4,7 +4,7 @@ import {
   joinRoutePaths,
   normalizeRoutePath,
   resolveRoutePath,
-} from '@memoized-dom/router';
+} from '@auwla/router';
 import {
   consume,
   invariant,

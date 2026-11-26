@@ -34,7 +34,7 @@ export interface BuildScope {
 }
 
 function buildStore(): BuildStore {
-  return getExtensionStore('mmd:build-scope', () => ({
+  return getExtensionStore('aw:build-scope', () => ({
     runtime: getActiveApplicationRuntime(),
     current: null,
     epoch: 0,

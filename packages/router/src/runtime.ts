@@ -14,7 +14,7 @@ import { createScrollCoordinator } from './scroll';
 import { createWaiting } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
-import { collectRenderReadiness } from '@memoized-dom/runtime';
+import { collectRenderReadiness } from '@auwla/runtime';
 import { hasRoutedPreparations, prepareRoutedMatches } from './preparation-capability';
 import {
   RouteHistoryCommittedUpdateError,
@@ -50,7 +50,7 @@ import type {
   RelativeNavigateArguments,
 } from './types';
 
-const FALLBACK_ORIGIN = 'http://memoized-dom.local';
+const FALLBACK_ORIGIN = 'http://auwla.local';
 const FALLBACK_URL = new URL(FALLBACK_ORIGIN);
 
 export interface RouteRuntime {

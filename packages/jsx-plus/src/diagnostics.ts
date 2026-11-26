@@ -1,5 +1,5 @@
 // The analysis entry, which the editor's checking already loads; the same class as the root entry's.
-import { CompileError } from '@memoized-dom/compiler/analysis';
+import { CompileError } from '@auwla/compiler/analysis';
 import type { Range } from './model';
 
 /**

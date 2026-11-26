@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yuku';
 import { findAll } from '../../core/syntax';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
@@ -24,7 +24,7 @@ it('keeps escaped block memos live when a later setup statement throws', async (
     } catch {}
     return <main><p>{read()}</p><button onClick={increment}>inc</button></main>;
   }`;
-  const code = compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  const code = compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const output = parse(code, { lang: 'js', sourceType: 'module' });
   expect(output.diagnostics).toEqual([]);
   expect(findAll(output.program, 'TryStatement')).toHaveLength(1);
@@ -59,7 +59,7 @@ for (const [name, recover] of [
         return <main><p>{total}</p><button onClick={() => seed++}>more</button></main>;
       }`;
     const code = compileModules({ './App.tsx': source }, {
-      runtimePath: '@memoized-dom/runtime/testing',
+      runtimePath: '@auwla/runtime/testing',
     })['./App.tsx']!;
     const authored = parse(source, { lang: 'tsx', sourceType: 'module' });
     const output = parse(code, { lang: 'js', sourceType: 'module' });

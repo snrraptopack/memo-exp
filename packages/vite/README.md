@@ -1,8 +1,8 @@
-# @memoized-dom/vite
+# @auwla/vite
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-Vite 8 integration for compiler-linked Memoized DOM applications. One plugin
+Vite 8 integration for compiler-linked Auwla applications. One plugin
 owns the client compiler graph, server-function facade, and frontend delivery.
 The native host owns the public listener. The CLI selects Bun or Node from the
 configured `runtime`; Cloudflare development uses `workerd`. Backend
@@ -10,11 +10,11 @@ code has access to the selected host's native APIs and bindings.
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
+import auwla from '@auwla/vite';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/entry.client.ts',
       serverEntry: 'src/entry.server.ts',
       server: 'src/server',
@@ -30,14 +30,14 @@ root used for conventions and boundary checks. A client-only application only
 needs `clientEntry`.
 
 ```ts
-memoizedDom({ clientEntry: 'src/main.ts' });
+auwla({ clientEntry: 'src/main.ts' });
 ```
 
 The client entry contains the application `mount()` call. The server entry
 default-exports the application returned by `serve()`, or a backend such as Hono:
 
 ```ts
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 import { App } from './App';
 
 const define = createDefine<{ requestId: string }>();
@@ -52,12 +52,12 @@ app.ssr(App);
 export default app;
 ```
 
-Hono can own its routes and delegate the remaining requests to Memoized DOM
+Hono can own its routes and delegate the remaining requests to Auwla
 in the same server entry:
 
 ```ts
 import { Hono } from 'hono';
-import { createDefine, serve } from '@memoized-dom/server';
+import { createDefine, serve } from '@auwla/server';
 import { App } from './App';
 
 const define = createDefine();
@@ -81,8 +81,8 @@ the explicit fetch option shown above.
 ```json
 {
   "scripts": {
-    "dev": "memoized-dom dev",
-    "build": "memoized-dom build",
+    "dev": "auwla dev",
+    "build": "auwla build",
     "start": "bun dist/server.js"
   }
 }
@@ -90,7 +90,7 @@ the explicit fetch option shown above.
 
 Run `bun run dev` and `bun run build` (or your package manager's equivalent).
 The commands stay the same for browser-only, Bun, Node, and Cloudflare projects.
-`runtime` in `memoizedDom()` selects the host; Bun is the default when a server
+`runtime` in `auwla()` selects the host; Bun is the default when a server
 entry is configured. The CLI reads configuration and builds under Node, then
 hands Bun development to a Bun process automatically. The selected executable
 must be installed and available on PATH. There is no need for `--bun`, a direct
@@ -121,8 +121,8 @@ paths remain relative to the emitted server chunks, so the output can be moved.
 Environment-specific build output directories are supported. Use an absolute
 path for Vite's `base`, such as `/` or `/app/`.
 
-For Node, configure `runtime: 'node'`; use the same `memoized-dom dev` and
-`memoized-dom build` commands, then run `node dist/server.js` in production.
+For Node, configure `runtime: 'node'`; use the same `auwla dev` and
+`auwla build` commands, then run `node dist/server.js` in production.
 Node requires the version specified by this package's engines. Direct calls to
 the lower-level `createDevServer()` API run in their calling process; automatic
 runtime handoff belongs to the CLI.
@@ -139,12 +139,12 @@ configure the Worker host alongside the compiler in the normal `vite.config.ts`:
 
 ```ts
 import { defineConfig } from 'vite';
-import memoizedDom from '@memoized-dom/vite';
-import { cloudflare } from '@memoized-dom/vite/cloudflare';
+import auwla from '@auwla/vite';
+import { cloudflare } from '@auwla/vite/cloudflare';
 
 export default defineConfig({
   plugins: [
-    memoizedDom({
+    auwla({
       clientEntry: 'src/main.ts', serverEntry: 'server.ts', runtime: 'cloudflare',
     }),
     cloudflare(),
@@ -162,15 +162,15 @@ binding name is respected. The binding runs after application routing, and raw
 HTML assets do not bypass SSR.
 
 Development executes application modules inside `workerd`; Vite supplies the
-transformed modules and browser HMR. Use the same `memoized-dom dev` command;
-the CLI keeps Worker tooling under Node automatically. `memoized-dom build`
+transformed modules and browser HMR. Use the same `auwla dev` command;
+the CLI keeps Worker tooling under Node automatically. `auwla build`
 builds the client first, embeds its document
 into the Worker, and emits Cloudflare's deployment config. Use `vite preview`
 to test the built Worker locally and `wrangler deploy` for deployment. No
 `Bun.serve()`, static middleware, or authored asset fetch handler is needed.
 
 Hono keeps native access to `c.env` and `c.executionCtx`. Forward both when
-mounting Memoized DOM:
+mounting Auwla:
 
 ```ts
 backend.all('*', c => app.fetch(c.req.raw, {
@@ -223,12 +223,12 @@ are documented in `../../docs/browser-bundle-architecture.md`.
 When present, `<server>/define.ts` exports the shared definition:
 
 ```ts
-import { createDefine } from '@memoized-dom/server';
+import { createDefine } from '@auwla/server';
 
 export const define = createDefine<RequestState, PlatformBindings>();
 ```
 
-The plugin generates `.memoized/server-config.d.ts`, which registers the
+The plugin generates `.auwla/server-config.d.ts`, which registers the
 definition's state and platform types plus every discovered exported service.
 Normal server, middleware, route, and `$routed` imports then use that contract
 without call-site generics.
@@ -269,7 +269,7 @@ These resolved types are shared by server-function, middleware, ordinary-route,
 and server-backed `$routed` contexts without importing each service definition
 into each handler. The registry is generated during dev/build.
 
-TypeScript projects must include `.memoized/**/*.d.ts`. Plain TypeScript
+TypeScript projects must include `.auwla/**/*.d.ts`. Plain TypeScript
 resolution also needs the aliases:
 
 ```json
@@ -277,16 +277,16 @@ resolution also needs the aliases:
   "compilerOptions": {
     "paths": {
       "#server/*": ["./src/server/*"],
-      "#server-functions": ["./.memoized/server-functions.d.ts"]
+      "#server-functions": ["./.auwla/server-functions.d.ts"]
     }
   },
-  "include": ["src", ".memoized/**/*.d.ts"]
+  "include": ["src", ".auwla/**/*.d.ts"]
 }
 ```
 
 ## Server boundaries
 
-- `@memoized-dom/server` is the framework API carrying registered app types.
+- `@auwla/server` is the framework API carrying registered app types.
 - `#server/*` resolves application-owned modules under the configured server
   root and is rejected from the client graph.
 - `#server-functions` is the generated colorless facade. It preserves each
@@ -306,7 +306,7 @@ plugin produces its client and server forms; there is no route-loader plugin or
 endpoint configuration to add.
 
 ```tsx
-import { $routed, redirectRoute } from '@memoized-dom/router';
+import { $routed, redirectRoute } from '@auwla/router';
 import { reports } from '#server/repositories/reports';
 
 export function ReportPage() {
@@ -324,7 +324,7 @@ For a server-backed preparation, the plugin:
 1. keeps the callback and its `#server/*` dependencies in the server graph;
 2. erases that callback body and those server imports from client output;
 3. registers the extracted preparation with the generated server application;
-4. installs the internal `/_memoized/routed` transport beside generated
+4. installs the internal `/_aw/routed` transport beside generated
    server-function routes; and
 5. forwards only the preparation ID, destination URL/params, and JSON-safe
    application-owned `routeState` values from the browser.
@@ -371,7 +371,7 @@ Vite does not hot-replace its own plugin hooks.
 ### Browser requests fail while the server is running
 
 Check the browser's DevTools Network throttling dropdown. In Chrome, **Offline**
-blocks fetches, including `/_memoized/routed` and server-function calls, even
+blocks fetches, including `/_aw/routed` and server-function calls, even
 when the local server is healthy and another browser can connect. Switch it to
 **No throttling**, then retry navigation or reload the page. A server restart
 does not change this browser setting.

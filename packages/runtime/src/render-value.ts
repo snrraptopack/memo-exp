@@ -92,7 +92,7 @@ export interface ValueSlot {
 export const disposedValueSlot: ValueSlot = Object.freeze({
   write() {},
   first(): Node {
-    throw new Error('[memo-dom] a disposed value slot has no nodes');
+    throw new Error('[auwla] a disposed value slot has no nodes');
   },
   moveBefore() {},
   dispose() {},
@@ -283,7 +283,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     }
 
     clear();
-    open('mmd:value');
+    open('aw:value');
     const parent = text.parentNode!;
     const namespace = renderNamespace(parent, owner.namespace);
     entry = buildInScope(scope, 'v', () => captured.program.mount(captured.values, { ...owner, namespace }));
@@ -298,7 +298,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
   function writeList(items: readonly unknown[]): void {
     if (rows === null) {
       clear();
-      open('mmd:list');
+      open('aw:list');
       rows = [];
     }
 
@@ -348,7 +348,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     }
     if (page !== null && page.holds(value)) return;
     clear();
-    open('mmd:page');
+    open('aw:page');
     page = buildInScope(scope, 'v', () => mountPage(value, scope?.creations));
     const parent = text.parentNode!;
     for (const node of page.nodes) parent.insertBefore(node, text);

@@ -4,7 +4,7 @@
  * access table and list region (deleted 2026-11-18).
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { _internals, commit, markDirty, register, resetScheduler, setScheduler, unregister } from '@memoized-dom/runtime/testing';
+import { _internals, commit, markDirty, register, resetScheduler, setScheduler, unregister } from '@auwla/runtime/testing';
 
 describe('public commit() flush', () => {
   afterEach(() => {

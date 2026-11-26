@@ -1,5 +1,5 @@
-import { Group } from '@memoized-dom/data';
-import {navigate} from "@memoized-dom/router"
+import { Group } from '@auwla/data';
+import {navigate} from "@auwla/router"
 import { getPeople } from '../api';
 import { note } from '../lifecycle';
 

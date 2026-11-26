@@ -33,12 +33,12 @@ export async function buildNavigationPages(): Promise<void> {
   const appId = './bench/navigation/app.tsx';
   const sources = {
     [appId]: readFileSync(resolve(directory, 'app.tsx'), 'utf8'),
-    './bench/navigation/entry.ts': `import { mount } from '@memoized-dom/runtime';\nimport { App } from './app';\nmount('root', App);\n`,
+    './bench/navigation/entry.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './app';\nmount('root', App);\n`,
   };
 
   for (const variant of VARIANTS) {
     const output = compileModules(sources, {
-      runtimePath: '@memoized-dom/runtime',
+      runtimePath: '@auwla/runtime',
       entries: ['./bench/navigation/entry.ts'],
       routedEnvironment: 'client',
       optimize: OPTIMIZE[variant],

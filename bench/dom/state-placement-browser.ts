@@ -1,5 +1,5 @@
 /** Real-browser DOM benchmark: state placement crossed with row representation. */
-import { setScheduler } from '@memoized-dom/runtime';
+import { setScheduler } from '@auwla/runtime';
 import { createVanillaApp } from './vanilla';
 import { createCompiledTsxApp } from './compiled-tsx-app';
 import { createCompiledInlineApp } from './compiled-inline-app';

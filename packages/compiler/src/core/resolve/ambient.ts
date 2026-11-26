@@ -43,7 +43,7 @@ export function withAmbientImports(module: Module, source: string): string | nul
     return null;
   }
 
-  return `${source}\nimport { ${names.join(', ')} } from '@memoized-dom/data';\n`;
+  return `${source}\nimport { ${names.join(', ')} } from '@auwla/data';\n`;
 }
 
 /**

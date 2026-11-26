@@ -34,7 +34,7 @@ export function findAll<K extends NodeType>(root: Node, types: K | readonly K[])
  * files by path, so a file without one is a compiler bug.
  */
 export function pathOf(file: SourceFile): string {
-  if (file.path === null) throw new Error('memo-dom: a module was analyzed without its path');
+  if (file.path === null) throw new Error('auwla: a module was analyzed without its path');
   return file.path;
 }
 

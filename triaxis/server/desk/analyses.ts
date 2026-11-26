@@ -3,7 +3,7 @@
 // authority. Posting writes a published_signals row whose UNIQUE (workspace, draft_revision)
 // key makes a repeated Post return the first signal instead of making a second one.
 // Refusals are `error()` responses, so a caller's `$forms` shows their message.
-import { error, type ErrorResponse } from '@memoized-dom/server';
+import { error, type ErrorResponse } from '@auwla/server';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   canEdit,

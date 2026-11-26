@@ -54,7 +54,7 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       }
     },
     error(peer, error) {
-      console.error('[memo-dom] WebSocket transport failed', error);
+      console.error('[auwla] WebSocket transport failed', error);
       const { connection, rooms } = socketContext(peer);
       if (connection !== undefined) {
         rooms.close(connection);

@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from 'bun:test';
-import { applyLivePatch, type LiveJsonValue } from '@memoized-dom/data/internal';
+import { applyLivePatch, type LiveJsonValue } from '@auwla/data/internal';
 import { encodeLiveFrame, LivePatchEncoder } from '../src/live-patch';
 
 const stamp = (revision: number) => ({ epoch: 'server', key: '["notes"]', revision });
@@ -11,7 +11,7 @@ function decode(bytes: Uint8Array) {
 
 describe('automatic live GET patch encoding', () => {
   const page = (html: string, count = 0, id = 'board', key = 'contract') => ({
-    $mmd: 'page', version: 1, id, html, binding: { key, inputs: [count] },
+    $aw: 'page', version: 1, id, html, binding: { key, inputs: [count] },
   });
 
   it('negotiates compact HTML edits while keeping a complete exact baseline for later mounts', () => {
@@ -41,7 +41,7 @@ describe('automatic live GET patch encoding', () => {
     for (const [before, after] of [
       [page(padding + 'old'), page(padding + 'new', 1, 'different')],
       [page(padding + 'old'), page(padding + 'new', 1, 'board', 'different')],
-      [{ $mmd: 'page', version: 1, id: 'static', html: padding + 'old' }, { $mmd: 'page', version: 1, id: 'static', html: padding + 'new' }],
+      [{ $aw: 'page', version: 1, id: 'static', html: padding + 'old' }, { $aw: 'page', version: 1, id: 'static', html: padding + 'new' }],
       [{ html: padding + 'old' }, { html: padding + 'new' }],
     ]) {
       const encoder = new LivePatchEncoder(true); encoder.encode(before, stamp(0));

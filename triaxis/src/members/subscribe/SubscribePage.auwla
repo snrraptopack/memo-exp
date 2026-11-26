@@ -1,5 +1,5 @@
 import { claimPayment, createCryptoCheckout } from '#server-functions';
-import { navigate } from '@memoized-dom/router';
+import { navigate } from '@auwla/router';
 import { formatDay, paymentStatusLabels, type AxisAccess, type MemberBilling } from '../membership';
 import { axisLabel, findPlan, monthsText, paymentMethodLabel, planLength, planTitle, type Plan } from '../plans';
 import { PlanCard } from '../../pricing/PlanCard.auwla';

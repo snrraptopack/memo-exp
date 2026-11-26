@@ -7,10 +7,10 @@ describe('bundled public data construction', () => {
   for (const graph of ['source', 'package'] as const) {
     it(`retains shared update and mutate through the ${graph} constructor alone`, async () => {
       const result = await build({
-        stdin: { contents: `export {createDataRuntime} from '@memoized-dom/data';`,
+        stdin: { contents: `export {createDataRuntime} from '@auwla/data';`,
           resolveDir: resolve(import.meta.dirname, '..') },
         alias: graph === 'source' ? {
-          '@memoized-dom/data': resolve(import.meta.dirname, '../packages/data/src/index.ts'),
+          '@auwla/data': resolve(import.meta.dirname, '../packages/data/src/index.ts'),
         } : undefined,
         bundle: true, write: false, platform: 'browser', format: 'iife',
         globalName: 'DataConstructor', minify: true,

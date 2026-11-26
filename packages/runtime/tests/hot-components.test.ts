@@ -170,12 +170,12 @@ it('keeps the last good DOM when the new definition throws, and replaces it afte
 
 it('stops the module-scope effects of a module evaluated again', () => application(() => {
   const log: string[] = [];
-  registerEntity({ id: 'mmd:effects:./store.ts', parent: null, render() {} });
-  cleanup('mmd:effects:./store.ts', () => log.push('stopped'));
+  registerEntity({ id: 'aw:effects:./store.ts', parent: null, render() {} });
+  cleanup('aw:effects:./store.ts', () => log.push('stopped'));
 
   moduleEvaluating('./store.ts');
   expect(log).toEqual(['stopped']);
-  expect(has('mmd:effects:./store.ts')).toBe(false);
+  expect(has('aw:effects:./store.ts')).toBe(false);
   // The first evaluation has nothing to stop.
   moduleEvaluating('./other.ts');
 }));

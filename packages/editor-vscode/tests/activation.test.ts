@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { ExtensionContext } from 'vscode';
 import type * as VSCode from 'vscode';
 import type { ContentMapperContribution, LspMiddlewareTransformer, TypeScriptSDK } from 'typescript/vscode';
-import { auwlaLanguage } from '@memoized-dom/jsx-plus/editor';
+import { auwlaLanguage } from '@auwla/jsx-plus/editor';
 import manifest from '../package.json';
 import { waitFor } from '../../../test-support/helpers';
 

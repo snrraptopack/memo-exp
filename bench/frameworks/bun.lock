@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "memoized-dom-framework-bench",
+      "name": "auwla-framework-bench",
       "devDependencies": {
         "@angular/common": "22.0.8",
         "@angular/compiler": "22.0.8",

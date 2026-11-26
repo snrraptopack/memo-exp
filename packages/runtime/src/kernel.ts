@@ -1,8 +1,8 @@
 /**
  * @file kernel.ts
- * M0 — Runtime kernel of the Analyzed Memoized DOM.
+ * M0 — Runtime kernel of the Analyzed Auwla.
  *
- * The kernel owns exactly four things (see memoized-dom-paradigm.md §5–§6):
+ * The kernel owns exactly four things (see auwla-paradigm.md §5–§6):
  *   1. The entity registry   — Map<id, Entity>, O(1) lookup by hierarchical id
  *   2. The dirty set         — Set<id>, dedupes any number of triggers into one render
  *   3. The frame scheduler   — batches all dirty marks into one commit per frame
@@ -204,7 +204,7 @@ export function createApplicationRuntime(
         activeRuntime = defaultRuntime;
       }
       if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) throw new AggregateError(errors, '[memo-dom] runtime disposal failed');
+      if (errors.length > 1) throw new AggregateError(errors, '[auwla] runtime disposal failed');
     },
   };
   for (const listener of runtimeCreatedListeners) listener(runtime);
@@ -218,7 +218,7 @@ const defaultRuntime: ApplicationRuntime = {
   state: createKernelState(clientEnvironment()),
   dispose() {
     throw new Error(
-      '[memo-dom] the default browser runtime cannot be disposed',
+      '[auwla] the default browser runtime cannot be disposed',
     );
   },
 };
@@ -504,7 +504,7 @@ function reportCleanupErrors(cleanupErrors: unknown[] | null, id: EntityId): voi
   if (cleanupErrors.length > 1) {
     throw new AggregateError(
       cleanupErrors,
-      `[memo-dom] ${cleanupErrors.length} cleanup disposers failed while unregistering '${id}'`,
+      `[auwla] ${cleanupErrors.length} cleanup disposers failed while unregistering '${id}'`,
     );
   }
 }
@@ -651,7 +651,7 @@ function scheduleCommit(runtime: ApplicationRuntime): void {
  * entities). R10: renders may dirty further ids (props re-push); those join
  * the SAME commit via the drain loop — no one-frame lag for prop flow.
  *
- * PUBLIC API (M5.6): this is the "flush now" entry point — the memo-dom
+ * PUBLIC API (M5.6): this is the "flush now" entry point — the auwla
  * equivalent of React's flushSync / Svelte 5's flushSync. With the default
  * microtask scheduler, `markDirty`/`commitWrites` only SCHEDULE a commit; call
  * `commit()` to run it synchronously (tests, boundary integrations where a
@@ -727,7 +727,7 @@ export function commit(): void {
               .map(([marker, count]) => `${marker} (${count} marks)`)
               .join(', ');
             throw new Error(
-              `[memo-dom] entity '${e.id}' rendered ${renders} times within a single commit — a render cycle involves it. ` +
+              `[auwla] entity '${e.id}' rendered ${renders} times within a single commit — a render cycle involves it. ` +
                 `Entities that marked it or its participants during this commit: ${trail || 'unknown'}. ` +
                 `An effect likely writes state its own owner's update re-reads.`,
             );
@@ -754,11 +754,11 @@ export function commit(): void {
     }
     if (renderErrors !== null) {
       if (renderErrors.length === 1) throw renderErrors[0];
-      throw new AggregateError(renderErrors, '[memo-dom] independent renders failed');
+      throw new AggregateError(renderErrors, '[auwla] independent renders failed');
     }
     if (k.dirty.size > 0) {
       throw new Error(
-        '[memo-dom] commit cascade exceeded 100 passes — an update is dirtying its own readers (cycle)',
+        '[auwla] commit cascade exceeded 100 passes — an update is dirtying its own readers (cycle)',
       );
     }
   } catch (error) {

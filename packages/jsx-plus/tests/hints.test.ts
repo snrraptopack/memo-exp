@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 import { isServerCode, reactivityHints } from '../src/editor/hints';
 
-const counter = `import { $fetch } from '@memoized-dom/data';
+const counter = `import { $fetch } from '@auwla/data';
 let visits = 0;
 export function Counter({ start }: { start: number }) {
   let count: number = start;
@@ -110,7 +110,7 @@ describe('a value the body assigns', () => {
 });
 
 it('calls a source with inputs derived: it re-runs when they change', () => {
-  const source = `import { $fetch } from '@memoized-dom/data';
+  const source = `import { $fetch } from '@auwla/data';
 export function People() {
   let search = '';
   const people = $fetch('/api/people', { query: { search } });

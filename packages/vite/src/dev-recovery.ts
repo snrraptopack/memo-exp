@@ -1,6 +1,6 @@
 import type { ViteDevServer } from 'vite';
 
-export const serverUpdateEvent = 'memoized-dom:server-update';
+export const serverUpdateEvent = 'auwla:server-update';
 
 export function isDocumentRequest(request: Request): boolean {
   const destination = request.headers.get('sec-fetch-dest');
@@ -47,7 +47,7 @@ function overlayScript(clientUrl: string, overlay: OverlayError): string {
   const client = JSON.stringify(clientUrl);
   return `<script type="module">
 import { createHotContext, ErrorOverlay } from ${client};
-const hot = createHotContext('/__memoized/recovery');
+const hot = createHotContext('/__aw/recovery');
 hot.on('vite:afterUpdate', () => location.reload());
 hot.on(${JSON.stringify(serverUpdateEvent)}, () => location.reload());
 document.body.appendChild(new ErrorOverlay(${payload}));
@@ -70,7 +70,7 @@ ${overlayScript(new URL(vite.config.base + '@vite/client', toolingOrigin).href, 
 }
 
 /** Where the server finds `renderFailureOverlay` (`developmentRenderFailure` in the server package). */
-export const DEVELOPMENT_RENDER_FAILURE = Symbol.for('memoized-dom:development-render-failure');
+export const DEVELOPMENT_RENDER_FAILURE = Symbol.for('auwla:development-render-failure');
 
 /**
  * A page whose server render failed after it was sent, such as code that reads `window` while

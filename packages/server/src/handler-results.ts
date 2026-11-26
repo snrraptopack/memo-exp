@@ -4,8 +4,7 @@
  * reported, and the brand that marks a route as a server function's.
  */
 import { isServerPage } from './page-definition';
-import { isPageContent } from '@memoized-dom/runtime';
-import { jsonLoss } from '@memoized-dom/data/internal';
+import { assertNothingLost, inDevelopment } from './json-check';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -17,8 +16,8 @@ export const SERVER_FUNCTION_ROUTE_KEY = '__memoDomServerFunctionRoute';
 export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServices extends object> =
   ServerRoute<TLocals, TPlatform, TServices> & {
     readonly [SERVER_FUNCTION_ROUTE_KEY]?: true;
-    readonly __memoizedLive?: boolean;
-    readonly __memoizedNativeForm?: boolean;
+    readonly __awLive?: boolean;
+    readonly __awNativeForm?: boolean;
   };
 
 const pageFetches = new WeakMap<object, typeof globalThis.fetch>();
@@ -48,7 +47,7 @@ export async function serverFunctionValue(
     url: context.url.href, signal: context.request.signal, routedContext: context,
     ...(pageFetches.has(fetchContext) ? { fetch: pageFetches.get(fetchContext)! } : {}),
   };
-  if (context.request.headers.get('x-mmd-page-stream') === '1' && context.request.headers.get('x-mmd-stream') !== 'snapshot') {
+  if (context.request.headers.get('x-aw-page-stream') === '1' && context.request.headers.get('x-aw-stream') !== 'snapshot') {
     const updates = serverPageUpdates(value, options);
     return html ? serverPageStreamResponse(updates, context.request, streamErrorReporters.get(fetchContext)) : updates;
   }
@@ -107,7 +106,7 @@ export function reportUnhandledError(request: Request, error: unknown): void {
   // did not fail.
   if (request.signal.aborted || (error as { name?: unknown } | null)?.name === 'AbortError') return;
   const url = new URL(request.url);
-  console.error(`[memoized-dom] ${request.method} ${url.pathname} failed (reference ${errorReference(error)}):`, error);
+  console.error(`[auwla] ${request.method} ${url.pathname} failed (reference ${errorReference(error)}):`, error);
 }
 
 const references = new WeakMap<object, string>();
@@ -124,22 +123,3 @@ export function errorReference(error: unknown): string {
   return reference;
 }
 
-/**
- * In development, a value JSON would send without part of it fails, naming the place and what to
- * send instead (`jsonLoss`); in production it is sent as JSON makes it. A response, a stream and a
- * page are sent as they are.
- */
-export function assertNothingLost(value: unknown, source: string): void {
-  if (value instanceof Response || value instanceof ReadableStream || isPageContent(value)
-    || (value !== null && typeof value === 'object' && Symbol.asyncIterator in value)) return;
-  const loss = jsonLoss(value);
-  if (loss === undefined) return;
-  throw new TypeError(
-    `memo-dom: ${source} returned ${loss.kind} at ${loss.path}, which JSON can't send whole. Send ${loss.instead}.`,
-  );
-}
-
-/** Whether the server runs in development (`NODE_ENV=development`, as Vite's dev server sets it). */
-export function inDevelopment(): boolean {
-  return typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
-}

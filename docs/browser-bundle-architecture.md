@@ -742,7 +742,7 @@ products still ship zero JS. The large fixed list/ownership cost remains;
 this boundary does not establish that the overall runtime is small enough.
 
 Moving the validator also has an explicit hydration-inclusive cost. Source
-graphs including `@memoized-dom/runtime/hydrate`, compiled from the same stable
+graphs including `@auwla/runtime/hydrate`, compiled from the same stable
 fixtures and compressed once, measure:
 
 | Hydration-inclusive source graph | Before JS B | After JS B |
@@ -827,7 +827,7 @@ a positional loop and the temporary source to the input value. Row text is
 handled by small binding functions; appending does not require a keyed Map or
 LIS reorder algorithm.
 
-The memoized-dom equivalent in the audit explicitly uses `key={index}` to match
+The auwla equivalent in the audit explicitly uses `key={index}` to match
 positional identity and allow duplicate strings. Our default key is item identity;
 silently changing it to positional identity would change application semantics.
 At the original baseline, that explicit positional key still shipped the general
@@ -1782,7 +1782,7 @@ optional runtime module shared with general hydration. Entry import/call
 lowering runs after authored import analysis, preserving aliases and avoiding
 generated imports being mistaken for user dependencies.
 
-Empty fetched text retains an `mmd:empty` address. The node serializer and retained
+Empty fetched text retains an `aw:empty` address. The node serializer and retained
 string writer use the same representation, scoped to the matching request
 contract. General SSR still uses its existing markers, recovery and settlement.
 Fixed scalar reads retain their normal data gates without inventing a new

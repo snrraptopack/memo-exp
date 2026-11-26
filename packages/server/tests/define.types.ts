@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import type { StandardSchemaV1 } from '@auwla/data';
 import {
   createDefine,
   error,

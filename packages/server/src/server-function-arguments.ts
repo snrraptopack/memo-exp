@@ -5,7 +5,7 @@
  * one JSON value, which the schema checks. Malformed input is the client's mistake: a 400 that
  * says what was wrong, never a server failure.
  */
-import type { StandardSchemaV1 } from '@memoized-dom/data';
+import type { StandardSchemaV1 } from '@auwla/data';
 import type { ServerFunctionRouteParameter } from './http-router';
 
 /** Input the client sent wrong: answered with a 400 (`serverFunctionError`). */

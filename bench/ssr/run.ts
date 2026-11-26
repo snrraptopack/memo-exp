@@ -2,9 +2,9 @@ import { performance } from 'node:perf_hooks';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { renderToString } from '@memoized-dom/server';
-import { mount, resetScheduler, setScheduler } from '@memoized-dom/runtime';
-import '@memoized-dom/runtime/hydrate';
+import { renderToString } from '@auwla/server';
+import { mount, resetScheduler, setScheduler } from '@auwla/runtime';
+import '@auwla/runtime/hydrate';
 import { parseHTML } from 'linkedom';
 import { TABLE_SOURCE, DASHBOARD_SOURCE, compileScenario } from './scenarios';
 
@@ -90,7 +90,7 @@ function benchmarkSync(
 }
 
 console.log('========================================================================================');
-console.log('                 MEMOIZED-DOM SSR & HYDRATION BENCHMARK (Phase 4 String-Writer)         ');
+console.log('                 AUWLA SSR & HYDRATION BENCHMARK (Phase 4 String-Writer)         ');
 console.log('========================================================================================\n');
 
 setScheduler((fn) => fn());

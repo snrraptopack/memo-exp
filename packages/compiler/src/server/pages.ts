@@ -7,9 +7,9 @@
  *
  *   return page(<Board id={id} notes={notes} />);
  *   // becomes, in the server build's copy of the handler module:
- *   return __mmd_page("server/functions/boards.tsx#Page0", __mmd_Page0, [id, notes], {…});
+ *   return __aw_page("server/functions/boards.tsx#Page0", __aw_Page0, [id, notes], {…});
  *
- * and the JSX moves into a generated page module (`./.memoized/pages/boards.tsx`), a component
+ * and the JSX moves into a generated page module (`./.auwla/pages/boards.tsx`), a component
  * of the values it captured:
  *
  *   import { Board } from '../../server/components/Board';
@@ -63,7 +63,7 @@ export interface PageExtraction {
 }
 
 /**
- * Whether an import names the framework's `page`: `import { page } from '@memoized-dom/server'`,
+ * Whether an import names the framework's `page`: `import { page } from '@auwla/server'`,
  * or from a module that re-exports it (`server/define.ts`). The application answers through its
  * host, following re-exports; never by the local name.
  */
@@ -137,7 +137,7 @@ export function extractPages(path: string, text: string, modulePath: string, isP
     names.add(name);
     return name;
   };
-  const helper = fresh('__mmd_page');
+  const helper = fresh('__aw_page');
 
   type Imports = Map<Extract<Node, { type: 'ImportDeclaration' }>, Set<string>>;
   const pages: (ExtractedPage & { start: number; end: number; local: string; jsx: string; tags: Imports })[] = [];
@@ -194,7 +194,7 @@ export function extractPages(path: string, text: string, modulePath: string, isP
       captures,
       start: call.start,
       end: call.end,
-      local: fresh(`__mmd_${component}`),
+      local: fresh(`__aw_${component}`),
       jsx: text.slice(input.start, input.end),
       tags,
     });
@@ -218,7 +218,7 @@ export function extractPages(path: string, text: string, modulePath: string, isP
     // Appended, so the authored offsets before it stay where they were; imports are hoisted.
     const specifier = relativeModule(path, modulePath);
     const locals = pages.map((page) => `${page.component} as ${page.local}`).join(', ');
-    return `${result}\nimport { createComponentPage as ${helper} } from '@memoized-dom/server/internal';\nimport { ${locals} } from ${JSON.stringify(specifier)};\n`;
+    return `${result}\nimport { createComponentPage as ${helper} } from '@auwla/server/internal';\nimport { ${locals} } from ${JSON.stringify(specifier)};\n`;
   };
 
   return {

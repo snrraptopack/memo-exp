@@ -84,7 +84,7 @@ function replaceRecord(
   const first = record.nodes.find((node) => node.parentNode !== null);
   const parent = first?.parentNode;
   const document = first?.ownerDocument;
-  const anchor = document?.createComment('memoized-dom-hmr');
+  const anchor = document?.createComment('auwla-hmr');
   if (
     first !== undefined &&
     parent !== undefined &&
@@ -236,7 +236,7 @@ function replaceComponent(record: ComponentRecord, definition: Function): void {
   const host = first?.parentNode;
   // Not in the document: its next mount uses the new definition anyway.
   if (first === undefined || host === null || host === undefined) return;
-  const anchor = first.ownerDocument!.createComment('mmd:hot');
+  const anchor = first.ownerDocument!.createComment('aw:hot');
   host.insertBefore(anchor, first);
 
   unregisterSubtree(id);
@@ -269,7 +269,7 @@ function replaceComponent(record: ComponentRecord, definition: Function): void {
  * effects its previous evaluation started at module scope stop, before the new ones start.
  */
 export function moduleEvaluating(path: string): void {
-  unregisterSubtree(`mmd:effects:${path}`);
+  unregisterSubtree(`aw:effects:${path}`);
 }
 
 /** Remove stale module-owned singleton entities before reevaluation. */

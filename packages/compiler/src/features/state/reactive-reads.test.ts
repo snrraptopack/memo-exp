@@ -37,6 +37,6 @@ describe('module state nothing reactive reads', () => {
       './store.ts': 'const store = { n: 1 }; export function bump() { store.n++; } export default store;',
       './App.tsx': `import store, { bump } from './store'; export function App() { return <button onClick={bump}>{store.n}</button>; }`,
     }, { entries: ['./App.tsx'] });
-    expect(tracked(output['./store.ts']!) || Object.keys(output).some((path) => path.includes('.mmd.') && tracked(output[path]!))).toBe(true);
+    expect(tracked(output['./store.ts']!) || Object.keys(output).some((path) => path.includes('.aw.') && tracked(output[path]!))).toBe(true);
   });
 });

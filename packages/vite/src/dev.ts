@@ -2,7 +2,7 @@ import { createServer as createViteServer, mergeConfig, createServerModuleRunner
 import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
 import { createServer as createPortProbe } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { toWebRequest, sendNodeResponse } from '@memoized-dom/adapters/node';
+import { toWebRequest, sendNodeResponse } from '@auwla/adapters/node';
 import type { FullstackPluginApi } from './fullstack';
 import { developmentCookies } from './dev-cookies';
 import {
@@ -58,10 +58,10 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
   let buildFailure: Error | undefined;
   let workerHost = false;
   const launcher: Plugin = {
-    name: 'memoized-dom:native-launcher', enforce: 'post',
+    name: 'auwla:native-launcher', enforce: 'post',
     config(config) {
       const plugins = (config.plugins as unknown[] | undefined)?.flat(Infinity) as Plugin[] | undefined;
-      workerHost = plugins?.some(plugin => plugin?.name === 'memoized-dom' &&
+      workerHost = plugins?.some(plugin => plugin?.name === 'auwla' &&
         (plugin.api as FullstackPluginApi | undefined)?.runtime === 'cloudflare') ?? false;
       if (workerHost) return;
       backendPort = config.server?.port ?? 3000;
@@ -70,9 +70,9 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
         ws: { host: '127.0.0.1', clientPort: port }, hmr: true } };
     },
     configResolved(config) {
-      const plugin = config.plugins.find(plugin => plugin.name === 'memoized-dom');
+      const plugin = config.plugins.find(plugin => plugin.name === 'auwla');
       const api = plugin?.api as FullstackPluginApi | undefined;
-      if (!api?.serverEntry) throw new Error('memoized-dom: native development requires memoizedDom({ clientEntry, serverEntry })');
+      if (!api?.serverEntry) throw new Error('auwla: native development requires auwla({ clientEntry, serverEntry })');
       api.nativeDevelopment = true;
       api.invalidateBackend = () => { revision++; };
       api.serverBuildFailed = (error) => { buildFailure = error; };
@@ -102,7 +102,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     try {
       await vite.listen();
       const origin = vite.resolvedUrls?.local[0];
-      if (!origin) throw new Error('memoized-dom: missing Cloudflare development address');
+      if (!origin) throw new Error('auwla: missing Cloudflare development address');
       return { vite, origin: new URL(origin).origin, runtime: 'cloudflare', close: () => vite.close() };
     } catch (error) { await vite.close(); throw error; }
   }
@@ -128,7 +128,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       await generation.module.default.closeSockets?.();
       await generation.module.dispose?.();
     }
-    catch (error) { vite.config.logger.error(`memoized-dom: backend disposal failed: ${String(error)}`); }
+    catch (error) { vite.config.logger.error(`auwla: backend disposal failed: ${String(error)}`); }
   };
   const backend = async (): Promise<Generation> => {
     if (current?.revision === revision) return current;
@@ -139,7 +139,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
         runner.clearCache();
         const module = await runner.import<BackendModule>(entry!);
         if (!module.default || typeof module.default.fetch !== 'function') {
-          throw new TypeError(`memoized-dom: '${entry}' must default-export a backend with a fetch handler`);
+          throw new TypeError(`auwla: '${entry}' must default-export a backend with a fetch handler`);
         }
         const next: Generation = { module, revision: nextRevision, pending: 0, retired: false, disposed: false, liveStreams: new Set() };
         if (revision !== nextRevision) {
@@ -185,7 +185,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       if (!response?.body) { await release(); return response; }
       const reader = response.body.getReader();
       const live = response.headers.get('content-type')?.includes('text/event-stream') &&
-        (response.headers.get('x-mmd-multiplex') === '1' || request.headers.get('x-mmd-stream') === 'live');
+        (response.headers.get('x-aw-multiplex') === '1' || request.headers.get('x-aw-stream') === 'live');
       let finished = false;
       let reconnect: (() => void) | undefined;
       const finish = async (reason?: unknown) => {
@@ -202,7 +202,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
             if (finished) return;
             // A clean EOF uses the client's existing reconnect/backoff protocol.
             controller.close();
-            void finish().catch(error => vite.config.logger.error(`memoized-dom: live stream retirement failed: ${String(error)}`));
+            void finish().catch(error => vite.config.logger.error(`auwla: live stream retirement failed: ${String(error)}`));
           };
           generation.liveStreams.add(reconnect);
           // The handler may have finished after its generation was replaced.

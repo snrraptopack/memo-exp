@@ -1,11 +1,11 @@
 import { afterAll, afterEach, expect, it } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { compileModulesDetailed, createProject } from '@memoized-dom/compiler';
-import { memoizedDom } from '../../compiler/src/project/bun';
+import { compileModulesDetailed, createProject } from '@auwla/compiler';
+import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
-import { auwla } from '../src';
+import { auwlaSource } from '../src';
 import { rebaseStyleUrls } from '../src/styles/urls';
 import { createCssSession } from '../src/styles/tooling';
 
@@ -41,26 +41,26 @@ function assets(overrides: Record<string, string> = {}) {
 }
 
 it('links transitive named definitions into the consumer scope and rebases their assets', () => {
-  const result = compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwla], assetSources: assets() });
+  const result = compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwlaSource], assetSources: assets() });
   expect(Object.keys(result.output)).toEqual(['./Panel.auwla']);
   expect(Object.keys(result.css!)).toEqual(['./Panel.auwla.css']);
   const css = result.css!['./Panel.auwla.css']!;
   expect(css).toContain('./styles/assets/dot.svg');
   expect(css).not.toContain('@use');
   expect(css).not.toContain('@.');
-  const attributes = [...new Set(result.output['./Panel.auwla']!.match(/data-mmd-s-[\w-]+/g))];
+  const attributes = [...new Set(result.output['./Panel.auwla']!.match(/data-aw-s-[\w-]+/g))];
   expect(attributes).toHaveLength(1);
-  expect([...new Set(css.match(/data-mmd-s-[\w-]+/g))]).toEqual(attributes);
+  expect([...new Set(css.match(/data-aw-s-[\w-]+/g))]).toEqual(attributes);
 });
 
 it('resolves aliases and retains identical IDs in separate source modules', () => {
   const result = compileModulesDetailed({ './Panel.auwla': consumer.replace('./styles/Frames.auwla', '#frames') }, {
-    languages: [auwla], assetSources: assets(),
+    languages: [auwlaSource], assetSources: assets(),
     resolveImport: (specifier) => specifier === '#frames' ? './styles/Frames.auwla' : undefined,
   });
   expect(result.css!['./Panel.auwla.css']).toContain('padding:16px');
   const repeated = compileModulesDetailed({ './Panel.auwla': '<style>@use("./a.auwla", "look");@use("./b.auwla", "look");</style>' }, {
-    languages: [auwla], assetSources: {
+    languages: [auwlaSource], assetSources: {
       './a.auwla': '<style id="look">.a{color:teal}</style>',
       './b.auwla': '<style id="look">.b{color:navy}</style>',
     },
@@ -71,33 +71,33 @@ it('resolves aliases and retains identical IDs in separate source modules', () =
 
 it('reports missing sources, IDs, duplicate definitions and cycles in the authored file', () => {
   const joined = '<style>@use("./Theme.auwla", "look");</style>\nexport function App(){return <p>count<p>"b"</p></p>;}';
-  expect(() => compileModulesDetailed({ './Panel.auwla': joined }, { languages: [auwla] })).toThrow('JPX1005');
-  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwla] }))
+  expect(() => compileModulesDetailed({ './Panel.auwla': joined }, { languages: [auwlaSource] })).toThrow('JPX1005');
+  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwlaSource] }))
     .toThrow('./Panel.auwla:2:');
   expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, {
-    languages: [auwla], assetSources: assets({ './styles/Frames.auwla': '<style id="other">.a{}</style>' }),
+    languages: [auwlaSource], assetSources: assets({ './styles/Frames.auwla': '<style id="other">.a{}</style>' }),
   })).toThrow('No named style "card-frame"');
   expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, {
-    languages: [auwla], assetSources: assets({ './styles/Frames.auwla': '<style id="card-frame">.a{}</style>\n<style id="card-frame">.b{}</style>' }),
+    languages: [auwlaSource], assetSources: assets({ './styles/Frames.auwla': '<style id="card-frame">.a{}</style>\n<style id="card-frame">.b{}</style>' }),
   })).toThrow('./styles/Frames.auwla:2:1');
 
   const cyclic = assets({
     './styles/Frames.auwla': '<style id="card-frame">@use("./Palette.auwla", "look");</style>',
     './styles/Palette.auwla': '<style id="look">@use("./Frames.auwla", "card-frame");</style>',
   });
-  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwla], assetSources: cyclic }))
+  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwlaSource], assetSources: cyclic }))
     .toThrow('./styles/Palette.auwla:1:');
-  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwla], assetSources: cyclic }))
+  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwlaSource], assetSources: cyclic }))
     .toThrow('./styles/Frames.auwla (card-frame)');
   const malformed = assets({ './styles/Palette.auwla': '<style id="palette">\n.card{color:red @.loading:;}\n</style>' });
-  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwla], assetSources: malformed }))
+  expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, { languages: [auwlaSource], assetSources: malformed }))
     .toThrow('./styles/Palette.auwla:2:');
 });
 
 it('updates both real consumers through CSS, caches JS reads, prunes sources and recovers after deletion', async () => {
   const files = { ...sources };
   const reads = new Map<string, number>();
-  const project = createProject({ entries: ['./main.ts'], languages: [auwla], host: {
+  const project = createProject({ entries: ['./main.ts'], languages: [auwlaSource], host: {
     readFile(path) { reads.set(path, (reads.get(path) ?? 0) + 1); return files[path]; },
   } });
   const first = await project.build();
@@ -156,8 +156,8 @@ it('bundles and executes the real gallery without loading or running definition 
   const palette = join(copy, 'styles/Palette.auwla');
   writeFileSync(palette, readFileSync(palette, 'utf8') + '\nimport "./must-not-load.ts";\nthrow new Error("STYLE_DEFINITION_MUST_NOT_EXECUTE");');
   const result = await Bun.build({
-    entrypoints: [join(copy, 'main.ts')], target: 'browser', external: ['@memoized-dom/*'],
-    plugins: [memoizedDom({ root: copy, client: './main.ts', languages: [auwla] })],
+    entrypoints: [join(copy, 'main.ts')], target: 'browser', external: ['@auwla/*'],
+    plugins: [auwla({ root: copy, client: './main.ts', languages: [auwlaSource] })],
   });
   expect(result.success).toBe(true);
   const css = await result.outputs.find((output) => output.path.endsWith('.css'))!.text();

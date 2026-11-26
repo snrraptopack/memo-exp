@@ -1,8 +1,8 @@
-# `@memoized-dom/data`
+# `@auwla/data`
 
 This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
 
-`@memoized-dom/data` is Memoized DOM's data-fetching and state synchronization package. It provides **Colorless Async** transparent values, safe GET deduplication, schema validation, declarative pending/error JSX directives, request lifecycle tracking, and zero-roundtrip SSR payload transport.
+`@auwla/data` is Auwla's data-fetching and state synchronization package. It provides **Colorless Async** transparent values, safe GET deduplication, schema validation, declarative pending/error JSX directives, request lifecycle tracking, and zero-roundtrip SSR payload transport.
 
 There are no hooks, provider trees, signals, or store wrappers. Fetched data behaves as plain TypeScript values and arrays in your components.
 
@@ -13,7 +13,7 @@ There are no hooks, provider trees, signals, or store wrappers. Fetched data beh
 `$fetch<T>` returns a compiler-aware `ResolvedValue<T>`. In your templates and derived state, you consume it as the plain type `T`:
 
 ```tsx
-import { $fetch } from '@memoized-dom/data';
+import { $fetch } from '@auwla/data';
 
 export interface User {
   id: number;
@@ -45,7 +45,7 @@ export function UserProfile() {
 Handle loading skeletons and error states declaratively without ternary clutter:
 
 ```tsx
-import { Group } from '@memoized-dom/data';
+import { Group } from '@auwla/data';
 import { stories, type Story } from './session';
 
 function LoadingSkeleton() {
@@ -152,7 +152,7 @@ function upvote(id: number) {
 When you need to inspect request status (e.g. showing a spinning sync icon during background refresh):
 
 ```tsx
-import { $track } from '@memoized-dom/data';
+import { $track } from '@auwla/data';
 import { notifications } from './session';
 
 export function SyncButton() {
@@ -228,7 +228,7 @@ Validate server responses at runtime using Zod, Valibot, or ArkType via the Stan
 
 ```ts
 import { z } from 'zod';
-import { $fetch } from '@memoized-dom/data';
+import { $fetch } from '@auwla/data';
 
 const UserSchema = z.object({
   id: z.number(),
@@ -247,12 +247,12 @@ If the response fails validation, `user` enters error state with `error.kind ===
 
 ## 7. Universal SSR & Zero-Roundtrip Payload Transport
 
-During SSR, `@memoized-dom/data` coordinates request settling and serializes the state envelope into the streamed HTML:
+During SSR, `@auwla/data` coordinates request settling and serializes the state envelope into the streamed HTML:
 
 ```text
 Server Stream:
-  HTML Markup:   <!--mmd:r:App--><div class="user">Ada</div><!--/mmd-->
-  State Envelope: <script type="application/mmd+json" data-mmd-root="App">
+  HTML Markup:   <!--aw:r:App--><div class="user">Ada</div><!--/aw-->
+  State Envelope: <script type="application/aw+json" data-aw-root="App">
                     {"version":1,"state":{"sources":[{"sourceId":"transfer:...","snapshot":{...}}]}}
                   </script>
 ```
@@ -264,7 +264,7 @@ Server Stream:
 
 ```ts
 // main.ts (Client Bootstrap)
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 import { App } from './App';
 
 mount('root', App);
@@ -298,7 +298,7 @@ its sources and retires module-cache entries; it can then be reused.
 For server request isolation or testing:
 
 ```ts
-import { createDataRuntime, runWithDataRuntime } from '@memoized-dom/data';
+import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 
 const requestRuntime = createDataRuntime({
   fetch: customFetch,

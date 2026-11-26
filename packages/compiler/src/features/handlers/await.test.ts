@@ -3,14 +3,14 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { setScheduler } from '@memoized-dom/runtime/testing';
+import { setScheduler } from '@auwla/runtime/testing';
 import { clearCompiledApps } from '../../../tests/harness/compilers';
 import { compileModules } from '../../pipeline';
 
 let sequence = 0;
 afterEach(clearCompiledApps);
 async function compile(source: string) {
-  const code = compileModules({ './App.tsx': source }, { runtimePath: '@memoized-dom/runtime/testing' })['./App.tsx']!;
+  const code = compileModules({ './App.tsx': source }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
   const directory = join(import.meta.dirname, '../../../tests/out/await-native');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `case-${sequence++}.js`);

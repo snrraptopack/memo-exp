@@ -89,7 +89,7 @@ describe('template planning and emission', () => {
   it('emits a new tree, preserves directives and exports, and emits no exception wrappers or JSX', () => {
     const source = `'use client'; export const App = () => <main><p>Hello</p>{'world'}</main>;`;
     const { plan, original, before } = inspect(source);
-    const emitted = emitDom(plan, { runtimePath: '@memoized-dom/runtime/testing' });
+    const emitted = emitDom(plan, { runtimePath: '@auwla/runtime/testing' });
     const code = printJavaScript(emitted, 'App.tsx', source);
     const parsed = parse(code, { lang: 'js', sourceType: 'module' });
     expect(parsed.diagnostics).toEqual([]);
@@ -112,7 +112,7 @@ describe('tracked reads', () => {
     const { plan, component } = inspect(source);
     const nodes = component.trackedReads.map((read) => read.node);
     expect(new Set(nodes).size).toBe(nodes.length);
-    const code = printJavaScript(emitDom(plan, { runtimePath: '@memoized-dom/runtime/testing' }), 'App.tsx', source);
+    const code = printJavaScript(emitDom(plan, { runtimePath: '@auwla/runtime/testing' }), 'App.tsx', source);
     expect(code).not.toMatch(/trackRead\([^;]*trackRead\(/);
   });
 });
@@ -127,7 +127,7 @@ describe('primitive text sites', () => {
     const { plan, component } = inspect(source);
     const texts = component.sites.filter((site) => site.kind === 'text');
     expect(texts.map((site) => site.primitive)).toEqual([true, true, true, true, false, false]);
-    const code = printJavaScript(emitDom(plan, { runtimePath: '@memoized-dom/runtime/testing' }), 'App.tsx', source);
+    const code = printJavaScript(emitDom(plan, { runtimePath: '@auwla/runtime/testing' }), 'App.tsx', source);
     // One lazily created slot per site that can receive more than text.
     expect(code.match(/let _valueSlot\d* = null;/g)).toHaveLength(2);
   });
@@ -145,7 +145,7 @@ describe('framework API planning', () => {
 
   it('plans direct source APIs now supported by Phase 8', () => {
     const { component } = inspect(`
-      import { $read } from '@memoized-dom/data';
+      import { $read } from '@auwla/data';
 
       export function App() {
         const user = $read(Promise.resolve({ name: 'Ada' }));
@@ -159,13 +159,13 @@ describe('framework API planning', () => {
 
   it('plans Group and allows internal server-client APIs', () => {
     expect(() => inspect(`
-      import { Group } from '@memoized-dom/data';
+      import { Group } from '@auwla/data';
 
       export const App = () => <Group><p /></Group>;
     `)).not.toThrow();
 
     expect(() => inspect(`
-      import { createPageSource } from '@memoized-dom/data/internal';
+      import { createPageSource } from '@auwla/data/internal';
 
       export const x = 1;
     `)).not.toThrow();
@@ -173,7 +173,7 @@ describe('framework API planning', () => {
 
   it('allows data-package type imports independently of execution support', () => {
     expect(() => inspect(`
-      import type { Source } from '@memoized-dom/data';
+      import type { Source } from '@auwla/data';
 
       export const App = () => <p />;
     `)).not.toThrow();

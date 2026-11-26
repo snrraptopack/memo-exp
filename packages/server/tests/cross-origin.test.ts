@@ -31,7 +31,7 @@ function application(trustedOrigins?: readonly string[]) {
     }))),
     {
       method: 'POST',
-      path: '/_memoized/routed',
+      path: '/_aw/routed',
       handler() {
         ran.push('routed');
         return { ran: true };
@@ -71,9 +71,9 @@ describe("a call from another website's page", () => {
 
   it('is refused where the browser asks for $routed work', async () => {
     const { call, ran } = application();
-    expect(await call('POST', CROSS_SITE, '/_memoized/routed')).toBe(403);
+    expect(await call('POST', CROSS_SITE, '/_aw/routed')).toBe(403);
     expect(ran).toEqual([]);
-    expect(await call('POST', { 'sec-fetch-site': 'same-origin' }, '/_memoized/routed')).toBe(200);
+    expect(await call('POST', { 'sec-fetch-site': 'same-origin' }, '/_aw/routed')).toBe(200);
   });
 
   it('tells the author what to do about it', async () => {
@@ -134,9 +134,9 @@ describe('trustedOrigins', () => {
       ]),
     });
     const live = async (origin: string) => {
-      const response = await router.fetch(new Request('https://app.test/_memoized/live', {
+      const response = await router.fetch(new Request('https://app.test/_aw/live', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-mmd-multiplex': '1', 'sec-fetch-site': 'same-site', origin },
+        headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', 'sec-fetch-site': 'same-site', origin },
         body: JSON.stringify({ version: 1, revision: 1, unsubscribe: [], subscribe: [{ id: 'one', url: '/_fn/notes', page: false }] }),
       }));
       await response.body?.cancel();

@@ -8,7 +8,7 @@ export default defineConfig({
   platform: 'browser',
   // Share the application kernel with compiled components; a bundled copy
   // would collect readiness in a different runtime/extension store.
-  external: id => id === '@memoized-dom/runtime' || id.startsWith('@memoized-dom/runtime/'),
+  external: id => id === '@auwla/runtime' || id.startsWith('@auwla/runtime/'),
   transform: { target: 'es2022' },
   output: {
     dir: './dist',

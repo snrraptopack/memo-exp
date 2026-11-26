@@ -3,7 +3,7 @@
  *
  * Criterion probes against the real renderer, not earlier slices' fixtures:
  *
- * 1. Importing @memoized-dom/server requires no window/document. This file
+ * 1. Importing @auwla/server requires no window/document. This file
  *    runs in the plain `node` environment: no DOM globals exist at import or
  *    render time.
  * 2. Two simultaneous (sequential on the event loop, as all synchronous SSR
@@ -16,7 +16,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   runWithApplicationRuntime,
-} from '@memoized-dom/runtime';
+} from '@auwla/runtime';
 import { renderToString } from '../src/index';
 import { renderWithDom } from '../src/dom';
 import { compileFixture } from './parity-harness';
@@ -46,7 +46,7 @@ describe('Phase 1 exit criteria', () => {
     const tiers = await compileFixture(
       'exit-isolation',
       `
-      import { route } from '@memoized-dom/router';
+      import { route } from '@auwla/router';
 
       export let visits = 0;
 

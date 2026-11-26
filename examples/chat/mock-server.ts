@@ -133,7 +133,7 @@ const initialMessages: Message[] = [
     id: 'msg-102',
     channelId: 'c-engineering',
     author: teammates[3]!, // Sarah
-    content: 'Are we ready to ship the `@memoized-dom/data` optimistic transaction support for the customer portal?',
+    content: 'Are we ready to ship the `@auwla/data` optimistic transaction support for the customer portal?',
     createdAt: '10:25 AM',
     reactions: [
       { emoji: '👀', count: 3, userIds: ['usr-1', 'usr-2', 'usr-3'] },

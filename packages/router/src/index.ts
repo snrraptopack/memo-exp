@@ -27,7 +27,7 @@ export const route = activeRoute;
  * Compiler-owned route preparation intrinsic.
  *
  * Authored calls are extracted before client emission. Reaching this fallback
- * means the source was executed without Memoized DOM route preparation
+ * means the source was executed without Auwla route preparation
  * lowering; executing the callback here would run server-capable code in the
  * wrong phase and after navigation commitment.
  */
@@ -35,7 +35,7 @@ export function $routed<TResult>(
   _preparation: RoutedPreparation<TResult>,
 ): Exclude<Awaited<TResult>, RouteRedirect> {
   throw new Error(
-    'memo-dom: $routed() requires compiler route-preparation lowering',
+    'auwla: $routed() requires compiler route-preparation lowering',
   );
 }
 

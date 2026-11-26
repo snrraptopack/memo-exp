@@ -3,8 +3,8 @@ import {
   createRouteManifest,
   createMemoryRouteHistory,
   createRouteRuntime,
-} from '@memoized-dom/router';
-import type { RoutePatternDefinition } from '@memoized-dom/router';
+} from '@auwla/router';
+import type { RoutePatternDefinition } from '@auwla/router';
 import {
   consume,
   invariant,

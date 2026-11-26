@@ -7,13 +7,13 @@ import { afterEach, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mountOnce, resetScheduler, setScheduler, type MountedApplication } from '@memoized-dom/runtime/testing';
+import { mountOnce, resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
 import { compileModules, compileModulesDetailed } from '../../pipeline';
 import type { ProjectHost } from '../../project/host';
 import { createApplication } from '../../server/application';
 
 const APP = `
-import { mount } from '@memoized-dom/runtime';
+import { mount } from '@auwla/runtime';
 export function App() {
   let count = 0;
   return <main><button onClick={() => count++}>{count}</button></main>;
@@ -40,7 +40,7 @@ it('is left out of a server build, which imports the component to render it', ()
 });
 
 it('keeps a mount inside a function as it was: that file still reloads the page when edited', () => {
-  const source = `import { mount } from '@memoized-dom/runtime';
+  const source = `import { mount } from '@auwla/runtime';
     export function App() { return <p>app</p>; }
     export function start() { return mount('root', App); }`;
   const hot = compileModules({ './App.tsx': source }, { entries: ['./App.tsx'], hot: true })['./App.tsx']!;
@@ -51,7 +51,7 @@ it('keeps a mount inside a function as it was: that file still reloads the page 
 it('renders a page that cannot change at build time, from its own file, exported or not', () => {
   for (const declaration of ['export function App()', 'function App()']) {
     const result = compileModulesDetailed({
-      './App.tsx': `import { mount } from '@memoized-dom/runtime';
+      './App.tsx': `import { mount } from '@auwla/runtime';
         ${declaration} { const names = ['Ada', 'Lin']; return <ul>{names.map((name) => <li>{name}</li>)}</ul>; }
         mount('root', App);`,
     }, { entries: ['./App.tsx'] });
@@ -62,7 +62,7 @@ it('renders a page that cannot change at build time, from its own file, exported
 it('serves as the application entry: the browser adopts the page, and the server renders it', async () => {
   const files: Record<string, string> = {
     './src/App.tsx': APP,
-    './server.ts': `import { createDefine, serve } from '@memoized-dom/server';
+    './server.ts': `import { createDefine, serve } from '@auwla/server';
       import { App } from './src/App';
       const app = serve({ define: createDefine() });
       app.ssr(App);
@@ -73,7 +73,7 @@ it('serves as the application entry: the browser adopts the page, and the server
   if (!build.client.ok || build.server?.ok !== true) throw new Error('the application did not build');
   const client = build.client.output['./src/App.tsx']!;
   expect(client).toContain("mount('root', App)");
-  expect(client).toContain("import '@memoized-dom/runtime/hydrate'");
+  expect(client).toContain("import '@auwla/runtime/hydrate'");
   expect(build.server.output['./src/App.tsx']).not.toMatch(/\bmount\(/);
 });
 
@@ -96,14 +96,14 @@ function writeBuild(output: Record<string, string>): string {
 it('replaces its own component in place when edited, without mounting a second app', async () => {
   // Its own module name, so its component's key (`./Root.tsx#Root`) meets no other test's.
   const app = (label: string) => `
-    import { mount } from '@memoized-dom/runtime/testing';
+    import { mount } from '@auwla/runtime/testing';
     export function Root() {
       let count = 0;
       return <main><button onClick={() => count++}>{count}</button><b>${label}</b></main>;
     }
     mount('root', Root);
   `;
-  const options = { entries: ['./Root.tsx'], hot: true, runtimePath: '@memoized-dom/runtime/testing' } as const;
+  const options = { entries: ['./Root.tsx'], hot: true, runtimePath: '@auwla/runtime/testing' } as const;
 
   setScheduler((run) => run());
   document.body.innerHTML = '<div id="root"></div>';
@@ -120,7 +120,7 @@ it('replaces its own component in place when edited, without mounting a second a
   // replacement"); its children and the rest of the page would keep theirs.
   const edited = compileModules({ './Root.tsx': app('second') }, options);
   await import(pathToFileURL(join(writeBuild(edited), 'Root.tsx')).href);
-  const hot = await import('@memoized-dom/runtime/hot');
+  const hot = await import('@auwla/runtime/hot');
   hot.acceptComponents();
 
   expect(root.querySelectorAll('main')).toHaveLength(1);

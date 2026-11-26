@@ -67,7 +67,7 @@ export function cloudflareSocketHost(
         return new Response(null, response);
       } catch (error) {
         if (error instanceof Response) return error;
-        console.error('[memo-dom] WebSocket upgrade failed', error);
+        console.error('[auwla] WebSocket upgrade failed', error);
         return new Response('WebSocket upgrade failed', { status: 500 });
       }
     }

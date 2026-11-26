@@ -3,7 +3,7 @@ import {
   cleanup, createApplicationRuntime, createPreparedRegion, getEntity, markDirty,
   mountRef, readPreparationScope, refAssign, register, runWithApplicationRuntime, setScheduler,
   type ApplicationRuntime,
-} from '@memoized-dom/runtime/testing';
+} from '@auwla/runtime/testing';
 
 describe('atomic range failure ownership', () => {
   let runtime: ApplicationRuntime;
