@@ -98,6 +98,8 @@ describe('server functions', () => {
     expect(declarations).toContain('import type * as __mmd_impl_0 from "../server/functions/users.js";');
     expect(declarations).toContain('export declare function getUser(...args: ServerFunctionArguments<typeof __mmd_impl_0.getUser>): ResolvedValue<__mmdClientValue<Awaited<ServerFunctionResult<typeof __mmd_impl_0.getUser>>>>;');
     expect(declarations).toContain('export declare function createUser(...args: ServerFunctionArguments<typeof __mmd_impl_0.createUser>): Promise<__mmdClientValue<Awaited<ServerFunctionResult<typeof __mmd_impl_0.createUser>>>>;');
+    // The browser gets JSON of the value: a `Date` there is a string (`Jsonified`, server tests).
+    expect(declarations).toContain('T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;');
   });
 
   it('name modules by their path in the functions folder', () => {
