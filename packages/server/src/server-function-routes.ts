@@ -40,6 +40,13 @@ import type {
   ServerSocketRouteDefinition,
 } from './http-router';
 
+/**
+ * A Worker does a request's I/O only from that request's scope, not from the one the routes were
+ * made in. Its platform belongs to one request and is part of a read's identity, so only that
+ * request's reads share there, and they run in its scope.
+ */
+const IN_WORKER = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<
   TLocals extends object = RegisteredServerState,
@@ -157,7 +164,7 @@ export function createServerFunctionRoutes<
               : {
                 pool: refreshPool,
                 identity: () => liveRefreshIdentity(liveKey, context, args, reads),
-                run: <T>(work: () => T): T => reads.request ? runInRequest(work) : runOutsideRequests(work),
+                run: <T>(work: () => T): T => reads.request || IN_WORKER ? runInRequest(work) : runOutsideRequests(work),
               };
             const read = async (signal: AbortSignal) => {
               const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });
