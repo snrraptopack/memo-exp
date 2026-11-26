@@ -370,7 +370,12 @@ come from the package's own `tsc` (`project/packages/declarations.ts`). The fram
 are `src/jsx-types.ts` (`@auwla/compiler/jsx`), TypeScript source: a declaration file in the
 staging folder imports them by their `node_modules` path, so `tsc` reads them as a library's
 instead of emitting them outside `rootDir`. Until 2026-11-18 it looked for the old compiler's
-`dist/jsx-types.d.ts`, which went with it, and `native-package.test.ts` caught it. The result is written to a
+`dist/jsx-types.d.ts`, which went with it, and `native-package.test.ts` caught it. Being source,
+they are checked in every app even with `skipLibCheck`, so their helpers put no constraint on the
+element type (2026-11-26): Cloudflare's runtime types (`wrangler types`) declare a global
+`Element` that merges with the DOM's and leaves `HTMLSelectElement` unassignable to it, and a
+Worker app's check failed inside `jsx/dom-types.ts` (`tests/jsx-types-workers`, checked by
+`tsconfig.jsx-workers.json` in `bun run typecheck:jsx`). The result is written to a
 staging folder under `.auwla/` and moved into `outDir` once complete. It publishes source only:
 a config without `source: true`, or with an option describing compiled output, is refused.
 `cli.ts package` runs it, and `auwla package` (`packages/vite/src/cli.ts`) hands every

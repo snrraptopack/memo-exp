@@ -85,12 +85,17 @@ type EventAttribute<K extends string> =
   | `on${Capitalize<K>}`
   | (K extends 'dblclick' ? 'onDoubleClick' : never);
 
+// The element type `T` of these helpers is left unconstrained. Cloudflare's runtime types declare
+// a global `Element` of their own, which merges with the DOM's and makes `HTMLSelectElement` and
+// others no longer assignable to `Element`; a constraint would then fail for a Worker app's markup
+// (`tests/jsx-types-workers`). Nothing here needs it: `T` is only mapped over and passed on.
+
 // Preserve the platform event type while narrowing currentTarget to its tag.
-type Handler<E extends Event, T extends Element> = {
+type Handler<E extends Event, T> = {
   callback(event: E & { readonly currentTarget: T }): void;
 }['callback'];
 
-type GlobalEvents<T extends Element> = {
+type GlobalEvents<T> = {
   [K in keyof GlobalEventHandlersEventMap as EventAttribute<K>]?: Handler<
     GlobalEventHandlersEventMap[K],
     T
@@ -98,7 +103,7 @@ type GlobalEvents<T extends Element> = {
 };
 
 // Some elements expose additional `on*` properties outside the global map.
-type ElementEvents<T extends Element> = {
+type ElementEvents<T> = {
   [K in keyof T as K extends `on${infer Name}`
     ? Name extends string
       ? EventAttribute<Name>
@@ -110,7 +115,7 @@ type ElementEvents<T extends Element> = {
     : never;
 };
 
-type RefValue<T extends Element> =
+type RefValue<T> =
   | T
   | null
   | undefined
@@ -118,7 +123,7 @@ type RefValue<T extends Element> =
   | ((element: T) => void | (() => void))
   | readonly RefValue<T>[];
 
-type Common<T extends Element> = JSX.IntrinsicAttributes &
+type Common<T> = JSX.IntrinsicAttributes &
   GlobalEvents<T> &
   ElementEvents<T> & {
     children?: JSX.Child;
@@ -132,7 +137,7 @@ type Common<T extends Element> = JSX.IntrinsicAttributes &
     [attribute: `aria-${string}`]: Scalar;
   };
 
-type HTMLAttributes<T extends HTMLElement> = Common<T> &
+type HTMLAttributes<T> = Common<T> &
   Properties<Omit<T, 'style' | 'className' | 'download' | 'contentEditable' | 'action'>> & {
     action?: T extends HTMLFormElement ? string | number | null | NativeFormAction : never;
     for?: string;
@@ -164,7 +169,7 @@ type SVGAnimatedValue =
   | SVGAnimatedNumberList
   | SVGAnimatedTransformList;
 
-type SVGAttributes<T extends SVGElement> = Common<T> &
+type SVGAttributes<T> = Common<T> &
   SVGPresentationAttributes &
   Properties<Omit<T, 'style' | 'className'>> & {
     [P in keyof T as T[P] extends SVGAnimatedValue ? P : never]?: string | number;
