@@ -329,9 +329,18 @@ describe('shared live refresh', () => {
     }, { middleware: [(context, next) => scope.run(context.request.headers.get('cookie')!, next)] });
   });
 
-  it('does not share between requests that have a platform of their own', async () => {
+  // A built Node server gives each request a platform of its own (`{ incoming, outgoing }`).
+  it('shares between requests with a platform of their own when the handler never reads it', async () => {
     let reads = 0;
     await twoPeople(() => ({ reads: ++reads }), async ({ after }) => {
+      await after(1000);
+      expect(reads).toBe(3);
+    }, { platform: () => ({ waitUntil() {} }) });
+  });
+
+  it('does not share between requests whose platform the handler reads', async () => {
+    let reads = 0;
+    await twoPeople(({ platform }) => ({ reads: ++reads, wait: typeof (platform as { waitUntil?: unknown }).waitUntil }), async ({ after }) => {
       await after(1000);
       expect(reads).toBe(4);
     }, { platform: () => ({ waitUntil() {} }) });
