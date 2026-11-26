@@ -9,8 +9,9 @@ A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose serve
 | `npm run build` | Builds the app into `dist/`. |
 | `npm run start` | Runs the built server (`node dist/server.js`) on port 3000, or on `PORT`. |
 
-To deploy, copy `dist/` to a machine with Node 24.11 or later and run `node dist/server.js`. It
-serves the pages, the server functions and the browser's files; nothing else is needed.
+To deploy, copy `dist/` and `package.json` to a machine with Node 24.11 or later, install the
+dependencies (`npm install --omit=dev`), and run `node dist/server.js`. It serves the pages, the
+server functions and the browser's files.
 
 ## Files
 

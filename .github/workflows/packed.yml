@@ -1,0 +1,41 @@
+# Gate 1's test (FINALIZE G1.2) on each system: the full-stack starter created and installed from
+# packed tarballs in a folder outside the repository, with npm and with Bun, checked, built, and
+# used in a browser for over a minute (`packages/create-auwla/e2e/packed.test.ts`). Started by
+# hand, like the compiler workflow; it never runs on push.
+#
+#   gh workflow run packed.yml --ref compiler-rewrite
+#   gh run watch <id> --repo amiheretheophilus/auwla --exit-status
+name: packed
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: packed-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  packed:
+    name: packed starter on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: canary
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # Each runner image has Chrome where `test-support/browser.ts` looks for it.
+      - run: bun run test:packed

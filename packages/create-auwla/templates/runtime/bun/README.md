@@ -9,8 +9,9 @@ A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose serve
 | `npm run build` | Builds the app into `dist/`. |
 | `npm run start` | Runs the built server (`bun dist/server.js`) on port 3000, or on `PORT`. |
 
-To deploy, copy `dist/` to a machine with Bun and run `bun dist/server.js`. It serves the pages,
-the server functions and the browser's files; nothing else is needed.
+To deploy, copy `dist/` and `package.json` to a machine with Bun, install the dependencies
+(`bun install --production`), and run `bun dist/server.js`. It serves the pages, the server
+functions and the browser's files.
 
 ## Files
 

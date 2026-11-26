@@ -525,6 +525,13 @@ development machine: one that takes seconds to minutes, not milliseconds.
 | the generators at 200 programs | ~5 min | ~45 s |
 | all unit and runtime tests at once | ~1 min | ~15 s |
 | the root tests (`suite=root`, `bun test --parallel=2 ./tests`) | do not run here | not yet timed |
+| gate 1's packed starter on Linux, macOS and Windows (`packed.yml`, `bun run test:packed`) | ~4 min (Windows only) | not yet timed |
+
+`bun run test:packed` (`packages/create-auwla/e2e/packed.test.ts`) packs the packages, creates the
+full-stack starter from `create-auwla`'s tarball outside the repository, installs it from the
+tarballs with npm and with Bun, and uses the built Node and Bun servers in a browser for over a
+minute. It needs the network and minutes, so it is not in `bun run test`; run it locally before
+a release, and on `packed.yml` for the other systems.
 
 A plain `bun test ./tests` shares one process, fails five files that pass alone and dies asking
 for 34 GB. Packages need `--isolate` for the same reason.
