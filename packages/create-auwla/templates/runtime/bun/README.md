@@ -9,9 +9,9 @@ A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose serve
 | `npm run build` | Builds the app into `dist/`. |
 | `npm run start` | Runs the built server (`bun dist/server.js`) on port 3000, or on `PORT`. |
 
-To deploy, copy `dist/` and `package.json` to a machine with Bun, install the dependencies
-(`bun install --production`), and run `bun dist/server.js`. It serves the pages, the server
-functions and the browser's files.
+To deploy, copy `dist/`, `package.json` and your lockfile (`bun.lock`) to a machine with Bun,
+install the dependencies at the versions you tested (`bun install --production --frozen-lockfile`),
+and run `bun dist/server.js`. It serves the pages, the server functions and the browser's files.
 
 ## Files
 
@@ -19,7 +19,7 @@ functions and the browser's files.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the server. It renders the app and answers its server functions.
 - `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
-- `server/notes.ts`: where the notes are kept. They are in memory, so they are gone when the
+- `server/services/notes.ts`: where the notes are kept. They are in memory, so they are gone when the
   server restarts; return your database client from this service instead (Bun has `bun:sqlite`).
 - `server/define.ts`: creates server functions, services and middleware.
 

@@ -277,6 +277,14 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   `hostEntryModule`; a server built on its own (`vite build --ssr`) gets `standaloneDeliveryModule`.
   `buildApp` and the native dev launcher (`dev.ts`, which re-imports the server after an edit) are
   Vite's, through the plugin's `api`.
+- **What the built server imports:** only the host adapter (`@auwla/adapters`) is bundled into
+  `dist/server.js`. The framework (`@auwla/runtime`, `data`, `router`, `server`) is named as an SSR
+  external for the build, so it stays an import even where it is linked, and one copy of each runs
+  where it is installed (`docs-next/deploying.md`: `dist/`, `package.json` and the lockfile, then a
+  production install). Until 2026-11-26 Vite bundled the linked framework in this repository but
+  not in a project installed from npm, so the templates' tests passed while the READMEs' "copy
+  `dist/` and run it" failed; `create-auwla`'s packed test found it. A project's own linked
+  packages stay bundled, as Vite intends. Test: `vite-adapter.test.ts`, the built-server test.
 - The declaration files (`server-functions.d.ts`, `routes.d.ts`, `server-config.d.ts` in
   `.auwla/`) are written after each build and update from the compiler's `declarationFiles`
   (`server.md`); `auwla types` asks the plugin to build for it.

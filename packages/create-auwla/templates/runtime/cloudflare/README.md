@@ -17,7 +17,7 @@ Worker.
 The bindings in `wrangler.jsonc` are on `context.platform.env` in server functions and
 middleware, typed from `worker-configuration.d.ts` (written by `npm run cf-typegen`).
 
-- `NOTES`, a KV namespace, holds the notes (`server/notes.ts`). In development it is a local copy
+- `NOTES`, a KV namespace, holds the notes (`server/services/notes.ts`). In development it is a local copy
   in `.wrangler/`. The first `npm run deploy` creates it in your account.
 - Secrets: copy `.dev.vars.example` to `.dev.vars` for development (git ignores it), and set
   each one in production with `npx wrangler secret put NAME`.
@@ -34,7 +34,7 @@ its static assets.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the Worker. It renders the app and answers its server functions.
 - `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
-- `server/notes.ts`: reads and writes the notes in KV.
+- `server/services/notes.ts`: reads and writes the notes in KV.
 - `server/define.ts`: creates server functions and middleware, with the type of `platform`.
 
 ## Editor

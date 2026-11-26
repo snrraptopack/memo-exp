@@ -2,8 +2,9 @@
  * Each template as a person gets it: generated, type-checked by its own `check` steps, built, and
  * run, with the browser doing what the starter's page invites (`expectNotesFlow`). The projects
  * are written inside this package, so the workspace's packages resolve without installing. Their
- * builds bundle those linked packages, so a deployed `dist/` is tested by `e2e/packed.test.ts`,
- * which installs the starter from packed tarballs. Slow: about a minute here.
+ * built servers import the framework as an installed project's do, and find it here through the
+ * workspace; deploying one, with its install, is tested by `e2e/packed.test.ts`, which installs
+ * the starter from packed tarballs. Slow: about a minute here.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
