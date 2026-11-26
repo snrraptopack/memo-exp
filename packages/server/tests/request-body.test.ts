@@ -24,7 +24,8 @@ function application(maxBodySize?: BodySize) {
         input: { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } },
         async handler(_context, value) {
           const { photo, name } = value as { photo: File; name: string };
-          return { name, file: photo instanceof File, fileName: photo.name, type: photo.type, text: await photo.text() };
+          // Not `instanceof File`: happy-dom may have replaced that global (below).
+          return { name, file: typeof photo === 'object' && typeof photo.arrayBuffer === 'function', fileName: photo.name, type: photo.type, text: await photo.text() };
         },
       },
     ]),
@@ -116,10 +117,16 @@ it('passes on the rest of the request, and its abort', async () => {
 it('gives a server function the file its form sent, over real HTTP', async () => {
   const { app } = application();
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (request) => app.fetch(request) });
-  const fields = new FormData();
-  fields.set('name', 'Ada');
-  fields.set('photo', new File(['pixels'], 'me.png', { type: 'image/png' }));
-  const response = await fetch(new URL('/_fn/form', server.url), { method: 'POST', body: fields });
+  // Written out rather than a `FormData`: test files that load happy-dom replace that global with
+  // one Bun's `fetch` doesn't send as multipart, and Bun may run them first.
+  const body = [
+    '--b', 'content-disposition: form-data; name="name"', '', 'Ada',
+    '--b', 'content-disposition: form-data; name="photo"; filename="me.png"', 'content-type: image/png', '', 'pixels',
+    '--b--', '',
+  ].join('\r\n');
+  const response = await fetch(new URL('/_fn/form', server.url), {
+    method: 'POST', body, headers: { 'content-type': 'multipart/form-data; boundary=b' },
+  });
   const answer = await response.json();
   await server.stop(true);
   expect(answer).toEqual({ name: 'Ada', file: true, fileName: 'me.png', type: 'image/png', text: 'pixels' });
