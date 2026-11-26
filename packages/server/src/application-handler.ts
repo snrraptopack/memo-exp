@@ -425,8 +425,9 @@ async function renderPage<
         body: application.stream,
         suffix: template.suffix,
         // Post-commit failure: leave the outlet empty so the client mounts
-        // fresh; the failure is reported through `onRender`.
-        onBodyError: () => undefined,
+        // fresh; the failure is reported through `onRender`. In development
+        // the page also shows it (`developmentRenderFailure`).
+        onBodyError: (error) => developmentRenderFailure(error, context.url),
       }),
       options.init,
     );
@@ -449,6 +450,18 @@ async function renderPage<
     if (location === undefined) throw failure;
     return Response.redirect(location, 302);
   }
+}
+
+/**
+ * A development host can show a page whose render failed, where the page would have been: Vite's
+ * dev server installs this function in its process and gives the markup of its error overlay
+ * (`packages/vite/src/dev-recovery.ts`). A built server has none, and the outlet stays empty.
+ */
+const DEVELOPMENT_RENDER_FAILURE = Symbol.for('memoized-dom:development-render-failure');
+
+function developmentRenderFailure(error: unknown, url: URL): string | undefined {
+  const show = (globalThis as Record<symbol, unknown>)[DEVELOPMENT_RENDER_FAILURE];
+  return typeof show === 'function' ? (show as (error: unknown, url: URL) => string | undefined)(error, url) : undefined;
 }
 
 function serverTiming(settlement: RenderSettlement, durationMs: number): string {
