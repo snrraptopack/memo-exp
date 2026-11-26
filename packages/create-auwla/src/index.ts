@@ -7,11 +7,11 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
-import { stdin, stdout } from 'node:process';
-import { createInterface } from 'node:readline/promises';
+import { stdin } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createProject, type PackageManager, type Runtime, type Template } from './create';
+import { select, text, type Option } from './prompts';
 
 const USAGE = `Usage: npm create auwla [folder] -- [options]
 
@@ -42,30 +42,31 @@ function choice<T extends string>(value: string | undefined, allowed: readonly T
   throw new UsageError(`auwla: --${option} must be ${allowed.join(', ')}; got "${value}".`);
 }
 
-/** Questions in the terminal, or the defaults when there is none or `--yes` was given. */
+const TEMPLATE_OPTIONS: readonly Option<Template>[] = [
+  { value: 'fullstack', label: 'Full-stack', hint: 'server rendering, server functions, live data' },
+  { value: 'browser', label: 'Browser only', hint: 'static files, no server' },
+];
+
+const RUNTIME_OPTIONS: readonly Option<Runtime>[] = [
+  { value: 'node', label: 'Node', hint: 'node dist/server.js, Node 24.11 or later' },
+  { value: 'bun', label: 'Bun', hint: 'bun dist/server.js' },
+  { value: 'cloudflare', label: 'Cloudflare Workers', hint: 'KV, typed bindings, wrangler deploy' },
+];
+
+const YES_NO: readonly Option<boolean>[] = [{ value: true, label: 'Yes' }, { value: false, label: 'No' }];
+
+/** Menus in the terminal, or the defaults when there is none or `--yes` was given. */
 function questions(ask: boolean) {
-  const prompt = ask ? createInterface({ input: stdin, output: stdout }) : undefined;
   return {
     async text(question: string, fallback: string): Promise<string> {
-      if (prompt === undefined) return fallback;
-      return (await prompt.question(`${question} (${fallback}) `)).trim() || fallback;
+      return ask ? await text(question, fallback) : fallback;
     },
-    async pick<T extends string>(question: string, options: readonly T[], fallback: T): Promise<T> {
-      if (prompt === undefined) return fallback;
-      for (;;) {
-        const answer = (await prompt.question(`${question} ${options.join(' / ')} (${fallback}) `)).trim().toLowerCase();
-        if (answer === '') return fallback;
-        const picked = options.find(option => option.startsWith(answer));
-        if (picked !== undefined) return picked;
-      }
+    async pick<T>(question: string, options: readonly Option<T>[], fallback: T): Promise<T> {
+      if (!ask) return fallback;
+      return await select(question, options, Math.max(0, options.findIndex(option => option.value === fallback)));
     },
     async confirm(question: string): Promise<boolean> {
-      if (prompt === undefined) return true;
-      const answer = (await prompt.question(`${question} (Y/n) `)).trim().toLowerCase();
-      return answer === '' || answer.startsWith('y');
-    },
-    close() {
-      prompt?.close();
+      return ask ? await select(question, YES_NO) : true;
     },
   };
 }
@@ -101,12 +102,11 @@ async function main(): Promise<void> {
   const prompt = questions(ask);
   const directory = positionals[0] ?? await prompt.text('Project folder:', 'auwla-app');
   const template = choice(values.template, TEMPLATES, 'template')
-    ?? await prompt.pick('A browser-only app, or one with a server?', TEMPLATES, 'fullstack');
+    ?? await prompt.pick<Template>('What kind of app?', TEMPLATE_OPTIONS, 'fullstack');
   const runtime = template === 'browser' ? 'node' : choice(values.runtime, RUNTIMES, 'runtime')
-    ?? await prompt.pick('Where will the server run?', RUNTIMES, manager === 'bun' ? 'bun' : 'node');
+    ?? await prompt.pick<Runtime>('Where will the server run?', RUNTIME_OPTIONS, manager === 'bun' ? 'bun' : 'node');
   const install = values.install ?? await prompt.confirm(`Install dependencies with ${manager}?`);
   const git = values.git ?? await prompt.confirm('Start a git repository?');
-  prompt.close();
 
   const versions = JSON.parse(readFileSync(new URL('./versions.json', import.meta.url), 'utf8')) as Record<string, string>;
   await createProject(fileURLToPath(new URL('../templates', import.meta.url)), {

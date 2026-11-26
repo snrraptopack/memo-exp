@@ -9,8 +9,9 @@ bun create auwla
 pnpm create auwla
 ```
 
-It asks for a folder, whether the app has a server and, if so, where the server runs. Then it
-offers to install the dependencies and start a git repository.
+It asks for a folder, whether the app has a server and, if so, where the server runs: choose
+with the arrow keys and Enter. Then it offers to install the dependencies and start a git
+repository.
 
 | Template | What you get |
 | --- | --- |
