@@ -135,6 +135,9 @@ describe('transparent live multiplexing',()=>{
       await waitFor(() => expect(resourceController(orders).snapshot.error?.message).toBe('Live query failed'));
       expect(orders.data?.count).toBe(0);
       expect(resourceController(orders).snapshot.status).toBe('success');
+      // A page can still read it: the last value shows, rather than the error being thrown at a
+      // binding with no error policy.
+      expect(waitingSourceInputs([orders as unknown as ResolvedValue<unknown>])).toBeUndefined();
       const failedCalls = calls;
 
       failing = false;
