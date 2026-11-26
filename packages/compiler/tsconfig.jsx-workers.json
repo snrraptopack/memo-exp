@@ -1,0 +1,6 @@
+{
+  // The JSX types beside Cloudflare's runtime types, which merge into the DOM's `Element`
+  // (`tests/jsx-types-workers/element.d.ts`). A program of its own, so the merge reaches no other test.
+  "extends": "./tsconfig.jsx.json",
+  "include": ["src/jsx-types.ts", "src/jsx-runtime.ts", "src/jsx/dom-types.ts", "tests/jsx-types-workers"]
+}

@@ -26,7 +26,7 @@
     "lint": "oxlint .",
     "types": "node packages/vite/dist/cli.js types --config examples/fullstack/vite.config.ts",
     "typecheck": "bun run types && bun check && bun run typecheck:jsx",
-    "typecheck:jsx": "bun check -p packages/compiler/tsconfig.jsx.json",
+    "typecheck:jsx": "bun check -p packages/compiler/tsconfig.jsx.json && bun check -p packages/compiler/tsconfig.jsx-workers.json",
     "dev": "bun run build && bun test --isolate --watch ./tests",
     "example:dev": "node packages/vite/dist/cli.js dev --config examples/vite.config.ts",
     "example:common-ground": "node packages/vite/dist/cli.js dev --config examples/common-ground/vite.config.ts",
