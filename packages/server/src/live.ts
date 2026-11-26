@@ -213,6 +213,14 @@ export function createLiveSubscription(
   let leaveRefresh: (() => void) | undefined;
   let sharedValue: RefreshValue | undefined;
   let sharedFailure: { error: unknown } | undefined;
+  // After a first read that gave data, the read a change asks for can be shared with the readers
+  // whose identity is the same. The first read stays this reader's own: its middleware ran for it.
+  let shareable = false;
+  const readAfterChange = (revision: number): Promise<unknown> => {
+    const identity = shareable && sharedRefresh !== undefined ? sharedRefresh.identity() : undefined;
+    if (sharedRefresh === undefined || identity === undefined) return query(abort.signal);
+    return sharedRefresh.pool.read(hub, identity, revision, signal => sharedRefresh.run(() => query(signal, true)), abort.signal);
+  };
   const armCheck = () => {
     clearTimeout(checkTimer); checkTimer = undefined;
     if (interval === undefined || abort.signal.aborted) return;
@@ -334,8 +342,15 @@ export function createLiveSubscription(
             releaseRender(); dirty = false; recheck = false;
             const stamp = hub.stamp(key);
             if (liveDiagnosticsEnabled()) reportLiveDiagnostic('query-started', { source: liveDiagnosticName(request.url), stamp });
-            const value = await query(abort.signal);
-            if (abort.signal.aborted) { if (isServerPageUpdates(value)) value.cancel(); break; }
+            const sharing = shareable;
+            const value = await readAfterChange(stamp.revision);
+            if (abort.signal.aborted) { if (isServerPageUpdates(value) && !sharing) value.cancel(); break; }
+            if (sharing && (isServerPageUpdates(value) || isPageContent(value))) {
+              // A page can't be shared: each reader renders its own.
+              shareable = false;
+              dirty = true;
+              continue;
+            }
             if (dirty || stamp.revision !== hub.stamp(key).revision) {
               if (isServerPageUpdates(value)) value.cancel();
               if (liveDiagnosticsEnabled()) reportLiveDiagnostic('query-discarded', {
@@ -349,6 +364,7 @@ export function createLiveSubscription(
               if (typeof refresh === 'number') { interval = refresh; armCheck(); }
             } else {
               committed = true;
+              shareable = !isPageContent(value);
               if (refresh !== undefined) {
                 delivered = JSON.stringify(value);
                 schedule(value, intervalAfter(value));
