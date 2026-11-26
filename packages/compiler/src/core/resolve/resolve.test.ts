@@ -169,9 +169,9 @@ describe('imports', () => {
       './data/session.ts': "export const name = 'Ada';",
     });
     const app = modules[0]!.module;
-    expect(app.imports.map((entry) => entry.resolvedModule?.path ?? null)).toEqual(['./data/session.ts', null]);
+    expect(app.imports.map((entry) => entry.resolvedFile?.path ?? null)).toEqual(['./data/session.ts', null]);
     const definition = app.imports[0]!.local!.definition();
-    expect(definition?.module.path).toBe('./data/session.ts');
+    expect(definition?.file.path).toBe('./data/session.ts');
   });
 
   it('resolve parent directories', () => {
@@ -179,14 +179,14 @@ describe('imports', () => {
       './pages/Home.tsx': "import { name } from '../store';",
       './store/index.ts': 'export let name = 1;',
     });
-    expect(modules[0]!.module.imports[0]!.resolvedModule?.path).toBe('./store/index.ts');
+    expect(modules[0]!.module.imports[0]!.resolvedFile?.path).toBe('./store/index.ts');
   });
 
   /** Which compiled module `./target<...>` means, from a file beside it. */
   function resolved(specifier: string, files: readonly string[]): string | null {
     const sources = Object.fromEntries(files.map((file) => [file, 'export const value = 1;']));
     const modules = resolveModules({ './App.ts': `import { value } from '${specifier}';`, ...sources });
-    return modules[0]!.module.imports[0]!.resolvedModule?.path ?? null;
+    return modules[0]!.module.imports[0]!.resolvedFile?.path ?? null;
   }
 
   it.each([
@@ -215,7 +215,7 @@ describe('imports', () => {
       '/app/node_modules/.pnpm/kit@1.0.0/node_modules/dep/index.ts': 'export const other = 1;',
     });
     expect(modules[0]!.module.imports.length).toBe(0);
-    expect(modules[0]!.module.exports.map((entry) => entry.resolvedModule?.path ?? null)).toEqual([
+    expect(modules[0]!.module.exports.map((entry) => entry.resolvedFile?.path ?? null)).toEqual([
       `${root}/store.ts`,
       '/app/node_modules/.pnpm/kit@1.0.0/node_modules/dep/index.ts',
     ]);

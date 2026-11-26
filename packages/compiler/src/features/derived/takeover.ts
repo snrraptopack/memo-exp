@@ -1,5 +1,5 @@
 /** Generated storage for actual later assignments, keyed by analyzer identity. */
-import type { Expression, Node, Statement } from 'yuku-parser';
+import type { Expression, Node, Statement } from 'yuku';
 import type { BindingNode } from '../../core/graph';
 import type { Names } from '../../core/emit/names';
 import { expression, statement } from '../../core/emit/quote';

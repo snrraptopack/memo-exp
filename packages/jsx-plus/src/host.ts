@@ -3,8 +3,7 @@
  * context, offset-adjusted token views and small token-level questions.
  * Parser-owned AST nodes are never modified.
  */
-import { parse, TokenKind as K } from 'yuku-parser';
-import type { Diagnostic, Node, ParseResult, TokenList } from 'yuku-parser';
+import { parse, TokenKind as K, type Diagnostic, type Node, type SourceFile, type TokenList } from 'yuku';
 import { recoverHostExpressions, restoreHostOffsets } from './checking/host-recovery';
 
 /** Token access with offsets relative to the fragment that was parsed. */
@@ -167,7 +166,7 @@ function fragment(source: string, expression: boolean, checking: boolean): HostF
   const prefix = PREFIX + (expression ? '(' : '');
   const suffix = expression ? '\n);\n}' : '\n}';
   const input = prefix + source + suffix;
-  const initial: ParseResult = parse(input, {
+  const initial: SourceFile = parse(input, {
     lang: 'tsx', sourceType: 'module', tokens: true,
   });
   const recovered = checking ? recoverHostExpressions(input, initial, prefix.length, prefix.length + source.length) : null;
@@ -219,6 +218,6 @@ export function childExpression(source: string, checking = false): HostFragment 
 }
 
 /** Parse a complete module. */
-export function parseModule(source: string): ParseResult {
+export function parseModule(source: string): SourceFile {
   return parse(source, { lang: 'tsx', sourceType: 'module' });
 }

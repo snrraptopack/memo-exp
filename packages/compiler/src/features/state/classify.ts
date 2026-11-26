@@ -1,6 +1,6 @@
 /** Initial storage classification. A nested write never disables the initializer here. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { Binding, Resolved } from '../../core/resolve';
 import { importedDefinition, isParameter, isRuntimeBinding } from '../../core/resolve';
 import type { BindingComputation } from '../../core/graph/classification';
@@ -35,7 +35,7 @@ export function classifyState(
       }
 
       const name = binding.declarations[0];
-      const parent = name && binding.module.parentOf(name);
+      const parent = name && binding.file.parentOf(name);
       const functionDeclaration = is.Function(parent) && parent.id === name;
       const canCompute = !isParameter(binding) && (initial !== undefined || functionDeclaration);
       const writes = entry.writes.get(binding) ?? [];
@@ -53,7 +53,7 @@ export function classifyState(
   // Keep those roots reactive; runtime identity observation determines which
   // roots actually changed, including shallow copies with shared nested data.
   const work = [...facts.keys()].filter((binding) => {
-    const entry = resolved.modules.find((entry) => entry.module === binding.module);
+    const entry = resolved.modules.find((entry) => entry.module === binding.file);
     return entry?.writes.get(binding)?.some((site) => site.kind !== 'assign' && site.kind !== 'update');
   });
   
@@ -69,7 +69,7 @@ export function classifyState(
     for (const read of facts.get(binding)?.reads ?? []) {
       
       const dependency = read.binding ?? read.reference.binding;
-      if (dependency === null || !mayFlowIntoValue(binding.module, read.reference.node)) continue;
+      if (dependency === null || !mayFlowIntoValue(binding.file, read.reference.node)) continue;
       const fact = facts.get(dependency);
       if (fact?.kind === 'Constant') facts.set(dependency, { ...fact, kind: 'State' });
       if (fact !== undefined) work.push(dependency);
@@ -84,7 +84,7 @@ export function classifyState(
  * test always produce a new primitive or choose a branch, so they cannot hand
  * an object to the computed value. Everything else is kept, conservatively.
  */
-export function mayFlowIntoValue(module: Binding['module'], node: Node): boolean {
+export function mayFlowIntoValue(module: Binding['file'], node: Node): boolean {
   let child: Node = node;
   
   for (const parent of module.ancestors(node)) {

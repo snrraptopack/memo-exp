@@ -13,8 +13,8 @@
  * A reader is a separate question. An edit the compiler only suspects can still change
  * what a later read shows, so a binding keeps its reader unless nothing can edit it.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode, GraphNode, SemanticGraph, WriteEdge } from '../graph';
 import type { InputQueries } from '../graph/inputs';
 import { namespaceModule } from '../resolve';
@@ -100,7 +100,7 @@ export function plainFunctionValues(
   const definiteInputs = (node: BindingNode): readonly BindingNode[] => {
     const initial = node.initial;
     if (initial === null) return [];
-    const module = node.binding.module;
+    const module = node.binding.file;
     const definite = initial.builders.filter((builder) => builder.certainty === 'definite').map((builder) => builder.statement);
     const roots = [initial.initializer, initial.pattern ?? null, ...definite].filter((root) => root !== null);
     const inputs = new Set<BindingNode>();

@@ -16,9 +16,9 @@
  * Not done for stored JSX, whose captures are single values per site, or with source
  * readiness, whose parts can each present their own pending value.
  */
-import type { Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
-import type { Expression } from 'yuku-parser';
+import { walk, type Expression } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import type { ComponentPlan, ConditionalBranch, ModulePlan, Site, Template, TextSite } from '../core/plan/model';
 import { containsJsx } from '../core/plan/template';

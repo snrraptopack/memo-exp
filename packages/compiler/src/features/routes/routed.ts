@@ -14,8 +14,9 @@
  * the server for its value. Sources made inside a callback (`$fetch`, `$read`, a server function)
  * are settled where they are made, so what it returns or caches is data, not a handle.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, pathOf } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Module } from '../../core/resolve';
 import type { FunctionNode } from '../../core/resolve/functions';
@@ -42,9 +43,9 @@ export interface RoutedPreparation {
 export function collectPreparations(module: Module, components: ReadonlySet<FunctionNode>): RoutedPreparation[] {
   const preparations: RoutedPreparation[] = [];
   const counters = new Map<FunctionNode, number>();
-  const fail = (message: string, node: Node) => CompileError.at(`memo-dom: ${message}`, module.path, module.source, node.start);
+  const fail = (message: string, node: Node) => CompileError.at(`memo-dom: ${message}`, pathOf(module), module.source, node.start);
 
-  for (const call of module.findAll('CallExpression')) {
+  for (const call of findAll(module.program, 'CallExpression')) {
     if (!isRoutedCall(module, call)) continue;
 
     const component = nearestFunction(module, call);
@@ -140,7 +141,7 @@ function contextFields(callback: FunctionNode, fail: (message: string, node: Nod
 
 /** The callback moves to the module's top, so it cannot read a binding of the instance. */
 function checkCaptures(module: Module, component: FunctionNode, callback: FunctionNode, fail: (message: string, node: Node) => CompileError): void {
-  for (const identifier of module.findAll('Identifier')) {
+  for (const identifier of findAll(module.program, 'Identifier')) {
     if (identifier.start < callback.start || identifier.end > callback.end) continue;
     const binding = module.referenceOf(identifier)?.binding ?? null;
     const declared = binding?.declarations[0];
@@ -156,7 +157,7 @@ function checkCaptures(module: Module, component: FunctionNode, callback: Functi
 /** The `#server/` import specifiers the callback reads. */
 function serverImportsRead(module: Module, callback: FunctionNode): Set<Node> {
   const read = new Set<Node>();
-  for (const identifier of module.findAll('Identifier')) {
+  for (const identifier of findAll(module.program, 'Identifier')) {
     if (identifier.start < callback.start || identifier.end > callback.end) continue;
     const declared = module.referenceOf(identifier)?.binding?.declarations[0];
     const specifier = declared === undefined ? null : module.parentOf(declared);
@@ -178,7 +179,7 @@ function sourceCalls(
   fail: (message: string, node: Node) => CompileError,
 ): Extract<Node, { type: 'CallExpression' }>[] {
   const found: Extract<Node, { type: 'CallExpression' }>[] = [];
-  for (const call of module.findAll('CallExpression')) {
+  for (const call of findAll(module.program, 'CallExpression')) {
     if (call.start < callback.start || call.end > callback.end || !is.Identifier(call.callee)) continue;
     if (!makesSource(module, call.callee)) continue;
     const owner = nearestFunction(module, call);

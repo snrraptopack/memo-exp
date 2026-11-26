@@ -1,6 +1,6 @@
 /** Shared native bindings belong to a module or a particular factory invocation. */
-import { b, is } from 'yuku-ast';
-import type { Node, Statement } from 'yuku-parser';
+import { b, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { importedDefinition, isParameter, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
@@ -48,7 +48,7 @@ export function planSharedReads(
       ...entry.module.exportedNames(),
     ]);
     for (const binding of graph.bindings.values()) {
-      if (binding.binding.module !== entry.module || importedDefinition(binding.binding) !== null) continue;
+      if (binding.binding.file !== entry.module || importedDefinition(binding.binding) !== null) continue;
       if (plain.settled(binding)) continue;
       // A primitive nothing replaces cannot change, so nothing needs to follow it.
       if (holdsPrimitive(binding)) continue;

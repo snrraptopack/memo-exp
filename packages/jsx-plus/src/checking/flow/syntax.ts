@@ -1,4 +1,4 @@
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
 import type { Range } from '../../model';
 
 /** Index syntax and parent links without modifying parser-owned nodes. */

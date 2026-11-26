@@ -59,7 +59,7 @@ it('removes the binding from state, roots, reads and site inputs without editing
     const run = () => { count++; };
     return <button onClick={run}>{count}</button>;
   }`);
-  const before = JSON.stringify(module.ast);
+  const before = JSON.stringify(module.program);
   const general = [...plan.components.values()][0]!;
   const fast = [...calledFunctions.match(plan, graph)!.components.values()][0]!;
   expect(general.state.map((node) => node.binding.name)).toEqual(['count', 'run']);
@@ -67,7 +67,7 @@ it('removes the binding from state, roots, reads and site inputs without editing
   expect(fast.mutationRoots.map((node) => node.binding.name)).toEqual(['count']);
   expect([...fast.siteInputs.values()].flat().map((node) => node.binding.name)).toEqual(['count']);
   expect(fast.writes).toBe(general.writes);
-  expect(JSON.stringify(module.ast)).toBe(before);
+  expect(JSON.stringify(module.program)).toBe(before);
 });
 
 behaves('called functions: listeners, calls and recursion write state', {

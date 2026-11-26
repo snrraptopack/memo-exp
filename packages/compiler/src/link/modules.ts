@@ -1,7 +1,7 @@
 /** Keep compiler-only exports outside native namespaces that authored code sees. */
 import { posix } from 'node:path';
-import { b, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { b, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { CompileModulesOptions } from '../options';
 import type { ModulePlan } from '../core/plan';
 import { copy, originOf } from '../core/emit/copy';
@@ -53,7 +53,7 @@ export function linkModuleNamespaces(
     const privateNames = new Set(emitted.get(plan.module.path)!.privateExports);
 
     for (const read of plan.sharedReads.values()) {
-      if (read.binding.binding.module !== module) {
+      if (read.binding.binding.file !== module) {
         continue;
       }
       privateNames.add(read.name);
@@ -91,7 +91,7 @@ export function linkModuleNamespaces(
   for (const plan of plans) {
     const path = plan.module.path;
     const tree = copy(emitted.get(path)!.tree);
-    const authoredImports = new Set<Node>(plan.module.module.ast.body.filter(is.ImportDeclaration));
+    const authoredImports = new Set<Node>(plan.module.module.program.body.filter(is.ImportDeclaration));
 
     for (const node of tree.body) {
       if (!is.ImportDeclaration(node) || typeof node.source.value !== 'string') {

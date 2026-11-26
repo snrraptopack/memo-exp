@@ -20,8 +20,9 @@
  * It is a fact about a module, here beside `isFrameworkMount`, since the emitter and two features
  * read it.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import type { Module } from '.';
 import { isFrameworkMount } from './exports';
 
@@ -32,7 +33,7 @@ type CallNode = Extract<Node, { type: 'CallExpression' }>;
  * top-level variable (`export const application = mount('root', App)`).
  */
 export function topLevelMounts(module: Module): CallNode[] {
-  return module.findAll('CallExpression').filter((call): call is CallNode => isFrameworkMount(module, call) && atTopLevel(module, call));
+  return findAll(module.program, 'CallExpression').filter((call): call is CallNode => isFrameworkMount(module, call) && atTopLevel(module, call));
 }
 
 function atTopLevel(module: Module, call: Node): boolean {

@@ -21,8 +21,8 @@
  * same value anyway. Writes made by server-only code do not count: that code keeps plain
  * JavaScript semantics, one copy per process.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { SemanticGraph } from '../../core/graph';
 import { importedDefinition, namespaceModule, type Binding, type WriteSite } from '../../core/resolve';
 import { methodFact } from '../../optimize/method-facts';
@@ -42,7 +42,7 @@ export function planRequestOwned(graph: SemanticGraph): ReadonlySet<Binding> {
     if (node === undefined || node.owner.runner !== null) {
       return;
     }
-    if (graph.resolved.serverOnly(binding.module)) {
+    if (graph.resolved.serverOnly(binding.file)) {
       return;
     }
     owned.add(binding);
@@ -50,7 +50,7 @@ export function planRequestOwned(graph: SemanticGraph): ReadonlySet<Binding> {
 
   for (const node of graph.bindings.values()) {
     const writers = node.writes.filter(({ site }) => {
-      return site.runner !== null && !graph.resolved.serverOnly(site.binding.module) && counts(site);
+      return site.runner !== null && !graph.resolved.serverOnly(site.binding.file) && counts(site);
     });
     if (writers.length === 0) {
       continue;
@@ -87,7 +87,7 @@ export function planRequestOwned(graph: SemanticGraph): ReadonlySet<Binding> {
     for (const edge of graph.bindings.get(alias)?.reads ?? []) {
       const target = edge.target.binding;
       if (target == null || edge.reference === null) continue;
-      if (!mayFlowIntoValue(alias.module, edge.reference.node)) continue;
+      if (!mayFlowIntoValue(alias.file, edge.reference.node)) continue;
 
       const definition = importedDefinition(target) ?? target;
       own(definition);
@@ -127,7 +127,7 @@ function calleeDeclaredInProgram(site: WriteSite): boolean {
   if (!is.CallExpression(node) && !is.NewExpression(node)) return false;
   if (!is.Identifier(node.callee)) return false;
 
-  const module = site.binding.module;
+  const module = site.binding.file;
   const callee = module.referenceOf(node.callee)?.binding;
   if (callee == null) {
     return false;
@@ -141,6 +141,6 @@ function calleeDeclaredInProgram(site: WriteSite): boolean {
 /** Declared by an import with no definition in the program: a package's export. */
 function isImport(binding: Binding): boolean {
   const declaration = binding.declarations[0] as Node | undefined;
-  const parent = declaration === undefined ? null : binding.module.parentOf(declaration);
+  const parent = declaration === undefined ? null : binding.file.parentOf(declaration);
   return is.ImportSpecifier(parent) || is.ImportDefaultSpecifier(parent) || is.ImportNamespaceSpecifier(parent);
 }

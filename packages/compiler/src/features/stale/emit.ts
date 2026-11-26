@@ -11,8 +11,8 @@
  * changed or edited after it is made, written by its initializer's side effects, or read from a
  * ref (the page changes a ref's measurements without telling anyone).
  */
-import { b, is } from 'yuku-ast';
-import type { Node, Statement } from 'yuku-parser';
+import { b, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import { copy } from '../../core/emit/copy';
 import { expression, statement, stringLiteral } from '../../core/emit/quote';
@@ -64,7 +64,7 @@ function checkable(plan: ComponentPlan, group: MemoGroupPlan, memo: MemoPlan): b
   if (memo.inputs.some((input) => input.kind === 'Ref')) {
     return false;
   }
-  const module = target.binding.module;
+  const module = target.binding.file;
   // Declared in the component's own body, so the registration after it can name it, and run as
   // setup, not only once control reaches it after an early return.
   if (module.parentOf(memo.declaration) !== plan.fn.body || plan.deferred.has(memo.declaration)) {

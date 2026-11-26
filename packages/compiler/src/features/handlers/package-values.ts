@@ -7,9 +7,8 @@
  * (`runtime/src/mutation.ts`, `observeMutation`; `wiki/compiler/handlers.md`, "State a package
  * keeps").
  */
-import type { Binding } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { importedDefinition } from '../../core/resolve';
 import { importOf } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
@@ -36,7 +35,7 @@ function decide(binding: Binding): boolean {
   const imported = importOf(binding);
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
-    if (imported.resolvedModule === null) return !imported.specifier.startsWith('@memoized-dom/');
+    if (imported.resolvedFile === null) return !imported.specifier.startsWith('@memoized-dom/');
     const definition = importedDefinition(binding);
     return definition !== null && holdsPackageValue(definition);
   }
@@ -45,7 +44,7 @@ function decide(binding: Binding): boolean {
   if (declarator === null || declarator.init === null) return false;
   const root = rootName(declarator.init);
   if (root === null) return false;
-  const named = binding.module.referenceOf(root)?.binding ?? null;
+  const named = binding.file.referenceOf(root)?.binding ?? null;
   return named !== null && holdsPackageValue(named);
 }
 

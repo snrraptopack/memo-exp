@@ -4,8 +4,7 @@
  * document and namespace and clones it, and sites reach their nodes through
  * `firstChild` and `nextSibling`.
  */
-import { b } from 'yuku-ast';
-import type { Expression, Statement } from 'yuku-parser';
+import { b, type Expression, type Statement } from 'yuku';
 import type { Site, Template } from '../plan';
 import type { Names } from './names';
 import { expression, statement, stringLiteral } from './quote';

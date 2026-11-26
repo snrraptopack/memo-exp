@@ -1,7 +1,7 @@
 /** Whether evaluating authored code can do more than read and create values. */
-import type { Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import { importedDefinition } from '../core/resolve';
 import { frameworkPackage, importedName } from '../core/resolve/exports';
 import { methodFact, redefinedNames } from './method-facts';
@@ -163,12 +163,12 @@ function ownFunctionOf(module: Module, call: Extract<Node, { type: 'CallExpressi
   const name = definition.declarations[0];
   if (name === undefined) return null;
 
-  const parent = definition.module.parentOf(name);
+  const parent = definition.file.parentOf(name);
   if (parent !== null && is.FunctionDeclaration(parent) && parent.id === name) {
-    return { module: definition.module, fn: parent };
+    return { module: definition.file, fn: parent };
   }
   if (parent !== null && is.VariableDeclarator(parent) && parent.id === name && parent.init !== null && is.Function(parent.init)) {
-    return { module: definition.module, fn: parent.init };
+    return { module: definition.file, fn: parent.init };
   }
   return null;
 }

@@ -13,9 +13,9 @@
  *
  * Every other object may have accessors, so its property reads stay opaque.
  */
-import { is } from 'yuku-ast';
-import type { Binding, Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../syntax';
 import { isWrittenGlobal } from './globals';
 import type { Resolved } from '.';
 import { importedBinding, namespaceModule } from './exports';
@@ -119,7 +119,7 @@ export function neverChanges(resolved: Resolved, binding: Binding): boolean {
   const name = binding.declarations[0];
   if (name === undefined) return false;
 
-  const declarator = binding.module.parentOf(name);
+  const declarator = binding.file.parentOf(name);
   if (!is.VariableDeclarator(declarator)) return true;
   return declarator.id === name && declarator.init !== null && isPlainValue(declarator.init);
 }
@@ -133,7 +133,7 @@ function definitionOf(binding: Binding): Binding {
 function plainInitializer(binding: Binding): boolean {
   const name = binding.declarations[0];
   if (name === undefined) return false;
-  const declarator = binding.module.parentOf(name);
+  const declarator = binding.file.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.id !== name || declarator.init === null) {
     return false;
   }

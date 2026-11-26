@@ -169,7 +169,7 @@ namespace A {                    // var A; (function (A) {
   `namespace A { … }` blocks, which share the object but not each other's unexported
   names. Which uses change comes from the analyzer's scopes, not from names, so a
   parameter called `count` is left alone. `core/resolve/identifier-uses.ts` hands those
-  answers to parse as plain records, which keeps `yuku-analyzer` in `core/resolve/`.
+  answers to parse as plain records, which keeps analysis in `core/resolve/`.
 - **Merging.** A class, function or enum already declares the name, so the namespace adds
   no `var`. `export var` can only appear once, so merged exported enums and namespaces
   declare it once. This also fixed `export enum E {}` written twice.
@@ -213,9 +213,9 @@ in `core/emit/shared.ts`).
 
 | File | What it does |
 | --- | --- |
-| `index.ts` | `resolve(parsed, options)`: one linked `yuku-analyzer` project; returns `Resolved`. Exposes binding/reference types and `isRuntimeBinding` for later stages |
+| `index.ts` | `resolve(parsed, options)`: one yuku `Project`, linked on demand; returns `Resolved`. Exposes binding/reference types and `isRuntimeBinding` for later stages |
 | `imports.ts` | which compiled module an import names: relative paths with extension and `index` probing, `options.resolveImport` first; packages are outside. Also settles `import x = require('m')` once the other module is known |
-| `identifier-uses.ts` | scope answers for lowering a namespace, as plain records, so `core/parse/` does not import `yuku-analyzer` |
+| `identifier-uses.ts` | scope answers for lowering a namespace, as plain records, so `core/parse/` does not analyze |
 | `exports.ts` | shared value-export identities, captured defaults, namespaces, type erasure, conflicts and cycles (`linking.md`) |
 | `writes.ts` | write sites per binding, and `runnerOf` / `declaringRunner` |
 | `globals.ts` | which host globals the program writes; every other global is not an input (`state-and-derived.md`) |
@@ -394,7 +394,7 @@ to none.
 
 - Backends: DOM template creation is built; SSR and HTML are planned.
 - They read only the plan and the graph. They never look at authored syntax.
-- They build new AST with `yuku-ast` builders and print with `yuku-codegen`
+- They build new AST with yuku's `b` builders and print with yuku's `print`
   (`strip: true`, source map).
 
 | File | What it does |
@@ -416,7 +416,7 @@ to none.
 | `copy.ts` | Copies authored syntax with identity-keyed replacements, without changing analyzer nodes |
 | `recovery.ts` | Captures dynamic ownership around existing authored try statements and restores it before catch patterns/bodies and finally; adds no exception wrappers |
 | `patterns.ts` | Binding patterns as emitted code needs them: their bound names, and the pattern as an assignment target |
-| `print.ts` | Prints JavaScript through `yuku-codegen`, erasing TypeScript; with `sourceMaps`, also its map |
+| `print.ts` | Prints JavaScript through yuku's `print`, erasing TypeScript; with `sourceMaps`, also its map, printed as the module's file (`toolchain.md`, "Limits") |
 | `source-map.ts` | Moves the printer's map from the analyzed text to the authored text (`project.md`, "Source maps") |
 | `source-map.test.ts` | Maps read with `@jridgewell/trace-mapping` point at authored names through TypeScript, slots, routes and `require` |
 | `core/diagnostics.ts` | `CompileError`: a reported error with its place in the authored module (framework API contracts only, `sources.md`; valid JavaScript is never an error) |

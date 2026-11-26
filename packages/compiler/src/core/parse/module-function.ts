@@ -8,9 +8,9 @@
  * Imports stay live: a read of `b` reads the other module's export each time, and exports are
  * getters declared before the body runs, so a cycle sees hoisted functions as an ES module does.
  */
-import { findAll, is, walk } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { walk, parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import { identifierUses } from '../resolve/identifier-uses';
 import { applyEdits, type Edit } from './text-edits';
 

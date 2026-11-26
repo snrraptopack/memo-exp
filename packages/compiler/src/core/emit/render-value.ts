@@ -1,6 +1,5 @@
 /** A stored JSX expression captures native values for a compiled binding program. */
-import { b } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
 import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';

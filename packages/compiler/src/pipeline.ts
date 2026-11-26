@@ -7,8 +7,8 @@
  * Phase 3 adds template planning and DOM emission. Modules without JSX retain
  * their authored behavior; the plan replaces only component functions.
  */
-import { findAll } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { findAll } from './core/syntax';
 import { CompileError, type CompileWarning } from './core/diagnostics';
 import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
@@ -177,7 +177,7 @@ function compileAnalyzed(
       output[path] = printJavaScript(emitted.tree, module.path, module.module.source);
       continue;
     }
-    const printed = printWithSourceMap(emitted.tree, {
+    const printed = printWithSourceMap(emitted.tree, module.module, {
       path: module.path, analyzed: module.module.source, authored: module.authored, origin: module.origin,
     });
     output[path] = printed.code;

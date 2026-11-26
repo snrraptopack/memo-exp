@@ -21,9 +21,9 @@
  *
  * The list replaces the callback, so its stored JSX is not emitted at all.
  */
-import type { Binding, Module } from 'yuku-analyzer';
-import { findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import { qualifies } from './keyed-comparisons';
 import type { ComponentPlan, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site } from '../core/plan/model';
@@ -202,7 +202,7 @@ function withRoutes(
     const within = (node: Node) => regions.some((region) => node.start >= region.start && node.end <= region.end)
       && [...module.ancestors(node)].find((ancestor) => is.Function(ancestor)) === fn;
     for (const read of general.sharedReads.values()) {
-      if (read.binding.binding.module !== module) continue;
+      if (read.binding.binding.file !== module) continue;
       for (const reference of read.binding.binding.references) {
         if (!reference.isWrite && !reference.inTypePosition && within(reference.node)) reads.push({ node: reference.node, binding: read.binding });
       }

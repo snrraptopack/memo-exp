@@ -13,7 +13,8 @@
  */
 import { CompileError } from '../../core/diagnostics';
 import type { FunctionNode } from '../../core/resolve/functions';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { pathOf } from '../../core/syntax';
 import type { Module } from '../../core/resolve';
 import { componentName, type ModuleRoutes, type RouteCall, type RouteTemplate } from './collect';
 import { checkPattern, isCatchAll, joinPatterns, parameterNames, signatureOf } from './patterns';
@@ -144,7 +145,7 @@ function attachPreparations(
       throw CompileError.at(
         `memo-dom: $routed in component '${name}' is never prepared because the component is not attached to a route; `
           + `declare its route region with the route attribute (for example <${name} route="/path" />) or remove the preparation`,
-        orphan.module.path, orphan.module.source, orphan.call.start,
+        pathOf(orphan.module), orphan.module.source, orphan.call.start,
       );
     }
   }
@@ -231,9 +232,9 @@ type Located = RouteTemplate | RouteCall;
 
 function located(message: string, at: Located | Node, module?: Module): CompileError {
   if ('element' in at && 'module' in at) {
-    return CompileError.at(message, at.module.path, at.module.source, at.element.start);
+    return CompileError.at(message, pathOf(at.module), at.module.source, at.element.start);
   }
-  return CompileError.at(message, module!.path, module!.source, (at as Node).start);
+  return CompileError.at(message, pathOf(module!), module!.source, (at as Node).start);
 }
 
 function nameOf(

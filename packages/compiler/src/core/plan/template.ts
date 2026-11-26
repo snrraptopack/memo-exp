@@ -6,8 +6,9 @@
  * comment placeholder in the markup, so two neighbouring values (`{a}{b}`)
  * stay two text nodes; the HTML parser would merge two texts into one.
  */
-import { findAll, is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import { CompileError } from '../diagnostics';
 import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,

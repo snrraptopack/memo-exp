@@ -6,8 +6,9 @@
  * its entries and reads each module it reaches. Packages and files that are not source (styles,
  * images) are left to whatever bundles the output.
  */
-import { findAll, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import { CompileError } from '../core/diagnostics';
 import { languageExtensions, languageOf, moduleText, type SourceLanguage, type SourceStylesheet } from '../core/parse/languages';
 import { importCandidates } from '../core/resolve/imports';

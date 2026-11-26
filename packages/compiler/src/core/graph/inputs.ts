@@ -6,11 +6,12 @@
  * same statements and helpers many times (once per binding they build), so
  * without the caches its cost grows with the square of the module.
  */
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { Binding, Module, Reference, WriteSite } from '../resolve';
 import { declaringRunner, isParameter, namespaceExport, namespaceModule } from '../resolve';
 import { snapshotCalls } from '../resolve/ambient';
+import { isNamed } from '../syntax';
 import { isEditRoot } from '../resolve/edit-roots';
 import { functionValue } from '../resolve/functions';
 import type { CallNode, FunctionNode, FunctionSummary } from '../resolve/functions';
@@ -93,7 +94,7 @@ export class InputQueries {
             // `log.push(x)`: finding the object to edit is no read of it (`edit-roots.ts`).
             if (reference !== null && isValueRead(reference) && !isEditRoot(module, node)) references.add(reference);
             // `[...arguments]` reads what the function was called with, as `arguments[0]` does.
-            if (is.Identifier(node, 'arguments') && reference?.binding === null) opaque = true;
+            if (isNamed(node, 'arguments') && reference?.binding === null) opaque = true;
           } else if (is.CallExpression(node) || is.NewExpression(node)) {
             addCall(node);
           } else if (is.MemberExpression(node)) {
@@ -112,7 +113,7 @@ export class InputQueries {
     }
 
     const reads = [...references].map((reference): ReadFact => {
-      const path = readPath(reference, reference.module === module
+      const path = readPath(reference, reference.file === module
         && reference.node.start >= root.start && reference.node.end <= root.end ? root : undefined);
       return literalExportRead(reference, path) ?? { reference, path };
     });
@@ -232,7 +233,7 @@ function literalExportRead(reference: Reference, path: readonly (string | null)[
 function holdsLiteral(binding: Binding): boolean {
   const declarator = variableDeclaration(binding);
   if (declarator === null || !is.Identifier(declarator.id) || declarator.init == null) return false;
-  const declaration = binding.module.parentOf(declarator);
+  const declaration = binding.file.parentOf(declarator);
   if (!is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
   let value: Node = declarator.init;
   if (is.UnaryExpression(value) && (value.operator === '-' || value.operator === '+' || value.operator === '!')) {
@@ -249,7 +250,7 @@ function isValueRead(reference: Reference): boolean {
 
 function isParameterOf(reference: Reference, fn: FunctionNode): boolean {
   const binding = reference.binding;
-  return binding !== null && isParameter(binding) && declaringRunner(reference.module, binding) === fn;
+  return binding !== null && isParameter(binding) && declaringRunner(reference.file, binding) === fn;
 }
 
 /** The key a member read names: `user.name` and `list[0]` do, `list[i]` does not. */
@@ -262,7 +263,7 @@ function memberKey(member: Extract<Node, { type: 'MemberExpression' }>): string 
 function readPath(reference: Reference, root?: Node): readonly (string | null)[] {
   const path: (string | null)[] = [];
   let child: Node = reference.node;
-  let parent = reference.module.parentOf(child);
+  let parent = reference.file.parentOf(child);
   while (is.MemberExpression(parent) && parent.object === child) {
     // A query for the receiver alone must not consume its parent's property.
     // Expanded helper reads lie outside the root and retain their full paths.
@@ -272,7 +273,7 @@ function readPath(reference: Reference, root?: Node): readonly (string | null)[]
 
     path.push(memberKey(parent));
     child = parent;
-    parent = reference.module.parentOf(child);
+    parent = reference.file.parentOf(child);
   }
   return path;
 }
@@ -281,7 +282,7 @@ function readPath(reference: Reference, root?: Node): readonly (string | null)[]
 export function variableDeclaration(binding: Binding): Extract<Node, { type: 'VariableDeclarator' }> | null {
   const name = binding.declarations[0];
   if (name === undefined) return null;
-  for (const ancestor of binding.module.ancestors(name)) {
+  for (const ancestor of binding.file.ancestors(name)) {
     if (is.VariableDeclarator(ancestor)) return ancestor;
     if (is.Function(ancestor) || is.Program(ancestor)) return null;
   }
@@ -306,7 +307,7 @@ function firstAwait(fn: FunctionNode): number {
 
 export function parameterPattern(binding: Binding): Node | null {
   if (!isParameter(binding)) return null;
-  const owner = declaringRunner(binding.module, binding);
+  const owner = declaringRunner(binding.file, binding);
   if (!is.Function(owner)) return null;
   const name = binding.declarations[0];
   if (name === undefined) return null;

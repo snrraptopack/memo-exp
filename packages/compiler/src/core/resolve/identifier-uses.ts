@@ -3,13 +3,13 @@
  *
  * Lowering a namespace rewrites `x` to `A.x` only where `x` means the namespace's own member, and
  * only the analyzer knows that (a parameter can shadow it, and a later `namespace A { … }` block
- * can read it). This is the one place parse gets that answer, so `yuku-analyzer` stays in this
+ * can read it). This is the one place parse gets that answer, so analysis stays in this
  * folder (`wiki/compiler/toolchain.md`, rules). Called only for modules with a namespace or an
  * import alias, so most modules are not analyzed twice.
  */
-import { analyze } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { analyze } from '../syntax';
 
 /** One identifier in value position, or one that declares or labels something. */
 export interface IdentifierUse {
@@ -49,9 +49,9 @@ export function identifierUses(source: string, lang: 'ts' | 'tsx'): IdentifierUs
     });
   };
 
-  module.walk({
-    Identifier: (node, ctx) => visit(node, ctx.reference),
-    JSXIdentifier: (node, ctx) => visit(node, ctx.reference),
+  walk(module.program, {
+    Identifier: (node) => visit(node, module.referenceOf(node)),
+    JSXIdentifier: (node) => visit(node, module.referenceOf(node)),
   });
   return uses;
 }

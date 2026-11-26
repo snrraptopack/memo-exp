@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import { JsxPlusError, normalize } from '../src';
 
 for (const [name, source, expected] of [

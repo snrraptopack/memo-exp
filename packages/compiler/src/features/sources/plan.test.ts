@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { findAll } from 'yuku-ast';
+import { findAll } from '../../core/syntax';
 import { parseModule } from '../../core/parse';
 import { resolve } from '../../core/resolve';
 import { classifyGraph } from '../../core/graph/classify';
@@ -10,7 +10,7 @@ import { variableDeclaration } from '../../core/graph/inputs';
 function fixture(source: string) {
   const parsed = parseModule('./App.tsx', source);
   const resolved = resolve([parsed], {});
-  const before = JSON.stringify(resolved.modules[0]!.module.ast);
+  const before = JSON.stringify(resolved.modules[0]!.module.program);
   const graph = classifyGraph(resolved);
   const [module] = planModules(graph, graph.queries, graph.components);
   const component = [...module!.components.values()][0]!;
@@ -100,7 +100,7 @@ describe('component source planning', () => {
 
     const emitted = emitDom(input.module, {});
 
-    expect(JSON.stringify(input.resolved.modules[0]!.module.ast)).toBe(input.before);
+    expect(JSON.stringify(input.resolved.modules[0]!.module.program)).toBe(input.before);
     expect(findAll(emitted, ['TryStatement', 'CatchClause'])).toHaveLength(0);
   });
 });

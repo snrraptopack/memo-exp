@@ -1,6 +1,6 @@
 /** Compose shared storage and feature emission before replacing components. */
-import { b, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode } from '../graph';
 import type { Binding } from '../resolve';
 import type { ModulePlan } from '../plan';

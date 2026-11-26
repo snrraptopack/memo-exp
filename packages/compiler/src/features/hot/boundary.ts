@@ -11,9 +11,9 @@
  * (`core/resolve/mounts.ts`); exporting what `mount` returns (`export const app = mount(…)`) is
  * an export that is not a component, so that file reloads the page instead.
  */
-import { findAll, is } from 'yuku-ast';
-import type { Binding, Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, type Module } from '../../core/syntax';
 import type { ModulePlan } from '../../core/plan';
 import { explicitValueExportNames, isFrameworkMount } from '../../core/resolve/exports';
 import { topLevelMounts } from '../../core/resolve/mounts';
@@ -43,7 +43,7 @@ function acceptsHotUpdate(plan: ModulePlan, components: readonly KeyedComponent[
   // Evaluating a module again must not mount the app a second time. A top-level `mount(...)` runs
   // once under hot replacement (`core/resolve/mounts.ts`), so `mount` in the component's own file
   // keeps its hot updates; one anywhere else (inside a function) could run again.
-  const mounts = findAll(module.ast, ['CallExpression']).filter((call) => isFrameworkMount(module, call));
+  const mounts = findAll(module.program, ['CallExpression']).filter((call) => isFrameworkMount(module, call));
   const once = new Set<Node>(topLevelMounts(module));
   if (mounts.some((call) => !once.has(call))) {
     return false;
@@ -84,7 +84,7 @@ function exportsComponent(module: Module, name: string, components: readonly Key
   const entry = module.exports.find((candidate) => candidate.name === name && !candidate.typeOnly);
   const binding: Binding | null = entry?.local ?? module.resolveExport(name)?.binding ?? null;
   if (binding !== null) {
-    if (binding.module !== module) {
+    if (binding.file !== module) {
       return false;
     }
     return components.some((component) => component.name !== null && binding.declarations.includes(component.name));

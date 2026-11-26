@@ -19,7 +19,7 @@
  * once per request or at start, and no render reads it again, so following it would only cost
  * every call.
  */
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { importedDefinition, type Binding, type Module, type Reference } from '../../core/resolve';
 
@@ -28,7 +28,7 @@ export function reactivelyRead(graph: SemanticGraph, kept: ReadonlySet<Binding>)
   const read = new Set<Binding>();
   const work: Binding[] = [];
   const mark = (binding: Binding): void => {
-    if (read.has(binding) || graph.resolved.serverOnly(binding.module)) return;
+    if (read.has(binding) || graph.resolved.serverOnly(binding.file)) return;
     read.add(binding);
     work.push(binding);
   };
@@ -78,7 +78,7 @@ function importedModules(graph: SemanticGraph): ReadonlySet<Module> {
   const modules = new Set<Module>();
   for (const entry of graph.resolved.modules) {
     for (const declaration of entry.module.imports) {
-      if (declaration.resolvedModule != null) modules.add(declaration.resolvedModule);
+      if (declaration.resolvedFile != null) modules.add(declaration.resolvedFile);
     }
   }
   return modules;

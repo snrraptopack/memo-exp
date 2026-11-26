@@ -1,6 +1,6 @@
 /** Where readiness is emitted (`wiki/compiler/sources.md`). Behavior is pinned by `tests/cases/sources.test.ts`. */
 import { describe, expect, it } from 'bun:test';
-import { analyze } from 'yuku-analyzer';
+import { analyze } from '../../core/syntax';
 import { compileModules } from '../../pipeline';
 
 function compile(source: string, modules: Record<string, string> = {}): string {

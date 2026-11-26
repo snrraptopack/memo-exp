@@ -80,7 +80,7 @@ builds consume the same CSS results; no new Bun watcher is introduced here.
 With `sourceMaps: true` (a compiler option, so `compileModulesDetailed` and projects take it), each
 output has a map back to the text the caller gave, with that text as its `sourcesContent`.
 
-- `yuku-codegen` maps each printed node to its offset in the text the analyzer read. That text is
+- yuku's `print` maps each printed node to its offset in the text the analyzer read. That text is
   the authored text after the compiler's own rewrites: TypeScript lowering, slots, routes, and
   settling `import x = require()`. Each rewrite records where each part of its text came from
   (`TracedText` and `TextOrigin`, `core/parse/text-edits.ts`), the records are composed per module

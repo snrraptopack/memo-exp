@@ -1,7 +1,7 @@
 /** Compose readiness, handle reads and lexical presentation on fresh syntax. */
-import type { Module } from 'yuku-analyzer';
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, findAll } from '../../core/syntax';
 import type { ModulePlan, SourceInputPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy, finishCopy, originOf } from '../../core/emit/copy';
@@ -268,7 +268,7 @@ export function emitSourceFlow(
     }));
   }
 
-  for (const container of module.findAll('JSXExpressionContainer')) {
+  for (const container of findAll(module.program, 'JSXExpressionContainer')) {
     const parent = module.parentOf(container);
 
     if (!flow.presented.has(container.expression) || is.JSXAttribute(parent)) {
@@ -344,9 +344,9 @@ export function emitSourceFlow(
     }));
   }
 
-  keepShortCircuits(module.findAll('ChainExpression'), new Set(flow.memberObjects), replacements, names, data, declarations);
+  keepShortCircuits(findAll(module.program, 'ChainExpression'), new Set(flow.memberObjects), replacements, names, data, declarations);
 
-  for (const fn of module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+  for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
     // A nested block can own reactive bindings without owning the function's readiness.
     if (plan.components.has(fn) || plan.sharedOwners.some((owner) => owner.fn === fn && owner.block === null)
       || !is.BlockStatement(fn.body)) {

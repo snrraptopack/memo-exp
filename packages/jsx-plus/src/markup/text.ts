@@ -1,4 +1,4 @@
-import { TokenKind as K } from 'yuku-parser';
+import { TokenKind as K } from 'yuku';
 import { childExpression, childStatements, closingDelimiter, hasError, isMarkupOpening, unterminatedLiteral } from '../host';
 import { maskMarkup } from '../masks';
 import { closeChildString, closeTextInterpolation } from '../repairs';

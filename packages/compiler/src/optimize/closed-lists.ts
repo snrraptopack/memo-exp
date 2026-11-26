@@ -25,9 +25,10 @@
  *   other root can hold an item, and the list needs no mutation root;
  * - its text sites write directly, since a field holds a primitive.
  */
-import type { Binding, Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Binding, Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
+import type { Module } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { isReactive } from '../core/graph/rules';
 import { eventName, jsxAttributeName, unwrap } from '../core/plan/jsx';
@@ -77,7 +78,7 @@ function fieldName(member: Member): string | null {
 
 /** `with` or a direct `eval` can reach any name, so no name's uses can all be seen. */
 export function hasDynamicScope(module: Module): boolean {
-  return module.findAll('WithStatement').length > 0 || module.findAll('CallExpression').some((call) => {
+  return findAll(module.program, 'WithStatement').length > 0 || findAll(module.program, 'CallExpression').some((call) => {
     const callee = unwrap(call.callee);
     return is.Identifier(callee) && callee.name === 'eval';
   });
@@ -166,13 +167,13 @@ class Proof {
     const { root } = this;
     if (root.declarations.length !== 1) return false;
     const name = root.declarations[0]!;
-    const declarator = root.module.parentOf(name);
+    const declarator = root.file.parentOf(name);
     if (!is.VariableDeclarator(declarator) || declarator.id !== name || declarator.init === null) return false;
-    const declaration = root.module.parentOf(declarator);
+    const declaration = root.file.parentOf(declarator);
     if (!is.VariableDeclaration(declaration) || declaration.kind === 'var') return false;
 
     this.#aliases.set(root, 'view');
-    if (!isList(this.#kindOf(root.module, declarator.init))) return false;
+    if (!isList(this.#kindOf(root.file, declarator.init))) return false;
 
     for (const reference of root.references) {
       if (!this.ok) return false;
@@ -180,7 +181,7 @@ class Proof {
       if (reference.isWrite) {
         this.#rootWrite(reference.node);
       } else {
-        this.#use(root.module, reference.node, 'view');
+        this.#use(root.file, reference.node, 'view');
       }
     }
     for (let next = this.#afterwards.shift(); next !== undefined && this.ok; next = this.#afterwards.shift()) next();
@@ -189,7 +190,7 @@ class Proof {
 
   /** `root = <list>` is the only write of the root that is not through a member. */
   #rootWrite(target: Node): void {
-    const module = this.root.module;
+    const module = this.root.file;
     const assignment = module.parentOf(target);
     if (!is.AssignmentExpression(assignment) || assignment.operator !== '=' || assignment.left !== target) {
       this.#fail();
@@ -217,10 +218,10 @@ class Proof {
       return;
     }
     this.#aliases.set(binding, kind);
-    if (hasDynamicScope(binding.module)) this.#fail();
+    if (hasDynamicScope(binding.file)) this.#fail();
     if (kind === 'scalar') return;
 
-    const home = enclosingFunction(binding.module, binding.declarations[0]!);
+    const home = enclosingFunction(binding.file, binding.declarations[0]!);
     for (const reference of binding.references) {
       if (!this.ok) return;
       if (reference.inTypePosition) continue;
@@ -229,11 +230,11 @@ class Proof {
         return;
       }
       // A closure could edit a fresh array after it was published.
-      if (kind === 'fresh' && enclosingFunction(binding.module, reference.node) !== home) {
+      if (kind === 'fresh' && enclosingFunction(binding.file, reference.node) !== home) {
         this.#fail();
         return;
       }
-      this.#use(binding.module, reference.node, kind);
+      this.#use(binding.file, reference.node, kind);
     }
   }
 
@@ -273,7 +274,7 @@ class Proof {
     if (known !== undefined) return known;
 
     if (binding.declarations.length !== 1 || binding.references.some((reference) => reference.isWrite)) return null;
-    const parent = binding.module.parentOf(binding.declarations[0]!);
+    const parent = binding.file.parentOf(binding.declarations[0]!);
     if (is.ArrowFunctionExpression(parent) || is.FunctionExpression(parent) || is.FunctionDeclaration(parent)) {
       return this.#parameterKind(binding, parent);
     }
@@ -281,7 +282,7 @@ class Proof {
     if (!is.VariableDeclarator(declarator) || declarator.init === null || !is.Identifier(declarator.id)) return null;
     // Registered first, so a value that refers to itself ends here.
     this.#aliases.set(binding, 'scalar');
-    const kind = this.#kindOf(binding.module, declarator.init);
+    const kind = this.#kindOf(binding.file, declarator.init);
     this.#aliases.delete(binding);
     if (kind === null) return null;
     this.#alias(binding, kind);
@@ -293,7 +294,7 @@ class Proof {
    * of a function nothing else can call passes it (`remove(row)`).
    */
   #parameterKind(binding: Binding, fn: FunctionNode): Kind | null {
-    const module = binding.module;
+    const module = binding.file;
     const position = fn.params.indexOf(binding.declarations[0]! as never);
     if (position === -1 || this.#resolving.has(binding)) return null;
 
@@ -459,7 +460,7 @@ class Proof {
     if (!is.Identifier(value)) return null;
     const binding = module.bindingOf(value);
     if (binding === null) return null;
-    return binding.definition()?.binding?.module ?? binding.module;
+    return binding.definition()?.binding?.file ?? binding.file;
   }
 
   #bindParameters(module: Module, call: Call, fn: FunctionNode): boolean {
@@ -469,7 +470,7 @@ class Proof {
     const fnModule = this.#moduleOf(module, call.callee);
     if (fnModule === null) return false;
 
-    for (const id of fnModule.findAll('Identifier')) {
+    for (const id of findAll(fnModule.program, 'Identifier')) {
       if (id.name === 'arguments' && id.start >= fn.start && id.end <= fn.end) return false;
     }
     for (let index = 0; index < fn.params.length; index++) {
@@ -485,7 +486,7 @@ class Proof {
 
     // A function in the root's module could store what it receives into the root,
     // so every call of it must supply a proven value, not just this one.
-    if (fn.params.length > 0 && fnModule === this.root.module) return this.#everyCallIsProven(module, call);
+    if (fn.params.length > 0 && fnModule === this.root.file) return this.#everyCallIsProven(module, call);
     return true;
   }
 
@@ -493,13 +494,13 @@ class Proof {
     const callee = unwrap(call.callee);
     if (!is.Identifier(callee)) return false;
     const binding = module.bindingOf(callee);
-    if (binding === null || valueExportNames(binding.module).includes(binding.name)) return false;
+    if (binding === null || valueExportNames(binding.file).includes(binding.name)) return false;
     for (const reference of binding.references) {
       if (reference.inTypePosition) continue;
-      const parent = binding.module.parentOf(reference.node);
+      const parent = binding.file.parentOf(reference.node);
       if (!is.CallExpression(parent) || unwrap(parent.callee) !== reference.node) return false;
       if (parent === call) continue;
-      if (parent.arguments.some((argument) => is.SpreadElement(argument) || this.#kindOf(binding.module, argument) === null)) return false;
+      if (parent.arguments.some((argument) => is.SpreadElement(argument) || this.#kindOf(binding.file, argument) === null)) return false;
     }
     return true;
   }
@@ -517,7 +518,7 @@ class Proof {
     if (is.ArrowFunctionExpression(fn) && !is.BlockStatement(fn.body)) {
       add(this.#kindOf(module, fn.body));
     } else {
-      for (const returned of module.findAll('ReturnStatement')) {
+      for (const returned of findAll(module.program, 'ReturnStatement')) {
         if (returned.start < fn.start || returned.end > fn.end || enclosingFunction(module, returned) !== fn) continue;
         add(returned.argument === null ? 'scalar' : this.#kindOf(module, returned.argument));
       }
@@ -646,7 +647,7 @@ class Proof {
 
     // In another module a function holds only what a proven call passed it. In the
     // root's module it can return the root's items to anyone who calls it.
-    if (module !== this.root.module) return;
+    if (module !== this.root.file) return;
 
     const name = this.#nameOfFunction(module, fn);
     if (name === null || valueExportNames(module).includes(name.name)) {
@@ -1183,7 +1184,7 @@ class Proof {
   #returnsFromInputs(module: Module, callee: Node, routed: ReadonlySet<Node>): boolean {
     // Its own module only: `functionValue` also follows an import to its definition.
     const binding = module.referenceOf(callee)?.binding;
-    if (binding == null || binding.module !== module) return false;
+    if (binding == null || binding.file !== module) return false;
     const definition = binding.definition()?.binding;
     if (definition != null && definition !== binding) return false;
     const fn = functionValue(module, callee);

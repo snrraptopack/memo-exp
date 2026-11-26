@@ -23,9 +23,9 @@
  * The call then stays a plain call. Like every method name, this is decided here
  * and not checked at runtime (`method-facts.ts`).
  */
-import type { Binding, Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { type Binding, walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import type { ComponentPlan, ModulePlan, MutationPlan, SharedOwnerPlan } from '../core/plan/model';
 import { alwaysPrimitive } from '../core/plan/template';
 import { importedDefinition } from '../core/resolve';
@@ -47,9 +47,9 @@ function declarationOf(binding: Binding): FunctionDeclaration | null {
   if (binding.references.some((reference) => reference.isWrite)) return null;
   const name = binding.declarations[0];
   if (name === undefined) return null;
-  const fn = binding.module.parentOf(name);
+  const fn = binding.file.parentOf(name);
   if (fn === null || !is.FunctionDeclaration(fn) || fn.id !== name) return null;
-  for (const ancestor of binding.module.ancestors(fn)) {
+  for (const ancestor of binding.file.ancestors(fn)) {
     if (ancestor !== fn && is.Function(ancestor)) return null;
   }
   return fn;
@@ -280,7 +280,7 @@ function isProvenCall(module: Module, operation: Node, cache: Map<Node, HelperPr
   const fn = declarationOf(definition);
   if (fn === null) return false;
 
-  if (!cache.has(fn)) cache.set(fn, provenHelper(definition.module, fn));
+  if (!cache.has(fn)) cache.set(fn, provenHelper(definition.file, fn));
   const proof = cache.get(fn)!;
   if (proof === null) return false;
 

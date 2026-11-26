@@ -12,9 +12,9 @@
  * (`effects.ts`) and does not read that binding. Anything else keeps the plain
  * read, which wakes the reader on every change.
  */
-import type { Binding, Module } from 'yuku-analyzer';
-import { findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import type { ModulePlan } from '../core/plan/model';
 import type { Optimization } from '.';
@@ -38,7 +38,7 @@ export const keyedComparisons: Optimization = {
     const comparisons = new Map<Node, BindingNode>();
     for (const read of general.sharedReads.values()) {
       const binding = read.binding.binding;
-      if (binding.module !== module) continue;
+      if (binding.file !== module) continue;
       for (const reference of binding.references) {
         if (reference.isWrite || reference.inTypePosition) continue;
         const comparison = qualifies(module, reference.node, binding);

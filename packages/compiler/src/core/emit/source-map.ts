@@ -1,7 +1,7 @@
 /**
  * Source maps from output to the authored text (`wiki/compiler/project.md`, "Source maps").
  *
- * `yuku-codegen` maps each printed node to its offset in the text the analyzer read. That text is
+ * yuku's `print` maps each printed node to its offset in the text the analyzer read. That text is
  * the authored text after the compiler's own rewrites (TypeScript, slots, routes, `require`
  * imports), so each position is followed back through their `TextOrigin` to where the author
  * wrote it. A node the compiler built has no place in either text; the printer reports offset 0

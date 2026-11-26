@@ -23,10 +23,9 @@
  * - A placeholder that is a direct child of a component call forwards: its `name` reads the
  *   enclosing component's slot, its `slot` picks the inner component's.
  */
-import { b, findAll, is } from 'yuku-ast';
-import { generate } from 'yuku-codegen';
-import { parse } from 'yuku-parser';
-import type { Expression, Node } from 'yuku-parser';
+import { b, parse, print, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../src/core/syntax';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;
@@ -53,7 +52,7 @@ export function lowerReferenceSlots(source: string): string {
       throw new Error('reference: a slot marker must be on a direct child of a component');
     }
   }
-  return generate(program).code;
+  return print(program).code;
 }
 
 class SlotLowering {

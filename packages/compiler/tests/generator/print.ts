@@ -4,7 +4,7 @@
  * Indices are resolved modulo what exists at that point, so a derived value only
  * reads earlier ones, and a shrunk program is still valid.
  */
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import type { Case, Step } from '../harness/case';
 import type {
   Action,

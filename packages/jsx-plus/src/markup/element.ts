@@ -3,7 +3,7 @@
  * up to the matching closing tag. Nested markup is read recursively and
  * masked, then the remaining text is rescanned (see masks.ts).
  */
-import { TokenKind as K } from 'yuku-parser';
+import { TokenKind as K } from 'yuku';
 import { parenthesizedAttribute } from '../attributes/parenthesized';
 import { identifierAttribute } from '../attributes/identifier';
 import { interpolatedAttribute } from '../attributes/interpolated';

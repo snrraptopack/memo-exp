@@ -17,9 +17,10 @@
  * The program is analyzed with the static import in place, so the component compiles exactly as
  * an eager one would; only the printed importer loses the import (`splitRouteImports`).
  */
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { Binding, Module, ResolvedModule } from '../../core/resolve';
+import { isNamespaceImport, pathOf } from '../../core/syntax';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import type { CompileModulesOptions } from '../../options';
 import type { RouteTemplate } from './collect';
@@ -80,7 +81,7 @@ export function planRouteSplits(
       candidates.set(imported, { ...existing, templates: [...existing.templates, template] });
       continue;
     }
-    const target = imported.resolvedModule!;
+    const target = imported.resolvedFile!;
     const exportName = imported.name ?? 'default';
     candidates.set(imported, {
       importer: template.module,
@@ -94,7 +95,7 @@ export function planRouteSplits(
   if (candidates.size === 0) return [];
 
   const eager = eagerModules(modules, rootsOf(graph, modules, options), new Set(candidates.keys()));
-  return [...candidates.values()].filter((split) => !eager.has(split.target.path));
+  return [...candidates.values()].filter((split) => !eager.has(pathOf(split.target)));
 }
 
 /** The import a route element's tag names, when every use of it is a route element's tag. */
@@ -106,8 +107,8 @@ function routeOnlyImport(template: RouteTemplate, templates: readonly RouteTempl
   const binding = module.bindingOf(name);
   if (binding === null) return null;
   const imported = module.imports.find((entry) => entry.local === binding);
-  if (imported === undefined || imported.isNamespace || imported.typeOnly || imported.kind !== 'named') return null;
-  if (imported.resolvedModule === null) return null;
+  if (imported === undefined || isNamespaceImport(imported) || imported.typeOnly || imported.kind !== 'named') return null;
+  if (imported.resolvedFile === null) return null;
 
   // Route element tags of this module, opening and closing.
   const tags = new Set<Node>();
@@ -142,10 +143,10 @@ function rootsOf(graph: RouteGraph, modules: readonly ResolvedModule[], options:
   }
 
   for (const template of graph.templates) {
-    if (graph.roots.has(template.owner)) roots.add(template.module.path);
+    if (graph.roots.has(template.owner)) roots.add(pathOf(template.module));
   }
   for (const call of graph.calls) {
-    if (call.owner !== null && graph.roots.has(call.owner)) roots.add(call.module.path);
+    if (call.owner !== null && graph.roots.has(call.owner)) roots.add(pathOf(call.module));
   }
   return roots;
 }
@@ -171,11 +172,11 @@ function staticTargets(module: Module, lazy: ReadonlySet<Import>): string[] {
   const targets: string[] = [];
   for (const imported of module.imports) {
     if (imported.typeOnly || imported.kind === 'dynamic' || imported.kind === 'augmentation' || lazy.has(imported)) continue;
-    if (imported.resolvedModule !== null) targets.push(imported.resolvedModule.path);
+    if (imported.resolvedFile !== null) targets.push(pathOf(imported.resolvedFile));
   }
   for (const exported of module.exports) {
-    if (exported.typeOnly || exported.resolvedModule === null) continue;
-    targets.push(exported.resolvedModule.path);
+    if (exported.typeOnly || exported.resolvedFile === null) continue;
+    targets.push(pathOf(exported.resolvedFile));
   }
   return targets;
 }

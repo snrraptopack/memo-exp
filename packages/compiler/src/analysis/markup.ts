@@ -1,6 +1,7 @@
 /** Lexical markup ownership using the production frontend's component identities. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import { parseModule } from '../core/parse';
 import { resolve } from '../core/resolve';
 import { programComponents } from '../core/graph/classify';
@@ -43,7 +44,7 @@ export function inspectMarkup(source: string): MarkupOwnership {
   const original = (offset: number) => entry.origin.original(offset);
   const range = (node: Node): AnalysisRange => [original(node.start), original(node.end)];
 
-  const nodes = module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+  const nodes = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
   const indices = new Map<Node, number>(nodes.map((node, index) => [node, index]));
   const functions: MarkupFunction[] = nodes.map((node) => ({
     range: range(node),
@@ -51,7 +52,7 @@ export function inspectMarkup(source: string): MarkupOwnership {
   }));
   const elements: NativeMarkup[] = [];
 
-  for (const element of module.findAll('JSXElement')) {
+  for (const element of findAll(module.program, 'JSXElement')) {
     const tag = intrinsicTag(element);
     if (tag === null) {
       continue;

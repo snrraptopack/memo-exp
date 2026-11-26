@@ -1,6 +1,7 @@
 /** Remove the generated locals a body turned out not to use. */
-import { findAll, is } from 'yuku-ast';
-import type { Statement } from 'yuku-parser';
+import type { Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 
 /**
  * Each view declares what it might need up front: its document, its owner's id

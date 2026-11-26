@@ -1,7 +1,7 @@
 /** What code reads, on yuku's binding and reference model. Test-only. */
-import type { Binding, Module, Reference } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import { walk, type Binding, type Reference, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../../src/core/syntax';
 import { crossesFunction } from './callbacks';
 
 type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;
@@ -61,7 +61,7 @@ export class Reads {
       if (path.length > 0) found.push({ binding, path });
     };
 
-    this.module.walk({ Identifier: (_node, ctx) => visit(ctx.reference) }, root);
+    walk(root, { Identifier: (node) => visit(this.module.referenceOf(node)) });
     return found;
   }
 
@@ -117,10 +117,10 @@ export class Reads {
       this.collect(fn, fn, directOnly, found, visited, skip);
     };
 
-    this.module.walk({
-      Identifier: (_node, ctx) => visit(ctx.reference),
-      JSXIdentifier: (_node, ctx) => visit(ctx.reference),
-    }, root);
+    walk(root, {
+      Identifier: (node) => visit(this.module.referenceOf(node)),
+      JSXIdentifier: (node) => visit(this.module.referenceOf(node)),
+    });
   }
 
   /** Bindings read directly in `part`, not through the functions it calls. */
@@ -132,10 +132,10 @@ export class Reads {
         found.add(reference.binding);
       }
     };
-    this.module.walk({
-      Identifier: (_node, ctx) => visit(ctx.reference),
-      JSXIdentifier: (_node, ctx) => visit(ctx.reference),
-    }, part);
+    walk(part, {
+      Identifier: (node) => visit(this.module.referenceOf(node)),
+      JSXIdentifier: (node) => visit(this.module.referenceOf(node)),
+    });
     return [...found];
   }
 
@@ -193,7 +193,7 @@ function definesMethod(module: Module, name: string): boolean {
       if (is.Identifier(key)) found.add(key.name);
       else if (is.Literal(key) && typeof key.value === 'string') found.add(key.value);
     };
-    module.walk({
+    walk(module.program, {
       MethodDefinition: (node) => { if (!node.computed) add(node.key); },
       Property: (node) => { if (!node.computed && (node.method || is.Function(node.value))) add(node.key); },
       AssignmentExpression: (node) => {

@@ -1,5 +1,5 @@
 /**
- * Lowers the TypeScript constructs that run but that `yuku-codegen`'s `strip`
+ * Lowers the TypeScript constructs that run but that yuku's `print` `strip`
  * drops (`wiki/compiler/toolchain.md`): `enum`, constructor parameter properties,
  * and what `lower-namespace.ts` handles. Every other piece of TypeScript is only
  * types; `strip` removes it when the module is printed.
@@ -8,8 +8,8 @@
  * JavaScript, because the analyzer reads text. The result follows what `tsc`
  * emits, so the program behaves as it would compiled by TypeScript.
  */
-import { is, walk } from 'yuku-ast';
-import type { Expression, Node, Program } from 'yuku-parser';
+import { walk, type Expression, type Node, type Program } from 'yuku';
+import { is } from 'yuku/utils';
 import { isInstantiated, lowerDeclarations, type EnumPlacement } from './lower-namespace';
 import { applyEdits, applyEditsWithOrigin, offsetAfterEdits, type Edit, type TextOrigin } from './text-edits';
 

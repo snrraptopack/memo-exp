@@ -4,8 +4,7 @@
  * generated modules.
  */
 import { describe, expect, it } from 'bun:test';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
 import { pageInputPaths } from './page-inputs';
 import { extractPages, type PageImport } from './pages';
 

@@ -2,7 +2,7 @@
  * Names for generated bindings that cannot collide with the module's own:
  * `_update`, then `_update2` if the author already uses `_update`.
  */
-import type { Node, Statement } from 'yuku-parser';
+import type { Node, Statement } from 'yuku';
 import type { Module } from '../resolve';
 
 export class Names {

@@ -6,7 +6,7 @@
  * of the helpers it calls directly. Its own parameters and locals are left out:
  * they are new on every call. `buildGraph` keeps only the reactive ones.
  */
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
 import type { Module, Resolved } from '../resolve';
 import { findEscapingFunctions } from '../resolve/escapes';
 import type { FunctionNode } from '../resolve/functions';
@@ -45,7 +45,7 @@ function capturedReads(module: Module, fn: FunctionNode, queries: InputQueries):
       if (seen.has(read.reference)) continue;
       seen.add(read.reference);
       const binding = read.binding ?? read.reference.binding;
-      const declaredInside = binding !== null && binding.module === module
+      const declaredInside = binding !== null && binding.file === module
         && binding.declarations.every((name) => name.start >= fn.start && name.end <= fn.end);
       if (!declaredInside) reads.push(read);
     }

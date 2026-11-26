@@ -1,6 +1,7 @@
 /** Graph assembly tests. Feature classification has its own tests in features/. */
 import { describe, expect, it } from 'bun:test';
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
+import { findAll, unresolvedReferences } from '../syntax';
 import { parseModule } from '../parse';
 import { resolve } from '../resolve';
 import type { Binding, Reference } from '../resolve';
@@ -147,7 +148,7 @@ describe('graph assembly', () => {
 
   it('retains unresolved reads as opaque nodes keyed by reference', () => {
     const input = fixture({ './App.tsx': 'const a = external.value; const b = external.other;' });
-    const references = input.resolved.modules[0]!.module.unresolvedReferences;
+    const references = unresolvedReferences(input.resolved.modules[0]!.module);
     input.classify('a', 'Derived', [{ reference: references[0]! }]);
     input.classify('b', 'Derived', [{ reference: references[0]! }, { reference: references[1]! }]);
     const graph = input.build();
@@ -207,8 +208,8 @@ describe('graph assembly', () => {
     const total = input.binding('total');
     const declaration = module.parentOf(total.declarations[0]!);
     if (!is.VariableDeclarator(declaration)) throw new Error('expected test declaration');
-    const first = module.findAll('IfStatement')[0]!;
-    const second = module.findAll('ForOfStatement')[0]!;
+    const first = findAll(module.program, 'IfStatement')[0]!;
+    const second = findAll(module.program, 'ForOfStatement')[0]!;
     const builders = [
       { statement: second, certainty: 'possible' as const, waits: true },
       { statement: first, certainty: 'definite' as const, waits: true },
@@ -276,13 +277,13 @@ describe('graph assembly', () => {
       './App.tsx': 'function App({ value }) { let total = value; return () => ++total; }',
     });
     const module = input.resolved.modules[0]!.module;
-    const before = JSON.stringify(module.ast);
+    const before = JSON.stringify(module.program);
     const bindings = [...module.bindings];
     const references = [...module.references];
     input.classify('total', 'Derived', [{ reference: input.reference('value') }]);
     const first = input.build();
     const second = input.build();
-    expect(JSON.stringify(module.ast)).toBe(before);
+    expect(JSON.stringify(module.program)).toBe(before);
     for (const [index, binding] of bindings.entries()) expect(module.bindings[index]).toBe(binding);
     for (const [index, reference] of references.entries()) expect(module.references[index]).toBe(reference);
     expect(first.bindings.get(input.binding('total'))).not.toBe(second.bindings.get(input.binding('total')));

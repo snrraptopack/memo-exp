@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import { libraryError, type LibraryConfig } from './library-config';
 import type { PackagedEntry } from './package';
 
@@ -97,7 +97,7 @@ function runCompiler(compiler: string, root: string, args: readonly string[]): {
  */
 function findJsxTypes(root: string): string | undefined {
   const path = join('node_modules', '@memoized-dom', 'compiler', 'src', 'jsx-types.ts');
-  return findUp(root, path) ?? findUp(dirname(createRequire(import.meta.url).resolve('yuku-parser')), path);
+  return findUp(root, path) ?? findUp(dirname(createRequire(import.meta.url).resolve('yuku')), path);
 }
 
 /**

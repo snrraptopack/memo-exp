@@ -16,7 +16,7 @@ per-run cleanup captures, remain unchanged (`effects.md`, `refs.md`).
 | File | What it does |
 | --- | --- |
 | `tests/cases/coverage.test.ts` | Programs that mix concepts, from the lists of what was not covered yet |
-| `tests/reference/transform.ts` | Turns modules into reference modules: decides which bindings need a slot; `toReferenceModules` links untouched inputs before cross-file source-use proofs (built on `yuku-analyzer`, `yuku-ast`, `yuku-codegen`) |
+| `tests/reference/transform.ts` | Turns modules into reference modules: decides which bindings need a slot; `toReferenceModules` links untouched inputs before cross-file source-use proofs (built on `yuku`: `Project`, `walk`, `b`, `print`) |
 | `tests/reference/runtime.ts` | Runs the reference: re-renders everything, keeps slots per component instance |
 | `tests/reference/sources.ts` | Independent source state, readiness values, JSON fetches and promise reads |
 | `tests/reference/readiness.ts` | Source-aware expressions, imports and module derivations |
@@ -38,7 +38,7 @@ per-run cleanup captures, remain unchanged (`effects.md`, `refs.md`).
 | `tests/harness/installed.ts` | Node's lookup of a package over a case's files, used by the reference and the compilers alike. A case installs a package by giving it files under `./node_modules/<name>/` |
 | `tests/cases/<page>.test.ts` | One file per wiki page; holds that page's "Cases to test". A page with many cases may split them by topic as `<page>.<topic>.test.ts` (`state-and-derived.memos.test.ts`); every case file starts with its page's name |
 | `tests/generator/program.ts` | fast-check arbitraries: a random program as plain data (state, derived values, views, buttons, clicks) |
-| `tests/generator/print.ts` | Prints a program as `App.tsx` and its steps; checks it parses with `yuku-parser` |
+| `tests/generator/print.ts` | Prints a program as `App.tsx` and its steps; checks it parses with yuku's `parse` |
 | `tests/generator/generated.test.ts` | Runs random programs, shrinks a failure, reports it with a seed |
 | `tests/generator/corpus.test.ts` | Runs every saved failure in `tests/corpus/` |
 | `tests/generator/components.test.ts` | Generated named/member/factory tags, keyed state, symbol/rest props, key order and HTML/SVG destinations; compares both renderers and independently asserts text, namespace and retained DOM |
@@ -214,7 +214,7 @@ checks before retention checks as well as in isolation when changing this fixtur
    Sources, ordinary `Group` policies and the first atomic `suspend` lifecycle
    cases now have an independently asserted baseline (`sources.md`). That page
    lists verified cases and remaining gaps. Routing and SSR are not modeled. JSX and TypeScript
-   are lowered by Bun's transpiler, because `yuku-codegen` drops `enum` instead of
+   are lowered by Bun's transpiler, because yuku's `strip` drops `enum` instead of
    converting it.
 2. **Comparison tests.** A case is a component and a list of events. After the first
    render and after each event, the compiled DOM must equal the reference DOM.
@@ -236,7 +236,7 @@ checks before retention checks as well as in isolation when changing this fixtur
    and every step must match the reference. `DELIVERED=0` leaves this mode out.
 6. **Strict checks.** A compile error on valid input already fails a case. Explicit
    checks for newly introduced `try`/`catch`/`finally` and output parsing with
-   `yuku-parser` are still planned for the compiler adapter. Imported output
+   yuku's `parse` are still planned for the compiler adapter. Imported output
    currently has to parse through Bun to run.
 7. **Acceptance.** The old suites (root `tests/`, package tests, Vite, the Conduit
    flows) run against the compiler through a switch,

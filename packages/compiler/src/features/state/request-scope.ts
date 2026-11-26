@@ -8,8 +8,8 @@
  * also holds generated code it never saw, so this walker keeps its own scopes. The emitted code is
  * plain JavaScript in a module: strict, types already removed, no JSX.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 
 type Identifier = Extract<Node, { type: 'Identifier' }>;
 export type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;

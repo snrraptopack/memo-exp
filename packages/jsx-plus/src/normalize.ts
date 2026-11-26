@@ -12,7 +12,7 @@
  * - markup/children.ts the child grammar: chunks, expressions and direct `if`
  * - attributes/        the extended `=(...)` and bare `=identifier` values
  */
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import { firstError, isMarkupOpening, parseModule } from './host';
 import { maskMarkup } from './masks';
 import type { NormalizedSource } from './model';

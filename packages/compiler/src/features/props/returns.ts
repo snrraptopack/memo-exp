@@ -1,6 +1,7 @@
 /** Recognize returned stored JSX through visible aliases and helper returns. */
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { Module, Resolved } from '../../core/resolve';
 import { importedDefinition } from '../../core/resolve';
 import { variableDeclaration } from '../../core/graph/inputs';
@@ -13,7 +14,7 @@ export function returnedMarkup(resolved: Resolved) {
   // Follow helpers by their resolved node identity. Matching by name would mix
   // unrelated helpers in different scopes or imported modules.
   for (const entry of resolved.modules) {
-    const functions = entry.module.findAll([
+    const functions = findAll(entry.module.program, [
       'FunctionDeclaration',
       'FunctionExpression',
       'ArrowFunctionExpression',
@@ -36,12 +37,12 @@ export function returnedMarkup(resolved: Resolved) {
 
       const binding = importedDefinition(reference.binding) ?? reference.binding;
       const declaration = variableDeclaration(binding);
-      if (declaration?.init != null && containsReturnedMarkup(declaration.init, binding.module)) {
+      if (declaration?.init != null && containsReturnedMarkup(declaration.init, binding.file)) {
         return true;
       }
 
-      for (const write of entries.get(binding.module)?.writes.get(binding) ?? []) {
-        if (is.AssignmentExpression(write.node) && containsReturnedMarkup(write.node.right, binding.module)) {
+      for (const write of entries.get(binding.file)?.writes.get(binding) ?? []) {
+        if (is.AssignmentExpression(write.node) && containsReturnedMarkup(write.node.right, binding.file)) {
           return true;
         }
       }

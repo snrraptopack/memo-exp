@@ -14,8 +14,9 @@
  * (`runtime/src/computation.ts`, `end`). A statement that may build a value (`record(count)`) is
  * watched too, while it has not been seen to build: once it has, the value's group replays it.
  */
-import { findAll, is, walk } from 'yuku-ast';
-import type { Node, Statement } from 'yuku-parser';
+import { walk, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import type { InputQueries } from '../../core/graph/inputs';
 import { declaringRunner, type Module } from '../../core/resolve';
@@ -40,7 +41,7 @@ export interface WatchedContext {
 export function planWatched(context: WatchedContext, module: Module, graph: SemanticGraph, queries: InputQueries): WatchedStatement[] {
   const { fn, setup, deferred, memos } = context;
   // The component's own bindings, whose definite writes in a statement make it a builder.
-  const own = [...graph.bindings.values()].filter((node) => node.binding.module === module && declaringRunner(module, node.binding) === fn);
+  const own = [...graph.bindings.values()].filter((node) => node.binding.file === module && declaringRunner(module, node.binding) === fn);
   const watched: WatchedStatement[] = [];
   for (const statement of setup) {
     // A statement after the component's first return runs inside its selector (`returns.ts`).

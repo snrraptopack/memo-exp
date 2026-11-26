@@ -1,7 +1,7 @@
 /** Emission invariants for the lifecycle path, independent of DOM comparison. */
 import { expect, it } from 'bun:test';
-import { findAll } from 'yuku-ast';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
+import { findAll } from '../../core/syntax';
 import { compileModules } from '../../pipeline';
 
 it('emits valid JavaScript for effects, async cleanup and refs without exception wrappers', () => {

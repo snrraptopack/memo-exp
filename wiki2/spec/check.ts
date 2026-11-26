@@ -13,10 +13,10 @@ import { compile } from '../../packages/compiler/src/index';
 import { toModuleFunction } from '../../packages/compiler/src/core/parse/module-function';
 import * as runtime from '../../packages/runtime/src/index';
 
-// Use compiler's parser version, rather than the different root dependency.
+// The compiler's parser, so a fixture parses exactly as the compiler reads it.
 const root = resolve(import.meta.dirname, '../..');
 const requireCompiler = createRequire(resolve(root, 'packages/compiler/package.json'));
-const { parse } = await import(pathToFileURL(requireCompiler.resolve('yuku-parser')).href);
+const { parse } = await import(pathToFileURL(requireCompiler.resolve('yuku')).href);
 const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, 'cases.json'), 'utf8'));
 const schema = JSON.parse(readFileSync(resolve(import.meta.dirname, 'ast.schema.json'), 'utf8'));
 assert.equal(catalog.specVersion, '0.1-draft');

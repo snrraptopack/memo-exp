@@ -15,9 +15,9 @@
  * An optional call (`items?.map(row)`) is not recognized here: methods.ts rejects
  * a short-circuiting chain for both forms.
  */
-import type { Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import { redefinedNames } from './method-facts';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;

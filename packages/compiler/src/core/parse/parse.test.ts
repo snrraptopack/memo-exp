@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { generate } from 'yuku-codegen';
-import { parse } from 'yuku-parser';
+import { parse, print } from 'yuku';
 import { CompileError } from '../diagnostics';
 import { parseModule } from '.';
 
@@ -207,7 +206,7 @@ describe('import aliases and export =', () => {
       const copied = Value.x;
       namespace C { import Inner = A.B; export import Shared = A.B; export const k = Inner.x + Shared.x; }`;
     // Printing erases what is left: the annotations and the type-only namespace.
-    const { code } = generate(parse(parseModule('./m.ts', source).source, { lang: 'ts', sourceType: 'module' }).program, { strip: true });
+    const { code } = print(parse(parseModule('./m.ts', source).source, { lang: 'ts', sourceType: 'module' }).program, { strip: true });
     expect(new Function(`${code}\nreturn [copied, C.k, C.Shared.x];`)()).toEqual([1, 2, 1]);
     expect(code).not.toContain('Type =');
     expect(code).not.toContain('Erased =');

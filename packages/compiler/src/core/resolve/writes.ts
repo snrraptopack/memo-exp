@@ -7,9 +7,9 @@
  * Bindings at any scope are covered alike: a component, a module, a helper, a
  * factory closure, a class (`wiki/compiler/output.md`, "State lives anywhere").
  */
-import type { Binding, Module, Reference } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Binding, Reference, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../syntax';
 import { callOnlyReads } from '../../optimize/effects';
 import { snapshotCalls } from './ambient';
 

@@ -8,7 +8,7 @@ import { emitDom } from '../../core/emit/dom';
 function inspect(source: string) {
   const resolved = resolve([parseModule('App.tsx', source)], {});
   const graph = classifyGraph(resolved);
-  const original = resolved.modules[0]!.module.ast;
+  const original = resolved.modules[0]!.module.program;
   const before = JSON.stringify(original);
   const plan = planModules(graph, graph.queries, graph.components)[0]!;
   return { original, before, plan, component: [...plan.components.values()][0]! };

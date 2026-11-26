@@ -1,6 +1,6 @@
 /** Native await keeps its value, rejection and suspension; commits precede it. */
-import { findAll } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { findAll } from '../syntax';
 import { cloneTree, copy } from './copy';
 import { expression } from './quote';
 

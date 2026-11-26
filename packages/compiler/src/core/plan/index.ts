@@ -4,9 +4,9 @@
  * Setup keeps native storage. Phase 4 also plans expression returns and return-only
  * if/else tails as lazy regions, retaining the authored graph and syntax identities.
  */
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
-import type { Module } from 'yuku-analyzer';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, type Module } from '../syntax';
 import { isReactive, type BindingNode, type SemanticGraph } from '../graph';
 import { variableDeclaration, type InputQueries } from '../graph/inputs';
 import { isWrittenGlobal, runnerOf, type ResolvedModule } from '../resolve';
@@ -79,7 +79,7 @@ function planModule(
   imported: ReadonlyMap<Node | null, readonly import('./model').MutationPlan[]>,
 ): ModulePlan {
   const module = entry.module;
-  const refs = allRefs.filter((ref) => ref.binding.binding.module === module);
+  const refs = allRefs.filter((ref) => ref.binding.binding.file === module);
   const effects = planEffects(graph, queries, entry, components);
   const sourceQueries = new SourceQueries(new Map(graph.functions.map((summary) => [summary.fn, summary])));
   const sourceFlow = planSourceFlow(entry, graph, queries, components, sourceQueries);
@@ -93,13 +93,13 @@ function planModule(
       claimed.add(node);
     },
   };
-  const functions = module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+  const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
   if (sourceFlow !== undefined) {
     validateSourceActions(graph, entry, components);
   }
 
   const plans = new Map<Node, ComponentPlan>();
-  const moduleBindings = [...sharedReads.keys()].filter((binding) => binding.binding.module === module);
+  const moduleBindings = [...sharedReads.keys()].filter((binding) => binding.binding.file === module);
   const lexicalBlocks = new Set(moduleBindings.map(storageOwner).filter(is.BlockStatement));
   for (const fn of functions) {
     if (!components.has(fn)) {
@@ -221,7 +221,7 @@ function planModule(
   // inputs where it is evaluated, retaining lexical scope and evaluation order.
   const values: RenderValuePlan[] = [];
   const calls: Extract<Node, { type: 'JSXElement' }>[] = [];
-  for (const jsx of module.findAll(['JSXElement', 'JSXFragment'])) {
+  for (const jsx of findAll(module.program, ['JSXElement', 'JSXFragment'])) {
     if (claimed.has(jsx)) {
       continue;
     }
@@ -268,7 +268,7 @@ function planModule(
       const memoDeclarations = computations.flatMap((group) => {
         return group.computations.map((memo) => memo.declarator);
       });
-      setup = sharedSetup(module.ast.body, new Set(memoDeclarations));
+      setup = sharedSetup(module.program.body, new Set(memoDeclarations));
     } else if (is.BlockStatement(owner)) {
       setup = owner.body as Statement[];
     } else {

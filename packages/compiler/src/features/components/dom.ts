@@ -1,6 +1,6 @@
 /** Build props in authored order, leaving nested JSX to the shared copy pass. */
-import { b, is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import { b, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';

@@ -1,5 +1,5 @@
 /** Static CSS declarations. No filesystem, build system or JavaScript evaluator. */
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import { isMarkupOpening } from '../host';
 import { blankRange, maskMarkup } from '../masks';
 import { JsxPlusError } from '../diagnostics';

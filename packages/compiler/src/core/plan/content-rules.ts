@@ -8,8 +8,9 @@
  * element is planned, so every way an element is built (template, ordered props, keyed row) is
  * covered at once.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import { CompileError } from '../diagnostics';
 import type { Resolved } from '../resolve';
 
@@ -17,7 +18,7 @@ import type { Resolved } from '../resolve';
 export function checkElementContent(resolved: Resolved): void {
   for (const entry of resolved.modules) {
     const module = entry.module;
-    for (const element of module.findAll('JSXElement')) {
+    for (const element of findAll(module.program, 'JSXElement')) {
       const opening = element.openingElement;
       // A component decides for itself what an `innerHTML` prop means.
       if (!is.JSXIdentifier(opening.name) || !isHostTag(opening.name.name)) {

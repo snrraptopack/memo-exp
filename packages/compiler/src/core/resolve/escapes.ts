@@ -10,13 +10,14 @@
  *
  * Over-approximation is safe: an escaping function only reports what it reads.
  */
-import { is } from 'yuku-ast';
-import type { Binding, Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
+import type { Module } from '../syntax';
 import type { FunctionNode } from './functions';
 
 export function findEscapingFunctions(module: Module): FunctionNode[] {
-  const functions = module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+  const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
   return functions.filter((fn) => escapes(module, fn));
 }
 

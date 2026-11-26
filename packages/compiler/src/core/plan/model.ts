@@ -2,12 +2,12 @@
  * The render plan (`wiki/compiler/core.md`, "plan"): what each component builds
  * and which spots in it change. Emit reads only this and the graph.
  */
-import type { Expression, Node, Statement, VariableDeclaration, VariableDeclarator } from 'yuku-parser';
+import type { Expression, Node, Statement, VariableDeclaration, VariableDeclarator, Binding, Export } from 'yuku';
+import type { Module } from '../syntax';
 import type { ResolvedModule } from '../resolve';
 import type { FunctionNode } from '../resolve/functions';
 import type { GlobalAccess } from '../resolve/globals';
 import type { BindingNode } from '../graph';
-import type { Binding, Export, Module } from 'yuku-analyzer';
 
 /** One node of a template, in post-order creation order. */
 export type TemplateNode =

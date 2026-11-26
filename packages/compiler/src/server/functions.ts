@@ -8,9 +8,8 @@
  * names calling `$fetch` instead of running the body. Ported from the old compiler's
  * `server-functions.ts` (deleted 2026-11-18; last at `d6e678b`).
  */
-import { is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { CompileError } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
 

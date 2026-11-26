@@ -17,9 +17,8 @@
  * with no event handler, ref, spread, `$effect` or `$cleanup` among them, and no package, gets
  * plain HTML. Any other gets its component and the inputs `page-inputs.ts` finds.
  */
-import { is, walk } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { walk, parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { CompileError, locate } from '../core/diagnostics';
 import { stylesheetResolver } from '../core/assets/stylesheets';
 import { languageExtensions, languageOf, moduleText, type SourceLanguage, type SourceStylesheet } from '../core/parse/languages';

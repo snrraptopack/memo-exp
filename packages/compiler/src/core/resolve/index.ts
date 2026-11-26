@@ -1,14 +1,15 @@
 /**
  * resolve: parsed modules → `Resolved` (`wiki/compiler/core.md`).
  *
- * One `yuku-analyzer` project holds every module, so imports resolve across
+ * One `yuku` project holds every module, so imports resolve across
  * files. yuku gives bindings, references, imports and exports; this stage adds
  * the write sites yuku does not track (`writes.ts`) and the host globals the
  * program writes (`globals.ts`). Later stages ask `Resolved`
  * about bindings and never look names up themselves.
  */
-import { Analyzer, BindingFlags, type Binding, type Export, type Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
+import { BindingFlags, Project, type Binding, type Export } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, type Module } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
 import { CompileError } from '../diagnostics';
 import type { ParsedModule } from '../parse';
@@ -24,7 +25,8 @@ import { findWrites, type WriteSite } from './writes';
 export type { GlobalWrites } from './globals';
 export { isWrittenGlobal } from './globals';
 export type { PathKey, WriteKind, WriteSite } from './writes';
-export type { Binding, Module, Reference } from 'yuku-analyzer';
+export type { Binding, Reference } from 'yuku';
+export type { Module } from '../syntax';
 export { declaringRunner, runnerOf } from './writes';
 export { namespaceExport, namespaceModule } from './exports';
 
@@ -43,7 +45,6 @@ export interface ResolvedModule {
 }
 
 export interface Resolved {
-  readonly analyzer: Analyzer;
   /** In the order the caller gave them. */
   readonly modules: readonly ResolvedModule[];
   /** Host globals the program writes; every other global is not an input. */
@@ -75,7 +76,7 @@ const TYPE_ONLY = new Set([
 function declaredInType(binding: Binding): boolean {
   const name = binding.declarations[0];
   if (name === undefined) return false;
-  for (const ancestor of binding.module.ancestors(name)) {
+  for (const ancestor of binding.file.ancestors(name)) {
     if (TYPE_ONLY.has(ancestor.type)) return true;
   }
   return false;
@@ -93,17 +94,17 @@ export function importedDefinition(binding: Binding): Binding | null {
 export function resolve(parsed: readonly ParsedModule[], options: CompileModulesOptions): Resolved {
   const paths = parsed.map((module) => module.path);
   const resolveImport = importResolver(paths, options);
-  const analyzer = new Analyzer({ resolve: resolveImport });
+  const project = new Project({ resolve: resolveImport });
 
   const modules = parsed.map((input): ResolvedModule => {
     const settings = { lang: input.lang, sourceType: 'module' } as const;
     const required = withRequireImports(input, parsed, resolveImport);
     const source = required.text;
-    let module = analyzer.setFile(input.path, source, settings);
+    let module = project.set(input.path, source, settings);
     const ambient = withAmbientImports(module, source);
 
     if (ambient !== null) {
-      module = analyzer.setFile(input.path, ambient, settings);
+      module = project.set(input.path, ambient, settings);
     }
 
     const error = module.diagnostics.find((diagnostic) => diagnostic.severity === 'error');
@@ -119,13 +120,12 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     };
   });
 
-  analyzer.link();
-
+  // The project links its files when a query first crosses one.
   const byModule = new Map(modules.map((entry) => [entry.module, entry]));
   const globals = findGlobalWrites(modules.map((entry) => entry.module));
-  const writesOf = (binding: Binding) => byModule.get(binding.module)?.writes.get(binding) ?? [];
+  const writesOf = (binding: Binding) => byModule.get(binding.file)?.writes.get(binding) ?? [];
   return {
-    analyzer, modules, globals, writesOf,
+    modules, globals, writesOf,
     usedOutside: outsideUses(modules, options.entries),
     serverOnly: declaredServerOnly(modules, options.serverOnly ?? []),
   };
@@ -148,7 +148,7 @@ function declaredServerOnly(modules: readonly ResolvedModule[], paths: readonly 
 
 /** `import(name)` with a specifier only known at run time, which the analyzer does not record. */
 export function hasComputedImport(module: Module): boolean {
-  return module.findAll('ImportExpression').some((node) => !is.Literal(node.source));
+  return findAll(module.program, 'ImportExpression').some((node) => !is.Literal(node.source));
 }
 
 /** Every module an `import()` can reach. A specifier worked out at run time could name any of them. */
@@ -157,13 +157,13 @@ export function dynamicallyImported(modules: readonly ResolvedModule[]): Readonl
     return new Set(modules.map(({ module }) => module));
   }
 
-  const byPath = new Map(modules.map((entry) => [entry.path, entry.module]));
+  const compiled = new Set(modules.map((entry) => entry.module));
   const reached = new Set<Module>();
 
   for (const { module } of modules) {
     for (const imported of module.imports) {
-      const target = imported.resolvedModule === null ? undefined : byPath.get(imported.resolvedModule.path);
-      if (imported.kind === 'dynamic' && !imported.typeOnly && target !== undefined) reached.add(target);
+      const target = imported.resolvedFile;
+      if (imported.kind === 'dynamic' && !imported.typeOnly && target !== null && compiled.has(target)) reached.add(target);
     }
   }
 

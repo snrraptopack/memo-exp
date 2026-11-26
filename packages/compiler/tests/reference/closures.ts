@@ -24,9 +24,9 @@
  * `$captureRead`, so neither is handled here. `prepareModuleReads` rewrites the
  * reads (`wrap`); the cells are declared afterwards (`declare`).
  */
-import { BindingFlags, type Binding, type Module, type Reference } from 'yuku-analyzer';
-import { b, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { BindingFlags, type Binding, type Reference, b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../../src/core/syntax';
 import { identifier, runtimeCall, thunk } from './ast';
 import { enclosingFunction } from './reads';
 

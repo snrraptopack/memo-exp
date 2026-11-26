@@ -1,6 +1,7 @@
 /** Implicit ref assignments participate in the same graph as authored writes. */
-import { is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { Binding, Resolved } from '../../core/resolve';
 import { importedDefinition } from '../../core/resolve';
 import type { BindingFacts } from '../../core/graph';
@@ -30,7 +31,7 @@ export function refTargets(resolved: Resolved): RefTarget[] {
       const binding = module.referenceOf(value)?.binding;
       if (binding !== null && binding !== undefined) targets.push({ expression, binding });
     };
-    for (const attribute of module.findAll('JSXAttribute')) {
+    for (const attribute of findAll(module.program, 'JSXAttribute')) {
       if (!is.JSXIdentifier(attribute.name) || attribute.name.name !== 'ref') continue;
       if (is.JSXExpressionContainer(attribute.value) && !is.JSXEmptyExpression(attribute.value.expression)) {
         visit(attribute.value.expression);

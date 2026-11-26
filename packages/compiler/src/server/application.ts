@@ -18,9 +18,8 @@
  *   server function routes (`./.memoized/server-functions.server.ts`) and the tool's delivery
  *   module (the page's document and its assets, which depend on where the app runs).
  */
-import { is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { CompileError, type CompileWarning } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
 import { importCandidates, relativeModule } from '../core/resolve/imports';

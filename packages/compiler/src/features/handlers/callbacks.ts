@@ -29,9 +29,10 @@
  * (`leaveCallback`, `runtime/src/write-batch.ts`); a callback that runs there
  * (`items.forEach((item) => total += item)`) leaves its writes to that component's commit.
  */
-import { b, is, walk } from 'yuku-ast';
-import type { Module } from 'yuku-analyzer';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
+import type { Module } from '../../core/syntax';
 import { findEscapingFunctions } from '../../core/resolve/escapes';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import type { Names } from '../../core/emit/names';
@@ -52,7 +53,7 @@ export function planCallbackBoundaries(
   }
   // A function that calls a writer by name writes too. Repeat until nothing is added.
   const calls: { caller: FunctionNode; callee: FunctionNode }[] = [];
-  for (const call of module.findAll(['CallExpression'])) {
+  for (const call of findAll(module.program, ['CallExpression'])) {
     if (!is.CallExpression(call) || !is.Identifier(unwrap(call.callee))) continue;
     const callee = functionValue(module, unwrap(call.callee));
     const caller = callee === null ? null : enclosingFunction(module, call);

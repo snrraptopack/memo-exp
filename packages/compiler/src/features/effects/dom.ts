@@ -1,6 +1,6 @@
 /** Compose lifecycle calls and their activation roots on a fresh syntax tree. */
-import { b, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { EffectGroupPlan, ModulePlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';

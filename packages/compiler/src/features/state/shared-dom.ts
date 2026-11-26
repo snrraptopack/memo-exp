@@ -1,7 +1,7 @@
 /** Shared owners keep native values; readers expose versions across lexical/module boundaries. */
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
-import type { Binding } from 'yuku-analyzer';
+import { b, type Expression, type Node, type Statement, type Binding } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { ModulePlan, SharedOwnerPlan, SharedReadPlan } from '../../core/plan/model';
 import { importedDefinition, namespaceModule, runnerOf } from '../../core/resolve';
@@ -44,7 +44,7 @@ export function emitSharedState(
   const owners: SharedOwnerEmit[] = [];
   const importedValues = new Map<Binding, readonly Expression[]>();
   for (const read of plan.sharedReads.values()) {
-    if (read.binding.binding.module === plan.module.module) {
+    if (read.binding.binding.file === plan.module.module) {
       names.reserve(read.name);
     }
   }
@@ -359,15 +359,15 @@ export function finishSharedOwner(
   }));
   const returns = new Map<Node, Node>();
   if (owner.plan.fn !== null) {
-    const module = owner.plan.state[0]!.binding.module;
+    const module = owner.plan.state[0]!.binding.file;
     const authored = new Set<string>();
     const awaits = new Set<string>();
-    for (const node of module.findAll('AwaitExpression')) {
+    for (const node of findAll(module.program, 'AwaitExpression')) {
       if (runnerOf(module, node) === owner.plan.fn) {
         awaits.add(`${node.start}:${node.end}`);
       }
     }
-    for (const node of module.findAll('ReturnStatement')) {
+    for (const node of findAll(module.program, 'ReturnStatement')) {
       if (runnerOf(module, node) !== owner.plan.fn) {
         continue;
       }
@@ -395,8 +395,8 @@ export function finishSharedOwner(
   }
   if (owner.plan.block !== null) {
     const block = owner.plan.block;
-    const module = owner.plan.state[0]!.binding.module;
-    for (const node of module.findAll(['BreakStatement', 'ContinueStatement'])) {
+    const module = owner.plan.state[0]!.binding.file;
+    for (const node of findAll(module.program, ['BreakStatement', 'ContinueStatement'])) {
       const outsideBlock = node.start < block.start || node.end > block.end;
       if (outsideBlock || runnerOf(module, node) !== owner.plan.fn) {
         continue;

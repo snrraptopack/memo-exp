@@ -15,8 +15,9 @@
  * `$snapshot` is a marker like `$effect`: only a declaration's initializer may call it, with one
  * value. A module that declares or assigns its own `$snapshot` has an ordinary function.
  */
-import { b, is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import { b, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { unresolvedReferences } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Module, Resolved } from '../../core/resolve';
 import { snapshotCalls } from '../../core/resolve/ambient';
@@ -34,7 +35,7 @@ type CallNode = Extract<Node, { type: 'CallExpression' }>;
 export function checkSnapshots(resolved: Resolved): void {
   for (const entry of resolved.modules) {
     const module = entry.module;
-    const references = module.unresolvedReferences.filter((reference) => !reference.inTypePosition && reference.name === NAME);
+    const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === NAME);
     if (references.length === 0 || references.some((reference) => reference.isWrite)) continue;
 
     const fail = (message: string, at: number): never => {

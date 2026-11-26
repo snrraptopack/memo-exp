@@ -9,6 +9,7 @@
 import type { ParsedModule } from '../../core/parse';
 import { composeOrigins } from '../../core/parse/text-edits';
 import type { Resolved } from '../../core/resolve';
+import { pathOf } from '../../core/syntax';
 import type { CompileModulesOptions } from '../../options';
 import { programComponents } from '../../core/graph/classify';
 import { collectRoutes, mayHaveRoutes } from './collect';
@@ -61,7 +62,7 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
     // leads back to the authored text through that analysis.
     return { ...input, source: text.text, origin: composeOrigins(text.origin, entry.origin), requireImports: [] };
   });
-  const splitComponents = new Map(splits.map((split) => [split.key, split.target.path]));
+  const splitComponents = new Map(splits.map((split) => [split.key, pathOf(split.target)]));
   const patterns = [...new Set(graph.instances.map((instance) => instance.fullPattern))].sort();
   return { parsed: modules, splits: lowered.splits, components: splitComponents, patterns };
 }

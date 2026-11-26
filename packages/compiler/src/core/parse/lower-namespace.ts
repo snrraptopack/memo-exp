@@ -21,8 +21,9 @@
  * later `namespace A { … }` blocks, which share that object but not each other's unexported names.
  * A namespace holding only types has no runtime part and becomes `declare`, which printing erases.
  */
-import { findAll, is } from 'yuku-ast';
-import type { Node, Program } from 'yuku-parser';
+import type { Node, Program } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import { CompileError } from '../diagnostics';
 import { identifierUses, type IdentifierUse } from '../resolve/identifier-uses';
 import type { Edit } from './text-edits';

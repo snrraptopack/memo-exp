@@ -1,7 +1,7 @@
 /** Static reads stop at function boundaries; actual invocation reads are observed at runtime. */
-import type { Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../../src/core/syntax';
 
 export function crossesFunction(module: Module, node: Node, scope: Node): boolean {
   if (node === scope) return false;

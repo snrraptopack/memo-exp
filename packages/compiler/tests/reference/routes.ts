@@ -14,10 +14,9 @@
  *   (`$routeCall`), and reads it back while that component renders (`$routeContext`).
  * - `route-to` becomes `href`, through the router's `buildRoutePath` for the object form.
  */
-import { b, findAll, is } from 'yuku-ast';
-import { generate } from 'yuku-codegen';
-import { parse } from 'yuku-parser';
-import type { Expression, Node } from 'yuku-parser';
+import { b, parse, print, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../src/core/syntax';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 type JsxAttribute = Extract<Node, { type: 'JSXAttribute' }>;
@@ -195,7 +194,7 @@ export function lowerReferenceRoutes(sources: Readonly<Record<string, string>>, 
   // as a browser does before it mounts.
   const installed = `\n$installRoutes(${JSON.stringify(table)});\nawait $prepareRoutes();\n`;
   return Object.fromEntries(modules.map((module) => {
-    const lowered = generate(module.program).code + `\n${(registrations.get(module) ?? []).join('\n')}`;
+    const lowered = print(module.program).code + `\n${(registrations.get(module) ?? []).join('\n')}`;
     const touched = templates.some((template) => template.module === module) || calls.some((call) => call.module === module);
     return [module.path, touched ? lowered + installed : lowered];
   }));
@@ -259,7 +258,7 @@ function lowerLink(element: JsxElement, link: JsxAttribute): void {
 
   // The link to the page shown is `aria-current="page"`, unless the author set it.
   if (attribute(element, 'aria-current') !== undefined) return;
-  const href = generate(is.JSXExpressionContainer(value) ? value.expression : value).code;
+  const href = print(is.JSXExpressionContainer(value) ? value.expression : value).code;
   attributes.push(b.JSXAttribute({
     name: b.JSXIdentifier({ name: 'aria-current' }),
     value: b.JSXExpressionContainer({ expression: expression(`$routeCurrent(${href})`) }),

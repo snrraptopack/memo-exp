@@ -11,9 +11,9 @@
  * every other read in the target stays one (the `i` in `rows[i].done = true`), and so does an
  * assignment that reads the old value (`x.n += 1`, `x.n++`).
  */
-import type { Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../syntax';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
 
 /** The methods that edit a `Map`, `Set`, `WeakMap` or `WeakSet`, by the constructor that made it. */

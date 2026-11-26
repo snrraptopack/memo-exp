@@ -5,8 +5,9 @@
  * calls. In a client-only build it also needs no restoring (`wiki/compiler/sources.md`,
  * "Delivery").
  */
-import { findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, isNamed } from '../../core/syntax';
 import { expression, statement } from '../../core/emit/quote';
 import type { Module } from '../../core/resolve';
 import type { CompileModulesOptions } from '../../options';
@@ -59,7 +60,7 @@ export function markExplicitFetches(program: Extract<Node, { type: 'Program' }>)
   let found = false;
   for (const call of findAll(program, 'CallExpression')) {
     const callee = call.callee;
-    if (!is.MemberExpression(callee) || callee.computed || !is.Identifier(callee.property, '$fetch')) continue;
+    if (!is.MemberExpression(callee) || callee.computed || !isNamed(callee.property, '$fetch')) continue;
     found = true;
     const original = { ...call };
     Object.assign(call, expression(`${EXPLICIT}($$call)`, { call: original }));

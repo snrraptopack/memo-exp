@@ -6,9 +6,9 @@
  * needs no version, mutation root, tracked read or site update; the component
  * compiles it as it compiles `onClick={() => { … }}`.
  */
-import { is } from 'yuku-ast';
-import type { Binding } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Binding, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
@@ -31,7 +31,7 @@ function eventValues(plan: ModulePlan): ReadonlySet<Node> {
 /** The binding holds one unnamed function literal and only calls or listeners reach it. */
 function onlyCalled(node: BindingNode, component: ComponentPlan, events: ReadonlySet<Node>): boolean {
   const { binding } = node;
-  const module = binding.module;
+  const module = binding.file;
   if (node.kind === 'Prop' || node.writes.length > 0 || binding.declarations.length !== 1) return false;
 
   const name = binding.declarations[0]!;
@@ -65,8 +65,8 @@ function onlyCalled(node: BindingNode, component: ComponentPlan, events: Readonl
 export function calledFunctionBindings(plan: ModulePlan): ReadonlySet<Binding> {
   const module = plan.module.module;
   // Dynamic scope can reach any binding by name; source flow has its own storage.
-  if (plan.sourceFlow !== undefined || module.findAll('WithStatement').length > 0
-    || module.findAll('CallExpression').some((call) => {
+  if (plan.sourceFlow !== undefined || findAll(module.program, 'WithStatement').length > 0
+    || findAll(module.program, 'CallExpression').some((call) => {
       const callee = unwrap(call.callee);
       return is.Identifier(callee) && callee.name === 'eval';
     })) {

@@ -1,7 +1,7 @@
 /** DOM emission from the render plan, with feature-owned state and write emission. */
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
-import type { Binding } from 'yuku-analyzer';
+import { b, type Expression, type Node, type Statement, type Binding } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
 import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
@@ -84,14 +84,14 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
   // A `try` restores a build and an `await` flushes writes (`recovery.ts`, `await.ts`); server-only
   // code that renders nothing has neither a build nor writes to keep.
   const guardsWrites = !(plan.serverOnly === true && !hasRenderWork)
-    && findAll(module.ast, ['TryStatement', 'AwaitExpression']).length > 0;
+    && findAll(module.program, ['TryStatement', 'AwaitExpression']).length > 0;
   // A server build gives each render its own copy of state a render writes (`request-dom.ts`).
   const serverState = options.routedEnvironment === 'server' ? plan.requestOwned : undefined;
   // A value taken once reads through the runtime, untracked (`features/state/snapshot.ts`).
   const snapshots = snapshotCalls(module).length > 0;
   const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText;
   if (!usesRuntime && !readsImportedState(plan)) {
-    return copy(module.ast);
+    return copy(module.program);
   }
 
   const names = new Names(module);
@@ -233,7 +233,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
   }
 
   hoisted.push(...rowComponents.declarations, ...names.hoisted);
-  const output = copy(module.ast, replacements);
+  const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {
     const composed = copy(sharedBody, replacements);

@@ -12,9 +12,9 @@
  * pass lowers every call (`features/routes/routed.ts`). So is `$snapshot`, recognized here
  * (`snapshotCalls`) and lowered by `features/state/snapshot.ts`.
  */
-import { is } from 'yuku-ast';
-import type { Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, unresolvedReferences } from '../syntax';
 
 const AMBIENT_DATA = new Set(['$fetch', '$read', '$track', '$forms']);
 
@@ -23,7 +23,7 @@ export function withAmbientImports(module: Module, source: string): string | nul
   const used = new Set<string>();
   const written = new Set<string>();
 
-  for (const reference of module.unresolvedReferences) {
+  for (const reference of unresolvedReferences(module)) {
     if (reference.inTypePosition || !AMBIENT_DATA.has(reference.name)) {
       continue;
     }
@@ -70,7 +70,7 @@ export function snapshotCalls(module: Module): readonly CallNode[] {
   const known = snapshotsByModule.get(module);
   if (known !== undefined) return known;
 
-  const references = module.unresolvedReferences.filter((reference) => !reference.inTypePosition && reference.name === '$snapshot');
+  const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === '$snapshot');
   const calls: CallNode[] = [];
   // Code that assigns the global itself has a function of that name, not the marker.
   if (!references.some((reference) => reference.isWrite)) {

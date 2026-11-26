@@ -15,9 +15,9 @@
  * Checked here: `<head>` takes no attributes and holds only `title`, `meta` and `link` (which also
  * catches `<head>` written for `<header>`), with one `<title>` at most.
  */
-import { findAll, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import { applyEditsWithOrigin, UNEDITED, type Edit, type TextOrigin } from '../../core/parse/text-edits';
 

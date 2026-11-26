@@ -1,6 +1,7 @@
 /** Observe a captured default's own value, without following its original variable. */
-import { findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import type { CompileModulesOptions } from '../options';
 import { DEFAULT_RUNTIME_PATH } from '../options';
 import type { ModulePlan } from '../core/plan/model';

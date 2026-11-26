@@ -11,9 +11,9 @@
  * not counted as writes: they are host APIs, and counting them would make
  * `Math.random()` turn `Math` into an input.
  */
-import { is } from 'yuku-ast';
-import type { Module, Reference } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Reference, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, unresolvedReferences } from '../syntax';
 
 /** Names for the global object itself: `window.count = 1` writes the global `count`. */
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self']);
@@ -45,7 +45,7 @@ export function findGlobalWrites(modules: readonly Module[]): GlobalWrites {
   let fromText = false;
 
   for (const module of modules) {
-    for (const reference of module.unresolvedReferences) {
+    for (const reference of unresolvedReferences(module)) {
       if (reference.inTypePosition) continue;
 
       if (reference.isWrite) {
@@ -93,7 +93,7 @@ export interface GlobalAccess {
 export function planGlobalAccesses(module: Module, globals: GlobalWrites): { accesses: GlobalAccess[]; codeFromText: boolean } {
   const accesses: GlobalAccess[] = [];
   let codeFromText = false;
-  for (const reference of module.unresolvedReferences) {
+  for (const reference of unresolvedReferences(module)) {
     if (reference.inTypePosition) continue;
     if (runsCodeFromText(module, reference)) codeFromText = true;
     if (!isTrackedGlobal(globals, reference.name)) continue;

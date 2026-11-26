@@ -3,9 +3,9 @@
  * were given. Shared by the handler plans (`features/handlers/plan.ts`), which decide what an
  * observation wraps, and the method lowering (`methods.ts`), which decides whether one is needed.
  */
-import type { Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import { effectFree, returnsArgumentValues } from './effects';
 import { methodFact, redefinedNames, type MethodFact } from './method-facts';
 

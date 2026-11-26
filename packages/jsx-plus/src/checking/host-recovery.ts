@@ -3,24 +3,27 @@
  * Placeholders exist only in parser input. The reader emits authored slices, so
  * TypeScript still sees the unfinished expression and owns its diagnostics.
  */
-import { parse } from 'yuku-parser';
-import type { Diagnostic, ParseResult } from 'yuku-parser';
+import { parse, type Diagnostic, type SourceFile } from 'yuku';
 
 const PLACEHOLDER = '__auwla_edit__';
 const MAX_INSERTIONS = 8;
 
 export interface RecoveredHost {
-  readonly parsed: ParseResult;
+  readonly parsed: SourceFile;
   /** Translate parser-input offsets back to the original wrapped fragment. */
   readonly original: (offset: number) => number;
 }
 
-/** Missing expression slots only; structural syntax errors use markup recovery. */
+/**
+ * Missing expression slots only; structural syntax errors use markup recovery. Read from yuku
+ * 0.28's messages: `a.` or `a?.` with no name, and an expression missing where one was expected.
+ * A missing key in an object literal (`Expected a property name, but found …`) is not one.
+ */
 function expressionSlot(source: string, problem: Diagnostic): boolean {
-  if (/^Expected property name/.test(problem.message)) {
+  if (/^Expected a property name(?!, but found)/.test(problem.message)) {
     return true;
   }
-  if (problem.help !== 'Expected an expression') {
+  if (!problem.message.startsWith('Expected an expression')) {
     return false;
   }
   const next = source[problem.start];
@@ -28,7 +31,7 @@ function expressionSlot(source: string, problem: Diagnostic): boolean {
 }
 
 export function recoverHostExpressions(
-  source: string, initial: ParseResult, start: number, end: number,
+  source: string, initial: SourceFile, start: number, end: number,
 ): RecoveredHost | null {
   if (source.slice(start, end).trim() === '') {
     return null;

@@ -25,8 +25,9 @@
  * setup, registered when the module loads: a component cannot stop to wait, so a server render
  * builds those records before it mounts (`runtime/src/module-state.ts`).
  */
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Program, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Program, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { ModulePlan } from '../../core/plan/model';
 import type { Binding } from '../../core/resolve';
 import { Names } from '../../core/emit/names';
@@ -137,7 +138,7 @@ function emitRequestOwnedState(
 /** The bindings of this module, of the program's request-owned ones. */
 export function ownedHere(plan: ModulePlan): Binding[] {
   const module = plan.module.module;
-  return [...plan.requestOwned ?? []].filter((binding) => binding.module === module);
+  return [...plan.requestOwned ?? []].filter((binding) => binding.file === module);
 }
 
 /**

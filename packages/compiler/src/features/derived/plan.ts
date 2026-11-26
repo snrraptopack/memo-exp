@@ -1,6 +1,6 @@
 /** Native declarations and definite body builders, retaining their source order. */
-import { is } from 'yuku-ast';
-import type { Node, Statement, VariableDeclaration, VariableDeclarator } from 'yuku-parser';
+import type { Node, Statement, VariableDeclaration, VariableDeclarator } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { variableDeclaration, type InputQueries } from '../../core/graph/inputs';
 import type { Module } from '../../core/resolve';
@@ -20,10 +20,10 @@ export function planMemos(
     if (!components.has(owner) || (owner !== null && !is.Function(owner) && !is.BlockStatement(owner))) continue;
     const declarator = variableDeclaration(node.binding);
     if (declarator === null) continue;
-    const declaration = node.binding.module.parentOf(declarator);
+    const declaration = node.binding.file.parentOf(declarator);
     if (!is.VariableDeclaration(declaration)) continue;
-    let parent = node.binding.module.parentOf(declaration);
-    if (is.ExportNamedDeclaration(parent)) parent = node.binding.module.parentOf(parent);
+    let parent = node.binding.file.parentOf(declaration);
+    if (is.ExportNamedDeclaration(parent)) parent = node.binding.file.parentOf(parent);
     const atTop = owner === null ? is.Program(parent) : parent === (is.BlockStatement(owner) ? owner : owner.body);
     if (!atTop && nestedVarStatement(node.binding) === null) continue;
     const targets = declarations.get(declarator) ?? [];
@@ -47,7 +47,7 @@ export function planMemos(
       continue;
     }
     const first = targets[0]!;
-    const module = first.binding.module;
+    const module = first.binding.file;
     // `const value = await load()` runs once, when its function reaches it.
     if (cannotReplay(module, declarator)) {
       continue;
@@ -165,7 +165,7 @@ export function planMemos(
  * through the version its reader records.
  */
 export function groupsOfModule(groups: readonly MemoGroupPlan[], module: Module): readonly MemoGroupPlan[] {
-  const own = groups.filter((group) => group.computations[0]!.targets[0]!.binding.module === module);
+  const own = groups.filter((group) => group.computations[0]!.targets[0]!.binding.file === module);
   return own.map((group) => ({
     ...group,
     dynamic: true,
@@ -237,7 +237,7 @@ function groupMemos(memos: readonly MemoPlan[], queries: InputQueries): MemoGrou
     }
     return {
       dynamic: [...inputs].some((input) => storageOwner(input) !== storageOwner(group.computations[0]!.targets[0]!))
-        || [...group.steps].some((step) => queries.inputsOf(group.computations[0]!.targets[0]!.binding.module, step).opaque),
+        || [...group.steps].some((step) => queries.inputsOf(group.computations[0]!.targets[0]!.binding.file, step).opaque),
       computations: group.computations,
       inputs: [...inputs],
       upstream,

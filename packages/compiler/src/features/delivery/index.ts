@@ -3,7 +3,8 @@
  * HTML, with no JavaScript at all, as if it had been written by hand.
  */
 import { createHash } from 'node:crypto';
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
+import { findAll, pathOf } from '../../core/syntax';
 import type { Module, Resolved } from '../../core/resolve';
 import { importedDefinition } from '../../core/resolve';
 import { frameworkPackage, importOf, isFrameworkMount } from '../../core/resolve/exports';
@@ -49,7 +50,7 @@ export function planInitialRender(
 
   // What such a function does next happens after the page is shown, and a build cannot wait for it.
   for (const { module, path } of resolved.modules) {
-    const fns = module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+    const fns = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
     if (fns.some((fn) => fn.async)) return browser('Async work finishes after the page is shown', path);
   }
 
@@ -78,7 +79,7 @@ function findApplicationRoot(resolved: Resolved): ApplicationRoot | null {
   let found: ApplicationRoot | null = null;
 
   for (const { module, path } of resolved.modules) {
-    const calls = module.findAll('CallExpression').filter((call) => isFrameworkMount(module, call));
+    const calls = findAll(module.program, 'CallExpression').filter((call) => isFrameworkMount(module, call));
     if (calls.length === 0) continue;
     if (found !== null || calls.length > 1) return null;
 
@@ -97,7 +98,7 @@ function findApplicationRoot(resolved: Resolved): ApplicationRoot | null {
     // The build runs the root's module only. Any other import, `import './initialize'` too, runs
     // code before the page that the build would not, so such an entry is the browser's. A plain
     // stylesheet (`import './app.css'`) runs no code; the page links it (`project/page.ts`).
-    const onlyMounts = module.ast.body.every((statement) => {
+    const onlyMounts = module.program.body.every((statement) => {
       if (is.ExpressionStatement(statement)) return statement.expression === call;
       if (!is.ImportDeclaration(statement)) return false;
       if (statement.specifiers.length === 0) {
@@ -128,6 +129,6 @@ function rootComponent(module: Module, tag: Parameters<Module['referenceOf']>[0]
   if (binding === null || importedDefinition(binding) === null) return null;
 
   const entry = importOf(binding);
-  if (entry?.resolvedModule == null || entry.name === null) return null;
-  return { rootModule: entry.resolvedModule.path, exportName: entry.name };
+  if (entry?.resolvedFile == null || entry.name === null) return null;
+  return { rootModule: pathOf(entry.resolvedFile), exportName: entry.name };
 }

@@ -33,7 +33,7 @@ objects; it does not introduce a second state model.
 
 ## Rules
 
-- One `yuku-analyzer` `Analyzer` holds every file of the build.
+- One yuku `Project` holds every file of the build.
   `binding.definition()` and `module.resolveExport()` follow imports and re-exports;
   the resolver option maps Vite aliases.
 - Each module gets a **summary**: its exported components, state, sources and

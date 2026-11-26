@@ -23,9 +23,9 @@ it('distinguishes a live default binding from a captured default expression thro
     `,
   });
 
-  expect(importedBinding(consumer!.lookup('live')!)).toBe(live!.lookup('value'));
-  expect(importedBinding(consumer!.lookup('captured')!)).toBeNull();
-  expect(importedBinding(consumer!.lookup('value')!)).toBe(captured!.lookup('value'));
+  expect(importedBinding(consumer!.rootScope.lookup('live')!)).toBe(live!.rootScope.lookup('value'));
+  expect(importedBinding(consumer!.rootScope.lookup('captured')!)).toBeNull();
+  expect(importedBinding(consumer!.rootScope.lookup('value')!)).toBe(captured!.rootScope.lookup('value'));
 });
 
 it('keeps anonymous expression exports and erases type-only exports', () => {
@@ -75,7 +75,7 @@ it('propagates a star conflict through another barrel instead of treating it as 
 
   expect(valueExportNames(ambiguous!)).toEqual([]);
   expect(valueExportNames(forwarded!)).toEqual([]);
-  expect(importedBinding(consumer!.lookup('same')!)).toBeNull();
+  expect(importedBinding(consumer!.rootScope.lookup('same')!)).toBeNull();
 });
 
 it('resolves a diamond through cycles without caching an unfinished absence', () => {
@@ -88,7 +88,7 @@ it('resolves a diamond through cycles without caching an unfinished absence', ()
 
   expect(valueExportNames(first!)).toEqual(['value']);
   expect(valueExportNames(second!)).toEqual(['value']);
-  expect(importedBinding(consumer!.lookup('first')!)).toBe(importedBinding(consumer!.lookup('second')!));
+  expect(importedBinding(consumer!.rootScope.lookup('first')!)).toBe(importedBinding(consumer!.rootScope.lookup('second')!));
 });
 
 it('identifies the same native namespace through direct and named forwarding', () => {
@@ -98,20 +98,20 @@ it('identifies the same native namespace through direct and named forwarding', (
     './consumer.ts': `import * as direct from './store'; import { store as forwarded } from './bridge';`,
   });
 
-  expect(namespaceModule(consumer!.lookup('direct')!)).toBe(store!);
-  expect(namespaceModule(consumer!.lookup('forwarded')!)).toBe(store!);
+  expect(namespaceModule(consumer!.rootScope.lookup('direct')!)).toBe(store!);
+  expect(namespaceModule(consumer!.rootScope.lookup('forwarded')!)).toBe(store!);
 });
 
 it('keeps packages outside the supplied graph unresolved and leaves authored syntax untouched', () => {
   const [module] = project({
     './consumer.ts': `import external from 'external'; import * as namespace from 'external'; export const value = 1;`,
   });
-  const before = JSON.stringify(module!.ast);
+  const before = JSON.stringify(module!.program);
 
-  expect(importedBinding(module!.lookup('external')!)).toBeNull();
-  expect(namespaceModule(module!.lookup('namespace')!)).toBeNull();
+  expect(importedBinding(module!.rootScope.lookup('external')!)).toBeNull();
+  expect(namespaceModule(module!.rootScope.lookup('namespace')!)).toBeNull();
   expect(valueExportNames(module!)).toEqual(['value']);
-  expect(JSON.stringify(module!.ast)).toBe(before);
+  expect(JSON.stringify(module!.program)).toBe(before);
 });
 
 it('does not request a runtime namespace for an erased type import', () => {
@@ -140,10 +140,10 @@ it('resolves repeated star diamonds without expanding every path', () => {
   sources['./consumer.ts'] = `import { value } from '${first}';`;
 
   const modules = project(sources);
-  const original = modules[0]!.lookup('value');
+  const original = modules[0]!.rootScope.lookup('value');
   const consumer = modules.at(-1)!;
 
-  expect(importedBinding(consumer.lookup('value')!)).toBe(original);
+  expect(importedBinding(consumer.rootScope.lookup('value')!)).toBe(original);
   expect(valueExportNames(modules.at(-2)!)).toEqual(['value']);
 });
 
