@@ -364,4 +364,21 @@ describe('consistent CLI launcher', () => {
     await waitFor(() => expect(child!.exitCode, failed.output() + failed.errors()).toBe(1), 30_000);
     expect(failed.errors()).toContain('Deliberate config failure');
   }, 90_000);
+
+  it('answers a mistake in the command with one line and the usage, not a stack', async () => {
+    // `--host` crashed with Node's ERR_PARSE_ARGS_UNKNOWN_OPTION and its stack (found installing the
+    // packed packages, FINALIZE G1.1).
+    const root = await project('browser');
+    for (const [caller, args, said] of [
+      ['node', ['dev', '--host', '127.0.0.1'], "memoized-dom: Unknown option '--host'."],
+      ['bun', ['dev', '--host', '127.0.0.1'], "memoized-dom: Unknown option '--host'."],
+      ['node', ['serve'], 'Usage: memoized-dom'],
+    ] as const) {
+      const log = launch(caller, root, [...args]);
+      await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(2), 30_000);
+      expect(log.errors()).toContain(said);
+      expect(log.errors()).toContain('Usage: memoized-dom [dev|build|types|package]');
+      expect(log.errors()).not.toMatch(/\n\s+at /);
+    }
+  }, 90_000);
 });
