@@ -1,9 +1,17 @@
 {
   "name": "@memoized-dom/jsx-plus",
   "version": "0.0.0",
-  "private": true,
-  "description": "JSX+ source normalization for the compiler. See wiki2/.",
+  "description": "The .auwla language for memoized-dom: markup with components, read by the compiler and the editor",
   "type": "module",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "bun": "./src/index.ts",
