@@ -21,6 +21,7 @@
     "test:router": "bun run --cwd packages/router test",
     "test:vite": "bun run --cwd packages/vite test",
     "test:create": "bun run --cwd packages/create-auwla test",
+    "test:packed": "bun run --cwd packages/create-auwla test:packed",
     "test:server": "bun run --cwd packages/server test",
     "test:language-service": "bun run --cwd packages/language-service test",
     "test:bench": "bun run --cwd bench/frameworks test",

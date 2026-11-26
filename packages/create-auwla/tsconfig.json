@@ -5,5 +5,5 @@
   "compilerOptions": {
     "incremental": false
   },
-  "include": ["src", "scripts", "tests/*.ts", "rolldown.config.ts"]
+  "include": ["src", "scripts", "tests/*.ts", "e2e", "rolldown.config.ts"]
 }
