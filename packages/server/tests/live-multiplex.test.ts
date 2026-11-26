@@ -21,6 +21,27 @@ function fixture(handler:(id:string,signal:AbortSignal)=>Promise<unknown>|unknow
   return {router,hub,calls};
 }
 describe('multiplexed live server transport',()=>{
+  it('keeps as many sessions open as the app allows, and tells the next tab to wait', async () => {
+    const router = createServerRouter({ maxLiveSessions: 2, routes: createServerFunctionRoutes([{
+      id: 'notes', path: '/_fn/notes', method: 'GET', parameters: [{ name: 'id', optional: false, queryKind: 'string' }],
+      live: (_ctx, id) => ['notes', String(id)], handler: (_ctx, id) => id,
+    }]) });
+    const open = () => router.fetch(request({ revision: 1, subscribe: [descriptor('one')], unsubscribe: [] }));
+    const first = await open(), second = await open(), third = await open();
+    expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
+    // A tab that leaves makes room.
+    await first.body!.cancel();
+    await waitFor(async () => {
+      const next = await open();
+      expect(next.status).toBe(200);
+      await next.body!.cancel();
+    });
+    await second.body!.cancel();
+    for (const value of [0, -1, 1.5, Number.NaN]) {
+      expect(() => createServerRouter({ maxLiveSessions: value, routes: [] })).toThrow('maxLiveSessions');
+    }
+  });
+
   it('matches subscriptions against normalized live route paths',async()=>{
     const router=createServerRouter({routes:createServerFunctionRoutes([{
       id:'normalized',path:'/_fn/normalized/',method:'GET',parameters:[],live:()=>['normalized'],handler:()=>42,

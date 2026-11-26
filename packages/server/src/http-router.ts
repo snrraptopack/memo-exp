@@ -12,7 +12,7 @@ import {
 } from '@memoized-dom/router/internal';
 import type { StandardSchemaV1 } from '@memoized-dom/data';
 import type { LiveKey, LiveRefreshPlan } from './live';
-import { createLiveSessions, LIVE_SESSION_PATH } from './live-session';
+import { createLiveSessions, LIVE_SESSION_PATH, resolveMaxLiveSessions } from './live-session';
 import type { ServerSocketSession } from './websocket/definition';
 import { LIVE_HEARTBEAT_INTERVAL, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import {
@@ -206,6 +206,8 @@ export interface ServerRouterOptions<
   readonly liveHeartbeatInterval?: number;
   /** Other origins whose pages may call this application's server functions (`trustedOriginSet`). */
   readonly trustedOrigins?: ReadonlySet<string>;
+  /** Live sessions open at a time, one per tab. Default 5,000. */
+  readonly maxLiveSessions?: number;
   readonly onError?: (
     error: unknown,
     context: ServerContext<TLocals, TPlatform, TServices>,
@@ -359,7 +361,8 @@ export function createServerRouter<
   >();
   const livePaths=new Set<string>();
   const liveSessions=createLiveSessions(path=>livePaths.has(path),(request,platform)=>dispatch(request,
-    platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins);
+    platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins,
+    resolveMaxLiveSessions(options.maxLiveSessions));
 
   for (let routeIndex = 0; routeIndex < options.routes.length; routeIndex++) {
     const declared = options.routes[routeIndex]!;

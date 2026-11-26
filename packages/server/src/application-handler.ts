@@ -134,6 +134,8 @@ export interface ApplicationHandlerOptions<
   readonly maxBodySize?: number;
   /** Read the address the browser asked for from a proxy's `X-Forwarded-*` headers (`forwarded.ts`). */
   readonly trustProxy?: boolean;
+  /** Live sessions open at a time, one per tab. */
+  readonly maxLiveSessions?: number;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -482,6 +484,7 @@ export function createApplicationHandler<
     onError: options.onError,
     liveHeartbeatInterval: options.liveHeartbeatInterval,
     ...(options.trustedOrigins === undefined ? {} : { trustedOrigins: options.trustedOrigins }),
+    ...(options.maxLiveSessions === undefined ? {} : { maxLiveSessions: options.maxLiveSessions }),
     fallback: async context => {
       const asset = await options.resolveAsset?.(context.request, context.platform);
       return asset ?? renderPage(context, options, router, template, nativeFormPaths);
