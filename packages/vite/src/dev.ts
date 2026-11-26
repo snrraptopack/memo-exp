@@ -5,7 +5,9 @@ import type { Duplex } from 'node:stream';
 import { toWebRequest, sendNodeResponse } from '@memoized-dom/adapters/node';
 import type { FullstackPluginApi } from './fullstack';
 import { developmentCookies } from './dev-cookies';
-import { developmentError, isDocumentRequest, recoveryDocument, serverUpdateEvent } from './dev-recovery';
+import {
+  DEVELOPMENT_RENDER_FAILURE, developmentError, isDocumentRequest, recoveryDocument, renderFailureOverlay, serverUpdateEvent,
+} from './dev-recovery';
 
 interface Backend {
   fetch(request: Request, platform?: unknown): Response | undefined | Promise<Response | undefined>;
@@ -112,6 +114,12 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
   // request importing the same entry while a previous reload is still running.
   const runner = createServerModuleRunner(vite.environments.ssr!, { hmr: false });
   let loading: Promise<Generation> | undefined;
+  // The backend runs in this process, so the server finds how to show a failed render here.
+  const showRenderFailure = renderFailureOverlay(vite);
+  Reflect.set(globalThis, DEVELOPMENT_RENDER_FAILURE, showRenderFailure);
+  const forgetRenderFailure = () => {
+    if (Reflect.get(globalThis, DEVELOPMENT_RENDER_FAILURE) === showRenderFailure) Reflect.deleteProperty(globalThis, DEVELOPMENT_RENDER_FAILURE);
+  };
   const dispose = async (generation: Generation): Promise<void> => {
     if (!generation.retired || generation.pending !== 0 || generation.disposed) return;
     generation.disposed = true;
@@ -285,6 +293,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     return {
       vite, origin, runtime: bun ? 'bun' : 'node',
       async close() {
+        forgetRenderFailure();
         for (const generation of generations) await generation.module.default.closeSockets?.();
         if (bun) await bun.stop(true);
         if (node) { node.closeAllConnections(); await new Promise<void>(done => node!.close(() => done())); }
@@ -294,6 +303,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       },
     };
   } catch (error) {
+    forgetRenderFailure();
     await runner.close();
     await vite.close();
     for (const generation of generations) { generation.retired = true; await dispose(generation); }

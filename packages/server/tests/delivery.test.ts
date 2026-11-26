@@ -111,6 +111,24 @@ describe('SSR delivery', () => {
     expect(harness.apiSignals[0]!.aborted).toBe(true);
   });
 
+  it('shows a failed render where the page would have been, when a development host says how', async () => {
+    const key = Symbol.for('memoized-dom:development-render-failure');
+    const seen: string[] = [];
+    Reflect.set(globalThis, key, (error: unknown, url: URL) => {
+      seen.push(`${url.pathname}: ${(error as Error).name}`);
+      return '<script data-overlay></script>';
+    });
+    try {
+      const harness = createApp(app => app.ssr(fixture.serverModule.App, { deadline: 40 }));
+      const html = await (await harness.app.fetch(new Request('https://app.test/'))).text();
+      expect(html).toBe(TEMPLATE.replace('<!--ssr-outlet-->', '<script data-overlay></script>'));
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toStartWith('/: ');
+    } finally {
+      Reflect.deleteProperty(globalThis, key);
+    }
+  });
+
   it('logs a failed render on the server when no onRender is configured', async () => {
     const logged: unknown[][] = [];
     const original = console.error;

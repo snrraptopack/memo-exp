@@ -41,25 +41,49 @@ export function developmentError(error: unknown): { readonly text: string; reado
   return { text: `${detail.message}\n${fields.frame}`, overlay };
 }
 
-/** Keep development errors connected even when importing the backend fails. */
-export function recoveryDocument(vite: ViteDevServer, toolingOrigin: string, error: unknown): Response {
-  const { text, overlay } = developmentError(error);
-  vite.config.logger.error(text);
-  const payload = JSON.stringify(overlay)
-    .replaceAll('<', '\\u003c');
-  const client = JSON.stringify(new URL(vite.config.base + '@vite/client', toolingOrigin).href);
-  // Import directly from the tooling host: the failing backend cannot be relied
-  // on to proxy /@vite/client (or any of its dependencies).
-  const html = `<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Development error</title></head>
-<body><h1>Development error</h1><p>Correct the code to reload this page automatically.</p>
-<script type="module">
+/** A script that opens Vite's error overlay, and reloads the page once the code changes. */
+function overlayScript(clientUrl: string, overlay: OverlayError): string {
+  const payload = JSON.stringify(overlay).replaceAll('<', '\\u003c');
+  const client = JSON.stringify(clientUrl);
+  return `<script type="module">
 import { createHotContext, ErrorOverlay } from ${client};
 const hot = createHotContext('/__memoized/recovery');
 hot.on('vite:afterUpdate', () => location.reload());
 hot.on(${JSON.stringify(serverUpdateEvent)}, () => location.reload());
 document.body.appendChild(new ErrorOverlay(${payload}));
-</script></body></html>`;
+</script>`;
+}
+
+/**
+ * Keep development errors connected even when importing the backend fails. The overlay comes from
+ * the tooling host directly: a failing backend can't be relied on to serve `/@vite/client`.
+ */
+export function recoveryDocument(vite: ViteDevServer, toolingOrigin: string, error: unknown): Response {
+  const { text, overlay } = developmentError(error);
+  vite.config.logger.error(text);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Development error</title></head>
+<body><h1>Development error</h1><p>Correct the code to reload this page automatically.</p>
+${overlayScript(new URL(vite.config.base + '@vite/client', toolingOrigin).href, overlay)}</body></html>`;
   return new Response(html, { status: 500, headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
   } });
+}
+
+/** Where the server finds `renderFailureOverlay` (`developmentRenderFailure` in the server package). */
+export const DEVELOPMENT_RENDER_FAILURE = Symbol.for('memoized-dom:development-render-failure');
+
+/**
+ * A page whose server render failed after it was sent, such as code that reads `window` while
+ * rendering: the browser mounts it afresh, and Vite's overlay says why the server couldn't. The
+ * server already logs it in the terminal. The page has loaded Vite's client from the working
+ * backend, and the overlay uses that one: a second copy would define its element again, and fail.
+ */
+export function renderFailureOverlay(vite: ViteDevServer) {
+  return (error: unknown, url: URL): string => {
+    const { overlay } = developmentError(error);
+    return overlayScript(vite.config.base + '@vite/client', {
+      ...overlay,
+      message: `Server render of ${url.pathname} failed, so the browser rendered the page instead: ${overlay.message}`,
+    });
+  };
 }

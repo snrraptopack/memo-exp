@@ -142,6 +142,27 @@ it.skipIf(!chrome)('repairs an ordinary component syntax error even when the ori
   } finally { await closeBrowser(browser); await dev?.close(); await rm(root, { recursive: true, force: true }); }
 }, 90_000);
 
+// Code that needs the browser, read while rendering: the server can't render the page, the browser
+// does, and the overlay says why (FINALIZE D24).
+it.skipIf(!chrome)('shows why the server could not render a page that the browser rendered', async () => {
+  const root = await project();
+  await writeFile(resolve(root, 'src/App.tsx'), 'export function App(){const width=window.innerWidth;return <main><h1 data-wide>Wide {width}</h1></main>}');
+  let dev: NativeDevServer | undefined;
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+  try {
+    dev = await start(root);
+    const page = await browser.newPage();
+    await page.goto(dev.origin, { waitUntil: 'networkidle0' });
+    try {
+      await page.waitForSelector('[data-wide]', { timeout: 15_000 });
+      await page.waitForSelector('vite-error-overlay', { timeout: 15_000 });
+    } catch (error) { throw new Error(String(error) + '\n' + await page.content() + '\nServer sent:\n' + await (await fetch(dev.origin)).text()); }
+    const shown = await page.$eval('vite-error-overlay', element => element.shadowRoot?.textContent ?? '');
+    expect(shown).toContain('Server render of / failed, so the browser rendered the page instead');
+    expect(shown).toContain('window is not defined');
+  } finally { await closeBrowser(browser); await dev?.close(); await rm(root, { recursive: true, force: true }); }
+}, 90_000);
+
 it('keeps slow development document requests alive beyond the default Bun idle timeout', async () => {
   const root = await project();
   let dev: NativeDevServer | undefined;
