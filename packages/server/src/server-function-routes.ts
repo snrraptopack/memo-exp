@@ -10,7 +10,7 @@ import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type Live
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { LiveRefreshPool } from './live-refresh';
-import { liveRefreshIdentity, observedContext } from './live-refresh-identity';
+import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
 import { socketUpgrade } from './websocket/upgrade';
 import {
@@ -39,13 +39,6 @@ import type {
   ServerRoute,
   ServerSocketRouteDefinition,
 } from './http-router';
-
-/**
- * A Worker does a request's I/O only from that request's scope, not from the one the routes were
- * made in. Its platform belongs to one request and is part of a read's identity, so only that
- * request's reads share there, and they run in its scope.
- */
-const IN_WORKER = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<
@@ -158,13 +151,13 @@ export function createServerFunctionRoutes<
             // hasn't read the context's request, and must not find one person's in the async
             // scope either.
             const runInRequest = refreshPool === undefined ? undefined : AsyncLocalStorage.snapshot?.();
-            const reads = { request: false, state: false };
+            const reads = { request: false, state: false, platform: false };
             const sharedRefresh = refreshPool === undefined || runInRequest === undefined || runOutsideRequests === undefined
               ? undefined
               : {
                 pool: refreshPool,
                 identity: () => liveRefreshIdentity(liveKey, context, args, reads),
-                run: <T>(work: () => T): T => reads.request || IN_WORKER ? runInRequest(work) : runOutsideRequests(work),
+                run: <T>(work: () => T): T => reads.request || reads.platform || IN_WORKER ? runInRequest(work) : runOutsideRequests(work),
               };
             const read = async (signal: AbortSignal) => {
               const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });

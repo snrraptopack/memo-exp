@@ -9,7 +9,14 @@ import type { ServerContext } from './http-router';
 export interface RequestReads {
   request: boolean;
   state: boolean;
+  platform: boolean;
 }
+
+/**
+ * A Worker does a request's I/O only from that request's scope, and can't hand one request's
+ * pending work to another. There a read is shared within one request only, and runs in its scope.
+ */
+export const IN_WORKER = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
 
 /**
  * The context a live handler receives, recording in `reads` what it takes. Reading `request` for
@@ -30,9 +37,12 @@ export function observedContext<TLocals extends object, TPlatform, TServices ext
       reads.state = true;
       return context.state;
     },
+    get platform() {
+      reads.platform = true;
+      return context.platform;
+    },
     url: context.url,
     params: context.params,
-    platform: context.platform,
     services: context.services,
   };
 }
@@ -91,10 +101,10 @@ function comparable(value: unknown, seen: Set<object>, depth = 0): unknown {
 }
 
 /**
- * The invalidation key can group many queries. Only equal inputs and platform, and equal headers
- * and request state where the handler has read them, can use the result of one of those queries.
- * The platform always counts: a Worker's belongs to one request, whose timers and responses
- * another request can't use.
+ * The invalidation key can group many queries. Only equal inputs, and equal headers, request state
+ * and platform where the handler has read them, can use the result of one of those queries. A
+ * Node request's platform is its own (`{ incoming, outgoing }`), so a handler that reads it shares
+ * with no other request. On a Worker the platform always counts (`IN_WORKER`).
  */
 export function liveRefreshIdentity(
   key: string,
@@ -107,7 +117,8 @@ export function liveRefreshIdentity(
       key, context.url.href,
       reads.request ? [...context.request.headers] : null,
       comparable([
-        args, context.params, platformIdentity(context.platform),
+        args, context.params,
+        ...(reads.platform || IN_WORKER ? [platformIdentity(context.platform)] : []),
         ...(reads.state ? [context.state] : []),
       ], new Set()),
     ]);
