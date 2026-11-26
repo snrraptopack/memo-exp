@@ -434,6 +434,21 @@ small `$forms`. The case is `a $forms action that returns its request through a 
 until it settles`; the browser cases are vite's `server-pages`, `live-streaming` and
 `live-notes-effects`.
 
+**The runtime's own functions** (`takesRequestsWhole`, 2026-11-26). An argument to a function of
+`@memoized-dom/data/internal` (`trackResolvedValue`, `disposeFetchResource`,
+`subscribeFetchResource`, `isFetchResource`, …), or to a function one of them returned (the release
+`protectLiveSources` gives), is handed on whole: those functions take a request, never its payload.
+`optimistic` (`@memoized-dom/utils`) is a native package, compiled with the app, and calls them with
+the request it has just started. Each read the request while it loaded and threw "read before it
+committed", so a vote in a built app failed (found in `examples/fullstack`). The dev-server tests
+missed it: they alias the package to its source outside the compiler, which runs it uncompiled.
+Two of its uses were ordinary code and still read the value, so `optimistic.ts` changed with it:
+the "same operation twice" check keys a `WeakMap` by the request's tracker (one per request) rather
+than the request, and `release(existing ? source : result)` became two plain calls. A user's code
+does not import `internal`; the reference has no such rule and no case exercises one. Checked by
+`reach.test.ts` ("hands a request whole to the runtime's own functions") and vite's
+`optimistic-built.test.ts`, a production build clicked in a browser.
+
 ## Where to add things
 
 - A new kind of source: one recognizer in `classify.ts`. Readiness follows from

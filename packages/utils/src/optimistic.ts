@@ -108,17 +108,19 @@ export function optimistic<TPayload, TResult extends OperationResult>(
 
       // Transparent values are FetchResource holders at runtime; their authored
       // ResolvedValue type intentionally hides those methods from application code.
-      const source: FetchResource<unknown> = existingSource
-        ? result
-        : $read(result) as unknown as FetchResource<unknown>;
+      // This module is compiled with the app: a request moves whole only through the
+      // runtime's own functions, so it is never handed to ordinary code below.
+      let source = result as FetchResource<unknown>;
+      if (!existingSource) source = $read(result) as unknown as FetchResource<unknown>;
       const tracker = trackResolvedValue(source as unknown as ResolvedValue<unknown>);
       const operationId = tracker.id;
-      const previousId = seenOperations.get(source);
+      // The runtime keeps one tracker per request, so it stands for the request here.
+      const previousId = seenOperations.get(tracker);
       if (previousId === operationId) {
         if (!existingSource) disposeFetchResource(source);
         throw new TypeError('optimistic action must start a new operation for each call');
       }
-      seenOperations.set(source, operationId);
+      seenOperations.set(tracker, operationId);
 
       let rollback: (error: RequestError) => void;
       try {
@@ -163,7 +165,10 @@ export function optimistic<TPayload, TResult extends OperationResult>(
           }
           // The action's own request holds its confirmation; a promise's is kept for the
           // promise, not for the read made from it here.
-        } finally { releaseSource(existingSource ? source : result); }
+        } finally {
+          if (existingSource) releaseSource(source);
+          else releaseSource(result);
+        }
       });
       if (!finished) stopError = tracker.onError(error => {
         if (finished) return;
