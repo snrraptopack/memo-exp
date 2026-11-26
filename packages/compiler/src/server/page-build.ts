@@ -49,6 +49,12 @@ export interface ModulePages {
   readonly bindingsPath?: string;
   readonly bindings?: string;
   readonly entries: readonly { readonly id: string; readonly key: string; readonly interactive: boolean }[];
+  /**
+   * The project modules holding markup that the browser loads for this module's interactive pages:
+   * their components, wherever they are. The browser may load these from the server folder, and
+   * nothing else from it (`application.ts`, `checkServerOnly`).
+   */
+  readonly browserComponents: readonly string[];
 }
 
 export interface PageBuildContext {
@@ -81,10 +87,16 @@ export async function modulePages(context: PageBuildContext, path: string, text:
 
   const contracts = new Map<string, PageContract>();
   const entries: { id: string; key: string; interactive: boolean }[] = [];
+  const browserComponents = new Set<string>();
   for (const page of extraction.pages) {
     // Each page by what it reaches: a denial page beside a board is still plain HTML.
     const sources = await reachableSources(context, modulePath, extraction.moduleFor([page.id]));
     const interactive = sources.external || [...sources.programs.values()].some(changesByItself);
+    if (interactive) {
+      for (const [file, program] of sources.programs) {
+        if (file !== modulePath && holdsMarkup(program)) browserComponents.add(file);
+      }
+    }
     const fingerprint = [...sources.texts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, source]) => `${file}\n${source}`).join('\0');
     const key = hash(`${page.id}\0${fingerprint}`);
     const paths = interactive
@@ -113,6 +125,7 @@ export async function modulePages(context: PageBuildContext, path: string, text:
     clientModule: extraction.moduleFor(registered.map((page) => page.id)),
     ...(bindings === undefined ? {} : { bindingsPath, bindings }),
     entries,
+    browserComponents: [...browserComponents],
   };
 }
 
@@ -330,6 +343,23 @@ function changesByItself(program: readonly Node[]): boolean {
         if (is.JSXAttribute(node) && is.JSXIdentifier(node.name) && (node.name.name === 'ref' || /^on[A-Z]/.test(node.name.name))) found = true;
         else if (is.JSXSpreadAttribute(node)) found = true;
         else if (is.CallExpression(node) && is.Identifier(node.callee) && (node.callee.name === '$effect' || node.callee.name === '$cleanup')) found = true;
+      },
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+/** Whether a module holds markup: it defines components, not data or services. */
+function holdsMarkup(program: readonly Node[]): boolean {
+  let found = false;
+  for (const statement of program) {
+    walk(statement, {
+      enter(node, context) {
+        if (is.JSXElement(node) || is.JSXFragment(node)) {
+          found = true;
+          context.stop();
+        }
       },
     });
     if (found) return true;
