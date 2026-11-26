@@ -21,7 +21,7 @@ import {
   trackExplicitResourceRead,
   UnresolvedDataReadError,
 } from './transparent';
-import type { ResolvedValue } from './types';
+import type { ResolvedValue, ResourceSnapshot } from './types';
 import { claimCreatedSource, isSourceComputation } from './source-scope';
 
 export interface SourcePresentation {
@@ -240,9 +240,16 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
 }
 
 function isUnsettled(source: ResolvedValue<unknown>): boolean {
-  const snapshot = resolvedValueSnapshot(source);
+  return cannotBeRead(resolvedValueSnapshot(source));
+}
 
-  return snapshot.status !== 'success' || snapshot.error !== null;
+/**
+ * A source with no payload yet, or a failed one. A live read that is reconnecting keeps its last
+ * value with the error beside it (`retry` in `live-multiplex.ts`): it stays readable, and
+ * `$track(read).error` says it is failing.
+ */
+function cannotBeRead(snapshot: ResourceSnapshot<unknown>): boolean {
+  return snapshot.status !== 'success' || (snapshot.error !== null && snapshot.streaming !== true);
 }
 
 export function recordSourceBuilder<T>(step: SourceBuilderReadiness, result: T): T {
@@ -295,9 +302,8 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     }
 
     const source = input as ResolvedValue<unknown>;
-    const snapshot = resolvedValueSnapshot(source);
 
-    if (snapshot.status !== 'success' || snapshot.error !== null) {
+    if (cannotBeRead(resolvedValueSnapshot(source))) {
       blocked = true;
       sources.add(source);
     }
