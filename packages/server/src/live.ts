@@ -3,6 +3,7 @@ import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from
 import { isServerPageUpdates, type ServerPageUpdates } from './page-definition';
 import { isPageContent, type PageContent } from '@memoized-dom/runtime';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { errorReference, inDevelopment } from './handler-results';
 import type { LiveRefreshScope, RefreshSample, RefreshValue } from './live-refresh';
 
 /** Internal invalidation and delivery protocol; no authored SSE endpoints. */
@@ -12,7 +13,7 @@ type StreamErrorReporter = (error: unknown) => void | Promise<void>;
 
 export async function reportStreamError(error: unknown, request: Request, report?: StreamErrorReporter): Promise<void> {
   if (report === undefined) {
-    console.error(`[memoized-dom] Stream failed: ${request.method} ${new URL(request.url).pathname}`, error);
+    console.error(`[memoized-dom] Stream failed: ${request.method} ${new URL(request.url).pathname} (reference ${errorReference(error)})`, error);
     return;
   }
   try { await report(error); }
@@ -73,12 +74,18 @@ export function liveRejection(error: unknown): LiveRejection | undefined {
     : undefined;
 }
 
-/** An error frame's fields: a rejection's public status, message and body, or nothing private. */
+/**
+ * An error frame's fields: a rejection's public status, message and body; for any other failure, the
+ * reference of its line in the server's log, and in development only, the failure's own message.
+ */
 export function liveErrorFields(error: unknown): Record<string, unknown> {
   const rejection = liveRejection(error);
-  return rejection === undefined
-    ? { message: 'Live query failed' }
-    : { message: rejection.message, status: rejection.status, data: rejection.data };
+  if (rejection !== undefined) return { message: rejection.message, status: rejection.status, data: rejection.data };
+  return {
+    message: 'Live query failed',
+    reference: errorReference(error),
+    ...(inDevelopment() ? { cause: error instanceof Error ? error.message : String(error) } : {}),
+  };
 }
 
 export class LiveHub {

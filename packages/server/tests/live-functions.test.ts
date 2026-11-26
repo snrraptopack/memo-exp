@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from 'bun:test';
-import { createDefine, serve } from '../src/index';
+import { createDefine, errorReference, serve } from '../src/index';
 import { createServerFunctionRoutes, createServerRouter, type ServerFunctionRouteDefinition } from '../src/http-router';
 import { LiveHub, liveHub, liveResponse } from '../src/live';
 import { waitFor } from '../../../test-support/helpers';
@@ -161,7 +161,8 @@ describe('automatic live server functions', () => {
         fail = true; define.invalidate(['notes']);
       }
       const event = await read(reader);
-      expect(event).toEqual({ event: 'error', data: { message: 'Live query failed' } });
+      // `onError` can log the reference the browser was given.
+      expect(event).toEqual({ event: 'error', data: { message: 'Live query failed', reference: errorReference(failure) } });
       expect(JSON.stringify(event)).not.toContain(failure.message);
       expect(reports).toEqual([{ error: failure, user: 'Ada', secret: 'private-service', path: '/_fn/notes/getNotes' }]);
       await waitFor(() => expect(cancelledReports).toBe(1)); expect(response.status).toBe(200);

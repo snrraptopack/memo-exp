@@ -162,7 +162,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
             delivery.state(false);
             terminal = true;
           } else if (event === 'error') {
-            throw liveFrameError(frame, 'Streaming function failed');
+            throw liveFrameError(frame, 'Streaming function failed', descriptor.url);
           } else throw new StreamProtocolError(`Unknown streaming event '${event}'`);
           event = '';
           // A server render consumes the current page generation, not an

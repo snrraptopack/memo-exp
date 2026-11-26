@@ -1,4 +1,5 @@
 import type { StandardSchemaIssue } from './types';
+import { liveDiagnosticsEnabled } from './live-diagnostics';
 
 export type RequestErrorKind =
   | 'promise'
@@ -14,6 +15,7 @@ export interface RequestErrorOptions<TData> {
   readonly data?: TData;
   readonly issues?: readonly StandardSchemaIssue[];
   readonly cause?: unknown;
+  readonly reference?: string | null;
 }
 
 export class RequestError<TData = unknown> extends Error {
@@ -22,6 +24,8 @@ export class RequestError<TData = unknown> extends Error {
   readonly statusText: string | null;
   readonly data: TData | undefined;
   readonly issues: readonly StandardSchemaIssue[] | undefined;
+  /** For a server function that failed: the id of the failure's line in the server's log. */
+  readonly reference: string | null;
 
   constructor(message: string, options: RequestErrorOptions<TData>) {
     super(message, { cause: options.cause });
@@ -32,19 +36,27 @@ export class RequestError<TData = unknown> extends Error {
     this.statusText = options.statusText ?? null;
     this.data = options.data;
     this.issues = options.issues;
+    this.reference = options.reference ?? null;
   }
 }
 
 /**
  * The error a stream's `error` frame stands for. When the server function returned
  * `error(data, { status })`, the frame carries its status and body, and the reader gets the
- * same error a plain GET would: the body's message, the status and the data.
+ * same error a plain GET would: the body's message, the status and the data. When it failed, the
+ * frame carries the reference of the server's log line, and in development the failure's message,
+ * which the console shows with the function's address (`url`).
  */
-export function liveFrameError(frame: Record<string, unknown>, fallback: string): RequestError {
+export function liveFrameError(frame: Record<string, unknown>, fallback: string, url?: string): RequestError {
+  const reference = typeof frame.reference === 'string' ? frame.reference : null;
+  if (typeof frame.cause === 'string' && url !== undefined && liveDiagnosticsEnabled()) {
+    console.error(`[memoized-dom] live read ${new URL(url, 'http://memoized.invalid').pathname} failed on the server: ${frame.cause}${reference === null ? '' : ` (reference ${reference})`}`);
+  }
   return new RequestError(typeof frame.message === 'string' ? frame.message : fallback, {
     kind: 'http',
     status: typeof frame.status === 'number' ? frame.status : undefined,
     data: frame.data,
+    reference,
   });
 }
 
