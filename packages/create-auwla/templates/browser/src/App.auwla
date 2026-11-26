@@ -1,0 +1,95 @@
+// The app. A variable your code changes is state: changing it updates the page where it is shown.
+
+type Task = {
+  id: string;
+  title: string;
+};
+
+export function App() {
+  let count = 0;
+  let title = '';
+  const tasks: Task[] = [];
+
+  function updateTitle(event: InputEvent) {
+    title = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  function add(event: SubmitEvent) {
+    event.preventDefault();
+    if (title.trim() === '') return;
+    tasks.push({ id: crypto.randomUUID(), title: title.trim() });
+    title = '';
+  }
+
+  return (
+    <main class="page">
+      <h1>"auwla-app"</h1>
+      <p>"Edit src/App.auwla and save: the page updates in place."</p>
+
+      <div class="counter">
+        <button type="button" onClick=(() => count--)>"−"</button>
+        <output>count</output>
+        <button type="button" onClick=(() => count++)>"+"</button>
+      </div>
+
+      <h2>"Tasks"</h2>
+      <form class="add" onSubmit=add>
+        <input aria-label="New task" placeholder="Something to do" value={title} onInput=updateTitle />
+        <button type="submit">"Add"</button>
+      </form>
+
+      if (tasks.length === 0) {
+        <p>"Nothing yet."</p>
+      } else {
+        <ul>
+          for (const task of tasks) {
+            <li key={task.id}>task.title</li>
+          }
+        </ul>
+      }
+    </main>
+  );
+}
+
+<style global>
+  :root {
+    color-scheme: light dark;
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  body { margin: 0; }
+
+  button, input {
+    font: inherit;
+    padding: 6px 12px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+  }
+
+  button { cursor: pointer; }
+</style>
+
+// This file's own styles: they select only the markup written in this file.
+<style>
+  .page {
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 48px 16px;
+  }
+
+  .counter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .add {
+    display: flex;
+    gap: 8px;
+
+    input { flex: 1; }
+  }
+</style>

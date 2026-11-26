@@ -1,0 +1,15 @@
+// The Worker's configuration. After changing a binding, run `npm run cf-typegen` so
+// `context.platform.env` has its type (worker-configuration.d.ts).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "auwla-app",
+  "main": "server.ts",
+  "compatibility_date": "2026-10-01",
+  // Server code keeps per-request state in AsyncLocalStorage, which needs Node compatibility.
+  "compatibility_flags": ["nodejs_compat"],
+  "kv_namespaces": [
+    // The notes (`server/notes.ts`). `npm run dev` keeps a local copy in .wrangler/; the first
+    // `npm run deploy` creates the namespace in your Cloudflare account.
+    { "binding": "NOTES" }
+  ]
+}

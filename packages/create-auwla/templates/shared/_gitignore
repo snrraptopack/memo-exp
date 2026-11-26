@@ -1,0 +1,8 @@
+node_modules
+dist
+# Written by `auwla dev`, `auwla build` and `auwla types`.
+.auwla/
+*.log
+.env
+.env.*
+!.env.example

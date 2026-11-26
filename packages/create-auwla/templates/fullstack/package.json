@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "check": "auwla types && tsc --runExternalCode"
+  },
+  "dependencies": {
+    "@auwla/data": "*",
+    "@auwla/server": "*"
+  }
+}

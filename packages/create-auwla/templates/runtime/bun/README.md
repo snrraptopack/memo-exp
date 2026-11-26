@@ -1,0 +1,29 @@
+# auwla-app
+
+A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose server runs on Bun.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the development server on Bun; edits update the page in place. |
+| `npm run check` | Checks types, `.auwla` files included. |
+| `npm run build` | Builds the app into `dist/`. |
+| `npm run start` | Runs the built server (`bun dist/server.js`) on port 3000, or on `PORT`. |
+
+To deploy, copy `dist/` to a machine with Bun and run `bun dist/server.js`. It serves the pages,
+the server functions and the browser's files; nothing else is needed.
+
+## Files
+
+- `src/App.auwla`: the app. The server renders it, and the browser takes it over.
+- `src/main.ts`: the browser's entry.
+- `server.ts`: the server. It renders the app and answers its server functions.
+- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
+- `server/notes.ts`: where the notes are kept. They are in memory, so they are gone when the
+  server restarts; return your database client from this service instead (Bun has `bun:sqlite`).
+- `server/define.ts`: creates server functions, services and middleware.
+
+## Editor
+
+VS Code suggests two extensions when you open this folder: Auwla, and TypeScript 7
+(`TypeScriptTeam.native-preview`), which Auwla's extension runs on. Then run **TypeScript: Select
+TypeScript Version… → Use Workspace Version**.
