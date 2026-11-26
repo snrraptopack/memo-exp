@@ -10,18 +10,21 @@
  *     payload with zero refetch.
  *   - `getStory(selectedId)` is a component-local source whose request
  *     rebinds reactively when the selected id changes.
- *   - `postVote` is a mutation: it may only be called from event handlers,
- *     and its lifecycle is observed through `$track`.
+ *   - `vote` is a mutation: it may only be called from event handlers. It returns a promise;
+ *     `$read` makes it a request whose lifecycle `$track` follows.
  */
 import { getStories, getStory, vote } from '#server-functions';
-import { Group } from '@memoized-dom/data';
+import { $read, Group } from '@memoized-dom/data';
 import {optimistic} from "@memoized-dom/utils"
-import type { ErrorPolicyComponentProps } from '@memoized-dom/data';
+import type { ErrorPolicyComponentProps, ResolvedValue } from '@memoized-dom/data';
 
 
 export function App() {
   let selectedId: number | null = null;
-  let lastVote = null as ReturnType<typeof vote> | null;
+  // The last vote's request, and the story it was for. The story says whether there is one:
+  // comparing the request itself to null would read its value, which waits for it.
+  let lastVote = null as ResolvedValue<unknown> | null;
+  let votedFor: number | null = null;
   const stories = getStories();
 
   const handleVote = optimistic({
@@ -52,19 +55,20 @@ export function App() {
               <strong>{story.title}</strong> — {story.votes} votes
               <button onClick={() => { selectedId = story.id; }}>Details</button>
               <button onClick={() => {
-                lastVote = handleVote(story.id, { id: story.id });
+                lastVote = $read(handleVote(story.id, { id: story.id }));
+                votedFor = story.id;
               }}>Vote</button>
             </li>
           ))}
         </ul>
         {selectedId !== null && <StoryDetail id={selectedId} />}
-        {lastVote !== null && (
+        {votedFor !== null && (
           <p class="status">
-            {$track(lastVote).pending
+            {$track(lastVote!).pending
               ? 'Recording vote…'
-              : $track(lastVote).error !== null
-                ? `Vote failed: ${$track(lastVote).error?.message}`
-                : `Vote recorded for story #${lastVote.id}`}
+              : $track(lastVote!).error !== null
+                ? `Vote failed: ${$track(lastVote!).error?.message}`
+                : `Vote recorded for story #${votedFor}`}
           </p>
         )}
       </main>

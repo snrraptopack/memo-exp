@@ -8,8 +8,12 @@
     "jsxImportSource": "@memoized-dom/compiler",
     "strict": true,
     "noEmit": true,
-    "types": ["@memoized-dom/compiler/jsx"],
+    // The JSX types come through `jsxImportSource`, from the repository's compiler (`paths`): this
+    // example's own `node_modules` holds only its libraries.
+    "types": [],
     "paths": {
+      "@memoized-dom/compiler/jsx": ["../../packages/compiler/src/jsx-types.ts"],
+      "@memoized-dom/compiler/jsx-runtime": ["../../packages/compiler/src/jsx-runtime.ts"],
       "#server/*": ["./server/*"],
       "#server-functions": ["./.memoized/server-functions.d.ts"]
     }

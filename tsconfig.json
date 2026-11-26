@@ -20,7 +20,12 @@
     // Generated client facade declarations (written by the Vite adapter's
     // dev server / build into each example's .memoized/ directory).
     "paths": {
+      // The compiler's own sources, at one path: through the workspace link they would load twice, and
+      // its global JSX declarations would clash.
+      "@memoized-dom/compiler": ["./packages/compiler/src/index.ts"],
+      "@memoized-dom/compiler/analysis": ["./packages/compiler/src/analysis/index.ts"],
       "@memoized-dom/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
+      "@memoized-dom/compiler/jsx-runtime": ["./packages/compiler/src/jsx-runtime.ts"],
       "#server/*": ["./examples/fullstack/server/*"],
       "#server-functions": ["./examples/fullstack/.memoized/server-functions.d.ts"]
     },
@@ -58,7 +63,11 @@
     "tests/fixtures/**",
     "examples/stress-lab/out",
     "bench/frameworks",
+    // Apps with a tsconfig of their own, checked by it (`bun check -p examples/conduit`): in one
+    // program, one app's `Register` types would apply to the others.
     "examples/fieldnotes",
-    "examples/server-pages"
+    "examples/server-pages",
+    "examples/conduit",
+    "examples/common-ground"
   ]
 }
