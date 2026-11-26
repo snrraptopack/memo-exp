@@ -20,12 +20,7 @@
     // Generated client facade declarations (written by the Vite adapter's
     // dev server / build into each example's .memoized/ directory).
     "paths": {
-      // The compiler's own sources, at one path: through the workspace link they would load twice, and
-      // its global JSX declarations would clash.
-      "@memoized-dom/compiler": ["./packages/compiler/src/index.ts"],
-      "@memoized-dom/compiler/analysis": ["./packages/compiler/src/analysis/index.ts"],
       "@memoized-dom/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
-      "@memoized-dom/compiler/jsx-runtime": ["./packages/compiler/src/jsx-runtime.ts"],
       "#server/*": ["./examples/fullstack/server/*"],
       "#server-functions": ["./examples/fullstack/.memoized/server-functions.d.ts"]
     },
