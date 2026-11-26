@@ -439,6 +439,8 @@ export function liveResponse(hub: LiveHub, key: string, request: Request,
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
     'x-accel-buffering': 'no',
+    // The longest the stream stays quiet: a browser that hears nothing for longer knows it is gone.
+    'x-mmd-heartbeat': String(interval),
   } });
 }
 

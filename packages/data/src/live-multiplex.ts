@@ -11,6 +11,7 @@ import { abortable } from './request';
 import { liveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
 import { readStreamFrames, StreamProtocolError, LivePatchBaselineError } from './stream-frames';
+import { reconnectDelay, waitToReconnect, watchSilence } from './live-reconnect';
 import { validateValue } from './schema';
 import { responseStreamDecoder } from './response-decoder';
 import { notifyDataRuntimeProgress } from './runtime-lifetime';
@@ -52,20 +53,6 @@ const CONNECTION_BYTES = 8_388_608;
 let nextId = 1;
 const identity = () => `q${nextId++}`;
 
-function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
-      resolve();
-    }, milliseconds);
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-  });
-}
 
 /** Pool only transport; FetchEntry retains cache, readiness and optimistic ownership. */
 export function multiplexTransport(environment: FetchEnvironment, runtime: CoreDataRuntime, direct: Transport): Transport {
@@ -93,6 +80,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     running = false;
     controlling = false;
     reconnectReason: unknown;
+    /** The least wait before reconnecting, from the server's last `retry:` field. */
+    retryAfter = 0;
     private readonly diagnosticId = liveDiagnosticId('multiplex');
     private diagnosticState = 'connecting';
     private diagnosticAttempt = 0;
@@ -165,7 +154,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
 
     /**
      * A read whose function failed in a way that can heal (`canHeal`): its last value stays, with the
-     * error beside it, and it is asked for again after 1 s, then 2 s, up to 30 s, under a new id.
+     * error beside it, and it is asked for again under a new id, after a wait (`reconnectDelay`).
      */
     retry(slot: Slot, error: unknown): void {
       if (this.slots.get(slot.id) !== slot) return;
@@ -182,7 +171,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
         this.slots.set(slot.id, slot);
         this.schedule();
       };
-      const timer = setTimeout(resubscribe, Math.min(1000 * 2 ** slot.failures++, 30_000));
+      const timer = setTimeout(resubscribe, reconnectDelay(slot.failures++));
       const cancel = () => {
         clearTimeout(timer);
         this.retrying.delete(slot);
@@ -405,7 +394,11 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
               throw new StreamProtocolError('Unsupported live multiplex protocol');
             }
             this.connectionDiagnostic('connected');
-            await readStreamFrames(response, controller.signal, (event, frame, size) => this.receive(event, frame, size, generation, controller.signal));
+            const silence = watchSilence(response, controller);
+            await readStreamFrames(response, controller.signal, (event, frame, size) => this.receive(event, frame, size, generation, controller.signal), {
+              heard: silence.heard,
+              retry: (milliseconds) => { this.retryAfter = milliseconds; },
+            }).finally(silence.stop);
             failure = new Error('Live connection disconnected');
           } catch (error) {
             failure = this.reconnectReason ?? error;
@@ -428,7 +421,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           const shown = failure instanceof RequestError || failure instanceof TypeError ? toRequestError(failure) : undefined;
           for (const slot of this.slots.values()) slot.delivery.state(true, shown);
           this.connectionDiagnostic('reconnecting', failures + 1);
-          await delay(Math.min(1000 * 2 ** Math.min(failures++, 5), 30_000), this.lifetime.signal);
+          await waitToReconnect(reconnectDelay(failures++, this.retryAfter), this.lifetime.signal);
         }
       } catch (error) {
         if (!this.lifetime.signal.aborted) {

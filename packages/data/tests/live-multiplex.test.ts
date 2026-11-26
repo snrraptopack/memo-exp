@@ -335,7 +335,7 @@ describe('multiplexed recovery and fault isolation',()=>{
     const waits: number[] = [];
     const schedule = globalThis.setTimeout;
     globalThis.setTimeout = ((work: () => void, milliseconds = 0, ...rest: unknown[]) => {
-      if (milliseconds >= 1000) {
+      if (milliseconds >= 400) {
         waits.push(milliseconds);
         return schedule(work, 0);
       }
@@ -356,7 +356,12 @@ describe('multiplexed recovery and fault isolation',()=>{
     } finally {
       globalThis.setTimeout = schedule;
     }
-    expect(waits).toEqual([1000, 1000, 1000, 1000]);
+    // Up to the first wait, with a random part (`reconnectDelay`).
+    expect(waits).toHaveLength(4);
+    for (const wait of waits) {
+      expect(wait).toBeGreaterThanOrEqual(500);
+      expect(wait).toBeLessThanOrEqual(1000);
+    }
   });
 
   it('recovers a lost server session and isolates declared query failures',async()=>{

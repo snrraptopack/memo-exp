@@ -1,8 +1,13 @@
+import { retryField } from './live-reconnect';
+
 /** Bounded fetch-SSE framing. Callbacks may enqueue independent subscription work. */
 export class StreamProtocolError extends Error {}
 export class LivePatchBaselineError extends Error {}
+/** What the connection says besides its frames: that it's alive, and how long to wait before reconnecting. */
+export interface StreamHints { heard?(): void; retry?(milliseconds:number): void }
 export async function readStreamFrames(response:Response,signal:AbortSignal,
   receive:(event:string,data:Record<string,unknown>,bytes:number)=>void|Promise<void>,
+  hints:StreamHints={},
 ):Promise<void>{
   if(!response.body||!response.headers.get('content-type')?.includes('text/event-stream')){
     await response.body?.cancel();throw new StreamProtocolError('Expected an SSE response');
@@ -14,6 +19,7 @@ export async function readStreamFrames(response:Response,signal:AbortSignal,
   try{
     while(!signal.aborted){
       const next=await reader.read();if(next.done)break;
+      hints.heard?.();
       buffer+=decoder.decode(next.value,{stream:true});let newline:number;
       while((newline=buffer.indexOf('\n'))!==-1){
         const raw=buffer.slice(0,newline),line=raw.replace(/\r$/,'');buffer=buffer.slice(newline+1);
@@ -28,6 +34,7 @@ export async function readStreamFrames(response:Response,signal:AbortSignal,
           event='';data=[];size=0;
         }else if(line.startsWith('event:'))event=line.slice(6).trimStart();
         else if(line.startsWith('data:'))data.push(line.slice(5).replace(/^ /,''));
+        else{const retry=retryField(line);if(retry!==undefined)hints.retry?.(retry);}
       }
       if(size+encoder.encode(buffer).byteLength>1_048_576)throw new StreamProtocolError('Streaming frame exceeds 1 MiB');
     }
