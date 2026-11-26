@@ -47,13 +47,17 @@ export function emitDeclarations(root: string, output: string, stage: string, co
   if (emitted.status !== 0) libraryError(`declaration emit failed:\n${emitted.stdout}${emitted.stderr}`);
 
   // tsc does not emit authored `.d.ts` files again. Keep them, so published declarations that
-  // import or reference them still find them.
+  // import or reference them still find them. The stage's own files are not the author's: the JSX
+  // reference names this machine's path, which exists nowhere the package is installed. An app that
+  // uses the package has the JSX types already.
   const listed = runCompiler(compiler, root, ['-p', generated, '--listFilesOnly', '--pretty', 'false']);
   const authoredTypes: string[] = [];
+  const staged = relative(root, resolve(stage));
   for (const line of listed.stdout.split(/\r?\n/).map((text) => text.trim())) {
     const source = resolve(root, line);
     const path = relative(root, source);
     if (line === '' || !source.endsWith('.d.ts') || path.startsWith('..') || path.split(sep).includes('node_modules')) continue;
+    if (!staged.startsWith('..') && (path === staged || path.startsWith(staged + sep))) continue;
     const target = join(typesFolder, path);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(source, target);

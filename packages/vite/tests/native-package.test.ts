@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createServer } from 'vite';
 import { nativePackages, packageLibrary } from '@memoized-dom/compiler';
@@ -124,6 +124,11 @@ it('generates declarations for each public entry', async () => {
   expect(existsSync(join(output, 'index.d.ts'))).toBe(true);
   expect(await readFile(join(output, 'entries/tabs.d.ts'), 'utf8')).toContain('.types/src/public/tabs');
   expect(await readFile(join(output, '.types/src/public/tabs.d.ts'), 'utf8')).toContain('shown');
+  // Nothing published names a path on the machine that built it: the JSX types the build reads
+  // from there stay behind.
+  expect(existsSync(join(output, '.types/.memoized'))).toBe(false);
+  expect(await readFile(join(output, 'index.d.ts'), 'utf8')).not.toContain('reference path');
+  expect(await readFile(join(output, 'index.d.ts'), 'utf8')).not.toContain(resolve(import.meta.dirname, '../../..').split(sep).join('/'));
 }, 120_000);
 
 it('finds the data package a package needs without importing it', async () => {
