@@ -9,7 +9,8 @@
  */
 import { findAll } from 'yuku-ast';
 import type { Node } from 'yuku-parser';
-import { CompileError } from './core/diagnostics';
+import { CompileError, type CompileWarning } from './core/diagnostics';
+import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
 import { printJavaScript, printWithSourceMap } from './core/emit/print';
@@ -53,6 +54,12 @@ export interface CompiledModules {
    * writes them as `.memoized/routes.d.ts` (`wiki/compiler/routes.md`, "Route types").
    */
   readonly routes?: readonly string[];
+  /**
+   * What compiles but will likely fail at run time, for a tool to print. Present when there is any.
+   * Today: browser globals a component reads while it renders, in a server's build
+   * (`features/browser-globals`).
+   */
+  readonly warnings?: readonly CompileWarning[];
 }
 
 /** Compiles one module on its own. Returns its JavaScript. */
@@ -76,7 +83,7 @@ export function compileModulesDetailed(
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions = {},
 ): CompiledModules {
-  const { output, maps, resolved, routeComponents, routePatterns } = compileProgram(modules, options);
+  const { output, maps, resolved, routeComponents, routePatterns, warnings } = compileProgram(modules, options);
   const initialRender = planInitialRender(resolved, output, options);
   const initialDelivery = planInitialDelivery(initialRender, { ...options.assetSources, ...modules });
   const css: Record<string, string> = {};
@@ -95,6 +102,7 @@ export function compileModulesDetailed(
     ...(initialDelivery === undefined ? {} : { initialDelivery }),
     ...(routeComponents.size === 0 ? {} : { routeComponents: Object.fromEntries(routeComponents) }),
     ...(routePatterns.length === 0 ? {} : { routes: routePatterns }),
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 
@@ -103,12 +111,14 @@ function compileProgram(
   options: CompileModulesOptions,
 ): {
   output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved;
-  routeComponents: ReadonlyMap<string, string>; routePatterns: readonly string[];
+  routeComponents: ReadonlyMap<string, string>; routePatterns: readonly string[]; warnings: readonly CompileWarning[];
 } {
   const frontend = analyzeFrontend(modules, options);
   try {
     const { routeComponents, routePatterns } = frontend;
-    return { ...compileAnalyzed(frontend, options), routeComponents, routePatterns };
+    // The server's build renders the components, so only it warns about what a server lacks.
+    const warnings = options.routedEnvironment === 'server' ? browserGlobalWarnings(frontend.resolved, frontend.graph.components) : [];
+    return { ...compileAnalyzed(frontend, options), routeComponents, routePatterns, warnings };
   } catch (error) {
     // Planning and emission locate errors in the analyzed text; a language module's author wrote other text.
     const texts = frontend.resolved.modules.map((module) => ({

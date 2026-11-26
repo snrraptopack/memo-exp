@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 import { closeBrowser } from '../../../test-support/browser';
 import { afterEach, describe, expect, it } from 'bun:test';
-import { createBuilder } from 'vite';
+import { createBuilder, createLogger } from 'vite';
 import memoizedDom from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 import { waitFor } from '../../../test-support/helpers';
@@ -383,6 +383,19 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       await new Promise<void>(done => production.exitCode !== null ? done() : production.once('exit', () => done()));
     }
   }, 45_000);
+
+  it('prints the compiler warnings of the server build, once', async () => {
+    const root = await project();
+    await writeFile(join(root, 'src/App.tsx'), 'export function App() {\n  return <main><h1>{document.title}</h1></main>;\n}');
+    const warned: string[] = [];
+    const logger = createLogger('silent');
+    logger.warn = message => { warned.push(message); };
+    await (await createBuilder({ root, configFile: false, customLogger: logger, resolve: { preserveSymlinks: true },
+      plugins: [memoizedDom({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] })).buildApp();
+    const warnings = warned.filter(message => message.startsWith('memo-dom: warning:'));
+    expect(warnings).toEqual([expect.stringContaining('`document` is read while App renders')]);
+    expect(warnings[0]).toEndWith('(./src/App.tsx:2:21)');
+  }, 60_000);
 
   it.each(['hono', 'serve'])('builds a movable %s backend with production SSR and assets without user installation', async kind => {
     const root = await project();

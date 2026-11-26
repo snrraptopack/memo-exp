@@ -590,10 +590,43 @@ whole compiled component, and its inputs are every path that component reads, te
   (`browser: 'bindings'` refused anything it would have to create), and it is a general delivery
   change, more work before the merge.
 
+## Browser globals while rendering
+
+Folder: `features/browser-globals/`. The user asked (2026-11-26) for a compile-time warning when a
+component reads a browser global while it renders, ignoring guarded reads, with no duplicated
+machinery. Development already shows the failure once it happens: the server leaves the outlet
+empty, the browser renders the page, and Vite's overlay says why (`packages/vite/src/dev-recovery.ts`,
+FINALIZE D24). The warning finds the reads the compiler can see before anything runs.
+
+- Only the server's build warns (`routedEnvironment: 'server'`, which `createApplication` sets): a
+  browser-only app reads `window` freely.
+- A warning is a `CompileWarning` (`core/diagnostics.ts`), placed in the authored text as an error
+  is. `compileModulesDetailed` returns them as `warnings`, the project build passes them on, and
+  each tool prints them with `formatWarning`: Vite's logger (only those new since the last build),
+  the Bun plugin once per build, `check` in the command line. Editors don't show them (the user
+  finds inline hints noisy).
+- The read must be in the component's own render code. Its nearest function is the component:
+  a handler, an `$effect`, a `.map` callback or a helper is skipped, since the compiler doesn't follow
+  calls. The overlay catches what runs through them.
+- Guarded reads are skipped: in a branch of `if`, `?:` or `switch`, on the right of `&&`, `||` or
+  `??`, inside `try`, and `typeof name` itself. A read in the condition (`if (window.innerWidth > 600)`)
+  or under `typeof` through a property (`typeof window.innerWidth`) still throws, so it warns.
+- The names are those Bun, Node and Workers lack (`BROWSER_ONLY`); `navigator`, `self`, `alert`,
+  `localStorage` and `sessionStorage` exist on a server runtime and are left out. One warning per
+  name in each component, at its first read.
+
+Cases (`browser-globals.test.ts`): a read in the body, in markup, in an attribute, in an arrow
+component, in a condition, under `typeof` through a property, on the left of `&&`; one warning per
+name; quiet in a handler, an `$effect`, a declared function, a callback, a function outside any
+component, under `typeof`, in a `?:` branch, on the right of `&&`, in an `if` body, in a `switch`
+case, for a binding of the same name, for `navigator`, and in a build that isn't the server's. The
+command line (`project/cli.test.ts`) and Vite (`packages/vite/tests/native-host.test.ts`) print them.
+
 ## Files
 
 | File | What it owns |
 | --- | --- |
+| `features/browser-globals/index.ts` | Browser globals a component reads while it renders, as warnings for the server's build |
 | `server/functions.ts` | Analysis of a server function module: endpoints, methods, parameters, errors |
 | `server/generate.ts` | The client facade of a module, and the barrel's declarations |
 | `server/functions.test.ts` | Analysis, facades, declarations and errors, compared with the old compiler |

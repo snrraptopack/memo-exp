@@ -44,6 +44,20 @@ describe('the command line', () => {
     expect(lines.join('\n')).toContain('Broken.tsx');
   });
 
+  it('prints what a server render would fail on, and still checks the application', async () => {
+    write('wide/src/main.ts', `import { mount } from '@memoized-dom/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write('wide/src/Page.tsx', 'export function Page() {\n  return <p>{window.innerWidth}</p>;\n}\n');
+    write('wide/server.ts', `import { serve } from '@memoized-dom/server';\nimport { Page } from './src/Page';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(Page);\nexport default app;\n`);
+    write('wide/server/define.ts', `import { createDefine } from '@memoized-dom/server';\nexport const define = createDefine();\n`);
+    const lines: string[] = [];
+    const command = parseArguments(['check', 'src/main.ts', '--server', 'server.ts', '--server-folder', 'server'], join(root, 'wide'));
+    expect(await run(command as never, (line) => lines.push(line))).toBe(0);
+    const warnings = lines.filter((line) => line.startsWith('memo-dom: warning:'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('`window` is read while Page renders');
+    expect(warnings[0]).toEndWith('(./src/Page.tsx:2:14)');
+  });
+
   it('builds a client into its output folder, with source maps', async () => {
     const command = parseArguments(['build', 'src/App.tsx', '--out', 'dist'], root);
     if (typeof command === 'string') throw new Error(command);

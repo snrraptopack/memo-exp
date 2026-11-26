@@ -23,6 +23,25 @@ export class CompileError extends Error {
   }
 }
 
+/**
+ * Something that compiles but will likely go wrong at run time. The program is still built; a tool
+ * prints it with its place, as it would an error (`CompiledModules.warnings`).
+ */
+export interface CompileWarning {
+  /** What is wrong, without a prefix or the place. */
+  readonly message: string;
+  /** The module, by its key in the modules given. */
+  readonly path: string;
+  /** One-based line and column in the authored text. */
+  readonly line: number;
+  readonly column: number;
+}
+
+/** A warning as every tool prints it, written as a `CompileError`'s message is. */
+export function formatWarning(warning: CompileWarning): string {
+  return `memo-dom: warning: ${warning.message} (${warning.path}:${warning.line}:${warning.column})`;
+}
+
 /** One-based line and column of a UTF-16 offset. */
 export function locate(source: string, offset: number): { line: number; column: number } {
   let line = 1;
