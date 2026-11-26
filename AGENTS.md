@@ -54,7 +54,16 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 
 ## How to work
 
-- Edit files with your editor tools, not with `sed`, scripts or shell redirection.
+- Edit files with your editor tools (Read, Edit, Write). Do not edit files with Node,
+  Bun, Python, `sed`, other scripts or shell redirection when the editor tools can make
+  the change, which is nearly always: any change that needs reading the code, a
+  judgement or a different edit per place.
+  - The one exception is a purely mechanical change repeated across many files, such
+    as the same import rewritten in hundreds of files, where editing each by hand
+    would cost far more and add nothing. There a one-off script is the right tool.
+  - Keep that script outside the repository, and make it do only the mechanical
+    part. Read its whole diff (`git diff`) before committing, and make every change
+    that needs judgement by hand with the editor tools.
 - The user's machine is slow and low on memory. Do not run the full root suite
   locally as a routine check; run the files you changed. The user allowed it for the
   Phase 10 acceptance work (`wiki/decisions.md`, 2026-11-06). Root tests import `dist`, so
