@@ -3,8 +3,7 @@
  * JSX children. Nested markup has already been read and masked by the body
  * scanner (element.ts); here each `_` mask is spliced back from `nested`.
  */
-import { parse, TokenKind as K } from 'yuku-parser';
-import type { IfStatement, Node, SequenceExpression } from 'yuku-parser';
+import { parse, TokenKind as K, type IfStatement, type Node, type SequenceExpression } from 'yuku';
 import {
   childExpression, childStatements, closingDelimiter, firstError, hasError, isMarkupOpening, type HostFragment,
 } from '../host';
@@ -28,8 +27,8 @@ export function separateSibling(at: number): Repair[] {
   return [{ kind: 'insert', at, text: SIBLING_SPACE }];
 }
 
-/** The host's message when two statements share a line with no `;` between them. */
-const JOINED_STATEMENTS = 'Expected a semicolon or an implicit semicolon after a statement';
+/** The host's message when two statements share a line with no `;` between them (yuku 0.28). */
+const JOINED_STATEMENTS = "Expected ';' after the statement";
 
 interface Child<View> {
   readonly view: View;

@@ -10,8 +10,9 @@
  * A name that is not listed is unknown and keeps the general observation. A name
  * the module itself gives another meaning (`redefinedNames`) is unknown there too.
  */
-import type { Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
+import { walk } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 
 export interface MethodFact {
   readonly kind: 'copy' | 'read' | 'edit';
@@ -71,7 +72,7 @@ export function redefinedNames(module: Module): ReadonlySet<string> {
     else if (is.Literal(key as never) && typeof (key as { value: unknown }).value === 'string') names.add((key as { value: string }).value);
   };
 
-  walk(module.ast, {
+  walk(module.program, {
     enter(node) {
       if (is.MethodDefinition(node) && !node.computed) {
         add(node.key);

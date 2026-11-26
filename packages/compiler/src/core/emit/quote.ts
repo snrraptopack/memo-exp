@@ -2,11 +2,10 @@
  * Generated code written as code. `statements('$$el.onclick = $$handler;',
  * { el, handler })` parses the snippet once, copies it, and puts the given nodes
  * where `$$name` identifiers stand. This keeps emitters readable; the nodes are
- * still new AST, printed by yuku-codegen (`print.ts`).
+ * still new AST, printed by yuku (`print.ts`).
  */
-import { b, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, parse, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 
 /** A hole: an AST node, or a string for an identifier. */
 export type Hole = Node | string;

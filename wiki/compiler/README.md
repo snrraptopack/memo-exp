@@ -64,16 +64,16 @@ is spread over several passes, and facts are keyed by AST nodes, so 31
 ```
 source text
   → parse     core/parse                       pick the language (js, jsx, ts, tsx)
-  → resolve   core/resolve                     yuku-analyzer: bindings, references, writes, captures, imports
+  → resolve   core/resolve                     a yuku Project: bindings, references, writes, captures, imports
   → graph     core/graph + features/*/classify one node per binding, effect, handler and render site
   → plan      core/plan  + features/*/plan     the render plan: regions and sites
   → optimize  optimize/*                       swap a general plan for a proven faster one
-  → emit      core/emit  + features/*/dom|ssr  new AST → yuku-codegen → code and source map
+  → emit      core/emit  + features/*/dom|ssr  new AST → yuku print → code and source map
 ```
 
 Rules for the whole pipeline:
 
-1. **The authored AST is never edited.** yuku-analyzer's model is a snapshot of
+1. **The authored AST is never edited.** yuku's semantic model is a snapshot of
    the source, so an edit would make every later query wrong. Later stages build
    new nodes.
 2. **Each stage takes the previous stage's result and returns its own.** There is

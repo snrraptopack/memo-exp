@@ -1,6 +1,6 @@
 /** Native lazy selectors, with independently retained branch templates. */
-import { is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type {
   ConditionalBranch, ConditionalSelection, FunctionScoped, ProgramStep, Site, Template,
 } from '../../core/plan/model';

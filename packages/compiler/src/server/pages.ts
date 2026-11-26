@@ -20,9 +20,8 @@
  * contract, which the application decides (`page-inputs.ts`). Ported from the old compiler's
  * `server-pages.ts` (last at `d6e678b`), with its errors.
  */
-import { is, walk } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { walk, parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { CompileError } from '../core/diagnostics';
 import { identifierUses, type IdentifierUse } from '../core/resolve/identifier-uses';
 import { directoryOf, joinPath, relativeModule } from '../core/resolve/imports';

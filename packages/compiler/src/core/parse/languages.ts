@@ -13,7 +13,7 @@
  * (`packages/jsx-plus`) is built in, as JSX is: every entry point reads it with no option
  * (`built-in.ts`). The `languages` option adds other languages.
  */
-import { langFromPath, type SourceLang } from 'yuku-parser';
+import type { SourceLang } from 'yuku';
 import { CompileError, locate } from '../diagnostics';
 import { BUILT_IN_LANGUAGES } from './built-in';
 import { UNEDITED, type TextOrigin } from './text-edits';
@@ -79,6 +79,15 @@ export function languageOf(path: string, languages: readonly SourceLanguage[] | 
 /** Every extension the languages own, the given ones first, then the built-in ones (`.auwla`). */
 export function languageExtensions(languages: readonly SourceLanguage[] | undefined): readonly string[] {
   return readLanguages(languages).flatMap((language) => language.extensions);
+}
+
+/** The language yuku reads a file in, by its extension, as TypeScript names them. */
+function langFromPath(path: string): SourceLang {
+  if (/\.d\.[cm]?ts$/.test(path)) return 'dts';
+  if (path.endsWith('.tsx')) return 'tsx';
+  if (/\.[cm]?ts$/.test(path)) return 'ts';
+  if (path.endsWith('.jsx')) return 'jsx';
+  return 'js';
 }
 
 /** The text the parser reads for a module, the language it reads it as, and where that text came from. */

@@ -11,9 +11,10 @@
  *
  * An unlisted method, or one the module redefines, keeps the general observation.
  */
-import type { Module } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
+import type { Module } from '../core/syntax';
 import { intrinsicTag, unwrap } from '../core/plan/jsx';
 import type { ComponentPlan, MemoGroupPlan, ModulePlan, MutationPlan, SharedOwnerPlan } from '../core/plan/model';
 import type { BindingNode, SemanticGraph } from '../core/graph';
@@ -63,7 +64,7 @@ function holdsOnlyNodes(module: Module, node: BindingNode): boolean {
   if (node.kind !== 'Ref' || name === undefined || binding.declarations.length !== 1 || !declaredEmpty(module, name)) return false;
   if (binding.references.some((reference) => reference.isWrite)) return false;
 
-  return module.findAll('JSXAttribute').every((attribute) => {
+  return findAll(module.program, 'JSXAttribute').every((attribute) => {
     if (!is.JSXIdentifier(attribute.name) || attribute.name.name !== 'ref' || !is.JSXExpressionContainer(attribute.value)) return true;
     const value = attribute.value.expression;
     const mentions = binding.references.some((reference) => reference.node.start >= value.start && reference.node.end <= value.end);

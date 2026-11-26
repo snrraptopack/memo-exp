@@ -6,9 +6,9 @@
  * input is still loading (or failed), the result is a `Waiting` value instead.
  * Reads of the payload become `$value(x)`.
  */
-import type { Binding, Module } from 'yuku-analyzer';
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement, VariableDeclarator } from 'yuku-parser';
+import { type Binding, b, type Expression, type Node, type Statement, type VariableDeclarator, walk } from 'yuku';
+import { is } from 'yuku/utils';
+import { type Module, findAll, isNamed } from '../../src/core/syntax';
 import { blockThunk, constDeclaration, identifier, member, runtimeCall, thunk } from './ast';
 import type { ClosureCells } from './closures';
 import { enclosingFunction, Reads } from './reads';
@@ -41,7 +41,7 @@ export function isDataCall(module: Module, node: Node, name: string): boolean {
   const binding = module.referenceOf(node.callee)?.binding;
   const declaration = binding?.declarations[0];
   const specifier = declaration && module.parentOf(declaration);
-  if (!is.ImportSpecifier(specifier) || !is.Identifier(specifier.imported, name)) return false;
+  if (!is.ImportSpecifier(specifier) || !isNamed(specifier.imported, name)) return false;
 
   const imported = module.parentOf(specifier);
   return is.ImportDeclaration(imported) && imported.source.value === '@memoized-dom/data';
@@ -60,7 +60,7 @@ export interface SourceUses {
 export function sourceUses(module: Module): SourceUses {
   const direct = new Set<Node>();
 
-  for (const call of module.findAll('CallExpression')) {
+  for (const call of findAll(module.program, 'CallExpression')) {
     if (isDataCall(module, call, '$track') && call.arguments[0]) {
       direct.add(call.arguments[0]);
     }
@@ -124,7 +124,7 @@ export function sourceUses(module: Module): SourceUses {
       if (definition.references.some((reference) => reference.isWrite)) {
         return ordinary;
       }
-      const fn = new Reads(definition.module).functionOf(definition);
+      const fn = new Reads(definition.file).functionOf(definition);
       let parameter: Node | undefined = fn?.params[index];
 
       if (is.AssignmentPattern(parameter)) {
@@ -135,7 +135,7 @@ export function sourceUses(module: Module): SourceUses {
         return ordinary;
       }
 
-      const binding = definition.module.bindingOf(parameter);
+      const binding = definition.file.bindingOf(parameter);
 
       if (binding === null || seen.has(binding)) {
         return ordinary;
@@ -153,7 +153,7 @@ export function sourceUses(module: Module): SourceUses {
       // A mixed-use parameter still needs the handle for $track, while its
       // payload reads keep the caller's readiness guard in place.
       for (const use of uses) {
-        const reached = use.isWrite ? ordinary : examine(binding.module, use.node, next);
+        const reached = use.isWrite ? ordinary : examine(binding.file, use.node, next);
 
         result.raw ||= reached.raw;
         result.payload ||= reached.payload;
@@ -229,7 +229,7 @@ function passesOn(module: Module, value: Node, parent: Node): boolean {
  */
 export function statusInput(
   binding: Binding, value: Expression, roots: Node[], rawUses: SourceUses,
-  reads = new Reads(binding.module), skip: Node[] = [],
+  reads = new Reads(binding.file), skip: Node[] = [],
 ): Expression {
   const uses = reads.referencesInside(roots, undefined, skip).get(binding) ?? [];
   const statusOnly = uses.length > 0 && uses.every((use) => rawUses.status.has(use.node));
@@ -565,11 +565,11 @@ function unwrapOptionalChain(module: Module, chain: Extract<Node, { type: 'Chain
  */
 export function buildModuleMemos(module: Module, rawUses: SourceUses): void {
   const builder = new ModuleMemos(module, rawUses);
-  builder.planBuilders(module.ast.body);
-  for (const statement of module.ast.body) builder.visit(statement);
-  const body = module.ast.body.flatMap((statement) => builder.aroundInModule(statement));
-  module.ast.body = body as typeof module.ast.body;
-  for (const fn of module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+  builder.planBuilders(module.program.body);
+  for (const statement of module.program.body) builder.visit(statement);
+  const body = module.program.body.flatMap((statement) => builder.aroundInModule(statement));
+  module.program.body = body as typeof module.program.body;
+  for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
     if (!is.BlockStatement(fn.body) || findAll(fn.body, ['JSXElement', 'JSXFragment']).length > 0) continue;
     const statements = fn.body.body;
     for (const statement of statements) {
@@ -820,9 +820,9 @@ class ModuleMemos {
 
   /** A native assignment target preserves logical assignments, patterns and update results. */
   rewriteWrites(): void {
-    this.module.walk({
-      Identifier: (_node, ctx) => {
-        const reference = ctx.reference;
+    walk(this.module.program, {
+      Identifier: (node, ctx) => {
+        const reference = this.module.referenceOf(node);
         if (!reference?.binding || !reference.isWrite) return;
         const target = this.targets.get(reference.binding);
         if (!target) return;
@@ -1000,19 +1000,19 @@ export function prepareModuleReads(
   // each nested access, while leaving the final value available for forwarding.
   // An optional chain cannot be split by a call around its receiver, so a
   // chain that needs this runs link by link through `$chain` instead.
-  for (const chain of module.findAll('ChainExpression')) {
+  for (const chain of findAll(module.program, 'ChainExpression')) {
     unwrapOptionalChain(module, chain);
   }
 
   // A call can return a handle too (`map.get('user').name`, `sources[0]().name`), which compiled
   // code reads through as it would any source, waiting while it loads (`$when`).
-  for (const member of module.findAll('MemberExpression')) {
+  for (const member of findAll(module.program, 'MemberExpression')) {
     if ((is.MemberExpression(member.object) || is.CallExpression(member.object)) && !hasOptionalLink(member.object)) {
       member.object = runtimeCall('$value', [member.object]);
     }
   }
 
-  module.walk({
+  walk(module.program, {
     ReturnStatement(node) {
       const expression = node.argument;
       const owner = enclosingFunction(module, node);
@@ -1039,8 +1039,8 @@ export function prepareModuleReads(
       node.argument = runtimeCall('$spread', [waitForExpression(node.argument, readsOf)]);
     },
 
-    Identifier(_node, ctx) {
-      const reference = ctx.reference;
+    Identifier(node, ctx) {
+      const reference = module.referenceOf(node);
       if (!reference?.binding || reference.inTypePosition || reference.isWrite) return;
       // Export specifiers name native live bindings. A payload-read wrapper
       // belongs at a consuming expression, never inside `export { local }`.
@@ -1060,7 +1060,7 @@ export function prepareModuleReads(
   // assignment a component rewrite moved has no reference any more. A local of the same name
   // only gets a report nobody reads.
   const moduleNames = new Set(module.bindings.filter((binding) => is.Program(binding.scope.node)).map((binding) => binding.name));
-  for (const assignment of findAll(module.ast, ['AssignmentExpression'])) {
+  for (const assignment of findAll(module.program, ['AssignmentExpression'])) {
     if (assignment.operator !== '=' || !is.Identifier(assignment.left) || !moduleNames.has(assignment.left.name)) continue;
     assignment.right = runtimeCall('$reassigned', [thunk(identifier(assignment.left.name)), assignment.right as Expression]);
   }
@@ -1070,7 +1070,7 @@ export function prepareModuleReads(
 export function rewriteDataImports(module: Module, runtimeUrl: string): void {
   const supported = new Set(['$fetch', '$read', '$track', '$forms', 'Group']);
 
-  module.ast.body = module.ast.body.flatMap((statement) => {
+  module.program.body = module.program.body.flatMap((statement) => {
     if (!is.ImportDeclaration(statement) || statement.source.value !== '@memoized-dom/data') return [statement];
 
     const reference = statement.specifiers.filter((specifier) => {

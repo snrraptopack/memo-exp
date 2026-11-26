@@ -12,9 +12,9 @@
  * rendering code. So does everything in a module with source readiness, whose reads
  * carry more than tracking.
  */
-import { is } from 'yuku-ast';
-import type { Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import type { ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
 import { functionValue } from '../core/resolve/functions';

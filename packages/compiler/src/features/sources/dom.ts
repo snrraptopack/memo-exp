@@ -1,5 +1,5 @@
 /** Authored payload edits use the same observer and publication as ordinary edits. */
-import type { Expression } from 'yuku-parser';
+import type { Expression } from 'yuku';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentSourcesPlan } from '../../core/plan/model';
 import { expression } from '../../core/emit/quote';

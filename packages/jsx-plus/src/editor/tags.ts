@@ -1,5 +1,5 @@
 import { JsxPlusError } from '../diagnostics';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import { isMarkupOpening } from '../host';
 import { MarkupContext } from '../markup/context';
 import { readElement, readOpeningTag } from '../markup/element';

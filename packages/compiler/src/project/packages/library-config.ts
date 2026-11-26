@@ -9,7 +9,7 @@
  */
 import { join, relative, resolve, sep } from 'node:path';
 import { readdirSync, realpathSync, statSync } from 'node:fs';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 
 export interface LibraryConfig {
   /** The file exporting the public API: the package's `.` import. */

@@ -21,8 +21,9 @@
  *   hidden prop `route:context`, which callers pass and elements never take as an attribute
  *   (`runtime/src/dom-props.ts`).
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { pathOf } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Module } from '../../core/resolve';
 import type { FunctionNode } from '../../core/resolve/functions';
@@ -71,7 +72,7 @@ export function lowerRouteModules(
     const lowering = new ModuleLowering(module, graph, known, splits, options);
     const text = lowering.run(links.filter((link) => link.module === module));
     if (text !== null) texts.set(module, text);
-    if (lowering.splits.length > 0) printed.set(module.path, lowering.splits);
+    if (lowering.splits.length > 0) printed.set(pathOf(module), lowering.splits);
   }
 
   return { texts, splits: printed };
@@ -195,7 +196,7 @@ class ModuleLowering {
       return node.start >= preparation.callback.start && node.end <= preparation.callback.end;
     });
 
-    for (const declaration of this.module.ast.body) {
+    for (const declaration of this.module.program.body) {
       if (!is.ImportDeclaration(declaration) || !String(declaration.source.value).startsWith('#server/')) continue;
       const unused = declaration.specifiers.every((specifier) => {
         const binding = this.module.bindingOf(specifier.local);
@@ -311,7 +312,7 @@ class ModuleLowering {
     }
 
     // Below a base, the link carries it (`base.ts`).
-    const base = routeBase(this.options.base, this.module.path);
+    const base = routeBase(this.options.base, pathOf(this.module));
     let href: string;
     if (target.options === null) {
       href = JSON.stringify(mountedPath(base, target.path));
@@ -409,7 +410,7 @@ class ModuleLowering {
 
     // One statement and no binding: a module-scope table would be state the compiler follows.
     // Below a base, the table mounts the router there before it matches anything (`base.ts`).
-    const base = routeBase(this.options.base, this.module.path);
+    const base = routeBase(this.options.base, pathOf(this.module));
     const mounted = base === null ? '' : `, ${JSON.stringify(base)}`;
     let text = `${this.#import('installRouteTable')}([${entries.join(', ')}]${mounted});\n`;
     // A client build prepares the first route before anything mounts, loading its split
@@ -441,7 +442,7 @@ class ModuleLowering {
     } else if (split !== undefined) {
       const key = JSON.stringify(split.key);
       // From this module, which holds the table, with the extension, so it names one module.
-      const specifier = JSON.stringify(relativeModule(this.module.path, split.target.path, true));
+      const specifier = JSON.stringify(relativeModule(pathOf(this.module), pathOf(split.target), true));
       const register = this.#import('registerRouteComponent');
       fields.push(`componentKey: ${key}`);
       fields.push(`moduleLoader: () => import(${specifier}).then((m) => ${register}(${key}, m[${JSON.stringify(split.exportName)}]))`);
@@ -474,7 +475,7 @@ class ModuleLowering {
   }
 
   #error(message: string, node: Node): CompileError {
-    return CompileError.at(message, this.module.path, this.module.source, node.start);
+    return CompileError.at(message, pathOf(this.module), this.module.source, node.start);
   }
 }
 

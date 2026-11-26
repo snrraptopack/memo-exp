@@ -1,7 +1,7 @@
 /** The key a module-level component is defined under (`wiki/compiler/components.md`, "Keys"). */
-import { is } from 'yuku-ast';
-import type { Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../syntax';
 
 /**
  * `./App.tsx#App`: the root id `mount()` gives the component, and what hot replacement matches a

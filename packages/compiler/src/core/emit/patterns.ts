@@ -1,6 +1,6 @@
 /** Binding patterns as emitted code needs them: their names, and as assignments. */
-import { b, is, walk } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import { b, walk, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { expression } from './quote';
 
 /** The names a binding pattern declares. A replaced target declares none. */

@@ -14,9 +14,9 @@
  * imported the module's helpers would load it eagerly and undo the code splitting. A read inside
  * code the compiler does not see, such as an npm package given the namespace, stays unobserved.
  */
-import { b, findAll, is } from 'yuku-ast';
-import type { Module } from 'yuku-analyzer';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, type Module } from '../core/syntax';
 import { DEFAULT_RUNTIME_PATH, type CompileModulesOptions } from '../options';
 import { Names } from '../core/emit/names';
 import { expression, statement } from '../core/emit/quote';
@@ -45,13 +45,13 @@ export function markNamespaceReads(plans: readonly ModulePlan[], resolved: Resol
   const properties = propertyReads(resolved);
 
   for (const { module: { module } } of plans) {
-    for (const member of module.findAll('MemberExpression')) {
+    for (const member of findAll(module.program, 'MemberExpression')) {
       if (readsThroughValue(module, member) && properties.mayRunCode(module, member)) {
         (member as Marked).observesNamespace = true;
       }
     }
     // `const { count } = kit` reads as much as `kit.count` does.
-    for (const declarator of module.findAll('VariableDeclarator')) {
+    for (const declarator of findAll(module.program, 'VariableDeclarator')) {
       if (is.ObjectPattern(declarator.id) && declarator.init !== null) {
         (declarator as Marked).observesNamespace = true;
       }

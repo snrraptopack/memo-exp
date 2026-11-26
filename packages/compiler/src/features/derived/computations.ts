@@ -1,6 +1,7 @@
 /** Initializers and body builders, kept separately from later takeover candidates. */
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { Binding, Module, Resolved } from '../../core/resolve';
 import { declaringRunner, isRuntimeBinding, runnerOf } from '../../core/resolve';
 import { lifecycleKind } from '../../core/resolve/ambient';
@@ -59,13 +60,13 @@ export function collectComputations(
       }
     }
 
-    for (const call of module.findAll(['CallExpression', 'NewExpression'])) {
+    for (const call of findAll(module.program, ['CallExpression', 'NewExpression'])) {
       const owner = runnerOf(module, call);
       const facts = queries.callFacts(module, call);
       for (const site of facts.writes) {
         const binding = site.binding;
         // A child invocation writing a parent's state does not rebuild the parent.
-        if (binding.module !== module || declaringRunner(module, binding) !== owner) continue;
+        if (binding.file !== module || declaringRunner(module, binding) !== owner) continue;
         const statement = bodyStatement(module, call, builderOwner(binding));
         if (statement === null || cannotReplay(module, statement)) continue;
         if (ownedBy(binding, statement)) continue;
@@ -84,7 +85,7 @@ export function collectComputations(
         const invoked = queries.inputsOf(summary.module, summary.fn.body);
         for (const site of [...summary.writes, ...invoked.writes]) {
           const binding = site.binding;
-          if (binding.module !== module || declaringRunner(module, binding) !== owner) continue;
+          if (binding.file !== module || declaringRunner(module, binding) !== owner) continue;
           const statement = bodyStatement(module, call, builderOwner(binding));
           if (statement === null || cannotReplay(module, statement)) continue;
           if (!ownedBy(binding, statement)) addBuilder(binding, statement, 'possible', true, 'runtime');
@@ -115,13 +116,13 @@ export function collectComputations(
       let checked = false;
 
       function collect(root: Node, certainty: BodyBuilder['certainty'] = 'definite') {
-        const inputs = queries.inputsOf(binding.module, root);
+        const inputs = queries.inputsOf(binding.file, root);
         if (certainty === 'definite') opaque ||= inputs.opaque;
         checked ||= inputs.opaque;
         for (const read of inputs.reads) {
           const dependency = read.binding ?? read.reference.binding;
           if (dependency === binding || seen.has(read.reference)) continue;
-          if (dependency !== null && dependency.module === binding.module && declaresInside(dependency, root)) continue;
+          if (dependency !== null && dependency.file === binding.file && declaresInside(dependency, root)) continue;
           seen.add(read.reference);
           reads.push(read);
         }
@@ -135,8 +136,8 @@ export function collectComputations(
         collect(declaration.id);
       }
       if (declaration !== null) {
-        const statement = binding.module.parentOf(declaration);
-        const loop = statement && binding.module.parentOf(statement);
+        const statement = binding.file.parentOf(declaration);
+        const loop = statement && binding.file.parentOf(statement);
         if ((is.ForOfStatement(loop) || is.ForInStatement(loop)) && loop.left === statement) collect(loop.right);
       }
       for (const builder of builders) {
@@ -180,10 +181,10 @@ function ownedBy(binding: Binding, statement: Node): boolean {
  */
 export function nestedVarStatement(binding: Binding): Node | null {
   const declarator = variableDeclaration(binding);
-  const declaration = declarator === null ? null : binding.module.parentOf(declarator);
+  const declaration = declarator === null ? null : binding.file.parentOf(declarator);
   if (!is.VariableDeclaration(declaration) || declaration.kind !== 'var') return null;
-  const statement = bodyStatement(binding.module, declaration, builderOwner(binding));
-  if (statement === null || statement === declaration || cannotReplay(binding.module, statement)) return null;
+  const statement = bodyStatement(binding.file, declaration, builderOwner(binding));
+  if (statement === null || statement === declaration || cannotReplay(binding.file, statement)) return null;
   // `export var x` is still at the top of its module.
   if (is.ExportNamedDeclaration(statement) && statement.declaration === declaration) return null;
   return statement;
@@ -244,9 +245,9 @@ function declaresInside(binding: Binding, node: Node): boolean {
 }
 
 function builderOwner(binding: Binding): Node | null {
-  const runner = declaringRunner(binding.module, binding);
+  const runner = declaringRunner(binding.file, binding);
   const declarator = variableDeclaration(binding);
-  const declaration = declarator === null ? null : binding.module.parentOf(declarator);
-  const block = declaration === null ? null : binding.module.parentOf(declaration);
+  const declaration = declarator === null ? null : binding.file.parentOf(declarator);
+  const block = declaration === null ? null : binding.file.parentOf(declaration);
   return is.VariableDeclaration(declaration) && declaration.kind !== 'var' && is.BlockStatement(block) ? block : runner;
 }

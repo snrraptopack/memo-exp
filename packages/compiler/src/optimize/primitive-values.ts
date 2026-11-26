@@ -1,7 +1,7 @@
 /** Primitive storage cannot own mutable aliases or need a child-value region. */
-import { is } from 'yuku-ast';
-import type { Binding } from 'yuku-analyzer';
-import type { Expression } from 'yuku-parser';
+import type { Binding, Expression } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
@@ -11,7 +11,7 @@ import type { Optimization } from '.';
 /** Every admitted initializer and successful store has a primitive result. */
 function staysPrimitive(node: BindingNode): boolean {
   const { binding } = node;
-  const module = binding.module;
+  const module = binding.file;
 
   if (node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') {
     return false;
@@ -94,8 +94,8 @@ function isModuleState(plan: ModulePlan, node: BindingNode): boolean {
 export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): ReadonlySet<Binding> {
   const module = plan.module.module;
 
-  if (plan.sourceFlow !== undefined || module.findAll('WithStatement').length > 0
-    || module.findAll('CallExpression').some((call) => {
+  if (plan.sourceFlow !== undefined || findAll(module.program, 'WithStatement').length > 0
+    || findAll(module.program, 'CallExpression').some((call) => {
       const callee = unwrap(call.callee);
       return is.Identifier(callee) && callee.name === 'eval';
     })) {

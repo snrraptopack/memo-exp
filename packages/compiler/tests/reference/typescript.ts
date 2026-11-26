@@ -10,8 +10,9 @@
  */
 import { API, JsxEmit, ModuleKind } from 'typescript/sync';
 import { ScriptTarget } from 'typescript/ast';
-import { findAll, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../src/core/syntax';
 
 /** One native compiler for the process, started on first use. */
 let api: API | undefined;

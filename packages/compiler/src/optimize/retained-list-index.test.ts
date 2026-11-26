@@ -11,7 +11,7 @@ function inspect(source: string) {
   const resolved = resolve([parseModule('./App.tsx', source)], {});
   const graph = classifyGraph(resolved);
   const plans = planModules(graph, graph.queries, graph.components);
-  return { graph, plans, ast: resolved.modules[0]!.module.ast };
+  return { graph, plans, ast: resolved.modules[0]!.module.program };
 }
 
 it('keeps the general plan and authored tree intact while selecting indexed slots', () => {

@@ -1,5 +1,5 @@
 /** Copy authored syntax, replacing only nodes explicitly named by the plan. */
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
 
 // Fresh trees retain their authored identities outside the AST. Later feature
 // replacements can then reach a callback already copied into another wrapper.
@@ -69,6 +69,20 @@ function clone<T>(value: T, replacements: ReadonlyMap<Node, Node>, applying: Set
   if (finished.has(value)) {
     finished.add(output);
   }
+  if (output.type === 'ChainExpression' && !isChainElement(output.expression)) {
+    // A rewrite inside a chain can leave no link of it at the top: `keepShortCircuits`
+    // (`features/sources/flow-dom.ts`) tests an optional link first, under a guard that keeps
+    // the chain. Nothing is left for the chain to cut short, and yuku's `print` accepts only a
+    // call or a member read in it, so its expression takes its place. `print` adds the
+    // parentheses that place needs. A generated expression has no span of its own (`quote.ts`),
+    // so it takes the chain's, and the source map still leads to the authored chain.
+    const expression = output.expression as { start: number; end: number };
+    if (expression.start === 0 && expression.end === 0) {
+      expression.start = output.start as number;
+      expression.end = output.end as number;
+    }
+    return expression as T;
+  }
   if (output.type === 'Property' && output.shorthand && output.value !== undefined) {
     const property = output.value as { type?: string; name?: string; left?: { type?: string; name?: string } };
     const target = property.type === 'AssignmentPattern' ? property.left : property;
@@ -81,6 +95,12 @@ function clone<T>(value: T, replacements: ReadonlyMap<Node, Node>, applying: Set
     origins.set(output, origin);
   }
   return output as T;
+}
+
+/** What a `ChainExpression` may hold: a call, a member read, or `x!` around one. */
+function isChainElement(value: unknown): boolean {
+  const type = (value as { type?: string } | null)?.type;
+  return type === 'CallExpression' || type === 'MemberExpression' || type === 'TSNonNullExpression';
 }
 
 /**

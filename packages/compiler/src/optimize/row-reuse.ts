@@ -21,9 +21,9 @@
  * Then the result can only change with the item, an edit below it, the index
  * when it is read, or a tracked read, which is what the runtime checks.
  */
-import type { Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import { isReactive, type SemanticGraph } from '../core/graph';
 import type { ModulePlan } from '../core/plan/model';
 import { importedDefinition } from '../core/resolve';

@@ -3,9 +3,9 @@
  * used the compiler's own answers, a wrong answer would be in both and every comparison would
  * agree (`wiki/compiler/testing.md`, "What agreement cannot catch").
  */
-import type { Module } from 'yuku-analyzer';
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../../src/core/syntax';
 
 /**
  * Methods of arrays, strings, maps, sets and numbers that never change their receiver
@@ -38,7 +38,7 @@ function ownMethodNames(module: Module): Set<string> {
     if (!computed && is.Identifier(key)) names.add(key.name);
     if (is.Literal(key) && typeof key.value === 'string') names.add(key.value);
   };
-  module.walk({
+  walk(module.program, {
     MethodDefinition: (node) => add(node.key, node.computed),
     Property: (node) => {
       if (is.Function(node.value) || node.method) add(node.key, node.computed);

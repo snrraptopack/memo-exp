@@ -13,9 +13,9 @@
  * from the router, and the branch it picks shows one value site, a component element. Anything
  * else keeps the general path.
  */
-import { is, walk } from 'yuku-ast';
-import type { Binding, Module } from 'yuku-analyzer';
-import type { Expression, Node } from 'yuku-parser';
+import { walk, type Binding, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import type { Module } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import type { ComponentPlan, ConditionalBranch, ConditionalSite, ModulePlan, Site, TextSite } from '../core/plan/model';
 import { intrinsicTag, unwrap } from '../core/plan/jsx';

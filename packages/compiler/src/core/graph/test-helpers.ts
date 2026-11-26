@@ -8,12 +8,12 @@ export function inspect(source: string, modules: Record<string, string> = {}) {
   const files = { './App.tsx': source, ...modules };
   const parsed = Object.entries(files).map(([path, text]) => parseModule(path, text));
   const resolved = resolve(parsed, {});
-  const before = resolved.modules.map((entry) => JSON.stringify(entry.module.ast));
+  const before = resolved.modules.map((entry) => JSON.stringify(entry.module.program));
   const graph = classifyGraph(resolved);
 
   function node(name: string, path = './App.tsx', occurrence = 0): BindingNode {
     const matches = [...graph.bindings.values()].filter((entry) => {
-      return entry.binding.name === name && entry.binding.module.path === path;
+      return entry.binding.name === name && entry.binding.file.path === path;
     });
     const found = matches[occurrence];
     if (found === undefined) throw new Error(`missing test binding ${path}:${name}:${occurrence}`);

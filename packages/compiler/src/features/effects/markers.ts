@@ -8,7 +8,8 @@
  * A module that declares or assigns its own `$effect` has an ordinary function of that name
  * (`lifecycleKind`, `core/resolve/ambient.ts`), which may be used however it likes.
  */
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
+import { unresolvedReferences } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Resolved } from '../../core/resolve';
 
@@ -18,7 +19,7 @@ const MARKERS = new Set(['$effect', '$cleanup']);
 export function checkLifecycleMarkers(resolved: Resolved): void {
   for (const entry of resolved.modules) {
     const module = entry.module;
-    const unresolved = module.unresolvedReferences.filter((reference) => {
+    const unresolved = unresolvedReferences(module).filter((reference) => {
       return !reference.inTypePosition && MARKERS.has(reference.name);
     });
     // Code that assigns the global itself has a function of that name, not the marker.

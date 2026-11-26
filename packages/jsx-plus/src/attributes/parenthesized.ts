@@ -36,7 +36,7 @@ export function parenthesizedAttribute(reader: AttributeReader): AttributeValue 
     const tokens = result.tokens;
     // Once yuku reports the missing `)`, every later token is recovery guesswork.
     const missingParen = result.diagnostics.find((entry) => entry.severity === 'error'
-      && (/Expected '\)'/.test(entry.message) || /in parenthesized expression/.test(entry.message)));
+      && (/Expected '\)'/.test(entry.message) || /in the parenthesized expression/.test(entry.message)));
     const open: number[] = [];
 
     for (let index = 0; index < tokens.length; index++) {

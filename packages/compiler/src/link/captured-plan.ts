@@ -1,5 +1,6 @@
 /** Plan captured exports separately from the bindings their expressions originally read. */
-import type { Binding, Export, Module } from 'yuku-analyzer';
+import type { Binding, Export } from 'yuku';
+import type { Module } from '../core/syntax';
 import { Names } from '../core/emit/names';
 import type { CapturedValuePlan, ModulePlan } from '../core/plan/model';
 import { namespaceModule, openNamespaces, type Resolved } from '../core/resolve';
@@ -17,12 +18,12 @@ export function planCapturedValues(plans: readonly ModulePlan[], resolved: Resol
       return planned;
     }
 
-    const owner = byModule.get(exported.module)!;
-    let scope = names.get(exported.module);
+    const owner = byModule.get(exported.file)!;
+    let scope = names.get(exported.file);
     if (scope === undefined) {
-      scope = new Names(exported.module);
+      scope = new Names(exported.file);
       for (const read of owner.sharedReads.values()) {
-        if (read.binding.binding.module !== exported.module) {
+        if (read.binding.binding.file !== exported.file) {
           continue;
         }
         scope.reserve(read.name);
@@ -30,7 +31,7 @@ export function planCapturedValues(plans: readonly ModulePlan[], resolved: Resol
           scope.reserve(read.observer);
         }
       }
-      names.set(exported.module, scope);
+      names.set(exported.file, scope);
     }
 
     planned = {
@@ -82,9 +83,9 @@ export function planCapturedValues(plans: readonly ModulePlan[], resolved: Resol
 
   const exports = new Map<Module, CapturedValuePlan[]>();
   for (const value of captures.values()) {
-    const values = exports.get(value.exported.module) ?? [];
+    const values = exports.get(value.exported.file) ?? [];
     values.push(value);
-    exports.set(value.exported.module, values);
+    exports.set(value.exported.file, values);
   }
 
   return linked.map((plan) => {

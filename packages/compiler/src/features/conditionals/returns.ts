@@ -2,8 +2,8 @@
  * A component body's returns, as a plan for its selector; never edits authored
  * syntax (`conditionals-and-lists.md`, "Early returns").
  */
-import { b, is, walk } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { FunctionScoped, ProgramStep } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import type { ReturnTail } from './plan';

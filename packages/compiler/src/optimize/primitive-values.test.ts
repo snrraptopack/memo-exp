@@ -1,6 +1,6 @@
 /** Every omitted slot/root needs an invariant over initialization and all writes. */
 import { expect, it } from 'bun:test';
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
 import { classifyGraph } from '../core/graph/classify';
 import { parseModule } from '../core/parse';
 import { planModules } from '../core/plan';
@@ -48,7 +48,7 @@ it('preserves the general plan and syntax while specializing local sites and roo
     let value = 0;
     return <button onClick={() => value++}>{value}</button>;
   }`);
-  const before = JSON.stringify(module.ast);
+  const before = JSON.stringify(module.program);
   const general = [...plan.components.values()][0]!;
   const optimized = primitiveValues.match(plan, graph)!;
   const fast = [...optimized.components.values()][0]!;
@@ -60,7 +60,7 @@ it('preserves the general plan and syntax while specializing local sites and roo
   expect(fast.writes).toBe(general.writes);
   expect(fast.mutations).toBe(general.mutations);
   expect(fast.siteInputs).toBe(general.siteInputs);
-  expect(JSON.stringify(module.ast)).toBe(before);
+  expect(JSON.stringify(module.program)).toBe(before);
 });
 
 it('uses binding identity in branches and stored views, retaining props and shadowed values', () => {

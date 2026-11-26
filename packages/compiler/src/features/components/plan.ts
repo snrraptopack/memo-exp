@@ -1,6 +1,6 @@
 /** Component calls share value slots with stored JSX and list rows. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { attributeName, intrinsicTag, jsxAttributeName } from '../../core/plan/jsx';
 
 export type ComponentCall = Extract<Node, { type: 'JSXElement' }>;

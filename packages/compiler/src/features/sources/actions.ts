@@ -1,6 +1,7 @@
 /** Validate framework actions reached by setup, without treating callbacks as calls. */
-import { is, walk } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { SemanticGraph } from '../../core/graph';
 import type { Module, ResolvedModule } from '../../core/resolve';
@@ -59,11 +60,11 @@ export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModul
     } });
   };
 
-  for (const statement of entry.module.ast.body) {
+  for (const statement of entry.module.program.body) {
     visit(statement, entry.module, new Set());
   }
 
-  for (const fn of entry.module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+  for (const fn of findAll(entry.module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
     if (!components.has(fn) || fn.body === null) {
       continue;
     }

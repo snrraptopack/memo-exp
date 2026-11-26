@@ -1,6 +1,7 @@
 /** Readiness follows authored control flow, using the shared dependency queries. */
-import { findAll, is, walk } from 'yuku-ast';
-import type { Expression, Node, Statement, VariableDeclarator } from 'yuku-parser';
+import { walk, type Expression, type Node, type Statement, type VariableDeclarator } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import type { InputQueries } from '../../core/graph/inputs';
 import type { SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
@@ -21,11 +22,11 @@ export function hasSourceFlow(graph: SemanticGraph): boolean {
 
 /** Whether the module calls `$fetch`, `$read` or `$track`. */
 function usesDataApi(module: Module): boolean {
-  return module.findAll('CallExpression').some((call) => dataApi(module, call.callee) !== null);
+  return findAll(module.program, 'CallExpression').some((call) => dataApi(module, call.callee) !== null);
 }
 
 function holdsMarkup(module: Module): boolean {
-  return module.findAll(['JSXElement', 'JSXFragment']).length > 0;
+  return findAll(module.program, ['JSXElement', 'JSXFragment']).length > 0;
 }
 
 export function planSourceFlow(
@@ -57,11 +58,11 @@ export function planSourceFlow(
   const guards = new Map<Expression, SourceInputPlan>();
   const retained = new Map<Expression, SourceInputPlan>();
   const patterns = new Map<VariableDeclarator, SourceInputPlan>();
-  const groups = module.findAll('JSXElement').filter((element) => {
+  const groups = findAll(module.program, 'JSXElement').filter((element) => {
     return dataExport(module, element.openingElement.name) === 'Group';
   });
 
-  const calls = module.findAll('CallExpression').flatMap((call) => {
+  const calls = findAll(module.program, 'CallExpression').flatMap((call) => {
     const api = dataApi(module, call.callee);
 
     return api === '$read' || api === '$fetch' ? [{ call, read: api === '$read' }] : [];
@@ -70,7 +71,7 @@ export function planSourceFlow(
   const moduleSources: { declaration: VariableDeclarator; call: Expression }[] = [];
   const suspends = new Map<Extract<Node, { type: 'JSXElement' }>, readonly Node[]>();
 
-  for (const element of module.findAll('JSXElement')) {
+  for (const element of findAll(module.program, 'JSXElement')) {
     const suspended = element.openingElement.attributes.some((attribute) => {
       return is.JSXAttribute(attribute) && is.JSXIdentifier(attribute.name) && attribute.name.name === 'suspend';
     });
@@ -87,7 +88,7 @@ export function planSourceFlow(
   const bindingBuilders = new Map<BindingNode, Node[]>();
 
   for (const binding of graph.bindings.values()) {
-    if (binding.binding.module !== module) {
+    if (binding.binding.file !== module) {
       continue;
     }
 
@@ -160,7 +161,7 @@ export function planSourceFlow(
     guards.set(root, inputs);
   };
 
-  for (const declaration of module.findAll('VariableDeclarator')) {
+  for (const declaration of findAll(module.program, 'VariableDeclarator')) {
     if (declaration.init === null || is.Function(unwrap(declaration.init))) {
       continue;
     }
@@ -198,7 +199,7 @@ export function planSourceFlow(
     }
   }
 
-  for (const returned of module.findAll('ReturnStatement')) {
+  for (const returned of findAll(module.program, 'ReturnStatement')) {
     const owner = runnerOf(module, returned);
 
     if (owner === null || !is.Function(owner) || components.has(owner) || owner.async || owner.generator) {
@@ -210,13 +211,13 @@ export function planSourceFlow(
     }
   }
 
-  for (const fn of module.findAll('ArrowFunctionExpression')) {
+  for (const fn of findAll(module.program, 'ArrowFunctionExpression')) {
     if (!is.BlockStatement(fn.body) && !components.has(fn) && !fn.async) {
       guard(fn.body);
     }
   }
 
-  for (const fn of module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+  for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
     if (components.has(fn) || !is.BlockStatement(fn.body)) {
       continue;
     }
@@ -239,7 +240,7 @@ export function planSourceFlow(
     }
   }
 
-  for (const branch of module.findAll(['IfStatement', 'ConditionalExpression', 'LogicalExpression'])) {
+  for (const branch of findAll(module.program, ['IfStatement', 'ConditionalExpression', 'LogicalExpression'])) {
     const owner = runnerOf(module, branch);
     const selectsReturn = is.IfStatement(branch) && owner !== null && components.has(owner)
       && findAll(branch, 'ReturnStatement').some((returned) => runnerOf(module, returned) === owner);
@@ -250,7 +251,7 @@ export function planSourceFlow(
     }
   }
 
-  for (const container of module.findAll('JSXExpressionContainer')) {
+  for (const container of findAll(module.program, 'JSXExpressionContainer')) {
     const parent = module.parentOf(container);
 
     if (is.JSXEmptyExpression(container.expression)) {
@@ -285,7 +286,7 @@ export function planSourceFlow(
     guard(container.expression);
   }
 
-  for (const element of module.findAll('JSXElement')) {
+  for (const element of findAll(module.program, 'JSXElement')) {
     if (groups.includes(element)) {
       continue;
     }
@@ -339,7 +340,7 @@ export function planSourceFlow(
     payloadReads.push(reference.node);
   }
 
-  for (const member of module.findAll('MemberExpression')) {
+  for (const member of findAll(module.program, 'MemberExpression')) {
     if (!is.Super(member.object) && reach.value(module, member.object)) {
       memberObjects.push(member.object);
     }
@@ -363,7 +364,7 @@ function suspensionInputs(module: Module, root: Node, queries: InputQueries): No
     for (const read of queries.inputsOf(module, part).reads) {
       const binding = read.binding ?? read.reference.binding;
 
-      if (binding === null || read.reference.module !== module || seen.has(binding)) {
+      if (binding === null || read.reference.file !== module || seen.has(binding)) {
         continue;
       }
 
@@ -482,7 +483,7 @@ function planInputs(
     const binding = read.binding ?? reference.binding;
     const position = reference.node;
 
-    if (binding === null || reference.module !== module) {
+    if (binding === null || reference.file !== module) {
       continue;
     }
 

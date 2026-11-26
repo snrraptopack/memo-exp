@@ -1,6 +1,6 @@
 /** Emit native short-circuit selection without evaluating an inactive branch. */
-import { b, findAll } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { findAll } from '../../core/syntax';
 import type { ConditionalSelection, FunctionScoped, ReturningGuard } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import { declarationAssignments, patternNames } from '../../core/emit/patterns';

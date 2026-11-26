@@ -1,4 +1,4 @@
-import { parse as parseYuku } from 'yuku-parser';
+import { parse as parseYuku } from 'yuku';
 import { performance } from 'node:perf_hooks';
 
 const component = (index) => `

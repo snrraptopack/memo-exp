@@ -18,9 +18,10 @@
  * ordinary position is unwrapped by `readSourceValue`, so it hands unknown
  * code the payload, never the handle.
  */
-import { is, walk } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
-import type { Binding, Module } from 'yuku-analyzer';
+import { walk, type Expression, type Node, type Binding } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
+import type { Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
@@ -116,8 +117,8 @@ export class SourceReach {
     const backend = backendModules(graph);
     for (const { module } of graph.resolved.modules) {
       this.#bindings.push(...module.bindings);
-      this.#everything ||= module.findAll('WithStatement').length > 0
-        || module.findAll('CallExpression').some((call) => is.Identifier(call.callee) && call.callee.name === 'eval');
+      this.#everything ||= findAll(module.program, 'WithStatement').length > 0
+        || findAll(module.program, 'CallExpression').some((call) => is.Identifier(call.callee) && call.callee.name === 'eval');
       // Backend code no render imports runs outside every render (`backendModules`): what it
       // imports from outside the graph (a server's `hono`, the tool's delivery) reaches no render.
       if (backend.has(module)) continue;
@@ -130,10 +131,10 @@ export class SourceReach {
       // and a CSS module's exports are class names. Before 2026-11-20 one stylesheet anywhere put
       // readiness code into every component of the app.
       const readsUnknown = hasComputedImport(module)
-        || module.findAll('ImportExpression').some((load) => !isRouteModuleLoad(module, load))
+        || findAll(module.program, 'ImportExpression').some((load) => !isRouteModuleLoad(module, load))
         || module.imports.some((imported) => {
           return !imported.typeOnly && imported.kind !== 'dynamic'
-            && imported.resolvedModule === null && !isFramework(imported.specifier)
+            && imported.resolvedFile === null && !isFramework(imported.specifier)
             && !isStylesheet(imported.specifier);
         });
 
@@ -144,7 +145,7 @@ export class SourceReach {
     }
 
     for (const { module } of graph.resolved.modules) {
-      for (const fn of module.findAll(FUNCTION_TYPES)) {
+      for (const fn of findAll(module.program, FUNCTION_TYPES)) {
         this.#modules.set(fn, module);
       }
 
@@ -162,7 +163,7 @@ export class SourceReach {
       // `export default app`, a route handler. Neither runs inside a render.
       if (backend.has(module)) continue;
 
-      for (const fn of module.findAll(FUNCTION_TYPES)) {
+      for (const fn of findAll(module.program, FUNCTION_TYPES)) {
         this.#invocations.set(fn, this.#invocationsOf(module, fn));
       }
 
@@ -233,10 +234,10 @@ export class SourceReach {
     const usesData = module.imports.some((imported) => !imported.typeOnly && isDataPackage(imported.specifier));
     if (usesData || module.bindings.some((binding) => this.#held.has(binding))) return false;
 
-    const roots = [module.ast, ...module.findAll(FUNCTION_TYPES)];
+    const roots = [module.program, ...findAll(module.program, FUNCTION_TYPES)];
     if (roots.some((root) => this.#readsHeld(module, root) || this.#mayWait(module, root))) return false;
 
-    return module.findAll('JSXElement').every((element) => {
+    return findAll(module.program, 'JSXElement').every((element) => {
       if (intrinsicTag(element) !== null) return true;
       const shown = this.#moduleOfTag(module, element);
       return shown !== null && this.freeOfSources(shown);
@@ -249,8 +250,8 @@ export class SourceReach {
     if (!is.JSXIdentifier(name)) return null;
     const binding = module.referenceOf(name)?.binding ?? null;
     if (binding === null) return null;
-    if (importOf(binding) === undefined) return binding.module;
-    return importedDefinition(binding)?.module ?? null;
+    if (importOf(binding) === undefined) return binding.file;
+    return importedDefinition(binding)?.file ?? null;
   }
 
   #solve(): void {
@@ -299,7 +300,7 @@ export class SourceReach {
         return false;
       }
 
-      if (imported.resolvedModule === null) {
+      if (imported.resolvedFile === null) {
         return !isFramework(imported.specifier);
       }
 
@@ -309,7 +310,7 @@ export class SourceReach {
     }
 
     // A value waits while a statement building it waits: it carries a readiness cell.
-    if (this.#builders.get(binding)?.some((statement) => this.waits(binding.module, statement))) {
+    if (this.#builders.get(binding)?.some((statement) => this.waits(binding.file, statement))) {
       return true;
     }
 
@@ -319,7 +320,7 @@ export class SourceReach {
       return this.#unknown;
     }
 
-    const module = binding.module;
+    const module = binding.file;
     const parent = module.parentOf(declaration);
 
     if ((is.Function(parent) || is.Class(parent)) && parent.id === declaration) {
@@ -514,7 +515,7 @@ export class SourceReach {
     }
 
     visiting.add(binding);
-    const module = binding.module;
+    const module = binding.file;
     const fn = module.parentOf(declaration);
 
     if (is.Function(fn)) {
@@ -875,7 +876,7 @@ export class SourceReach {
       }
     };
 
-    walk(module.ast, { enter: (node) => {
+    walk(module.program, { enter: (node) => {
       if (is.CallExpression(node) || is.NewExpression(node)) {
         if (this.#callee(module, node) === null && !this.#quiet(module, node)) {
           node.arguments.forEach((argument) => add(argument));
@@ -967,7 +968,7 @@ export class SourceReach {
 
     for (const reference of binding.references) {
       if (!reference.isWrite && !reference.inTypePosition) {
-        this.#use(reference.module, reference.node, invocations, visited);
+        this.#use(reference.file, reference.node, invocations, visited);
       }
     }
   }
@@ -1106,7 +1107,7 @@ export class SourceReach {
     }
 
     for (const reference of binding.references) {
-      const member = reference.module.parentOf(reference.node);
+      const member = reference.file.parentOf(reference.node);
 
       if (is.MemberExpression(member) && member.object === reference.node) {
         if (!member.computed && is.Identifier(member.property) && member.property.name !== key) {
@@ -1114,7 +1115,7 @@ export class SourceReach {
         }
 
         if (!member.computed) {
-          this.#use(reference.module, member, invocations, visited);
+          this.#use(reference.file, member, invocations, visited);
           continue;
         }
       }
@@ -1148,7 +1149,7 @@ function backendModules(graph: SemanticGraph): Set<Module> {
     for (const { module } of graph.resolved.modules) {
       if (backend.has(module)) continue;
       for (const imported of module.imports) {
-        const target = imported.resolvedModule;
+        const target = imported.resolvedFile;
         if (target !== null && backend.delete(target)) changed = true;
       }
     }
@@ -1166,7 +1167,7 @@ function exported(module: Module, binding: Binding): boolean {
   }
 
   return binding.references.some((reference) => {
-    const parent = reference.module.parentOf(reference.node);
+    const parent = reference.file.parentOf(reference.node);
     return is.ExportSpecifier(parent) || is.ExportDefaultDeclaration(parent);
   });
 }
@@ -1201,7 +1202,7 @@ function propertyKey(pattern: Extract<Node, { type: 'ObjectPattern' }>, declarat
 function evaluatesNothingUnknown(module: Module): boolean {
   let nothing = true;
 
-  walk(module.ast, { enter: (node, context) => {
+  walk(module.program, { enter: (node, context) => {
     if (is.CallExpression(node) || is.NewExpression(node) || is.MemberExpression(node)
       || is.TaggedTemplateExpression(node) || is.ThisExpression(node) || is.AwaitExpression(node)
       || is.YieldExpression(node) || is.ImportExpression(node)) {

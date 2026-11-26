@@ -1,6 +1,7 @@
 /** Restore ownership at authored exception boundaries; never add a try wrapper. */
-import { b, findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { b, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import { copy } from './copy';
 import type { Names } from './names';
 import { statement } from './quote';

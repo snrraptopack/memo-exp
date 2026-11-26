@@ -1,6 +1,6 @@
 /** The lexical activation retaining a declaration's native storage. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode } from '../graph';
 import { variableDeclaration } from '../graph/inputs';
 
@@ -10,7 +10,7 @@ export function storageOwner(binding: BindingNode): Node | null {
   if (declarator === null) {
     return runner;
   }
-  const module = binding.binding.module;
+  const module = binding.binding.file;
   const declaration = module.parentOf(declarator);
   // `var` belongs to the function activation even when declared inside a block.
   // Lexical declarations need the particular block activation that created them.

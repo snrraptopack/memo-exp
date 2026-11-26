@@ -2,7 +2,7 @@
  * Assemble feature facts without changing the resolved program.
  * Allocate nodes before connecting them so forward edges and cycles are ordinary.
  */
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
 import { declaringRunner, importedDefinition, isRuntimeBinding, isWrittenGlobal, runnerOf } from '../resolve';
 import type { Binding, Reference, Resolved, ResolvedModule } from '../resolve';
 import type {
@@ -71,7 +71,7 @@ export function buildGraph(
   function unresolvedRead(reference: Reference): UnresolvedNode {
     const existing = unresolved.get(reference);
     if (existing !== undefined) return existing;
-    const module = modules.get(reference.module);
+    const module = modules.get(reference.file);
     if (module === undefined) {
       throw new Error('memo-dom: graph read belongs to another resolved project');
     }

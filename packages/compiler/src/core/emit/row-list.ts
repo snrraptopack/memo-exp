@@ -10,8 +10,8 @@
  * the props object as its parameter, which the row's update assigns. A leaf that
  * destructures its props gets those names as locals, and the update assigns each.
  */
-import { b, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { ModulePlan, RowListPlan, Site, Template } from '../plan/model';
 import type { FunctionNode } from '../resolve/functions';
 import type { Names } from './names';

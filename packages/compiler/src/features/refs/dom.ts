@@ -1,6 +1,6 @@
 /** Assignable refs and forwarded callbacks share the runtime's ref contract. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { RefPlan } from '../../core/plan/model';
 import { copy, finishCopy } from '../../core/emit/copy';
 import { expression, stringLiteral } from '../../core/emit/quote';

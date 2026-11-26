@@ -159,6 +159,6 @@ describe('initial state and takeover', () => {
         if (!total) total = 1;
         return <button onClick={() => total++}>{total}</button>;
       }`);
-    expect(result.graph.resolved.modules.map((entry) => JSON.stringify(entry.module.ast))).toEqual(result.before);
+    expect(result.graph.resolved.modules.map((entry) => JSON.stringify(entry.module.program))).toEqual(result.before);
   });
 });

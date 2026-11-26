@@ -13,7 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import type { LinkedImport } from './native';
 
 /** Marks a file as ours to replace or remove. Anything else at that path is the author's. */

@@ -17,7 +17,7 @@ it('separates selector inputs from branch sites and retains authored identities'
   expect(component.siteInputs.get(branchSite.expression)).toEqual([node('count')]);
   expect(conditional.branches).toHaveLength(2);
   emitDom(plan, {});
-  expect(graph.resolved.modules.map((entry) => JSON.stringify(entry.module.ast))).toEqual(before);
+  expect(graph.resolved.modules.map((entry) => JSON.stringify(entry.module.program))).toEqual(before);
 });
 
 it('plans setup between returns as deferred segments of a selector program', () => {
@@ -40,7 +40,7 @@ it('plans setup between returns as deferred segments of a selector program', () 
   // Tests are selector inputs; branch markup and once-only setup are not.
   expect(component.siteInputs.get(program.expression)).toEqual([node('step')]);
   emitDom(plan, {});
-  expect(graph.resolved.modules.map((entry) => JSON.stringify(entry.module.ast))).toEqual(before);
+  expect(graph.resolved.modules.map((entry) => JSON.stringify(entry.module.program))).toEqual(before);
 });
 
 it('keeps returned markup that reads a block-local variable as a captured value', () => {

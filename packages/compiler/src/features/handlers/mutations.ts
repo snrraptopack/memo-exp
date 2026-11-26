@@ -1,13 +1,13 @@
 /** Direct member stores keep native evaluation and report each completed target. */
-import { b, findAll, is } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, type Expression, type Node, type Statement, type Binding } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { holdsPackageValue } from './package-values';
-import type { Binding } from 'yuku-analyzer';
 
 interface MutationEmitOptions {
   readonly keys?: ReadonlyMap<BindingNode, string>;

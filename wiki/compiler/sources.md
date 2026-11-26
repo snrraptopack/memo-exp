@@ -147,7 +147,7 @@ All paths below are under `packages/compiler/`. This is test code only.
   an undefined global.
 - A **source** is a `$fetch` call, a `$read` call, a GET server function call, or a
   call to a helper that returns one. The helper may be in the same module or
-  imported; `definition()` from `yuku-analyzer` finds it either way. The old
+  imported; yuku's `definition()` finds it either way. The old
   compiler missed same-module helpers.
 - Server functions that are not GET are actions. They are never sources, because a
   mutation must not run just because a component rendered

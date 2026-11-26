@@ -1,6 +1,7 @@
 /** Source identity follows values and bindings, independently of payload reads. */
-import { findAll, is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, isNamespaceImport } from '../../core/syntax';
 import type { BindingFacts, ReadFact } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { unwrap } from '../../core/plan/jsx';
@@ -66,18 +67,18 @@ function importedValue(module: Module, value: Node, seen = new Set<object>()): I
   if (definition !== null) {
     const name = definition.declarations[0];
 
-    return name === undefined ? null : importedValue(definition.module, name, seen);
+    return name === undefined ? null : importedValue(definition.file, name, seen);
   }
 
-  const imported = binding.module.imports.find((entry) => entry.local === binding && !entry.typeOnly);
+  const imported = binding.file.imports.find((entry) => entry.local === binding && !entry.typeOnly);
 
   if (imported !== undefined) {
-    if (imported.resolvedModule === null) {
-      return { specifier: imported.specifier, name: imported.isNamespace ? null : imported.name };
+    if (imported.resolvedFile === null) {
+      return { specifier: imported.specifier, name: isNamespaceImport(imported) ? null : imported.name };
     }
 
     if (imported.name !== null) {
-      return exportedValue(imported.resolvedModule, imported.name, seen);
+      return exportedValue(imported.resolvedFile, imported.name, seen);
     }
   }
 
@@ -87,7 +88,7 @@ function importedValue(module: Module, value: Node, seen = new Set<object>()): I
     return null;
   }
 
-  return importedValue(binding.module, declaration.init, seen);
+  return importedValue(binding.file, declaration.init, seen);
 }
 
 /** External package re-exports have no definition binding for yuku to follow. */
@@ -96,7 +97,7 @@ function exportedValue(module: Module, name: string, seen: Set<object>): Importe
   const declaration = definition?.declarations[0];
 
   if (definition != null && declaration !== undefined) {
-    return importedValue(definition.module, declaration, seen);
+    return importedValue(definition.file, declaration, seen);
   }
 
   const exported = module.exports.find((entry) => entry.name === name && entry.specifier !== null && !entry.typeOnly);
@@ -107,8 +108,8 @@ function exportedValue(module: Module, name: string, seen: Set<object>): Importe
 
   seen.add(exported);
 
-  if (exported.resolvedModule !== null && exported.fromName !== null) {
-    return exportedValue(exported.resolvedModule, exported.fromName, seen);
+  if (exported.resolvedFile !== null && exported.fromName !== null) {
+    return exportedValue(exported.resolvedFile, exported.fromName, seen);
   }
 
   return { specifier: exported.specifier!, name: exported.fromName };
@@ -224,7 +225,7 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
   const declaration = variableDeclaration(binding);
   const init = declaration?.init == null ? null : unwrap(declaration.init as Expression);
   return declaration?.id === binding.declarations[0] && is.CallExpression(init)
-    && importedValue(binding.module, init.callee)?.specifier === '@memoized-dom/data/internal';
+    && importedValue(binding.file, init.callee)?.specifier === '@memoized-dom/data/internal';
 }
 
 /**
@@ -314,7 +315,7 @@ export class SourceQueries {
   }
 
   readUse(read: ReadFact): SourceReadUse {
-    return this.#readUse(read.reference.module, read.reference.node, new Set());
+    return this.#readUse(read.reference.file, read.reference.node, new Set());
   }
 
   #readUse(module: Module, value: Node, seen: Set<Binding>): SourceReadUse {
@@ -369,7 +370,7 @@ export class SourceQueries {
       let payload = false;
 
       for (const use of uses) {
-        const reached = use.isWrite ? PAYLOAD_READ : this.#readUse(binding.module, use.node, next);
+        const reached = use.isWrite ? PAYLOAD_READ : this.#readUse(binding.file, use.node, next);
 
         handle ||= reached.handle;
         payload ||= reached.payload;
@@ -503,7 +504,7 @@ export class SourceQueries {
       return null;
     }
 
-    return this.#value(binding.module, declaration.init, next);
+    return this.#value(binding.file, declaration.init, next);
   }
 }
 
@@ -516,7 +517,7 @@ export function classifySources(initial: ReadonlyMap<Binding, BindingFacts>, que
 
     // An alias keeps its dependency edge to the source rather than becoming
     // another source root. A call or branch can create a new source instance.
-    const source = value !== null && !is.Identifier(value) && queries.sourceValue(binding.module, value) !== null;
+    const source = value !== null && !is.Identifier(value) && queries.sourceValue(binding.file, value) !== null;
 
     facts.set(binding, {
       ...fact,

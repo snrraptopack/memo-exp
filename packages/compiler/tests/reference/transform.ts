@@ -29,12 +29,24 @@
  * Destructured aliases follow the same memo rules. JavaScript evaluates the
  * native pattern once per input change, after its source is ready.
  */
-import { analyze, Analyzer, BindingFlags, type Binding, type Module, type Reference } from 'yuku-analyzer';
+import {
+  BindingFlags,
+  Project,
+  type Binding,
+  type Reference,
+  b,
+  walk,
+  parse,
+  print,
+  type BlockStatement,
+  type Expression,
+  type Node,
+  type Statement,
+  type VariableDeclarator,
+} from 'yuku';
+import { is } from 'yuku/utils';
+import { analyze, type Module, findAll, isNamed, unresolvedReferences } from '../../src/core/syntax';
 import { posix } from 'node:path';
-import { b, findAll, is, walk } from 'yuku-ast';
-import { generate } from 'yuku-codegen';
-import { parse } from 'yuku-parser';
-import type { BlockStatement, Expression, Node, Statement, VariableDeclarator } from 'yuku-parser';
 import { installedResolver, sourcesOfOutput } from '../harness/installed';
 import { lowerWithTypeScript } from './typescript';
 import { callOnlyReads, literalFields } from './syntax-rules';
@@ -126,7 +138,7 @@ function withAmbientDataImports(source: string, path: string): string {
   const module = analyze(source, { path });
   const names = new Set<string>();
   const written = new Set<string>();
-  for (const reference of module.unresolvedReferences) {
+  for (const reference of unresolvedReferences(module)) {
     if (!['$fetch', '$read', '$track', '$forms'].includes(reference.name) || reference.inTypePosition) continue;
     (reference.isWrite ? written : names).add(reference.name);
   }
@@ -164,22 +176,21 @@ export function toReferenceModules(sources: Readonly<Record<string, string>>, ru
     }
     return null;
   };
-  const analyzer = new Analyzer({ resolve });
+  const project = new Project({ resolve });
   // A namespace, an enum and `export =` have no JavaScript form. TypeScript itself lowers them
   // here (`typescript.ts`), so a mistake in the compiler's own lowering shows as a difference.
   // Routes join across modules, so they are lowered for the whole program at once (`routes.ts`).
   const lowered = lowerReferenceRoutes(lowerWithTypeScript(sources, resolve), resolve);
   const modules = Object.entries(lowered).map(([path, source]) => {
     const prepared = prepareReferenceModule(source, path);
-    return analyzer.setFile(path, prepared.source, { lang: 'tsx', sourceType: 'module' });
+    return [path, project.set(path, prepared.source, { lang: 'tsx', sourceType: 'module' })] as const;
   });
-  analyzer.link();
 
   // Every proof finishes before transforming any module. Readiness must never
   // inspect another file after the oracle has rewritten its authored syntax.
-  const uses = modules.map((module) => sourceUses(module));
-  return Object.fromEntries(modules.map((module, index) => {
-    return [module.path, transformReference(module, runtimeUrl, uses[index]!)];
+  const uses = modules.map(([, module]) => sourceUses(module));
+  return Object.fromEntries(modules.map(([path, module], index) => {
+    return [path, transformReference(module, runtimeUrl, uses[index]!)];
   }));
 }
 
@@ -203,7 +214,7 @@ function prepareReferenceModule(source: string, path: string): Module {
  * declares or assigns its own `$snapshot` keeps its function.
  */
 function prepareSnapshots(module: Module, path: string): Module {
-  const references = module.unresolvedReferences.filter((reference) => !reference.inTypePosition && reference.name === '$snapshot');
+  const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === '$snapshot');
   if (references.length === 0 || references.some((reference) => reference.isWrite)) {
     return module;
   }
@@ -214,11 +225,11 @@ function prepareSnapshots(module: Module, path: string): Module {
     call.arguments = [thunk(call.arguments[0] as Expression)];
   }
   // Re-analyze, so dependency and closure queries see the thunk's real boundary.
-  return analyze(generate(module.ast).code, { path });
+  return analyze(print(module.program).code, { path });
 }
 
 function transformReference(module: Module, runtimeUrl: string, rawUses: SourceUses): string {
-  const readCalls = module.findAll('CallExpression').filter((call) => isDataCall(module, call, '$read'));
+  const readCalls = findAll(module.program, 'CallExpression').filter((call) => isDataCall(module, call, '$read'));
   const boundPromises = new Map(readCalls.flatMap((call) => {
     const declarator = boundPromise(module, call);
     return declarator === null ? [] : [[call, declarator] as const];
@@ -248,7 +259,7 @@ function transformReference(module: Module, runtimeUrl: string, rawUses: SourceU
   rewriteDataImports(module, runtimeUrl);
 
   const header = `import { ${RUNTIME_EXPORTS.join(', ')} } from ${JSON.stringify(runtimeUrl)};\n`;
-  return lowerJsxAndTypes(header + generate(module.ast).code);
+  return lowerJsxAndTypes(header + print(module.program).code);
 }
 
 /**
@@ -294,7 +305,7 @@ function prepareDiscardedCalls(module: Module, path: string): Module {
   };
 
   let changed = false;
-  module.walk({
+  walk(module.program, {
     ExpressionStatement: (node) => {
       const call = node.expression;
       if (!is.CallExpression(call) || !is.Identifier(call.callee)) {
@@ -310,12 +321,12 @@ function prepareDiscardedCalls(module: Module, path: string): Module {
       changed = true;
     },
   });
-  return changed ? analyze(generate(module.ast).code, { path }) : module;
+  return changed ? analyze(print(module.program).code, { path }) : module;
 }
 
 /**
  * JSX becomes `$h(...)` calls and TypeScript is removed by Bun's transpiler.
- * `yuku-codegen` can strip types too, but it drops `enum` instead of converting
+ * yuku's `print` can strip types too, but it drops `enum` instead of converting
  * it, and JSX text whitespace must follow the standard rules exactly.
  */
 function lowerJsxAndTypes(code: string): string {
@@ -383,7 +394,7 @@ function prepareJsx(source: string): string {
       node.value.expression = toRefValue(node.value.expression);
     },
   });
-  return generate(program).code;
+  return print(program).code;
 }
 
 function toRefValue(value: Expression): Expression {
@@ -415,7 +426,7 @@ function toRefValue(value: Expression): Expression {
 
 /** A component is a capitalized function, with a block body, that contains JSX. */
 function findComponents(module: Module): FunctionNode[] {
-  const functions = module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+  const functions = findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
   return functions.filter((fn) => {
     const name = functionName(module, fn);
     if (name === undefined || !/^[A-Z]/.test(name)) return false;
@@ -666,7 +677,7 @@ class ComponentRewrite {
 
   private containsLifecycleCall(statement: Node, name: '$effect' | '$cleanup', visited = new Set<Node>()): boolean {
     return findAll(statement, 'CallExpression').some((call) => {
-      if (is.Identifier(call.callee, name) && !this.module.referenceOf(call.callee)?.binding) return true;
+      if (isNamed(call.callee, name) && !this.module.referenceOf(call.callee)?.binding) return true;
       if (!is.Identifier(call.callee)) return false;
       const binding = this.module.referenceOf(call.callee)?.binding;
       const fn = binding === null || binding === undefined ? undefined : this.reads.functionOf(binding);
@@ -678,7 +689,7 @@ class ComponentRewrite {
 
   /** A call of the ambient `$effect` / `$cleanup`, directly in this component's body. */
   private isLifecycleCall(call: Node, name: '$effect' | '$cleanup'): boolean {
-    if (!is.CallExpression(call) || !is.Identifier(call.callee, name)) return false;
+    if (!is.CallExpression(call) || !isNamed(call.callee, name)) return false;
     if (this.module.referenceOf(call.callee)?.binding) return false;
     return this.enclosingFunction(call) === this.component;
   }
@@ -919,7 +930,7 @@ class ComponentRewrite {
   }
 
   private buildRenderSites(): void {
-    this.module.walk({
+    walk(this.component, {
       JSXExpressionContainer: (node, ctx) => {
         if (is.JSXEmptyExpression(node.expression) || !shouldWaitAtAttribute(ctx.parent)) return;
         this.handledSites.add(node);
@@ -931,7 +942,7 @@ class ComponentRewrite {
         this.handledSites.add(node);
         node.argument = runtimeCall('$spread', [waitForExpression(node.argument, this.readsOf())]);
       },
-    }, this.component);
+    });
   }
 
   /**
@@ -940,7 +951,7 @@ class ComponentRewrite {
    * The arrow thunk preserves the original function's `this` and `arguments`.
    */
   private guardCallbackInvocations(): void {
-    const functions = this.module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+    const functions = findAll(this.module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
     for (const fn of functions) {
       if (fn === this.component || fn.async || fn.generator || fn.body === null) continue;
       // Generated code has no position: it reads as 0, which is inside a component that opens the file.
@@ -1184,7 +1195,7 @@ class ComponentRewrite {
    * `$cleanup(fn)` becomes `$ctx.cleanup(fn)`.
    */
   private buildLifecycleCalls(): void {
-    for (const call of this.module.findAll('CallExpression')) {
+    for (const call of findAll(this.module.program, 'CallExpression')) {
       if (this.isLifecycleCall(call, '$cleanup')) {
         this.lifecycleCalls.set(call, ctxCall('cleanup', call.arguments as Expression[]));
         continue;
@@ -1276,13 +1287,13 @@ class ComponentRewrite {
 
   /** Uses of slot bindings become `$sN.v`; lifecycle calls become runtime calls. */
   private rewriteUses(): void {
-    this.module.walk({
+    walk(this.component, {
       CallExpression: (node, ctx) => {
         const replacement = this.lifecycleCalls.get(node);
         if (replacement !== undefined) ctx.replace(replacement);
       },
       Identifier: (node, ctx) => {
-        const reference = ctx.reference;
+        const reference = this.module.referenceOf(node);
         const generated = generatedReadBinding(node);
         if (generated !== undefined) {
           const slot = this.slots.get(generated);
@@ -1305,15 +1316,15 @@ class ComponentRewrite {
           ctx.replace(runtimeCall('$value', [read]));
         }
       },
-      JSXIdentifier: (_node, ctx) => {
-        const slot = this.slotAt(ctx.reference);
+      JSXIdentifier: (node, ctx) => {
+        const slot = this.slotAt(this.module.referenceOf(node));
         if (slot === undefined) return;
         ctx.replace(b.JSXMemberExpression({
           object: b.JSXIdentifier({ name: slot.name }),
           property: b.JSXIdentifier({ name: 'v' }),
         }));
       },
-    }, this.component);
+    });
   }
 
   private slotAt(reference: Reference | null | undefined): Slot | undefined {
@@ -1395,12 +1406,12 @@ function rewriteModuleEffects(module: Module): void {
   const reads = new Reads(module);
   const replacements = new Map<Node, Expression>();
 
-  for (const call of module.findAll('CallExpression')) {
-    if (is.Identifier(call.callee, '$cleanup') && !module.referenceOf(call.callee)?.binding) {
+  for (const call of findAll(module.program, 'CallExpression')) {
+    if (isNamed(call.callee, '$cleanup') && !module.referenceOf(call.callee)?.binding) {
       replacements.set(call, b.CallExpression({ callee: identifier('$ownedCleanup'), arguments: call.arguments, optional: false }));
       continue;
     }
-    if (!is.Identifier(call.callee, '$effect') || module.referenceOf(call.callee)?.binding) continue;
+    if (!isNamed(call.callee, '$effect') || module.referenceOf(call.callee)?.binding) continue;
     const callback = call.arguments[0] as Expression;
     const inputs = [...reads.ofCallback(callback)].map((binding) => identifier(binding.name));
     replacements.set(call, b.CallExpression({
@@ -1411,7 +1422,7 @@ function rewriteModuleEffects(module: Module): void {
   }
 
   if (replacements.size === 0) return;
-  module.walk({
+  walk(module.program, {
     CallExpression: (node, ctx) => {
       const replacement = replacements.get(node);
       if (replacement !== undefined) ctx.replace(replacement);

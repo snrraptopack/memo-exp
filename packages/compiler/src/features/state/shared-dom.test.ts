@@ -7,8 +7,9 @@ import {
   createApplicationRuntime, getActiveEnvironment, runWithApplicationRuntime, setScheduler,
 } from '@memoized-dom/runtime/testing';
 import { compileModules } from '../../pipeline';
-import { findAll, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 
 /** Statements that follow a `return` or `throw` in the same block, which can never run. */
 function unreachable(code: string): string[] {

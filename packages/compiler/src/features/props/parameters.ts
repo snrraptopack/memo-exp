@@ -13,8 +13,9 @@
  * Both are compile errors. A capitalized function that is only called (`items.map(Row)`,
  * `Label('x', 2)`) is a plain function and may take any parameters.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Module, Resolved, ResolvedModule } from '../../core/resolve';
 import { functionValue } from '../../core/resolve/functions';
@@ -51,7 +52,7 @@ function componentUses(resolved: Resolved, components: ReadonlySet<FunctionNode>
   // Where each component is defined, and whether code outside the program can call it.
   for (const entry of resolved.modules) {
     const module = entry.module;
-    for (const fn of module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+    for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
       if (!components.has(fn as FunctionNode)) {
         continue;
       }
@@ -68,7 +69,7 @@ function componentUses(resolved: Resolved, components: ReadonlySet<FunctionNode>
   // Every use of a component, in any module: as a tag (`<Row … />`), or anything else.
   for (const entry of resolved.modules) {
     const module = entry.module;
-    for (const opening of module.findAll('JSXOpeningElement')) {
+    for (const opening of findAll(module.program, 'JSXOpeningElement')) {
       const fn = functionValue(module, opening.name);
       const use = fn === null ? undefined : uses.get(fn);
       if (use !== undefined) {

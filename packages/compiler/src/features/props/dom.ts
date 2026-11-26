@@ -1,6 +1,7 @@
 /** Native parameter patterns, with a separate last-parent value per binding. */
-import { b, findAll, is, walk } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, isNamed } from '../../core/syntax';
 import type { ComponentPlan } from '../../core/plan';
 import type { BindingNode } from '../../core/graph';
 import type { Names } from '../../core/emit/names';
@@ -144,7 +145,7 @@ function argumentsReads(fn: ComponentPlan['fn']): readonly Node[] {
     enter(node, ctx) {
       if (is.Function(node) && !is.ArrowFunctionExpression(node)) {
         ctx.skip();
-      } else if (is.Identifier(node, 'arguments')) {
+      } else if (isNamed(node, 'arguments')) {
         reads.push(node);
       }
     },

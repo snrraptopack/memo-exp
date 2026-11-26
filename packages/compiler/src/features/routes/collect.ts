@@ -3,8 +3,9 @@
  * component calls a route context can reach, and its `route-to` links. Nothing is joined across
  * modules here; `graph.ts` does that.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll, pathOf } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import type { Module, ResolvedModule } from '../../core/resolve';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
@@ -77,7 +78,7 @@ function collectMarkup(entry: ResolvedModule, components: ReadonlySet<FunctionNo
   const links: RouteLink[] = [];
 
   // In source order, so a route's ancestors are collected before it.
-  for (const element of module.findAll('JSXElement')) {
+  for (const element of findAll(module.program, 'JSXElement')) {
     const attribute = attributeNamed(element, 'route');
     if (attribute !== undefined) {
       const template = collectTemplate(module, element, attribute, components, templates, occurrences);
@@ -110,7 +111,7 @@ function collectTemplate(
   templates: ReadonlyMap<JsxElement, RouteTemplate>,
   occurrences: Map<string, number>,
 ): RouteTemplate {
-  const fail = (message: string, node: Node = attribute) => CompileError.at(message, module.path, module.source, node.start);
+  const fail = (message: string, node: Node = attribute) => CompileError.at(message, pathOf(module), module.source, node.start);
 
   const written = staticString(attribute);
   if (written === null) throw fail('route must be a static string beginning with /');

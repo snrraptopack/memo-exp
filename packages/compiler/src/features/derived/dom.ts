@@ -1,6 +1,6 @@
 /** Version-checked native computations, replayed in their authored order. */
-import { b, is, walk } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode } from '../../core/graph';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';

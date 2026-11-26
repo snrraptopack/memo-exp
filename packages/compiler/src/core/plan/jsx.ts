@@ -2,8 +2,8 @@
  * JSX facts shared by planning: whitespace, names, and which markup the HTML
  * parser would rebuild differently from the JSX tree.
  */
-import { is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
 
 /** Parentheses and erased type annotations do not change the returned value. */
 export function unwrap(expression: Expression): Expression;

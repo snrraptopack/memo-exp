@@ -8,8 +8,8 @@
  * initializer is never computed again (kind `Constant`) and always gives a primitive, holds the
  * same value forever. It needs no reader, and markup that reads it is static.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { importedDefinition, isWrittenGlobal, type Module } from '../../core/resolve';
 
@@ -53,7 +53,7 @@ function decidePrimitiveConstants(graph: SemanticGraph): (node: BindingNode) => 
     // Destructuring takes a part of another value; a builder edits it after its declaration.
     if (initializer === null || (pattern !== undefined && !is.Identifier(pattern)) || builders.length > 0) return false;
     if (node.writes.some(({ site }) => site.path.length === 0)) return false;
-    return givesPrimitive(initializer, node.binding.module);
+    return givesPrimitive(initializer, node.binding.file);
   }
 
   /** Whether evaluating `expression` always gives a primitive. */

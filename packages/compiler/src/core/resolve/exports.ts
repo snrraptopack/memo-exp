@@ -1,8 +1,7 @@
 /** Value exports on the analyzer's linked graph, preserving native binding identity. */
-import { is } from 'yuku-ast';
-import { BindingFlags } from 'yuku-analyzer';
-import type { Binding, Export, Import, Module } from 'yuku-analyzer';
-import type { Node } from 'yuku-parser';
+import { BindingFlags, type Binding, type Export, type Import, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { isNamespaceImport, type Module } from '../syntax';
 
 type ValueExport =
   | { readonly kind: 'binding'; readonly binding: Binding; readonly identity: Binding }
@@ -47,13 +46,13 @@ function exportsOf(module: Module) {
 
 /** The import declaring `binding`, if it is one. */
 export function importOf(binding: Binding): Import | undefined {
-  let indexed = imports.get(binding.module);
+  let indexed = imports.get(binding.file);
 
   if (indexed === undefined) {
-    indexed = new Map(binding.module.imports.flatMap((entry) => {
+    indexed = new Map(binding.file.imports.flatMap((entry) => {
       return entry.local === null ? [] : [[entry.local, entry] as const];
     }));
-    imports.set(binding.module, indexed);
+    imports.set(binding.file, indexed);
   }
 
   return indexed.get(binding);
@@ -62,7 +61,7 @@ export function importOf(binding: Binding): Import | undefined {
 /** The `@memoized-dom/*` package a value import names, when this build does not compile it. */
 export function frameworkPackage(binding: Binding): string | null {
   const entry = importOf(binding);
-  const framework = entry !== undefined && !entry.typeOnly && entry.resolvedModule === null
+  const framework = entry !== undefined && !entry.typeOnly && entry.resolvedFile === null
     && entry.specifier.startsWith('@memoized-dom/');
   return framework ? entry.specifier : null;
 }
@@ -93,25 +92,25 @@ export function isValueImport(binding: Binding): boolean {
 /** A linked live binding; a default expression captures a separate native value. */
 export function importedBinding(binding: Binding): Binding | null {
   const entry = importOf(binding);
-  if (entry === undefined || entry.typeOnly || entry.resolvedModule === null || entry.name === null) {
+  if (entry === undefined || entry.typeOnly || entry.resolvedFile === null || entry.name === null) {
     return null;
   }
 
-  const target = valueExport(entry.resolvedModule, entry.name);
+  const target = valueExport(entry.resolvedFile, entry.name);
   return target?.kind === 'binding' ? target.binding : null;
 }
 
 /** A native namespace, including a namespace forwarded by a named export. */
 export function namespaceModule(binding: Binding): Module | null {
   const entry = importOf(binding);
-  if (entry?.resolvedModule == null || entry.typeOnly) {
+  if (entry?.resolvedFile == null || entry.typeOnly) {
     return null;
   }
-  if (entry.isNamespace) {
-    return entry.resolvedModule;
+  if (isNamespaceImport(entry)) {
+    return entry.resolvedFile;
   }
 
-  const target = entry.name === null ? null : valueExport(entry.resolvedModule, entry.name);
+  const target = entry.name === null ? null : valueExport(entry.resolvedFile, entry.name);
   return target?.kind === 'namespace' ? target.module : null;
 }
 
@@ -137,8 +136,8 @@ export function explicitValueExportNames(module: Module): readonly string[] {
 /** A captured expression used through a linked import. */
 export function capturedImport(binding: Binding): Export | null {
   const entry = importOf(binding);
-  return entry?.resolvedModule && entry.name !== null && !entry.typeOnly
-    ? capturedExport(entry.resolvedModule, entry.name)
+  return entry?.resolvedFile && entry.name !== null && !entry.typeOnly
+    ? capturedExport(entry.resolvedFile, entry.name)
     : null;
 }
 
@@ -180,10 +179,10 @@ function resolveValueExport(module: Module, name: string, visited = new Map<Modu
     target = directExport(direct, visited);
   } else if (name !== 'default') {
     for (const entry of indexed.stars) {
-      if (entry.resolvedModule === null) {
+      if (entry.resolvedFile === null) {
         continue;
       }
-      const candidate = resolveValueExport(entry.resolvedModule, name, visited);
+      const candidate = resolveValueExport(entry.resolvedFile, name, visited);
       if (candidate === null) {
         continue;
       }
@@ -211,12 +210,12 @@ function directExport(entry: Export, visited: Map<Module, Set<string>>): ExportR
   if (entry.local !== null && !valueBinding(entry.local)) {
     return null;
   }
-  if (entry.kind === 'namespace' && entry.resolvedModule !== null) {
-    return { kind: 'namespace', module: entry.resolvedModule, identity: entry.resolvedModule };
+  if (entry.kind === 'namespace' && entry.resolvedFile !== null) {
+    return { kind: 'namespace', module: entry.resolvedFile, identity: entry.resolvedFile };
   }
   if (entry.kind === 'reExport') {
-    return entry.resolvedModule !== null && entry.fromName !== null
-      ? resolveValueExport(entry.resolvedModule, entry.fromName, visited)
+    return entry.resolvedFile !== null && entry.fromName !== null
+      ? resolveValueExport(entry.resolvedFile, entry.fromName, visited)
       : { kind: 'external', exported: entry, identity: entry };
   }
 
@@ -235,11 +234,11 @@ function directExport(entry: Export, visited: Map<Module, Set<string>>): ExportR
     return null;
   }
   const imported = importOf(binding);
-  if (imported?.resolvedModule) {
-    if (imported.isNamespace) {
-      return { kind: 'namespace', module: imported.resolvedModule, identity: imported.resolvedModule };
+  if (imported?.resolvedFile) {
+    if (isNamespaceImport(imported)) {
+      return { kind: 'namespace', module: imported.resolvedFile, identity: imported.resolvedFile };
     }
-    return imported.name === null ? null : resolveValueExport(imported.resolvedModule, imported.name, visited);
+    return imported.name === null ? null : resolveValueExport(imported.resolvedFile, imported.name, visited);
   }
   return { kind: 'binding', binding, identity: binding };
 }

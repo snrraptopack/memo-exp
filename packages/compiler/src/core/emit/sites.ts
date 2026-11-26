@@ -1,6 +1,7 @@
 /** Initial site values and version-guarded updates, in authored evaluation order. */
-import { b, findAll, is, walk } from 'yuku-ast';
-import type { Expression, Node, Statement } from 'yuku-parser';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import type { BindingNode } from '../graph';
 import type { ComponentPlan, Site } from '../plan';
 import type { ConditionalBranch } from '../plan/model';

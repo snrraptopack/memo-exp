@@ -1,4 +1,4 @@
-import { parse, TokenKind as K, type Node } from 'yuku-parser';
+import { parse, TokenKind as K, type Node } from 'yuku';
 import { closingDelimiter } from '../host';
 
 type Placement =

@@ -30,9 +30,9 @@
  * slots, `<slot>` outside a component, and content for a slot that a component in the same module
  * does not declare (when its props cannot pass content on through a name or `...rest`).
  */
-import { findAll, is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import { CompileError } from '../../core/diagnostics';
 import { applyEditsWithOrigin, TracedText, UNEDITED, type Edit, type TextOrigin } from '../../core/parse/text-edits';
 

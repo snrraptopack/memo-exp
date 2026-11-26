@@ -1,6 +1,5 @@
-/** Small node builders shared by the test transforms, on top of yuku-ast's `b`. */
-import { b } from 'yuku-ast';
-import type { Expression, Statement } from 'yuku-parser';
+/** Small node builders shared by the test transforms, on top of yuku's `b`. */
+import { b, type Expression, type Statement } from 'yuku';
 
 export function identifier(name: string): Expression {
   return b.Identifier({ name });

@@ -6,9 +6,8 @@
  * hands on text: the authored module, with the TypeScript constructs that have no
  * JavaScript form lowered to JavaScript.
  */
-import { findAll } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { SourceLang } from 'yuku-parser';
+import { parse, type SourceLang } from 'yuku';
+import { findAll } from '../syntax';
 import { CompileError } from '../diagnostics';
 import { authoredError, moduleText, type SourceLanguage, type SourceStylesheet } from './languages';
 import { lowerTypeScript, type LoweredRequireImport } from './lower-typescript';

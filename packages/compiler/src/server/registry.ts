@@ -6,9 +6,8 @@
  * (`packages/vite/src/server-functions.ts`), without its file system: the application gives the
  * modules, and imports are relative to where the registry is.
  */
-import { is } from 'yuku-ast';
-import { parse } from 'yuku-parser';
-import type { Node } from 'yuku-parser';
+import { parse, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import { CompileError } from '../core/diagnostics';
 import { moduleText, type SourceLanguage } from '../core/parse/languages';
 import { relativeModule } from '../core/resolve/imports';

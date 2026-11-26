@@ -1,5 +1,5 @@
 /** Source holders reuse component storage and the ordinary memo engine. */
-import { is } from 'yuku-ast';
+import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { variableDeclaration, type InputQueries } from '../../core/graph/inputs';
 import type { ComponentPlan, ComponentSourcesPlan, MemoGroupPlan } from '../../core/plan/model';
@@ -23,7 +23,7 @@ export function planSourceMemos(
       }
 
       const requestInputs = new Set<BindingNode>();
-      const module = source.binding.binding.module;
+      const module = source.binding.binding.file;
 
       // Payload builders can depend on other state. Only the factory's own
       // inputs may restart its request; settlement wakes the group separately.

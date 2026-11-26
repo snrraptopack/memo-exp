@@ -1,7 +1,7 @@
 /** Group actual assignment operations by the analyzer bindings they write. */
-import type { Binding } from 'yuku-analyzer';
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { walk, type Binding, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { runnerOf, type ResolvedModule } from '../../core/resolve';
 import type { MutationPlan, WritePlan } from '../../core/plan/model';
@@ -17,7 +17,7 @@ export function planReadonlyBindings(bindings: readonly BindingNode[]): readonly
   return bindings.filter((target) => {
     const declarator = variableDeclaration(target.binding);
     if (declarator === null) return false;
-    const declaration = target.binding.module.parentOf(declarator);
+    const declaration = target.binding.file.parentOf(declarator);
     return is.VariableDeclaration(declaration) && declaration.kind === 'const';
   });
 }
@@ -42,7 +42,7 @@ export function planMutations(bindings: readonly BindingNode[]): readonly Mutati
   const operations = new Map<Node, { kind: 'store' | 'delete' | 'call'; targets: { binding: BindingNode; member: Node }[] }>();
   const byBinding = new Map(bindings.map((binding) => [binding.binding, binding]));
   for (const binding of bindings) {
-    const module = binding.binding.module;
+    const module = binding.binding.file;
     for (const { site } of binding.writes) {
       if (site.kind === 'assign' || site.kind === 'update') continue;
       // A framework call (`mount('root', App)`, a route link's `buildRoutePath(path, { id })`)
@@ -75,7 +75,7 @@ export function planMutations(bindings: readonly BindingNode[]): readonly Mutati
  * such a call can reach, so those are watched too.
  */
 function stateBehindAccessors(binding: BindingNode, byBinding: ReadonlyMap<Binding, BindingNode>): BindingNode[] {
-  const module = binding.binding.module;
+  const module = binding.binding.file;
   const name = binding.binding.declarations[0];
   const declarator = name === undefined ? null : module.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.init === null) return [];
@@ -85,19 +85,20 @@ function stateBehindAccessors(binding: BindingNode, byBinding: ReadonlyMap<Bindi
   const found = new Set<BindingNode>();
   for (const property of init.properties) {
     if (!is.Property(property) || property.kind !== 'get') continue;
-    module.walk({
-      Identifier: (_node, ctx) => {
-        const state = ctx.reference?.binding ? byBinding.get(ctx.reference.binding) : undefined;
+    walk(property.value, {
+      Identifier: (node) => {
+        const read = module.referenceOf(node)?.binding;
+        const state = read ? byBinding.get(read) : undefined;
         if (state !== undefined && state !== binding) found.add(state);
       },
-    }, property.value);
+    });
   }
   return [...found];
 }
 
 /** A new value, which nothing else holds while it is only read, stored into or returned. */
 function isFreshLocal(binding: Binding): boolean {
-  const module = binding.module;
+  const module = binding.file;
   const name = binding.declarations[0];
   const declarator = name === undefined ? null : module.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.init === null) return false;
@@ -191,12 +192,12 @@ function planCallRootedEdits(graph: SemanticGraph, entry: ResolvedModule, owners
     if (root !== null) plans.push({ operation, kind, targets: [{ binding: root, member }], chained: kind === 'call' });
   };
 
-  for (const assignment of module.findAll('AssignmentExpression')) plan(assignment, assignment.left, 'store');
-  for (const update of module.findAll('UpdateExpression')) plan(update, update.argument, 'store');
-  for (const unary of module.findAll('UnaryExpression')) {
+  for (const assignment of findAll(module.program, 'AssignmentExpression')) plan(assignment, assignment.left, 'store');
+  for (const update of findAll(module.program, 'UpdateExpression')) plan(update, update.argument, 'store');
+  for (const unary of findAll(module.program, 'UnaryExpression')) {
     if (unary.operator === 'delete') plan(unary, unary.argument, 'delete');
   }
-  for (const call of module.findAll('CallExpression')) {
+  for (const call of findAll(module.program, 'CallExpression')) {
     // `list.find(…)` is the chain, not an edit: a known read keeps it a plain call.
     if (is.MemberExpression(unwrap(call.callee)) && !callOnlyReads(module, call)) plan(call, call.callee, 'call');
   }

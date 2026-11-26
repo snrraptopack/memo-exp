@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
 import fixtures from '../../../wiki2/spec/cases.json';
 import { authoredOffset, JsxPlusError, normalize } from '../src';
 import { normalizeForChecking } from '../src/normalize';

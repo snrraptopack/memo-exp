@@ -3,8 +3,9 @@
  * replacement"). Added to the printed module's tree after linking, so companion outputs get them
  * too. The added nodes have no place in the authored text, so a source map leaves them unmapped.
  */
-import { findAll, is } from 'yuku-ast';
-import type { Node, Statement } from 'yuku-parser';
+import type { Node, Statement } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import { statement, stringLiteral } from '../../core/emit/quote';
 
 const DEFAULT_HOT_RUNTIME_PATH = '@memoized-dom/runtime/hot';

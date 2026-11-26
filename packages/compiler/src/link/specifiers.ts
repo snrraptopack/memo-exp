@@ -5,8 +5,9 @@
  * The output then loads with no knowledge of how it was resolved, so a bundler or a runtime that
  * loads it needs no alias configuration of its own (`project.md`, `server.md`).
  */
-import { findAll, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../core/syntax';
 import { relativeModule } from '../core/resolve/imports';
 import type { CompileModulesOptions } from '../options';
 

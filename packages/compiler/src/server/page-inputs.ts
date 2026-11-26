@@ -13,8 +13,9 @@
  * member reads, `.map` and other array callbacks, local helpers and imported components. No
  * application code runs. Ported from the old compiler's `page-projection.ts` (last at `d6e678b`).
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { isNamed } from '../core/syntax';
 
 type Path = readonly (string | number)[];
 
@@ -215,7 +216,7 @@ export function pageInputPaths(sources: PageSources, root: string, component: st
     // `Array.from(rows, (row) => …)` maps each row, as `rows.map` does. It is what `.auwla`'s
     // `for (const row of rows) { … }` in markup becomes.
     const mapper = args[1];
-    if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.object, 'Array') && is.Identifier(callee.property, 'from')
+    if (is.MemberExpression(callee) && !callee.computed && isNamed(callee.object, 'Array') && isNamed(callee.property, 'from')
       && !environment.has('Array') && mapper !== undefined && (is.ArrowFunctionExpression(mapper) || is.FunctionExpression(mapper))) {
       invoke(module, mapper, [member(expression(args[0], environment, module), '*')], environment);
       return undefined;

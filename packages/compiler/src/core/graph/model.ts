@@ -2,7 +2,7 @@
  * The shared graph contract. Features supply meaning; core connects their facts.
  * Every binding keeps its analyzer identity, including shadowed names and imports.
  */
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
 import type { Binding, PathKey, Reference, Resolved, ResolvedModule, WriteSite } from '../resolve';
 import type { FunctionNode, FunctionSummary } from '../resolve/functions';
 

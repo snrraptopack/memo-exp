@@ -1,5 +1,5 @@
 /** State values stay native variables; emitted local numbers record writes. */
-import type { Statement } from 'yuku-parser';
+import type { Statement } from 'yuku';
 import type { BindingNode } from '../../core/graph';
 import type { Names } from '../../core/emit/names';
 import { statement } from '../../core/emit/quote';

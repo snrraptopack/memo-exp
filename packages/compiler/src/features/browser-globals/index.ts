@@ -12,8 +12,9 @@
  * the browser (`typeof window !== 'undefined' && window.innerWidth`). A read in the condition
  * itself still throws on the server, so it still warns.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { unresolvedReferences } from '../../core/syntax';
 import { locate, type CompileWarning } from '../../core/diagnostics';
 import { componentNameNode } from '../../core/emit/component-key';
 import type { Resolved, ResolvedModule } from '../../core/resolve';
@@ -39,7 +40,7 @@ export function browserGlobalWarnings(resolved: Resolved, components: ReadonlySe
     const module = entry.module;
     // One warning per global in each component, at the first read.
     const reported = new Set<string>();
-    for (const reference of module.unresolvedReferences) {
+    for (const reference of unresolvedReferences(module)) {
       if (reference.inTypePosition || !BROWSER_ONLY.has(reference.name)) continue;
       const component = renderingComponent(entry, reference.node, components);
       if (component === null) continue;

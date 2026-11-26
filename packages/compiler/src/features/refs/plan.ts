@@ -1,6 +1,6 @@
 /** Ref adapters expose their assignments to the existing write/mutation emitters. */
-import { b, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { b, type Node } from 'yuku';
+import { is } from 'yuku/utils';
 import type { SemanticGraph } from '../../core/graph';
 import type { RefPlan } from '../../core/plan/model';
 import { refTargets } from './classify';
@@ -9,7 +9,7 @@ export function planRefs(graph: SemanticGraph): RefPlan[] {
   return refTargets(graph.resolved).flatMap(({ expression, binding }) => {
     const target = graph.bindings.get(binding);
     if (target === undefined) return [];
-    const taken = new Set([...binding.module.bindings.map((entry) => entry.name), ...binding.module.references.map((entry) => entry.name)]);
+    const taken = new Set([...binding.file.bindings.map((entry) => entry.name), ...binding.file.references.map((entry) => entry.name)]);
     let name = `_refNode${expression.start}`;
     while (taken.has(name)) name += '_';
     const value = b.Identifier({ name });

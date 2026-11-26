@@ -1,6 +1,7 @@
 /** Lexical function facts. Calling a function and creating its value are separate operations. */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../syntax';
 import type { Binding, Module, Reference, Resolved, WriteSite } from '.';
 import { declaringRunner, isParameter, runnerOf } from '.';
 import type { PropertyReads } from './members';
@@ -66,14 +67,14 @@ export function functionValue(module: Module, value: Node, visited = new Set<Bin
   const definition = binding.definition()?.binding;
   if (definition != null && definition !== binding) {
     const name = definition.declarations[0];
-    return name === undefined ? null : functionValue(definition.module, name, visited);
+    return name === undefined ? null : functionValue(definition.file, name, visited);
   }
   const declaration = binding.declarations[0];
   if (declaration === undefined) return null;
-  const parent = binding.module.parentOf(declaration);
+  const parent = binding.file.parentOf(declaration);
   if (is.Function(parent) && parent.id === declaration) return parent as FunctionNode;
   if (is.VariableDeclarator(parent) && parent.init !== null) {
-    return functionValue(binding.module, parent.init, visited);
+    return functionValue(binding.file, parent.init, visited);
   }
   return null;
 }
@@ -92,7 +93,7 @@ export function declaredWithFunction(module: Module, name: Node): boolean {
   const declaration = definition.declarations[0];
   if (declaration === undefined) return false;
 
-  const parent = definition.module.parentOf(declaration);
+  const parent = definition.file.parentOf(declaration);
   if (is.Function(parent) && parent.id === declaration) return true;
   if (!is.VariableDeclarator(parent) || parent.init === null) return false;
 
@@ -122,7 +123,7 @@ export function summarizeFunctions(
 
   for (const entry of resolved.modules) {
     const module = entry.module;
-    for (const fn of module.findAll(FUNCTION_TYPES)) {
+    for (const fn of findAll(module.program, FUNCTION_TYPES)) {
       summaries.set(fn, {
         module, fn, reads: [], writes: [], calls: [],
         usesReceiver: false, receiverWrites: [], opaque: false,
@@ -146,7 +147,7 @@ export function summarizeFunctions(
       for (const site of sites) summaryOf(site.runner)?.writes.push(site);
     }
 
-    for (const node of module.findAll(BODY_TYPES)) {
+    for (const node of findAll(module.program, BODY_TYPES)) {
       if (insideSnapshot(module, node)) continue;
       const summary = summaryOf(runnerOf(module, node));
       if (summary !== undefined) addBodyNode(summary, module, node, properties);

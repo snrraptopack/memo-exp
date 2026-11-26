@@ -1,6 +1,7 @@
 /** Lifecycle calls are recognized by binding; native control flow owns activation. */
-import { findAll, is } from 'yuku-ast';
-import type { Expression, Node } from 'yuku-parser';
+import type { Expression, Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import type { InputQueries } from '../../core/graph/inputs';
 import type { LifecycleCallPlan, EffectGroupPlan } from '../../core/plan/model';
@@ -11,7 +12,7 @@ import { lifecycleKind } from '../../core/resolve/ambient';
 export function planEffects(graph: SemanticGraph, queries: InputQueries, entry: ResolvedModule, components: ReadonlySet<Node>) {
   const module = entry.module;
   const calls: LifecycleCallPlan[] = [];
-  for (const call of module.findAll('CallExpression')) {
+  for (const call of findAll(module.program, 'CallExpression')) {
     const kind = lifecycleKind(module, call);
     if (kind === null) continue;
     const owner = [...module.ancestors(call)].find((ancestor) => components.has(ancestor)) as FunctionNode | undefined;
@@ -47,11 +48,11 @@ export function planEffects(graph: SemanticGraph, queries: InputQueries, entry: 
   };
   const groups: EffectGroupPlan[] = [];
   const planned = new Set<Node>();
-  const moduleFunctions = new Set(module.findAll(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']));
+  const moduleFunctions = new Set(findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']));
   for (const owner of [null, ...components]) {
     if (owner !== null && (!is.Function(owner) || !is.BlockStatement(owner.body))) continue;
     if (owner !== null && !moduleFunctions.has(owner as FunctionNode)) continue;
-    const body = owner === null ? module.ast.body : (owner.body as Extract<Node, { type: 'BlockStatement' }>).body;
+    const body = owner === null ? module.program.body : (owner.body as Extract<Node, { type: 'BlockStatement' }>).body;
     const returns = (node: Node) => findAll(node, 'ReturnStatement').some((returned) => runnerOf(module, returned) === owner);
     for (const statement of body) {
       const declaration = is.ExportNamedDeclaration(statement) ? statement.declaration : statement;
@@ -115,7 +116,7 @@ function hasHelperCleanup(graph: SemanticGraph, components: ReadonlySet<Node>): 
 }
 
 function findHelperCleanup(graph: SemanticGraph, components: ReadonlySet<Node>): boolean {
-  return graph.resolved.modules.some(({ module }) => module.findAll('CallExpression').some((call) => {
+  return graph.resolved.modules.some(({ module }) => findAll(module.program, 'CallExpression').some((call) => {
     if (lifecycleKind(module, call) !== '$cleanup') return false;
     return ![...module.ancestors(call)].some((ancestor) => components.has(ancestor));
   }));

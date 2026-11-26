@@ -5,12 +5,12 @@ import { resolve } from '../resolve';
 import { emitDom } from '../emit/dom';
 import { printJavaScript } from '../emit/print';
 import { planModules } from '.';
-import { findAll } from 'yuku-ast';
-import { parse } from 'yuku-parser';
+import { parse } from 'yuku';
+import { findAll } from '../syntax';
 
 function inspect(source: string) {
   const resolved = resolve([parseModule('App.tsx', source)], {});
-  const original = resolved.modules[0]!.module.ast;
+  const original = resolved.modules[0]!.module.program;
   const before = JSON.stringify(original);
   const graph = classifyGraph(resolved);
   const plan = planModules(graph, graph.queries, graph.components)[0]!;

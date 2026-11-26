@@ -1,4 +1,5 @@
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { findAll, pathOf } from '../core/syntax';
 import type { Binding, Reference, ResolvedModule } from '../core/resolve';
 import type { BindingNode, ReadEdge } from '../core/graph';
 import type { ClassifiedGraph } from '../core/graph/classify';
@@ -29,15 +30,15 @@ export function serializeAnalysis(
   sources: Readonly<Record<string, string>>,
 ): CompilerAnalysis {
   const identities = new Map<Binding, string>();
-  const bindingsByModule = new Map<Binding['module'], BindingNode[]>();
+  const bindingsByModule = new Map<Binding['file'], BindingNode[]>();
   const components = new Set<Node>(graph.components);
 
   for (const [binding, node] of graph.bindings) {
     identities.set(binding, `binding:${identities.size}`);
 
-    const moduleBindings = bindingsByModule.get(binding.module) ?? [];
+    const moduleBindings = bindingsByModule.get(binding.file) ?? [];
     moduleBindings.push(node);
-    bindingsByModule.set(binding.module, moduleBindings);
+    bindingsByModule.set(binding.file, moduleBindings);
   }
 
   function bindingIds(bindings: Iterable<Binding | null>): string[] {
@@ -65,7 +66,7 @@ export function serializeAnalysis(
 
       result.push({
         name: reference.name,
-        module: reference.module.path,
+        module: pathOf(reference.file),
         range: nodeRange(reference.node),
         reactive: isWrittenGlobal(graph.resolved.globals, reference.name),
       });
@@ -131,7 +132,7 @@ export function serializeAnalysis(
       });
     }
 
-    for (const container of entry.module.findAll('JSXExpressionContainer')) {
+    for (const container of findAll(entry.module.program, 'JSXExpressionContainer')) {
       if (container.expression.type !== 'JSXEmptyExpression') {
         describeExpression(container.expression);
       }
@@ -139,7 +140,7 @@ export function serializeAnalysis(
 
     // A spread is a runtime JSX input too, but has no expression container.
     // Expose the existing query's facts rather than making consumers infer them.
-    for (const spread of entry.module.findAll('JSXSpreadAttribute')) {
+    for (const spread of findAll(entry.module.program, 'JSXSpreadAttribute')) {
       describeExpression(spread.argument);
     }
 

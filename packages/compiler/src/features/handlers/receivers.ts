@@ -1,13 +1,14 @@
 /** Receiver and private writes retain class lexical access and native targets. */
-import { b, is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import { b, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { findAll } from '../../core/syntax';
 import type { Module } from '../../core/resolve';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, stringLiteral } from '../../core/emit/quote';
 
 export function planReceiverTargets(module: Module): readonly Node[] {
-  return module.findAll('MemberExpression').filter((member) => {
+  return findAll(module.program, 'MemberExpression').filter((member) => {
     let root: Node = member.object;
     while (is.MemberExpression(root)) root = root.object;
     if (!is.ThisExpression(root) && !is.Super(root) && !is.PrivateIdentifier(member.property)) return false;

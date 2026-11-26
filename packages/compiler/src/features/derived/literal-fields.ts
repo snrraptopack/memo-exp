@@ -3,8 +3,8 @@
  * `const state = { value: counter, input: "" }`, `input` does not read `counter`, so a
  * change of `counter` leaves it, and any edit made to it, alone.
  */
-import { is } from 'yuku-ast';
-import type { Node } from 'yuku-parser';
+import type { Node } from 'yuku';
+import { is } from 'yuku/utils';
 
 export interface LiteralField {
   readonly key: string;

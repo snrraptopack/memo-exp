@@ -205,6 +205,6 @@ describe('source classification and readiness edges', () => {
     const result = inspect(`
       import { $fetch, $track } from '@memoized-dom/data';
       const user = $fetch('/user'); const request = $track(user);`);
-    expect(result.graph.resolved.modules.map((entry) => JSON.stringify(entry.module.ast))).toEqual(result.before);
+    expect(result.graph.resolved.modules.map((entry) => JSON.stringify(entry.module.program))).toEqual(result.before);
   });
 });
