@@ -1,4 +1,4 @@
-import { $track } from '@memoized-dom/data';
+import { $read, $track } from '@memoized-dom/data';
 import { navigate } from '@memoized-dom/router';
 import { getMe, saveSettings } from '#server-functions';
 import { signOut } from './session';
@@ -13,7 +13,7 @@ export function Settings() {
   const form = $forms((_fields: FormData) => {
     saved = false;
     const request = saveSettings(bio, image);
-    $track(request).onSuccess(() => { saved = true; });
+    $track($read(request)).onSuccess(() => { saved = true; });
     return request;
   });
 

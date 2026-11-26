@@ -1,4 +1,4 @@
-import { $track } from '@memoized-dom/data';
+import { $read, $track } from '@memoized-dom/data';
 import { getMe, logout } from '#server-functions';
 
 /** The signed-in reader, shared by every page. */
@@ -10,5 +10,5 @@ export function signedIn(): void {
 }
 
 export function signOut(): void {
-  $track(logout()).onSuccess(() => $track(me).refresh());
+  $track($read(logout())).onSuccess(() => $track(me).refresh());
 }

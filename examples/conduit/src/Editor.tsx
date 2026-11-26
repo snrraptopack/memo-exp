@@ -1,4 +1,4 @@
-import { $track } from '@memoized-dom/data';
+import { $read, $track } from '@memoized-dom/data';
 import { navigate } from '@memoized-dom/router';
 import { z } from 'zod';
 import { getArticle, saveArticle } from '#server-functions';
@@ -29,7 +29,7 @@ function ArticleForm({ article }: { article: ArticleView | null }) {
     schema: articleSchema,
     action: fields => {
       const request = saveArticle(article?.slug ?? null, fields.title, fields.description, fields.body, tags);
-      $track(request).onSuccess(saved => navigate('/article/:slug', { params: { slug: saved.slug } }));
+      $track($read(request)).onSuccess(saved => navigate('/article/:slug', { params: { slug: saved.slug } }));
       return request;
     },
   });
