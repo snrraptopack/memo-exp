@@ -38,6 +38,7 @@ export type { LiveJsonValue, LivePatchOperation } from './live-patch';
 export { protectLiveSources } from './source-protection';
 export { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
 export { nextDataRuntimeSettlement } from './runtime-lifetime';
+export { jsonLoss, type JsonLoss } from './json-loss';
 export {
   disposeFetchResource,
   isFetchResource,

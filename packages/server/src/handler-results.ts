@@ -4,6 +4,8 @@
  * reported, and the brand that marks a route as a server function's.
  */
 import { isServerPage } from './page-definition';
+import { isPageContent } from '@memoized-dom/runtime';
+import { jsonLoss } from '@memoized-dom/data/internal';
 import type { ServerContext, ServerRoute } from './http-router';
 
 /**
@@ -37,7 +39,10 @@ export async function serverFunctionValue(
   fetchContext: object = context,
   html = false,
 ): Promise<unknown> {
-  if (!isServerPage(value)) return value;
+  if (!isServerPage(value)) {
+    if (inDevelopment()) assertNothingLost(value, context.url.pathname);
+    return value;
+  }
   const { renderServerPage, serverPageResponse, serverPageUpdates, serverPageStreamResponse } = await import('./page');
   const options = {
     url: context.url.href, signal: context.request.signal, routedContext: context,
@@ -117,6 +122,21 @@ export function errorReference(error: unknown): string {
   const reference = crypto.randomUUID().slice(0, 8);
   if (error !== null && typeof error === 'object') references.set(error, reference);
   return reference;
+}
+
+/**
+ * In development, a value JSON would send without part of it fails, naming the place and what to
+ * send instead (`jsonLoss`); in production it is sent as JSON makes it. A response, a stream and a
+ * page are sent as they are.
+ */
+export function assertNothingLost(value: unknown, source: string): void {
+  if (value instanceof Response || value instanceof ReadableStream || isPageContent(value)
+    || (value !== null && typeof value === 'object' && Symbol.asyncIterator in value)) return;
+  const loss = jsonLoss(value);
+  if (loss === undefined) return;
+  throw new TypeError(
+    `memo-dom: ${source} returned ${loss.kind} at ${loss.path}, which JSON can't send whole. Send ${loss.instead}.`,
+  );
 }
 
 /** Whether the server runs in development (`NODE_ENV=development`, as Vite's dev server sets it). */

@@ -226,7 +226,8 @@ export function createServerFunctionRoutes<
             if (releaseSnapshot) context.request.signal.removeEventListener('abort', releaseSnapshot);
             releaseSnapshot?.();
           }
-          if (value !== null && typeof value === 'object' && Symbol.asyncIterator in value) {
+          // A `ReadableStream` is async-iterable too, but it is a body to send (`normalizeHandlerResult`).
+          if (value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream)) {
             const iterator = (value as AsyncIterable<unknown>)[Symbol.asyncIterator]();
             if (mode === 'generator') {
               return generatorResponse(context.request, iterator, () => cancellation.abort(), update, streamErrorReporters.get(context));
