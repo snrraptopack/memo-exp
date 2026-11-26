@@ -6,7 +6,7 @@
  * takes the files that changed and builds again, reading only those, and says which outputs
  * changed: what a watcher rewrites, or what hot module replacement sends to the browser.
  */
-import { CompileError } from '../core/diagnostics';
+import { CompileError, type CompileWarning } from '../core/diagnostics';
 import type { SourceMap } from '../core/emit/source-map';
 import type { InitialDelivery, InitialRender } from '../features/delivery';
 import type { CompileModulesOptions } from '../options';
@@ -49,6 +49,8 @@ export interface CompiledProject {
    * (`routeStylesheetsOf`). Present when one brings any.
    */
   readonly routeStylesheets?: Readonly<Record<string, readonly string[]>>;
+  /** What compiles but will likely fail at run time (`CompiledModules`), for the tool to print. */
+  readonly warnings?: readonly CompileWarning[];
 }
 
 export interface FailedProject {

@@ -15,6 +15,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import type { BuildOutput, BunPlugin } from 'bun';
+import { formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
 import { deliveryModule, workerConfig, type ServerRuntime } from '../server/delivery';
 import { memoizedDom, memoizedDomApplication } from './bun';
@@ -122,6 +123,7 @@ async function check(command: ApplicationCommand, log: (line: string) => void): 
       log(program.error.message);
       return 1;
     }
+    for (const warning of program.warnings ?? []) log(formatWarning(warning));
     log(`ok: ${side}, ${program.modules.length} modules compiled`);
   }
   return 0;

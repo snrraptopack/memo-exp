@@ -2,7 +2,7 @@
 export { compile, compileModules, compileModulesDetailed, type CompiledModules } from './pipeline';
 export type { CompileModulesOptions, CompileOptions } from './options';
 export type { InitialDelivery, InitialRender } from './features/delivery';
-export { CompileError } from './core/diagnostics';
+export { CompileError, formatWarning, type CompileWarning } from './core/diagnostics';
 export { languageExtensions, type SourceLanguage } from './core/parse/languages';
 export type { SourceAssetResolver, SourceAssetText, SourceStylesheetRecipe } from './core/parse/languages';
 export type { TextOrigin } from './core/parse/text-edits';

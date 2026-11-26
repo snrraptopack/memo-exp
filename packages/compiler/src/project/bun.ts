@@ -17,6 +17,7 @@
  */
 import type { BunPlugin } from 'bun';
 import { resolve } from 'node:path';
+import { formatWarning } from '../core/diagnostics';
 import { languageExtensions } from '../core/parse/languages';
 import { importCandidates } from '../core/resolve/imports';
 import type { CompileModulesOptions } from '../options';
@@ -45,6 +46,8 @@ export interface BunPluginOptions extends CompileModulesOptions {
 
 const DELIVERY = './.memoized/delivery.ts';
 const SOURCE = /\.[cm]?[jt]sx?$/;
+/** Program builds whose warnings were printed. */
+const warned = new WeakSet<ProjectBuild>();
 
 export function memoizedDom(options: BunPluginOptions): BunPlugin {
   const { target = 'client', ...shared } = options;
@@ -152,6 +155,11 @@ function programPlugin(context: ProgramPluginContext): BunPlugin {
         const result = await context.build();
         const program = target === 'server' ? result.server : result.client;
         if (program === undefined) throw new Error('memoized-dom: a server build needs the server option');
+        // Every module loaded asks for the build; its warnings are printed once.
+        if (program.ok && program.warnings !== undefined && !warned.has(program)) {
+          warned.add(program);
+          for (const warning of program.warnings) console.warn(formatWarning(warning));
+        }
         return program;
       };
 

@@ -25,7 +25,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  createApplication, declarationFiles, deliveryModule, hostEntryModule, importCandidates, initialPage, isSourcePath, languageExtensions,
+  createApplication, declarationFiles, deliveryModule, formatWarning, hostEntryModule, importCandidates, initialPage, isSourcePath, languageExtensions,
   nativePackages, normalizeProjectPath, projectPath, standaloneDeliveryModule, writeLinkedTypes,
   type Application, type ApplicationBuild, type ApplicationUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
@@ -104,10 +104,24 @@ export function memoizedDom(options: MemoizedDomViteOptions): Plugin {
     return building;
   }
 
-  /** What follows each build or update: its declarations, and the dev server's page styles. */
+  /** What follows each build or update: its warnings, its declarations, and the dev server's page styles. */
   async function afterBuild(build: ApplicationBuild): Promise<ApplicationBuild> {
+    printWarnings(build);
     registerDevelopmentStyles(build);
     return withDeclarations(build);
+  }
+
+  /** The warnings printed for the last build, so an edit prints only those it brought. */
+  let printedWarnings = new Set<string>();
+
+  /** The server program's warnings (`CompiledModules.warnings`), as the compiler writes them. */
+  function printWarnings(build: ApplicationBuild): void {
+    if (build.server === undefined || !build.server.ok) return;
+    const lines = new Set((build.server.warnings ?? []).map(formatWarning));
+    for (const line of lines) {
+      if (!printedWarnings.has(line)) config?.logger.warn(line);
+    }
+    printedWarnings = lines;
   }
 
   /**
