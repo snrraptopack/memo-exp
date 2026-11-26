@@ -20,7 +20,7 @@
 import { is, walk } from 'yuku-ast';
 import { parse } from 'yuku-parser';
 import type { Node } from 'yuku-parser';
-import { CompileError } from '../core/diagnostics';
+import { CompileError, locate } from '../core/diagnostics';
 import { stylesheetResolver } from '../core/assets/stylesheets';
 import { languageExtensions, languageOf, moduleText, type SourceLanguage, type SourceStylesheet } from '../core/parse/languages';
 import { importCandidates, isStylesheet, relativeModule } from '../core/resolve/imports';
@@ -55,6 +55,16 @@ export interface ModulePages {
    * nothing else from it (`application.ts`, `checkServerOnly`).
    */
   readonly browserComponents: readonly string[];
+  /** The packages those components import, where they are written: the browser loads them too. */
+  readonly browserPackages: readonly PagePackage[];
+}
+
+/** A package a page's component imports, where the import is written. */
+export interface PagePackage {
+  readonly path: string;
+  readonly specifier: string;
+  readonly line: number;
+  readonly column: number;
 }
 
 export interface PageBuildContext {
@@ -88,6 +98,7 @@ export async function modulePages(context: PageBuildContext, path: string, text:
   const contracts = new Map<string, PageContract>();
   const entries: { id: string; key: string; interactive: boolean }[] = [];
   const browserComponents = new Set<string>();
+  const browserPackages = new Map<string, PagePackage>();
   for (const page of extraction.pages) {
     // Each page by what it reaches: a denial page beside a board is still plain HTML.
     const sources = await reachableSources(context, modulePath, extraction.moduleFor([page.id]));
@@ -95,6 +106,9 @@ export async function modulePages(context: PageBuildContext, path: string, text:
     if (interactive) {
       for (const [file, program] of sources.programs) {
         if (file !== modulePath && holdsMarkup(program)) browserComponents.add(file);
+      }
+      for (const found of sources.packages) {
+        if (browserComponents.has(found.path)) browserPackages.set(`${found.path}\0${found.specifier}`, found);
       }
     }
     const fingerprint = [...sources.texts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, source]) => `${file}\n${source}`).join('\0');
@@ -126,6 +140,7 @@ export async function modulePages(context: PageBuildContext, path: string, text:
     ...(bindings === undefined ? {} : { bindingsPath, bindings }),
     entries,
     browserComponents: [...browserComponents],
+    browserPackages: [...browserPackages.values()],
   };
 }
 
@@ -244,11 +259,13 @@ interface PageSourceSet {
   readonly styles: string[];
   /** A package outside the project is reached: what it does is unknown. */
   external: boolean;
+  /** Each package import of the reached modules, where it is written. */
+  readonly packages: PagePackage[];
 }
 
 /** The project modules a page module reaches through its imports, parsed, with their CSS. */
 async function reachableSources(context: PageBuildContext, start: string, startText: string): Promise<PageSourceSet> {
-  const set: PageSourceSet = { programs: new Map(), texts: new Map(), resolutions: new Map(), styles: [], external: false };
+  const set: PageSourceSet = { programs: new Map(), texts: new Map(), resolutions: new Map(), styles: [], external: false, packages: [] };
   const stylesheets: [string, SourceStylesheet['code']][] = [];
   const work: [string, string][] = [[start, startText]];
   while (work.length > 0) {
@@ -269,7 +286,14 @@ async function reachableSources(context: PageBuildContext, start: string, startT
       if (specifier.startsWith('@memoized-dom/') || isStylesheet(specifier)) continue;
       const file = await projectModule(context, specifier, path);
       if (file === null) {
-        if (!specifier.startsWith('.')) set.external = true;
+        if (specifier.startsWith('.')) continue;
+        if (specifier.startsWith('#') || specifier.startsWith('virtual:')) {
+          // A generated module (`#server-functions`): its data settles in the browser.
+          set.external = true;
+          continue;
+        }
+        set.packages.push({ path, specifier, ...parsed.at(statement.start) });
+        if (packageMayChangePage(program, statement)) set.external = true;
         continue;
       }
       set.resolutions.set(`${path}\0${specifier}`, file);
@@ -323,11 +347,22 @@ async function projectModule(context: PageBuildContext, specifier: string, impor
   return typeof resolved === 'string' && isSourcePath(resolved, context.languages) ? resolved : null;
 }
 
-function parseModule(context: PageBuildContext, path: string, authored: string): { body: readonly Node[]; stylesheet?: SourceStylesheet } | null {
-  const { text, lang, stylesheet } = moduleText(path, authored, context.languages);
+interface ParsedModule {
+  readonly body: readonly Node[];
+  readonly stylesheet?: SourceStylesheet;
+  /** Where an offset of the parsed text is in the authored module. */
+  at(offset: number): { line: number; column: number };
+}
+
+function parseModule(context: PageBuildContext, path: string, authored: string): ParsedModule | null {
+  const { text, lang, stylesheet, origin } = moduleText(path, authored, context.languages);
   const { program, diagnostics } = parse(text, { lang, sourceType: 'module' });
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return null;
-  return { body: program.body as Node[], ...(stylesheet === undefined ? {} : { stylesheet }) };
+  return {
+    body: program.body as Node[],
+    ...(stylesheet === undefined ? {} : { stylesheet }),
+    at: (offset) => locate(authored, origin.original(offset)),
+  };
 }
 
 /** Whether a module installs something that runs after the page is shown. */
@@ -343,6 +378,44 @@ function changesByItself(program: readonly Node[]): boolean {
         if (is.JSXAttribute(node) && is.JSXIdentifier(node.name) && (node.name.name === 'ref' || /^on[A-Z]/.test(node.name.name))) found = true;
         else if (is.JSXSpreadAttribute(node)) found = true;
         else if (is.CallExpression(node) && is.Identifier(node.callee) && (node.callee.name === '$effect' || node.callee.name === '$cleanup')) found = true;
+      },
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a package import may make the page change by itself. A function of it called while
+ * rendering leaves only its result in the HTML; one used in a handler, a ref or an effect makes
+ * the page interactive anyway (`changesByItself`). What it does is unknown when it is rendered as
+ * a component, handed on as a value in markup (`as={Icon}`), imported for its effects (which may
+ * define custom elements), or re-exported.
+ */
+function packageMayChangePage(program: readonly Node[], statement: Node): boolean {
+  if (!is.ImportDeclaration(statement)) return true;
+  if (statement.importKind === 'type') return false;
+  const locals = new Set(statement.specifiers
+    .filter((specifier) => !(is.ImportSpecifier(specifier) && specifier.importKind === 'type'))
+    .map((specifier) => specifier.local.name));
+  if (statement.specifiers.length === 0) return true;
+  if (locals.size === 0) return false;
+  let found = false;
+  for (const node of program) {
+    walk(node, {
+      enter(child, context) {
+        if (found) {
+          context.stop();
+          return;
+        }
+        // `<Chart />`, `<UI.Button />`: the tag's first name.
+        if (is.JSXOpeningElement(child)) {
+          let name: Node = child.name;
+          while (is.JSXMemberExpression(name)) name = name.object;
+          if (is.JSXIdentifier(name) && locals.has(name.name)) found = true;
+        }
+        // `as={Icon}`, `{Icon}`: the value itself, which other code may render.
+        if (is.JSXExpressionContainer(child) && is.Identifier(child.expression) && locals.has(child.expression.name)) found = true;
       },
     });
     if (found) return true;
