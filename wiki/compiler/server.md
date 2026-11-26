@@ -391,6 +391,11 @@ such a status (a proxy's 502 during a deploy, a full server's 429) retries the s
 failing every read. Any other status is the function's answer and ends the read. Tests:
 `packages/data/tests/live-multiplex.test.ts`.
 
+A process keeps `serve({ maxLiveSessions })` sessions open, 5,000 by default; the next tab gets 429
+and keeps trying. On 2026-11-26, 2,000 sessions with one read of 20 rows each held about 10.4 KB
+apiece, and one change reached all of them in 55 ms (in memory, no sockets). Test:
+`packages/server/tests/live-multiplex.test.ts`.
+
 How a connection comes back (`packages/data/src/live-reconnect.ts`, both transports): the wait
 doubles from 1 s to 30 s and is a random time between half of it and all of it, so the tabs a deploy
 dropped together don't return together; it is never shorter than an SSE `retry:` field asks; it

@@ -31,6 +31,7 @@ import type { ServerIntegration } from './integration';
 import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
 import { trustedOriginSet } from './request-origin';
+import { resolveMaxLiveSessions } from './live-session';
 
 type ServerMethod =
   | 'GET'
@@ -95,6 +96,11 @@ export interface ServeOptions<
    * Only behind such a proxy, since anyone can send these headers to a server reached directly.
    */
   readonly trustProxy?: boolean;
+  /**
+   * Live sessions this process keeps open at a time; a tab with live data holds one. Default 5,000.
+   * A tab over the limit is told to wait, and keeps trying. Each session holds memory and a connection.
+   */
+  readonly maxLiveSessions?: number;
   readonly state?: (request: Request) => NoInfer<TLocals>;
   readonly platform?: (request: Request) => NoInfer<TPlatform> | undefined;
   /**
@@ -229,6 +235,7 @@ export function serve<
   const liveHeartbeatInterval = resolveLiveHeartbeatInterval(options.liveHeartbeatInterval);
   const trustedOrigins = trustedOriginSet(options.trustedOrigins);
   const maxBodySize = bodySizeBytes(options.maxBodySize ?? DEFAULT_MAX_BODY_SIZE);
+  const maxLiveSessions = resolveMaxLiveSessions(options.maxLiveSessions);
   const middleware: ServerMiddleware<TLocals, TPlatform, TServices>[] = [];
   const groups: ServerMiddlewareGroup<TLocals, TPlatform, TServices>[] = [];
   const routes: ServerRoute<TLocals, TPlatform, TServices>[] = [];
@@ -299,6 +306,7 @@ export function serve<
         trustedOrigins,
         maxBodySize,
         trustProxy: options.trustProxy === true,
+        maxLiveSessions,
         render: options.render,
         onRender: options.onRender,
       });

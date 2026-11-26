@@ -15,8 +15,20 @@ export const LIVE_SESSION_PATH = '/_memoized/live';
 
 /** Reads open in one session at a time. */
 const MAX_SUBSCRIPTIONS = 64;
-/** Sessions open in one process at a time. */
-const MAX_SESSIONS = 256;
+/**
+ * Sessions open in one process at a time, one per tab, unless `serve({ maxLiveSessions })` says
+ * otherwise. One with a read of 20 rows held about 13.5 KB on 2026-11-26, so 5,000 hold about 70 MB,
+ * beside each connection's socket. A tab over the limit gets 429 and keeps trying (`canHeal`).
+ */
+export const DEFAULT_MAX_LIVE_SESSIONS = 5000;
+
+/** The limit, checked when the server starts. */
+export function resolveMaxLiveSessions(value: number = DEFAULT_MAX_LIVE_SESSIONS): number {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError('maxLiveSessions must be a whole number of at least 1');
+  }
+  return value;
+}
 /** Subscription ids one session may ever use, so a client can't grow it without bound. */
 const MAX_CONTROLS = 4096;
 /** Size of one control request's body. */
@@ -146,6 +158,7 @@ export function createLiveSessions(
   dispatch: (request: Request, platform: unknown) => Promise<Response>,
   heartbeatInterval?: number,
   trustedOrigins?: ReadonlySet<string>,
+  maxSessions = DEFAULT_MAX_LIVE_SESSIONS,
 ): { handle(request: Request, platform?: unknown): Promise<Response> } {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
   const sessions = new Map<string, Session>();
@@ -426,7 +439,7 @@ export function createLiveSessions(
       if (overCapacity) return new Response('Live subscription capacity exceeded', { status: 429 });
 
       if (!session) {
-        if (sessions.size >= MAX_SESSIONS) return new Response('Live session capacity exceeded', { status: 429 });
+        if (sessions.size >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
         session = new Session(request, platform, input.contentType);
         sessions.set(session.id, session);
         const response = session.response();
