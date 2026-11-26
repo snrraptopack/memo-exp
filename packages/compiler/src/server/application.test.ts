@@ -68,6 +68,10 @@ describe('applications', () => {
     expect(modules.some((path) => path.startsWith('./server'))).toBe(false);
     expect(build.client.output['./.memoized/functions/users.ts']).toContain('"/_fn/users/getUser"');
     expect(build.client.output['./.memoized/functions/users.ts']).not.toContain('services.database');
+    // Only a dev server's build (`hot`) checks that JSON can carry each call's arguments.
+    expect(build.client.output['./.memoized/functions/users.ts']).not.toContain('checkServerFunctionArguments');
+    const development = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(FILES), hot: true }).build();
+    expect(development.client.ok && development.client.output['./.memoized/functions/users.ts']).toContain('checkServerFunctionArguments');
     // With a server, the client adopts its markup.
     expect(build.client.output['./src/main.ts']).toContain('@memoized-dom/runtime/hydrate');
   });

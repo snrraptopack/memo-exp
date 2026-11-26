@@ -14,9 +14,21 @@ export function acceptsNativeForm(fn: ServerFunctionDefinition): boolean {
 /**
  * The facade of one module: each function calls its endpoint with `$fetch` (or a streaming or
  * page source), passing its parameters in the query for a GET and in a JSON body otherwise.
+ *
+ * With `checkArguments` (a development build), each function first checks that JSON can carry its
+ * arguments (`checkServerFunctionArguments`): a file passed as an ordinary argument arrived as `{}`
+ * without a word. A production build's facades are unchanged, so they cost nothing.
  */
-export function serverFunctionClient(module: ServerFunctionModule, dataModule = '@memoized-dom/data'): string {
+export function serverFunctionClient(
+  module: ServerFunctionModule,
+  dataModule = '@memoized-dom/data',
+  options: { readonly checkArguments?: boolean } = {},
+): string {
   const lines = [`import { $fetch as __mmd_fetch } from ${JSON.stringify(dataModule)};`];
+  const checkArguments = options.checkArguments === true && module.functions.some((fn) => fn.parameters.length > 0);
+  if (checkArguments) {
+    lines.push(`import { checkServerFunctionArguments as __mmd_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
+  }
   if (module.functions.some(acceptsNativeForm)) {
     lines.push(`import { serverFormAction as __mmd_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
@@ -32,21 +44,23 @@ export function serverFunctionClient(module: ServerFunctionModule, dataModule = 
       `import { loadPageBinding as __mmd_pageBinding } from 'virtual:memoized-dom/page-bindings';`,
     );
   }
-  for (const fn of module.functions) lines.push(clientFunction(fn));
+  for (const fn of module.functions) lines.push(clientFunction(fn, checkArguments));
   return `${lines.join('\n')}\n`;
 }
 
-function clientFunction(fn: ServerFunctionDefinition): string {
+function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): string {
   const parameters = fn.parameters.map((parameter) => parameter.name).join(', ');
   const none = fn.parameters.length === 0;
   const path = JSON.stringify(fn.path);
   const method = JSON.stringify(fn.method);
+  // The statement each body starts with in development.
+  const check = checkArguments && !none ? `__mmd_args(${path}, { ${parameters} }); ` : '';
 
   if (fn.method === 'WEBSOCKET') {
     const query = fn.schemaInput
       ? `{ input: JSON.stringify(${parameters}) }`
       : `{ args: JSON.stringify({ ${parameters} }) }`;
-    return `export function ${fn.exported}(${parameters}) { return __mmd_socket(${path}, ${query}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_socket(${path}, ${query}); }`;
   }
 
   if (fn.page) {
@@ -54,19 +68,19 @@ function clientFunction(fn: ServerFunctionDefinition): string {
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{query:{input:JSON.stringify(${parameters})}}` : `{query:{${parameters}}}`
       : `{method:${method}${none ? '' : fn.schemaInput ? `,body:JSON.stringify(${parameters}),headers:{'content-type':'application/json'}` : `,body:{${parameters}}`}}`;
-    return `export function ${fn.exported}(${parameters}) { return __mmd_page(${path}, ${options}, ${fn.live ? '"live"' : 'undefined'}, __mmd_pageBinding); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_page(${path}, ${options}, ${fn.live ? '"live"' : 'undefined'}, __mmd_pageBinding); }`;
   }
 
   if (fn.live || fn.generator) {
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{ query: { input: JSON.stringify(${parameters}) } }` : `{ query: { ${parameters} } }`
       : `{ method: ${method}, ${none ? '' : fn.schemaInput ? `body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }` : `body: { ${parameters} }`} }`;
-    return `export function ${fn.exported}(${parameters}) { return __mmd_stream(${path}, ${options}, ${JSON.stringify(fn.live ? 'live' : 'generator')}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_stream(${path}, ${options}, ${JSON.stringify(fn.live ? 'live' : 'generator')}); }`;
   }
 
   if (fn.method === 'GET') {
     const options = none ? '' : fn.schemaInput ? `, { query: { input: JSON.stringify(${parameters}) } }` : `, { query: { ${parameters} } }`;
-    return `export function ${fn.exported}(${parameters}) { return __mmd_fetch(${path}${options}); }`;
+    return `export function ${fn.exported}(${parameters}) { ${check}return __mmd_fetch(${path}${options}); }`;
   }
   const body = none ? '' : fn.schemaInput
     ? `, body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }`
@@ -74,8 +88,8 @@ function clientFunction(fn: ServerFunctionDefinition): string {
   const request = `__mmd_fetch(${path}, { method: ${method}${body} })`;
   // Pure, so a build still drops the functions a page never uses.
   return acceptsNativeForm(fn)
-    ? `export const ${fn.exported} = /* @__PURE__ */ __mmd_form((${parameters}) => ${request}, ${path}, __mmd_fetch);`
-    : `export function ${fn.exported}(${parameters}) { return ${request}; }`;
+    ? `export const ${fn.exported} = /* @__PURE__ */ __mmd_form((${parameters}) => ${check === '' ? request : `{ ${check}return ${request}; }`}, ${path}, __mmd_fetch);`
+    : `export function ${fn.exported}(${parameters}) { ${check}return ${request}; }`;
 }
 
 /**
