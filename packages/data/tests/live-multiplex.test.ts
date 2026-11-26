@@ -1,4 +1,4 @@
-import {afterEach,describe,expect,it} from 'bun:test';
+import {afterEach,describe,expect,it,spyOn} from 'bun:test';
 import {createDataRuntime,runWithDataRuntime} from '../src/index';
 import {createStreamingSource} from '../src/streaming';
 import {disposeFetchResource,resourceController} from '../src/resource';
@@ -149,6 +149,32 @@ describe('transparent live multiplexing',()=>{
       disposeFetchResource(orders);
     }
   }, 20_000);
+
+  it('gives a failed read the reference of the server log line, and in development says why in the console', async () => {
+    const logged: string[] = [];
+    const log = spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { logged.push(parts.map(String).join(' ')); });
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      const router = createServerRouter({ services: {}, routes: createServerFunctionRoutes([{
+        id: 'orders', path: '/_fn/orders/list', method: 'GET', parameters: [], live: () => ['orders'],
+        handler: async () => { throw new Error('orders table is missing'); },
+      }]) });
+      const runtime = createDataRuntime({ baseURL: 'https://app.test', fetch: async (input, init) => router.fetch(new Request(input, init)) }); runtimes.push(runtime);
+      const orders = runWithDataRuntime(runtime, () => createStreamingSource('/_fn/orders/list', {}, 'live')) as unknown as FetchResource<unknown>;
+      await waitFor(() => expect(resourceController(orders).snapshot.error).not.toBeNull());
+      const reference = resourceController(orders).snapshot.error!.reference;
+      expect(reference).toMatch(/^[0-9a-f]{8}$/);
+      await waitFor(() => expect(logged.some(line => line.includes('live read /_fn/orders/list failed on the server: orders table is missing')
+        && line.includes(`reference ${reference}`))).toBe(true));
+      // The server's own line has it too.
+      expect(logged.some(line => line.includes(`failed (reference ${reference})`) || line.includes(`(reference ${reference})`))).toBe(true);
+      disposeFetchResource(orders);
+    } finally {
+      process.env.NODE_ENV = previous;
+      log.mockRestore();
+    }
+  });
 
   it('stops asking for a failed read once nobody reads it', async () => {
     let calls = 0;

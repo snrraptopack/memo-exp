@@ -391,6 +391,13 @@ such a status (a proxy's 502 during a deploy, a full server's 429) retries the s
 failing every read. Any other status is the function's answer and ends the read. Tests:
 `packages/data/tests/live-multiplex.test.ts`.
 
+A failure that isn't an `error()` keeps its message on the server. Its error frame carries
+`reference`, an id that the server's log line also has (`errorReference`, `handler-results.ts`,
+shared by the failure's object), and with `NODE_ENV=development` its message as `cause`, which the
+browser's console prints with the function's address (`liveFrameError`); the browser's error has
+`reference`. Tests: `packages/server/tests/live-error-reference.test.ts`, and the console in
+`packages/data/tests/live-multiplex.test.ts`.
+
 A process keeps `serve({ maxLiveSessions })` sessions open, 5,000 by default; the next tab gets 429
 and keeps trying. On 2026-11-26, 2,000 sessions with one read of 20 rows each held about 10.4 KB
 apiece, and one change reached all of them in 55 ms (in memory, no sockets). Test:

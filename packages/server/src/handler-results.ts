@@ -102,5 +102,24 @@ export function reportUnhandledError(request: Request, error: unknown): void {
   // did not fail.
   if (request.signal.aborted || (error as { name?: unknown } | null)?.name === 'AbortError') return;
   const url = new URL(request.url);
-  console.error(`[memoized-dom] ${request.method} ${url.pathname} failed:`, error);
+  console.error(`[memoized-dom] ${request.method} ${url.pathname} failed (reference ${errorReference(error)}):`, error);
+}
+
+const references = new WeakMap<object, string>();
+
+/**
+ * A short id for a failure, the same in the server's log and in what the browser is told
+ * (`liveErrorFields`), so a report from a user leads to the log line. The failure itself stays here.
+ */
+export function errorReference(error: unknown): string {
+  const known = error !== null && typeof error === 'object' ? references.get(error) : undefined;
+  if (known !== undefined) return known;
+  const reference = crypto.randomUUID().slice(0, 8);
+  if (error !== null && typeof error === 'object') references.set(error, reference);
+  return reference;
+}
+
+/** Whether the server runs in development (`NODE_ENV=development`, as Vite's dev server sets it). */
+export function inDevelopment(): boolean {
+  return typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
 }

@@ -307,7 +307,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           this.fallback(slot);
           return;
         }
-        if (event === 'error') throw liveFrameError(frame, 'Live query failed');
+        if (event === 'error') throw liveFrameError(frame, 'Live query failed', slot.descriptor.url);
         const stamp = liveStamp(frame.stamp);
         if (!stamp) throw new StreamProtocolError('Missing live query cursor');
         if (event === 'value') {
