@@ -1,0 +1,24 @@
+{
+  "name": "create-auwla",
+  "version": "0.1.0",
+  "description": "Create an Auwla app: browser-only, or full-stack on Bun, Node or Cloudflare Workers",
+  "type": "module",
+  "bin": {
+    "create-auwla": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "templates",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && bun run ./scripts/versions.ts",
+    "test": "bun test ./tests && bun check -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

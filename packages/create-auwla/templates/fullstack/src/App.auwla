@@ -1,0 +1,84 @@
+// The app. The server renders it first, so the page arrives with its notes, and the browser then
+// takes it over. Server functions come from `#server-functions` and are called like functions.
+import { addNote, getNotes } from '#server-functions';
+
+export function App() {
+  // A live read: when `addNote` succeeds, every page showing the notes gets the new list.
+  const notes = getNotes();
+  let text = '';
+
+  const form = $forms(async () => {
+    const note = await addNote(text);
+    text = '';
+    return note;
+  });
+
+  function updateText(event: InputEvent) {
+    text = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  return (
+    <main class="page">
+      <h1>"Notes"</h1>
+      <p>"This page was rendered on the server. Open it in two tabs: a note added in one appears in both."</p>
+
+      <form class="add" onSubmit=(form.submit)>
+        <input aria-label="New note" placeholder="Write a note" maxlength={200} value={text} onInput=updateText />
+        <button type="submit" disabled=(form.pending)>form.pending ? "Adding…" : "Add"</button>
+      </form>
+
+      for (const error of form.errors) {
+        <p class="error" role="alert">error.message</p>
+      }
+
+      if (notes.length === 0) {
+        <p>"No notes yet."</p>
+      } else {
+        <ul>
+          for (const note of notes) {
+            <li key={note.id}>note.text</li>
+          }
+        </ul>
+      }
+    </main>
+  );
+}
+
+<style global>
+  :root {
+    color-scheme: light dark;
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  body { margin: 0; }
+
+  button, input {
+    font: inherit;
+    padding: 6px 12px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+  }
+
+  button { cursor: pointer; }
+</style>
+
+// This file's own styles: they select only the markup written in this file.
+<style>
+  .page {
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 48px 16px;
+  }
+
+  .add {
+    display: flex;
+    gap: 8px;
+
+    input { flex: 1; }
+  }
+
+  .error { color: #d33; }
+</style>

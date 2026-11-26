@@ -1,0 +1,9 @@
+{
+  // The command, its scripts and its tests. The templates are checked as generated projects, by
+  // their own tsconfig (`tests/templates.test.ts`).
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false
+  },
+  "include": ["src", "scripts", "tests/*.ts", "rolldown.config.ts"]
+}

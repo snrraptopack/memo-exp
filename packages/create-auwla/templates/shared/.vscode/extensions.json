@@ -1,0 +1,4 @@
+{
+  // Auwla's extension reads `.auwla` files through TypeScript 7's language server.
+  "recommendations": ["amiheretheophilus.auwla", "TypeScriptTeam.native-preview"]
+}

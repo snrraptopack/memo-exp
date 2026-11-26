@@ -1,0 +1,19 @@
+{
+  "name": "auwla-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "tsc --runExternalCode"
+  },
+  "dependencies": {
+    "@auwla/runtime": "*"
+  },
+  "devDependencies": {
+    "@auwla/jsx-plus": "*",
+    "@auwla/vite": "*",
+    "typescript": "7.1.0-beta",
+    "vite": "^8.3.8"
+  }
+}

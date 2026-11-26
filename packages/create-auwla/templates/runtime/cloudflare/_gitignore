@@ -1,0 +1,14 @@
+node_modules
+dist
+# Written by `auwla dev`, `auwla build` and `auwla types`.
+.auwla/
+# Wrangler's local state: the development copy of the KV namespace, and its cache.
+.wrangler/
+*.log
+.env
+.env.*
+!.env.example
+# Local secrets. Commit .dev.vars.example instead.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
