@@ -17,15 +17,8 @@ import type { FetchEnvironment } from './resource';
 import type { FetchOptions, ResolvedValue } from './types';
 // One definition for both transports: `LiveBaseline` throws these, and both catch them.
 import { LivePatchBaselineError, StreamProtocolError } from './stream-frames';
+import { reconnectDelay, retryField, waitToReconnect, watchSilence } from './live-reconnect';
 
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = () => { clearTimeout(timer); reject(signal.reason); };
-    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
-    signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
-  });
-}
 
 /** The first value settles request readiness; the pump belongs to the source lifetime. */
 function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): NonNullable<FetchEnvironment['stream']> {
@@ -51,6 +44,8 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
     let seen = false;
     let last: unknown;
     let baselineRecoveries = 0;
+    /** The least wait before reconnecting, from the server's last `retry:` field. */
+    let retryAfter = 0;
     const value = (data: unknown, stamp?: LiveStamp) => {
       last = data;
       delivery.value(data, stamp);
@@ -111,6 +106,10 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       const reader = response.body.getReader();
       const abort = () => { void reader.cancel(signal.reason).catch(() => {}); };
       signal.addEventListener('abort', abort, { once: true });
+      // A connection that goes quiet ends here, and comes back like any that closed.
+      const attempt = new AbortController();
+      attempt.signal.addEventListener('abort', abort, { once: true });
+      const silence = descriptor.stream === 'live' ? watchSilence(response, attempt) : undefined;
       const decoder = new TextDecoder();
       const encoder = new TextEncoder();
       let buffer = '';
@@ -176,11 +175,13 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
         }
         if (input.startsWith('event:')) event = input.slice(6).trimStart();
         else if (input.startsWith('data:')) data.push(input.slice(5).replace(/^ /, ''));
+        else retryAfter = retryField(input) ?? retryAfter;
       };
       try {
         while (!signal.aborted && !terminal) {
           const next = await reader.read();
           if (next.done) break;
+          silence?.heard();
           buffer += decoder.decode(next.value, { stream: true });
           let newline: number;
           while ((newline = buffer.indexOf('\n')) !== -1 && !terminal) {
@@ -193,6 +194,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
           }
         }
       } finally {
+        silence?.stop();
         signal.removeEventListener('abort', abort);
         await reader.cancel().catch(() => {});
         reader.releaseLock();
@@ -230,7 +232,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
         }
         delivery.state(true, shown);
         connection('reconnecting',failures+1);
-        try { await delay(Math.min(1000 * 2 ** failures, 30_000), signal); }
+        try { await waitToReconnect(reconnectDelay(failures, retryAfter), signal); }
         catch { break; }
       }
       if (!seen) first.reject(signal.reason ?? new Error('Stream aborted'));

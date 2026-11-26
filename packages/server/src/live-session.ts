@@ -378,6 +378,8 @@ export function createLiveSessions(
         'cache-control': 'no-cache, no-transform',
         'x-accel-buffering': 'no',
         'x-mmd-multiplex': '1',
+        // The longest the stream stays quiet: a browser that hears nothing for longer knows it is gone.
+        'x-mmd-heartbeat': String(interval),
       } });
     }
   }

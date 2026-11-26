@@ -69,6 +69,20 @@ describe('live heartbeat policy', () => {
     });
   }
 
+  it.each([false, true])('tells the browser how long the stream may stay quiet (multiplex=%s)', async (multiplex) => {
+    const router = createServerRouter({ liveHeartbeatInterval: 20_000, routes: createServerFunctionRoutes([{
+      id: 'quiet', path: '/_fn/quiet', method: 'GET', parameters: [], live: () => ['quiet'], handler: () => 1,
+    }]) });
+    const response = await router.fetch(multiplex
+      ? new Request('https://app.test/_memoized/live', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-mmd-multiplex': '1' },
+        body: JSON.stringify({ version: 1, revision: 1, unsubscribe: [], subscribe: [{ id: 'one', url: '/_fn/quiet', page: false }] }),
+      })
+      : new Request('https://app.test/_fn/quiet', { headers: { 'x-mmd-stream': 'live' } }));
+    expect(response.headers.get('x-mmd-heartbeat')).toBe('20000');
+    await response.body?.cancel();
+  });
+
   // Bun cuts a connection that is quiet for its idle timeout, 10 seconds unless the default export says otherwise.
   it.each([undefined, 1_000, 30_000, 99_000, 100_000, 3_600_000])('leaves Bun no time to cut a live connection between heartbeats: %s', interval => {
     const app = serve({ define: createDefine(), liveHeartbeatInterval: interval });

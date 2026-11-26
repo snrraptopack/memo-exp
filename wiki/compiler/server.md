@@ -391,6 +391,15 @@ such a status (a proxy's 502 during a deploy, a full server's 429) retries the s
 failing every read. Any other status is the function's answer and ends the read. Tests:
 `packages/data/tests/live-multiplex.test.ts`.
 
+How a connection comes back (`packages/data/src/live-reconnect.ts`, both transports): the wait
+doubles from 1 s to 30 s and is a random time between half of it and all of it, so the tabs a deploy
+dropped together don't return together; it is never shorter than an SSE `retry:` field asks; it
+ends at once when the browser is back `online` or the tab is shown again. A server says how long a
+live stream can stay quiet in `x-mmd-heartbeat`, its heartbeat interval; a browser that hears
+nothing for three of them closes the connection and reconnects, and checks as soon as the tab is
+shown again, which is when a laptop that slept finds its connection gone. About 760 bytes gzip.
+Tests: `packages/data/tests/live-reconnect.test.ts`.
+
 ## WebSocket server functions
 
 `define.function({ live, websocket })` uses the server-function registry and
