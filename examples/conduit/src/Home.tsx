@@ -9,7 +9,8 @@ function Failed({ error, retry }: { error: Error; retry: () => void }) {
 }
 
 export function Home() {
-  let tab: 'feed' | 'global' | 'tag' = 'global';
+  // Handlers change it, which TypeScript can't see from here: without `as`, it reads only 'global'.
+  let tab = 'global' as 'feed' | 'global' | 'tag';
   let tag = '';
   let page = 1;
   const feed = getArticles(tab === 'feed', tab === 'tag' ? tag : '', '', '', page);

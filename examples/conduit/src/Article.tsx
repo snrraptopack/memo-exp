@@ -1,4 +1,4 @@
-import { $track, Group } from '@memoized-dom/data';
+import { $read, $track, Group } from '@memoized-dom/data';
 import { navigate, route } from '@memoized-dom/router';
 import { z } from 'zod';
 import { addComment, deleteArticle, deleteComment, getArticle, getComments } from '#server-functions';
@@ -17,7 +17,7 @@ function ArticleActions({ article }: { article: Parameters<typeof AuthorLine>[0]
   let deleting = false;
   function remove() {
     deleting = true;
-    const request = $track(deleteArticle(article.slug));
+    const request = $track($read(deleteArticle(article.slug)));
     request.onSuccess(() => navigate('/'));
     request.onError(() => { deleting = false; });
   }
@@ -41,14 +41,14 @@ function Comments({ slug }: { slug: string }) {
     schema: commentSchema,
     action: fields => {
       const request = addComment(slug, fields.body);
-      $track(request).onSuccess(() => { if (nodes.body) nodes.body.value = ''; });
+      $track($read(request)).onSuccess(() => { if (nodes.body) nodes.body.value = ''; });
       return request;
     },
   });
   const nodes: { body?: HTMLTextAreaElement } = {};
   function remove(id: string) {
     removing.add(id);
-    $track(deleteComment(slug, id)).onError(() => { removing.delete(id); });
+    $track($read(deleteComment(slug, id))).onError(() => { removing.delete(id); });
   }
   return (
     <section class="comments">

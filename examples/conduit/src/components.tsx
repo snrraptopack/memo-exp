@@ -1,4 +1,4 @@
-import { $track } from '@memoized-dom/data';
+import { $read, $track } from '@memoized-dom/data';
 import { navigate } from '@memoized-dom/router';
 import { favorite, follow } from '#server-functions';
 import type { ArticleView, Profile } from '#server/store';
@@ -30,7 +30,7 @@ export function FavoriteButton({ article, compact }: { article: ArticleView; com
     const on = !article.favorited;
     article.favorited = on;
     article.favoritesCount += on ? 1 : -1;
-    $track(favorite(article.slug, on)).onError(() => {
+    $track($read(favorite(article.slug, on))).onError(() => {
       article.favorited = !on;
       article.favoritesCount += on ? -1 : 1;
     });
@@ -47,7 +47,7 @@ export function FollowButton({ profile }: { profile: Profile }) {
   function toggle() {
     if (me === null) { navigate('/login'); return; }
     saving = true;
-    const request = $track(follow(profile.username, !profile.following));
+    const request = $track($read(follow(profile.username, !profile.following)));
     request.onSuccess(updated => { profile.following = updated.following; saving = false; });
     request.onError(() => { saving = false; });
   }

@@ -1,4 +1,4 @@
-import { deleteCookie, json, setCookie } from '@memoized-dom/server';
+import { deleteCookie, error, json, setCookie } from '@memoized-dom/server';
 import { SESSION_COOKIE } from '../middleware';
 import { define } from '../define';
 import type { ArticleQuery } from '../store';
@@ -8,11 +8,12 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /**
  * Expected failures (a wrong password, a taken username) are answers, not
  * crashes: return them as 4xx with a message the form can show. Anything
- * else still throws and stays a private 500.
+ * else still throws and stays a private 500. `error()` keeps the failure out
+ * of the function's result type, which stays the data alone.
  */
 async function answer<T>(work: () => T | Promise<T>, status = 422) {
   try { return await work(); }
-  catch (error) { return json({ message: (error as Error).message }, { status }); }
+  catch (failure) { return error({ message: (failure as Error).message }, { status }); }
 }
 
 /** The session is the signed-in username in an HttpOnly cookie: a demo, not real auth. */
