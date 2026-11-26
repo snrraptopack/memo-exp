@@ -58,7 +58,8 @@ describe('live heartbeat policy', () => {
         expect(received).toBe(false);
         vi.advanceTimersByTime(1); await flush();
         expect(await nextHeartbeat).toBe(': heartbeat\n\n');
-        expect(calls).toBe(subscriptions * 2);
+        // Equal readers share the read after the change.
+        expect(calls).toBe(subscriptions + 1);
         expect(vi.getTimerCount()).toBe(1);
       } finally {
         try {

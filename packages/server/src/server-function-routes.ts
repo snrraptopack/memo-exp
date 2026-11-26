@@ -111,7 +111,8 @@ export function createServerFunctionRoutes<
       };
       return route;
     }
-    const refreshPool = definition.refresh === undefined ? undefined : new LiveRefreshPool();
+    // Live readers share scheduled checks and the read after a change (`live-refresh.ts`).
+    const refreshPool = definition.method === 'GET' && definition.live !== undefined ? new LiveRefreshPool() : undefined;
     const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
       [SERVER_FUNCTION_ROUTE_KEY]: true,
       __memoizedLive: definition.method === 'GET' && definition.live !== undefined,

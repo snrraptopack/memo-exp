@@ -413,7 +413,8 @@ describe('shared live refresh', () => {
       liveHub(services).invalidate(['payment']);
       await flush();
       expect(staleSignal?.aborted).toBe(true);
-      expect(reads).toBe(5);
+      // The two equal readers share the read after the change, too.
+      expect(reads).toBe(4);
       old.resolve({ amount: -1 });
       await flush();
       for (const stream of streams) {
@@ -424,7 +425,7 @@ describe('shared live refresh', () => {
       amount = 2;
       vi.advanceTimersByTime(1000);
       await flush();
-      expect(reads).toBe(6);
+      expect(reads).toBe(5);
       for (const stream of streams) expect(stream.frames.at(-1)).toContain('"amount":2');
     } finally {
       old.resolve({ amount: -1 });

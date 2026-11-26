@@ -57,9 +57,12 @@ call each endpoint over HTTP, while the server build routes each endpoint to its
   for the first time) answers only the reader that ran it; the others run their own at once, and
   each joins again under what it has read by then. A check shared without `request` runs outside
   every request's async scope, so an `AsyncLocalStorage` can't give one person's data to
-  another; one that read `request` runs in its reader's scope. Initial and invalidation reads
-  still run for each subscription. An invalidation or final disconnect cancels the outstanding
-  shared check. Opaque request state, opaque arguments and a Worker's per-request platform stay
+  another; one that read `request` runs in its reader's scope. The initial read runs for each
+  subscription, since its middleware ran for it. The read after a change is shared by the same
+  rule, for every live function with or without `refresh` (`LiveRefreshPool.read`): readers with
+  one identity asking for the same revision wait on one read, which stops when none still waits.
+  A page isn't shared; each reader renders its own (`packages/server/tests/live-shared-reads.test.ts`).
+  An invalidation or final disconnect cancels the outstanding shared check. Opaque request state, opaque arguments and a Worker's per-request platform stay
   on their own schedule.
 - `serverFunctionClient(module)` (`server/generate.ts`) is the facade: the same names, calling
   `$fetch` (or a streaming or page source) with the parameters in the query or a JSON body.

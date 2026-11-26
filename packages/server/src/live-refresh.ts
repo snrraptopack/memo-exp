@@ -1,7 +1,7 @@
 /**
  * The scheduled checks of a live function's `refresh`, shared: readers with one identity
  * (`live-refresh-identity.ts`) wait on one timer, one of them runs the read, and all of them
- * get its result.
+ * get its result. The read after a change is shared in the same way (`LiveRefreshPool.read`).
  */
 import type { LiveHub, LiveQueryValue } from './live';
 
@@ -31,9 +31,53 @@ export interface LiveRefreshScope {
   run<T>(work: () => T): T;
 }
 
+interface SharedRead {
+  readonly controller: AbortController;
+  readonly promise: Promise<unknown>;
+  waiters: number;
+}
+
 /** One pool per generated function, with separate groups within each live hub. */
 export class LiveRefreshPool {
   private readonly hubs = new WeakMap<LiveHub, Map<string, LiveRefreshGroup>>();
+  private readonly reads = new WeakMap<LiveHub, Map<string, SharedRead>>();
+
+  /**
+   * The read after a change, shared by the readers with one identity that ask for the same
+   * revision: the first starts it, the others wait for its result. It stops when none still waits.
+   */
+  read(hub: LiveHub, identity: string, revision: number, start: (signal: AbortSignal) => Promise<unknown>, signal: AbortSignal): Promise<unknown> {
+    let reads = this.reads.get(hub);
+    if (reads === undefined) {
+      reads = new Map();
+      this.reads.set(hub, reads);
+    }
+    const owned = reads;
+    const key = `${revision}\n${identity}`;
+    let shared = owned.get(key);
+    if (shared === undefined || shared.controller.signal.aborted) {
+      const controller = new AbortController();
+      const entry: SharedRead = {
+        controller,
+        waiters: 0,
+        promise: Promise.resolve().then(() => start(controller.signal)).finally(() => {
+          if (owned.get(key) === entry) owned.delete(key);
+        }),
+      };
+      entry.promise.catch(() => {});
+      owned.set(key, entry);
+      shared = entry;
+    }
+    const joined = shared;
+    joined.waiters++;
+    const leave = (): void => {
+      if (--joined.waiters > 0) return;
+      joined.controller.abort(signal.reason);
+      if (owned.get(key) === joined) owned.delete(key);
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    return joined.promise.finally(() => signal.removeEventListener('abort', leave));
+  }
 
   join(hub: LiveHub, identity: string, interval: number | undefined, reader: LiveRefreshReader): () => void {
     let groups = this.hubs.get(hub);
