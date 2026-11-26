@@ -216,6 +216,13 @@ activated after it, including one created with routes of its own, so tests run a
 test used the table's routes. A runtime given `routes` or a `resolver` now keeps them
 (`own-routes.ts`); a server request's runtime, created without, still gets the table.
 
+**A chunk gone after a deploy.** A page open across a deploy asks for a lazy route's chunk the server
+no longer has, and the import fails with a `TypeError`. `prepareRoutedMatches`
+(`preparation-capability.ts`) then loads the destination anew with `location.assign`, where the new
+chunks are, and keeps the navigation pending meanwhile. Once: a note in `sessionStorage` lets the
+same destination failing again within 30 s keep its error. An error the module throws itself, and
+a server, keep theirs (`tests/module-resource.test.ts`).
+
 The harness's delivered run now renders from a server build (`routedEnvironment: 'server'`), as an
 application's server does, and prepares the request's route before rendering
 (`tests/harness/run.ts`). It had loaded the browser's build twice, which shared one router, so its
