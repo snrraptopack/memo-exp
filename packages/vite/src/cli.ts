@@ -46,21 +46,39 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true): Promise
   });
 }
 
+const USAGE = 'Usage: memoized-dom [dev|build|types|package] [--config path] [--root path] [--port number]';
+
+/** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
+class UsageError extends Error {}
+
+function readArguments() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        config: { type: 'string' }, root: { type: 'string' }, port: { type: 'string' },
+        // Private handoff marker, not an application runtime override.
+        'runtime-child': { type: 'boolean' },
+      },
+    });
+  } catch (error) {
+    // Node's first sentence names the option ("Unknown option '--host'."); its stack tells a user nothing.
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS')) {
+      throw new UsageError(`memoized-dom: ${(error as Error).message.split('. ')[0]!.replace(/\.$/, '')}.\n${USAGE}`);
+    }
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      config: { type: 'string' }, root: { type: 'string' }, port: { type: 'string' },
-      // Private handoff marker, not an application runtime override.
-      'runtime-child': { type: 'boolean' },
-    },
-  });
+  const { values, positionals } = readArguments();
   const command = positionals[0] ?? 'dev';
   if (!['dev', 'build', 'types', 'package'].includes(command) || positionals.length > 1) {
-    throw new Error('Usage: memoized-dom [dev|build|types|package] [--config path] [--root path] [--port number]');
+    throw new UsageError(USAGE);
   }
   if (values.port !== undefined && (!Number.isInteger(Number(values.port)) || Number(values.port) < 0 || Number(values.port) > 65535)) {
-    throw new Error('memoized-dom: --port must be an integer between 0 and 65535');
+    throw new UsageError('memoized-dom: --port must be an integer between 0 and 65535');
   }
   // Read configuration under Node so Worker tooling never has to initialize in Bun.
   if (process.versions.bun && !values['runtime-child']) {
@@ -68,7 +86,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command === 'package') {
-    if (values.port !== undefined) throw new Error('memoized-dom: --port is not a package-build option');
+    if (values.port !== undefined) throw new UsageError('memoized-dom: --port is not a package-build option');
     // A package ships its source; the compiler packages it, as its own command line does.
     const { packageLibrary } = await import('@memoized-dom/compiler');
     await packageLibrary({ ...(values.root === undefined ? {} : { root: values.root }), ...(values.config === undefined ? {} : { config: values.config }) });
@@ -116,4 +134,9 @@ async function main(): Promise<void> {
   process.once('SIGTERM', close);
 }
 
-await main();
+await main().catch((error: unknown) => {
+  // A build that fails keeps its whole report; only a mistake in the command is one line.
+  if (!(error instanceof UsageError)) throw error;
+  console.error(error.message);
+  process.exitCode = 2;
+});
