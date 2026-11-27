@@ -86,6 +86,22 @@ it('rejects a statement inside a loop body', () => {
   expect(() => normalize('<ul>for (const task of tasks) { const label = task; label }</ul>')).toThrow(JsxPlusError);
 });
 
+it('names a declaration in markup and the two ways out (D22)', () => {
+  const source = '<nav>for (const section of sections) { const current = section.path === path; <a aria-current={current}>section.label</a> }</nav>';
+  const start = source.indexOf('const current');
+  expect(() => normalize(source)).toThrow(expect.objectContaining({
+    code: 'HOST',
+    range: [start, start + 'const current = section.path === path'.length],
+    reason: expect.stringMatching(/^`const current` can't be declared in markup yet\. Compute it before the `return`.*component of its own/),
+  }));
+  expect(() => normalize('<p>if (ready) { return }</p>')).toThrow(expect.objectContaining({
+    reason: expect.stringMatching(/^`return` can't be used in markup/),
+  }));
+  expect(() => normalize('<ul>for (const task of tasks) { break }</ul>')).toThrow(expect.objectContaining({
+    reason: expect.stringMatching(/^`break` can't be used in markup/),
+  }));
+});
+
 it('rejects await in a loop body at its authored location', () => {
   // The body is a callback in the normalized program (S-FOR), so `await`
   // cannot keep its meaning there. Host validation reports it, not a crash.

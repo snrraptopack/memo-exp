@@ -46,6 +46,27 @@ export function readChildren(
   return new ChildReader(context, nested).body(code, start, bodyEnd);
 }
 
+/**
+ * Why a statement can't be a child, and the way out (FINALIZE D22). The case people hit is a value
+ * per row: `const current = …` inside a `for` body. Until each row can own one, it is computed
+ * before the markup, or the row becomes a component. Until 2026-11-27 every case said only "This
+ * child statement is outside the initial JSX+ core profile".
+ */
+function childStatementMessage(node: Node): string {
+  if (node.type === 'VariableDeclaration') {
+    const first = node.declarations[0]?.id;
+    const name = first?.type === 'Identifier' ? `\`${node.kind} ${first.name}\`` : `A \`${node.kind}\``;
+    return `${name} can't be declared in markup yet. Compute it before the \`return\` (for a loop row, `
+      + 'map the list to what each row needs), or move the row into a component of its own and declare it there';
+  }
+  if (node.type === 'ReturnStatement' || node.type === 'BreakStatement' || node.type === 'ContinueStatement') {
+    const word = node.type === 'ReturnStatement' ? 'return' : node.type === 'BreakStatement' ? 'break' : 'continue';
+    return `\`${word}\` can't be used in markup: a \`for\` there repeats markup and an \`if\` chooses it. `
+      + 'Filter the list before the `return`, or choose with `if`/`else`';
+  }
+  return "This statement can't be a child. A child is markup, quoted text or an expression";
+}
+
 class ChildReader {
   constructor(
     private readonly context: MarkupContext,
@@ -234,7 +255,7 @@ class ChildReader {
       } else if (this.isExpressionSpelling(node, base)) {
         child = this.expressionChild(node, base);
       } else {
-        this.context.error('HOST', 'This child statement is outside the initial JSX+ core profile', base + node.start, base + node.end);
+        this.context.error('HOST', childStatementMessage(node), base + node.start, base + node.end);
       }
       views.push(child.view);
       pieces.push(...child.pieces);
