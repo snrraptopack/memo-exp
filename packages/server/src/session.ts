@@ -204,7 +204,19 @@ export class RenderSession {
     if (outcome.kind === 'redirect') {
       throw new RoutedPreparationRedirectError(outcome.redirect);
     }
-    if (outcome.kind === 'error') this.status = outcome.status;
+    if (outcome.kind === 'error') {
+      this.status = outcome.status;
+      return;
+    }
+    // `route-status={404}` on the deepest matched route that has one, such as a not-found page.
+    // A `$routed` error's own status, above, is more precise and wins.
+    for (const match of [...this.routeRuntime.route.matches].reverse()) {
+      const status = (match.metadata as { readonly status?: unknown } | undefined)?.status;
+      if (typeof status === 'number') {
+        this.status = status;
+        return;
+      }
+    }
   }
 
   /**

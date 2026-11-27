@@ -28,6 +28,11 @@ export interface RouteTemplate {
   readonly pattern: string;
   /** The nearest `route` element around it in the same component. */
   readonly ancestor: RouteTemplate | null;
+  /**
+   * `route-status={404}`: the response status of a page this route shows, such as a not-found
+   * page. It can't be inferred: a wildcard is also a real page (`/docs/*`). Null without one.
+   */
+  readonly status: { readonly value: number; readonly attribute: JsxAttribute } | null;
 }
 
 /** A call of a component this graph compiles, and the route around it in the caller. */
@@ -83,6 +88,11 @@ function collectMarkup(entry: ResolvedModule, components: ReadonlySet<FunctionNo
     if (attribute !== undefined) {
       const template = collectTemplate(module, element, attribute, components, templates, occurrences);
       templates.set(element, template);
+    } else {
+      const status = attributeNamed(element, 'route-status');
+      if (status !== undefined) {
+        throw CompileError.at('route-status goes on an element that has a route', pathOf(module), module.source, status.start);
+      }
     }
 
     const link = attributeNamed(element, 'route-to');
@@ -139,7 +149,20 @@ function collectTemplate(
     id: occurrence === 0 ? key : `${key}[${occurrence}]`,
     pattern: checked.pattern,
     ancestor,
+    status: routeStatus(element, fail),
   };
+}
+
+/** `route-status={404}`: a number from 200 to 599, written as it is. */
+function routeStatus(element: JsxElement, fail: (message: string, node?: Node) => Error): RouteTemplate['status'] {
+  const attribute = attributeNamed(element, 'route-status');
+  if (attribute === undefined) return null;
+  const value = is.JSXExpressionContainer(attribute.value) ? attribute.value.expression : null;
+  if (value === null || !is.Literal(value) || typeof value.value !== 'number'
+    || !Number.isInteger(value.value) || value.value < 200 || value.value > 599) {
+    throw fail('route-status must be a number from 200 to 599, written as it is: route-status={404}', attribute);
+  }
+  return { value: value.value, attribute };
 }
 
 /**

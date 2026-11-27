@@ -36,11 +36,16 @@ const source = `
     return <p>"Nothing here"</p>;
   }
 
+  function Docs() {
+    return <p>"A docs page"</p>;
+  }
+
   export function App() {
     return <main route="/">
       <Story route="/stories/:id" />
       <Shop route="/shop" />
-      <NotFound route="/*" />
+      <Docs route="/docs/*" />
+      <NotFound route="/*" route-status={404} />
     </main>;
   }
 `;
@@ -90,6 +95,21 @@ describe.each(['stream', 'buffer'] as const)('a server $routed returning error()
     expect(staff.status).toBe(200);
     expect(staff.html).toContain('<h2>Shop</h2>');
     expect(staff.html).toContain('Item');
+  });
+
+  // `route-status={404}` on the catch-all: a URL nothing else matches is not found, so search
+  // engines don't index it. A wildcard without it is a real page.
+  it('answers a URL nothing matches with the catch-all\'s route-status', async () => {
+    const app = await application(delivery);
+
+    const nowhere = await page(app, '/nowhere/at/all');
+    expect(nowhere.status).toBe(404);
+    expect(nowhere.html).toContain('Nothing here');
+    expect(nowhere.html).not.toContain('route-status');
+
+    const docs = await page(app, '/docs/a/b');
+    expect(docs.status).toBe(200);
+    expect(docs.html).toContain('A docs page');
   });
 
   it('still answers 500 through onError when the $routed throws', async () => {

@@ -214,6 +214,10 @@ class ModuleLowering {
   #region(template: RouteTemplate): void {
     const read = `${this.#import('routeRegion')}(${this.#instance(template)})`;
     this.#edits.push({ start: template.attribute.start, end: template.attribute.end, text: `key={${read}}` });
+    // Read by the server from the route table (`#metadata`), never an attribute or a prop.
+    if (template.status !== null) {
+      this.#edits.push({ start: template.status.attribute.start, end: template.status.attribute.end, text: '' });
+    }
 
     const parent = this.module.parentOf(template.element);
     const inJsx = is.JSXElement(parent) || is.JSXFragment(parent);
@@ -433,6 +437,8 @@ class ModuleLowering {
     const fields: string[] = [];
     const prepares = this.graph.prepares.get(instance.id);
     if (prepares !== undefined) fields.push(`preparations: ${JSON.stringify(prepares)}`);
+    // `route-status={404}`: the server answers a page this route shows with it (`server/src/session.ts`).
+    if (instance.template.status !== null) fields.push(`status: ${instance.template.status.value}`);
 
     const split = this.routeSplits.find((candidate) => candidate.templates.includes(instance.template));
     if (split !== undefined && this.options.routedEnvironment === 'server') {

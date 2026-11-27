@@ -71,6 +71,16 @@ describe('what a program with routes compiles to', () => {
     expect(output).toContain('"/about"');
     expect(output).not.toMatch(/route-to|"route"/);
   });
+
+  // FINALIZE D7: a not-found page answers 404, which a wildcard alone can't say (`/docs/*` is a page).
+  it('puts route-status in the table for the server, never on the element or in props', () => {
+    const output = compile(`
+      function NotFound(props) { return <p>{Object.keys(props).join()}</p>; }
+      export function App() { return <main route="/"><p route="/docs/*">Docs</p><NotFound route="/*" route-status={404} /></main>; }`)['./App.tsx']!;
+    expect(output).toContain('status: 404');
+    expect(output.match(/status: /g)).toHaveLength(1);
+    expect(output).not.toContain('route-status');
+  });
 });
 
 describe('route mistakes are compile errors', () => {
@@ -98,6 +108,10 @@ describe('route mistakes are compile errors', () => {
     ['a link on a component', 'function Link() { return <a />; } export function App() { return <main route="/"><Link route-to="/" /></main>; }', /intrinsic elements/],
     ['a link with an href', 'export function App() { return <main route="/"><a href="/" route-to="/" /></main>; }', /must not also declare href/],
     ['a link with a spread', 'export function App() { const p = {}; return <main route="/"><a {...p} route-to="/" /></main>; }', /JSX prop spreads/],
+    ['a route-status without a route', 'export function App() { return <main route="/"><p route-status={404} /></main>; }', /route-status goes on an element that has a route/],
+    ['a route-status as a string', 'export function App() { return <main route="/*" route-status="404" />; }', /route-status must be a number from 200 to 599/],
+    ['a dynamic route-status', 'export function App() { const s = 404; return <main route="/*" route-status={s} />; }', /route-status must be a number/],
+    ['a route-status out of range', 'export function App() { return <main route="/*" route-status={99} />; }', /route-status must be a number/],
   ])('%s', (_name, source, message) => {
     expect(() => compile(source)).toThrow(message);
   });
