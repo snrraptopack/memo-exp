@@ -182,6 +182,12 @@ export class RenderSession {
     );
   }
 
+  /**
+   * The status a `$routed` asked for by returning an error response (`error(…, { status: 404 })`).
+   * The page shows what matches without its route, such as a catch-all; the response takes this.
+   */
+  status: number | undefined;
+
   /** Run matched route preparations; redirects surface as a typed error. */
   async prepare(): Promise<void> {
     this.signal.throwIfAborted();
@@ -198,6 +204,7 @@ export class RenderSession {
     if (outcome.kind === 'redirect') {
       throw new RoutedPreparationRedirectError(outcome.redirect);
     }
+    if (outcome.kind === 'error') this.status = outcome.status;
   }
 
   /**

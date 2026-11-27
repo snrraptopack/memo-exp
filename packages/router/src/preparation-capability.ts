@@ -68,7 +68,8 @@ export async function prepareRoutedMatches(
     if (runner !== undefined) {
       transaction ??= runner(runtime, input);
       const outcome = await transaction.prepare(match);
-      if (outcome?.kind === 'redirect') return outcome;
+      // A failed route stops here too: its children don't show, so they don't prepare.
+      if (outcome?.kind === 'redirect' || outcome?.kind === 'error') return outcome;
     } else if (((match.metadata as RoutedPreparationMetadata | undefined)?.preparations?.length ?? 0) > 0) {
       throw new Error('auwla: route preparation capability is not installed');
     }

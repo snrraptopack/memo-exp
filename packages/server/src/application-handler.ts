@@ -408,7 +408,13 @@ async function renderPage<
         withCspNonce(withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head), nonce) +
           (markers ? result.html + result.scriptTag : result.html) +
           template.suffix,
-        { ...options.init, ...(nativeForm === undefined ? {} : { status: nativeForm.status }), headers },
+        {
+          ...options.init,
+          // A `$routed` that returned `error(…, { status })`; the page shows a catch-all instead.
+          ...(result.status === undefined ? {} : { status: result.status }),
+          ...(nativeForm === undefined ? {} : { status: nativeForm.status }),
+          headers,
+        },
       );
     }
 
@@ -417,6 +423,8 @@ async function renderPage<
     // gate failures still produce their own status through the error path.
     // The matched routes are known by now, before any HTML is sent: their styles go in the head.
     const routeComponents = await application.prepared;
+    // A `$routed` that returned `error(…, { status })`: the page shows a catch-all, with that status.
+    const status = await application.status;
     // The first render runs at once after preparation. One that fails sends the page with no
     // head tags of its own, and the stream reports the failure, as before head tags existed.
     const head = await application.head.catch(() => []);
@@ -433,7 +441,7 @@ async function renderPage<
         // the page also shows it (`developmentRenderFailure`).
         onBodyError: (error) => developmentRenderFailure(error, context.url),
       }),
-      options.init,
+      status === undefined ? options.init : { ...options.init, status },
     );
   } catch (error) {
     let failure = error;

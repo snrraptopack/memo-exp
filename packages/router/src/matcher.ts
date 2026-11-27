@@ -115,19 +115,22 @@ export function createRouteMatcher(
     }
   }
 
-  // 2. Recursive depth-first tree traversal with parameter binding
+  // 2. Recursive depth-first tree traversal with parameter binding. `accept`, when given, refuses
+  // routes: a refused one doesn't match, and the search backtracks as for a dead end.
   function search(
     node: RouteTrieNode,
     segments: readonly string[],
     index: number,
     paramValues: string[],
     normalizedPath: string,
+    accept?: (id: string) => boolean,
   ): RouteMatch | null {
     if (index === segments.length) {
-      if (node.staticMatch !== undefined && normalizedPath === node.staticMatch.pathname) {
+      if (node.staticMatch !== undefined && normalizedPath === node.staticMatch.pathname
+        && (accept === undefined || accept(node.staticMatch.id))) {
         return node.staticMatch;
       }
-      if (node.match !== undefined) {
+      if (node.match !== undefined && (accept === undefined || accept(node.match.id))) {
         if (node.match.paramNames.length === 0) {
           return {
             id: node.match.id,
@@ -147,7 +150,7 @@ export function createRouteMatcher(
           params: Object.freeze(params),
         };
       }
-      if (node.wildcardChild !== undefined) {
+      if (node.wildcardChild !== undefined && (accept === undefined || accept(node.wildcardChild.id))) {
         return {
           id: node.wildcardChild.id,
           pattern: node.wildcardChild.pattern,
@@ -164,7 +167,7 @@ export function createRouteMatcher(
     if (node.staticChildren !== undefined) {
       const staticChild = node.staticChildren.get(staticSegmentKey(segment));
       if (staticChild !== undefined) {
-        const result = search(staticChild, segments, index + 1, paramValues, normalizedPath);
+        const result = search(staticChild, segments, index + 1, paramValues, normalizedPath, accept);
         if (result !== null) return result;
       }
     }
@@ -172,13 +175,13 @@ export function createRouteMatcher(
     // Step B: Parameter child check (second specificity)
     if (node.paramChild !== undefined) {
       paramValues.push(segment);
-      const result = search(node.paramChild.node, segments, index + 1, paramValues, normalizedPath);
+      const result = search(node.paramChild.node, segments, index + 1, paramValues, normalizedPath, accept);
       if (result !== null) return result;
       paramValues.pop();
     }
 
     // Step C: Wildcard child fallback (lowest specificity)
-    if (node.wildcardChild !== undefined) {
+    if (node.wildcardChild !== undefined && (accept === undefined || accept(node.wildcardChild.id))) {
       const wildcardParams: Record<string, string> = {
         '*': decodePathValue(segments.slice(index).join('/')),
       };
@@ -193,12 +196,22 @@ export function createRouteMatcher(
     return null;
   }
 
+  /**
+   * A match that refuses some routes (a page whose `$routed` failed, `prepared-matcher.ts`). Rare,
+   * so it skips the cache and the root fast path, and leaves them to the usual lookups.
+   */
+  function searchAccepting(pathname: string, accept: (id: string) => boolean): RouteMatch | null {
+    const normalized = normalizeRoutePath(pathname);
+    return search(root, pathSegments(normalized), 0, [], normalized, accept);
+  }
+
   // 1-element last match memoization cache for rapid repeated checks of the active URL
   let lastPath = '\0';
   let lastResult: RouteMatch | null = null;
 
   return {
-    match(pathname: string): RouteMatch | null {
+    match(pathname: string, accept?: (id: string) => boolean): RouteMatch | null {
+      if (accept !== undefined) return searchAccepting(pathname, accept);
       if (pathname === lastPath) return lastResult;
 
       const normalized = normalizeRoutePath(pathname);
