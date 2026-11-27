@@ -187,6 +187,14 @@ Tests: `router/tests/routed-errors.test.ts`, `server/tests/routed-errors.test.ts
 browser `vite/tests/routed-errors-built.test.ts` (adoption without a request, a link, the browser
 files without `@auwla/server`).
 
+**`route-status={404}`** on a route element says what a page it shows answers, since a wildcard
+alone can't (`/docs/*` is a real page). `collect.ts` reads it (a number literal from 200 to 599,
+only beside `route`, refused otherwise); `lower.ts` removes the attribute, so it is never an
+attribute or a prop, and writes `status` into the instance's table metadata. The server's
+`RenderSession.prepare` takes the deepest matched route's `status` when no `$routed` error set one
+(an error's own status is more precise). `features/routes/routes.test.ts` and the server test above
+check it.
+
 ## A lazy route's styles
 
 A route component's chunk brings its stylesheets when it runs. On a page the server rendered,

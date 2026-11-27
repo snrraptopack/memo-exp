@@ -88,6 +88,8 @@ declare global {
       slot?: string;
       suspend?: true;
       route?: RouteValue;
+      /** The response status of a page this route shows: `route-status={404}` on a not-found page. */
+      'route-status'?: number;
       'route-to'?: RouteToPath | KnownRouteToDestination | RouteToDestination;
     }
 
