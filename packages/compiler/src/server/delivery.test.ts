@@ -1,7 +1,6 @@
 /** The module a built server starts from: the options a Bun server gets from it. */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hostEntryModule } from './delivery';
@@ -9,7 +8,10 @@ import { hostEntryModule } from './delivery';
 let folder: string;
 
 beforeAll(() => {
-  folder = mkdtempSync(join(tmpdir(), 'host-entry-'));
+  // Inside the repository: a host imports `@auwla/adapters`, found from here.
+  const parent = join(import.meta.dir, '../../tests/out');
+  mkdirSync(parent, { recursive: true });
+  folder = mkdtempSync(join(parent, 'host-entry-'));
 });
 
 afterAll(() => {
@@ -57,4 +59,84 @@ it('has a Node server listen on every address unless the backend names one', asy
 
 it('keeps an idle timeout of 0, which turns it off', async () => {
   expect((await bunHost('off', 'idleTimeout: 0')).idleTimeout).toBe(0);
+});
+
+// FINALIZE P1: on SIGTERM a built server refuses new requests, ends its live streams so browsers
+// reconnect, lets running requests finish, runs the entry's `dispose`, and exits. The Bun host's
+// shutdown is driven directly: Windows can't send a child process SIGTERM.
+it('stops a Bun server cleanly: live streams end, a running request finishes, dispose runs', async () => {
+  writeFileSync(join(folder, 'stopping.ts'), `
+    export const log: string[] = [];
+    let releaseSlow = () => {};
+    export function finishSlow() { releaseSlow(); }
+    export default {
+      shutdownTimeout: 5000,
+      fetch(request: Request) {
+        const path = new URL(request.url).pathname;
+        if (path === '/live') return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: 1\\n\\n')); } }),
+          { headers: { 'content-type': 'text/event-stream' } });
+        if (path === '/slow') return new Promise((resolve) => { releaseSlow = () => resolve(new Response('slow done')); });
+        return new Response('ok');
+      },
+    };
+    export async function dispose() { log.push('disposed'); }
+  `);
+  writeFileSync(join(folder, 'stopping-host.ts'), hostEntryModule('bun', './stopping.ts'));
+  const module = await import(pathToFileURL(join(folder, 'stopping-host.ts')).href) as {
+    default: { fetch: (request: Request, server: unknown) => Promise<Response> } & Record<symbol, () => Promise<void>>;
+    log: string[]; finishSlow: () => void;
+  };
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (request, bun) => module.default.fetch(request, bun) });
+  const origin = `http://127.0.0.1:${server.port}`;
+  const live = await fetch(origin + '/live', { headers: { 'x-aw-stream': 'live' } });
+  const reader = live.body!.getReader();
+  await reader.read();
+  const slow = fetch(origin + '/slow').then((response) => response.text());
+  await Bun.sleep(50);
+
+  const stopped = module.default[Symbol.for('auwla.shutdown')]!();
+  // The live stream ends at once, cleanly, so its browser reconnects.
+  expect((await reader.read()).done).toBe(true);
+  expect(module.log).toEqual([]);
+  module.finishSlow();
+  expect(await slow).toBe('slow done');
+  await stopped;
+  expect(module.log).toEqual(['disposed']);
+  // No longer listening.
+  expect(await fetch(origin + '/').then(() => 'answered', () => 'refused')).toBe('refused');
+});
+
+// Windows can't send a child process SIGTERM, so the fixture raises it in the process itself
+// (`/stop`), which runs the host's own handler.
+it('stops a Node server cleanly on SIGTERM', async () => {
+  writeFileSync(join(folder, 'node-stopping.ts'), `
+    import { writeFileSync } from 'node:fs';
+    export default {
+      port: 0,
+      fetch(request: Request) {
+        const path = new URL(request.url).pathname;
+        if (path === '/slow') return new Promise((resolve) => setTimeout(() => resolve(new Response('slow done')), 300));
+        if (path === '/stop') { setTimeout(() => process.emit('SIGTERM'), 0); return new Response('stopping'); }
+        return new Response('ok');
+      },
+    };
+    export function dispose() { writeFileSync(${JSON.stringify(join(folder, 'node-disposed.txt'))}, 'yes'); }
+  `);
+  writeFileSync(join(folder, 'node-stopping-host.ts'), hostEntryModule('node', './node-stopping.ts'));
+  const built = await Bun.build({ entrypoints: [join(folder, 'node-stopping-host.ts')], target: 'node', format: 'esm', outdir: join(folder, 'node-stopping-out'), external: ['@auwla/adapters/node'] });
+  expect(built.success).toBe(true);
+  const adapters = join(import.meta.dir, '../../../adapters/dist/node.js');
+  const entry = built.outputs[0]!.path;
+  writeFileSync(entry, (await Bun.file(entry).text()).replace('@auwla/adapters/node', pathToFileURL(adapters).href));
+  const child = Bun.spawn(['node', entry], { stdout: 'pipe', stderr: 'inherit' });
+  const reader = child.stdout.getReader();
+  let line = '';
+  while (!/:\d+/.test(line)) line += new TextDecoder().decode((await reader.read()).value);
+  const port = /:(\d+)/.exec(line)![1];
+  const slow = fetch(`http://127.0.0.1:${port}/slow`).then((response) => response.text());
+  await Bun.sleep(50);
+  expect(await (await fetch(`http://127.0.0.1:${port}/stop`)).text()).toBe('stopping');
+  expect(await slow).toBe('slow done');
+  expect(await child.exited).toBe(0);
+  expect(await Bun.file(join(folder, 'node-disposed.txt')).text()).toBe('yes');
 });

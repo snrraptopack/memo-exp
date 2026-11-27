@@ -83,25 +83,50 @@ export function hostEntryModule(runtime: 'bun' | 'node', entry: string): string 
   const source = JSON.stringify(entry);
   if (runtime === 'bun') {
     return `import backend from ${source};
+import * as entry from ${source};
+import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT } from '@auwla/adapters/bun';
 export * from ${source};
 const host = { idleTimeout: 120 };
 for (const key of ['port', 'hostname', 'websocket', 'error', 'idleTimeout', 'maxRequestBodySize', 'tls', 'reusePort', 'ipv6Only']) {
   if (backend[key] !== undefined) host[key] = backend[key];
 }
-host.fetch = (request, platform) => backend.fetch(request, backend.installIntegration ? { platform } : platform);
+const drain = createServerDrain();
+let server;
+host.fetch = (request, platform) => {
+  server ??= platform;
+  return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
+};
+${SHUTDOWN_DOC}
+const shutdown = async () => {
+  server?.stop(false);
+  await drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT);
+  server?.stop(true);
+  await entry.dispose?.();
+};
+Object.defineProperty(host, Symbol.for('auwla.shutdown'), { value: shutdown });
+if (import.meta.main) {
+  const stop = () => shutdown().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}
 export default host;
 `;
   }
   return `import backend from ${source};
+import * as entry from ${source};
 export * from ${source};
 export default backend;
 import { createServer } from 'node:http';
-import { toWebRequest, sendNodeResponse } from '@auwla/adapters/node';
+import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT } from '@auwla/adapters/node';
 if (import.meta.main) {
+  const drain = createServerDrain();
   const listener = createServer((incoming, outgoing) => {
     const platform = { incoming, outgoing };
     Promise.resolve()
-      .then(() => backend.fetch(toWebRequest(incoming), backend.installIntegration ? { platform } : platform))
+      .then(() => {
+        const request = toWebRequest(incoming);
+        return drain.track(request, () => backend.fetch(request, backend.installIntegration ? { platform } : platform));
+      })
       .then((response) => sendNodeResponse(response ?? new Response('Not Found', { status: 404 }), outgoing))
       .then(undefined, (error) => {
         console.error(error);
@@ -128,9 +153,29 @@ if (import.meta.main) {
   };
   if (backend.hostname === undefined) listener.listen(port, listening);
   else listener.listen(port, backend.hostname, listening);
+  ${SHUTDOWN_DOC}
+  const stop = () => {
+    listener.close();
+    listener.closeIdleConnections();
+    drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT)
+      .then(() => {
+        listener.closeAllConnections();
+        return entry.dispose?.();
+      })
+      .then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
 }
 `;
 }
+
+/**
+ * The comment the hosts carry above their shutdown (FINALIZE P1, `@auwla/adapters` `createServerDrain`).
+ */
+const SHUTDOWN_DOC = `// On SIGTERM (a deploy, a scale-down) or SIGINT: refuse new requests, end the live streams so
+// their browsers reconnect, wait for the running requests up to \`shutdownTimeout\` (8 s unless the
+// entry sets it), close what is left, run the entry's \`dispose\`, and exit.`;
 
 /**
  * The delivery of a server built on its own, with no client build beside it and no development

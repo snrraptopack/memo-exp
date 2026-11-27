@@ -24,3 +24,5 @@ export function createAssetHandler(root: URL, options: AssetOptions) {
     return new Response(request.method === 'HEAD' ? null : file, { headers: asset.headers });
   };
 }
+
+export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, type ServerDrain } from './graceful';
