@@ -10,8 +10,11 @@ branch that declares one to `(() => { const …; return <>…</>; })()`. `src/ma
 reads the `const` only in a block (`readChildren(…, inBlock)`), keeps a `declaration` view in
 place and runs the declarations before the block's markup. JPX1015 now codes every statement that
 can't be a child. The checking fixture app relies on narrowing by the `if` test inside the arrow,
-and the real TypeScript CLI accepts it. Not yet done: such a row takes the general list path,
-not compiler-next's row fast path, which reads a row written as one element (FINALIZE D22).
+and the real TypeScript CLI accepts it. Such a row takes compiler-next's row fast path too
+(DX-34 interop, 2026-11-27): `optimize/row-lists.ts` reads a block of plain `const` names
+before the row's element, and `core/emit/row-list.ts` declares them per row and works them out
+again on each update (`wiki/compiler/optimize.md`, "Row lists"). A name a handler captures that
+may hold an object stays on the general path, which observes edits of it.
 
 ## The extension, ready outside this repository (2026-11-27, made on `compiler-rewrite`)
 

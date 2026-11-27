@@ -117,6 +117,13 @@ export interface RowListPlan {
      */
     readonly outside: boolean;
   };
+  /**
+   * `(item) => { const total = item.price * item.qty; return <li …>; }`: the row's
+   * own `const` names, in authored order (`.auwla`'s `const` in a `for` block lowers
+   * to this). The row declares them when it is made and works each out again,
+   * after taking its new item, before its sites, as the callback would.
+   */
+  readonly declarations: readonly { readonly name: string; readonly init: Expression }[];
   readonly row:
     /** An element, planned as stored JSX. */
     | { readonly kind: 'element'; readonly value: RenderValuePlan }

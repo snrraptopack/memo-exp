@@ -10,7 +10,8 @@
  *
  * - the call is lowered with row reuse (`methods.ts`, `row-reuse.ts`): an arrow
  *   with at most `(item, index)` and no explicit effect;
- * - the arrow's body is one JSX element and its parameters are plain
+ * - the arrow's body is one JSX element, or a block of `const` declarations
+ *   ending in `return <element>` (`rowShape`), and its parameters are plain
  *   identifiers the row can assign on each update;
  * - the root's `key`, if any, is its first attribute, so evaluating it before
  *   the row keeps the authored order.
@@ -21,7 +22,7 @@
  *
  * The list replaces the callback, so its stored JSX is not emitted at all.
  */
-import type { Binding, Node } from 'yuku';
+import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
@@ -29,6 +30,7 @@ import { qualifies } from './keyed-comparisons';
 import type { ComponentPlan, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
+import { alwaysPrimitive } from '../core/plan/template';
 import { destructuredProps, isComponentCall } from '../features/components/plan';
 import { attributeValue } from '../features/components/dom';
 import { hasDynamicScope } from './closed-lists';
@@ -43,24 +45,104 @@ function rowList(site: Site, general: ModulePlan, values: ReadonlyMap<Node, Rend
   const call = site.expression;
   if (!is.CallExpression(call) || calls.get(call)?.method?.rowReuse === undefined) return null;
   const callback = mappingCall(general.module.module, call)?.callback;
-  if (callback === undefined || !is.ArrowFunctionExpression(callback) || is.BlockStatement(callback.body)) return null;
+  if (callback === undefined || !is.ArrowFunctionExpression(callback)) return null;
   if (!callback.params.every((param) => is.Identifier(param))) return null;
-  let body: Node = callback.body;
-  while (is.ParenthesizedExpression(body)) body = body.expression;
-  if (!is.JSXElement(body)) return null;
+  const shape = rowShape(callback);
+  if (shape === null || observesDeclared(general, callback, shape.declarations, shape.bindings)) return null;
+  const { body, declarations } = shape;
   const value = values.get(body);
+  let rows: RowListPlan | null;
   if (value !== undefined) {
     if (value.template.roots.length !== 1) return null;
     if (value.template.nodes[value.template.roots[0]!]!.kind !== 'element') return null;
     if (value.keyIndex !== null && value.keyIndex !== 0) return null;
-    return { call, callback, key: value.keyIndex === null ? null : value.sites[0]!.expression, routes: [], row: { kind: 'element', value } };
+    rows = {
+      call, callback, key: value.keyIndex === null ? null : value.sites[0]!.expression,
+      routes: [], declarations, row: { kind: 'element', value },
+    };
+  } else {
+    rows = componentRow(call, callback, body, declarations, general);
   }
-  return componentRow(call, callback, body, general);
+  // The key is worked out from the item alone (`createRowList`), before the row's own names.
+  if (rows !== null && rows.key !== null && readsDeclared(general.module.module, rows.key, shape.bindings)) return null;
+  return rows;
+}
+
+/**
+ * The row's element, and the `const` names worked out before it: an expression body, or
+ * a block of `const name = value;` statements that ends in `return <element>`. Anything
+ * else in the block (another statement, a pattern, a `let`) keeps the general path.
+ */
+function rowShape(callback: RowListPlan['callback']): {
+  readonly body: Element;
+  readonly declarations: RowListPlan['declarations'];
+  readonly bindings: readonly Node[];
+} | null {
+  if (!is.BlockStatement(callback.body)) {
+    const body = unwrap(callback.body);
+    return is.JSXElement(body) ? { body, declarations: [], bindings: [] } : null;
+  }
+  const statements = callback.body.body;
+  const last = statements.at(-1);
+  if (last === undefined || !is.ReturnStatement(last) || last.argument === null) return null;
+  const body = unwrap(last.argument);
+  if (!is.JSXElement(body)) return null;
+  const declarations: { name: string; init: Expression }[] = [];
+  const bindings: Node[] = [];
+  for (const statement of statements.slice(0, -1)) {
+    if (!is.VariableDeclaration(statement) || statement.kind !== 'const') return null;
+    for (const declarator of statement.declarations) {
+      if (!is.Identifier(declarator.id) || declarator.init === null) return null;
+      declarations.push({ name: declarator.id.name, init: declarator.init as Expression });
+      bindings.push(declarator.id);
+    }
+  }
+  return { body, declarations, bindings };
+}
+
+/**
+ * Whether the general path observes one of the row's own names as state that can change: a
+ * value a handler captures gets a version and a tracked reader, set up in the callback
+ * (`SharedOwnerPlan`), so an edit of the object it holds shows. A row declares plain names,
+ * which is the same only for a primitive: a `const` that holds one has nothing to edit and
+ * never changes, so its observation never reports. Any other observed name stays general.
+ */
+function observesDeclared(
+  general: ModulePlan, callback: RowListPlan['callback'], declarations: RowListPlan['declarations'], declared: readonly Node[],
+): boolean {
+  if (declared.length === 0) return false;
+  const module = general.module.module;
+  // Never written, so primitive when its value always is, through the names before it.
+  const primitive = new Set<Node>();
+  declarations.forEach(({ init }, index) => {
+    const earlier = (identifier: Node) => {
+      const declaration = module.referenceOf(identifier)?.binding?.declarations[0];
+      return declaration !== undefined && primitive.has(declaration);
+    };
+    if (alwaysPrimitive(init, earlier)) primitive.add(declared[index]!);
+  });
+  const plain = (entry: BindingNode) => primitive.has(entry.binding.declarations[0]!);
+  const observed = (state: readonly BindingNode[]) => state.some((entry) => declared.includes(entry.binding.declarations[0]!) && !plain(entry));
+  return [...general.components.values()].some((component) => observed(component.state))
+    || general.sharedOwners.some((owner) => observed(owner.state)
+      // The callback's own setup observes its state; it may be left out only when that is all plain.
+      || ((owner.fn === callback || owner.block === callback.body)
+        && (owner.memos.length > 0 || (owner.setup.length > 0 && !owner.state.every(plain)))));
+}
+
+/** Whether `node` reads one of the row's own `const` names, declared at these identifiers. */
+function readsDeclared(module: Module, node: Node, declared: readonly Node[]): boolean {
+  if (declared.length === 0) return false;
+  return findAll(node, ['Identifier']).some((identifier) => {
+    const binding = module.referenceOf(identifier)?.binding;
+    return binding != null && declared.includes(binding.declarations[0]!);
+  });
 }
 
 /** `<Row key={…} a={…} />` with plain attributes, no children, for a leaf component. */
 function componentRow(
-  call: RowListPlan['call'], callback: RowListPlan['callback'], element: Element, general: ModulePlan,
+  call: RowListPlan['call'], callback: RowListPlan['callback'], element: Element,
+  declarations: RowListPlan['declarations'], general: ModulePlan,
 ): RowListPlan | null {
   if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
@@ -79,7 +161,7 @@ function componentRow(
   const fn = leafComponent(element.openingElement.name, general);
   if (fn === null) return null;
   return {
-    call, callback, key: keys[0]?.value ?? null, routes: [],
+    call, callback, key: keys[0]?.value ?? null, routes: [], declarations,
     row: { kind: 'component', component: fn, props: named.filter((attribute) => attribute.name !== 'key') },
   };
 }
@@ -320,7 +402,7 @@ export const rowLists: Optimization = {
         if (rows === null) return null;
         if (rows.row.kind === 'component') {
           leaves.add(rows.row.component);
-          rowElements.add(unwrap(rows.callback.body));
+          rowElements.add(rowShape(rows.callback)!.body);
         }
         return withRoutes(rows, site, general, component, inputs, routed);
       };

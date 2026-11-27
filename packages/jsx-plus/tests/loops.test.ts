@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { SpanMap, SpanMapFeature } from 'typescript/ast';
-import { authoredOffset, JsxPlusError, normalize } from '../src';
+import { compileModulesDetailed } from '@auwla/compiler';
+import { auwlaSource, authoredOffset, JsxPlusError, normalize } from '../src';
 import type { IfView } from '../src/model';
 import { projectForChecking } from '../src/checking/project';
 
@@ -94,6 +95,15 @@ describe('a const in a block (G-DECLARE, S-DECLARE)', () => {
     const source = '<ul>for (const t of ts) {\n  <h3>t.a</h3>\n  const icon = <Icon kind={t.kind} />\n  const greeting = "Hi {t.b}"\n  icon greeting\n}</ul>';
     expect(normalize(source).code).toBe('<ul>{Array.from(ts, (t) => { const icon = <Icon kind={t.kind} />; '
       + 'const greeting = `Hi ${t.b}`; return <><h3>{t.a}</h3>{icon}{greeting}</>; })}</ul>');
+  });
+
+  // The compiler shows such a row through its compiled row list, as a row without one.
+  it('compiles a row that declares a const as a row list', () => {
+    const source = 'export function Cart() {\n  let items = [{ id: 1, price: 2, qty: 3 }];\n'
+      + '  return <ul>for (const item of items) { const total = item.price * item.qty; <li key={item.id}>"{total}"</li> }</ul>;\n}\n';
+    const output = compileModulesDetailed({ './Cart.auwla': source }, { languages: [auwlaSource] }).output['./Cart.auwla']!;
+    expect(output).toContain('createRowList(');
+    expect(output).toContain('total = item.price * item.qty;');
   });
 
   it('wraps only the if branch that declares one', () => {

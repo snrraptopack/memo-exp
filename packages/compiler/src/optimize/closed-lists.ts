@@ -150,6 +150,10 @@ class Proof {
   /** Parameters of a function being checked by `#returnsFromInputs`: its inputs. */
   readonly #inputs = new Set<Binding>();
   readonly #checking = new Set<Node>();
+  /** The row being checked declares these `const` values (`RowListPlan.declarations`), by initializer. */
+  readonly #rowValues = new Set<Node>();
+  /** Row values being followed, so `const a = a` ends. */
+  readonly #following = new Set<Node>();
 
   constructor(
     private readonly graph: SemanticGraph,
@@ -1079,7 +1083,11 @@ class Proof {
    */
   rowIsStable(module: Module, rows: RowListPlan, sites: readonly Site[]): { readonly outside: boolean } | null {
     this.#outside = false;
-    return this.#rowIsStable(module, rows, sites) ? { outside: this.#outside } : null;
+    this.#rowValues.clear();
+    for (const declaration of rows.declarations) this.#rowValues.add(declaration.init);
+    const stable = this.#rowIsStable(module, rows, sites);
+    this.#rowValues.clear();
+    return stable ? { outside: this.#outside } : null;
   }
 
   #rowIsStable(module: Module, rows: RowListPlan, sites: readonly Site[]): boolean {
@@ -1135,6 +1143,14 @@ class Proof {
       }
       if (this.#tracked(binding)) return true;
       const declarator = module.parentOf(binding.declarations[0]!);
+      // The row's own `const`, worked out again whenever the row is: as stable as its value.
+      if (is.VariableDeclarator(declarator) && declarator.init !== null && this.#rowValues.has(declarator.init)) {
+        if (this.#following.has(declarator.init)) return false;
+        this.#following.add(declarator.init);
+        const stable = this.#deterministic(module, declarator.init, routed);
+        this.#following.delete(declarator.init);
+        return stable;
+      }
       return is.VariableDeclarator(declarator) && declarator.init !== null && is.Literal(unwrap(declarator.init))
         && binding.references.every((reference) => !reference.isWrite);
     }

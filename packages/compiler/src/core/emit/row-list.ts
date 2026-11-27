@@ -46,6 +46,14 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
   const rowContext = { ...context, replacements };
   const list = names.of(plan.call, '_rowList');
   const params = plan.callback.params.map((param) => (param as { name: string }).name);
+  // The row's own `const` names: declared once per row, and worked out again after
+  // each new item is taken, so its sites and handlers read the current values.
+  const declare = plan.declarations.map(({ name, init }) => statement('let $$name = $$init;', {
+    name, init: copy(init, replacements),
+  }));
+  const recompute = () => plan.declarations.map(({ name, init }) => statement('$$name = $$init;', {
+    name, init: copy(init, replacements),
+  }));
   const namespace = names.fresh('_rowNamespace');
   const declarations: Statement[] = [
     statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
@@ -66,10 +74,10 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
       owner = names.fresh('_rowOwner');
       declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
     }
-    body = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
+    body = [...declare, ...emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
       const next = params.map((param) => names.fresh(`_${param}`));
-      return entry(root, next, [...assign(params, next), ...emitted.update], emitted.dispose);
-    });
+      return entry(root, next, [...assign(params, next), ...recompute(), ...emitted.update], emitted.dispose);
+    })];
   } else {
     const rows = context.rowComponents;
     if (rows === undefined) throw new Error('auwla: a component row list needs the module\'s row components');
@@ -93,9 +101,11 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
     const next = params.map((param) => names.fresh(`_${param}`));
     const factory = rows.factory(plan.row.component, untracked, plan.row.props.map((prop) => prop.name), plan.row.scalarText);
     body = [
+      ...declare,
       statement('const $$row = $$factory($$props, $$owner);', { row, owner, props: props(), factory: factory.name }),
       b.ReturnStatement({ argument: entry(`${row}.node`, next, [
         ...assign(params, next),
+        ...recompute(),
         statement('$$row.update($$props);', { row, props: props() }),
       ], factory.disposes ? [statement('$$row.dispose();', { row })] : []) }),
     ];

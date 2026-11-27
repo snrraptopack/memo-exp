@@ -24,7 +24,7 @@ place.
 | `packages/runtime/src/list-index.ts` | Retains private row identities between updates, with first-unused matching, exact teardown order and exception/reentry recovery |
 | `optimize/retained-list-index.ts` | Chooses indexed child-value slots on a fresh plan; native calls and observation stay unchanged |
 | `optimize/mapping-calls.ts` | Recognizes the row-producing call shapes, `items.map(row)` and the intrinsic `Array.from(items, row)` (`optimize.md`, "Row lists") |
-| `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element (`optimize.md`, "Row lists") |
+| `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element, after any plain `const` names (`optimize.md`, "Row lists") |
 | `core/emit/row-list.ts` | Emits that site's key function and row factory, where its callback is evaluated |
 | `packages/runtime/src/row-list.ts` | Reconciles compiled rows from the array with the general path's identity and order; LIS moves, bulk clear, slot fallback |
 | `packages/runtime/src/cond.ts` | Existing anchored branch lifecycle; an optional insertion point preserves surrounding sibling order |
