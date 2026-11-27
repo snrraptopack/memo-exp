@@ -26,6 +26,20 @@
       ]
     },
     "children": { "type": "array", "items": { "$ref": "#/$defs/child" } },
+    "blockChildren": {
+      "type": "array",
+      "items": { "oneOf": [{ "$ref": "#/$defs/child" }, { "$ref": "#/$defs/declaration" }] }
+    },
+    "declaration": {
+      "type": "object",
+      "required": ["kind", "range", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "declaration" },
+        "range": { "$ref": "#/$defs/range" },
+        "source": { "type": "string", "pattern": "^const" }
+      }
+    },
     "element": {
       "type": "object",
       "required": ["kind", "range", "name", "children"],
@@ -64,7 +78,7 @@
       "properties": {
         "kind": { "const": "block" },
         "range": { "$ref": "#/$defs/range" },
-        "children": { "$ref": "#/$defs/children" }
+        "children": { "$ref": "#/$defs/blockChildren" }
       }
     },
     "conditional": {

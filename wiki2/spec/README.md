@@ -1,6 +1,6 @@
 # JSX+ language extension specification
 
-Version: **0.1-draft**, revision **10**. Initial core profile. Created: 2026-11-11.
+Version: **0.1-draft**, revision **11**. Initial core profile. Created: 2026-11-11.
 Implementation: **first slice built** in the separate `packages/jsx-plus` package.
 It normalizes the tested subset to standard TSX and calls the compiler's public
 API. The compiler continues to receive ordinary TSX; its grammar stays unchanged.
@@ -84,7 +84,8 @@ The host language handles operators, types, functions and expressions; this spec
 does not reimplement them. At a conflicting markup boundary an expression can be
 parenthesized, as detailed in [grammar.md](grammar.md).
 
-Direct loops, declarations inside markup child blocks, abrupt statements inside
+Direct loops (G-FOR) and `const` declarations inside `for`/`if` child blocks
+(G-DECLARE, revision 11) have since joined the core. Abrupt statements inside
 those blocks, lazy `@event` expressions, modifiers, bindings, class shorthand and
 special CSS blocks are later profiles/design questions. Their syntax and behavior
 are not silently inferred from this core. Ordinary JavaScript declarations,

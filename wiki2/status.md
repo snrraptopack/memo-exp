@@ -2,6 +2,17 @@
 
 Updated: 2026-11-16. Branch: `prototype/jsx-plus`.
 
+## A `const` in an `if` or `for` block (2026-11-27, DX-55, made on `compiler-rewrite`)
+
+Spec revision 11. `for (const item of items) { const total = item.price * item.qty; <li>…</li> }`
+lowers to `Array.from(items, (item) => { const total = …; return <li>…</li>; })`, and an `if`
+branch that declares one to `(() => { const …; return <>…</>; })()`. `src/markup/children.ts`
+reads the `const` only in a block (`readChildren(…, inBlock)`), keeps a `declaration` view in
+place and runs the declarations before the block's markup. JPX1015 now codes every statement that
+can't be a child. The checking fixture app relies on narrowing by the `if` test inside the arrow,
+and the real TypeScript CLI accepts it. Not yet done: such a row takes the general list path,
+not compiler-next's row fast path, which reads a row written as one element (FINALIZE D22).
+
 ## The extension, ready outside this repository (2026-11-27, made on `compiler-rewrite`)
 
 The VS Code extension is now `amiheretheophilus.auwla-vscode` 0.1.0 ("Auwla"), renamed so the

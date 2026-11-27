@@ -35,29 +35,38 @@ interface Child<View> {
   readonly pieces: Piece[];
 }
 
-/**
- * Read the children in `code`, the masked text of a body starting at authored
- * offset `start`. `bodyEnd` is the closing delimiter, used to place an
- * "incomplete expression" error at the end of the body.
- */
-export function readChildren(
-  context: MarkupContext, nested: readonly ChildReplacement[], code: string, start: number, bodyEnd: Range,
-): Children {
-  return new ChildReader(context, nested).body(code, start, bodyEnd);
+/** A `for` or `if` block: its markup, and the `const`s that run before it (S-DECLARE). */
+interface ReadBlock extends Child<BlockView> {
+  readonly declarations: Piece[][];
 }
 
 /**
- * Why a statement can't be a child, and the way out (FINALIZE D22). The case people hit is a value
- * per row: `const current = …` inside a `for` body. Until each row can own one, it is computed
- * before the markup, or the row becomes a component. Until 2026-11-27 every case said only "This
- * child statement is outside the initial JSX+ core profile".
+ * Read the children in `code`, the masked text of a body starting at authored
+ * offset `start`. `bodyEnd` is the closing delimiter, used to place an
+ * "incomplete expression" error at the end of the body. `inBlock` is true for
+ * a `for` or `if` block, where a `const` may be declared (S-DECLARE).
  */
-function childStatementMessage(node: Node): string {
+export function readChildren(
+  context: MarkupContext, nested: readonly ChildReplacement[], code: string, start: number, bodyEnd: Range,
+  inBlock = false,
+): Children {
+  return new ChildReader(context, nested, inBlock).body(code, start, bodyEnd);
+}
+
+/**
+ * JPX1015: why a statement can't be a child, and the way out (FINALIZE D22, spec revision 11). A
+ * `const` may be declared in a `for` or `if` block; anything else that is a statement is refused.
+ */
+function childStatementMessage(node: Node, inBlock: boolean): string {
   if (node.type === 'VariableDeclaration') {
     const first = node.declarations[0]?.id;
     const name = first?.type === 'Identifier' ? `\`${node.kind} ${first.name}\`` : `A \`${node.kind}\``;
-    return `${name} can't be declared in markup yet. Compute it before the \`return\` (for a loop row, `
-      + 'map the list to what each row needs), or move the row into a component of its own and declare it there';
+    if (!inBlock) {
+      return `${name} can't be declared here: in markup, a value is declared inside a \`for\` or \`if\` block. `
+        + 'Declare it before the `return`';
+    }
+    return `${name} can't be declared in markup: a value declared here is worked out again from what it reads, `
+      + 'so it is a `const`. State goes before the `return`';
   }
   if (node.type === 'ReturnStatement' || node.type === 'BreakStatement' || node.type === 'ContinueStatement') {
     const word = node.type === 'ReturnStatement' ? 'return' : node.type === 'BreakStatement' ? 'break' : 'continue';
@@ -67,11 +76,23 @@ function childStatementMessage(node: Node): string {
   return "This statement can't be a child. A child is markup, quoted text or an expression";
 }
 
+/** `{ const a = …; const b = …; return ` before a block's markup, or nothing when it declares none. */
+function declarationsBefore(declarations: readonly Piece[][]): Piece[] {
+  const pieces: Piece[] = [generated('{ ')];
+  for (const declaration of declarations) {
+    pieces.push(...declaration, generated('; '));
+  }
+  pieces.push(generated('return '));
+  return pieces;
+}
+
 class ChildReader {
   constructor(
     private readonly context: MarkupContext,
     /** Markup and interpolated text already read here, in source order. */
     private readonly nested: readonly ChildReplacement[],
+    /** A `for` or `if` block, where a `const` may be declared. */
+    private readonly inBlock: boolean,
   ) {}
 
   private get source(): string {
@@ -103,13 +124,14 @@ class ChildReader {
     }
     chunks.push([chunkStart, code.length]);
 
-    const children: Children = { views: [], pieces: [] };
+    const children: Children = { views: [], pieces: [], declarations: [] };
     for (const [from, to] of chunks) {
       // A chunk ending at a `;` reports an incomplete expression at that `;`.
       const end: Range = to < code.length ? [start + to, start + to + 1] : bodyEnd;
       const chunk = this.chunk(code.slice(from, to), start + from, end);
       children.views.push(...chunk.views);
       children.pieces.push(...chunk.pieces);
+      children.declarations.push(...chunk.declarations);
     }
     return children;
   }
@@ -123,7 +145,7 @@ class ChildReader {
         this.rejectComma(expression, asExpression, start);
       }
       const child = this.expressionChild(expression, start - asExpression.origin);
-      return { views: [child.view], pieces: child.pieces };
+      return { views: [child.view], pieces: child.pieces, declarations: [] };
     }
 
     const parsed = childStatements(code, this.context.checking);
@@ -136,7 +158,11 @@ class ChildReader {
       if (split !== undefined) {
         const first = this.chunk(code.slice(0, split), start, [start + split, start + split + 1]);
         const rest = this.chunk(code.slice(split), start + split, chunkEnd);
-        return { views: [...first.views, ...rest.views], pieces: [...first.pieces, ...rest.pieces] };
+        return {
+          views: [...first.views, ...rest.views],
+          pieces: [...first.pieces, ...rest.pieces],
+          declarations: [...first.declarations, ...rest.declarations],
+        };
       }
       this.reportChunkError(code, start, chunkEnd, parsed, problem);
     }
@@ -228,9 +254,19 @@ class ChildReader {
     const base = start - fragment.origin;
     const views: ChildView[] = [];
     const pieces: Piece[] = [];
+    const declarations: Piece[][] = [];
 
     for (const node of fragment.statements) {
       if (node.type === 'EmptyStatement') continue;
+
+      if (node.type === 'VariableDeclaration' && node.kind === 'const' && this.inBlock) {
+        // S-DECLARE: kept in place in the views, run before the block's markup.
+        const from = base + node.start;
+        const to = this.authoredEnd(base + node.end);
+        views.push({ kind: 'declaration', range: [from, to], source: this.source.slice(from, to) });
+        declarations.push(replaceRange(this.source, from, to, this.nested));
+        continue;
+      }
 
       if (node.type === 'ForOfStatement' || node.type === 'ForInStatement' || node.type === 'ForStatement') {
         const loop = this.loop(node, base);
@@ -255,13 +291,13 @@ class ChildReader {
       } else if (this.isExpressionSpelling(node, base)) {
         child = this.expressionChild(node, base);
       } else {
-        this.context.error('HOST', childStatementMessage(node), base + node.start, base + node.end);
+        this.context.error('JPX1015', childStatementMessage(node, this.inBlock), base + node.start, base + node.end);
       }
       views.push(child.view);
       pieces.push(...child.pieces);
     }
 
-    return { views, pieces };
+    return { views, pieces, declarations };
   }
 
   /**
@@ -318,8 +354,11 @@ class ChildReader {
     return replaceRange(this.source, start, end, this.nested);
   }
 
-  /** The child block of an `if`/`else` or `for`; `owner` names that construct in errors. */
-  private block(node: Node, base: number, owner: 'Conditional' | 'Loop'): Child<BlockView> {
+  /**
+   * The child block of an `if`/`else` or `for`; `owner` names that construct in errors. `pieces`
+   * are its markup; `declarations` its `const`s, which the caller runs first (S-DECLARE).
+   */
+  private block(node: Node, base: number, owner: 'Conditional' | 'Loop'): ReadBlock {
     const start = base + node.start;
     const end = base + node.end;
     if (node.type !== 'BlockStatement') {
@@ -332,14 +371,20 @@ class ChildReader {
     if (children === undefined) {
       this.context.error('INTERNAL', `${owner} block was not read by the body scanner`, start, end);
     }
-    return { view: { kind: 'block', range: [start, end], children: children.views }, pieces: children.pieces };
+    return {
+      view: { kind: 'block', range: [start, end], children: children.views },
+      pieces: children.pieces,
+      declarations: children.declarations,
+    };
   }
 
   /**
    * `for (const binding of iterable) { ... }` becomes
    * `Array.from(iterable, (binding) => row)` (S-FOR). A body that is exactly one
    * element or fragment is the row, so its `key` is the row key; any other
-   * body becomes a fragment per iteration.
+   * body becomes a fragment per iteration. A body that declares a `const`
+   * becomes `(binding) => { const …; return row; }`, so each row owns its
+   * values (S-DECLARE).
    */
   private loop(node: Node, base: number): Child<ForView> {
     const start = base + node.start;
@@ -353,10 +398,14 @@ class ChildReader {
     const iterable = this.expressionView(base + node.right.start, this.authoredEnd(base + node.right.end));
     const body = this.block(node.body, base, 'Loop');
 
-    const only = body.view.children.length === 1 ? body.view.children[0]! : undefined;
-    const row = only?.kind === 'element' || only?.kind === 'fragment'
+    const shown = body.view.children.filter((child) => child.kind !== 'declaration');
+    const only = shown.length === 1 ? shown[0]! : undefined;
+    let row = only?.kind === 'element' || only?.kind === 'fragment'
       ? body.pieces
       : [generated('<>'), ...body.pieces, generated('</>')];
+    if (body.declarations.length > 0) {
+      row = [...declarationsBefore(body.declarations), ...row, generated('; }')];
+    }
     const pieces = [
       generated('Array.from('), ...this.expressionPieces(iterable),
       generated(', ('), ...replaceRange(this.source, binding.range[0], binding.range[1], this.nested),
@@ -367,6 +416,19 @@ class ChildReader {
       view: { kind: 'for', range: [start, base + node.end], binding, iterable, body: body.view },
       pieces,
     };
+  }
+
+  /**
+   * A branch's markup as `<>...</>`, or, when it declares a `const`,
+   * `(() => { const …; return <>...</>; })()` (S-DECLARE). Only `const`s are
+   * allowed there and `return`/`break`/`continue` are refused, so the arrow
+   * changes nothing else: `this`, `arguments` and TypeScript's narrowing of
+   * the test reach into it.
+   */
+  private branch(block: ReadBlock): Piece[] {
+    const markup = [generated('<>'), ...block.pieces, generated('</>')];
+    if (block.declarations.length === 0) return markup;
+    return [generated('(() => '), ...declarationsBefore(block.declarations), ...markup, generated('; })()')];
   }
 
   /** `if (test) {...} else ...` becomes `(test)?<>...</>:...` with `null` for a missing else. */
@@ -380,15 +442,15 @@ class ChildReader {
     // The authored `if (...)` groups the entire test. Keep that grouping when
     // lowering to a ternary, including assignment, comma and nested ternaries.
     const pieces = [
-      generated('('), ...this.expressionPieces(test), generated(')?<>'),
-      ...consequent.pieces, generated('</>:'),
+      generated('('), ...this.expressionPieces(test), generated(')?'),
+      ...this.branch(consequent), generated(':'),
     ];
     if (alternate === null) {
       pieces.push(generated('null'));
-    } else if (alternate.view.kind === 'if') {
-      pieces.push(...alternate.pieces);
+    } else if ('declarations' in alternate) {
+      pieces.push(...this.branch(alternate));
     } else {
-      pieces.push(generated('<>'), ...alternate.pieces, generated('</>'));
+      pieces.push(...alternate.pieces);
     }
 
     return {

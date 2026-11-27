@@ -1,15 +1,34 @@
 import type {} from '@auwla/compiler/jsx';
 
+interface User { name: string; tags?: string[] }
+
+function signedIn(): User | null {
+  return null;
+}
+
 export function App({ title }: { title: string }) {
   let input: HTMLInputElement | undefined;
+  // Reassigned in a handler, so only the `if` test narrows it below (S-DECLARE).
+  let user = signedIn();
 
-  
+
   return (
     <section>
       <input ref={input} />
       <button onClick={() => input?.focus()}>"Focus"</button>
+      <button onClick={() => user = { name: 'Ann', tags: ['admin'] }}>"Sign in"</button>
       <p>"😀  "; title.toUpperCase()</p>
       <p>input ? "Mounted" : "Waiting"</p>
+      if (user) {
+        const name = user.name.toUpperCase()
+        <p>"Hi {name}"</p>
+        <ul>
+          for (const tag of user.tags ?? []) {
+            const label: string = tag.toUpperCase()
+            <li key={tag}>label</li>
+          }
+        </ul>
+      }
     </section>
   );
 }

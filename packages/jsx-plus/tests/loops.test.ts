@@ -1,6 +1,7 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { SpanMap, SpanMapFeature } from 'typescript/ast';
 import { authoredOffset, JsxPlusError, normalize } from '../src';
+import type { IfView } from '../src/model';
 import { projectForChecking } from '../src/checking/project';
 
 // Direct `for...of` children (spec G-FOR / S-FOR).
@@ -81,25 +82,62 @@ for (const source of [
   });
 }
 
-it('rejects a statement inside a loop body', () => {
-  expect(() => normalize('<ul>for (const task of tasks) { break }</ul>')).toThrow(JsxPlusError);
-  expect(() => normalize('<ul>for (const task of tasks) { const label = task; label }</ul>')).toThrow(JsxPlusError);
-});
+describe('a const in a block (G-DECLARE, S-DECLARE)', () => {
+  it('runs before a loop row, which keeps its key', () => {
+    const source = '<nav>for (const section of sections) { const current = section.path === path; '
+      + '<a key={section.path} aria-current={current}>section.label</a> }</nav>';
+    expect(normalize(source).code).toBe('<nav>{Array.from(sections, (section) => { const current = section.path === path; '
+      + 'return <a key={section.path} aria-current={current}>{section.label}</a>; })}</nav>');
+  });
 
-it('names a declaration in markup and the two ways out (D22)', () => {
-  const source = '<nav>for (const section of sections) { const current = section.path === path; <a aria-current={current}>section.label</a> }</nav>';
-  const start = source.indexOf('const current');
-  expect(() => normalize(source)).toThrow(expect.objectContaining({
-    code: 'HOST',
-    range: [start, start + 'const current = section.path === path'.length],
-    reason: expect.stringMatching(/^`const current` can't be declared in markup yet\. Compute it before the `return`.*component of its own/),
-  }));
-  expect(() => normalize('<p>if (ready) { return }</p>')).toThrow(expect.objectContaining({
-    reason: expect.stringMatching(/^`return` can't be used in markup/),
-  }));
-  expect(() => normalize('<ul>for (const task of tasks) { break }</ul>')).toThrow(expect.objectContaining({
-    reason: expect.stringMatching(/^`break` can't be used in markup/),
-  }));
+  it('runs first even when written after markup, and ends at a line break', () => {
+    const source = '<ul>for (const t of ts) {\n  <h3>t.a</h3>\n  const icon = <Icon kind={t.kind} />\n  const greeting = "Hi {t.b}"\n  icon greeting\n}</ul>';
+    expect(normalize(source).code).toBe('<ul>{Array.from(ts, (t) => { const icon = <Icon kind={t.kind} />; '
+      + 'const greeting = `Hi ${t.b}`; return <><h3>{t.a}</h3>{icon}{greeting}</>; })}</ul>');
+  });
+
+  it('wraps only the if branch that declares one', () => {
+    const source = '<p>if (user) { const { name } = user; "Hi {name}" } else if (guest) { "Guest" } else { const n = 0; n }</p>';
+    expect(normalize(source).code).toBe('<p>{(user)?(() => { const { name } = user; return <>{`Hi ${name}`}</>; })()'
+      + ':(guest)?<>{"Guest"}</>:(() => { const n = 0; return <>{n}</>; })()}</p>');
+  });
+
+  it('keeps the declaration in place in the view', () => {
+    const source = '<p>if (a) { "x" const b = a.b; b }</p>';
+    const block = (normalize(source).roots[0]!.children[0] as IfView).consequent;
+    expect(block.children.map((child) => child.kind)).toEqual(['expression', 'declaration', 'expression']);
+    const start = source.indexOf('const');
+    expect(block.children[1]).toEqual({ kind: 'declaration', range: [start, start + 13], source: 'const b = a.b' });
+  });
+
+  it('refuses let, and says a value declared here is a const', () => {
+    const source = '<ul>for (const t of ts) { let n = t; n }</ul>';
+    expect(() => normalize(source)).toThrow(expect.objectContaining({
+      code: 'JPX1015',
+      range: [source.indexOf('let'), source.indexOf('; n')],
+      reason: expect.stringMatching(/^`let n` can't be declared in markup: .* so it is a `const`\. State goes before the `return`$/),
+    }));
+    expect(() => normalize('<ul>for (const t of ts) { var n = t; n }</ul>')).toThrow(expect.objectContaining({ code: 'JPX1015' }));
+  });
+
+  it('refuses a declaration directly in an element body', () => {
+    expect(() => normalize('<p>const n = 1; n</p>')).toThrow(expect.objectContaining({
+      code: 'JPX1015', range: [3, 14],
+      reason: expect.stringMatching(/^`const n` can't be declared here: .*inside a `for` or `if` block\. Declare it before the `return`$/),
+    }));
+  });
+
+  it('still refuses return, break and continue', () => {
+    expect(() => normalize('<p>if (ready) { return }</p>')).toThrow(expect.objectContaining({
+      code: 'JPX1015', reason: expect.stringMatching(/^`return` can't be used in markup/),
+    }));
+    expect(() => normalize('<ul>for (const task of tasks) { break }</ul>')).toThrow(expect.objectContaining({
+      code: 'JPX1015', reason: expect.stringMatching(/^`break` can't be used in markup/),
+    }));
+    expect(() => normalize('<ul>for (const task of tasks) { const n = 1; continue }</ul>')).toThrow(expect.objectContaining({
+      code: 'JPX1015', reason: expect.stringMatching(/^`continue` can't be used in markup/),
+    }));
+  });
 });
 
 it('rejects await in a loop body at its authored location', () => {

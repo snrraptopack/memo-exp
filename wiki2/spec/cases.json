@@ -1,6 +1,6 @@
 {
   "specVersion": "0.1-draft",
-  "revision": 10,
+  "revision": 11,
   "cases": [
     {
       "id": "PARSE-011",
@@ -209,6 +209,43 @@
       "source": "export function App() { let picked = 0; const ids = new Set([1, 2, 1]); return <main>for (const id of ids) { <button key={id} data-id={id} onClick={() => picked = id}>id</button> }\"picked:\"; picked</main>; }",
       "jsxEquivalent": "export function App() { let picked = 0; const ids = new Set([1, 2, 1]); return <main>{Array.from(ids, (id) => <button key={id} data-id={id} onClick={() => picked = id}>{id}</button>)}picked:{picked}</main>; }",
       "expected": { "clicks": ["button[data-id=\"2\"]"], "text": ["12picked:0", "12picked:2"] }
+    },
+    {
+      "id": "PARSE-016",
+      "level": "parse",
+      "rules": ["G-DECLARE", "A-RANGE"],
+      "source": "<ul>for (const t of ts) { const n = t + 1; <li>n</li> }</ul>",
+      "expected": {"specVersion":"0.1-draft","root":{"kind":"element","range":[0,60],"name":"ul","children":[{"kind":"for","range":[4,55],"binding":{"kind":"expression","range":[15,16],"source":"t"},"iterable":{"kind":"expression","range":[20,22],"source":"ts"},"body":{"kind":"block","range":[24,55],"children":[{"kind":"declaration","range":[26,41],"source":"const n = t + 1"},{"kind":"element","range":[43,53],"name":"li","children":[{"kind":"expression","range":[47,48],"source":"n"}]}]}}]}}
+    },
+    {
+      "id": "DECLARE-001",
+      "level": "behavior",
+      "rules": ["S-DECLARE", "S-FOR", "S-LIST"],
+      "source": "export function App() { let items = [{ id: 1, price: 2, qty: 1 }, { id: 2, price: 3, qty: 2 }]; let currency = '$'; return <main><button id=\"more\" onClick={() => items = items.map((item) => item.id === 1 ? { ...item, qty: item.qty + 1 } : item)}>\"more\"</button><button id=\"euro\" onClick={() => currency = '€'}>\"euro\"</button><ul>for (const item of items) { const total = item.price * item.qty; <li key={item.id} data-id={item.id}>\"{currency}{total}\"</li> }</ul></main>; }",
+      "jsxEquivalent": "export function App() { let items = [{ id: 1, price: 2, qty: 1 }, { id: 2, price: 3, qty: 2 }]; let currency = '$'; return <main><button id=\"more\" onClick={() => items = items.map((item) => item.id === 1 ? { ...item, qty: item.qty + 1 } : item)}>more</button><button id=\"euro\" onClick={() => currency = '€'}>euro</button><ul>{Array.from(items, (item) => { const total = item.price * item.qty; return <li key={item.id} data-id={item.id}>{`${currency}${total}`}</li>; })}</ul></main>; }",
+      "expected": { "clicks": ["#more", "#euro"], "text": ["moreeuro$2$6", "moreeuro$4$6", "moreeuro€4€6"], "preserveNodes": { "selector": "li", "keyAttribute": "data-id" } }
+    },
+    {
+      "id": "DECLARE-002",
+      "level": "behavior",
+      "rules": ["S-DECLARE", "S-IF"],
+      "source": "export function App() { let user = null as null | { name: string }; return <main><button id=\"in\" onClick={() => user = { name: 'ann' }}>\"in\"</button><button id=\"rename\" onClick={() => user = { name: 'bo' }}>\"rename\"</button>if (user) { const name = user.name.toUpperCase(); <p>\"Hi {name}\"</p> } else { <p>\"Signed out\"</p> }</main>; }",
+      "jsxEquivalent": "export function App() { let user = null as null | { name: string }; return <main><button id=\"in\" onClick={() => user = { name: 'ann' }}>in</button><button id=\"rename\" onClick={() => user = { name: 'bo' }}>rename</button>{user ? (() => { const name = user.name.toUpperCase(); return <p>{`Hi ${name}`}</p>; })() : <p>Signed out</p>}</main>; }",
+      "expected": { "clicks": ["#in", "#rename"], "text": ["inrenameSigned out", "inrenameHi ANN", "inrenameHi BO"] }
+    },
+    {
+      "id": "ERROR-022",
+      "level": "diagnostics",
+      "rules": ["G-DECLARE", "D-CODES"],
+      "source": "<ul>for (const t of ts) { let n = t; n }</ul>",
+      "expected": { "code": "JPX1015", "severity": "error", "range": [26, 35] }
+    },
+    {
+      "id": "ERROR-023",
+      "level": "diagnostics",
+      "rules": ["G-DECLARE", "D-CODES"],
+      "source": "<p>const n = 1; n</p>",
+      "expected": { "code": "JPX1015", "severity": "error", "range": [3, 14] }
     },
     {
       "id": "ERROR-007",

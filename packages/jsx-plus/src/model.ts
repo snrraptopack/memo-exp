@@ -45,7 +45,17 @@ export interface ForView {
   readonly body: BlockView;
 }
 
-export type ChildView = ExpressionView | ElementView | FragmentView | IfView | ForView;
+/**
+ * `const label = item.title.trim()` written among a `for` or `if` block's children (FINALIZE D22,
+ * spec revision 11). It is only in a block's children, never an element's.
+ */
+export interface DeclarationView {
+  readonly kind: 'declaration';
+  readonly range: Range;
+  readonly source: string;
+}
+
+export type ChildView = ExpressionView | ElementView | FragmentView | IfView | ForView | DeclarationView;
 
 export interface VerbatimMapping {
   readonly kind: 'verbatim';
