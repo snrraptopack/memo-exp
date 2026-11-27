@@ -120,7 +120,8 @@ it.each(['development','production','development-stream'] as const)('delivers fi
   const content=await response.text();expect(response.status,content).toBe(200);expect(content).not.toContain('SERVER_SECRET');
   expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
   expect(response.headers.get('x-aw-page')).toBe('1');
-  expect(content.startsWith('<div')).toBe(true);
+  // A bound page's own element: a `<slot>`, with no inline style a Content Security Policy refuses.
+  expect(content.startsWith('<slot>')).toBe(true);
   expect(decodePageHtml(content)).toMatchObject({$aw:'page',html:expect.stringContaining('Ada')});
   const documents=await Promise.all([fetch(origin),fetch(origin)]);
   for(const document of documents)assertSettledPageSsr(await document.text(),mode.endsWith('stream'));

@@ -66,6 +66,12 @@ export interface RenderEnvironment {
    * writes the numbers into its HTML; a browser adopting that HTML takes node N for creation N.
    */
   creations?: Creations;
+  /**
+   * The Content Security Policy nonce of the page a server renders (`RenderPolicy.nonce`). The
+   * `<style>` elements a server page brings carry it, so a policy without `'unsafe-inline'` for
+   * styles lets them apply (`content-region.ts`). A browser reads the page's own instead.
+   */
+  nonce?: string;
 }
 
 function ambientDocument(): DocumentLike & Document {
@@ -102,5 +108,6 @@ export function resolveEnvironment(
     effects: overrides.effects ?? base.effects,
     refs: overrides.refs ?? base.refs,
     creations: overrides.creations,
+    nonce: overrides.nonce,
   };
 }

@@ -325,6 +325,7 @@ export function runWithRenderEnvironment<T>(
     effects: overrides.effects ?? previous.effects,
     refs: overrides.refs ?? previous.refs,
     creations: 'creations' in overrides ? overrides.creations : previous.creations,
+    nonce: 'nonce' in overrides ? overrides.nonce : previous.nonce,
   };
   try {
     return run();

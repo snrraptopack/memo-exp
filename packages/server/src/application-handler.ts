@@ -36,7 +36,7 @@ import type { RenderSettlement } from './session';
 import { prepareRenderToReadableStream } from './stream';
 import type { ServerIntegration } from './integration';
 import { withRouteStyles } from './route-styles';
-import { withPageHead } from './page-head';
+import { withCspNonce, withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
@@ -53,7 +53,11 @@ export interface RenderPolicy {
    * delivery settles a `stream` render like `resolve`.
    */
   readonly mode?: RenderOptions['mode'];
-  /** Per-request CSP nonce for the inline scripts used by `stream` mode. */
+  /**
+   * Per-request Content Security Policy nonce, in every mode: it goes on the inline scripts
+   * `stream` mode sends, on a server page's `<style>` elements, and in
+   * `<meta property="csp-nonce">`, from which the browser takes it for the styles it adds.
+   */
   readonly nonce?: (request: Request) => string | undefined;
   /** Emit hydration markers and the payload (default `true`). */
   readonly markers?: boolean;
@@ -401,7 +405,7 @@ async function renderPage<
         for (const cookie of nativeForm.cookies) headers.append('set-cookie', cookie);
       }
       return htmlResponse(
-        withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head) +
+        withCspNonce(withPageHead(withRouteStyles(template.prefix, result.routeComponents, options.routeStyles), result.head), nonce) +
           (markers ? result.html + result.scriptTag : result.html) +
           template.suffix,
         { ...options.init, ...(nativeForm === undefined ? {} : { status: nativeForm.status }), headers },
@@ -421,7 +425,7 @@ async function renderPage<
     });
     return htmlResponse(
       composeDocumentStream({
-        prefix: withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head),
+        prefix: withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce),
         body: application.stream,
         suffix: template.suffix,
         // Post-commit failure: leave the outlet empty so the client mounts

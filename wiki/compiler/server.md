@@ -555,7 +555,12 @@ here (`../decisions.md`, 2026-11-14), so Vite, the Bun plugin and the command li
    snapshots before the entry mounts.
 6. **The runtime.** `createComponentPage` (`packages/server/src/page-definition.ts`) calls the page
    component with a props cell (the compiler's components take one, not the old props array), and
-   a page with bindings is rendered inside one `display: contents` element. The compiler's value
+   a page with bindings is rendered inside one `<slot>` element, which every browser shows as
+   `display: contents` (`server/src/page.ts`, `pageWrapper`; until 2026-11-27 an inline-styled
+   `<div>`, which a Content Security Policy refuses). Its `<style>` elements carry the request's
+   nonce (`RenderPolicy.nonce`): on the server from the render environment, in the browser from
+   `<meta property="csp-nonce">` (`content-region.ts`, `styleNonce`;
+   `packages/vite/tests/csp-built.test.ts`). The compiler's value
    slot shows page content through `mountPage` (`runtime/src/content-region.ts`, shared with the old
    compiler's `createContentRegion`). In the browser, `registerPageComponent`
    (`runtime/src/page-bindings.ts`) runs the component in its own runtime over the page's
