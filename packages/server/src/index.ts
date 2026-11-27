@@ -119,6 +119,8 @@ export type { BodySize } from './request-body';
 export { errorReference } from './handler-results';
 export { page } from './page-definition';
 export { getCookie, setCookie, deleteCookie, type CookieOptions } from './cookies';
+export { after } from './application-handler';
+export type { AfterWork } from './after';
 export {
   createDefine,
   type DefinedServerFunction,

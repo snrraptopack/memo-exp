@@ -430,6 +430,18 @@ up to `shutdownTimeout` (8 s, inside Docker's 10), closes what is left, calls th
 which `delivery.test.ts` drives, since Windows can't signal a child process; the Node test raises
 `SIGTERM` inside the process.
 
+**Work after the response** (FINALIZE P4, 2026-11-27). `after(work)` from `@auwla/server`
+(`application-handler.ts`, `after.ts`) queues work on the request's active context, which
+`serverContextMiddleware` creates; the middleware hooks the queue to its answer only when work was
+asked for, so a request without any pays nothing. Once answered (or failed), the pieces start side by
+side after one timer turn, inside the request's context, each failure logged. With a platform that has
+`executionCtx.waitUntil` (a Worker, `{ platform: { env, executionCtx } }`) the run is handed to it;
+otherwise it goes in the set under `Symbol.for('auwla.after-work')`, which the hosts' drain waits for
+after the running requests, in what is left of `shutdownTimeout`, work started by work included.
+Work asked for after the answer, or outside a request, starts at once. An in-memory dispatch has its
+own context, so its work starts when its own answer does. Tests: `packages/server/tests/after.test.ts`,
+`packages/adapters/tests/graceful.test.ts`.
+
 ## When a live read fails
 
 A live read's function that throws, or answers with `error()` and a 5xx, 429 or 408, may work if

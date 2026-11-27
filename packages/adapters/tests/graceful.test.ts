@@ -86,4 +86,24 @@ describe('createServerDrain', () => {
     expect(drain.running).toBe(0);
     expect(await drain.drain(1_000)).toBe(true);
   });
+
+  // FINALIZE P4: `@auwla/server`'s `after()` keeps its work in this set on Bun and Node.
+  it('waits for work after the response, and work it starts, within the timeout', async () => {
+    const key = Symbol.for('auwla.after-work');
+    const running = new Set<Promise<void>>();
+    const previous = Reflect.get(globalThis, key);
+    Reflect.set(globalThis, key, running);
+    const log: string[] = [];
+    const add = (work: Promise<void>) => { running.add(work); void work.then(() => running.delete(work)); };
+    add(new Promise<void>((resolve) => setTimeout(() => {
+      log.push('receipt');
+      add(new Promise<void>((done) => setTimeout(() => { log.push('follow-up'); done(); }, 20)));
+      resolve();
+    }, 20)));
+    expect(await createServerDrain().drain(1_000)).toBe(true);
+    expect(log).toEqual(['receipt', 'follow-up']);
+    add(new Promise<void>(() => {}));
+    expect(await createServerDrain().drain(30)).toBe(false);
+    Reflect.set(globalThis, key, previous);
+  });
 });
