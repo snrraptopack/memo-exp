@@ -72,10 +72,22 @@ it('answers initialize before loading the checker', () => {
 
   expect(imports.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['vscode-jsonrpc/node']);
   expect(imports.filter((entry) => entry.kind === 'dynamic-import').map((entry) => entry.path)).toEqual(['./project']);
+
+  // The build TypeScript starts keeps the checker in a chunk of its own.
+  const built = new Bun.Transpiler({ loader: 'js' }).scanImports(readFileSync(resolve(packageRoot, 'dist/mapper.js'), 'utf8'));
+  expect(built.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['vscode-jsonrpc/node']);
+  expect(built.filter((entry) => entry.kind === 'dynamic-import').map((entry) => entry.path)).toEqual([expect.stringMatching(/^\.\/chunks\/project-.+\.js$/)]);
 });
 
-it('serves independent mapper projects and rejects closed handles', async () => {
-  const peer = rpcProcess(process.execPath, ['run', 'src/mapper/server.ts']);
+/**
+ * The source under Bun, and what TypeScript starts (`package.json`, `typescript.contentMapper`): the
+ * build under Node, so a project without Bun checks `.auwla`. That one needs `bun run build` first.
+ */
+it.each([
+  ['the source, under Bun', process.execPath, ['run', 'src/mapper/server.ts']],
+  ['the build, under Node', 'node', ['dist/mapper.js']],
+] as const)('serves independent mapper projects and rejects closed handles: %s', async (_name, command, args) => {
+  const peer = rpcProcess(command, [...args]);
   try {
     await expect(peer.connection.sendRequest('openProject', { projectHandle: 'early' })).rejects.toThrow('Initialize');
     await expect(peer.connection.sendRequest('initialize', { positionEncodings: ['utf-8'] })).rejects.toThrow('UTF-16');

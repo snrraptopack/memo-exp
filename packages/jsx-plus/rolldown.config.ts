@@ -7,6 +7,11 @@
  * the compiler's project layer imports to read `.auwla` by default
  * (`compiler/src/project/languages.ts`). The editor and checking entries are bundled by the
  * editor extension itself.
+ *
+ * `mapper` is the content mapper TypeScript starts for `.auwla` files (`package.json`,
+ * `typescript.contentMapper`): in the editor and for `tsc --runExternalCode`. It runs under Node,
+ * which `tsc` itself needs, so a project without Bun checks `.auwla` too. Its checker stays a
+ * separate chunk loaded after `initialize`, as in the source (`src/mapper/server.ts`).
  */
 import { isAbsolute } from 'node:path';
 import { defineConfig } from 'rolldown';
@@ -15,6 +20,7 @@ export default defineConfig({
   input: {
     index: './src/index.ts',
     language: './src/language.ts',
+    mapper: './src/mapper/server.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },

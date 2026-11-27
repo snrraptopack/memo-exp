@@ -44,8 +44,8 @@ For another editor adapter:
 2. Parse the pinned vendor grammar, then pass it to `createAuwlaGrammar` and emit
    the returned object as JSON. The VS Code build script demonstrates this.
 3. Resolve this package's directory and call `createMapperContribution` for the
-   TypeScript content-mapper host. Its launch uses Bun and the package's existing
-   mapper manifest; install the package's workspace dependencies first.
+   TypeScript content-mapper host. It launches `node dist/mapper.js` from the package's
+   mapper manifest, so the package must be installed (with its dependencies) and built.
 4. Keep host-specific registration, lifecycle and settings in your adapter.
 
 The mapper contribution is protocol data, not an LSP server. The editor needs a
