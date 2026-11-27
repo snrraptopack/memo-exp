@@ -32,6 +32,7 @@ import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
 import { trustedOriginSet } from './request-origin';
 import { resolveMaxLiveSessions } from './live-session';
+import { resolveRequestTimeout } from './request-timeout';
 
 type ServerMethod =
   | 'GET'
@@ -101,6 +102,13 @@ export interface ServeOptions<
    * A tab over the limit is told to wait, and keeps trying. Each session holds memory and a connection.
    */
   readonly maxLiveSessions?: number;
+  /**
+   * How long a request may take before the server answers 504, in milliseconds; `0` for no limit.
+   * Default 60,000. It bounds the start of the answer, not its body: a live read, a streamed page or
+   * a download starts at once and streams as long as it needs. Raise it with `maxBodySize` for large
+   * uploads over slow connections.
+   */
+  readonly requestTimeout?: number;
   readonly state?: (request: Request) => NoInfer<TLocals>;
   readonly platform?: (request: Request) => NoInfer<TPlatform> | undefined;
   /**
@@ -236,6 +244,7 @@ export function serve<
   const trustedOrigins = trustedOriginSet(options.trustedOrigins);
   const maxBodySize = bodySizeBytes(options.maxBodySize ?? DEFAULT_MAX_BODY_SIZE);
   const maxLiveSessions = resolveMaxLiveSessions(options.maxLiveSessions);
+  const requestTimeout = resolveRequestTimeout(options.requestTimeout);
   const middleware: ServerMiddleware<TLocals, TPlatform, TServices>[] = [];
   const groups: ServerMiddlewareGroup<TLocals, TPlatform, TServices>[] = [];
   const routes: ServerRoute<TLocals, TPlatform, TServices>[] = [];
@@ -307,6 +316,7 @@ export function serve<
         maxBodySize,
         trustProxy: options.trustProxy === true,
         maxLiveSessions,
+        requestTimeout,
         render: options.render,
         onRender: options.onRender,
       });

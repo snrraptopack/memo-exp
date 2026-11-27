@@ -77,7 +77,8 @@ export default {
  *   between two heartbeats.
  * - `node` has no such convention, so run directly (`node dist/server.js`) the module listens
  *   itself, on every address unless the entry says `hostname`; imported, it only gives the backend. A failed request answers 500, through the
- *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`).
+ *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`). Its
+ *   connections are kept alive longer than a load balancer's (`NODE_LIMITS_DOC`).
  */
 export function hostEntryModule(runtime: 'bun' | 'node', entry: string): string {
   const source = JSON.stringify(entry);
@@ -121,7 +122,12 @@ import { createServer } from 'node:http';
 import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT } from '@auwla/adapters/node';
 if (import.meta.main) {
   const drain = createServerDrain();
-  const listener = createServer((incoming, outgoing) => {
+  ${NODE_LIMITS_DOC}
+  const options = { keepAliveTimeout: 65000, headersTimeout: 66000 };
+  for (const key of ['keepAliveTimeout', 'headersTimeout', 'maxHeaderSize']) {
+    if (backend[key] !== undefined) options[key] = backend[key];
+  }
+  const listener = createServer(options, (incoming, outgoing) => {
     const platform = { incoming, outgoing };
     Promise.resolve()
       .then(() => {
@@ -170,6 +176,15 @@ if (import.meta.main) {
 }
 `;
 }
+
+/**
+ * The comment above the Node host's connection limits (FINALIZE P3). The rest are Node's own:
+ * request line and headers at most 16 KB (431), the whole request received within 5 minutes.
+ */
+const NODE_LIMITS_DOC = `// A connection kept alive between requests stays open 65 s, longer than the 60 s a load balancer
+  // usually keeps one: Node's own 5 s would close it while the balancer sends on it, a 502. The
+  // headers must arrive within 66 s. The entry may set \`keepAliveTimeout\`, \`headersTimeout\` and
+  // \`maxHeaderSize\` (16 KB, for the request line and headers together).`;
 
 /**
  * The comment the hosts carry above their shutdown (FINALIZE P1, `@auwla/adapters` `createServerDrain`).
