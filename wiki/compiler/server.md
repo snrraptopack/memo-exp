@@ -395,6 +395,18 @@ route's styles") and a client folder the bundler places (`clientRoot`). `hostEnt
 `fetch`, on Node a listener when run directly, whose failed request answers 500 through the
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
+**Stopping** (FINALIZE P1, 2026-11-27). Both hosts wrap the backend's `fetch` in
+`createServerDrain().track` (`@auwla/adapters`, `graceful.ts`), which counts a request until its
+body ends and keeps each live stream (`text/event-stream` with `x-aw-multiplex` or
+`x-aw-stream: live`) endable. Run directly, `SIGTERM` or `SIGINT` stops listening (Bun
+`server.stop(false)`, the server taken from `fetch`'s second argument; Node `close` and
+`closeIdleConnections`), ends the live streams with a clean end (the browser reconnects at once),
+answers requests on kept-alive connections 503 with `connection: close`, waits for the running ones
+up to `shutdownTimeout` (8 s, inside Docker's 10), closes what is left, calls the entry's exported
+`dispose` and exits. The Bun host also carries the sequence as `Symbol.for('auwla.shutdown')`,
+which `delivery.test.ts` drives, since Windows can't signal a child process; the Node test raises
+`SIGTERM` inside the process.
+
 ## When a live read fails
 
 A live read's function that throws, or answers with `error()` and a 5xx, 429 or 408, may work if
