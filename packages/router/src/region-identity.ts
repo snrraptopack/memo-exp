@@ -7,6 +7,20 @@ import type { RouteMatch, RouteState } from './types';
  */
 const identities = new WeakMap<readonly RouteMatch[], Map<string, string | null>>();
 
+/**
+ * How many times each route's page was built anew (`renewRouteRegions`). Part of every region's
+ * identity, so a renewal remounts them all, while a later navigation keeps an unchanged layout.
+ */
+const generations = new WeakMap<RouteState, number>();
+
+/**
+ * @internal Every region of `route` gets a new identity, so each remounts from scratch: after
+ * `reloadData`, a page reads its `$routed` values again. The caller publishes a new matches array.
+ */
+export function renewRouteRegions(route: RouteState): void {
+  generations.set(route, (generations.get(route) ?? 0) + 1);
+}
+
 /** @internal Identity of one matched region, excluding query/hash refreshes. */
 export function routeRegionIdentity(route: RouteState, id: string): string | null {
   const matches = route.matches;
@@ -21,7 +35,9 @@ export function routeRegionIdentity(route: RouteState, id: string): string | nul
   const match = matches.find(candidate => candidate.id === id);
   // The consumed pathname contains inherited as well as local parameters.
   // Child changes therefore leave an unchanged parent layout instance intact.
-  const identity = match === undefined ? null : JSON.stringify([id, match.pathname]);
+  const generation = generations.get(route) ?? 0;
+  const identity = match === undefined ? null
+    : JSON.stringify(generation === 0 ? [id, match.pathname] : [id, match.pathname, generation]);
   known.set(id, identity);
   return identity;
 }

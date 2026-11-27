@@ -14,7 +14,7 @@ import { readStreamFrames, StreamProtocolError, LivePatchBaselineError } from '.
 import { reconnectDelay, waitToReconnect, watchSilence } from './live-reconnect';
 import { validateValue } from './schema';
 import { responseStreamDecoder } from './response-decoder';
-import { notifyDataRuntimeProgress } from './runtime-lifetime';
+import { notifyDataRuntimeProgress, registerDataRuntimeProvider } from './runtime-lifetime';
 import { liveDiagnosticsEnabled, liveDiagnosticId, liveDiagnosticName, observeLiveDiagnostic, reportLiveDiagnostic } from './live-diagnostics';
 import type { CoreDataRuntime } from './runtime-core';
 import type { FetchEnvironment, StreamDelivery } from './resource';
@@ -82,6 +82,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     reconnectReason: unknown;
     /** The least wait before reconnecting, from the server's last `retry:` field. */
     retryAfter = 0;
+    /** The connection was closed to open another at once, as the reader signed in now (`renew`). */
+    renewing = false;
     private readonly diagnosticId = liveDiagnosticId('multiplex');
     private diagnosticState = 'connecting';
     private diagnosticAttempt = 0;
@@ -191,6 +193,17 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       slot.signal.removeEventListener('abort', slot.remove);
       this.schedule();
       void direct(slot.descriptor, slot.signal, slot.delivery).then(slot.first.resolve, slot.first.reject);
+    }
+
+    /**
+     * Open a new connection now (`reloadData`, after signing in or out). The server keeps a session
+     * for the credentials that opened it, and would refuse this one's next control with 403; a new
+     * connection is opened as the reader signed in now, with no backoff.
+     */
+    renew(): void {
+      if (!this.running || this.controller === undefined || this.controller.signal.aborted) return;
+      this.renewing = true;
+      this.controller.abort();
     }
 
     /** Once per microtask: close an empty connection, open one, or send the changed subscriptions. */
@@ -410,6 +423,11 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             this.token = undefined;
           }
           if (!this.slots.size || this.lifetime.signal.aborted) return;
+          if (this.renewing) {
+            this.renewing = false;
+            failures = 0;
+            continue;
+          }
           // A refusal or a broken protocol won't heal by reconnecting: fail every read. A server that
           // failed or was busy (a 502 from a proxy during a deploy, a 429 when it's full) may recover.
           if ((failure instanceof RequestError && !canHeal(failure)) || failure instanceof StreamProtocolError || failure instanceof SyntaxError) {
@@ -434,6 +452,15 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       }
     }
   }
+
+  registerDataRuntimeProvider(runtime, {
+    settleTimeoutMs: 0,
+    pending: () => [],
+    clear: () => {},
+    reload: () => {
+      for (const channel of channels.values()) channel.renew();
+    },
+  });
 
   return (descriptor, signal, delivery) => {
     let url: URL;

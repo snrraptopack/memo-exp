@@ -19,6 +19,7 @@ import { enableDataReads } from './read-resource';
 import { exposeDataRuntime } from './client';
 import { enableRequestEncoding } from './request-encoding';
 import { installActiveDataRestoration } from './active-restoration';
+import { reloadDataRuntimeSources } from './runtime-lifetime';
 import { transparentFetchResult } from './transparent-actions';
 
 installActiveDataRestoration();
@@ -57,6 +58,27 @@ export function $track<T>(value: ResolvedValue<T> | import('./types').FetchResou
 export { Group };
 export function clearDataRuntime(): void {
   activeDataRuntime().clear();
+}
+/**
+ * What else starts over with the data, such as `@auwla/router`'s page (`reloadPage`). Process-wide,
+ * as the browser's route runtime is; a package registers by this same symbol.
+ */
+const DATA_RELOAD = Symbol.for('auwla.data-reload');
+function dataReloadListeners(): Set<() => void> {
+  const holder = globalThis as { [DATA_RELOAD]?: Set<() => void> };
+  return holder[DATA_RELOAD] ??= new Set();
+}
+
+/**
+ * Load every read on the page again, and forget cached data, as after signing in or out:
+ * what was loaded belongs to the person signed in before. Each read on screen shows its
+ * loading state until the new answer arrives, and the router prepares the page's `$routed`
+ * data again.
+ */
+export function reloadData(): void {
+  const runtime = activeDataRuntime();
+  reloadDataRuntimeSources(runtime);
+  for (const reload of [...dataReloadListeners()]) reload();
 }
 export { RequestError } from './errors';
 export { UnresolvedDataReadError } from './transparent';
