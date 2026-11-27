@@ -101,3 +101,9 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 Start with [the docs](./docs-next/README.md), then
 [How it works](./docs-next/how-it-works.md), which is short and explains the ideas the
 rest builds on.
+
+## Contributing
+
+Questions go in [Discussions](https://github.com/amiheretheophilus/auwla/discussions),
+bugs in [issues](https://github.com/amiheretheophilus/auwla/issues). To work on Auwla
+itself, see [CONTRIBUTING.md](./CONTRIBUTING.md).

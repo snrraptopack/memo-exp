@@ -1,0 +1,21 @@
+name: Idea
+description: Something Auwla should do that it doesn't.
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [What Auwla doesn't do yet](https://github.com/amiheretheophilus/auwla/blob/main/docs-next/limits.md) first: it may already list it, with a way around it for now.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The app or the situation, not the API you'd like. What happens today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you'd like to write it, if you have an idea. Code is welcome.
+      render: tsx

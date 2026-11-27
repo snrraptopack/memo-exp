@@ -1,0 +1,50 @@
+name: Bug report
+description: Something works differently from the docs, or doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A small example that shows the bug helps most: a component or two, or a link to a repository.
+        A security problem? Don't open an issue: report it privately from the Security tab.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: The smallest code that shows it. Paste `.auwla` or `.tsx` files, or link a repository.
+      render: tsx
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: The full error from the terminal or the browser console, if there is one.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Auwla packages, and Node or Bun.
+      placeholder: "@auwla/vite 0.1.0, Node 24.11.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      multiple: true
+      options:
+        - Development (auwla dev)
+        - Build (auwla build)
+        - Built server (Node or Bun)
+        - Cloudflare Workers
+        - Browser
+        - Editor (VS Code)
