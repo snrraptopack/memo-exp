@@ -96,7 +96,7 @@ function connectActive(): void {
 export function installRouteTable(entries: readonly PreparedRouteEntry[], basePath?: string): void {
   setApplicationBasePath(basePath ?? null);
   const match = createPreparedRouteMatcher(entries);
-  notePreparedManifestResolver((location) => match(location.pathname));
+  notePreparedManifestResolver((location) => match(location.pathname, location.skippedRoutes));
   ensureRouterConnected();
 }
 export const subscribeRoute = activeSubscribe;

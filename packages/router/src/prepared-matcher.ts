@@ -14,17 +14,23 @@ export interface PreparedRouteEntry {
 
 const EMPTY_MATCHES: readonly RouteMatch[] = Object.freeze([]);
 
-/** Shared route execution; graph validation and composition belong to its producer. */
+/**
+ * Shared route execution; graph validation and composition belong to its producer. `skipped`
+ * names routes that can't show here (`RouteLocationSnapshot.skippedRoutes`): a route that is one
+ * of them, or sits inside one, doesn't match, and the next most specific route does.
+ */
 export function createPreparedRouteMatcher(
   entries: readonly PreparedRouteEntry[],
-): (pathname: string) => readonly RouteMatch[] {
+): (pathname: string, skipped?: ReadonlySet<string>) => readonly RouteMatch[] {
   const table = createRouteMatcher(entries.map(entry => ({
     id: entry.id, pattern: entry.fullPattern,
   })));
   const byId = new Map(entries.map(entry => [entry.id, entry]));
 
-  return pathname => {
-    const leafMatch = table.match(pathname);
+  return (pathname, skipped) => {
+    const accept = skipped === undefined || skipped.size === 0 ? undefined
+      : (id: string) => !byId.get(id)!.chain.some(index => skipped.has(entries[index]!.id));
+    const leafMatch = table.match(pathname, accept);
     if (leafMatch === null) return EMPTY_MATCHES;
     const chain = byId.get(leafMatch.id)!.chain;
     const matches: RouteMatch[] = new Array(chain.length);

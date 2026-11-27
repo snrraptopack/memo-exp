@@ -186,7 +186,7 @@ export function createRouteManifest(
     },
     matchAll,
     resolve(location: RouteLocationSnapshot) {
-      return matchAll(location.pathname);
+      return matchAll(location.pathname, location.skippedRoutes);
     },
     build(id: string, options: NavigateOptions<string> = {}) {
       const entry = preparedById.get(id);

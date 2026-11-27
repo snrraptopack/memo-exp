@@ -73,6 +73,11 @@ export interface RouteLocationSnapshot {
   readonly state: unknown;
   readonly navigationType: NavigationType;
   readonly signal: AbortSignal;
+  /**
+   * Routes that can't show at this location: their `$routed` returned an error response
+   * (`preparation.ts`). A resolver matches as if they weren't there, so a catch-all shows instead.
+   */
+  readonly skippedRoutes?: ReadonlySet<string>;
 }
 
 export interface RouteSnapshot {
@@ -331,7 +336,11 @@ export type ApplicationRoutePath = [keyof RouteTable] extends [never]
   : Extract<keyof RouteTable, string> | (string & {});
 
 export interface RouteTableMatcher {
-  match(pathname: string): RouteMatch | null;
+  /**
+   * The most specific route for `pathname`. With `accept`, a route it refuses doesn't match, and
+   * the search goes on to the next most specific one (a parameter, then a wildcard).
+   */
+  match(pathname: string, accept?: (id: string) => boolean): RouteMatch | null;
   resolve(location: RouteLocationSnapshot): readonly RouteMatch[];
 }
 

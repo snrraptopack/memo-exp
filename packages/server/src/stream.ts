@@ -23,6 +23,11 @@ export interface PreparedRenderStream {
    */
   readonly prepared: Promise<readonly string[]>;
   /**
+   * Settles with `prepared`: the status a `$routed` asked for by returning an error response
+   * (`RenderSession.status`), or `undefined`.
+   */
+  readonly status: Promise<number | undefined>;
+  /**
    * The tags the page's `<head>` blocks show (`RenderSession.pageHead`), once the first render has
    * run, which is at once after `prepared`: the page's head is written before any HTML is sent.
    */
@@ -110,6 +115,7 @@ export function prepareRenderToReadableStream(
     wake?.();
   };
   let session: RenderSession | undefined;
+  let status: number | undefined;
   const pushRegion = async (part: string): Promise<void> => {
     const signal = session!.signal;
     signal.throwIfAborted();
@@ -136,6 +142,7 @@ export function prepareRenderToReadableStream(
     async current => {
       session = current;
       await current.prepare();
+      status = current.status;
       prepared.resolve(current.routeComponents());
       const root = current.mount() as unknown as StringRenderableNode;
       head.resolve(current.pageHead());
@@ -163,6 +170,8 @@ export function prepareRenderToReadableStream(
   ready.catch(() => {});
   prepared.promise.catch(() => {});
   head.promise.catch(() => {});
+  const preparedStatus = prepared.promise.then(() => status);
+  preparedStatus.catch(() => {});
 
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -186,7 +195,7 @@ export function prepareRenderToReadableStream(
       return work.catch(() => {});
     },
   });
-  return { stream, prepared: prepared.promise, head: head.promise, ready };
+  return { stream, prepared: prepared.promise, status: preparedStatus, head: head.promise, ready };
 }
 
 export function renderToReadableStream(

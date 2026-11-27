@@ -48,6 +48,11 @@ export interface RenderResult {
   routeComponents: readonly string[];
   /** The tags the page's `<head>` blocks put in the document head (`RenderSession.pageHead`). */
   head: readonly ServerHeadTag[];
+  /**
+   * The status a `$routed` asked for by returning an error response, `error(…, { status: 404 })`.
+   * The page shows what matches without its route instead, such as a catch-all `route="/*"`.
+   */
+  status?: number;
 }
 
 export interface RenderOptions {

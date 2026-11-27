@@ -111,7 +111,10 @@ export function Story() {                       $registerRoutedPreparation({ id:
 - A route runs the preparations of the component it shows: the one its element calls, or for an
   element the component that writes it. Their ids go in the table entry's `metadata`, and the
   router runs them before the route commits (`router/src/preparation.ts`): the old page stays
-  until the new one is prepared, and a returned `redirectRoute(…)` navigates instead.
+  until the new one is prepared, and a returned `redirectRoute(…)` navigates instead. A returned
+  error response (`error()` from `@auwla/server`, any `Response` that isn't 2xx) means the route
+  can't show: the runtime matches the same URL around it (`skipRoutes`, the matcher's `accept`),
+  so the catch-all shows, and the server answers with its status (below).
 - The callback moves to the top of the module, so it may not capture a binding of the component
   instance. It reads `params`, `query`, `routeState` and so on from its context.
 - Reading `request`, `state`, `services` or `platform`, or a `#server/` import, makes it
@@ -142,6 +145,28 @@ Checked on 2026-11-14 with real builds and the real server, no new code needed:
 - **`packages/vite`** (`tests/next-plugin.test.ts`): the built server
   renders the page with its prepared value and answers `/_aw/routed`. The client's chunks
   hold the endpoint and not the server-only module's data.
+
+## A route that can't show (FINALIZE D7, 2026-11-27)
+
+Until then a `$routed` returning `error({ message }, { status: 404 })` answered 200 with an empty
+page: the response was taken as the route's data. Now the preparation's outcome is `error`, with
+the status, the JSON body and the route's id (`RoutedPreparationError`), and:
+
+- **The first page** (`prepareInitialRoutedRuntime`): the runtime skips the route at the current
+  pathname (`skipRoutes`), which resolves again; the prepared matcher refuses a leaf whose chain
+  holds a skipped route, and the trie backtracks to the next match, usually `/*`. Its preparations
+  run, and the outcome is the first error, so `RenderSession.status` gives the server's answer
+  (both deliveries; `application-handler.ts`). The payload's `routed.skipped` lists the routes, and
+  the browser restoring it matches the same way before it adopts the page, with no request.
+- **A navigation** (`prepareRouteEntry`, every host): an `error` outcome resolves the destination
+  again around the failed routes and prepares that; the commit then resolves around them too. A
+  hash change keeps the catch-all; any other navigation, Back included, asks again.
+- A layout's failure skips its pages; with nothing else matching, the page is empty and keeps the
+  status. A thrown error is unchanged: 500 on the server, and a navigation `error` event.
+
+Tests: `router/tests/routed-errors.test.ts`, `server/tests/routed-errors.test.ts`, and in a real
+browser `vite/tests/routed-errors-built.test.ts` (adoption without a request, a link, the browser
+files without `@auwla/server`).
 
 ## A lazy route's styles
 

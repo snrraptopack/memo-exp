@@ -27,6 +27,7 @@ import { supportsNavigationAPI, type RouteEnvironment } from './route-environmen
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
 import { prepareKnownMatches, sameMatches, sameMatchesAndTable } from './route-matches';
 import { readonlyQuery } from './route-query';
+import type { RoutedPreparationOutcome } from './preparation';
 import type {
   NavigateOptions,
   NavigateArguments,
@@ -83,6 +84,10 @@ export interface RouteRuntime {
   forward(): RouteNavigationResult | null;
   setLocation(href: string | URL, type?: NavigationType, state?: unknown): void;
   setMatches(matches: readonly RouteMatch[]): void;
+  /** @internal Match the current location around routes whose `$routed` failed (`preparation.ts`). */
+  skipRoutes(routes: Iterable<string>): void;
+  /** @internal The routes skipped at the current location. */
+  readonly skippedRoutes: readonly string[];
   dispose(): void;
 }
 
@@ -211,6 +216,12 @@ export function createRouteRuntime(
   let resolver: RouteResolver | null = options.resolver ?? null;
   /** Names the installed resolver: only the cleanup of the latest installation may remove it. */
   let resolverRevision = 0;
+  /**
+   * Routes whose `$routed` failed at `pathname` (`RoutedPreparationError`). The resolver matches
+   * around them there, so what would match without them shows instead (a catch-all `route="/*"`),
+   * through a hash change too, until a navigation prepares that pathname again.
+   */
+  let skipped: { readonly pathname: string; readonly routes: ReadonlySet<string> } | null = null;
   if (resolver === null && options.routes !== undefined) {
     resolver = resolveDefinitions!(options.routes);
   }
@@ -303,7 +314,12 @@ export function createRouteRuntime(
         controllerAccessed = true;
         return controller.signal;
       },
+      skippedRoutes: skippedAt(pathname),
     });
+  }
+
+  function skippedAt(at: string): ReadonlySet<string> | undefined {
+    return skipped !== null && skipped.pathname === at ? skipped.routes : undefined;
   }
 
   function emit(): void {
@@ -362,11 +378,17 @@ export function createRouteRuntime(
     }
   }
 
+  /**
+   * The matches at a navigation's `destination`. A navigation gives a failed route another try, so
+   * routes skipped at the current location don't apply: only `skippedRoutes`, the ones this
+   * navigation's own preparation found failing (`prepareRouteEntry`).
+   */
   function resolveDestination(
     destination: URL,
     type: NavigationType,
     destinationState: unknown,
     signal: AbortSignal,
+    skippedRoutes?: ReadonlySet<string>,
   ): PreparedRouteMatches {
     if (resolver === null) return prepareMatches([]);
     return runResolver(resolver, Object.freeze({
@@ -378,7 +400,19 @@ export function createRouteRuntime(
       state: destinationState,
       navigationType: type,
       signal,
+      skippedRoutes,
     }));
+  }
+
+  /**
+   * Show what matches here without `routes` (`RoutedPreparationError`): the first page, whose
+   * preparation found them failing (`prepareInitialRoutedRuntime`), or the browser adopting a page
+   * the server rendered that way (`restoreRoutedPreparationState`).
+   */
+  function skipRoutes(routes: Iterable<string>): void {
+    assertMutable('Cannot skip routes on a disposed route runtime');
+    skipped = { pathname, routes: new Set([...(skippedAt(pathname) ?? []), ...routes]) };
+    if (resolver !== null) publishMatches(runResolver(resolver));
   }
 
   if (resolver !== null) {
@@ -767,12 +801,27 @@ export function createRouteRuntime(
   ): RouteNavigationResult {
     setPreparation(preparation, prepared.navigation);
     controls.emit?.(Object.freeze({ phase: 'prepare', navigation: prepared.navigation }));
-    const finished: Promise<RouteNavigationSettledResult> = prepareRoutedMatches(runtime, destination.matches, {
-      href: prepared.next.href, params: destination.params, signal: preparation.signal,
-    }).then(outcome => {
+    // A navigation prepares its pathname again, so a route that failed there before gets another try.
+    const destinationPathname = requiredPathname(prepared.next);
+    if (skipped?.pathname === destinationPathname) skipped = null;
+    const failedRoutes = new Set<string>();
+    // A route whose `$routed` returns an error response can't show: prepare what matches without
+    // it (a catch-all), as the server does for the first page (`prepareInitialRoutedRuntime`).
+    const prepareMatching = (candidates: PreparedRouteMatches): Promise<RoutedPreparationOutcome> =>
+      prepareRoutedMatches(runtime, candidates.matches, {
+        href: prepared.next.href, params: candidates.params, signal: preparation.signal,
+      }).then(outcome => {
+        if (outcome.kind !== 'error' || outcome.route === undefined || failedRoutes.has(outcome.route)) return outcome;
+        failedRoutes.add(outcome.route);
+        return prepareMatching(resolveDestination(prepared.next, prepared.navigation.type,
+          prepared.options.state ?? null, preparation.signal, failedRoutes));
+      });
+    const finished: Promise<RouteNavigationSettledResult> = prepareMatching(destination).then(outcome => {
       if (activePreparation !== preparation || preparation.signal.aborted) {
         throw preparation.signal.reason ?? new DOMException('Route preparation was superseded', 'AbortError');
       }
+      // The commit below resolves the destination again, around the routes that failed.
+      if (failedRoutes.size > 0) skipped = { pathname: destinationPathname, routes: failedRoutes };
       let result: RouteNavigationResult;
       if (outcome.kind === 'redirect') {
         setPreparation(null);
@@ -884,6 +933,8 @@ export function createRouteRuntime(
     replaceResolver,
     replaceBasePath,
     setLocation,
+    skipRoutes,
+    get skippedRoutes() { return [...(skippedAt(pathname) ?? [])]; },
     dispose,
   };
 
