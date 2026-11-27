@@ -1,6 +1,7 @@
 /** The module a built server starts from: the options a Bun server gets from it. */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hostEntryModule } from './delivery';
@@ -55,6 +56,53 @@ it('has a Node server listen on every address unless the backend names one', asy
   await child.exited;
   expect(line).toContain(`http://127.0.0.1:${port}`);
   expect(answers).toEqual(['node', 'node']);
+});
+
+// FINALIZE P3: the Node host's connection limits, and the entry's own.
+it('limits a Node request\'s headers, and keeps the limits an entry sets', async () => {
+  writeFileSync(join(folder, 'node-limits.ts'), `
+    export default {
+      port: 0,
+      fetch: () => new Response('ok'),
+      maxHeaderSize: process.env.LIMITS === 'own' ? 64 * 1024 : undefined,
+      keepAliveTimeout: process.env.LIMITS === 'own' ? 300 : undefined,
+    };
+  `);
+  writeFileSync(join(folder, 'node-limits-host.ts'), hostEntryModule('node', './node-limits.ts'));
+  const built = await Bun.build({ entrypoints: [join(folder, 'node-limits-host.ts')], target: 'node', format: 'esm', outdir: join(folder, 'node-limits-out'), external: ['@auwla/adapters/node'] });
+  expect(built.success).toBe(true);
+  const adapters = join(import.meta.dir, '../../../adapters/dist/node.js');
+  const entry = built.outputs[0]!.path;
+  writeFileSync(entry, (await Bun.file(entry).text()).replace('@auwla/adapters/node', pathToFileURL(adapters).href));
+  const run = async (limits: string, check: (port: string) => Promise<void>) => {
+    const child = Bun.spawn(['node', entry], { stdout: 'pipe', stderr: 'inherit', env: { ...process.env, LIMITS: limits } });
+    const reader = child.stdout.getReader();
+    let line = '';
+    while (!/:\d+/.test(line)) line += new TextDecoder().decode((await reader.read()).value);
+    await check(/:(\d+)/.exec(line)![1]!);
+    child.kill();
+    await child.exited;
+  };
+  const long = 'x'.repeat(20 * 1024);
+  await run('default', async (port) => {
+    expect((await fetch(`http://127.0.0.1:${port}/?q=${long}`)).status).toBe(431);
+    expect((await fetch(`http://127.0.0.1:${port}/`, { headers: { 'x-long': long } })).status).toBe(431);
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+  });
+  await run('own', async (port) => {
+    expect((await fetch(`http://127.0.0.1:${port}/?q=${long}`)).status).toBe(200);
+    // The connection closes 300 ms after its answer, not 65 s.
+    const closed = await new Promise<number>((resolve) => {
+      let answered = 0;
+      const socket = connect(Number(port), '127.0.0.1', () => {
+        socket.write('GET / HTTP/1.1\r\nhost: localhost\r\n\r\n');
+      });
+      socket.on('data', () => { answered ||= performance.now(); });
+      socket.on('close', () => resolve(performance.now() - answered));
+    });
+    expect(closed).toBeGreaterThan(200);
+    expect(closed).toBeLessThan(5000);
+  });
 });
 
 it('keeps an idle timeout of 0, which turns it off', async () => {

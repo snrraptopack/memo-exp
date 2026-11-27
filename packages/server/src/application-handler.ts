@@ -40,6 +40,7 @@ import { withCspNonce, withPageHead } from './page-head';
 import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-forms';
 import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
+import { answerInTime } from './request-timeout';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -140,6 +141,8 @@ export interface ApplicationHandlerOptions<
   readonly trustProxy?: boolean;
   /** Live sessions open at a time, one per tab. */
   readonly maxLiveSessions?: number;
+  /** How long a request may take to start its answer, in milliseconds; `0` for no limit (`request-timeout.ts`). */
+  readonly requestTimeout?: number;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -530,7 +533,8 @@ export function createApplicationHandler<
   };
   return async (received, dispatchOptions) => {
     const request = options.trustProxy === true ? forwardedRequest(received) : received;
-    const response = await limitedDispatch(request, dispatchOptions);
+    const answer = limitedDispatch(request, dispatchOptions);
+    const response = await (options.requestTimeout === undefined ? answer : answerInTime(request, answer, options.requestTimeout));
     if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
       return enhancedFormResponse(request, response);
     }

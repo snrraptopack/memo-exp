@@ -109,6 +109,29 @@ the client can read the 413 and keep the connection (`adapters/src/node.ts`). Th
 gives Bun its `maxRequestBodySize`. A file in a form reaches a function with an `input` schema as a
 `File`. Tests: `packages/server/tests/request-body.test.ts`, `packages/adapters/tests/adapters.test.ts`.
 
+## Time and size limits
+
+`FINALIZE.md` P3. What a built server refuses, by default, on each host:
+
+| Limit | Default | Where |
+| --- | --- | --- |
+| Body | 10 MB, 413 | `serve({ maxBodySize })`, above |
+| Start of the answer | 60 s, 504 | `serve({ requestTimeout })`, `0` for none (`request-timeout.ts`) |
+| Request line and headers | 16 KB, 431 | Node's `maxHeaderSize` (the entry may set it); Bun's `--max-http-header-size`; Workers 16 KB of URL, 128 KB of headers |
+| Kept-alive connection | Node 65 s, Bun 120 s idle | `keepAliveTimeout`/`headersTimeout` (66 s) and `idleTimeout` on the entry (`delivery.ts`) |
+| Whole request received | Node 300 s | Node's own `requestTimeout`, not forwarded: the name is `serve`'s |
+| Live sessions | 5,000 per process, 429 | `serve({ maxLiveSessions })`, below |
+
+`requestTimeout` races the application's answer at its entry (`application-handler.ts`), so an
+in-memory dispatch isn't timed twice. It bounds the status and headers, not the body: live reads,
+streamed pages and downloads answer at once. The handler isn't aborted: wrapping each request to
+abort its signal costs about 1.4 µs, four times the timer, on every request; its late answer's body
+is cancelled. The 504's JSON (`request_timeout`, a message) is what a form shows. The Node host keeps
+a connection 65 s, past a load balancer's usual 60 s, since Node's own 5 s closes it while the balancer
+sends on it (a 502). Tests: `packages/server/tests/request-timeout.test.ts`,
+`compiler/src/server/delivery.test.ts` (431 by default, the entry's `maxHeaderSize` and
+`keepAliveTimeout`).
+
 **What JSON can't carry** (`FINALIZE.md` D6). Results: the barrel types a result as `Jsonified<T>`
 (a `Date` is a `string` in the browser), and in development a result JSON would send without part of
 it (a `Map`, a `Set`, a file, a function, a class whose getters hold the data) fails, naming the
