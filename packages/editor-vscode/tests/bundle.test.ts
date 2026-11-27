@@ -18,7 +18,6 @@ it('loads the built extension outside the workspace and runs CSS providers in No
     mkdirSync(dist);
     const entry = join(dist, 'extension.cjs');
     copyFileSync(join(root, 'dist/extension.cjs'), entry);
-    copyFileSync(join(root, 'dist/hint-worker.cjs'), join(dist, 'hint-worker.cjs'));
     const host = Bun.spawn(['node', join(import.meta.dir, 'fixtures/bundle-host.cjs'), entry], {
       cwd: installed, stdout: 'pipe', stderr: 'pipe',
     });
@@ -28,7 +27,6 @@ it('loads the built extension outside the workspace and runs CSS providers in No
     expect(errors).toBe('');
     expect(exitCode).toBe(0);
     expect(output).toContain('completion, hover and diagnostics passed in Node');
-    expect(output).toContain('Reactivity hints passed in Node');
 
     const tags = Bun.spawn(['node', join(import.meta.dir, 'fixtures/bundle-host.cjs'), entry,
       join(import.meta.dir, 'fixtures/apps/tag-editing/App.auwla'), '--tags'], {

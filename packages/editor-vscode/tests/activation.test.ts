@@ -21,11 +21,6 @@ const changeListeners: ((event: VSCode.TextDocumentChangeEvent) => void)[] = [];
 const changed = (event: VSCode.TextDocumentChangeEvent) => { for (const listener of changeListeners) listener(event); };
 const closeListeners: ((document: VSCode.TextDocument) => void)[] = [];
 const closed = (document: VSCode.TextDocument) => { for (const listener of closeListeners) listener(document); };
-let decorationStyle: VSCode.DecorationRenderOptions | undefined;
-let visibleEditors: VSCode.TextEditor[] = [];
-let shownEditors: ((editors: readonly VSCode.TextEditor[]) => void) | undefined;
-let configured: ((event: { affectsConfiguration(section: string): boolean }) => void) | undefined;
-const settings = new Map<string, unknown>();
 const cssDiagnostics = new Map<string, readonly VSCode.Diagnostic[]>();
 const disposable = () => ({ dispose() {} });
 let filesystem = false;
@@ -77,7 +72,6 @@ mock.module('vscode', () => ({
   Hover: class { constructor(public contents: unknown[], public range: unknown) {} },
   Diagnostic: class { constructor(public range: unknown, public message: string, public severity: number) {} },
   DiagnosticSeverity: { Error: 0, Warning: 1 },
-  ThemeColor: class { constructor(public id: string) {} },
   languages: {
     createDiagnosticCollection: () => ({
       set: (uri: VSCode.Uri, entries: readonly VSCode.Diagnostic[]) => cssDiagnostics.set(uri.toString(), entries),
@@ -94,12 +88,6 @@ mock.module('vscode', () => ({
     },
   },
   window: {
-    createTextEditorDecorationType: (options: VSCode.DecorationRenderOptions) => {
-      decorationStyle = options;
-      return { dispose() {} };
-    },
-    get visibleTextEditors() { return visibleEditors; },
-    onDidChangeVisibleTextEditors: (listener: typeof shownEditors) => { shownEditors = listener; return disposable(); },
     createOutputChannel: () => ({ appendLine: (line: string) => lines.push(line), dispose() {} }),
     showWarningMessage: async (message: string) => {
       messages.push(message);
@@ -149,10 +137,6 @@ mock.module('vscode', () => ({
         dispose() { watched.disposed = true; },
       };
     },
-    getConfiguration: (section: string) => ({
-      get: <T>(key: string, fallback: T) => (settings.get(`${section}.${key}`) as T | undefined) ?? fallback,
-    }),
-    onDidChangeConfiguration: (listener: typeof configured) => { configured = listener; return disposable(); },
     onDidOpenTextDocument: (listener: typeof opened) => { opened = listener; return disposable(); },
     // Like closing: every provider listens, and `changed` tells them all.
     onDidChangeTextDocument: (listener: (event: VSCode.TextDocumentChangeEvent) => void) => {
@@ -188,11 +172,8 @@ beforeEach(() => {
   cssDiagnostics.clear();
   completionProvider = undefined;
   hoverProvider = undefined;
-  decorationStyle = undefined;
-  visibleEditors = [];
   changeListeners.length = 0;
   closeListeners.length = 0;
-  settings.clear();
   filesystem = false;
   openDocuments = [];
   sourceFiles.clear();
@@ -204,10 +185,6 @@ function context() {
   const session = {
     extensionPath: resolve(import.meta.dirname, '..'),
     extension: { id: `${manifest.publisher}.${manifest.name}` },
-    asAbsolutePath(relative: string) {
-      expect(relative).toBe('dist/hint-worker.cjs');
-      return resolve(import.meta.dirname, '../src/hint-worker.ts');
-    },
     subscriptions: [],
   } as unknown as ExtensionContext;
   contexts.push(session);
@@ -232,59 +209,11 @@ it('explains a missing TypeScript host while leaving highlighting declarative', 
   expect(hoverProvider).toBeDefined();
 });
 
-it('shows reactivity hints beside declarations, without the TypeScript host, and follows its setting', async () => {
-  let text ='export function Counter() {\n  let count = 0;\n  const doubled = count * 2;\n  return <button onClick={() => count++}>doubled</button>;\n}\n';
-  const offsetAt = (position: VSCode.Position) => text.split('\n').slice(0, position.line)
-    .reduce((length, line) => length + line.length + 1, 0) + position.character;
-  const positionAt = (offset: number) => {
-    const lines = text.slice(0, offset).split('\n');
-    return { line: lines.length - 1, character: lines.at(-1)!.length };
-  };
-  const document = {
-    uri: { toString: () => 'file:///Counter.auwla', path: '/Counter.auwla' },
-    languageId: 'auwla', version: 1, getText: () => text, offsetAt, positionAt,
-  } as unknown as VSCode.TextDocument;
-  let painted: readonly VSCode.DecorationOptions[] | undefined;
-  const editor = { document, setDecorations: (_style: unknown, options: VSCode.DecorationOptions[]) => { painted = options; } };
-  visibleEditors = [editor as unknown as VSCode.TextEditor];
-  const shown = () => painted!.map((decoration): unknown[] => [
-    decoration.range.start, decoration.range.end, decoration.renderOptions!.after!.contentText,
-  ]);
-
-  // The open editor is painted at activation: `: label` after each declared name.
-  const activation = activate(context());
-  expect(painted).toBeUndefined();
-  await activation;
-  await waitFor(() => expect(painted).toBeDefined(), 5_000);
-  expect(shown()).toEqual([
-    [{ line: 1, character: 6 }, { line: 1, character: 11 }, ': state'],
-    [{ line: 2, character: 8 }, { line: 2, character: 15 }, ': derived ← count'],
-  ]);
-  expect((painted![1]!.hoverMessage as VSCode.MarkdownString).value)
-    .toBe('**Derived** from `count`\n\n`doubled` is recomputed when `count` changes: `count * 2` runs again.');
-
-  // Its own colors, contributed with theme defaults, not the inlay-hint color shared with comments.
-  const after = decorationStyle!.after!;
-  expect([(after.color as VSCode.ThemeColor).id, (after.backgroundColor as VSCode.ThemeColor).id])
-    .toEqual(['auwla.reactivityHint.foreground', 'auwla.reactivityHint.background']);
-  expect(manifest.contributes.colors.map((color) => color.id)).toEqual(['auwla.reactivityHint.foreground', 'auwla.reactivityHint.background']);
-
-  // An edit repaints once typing pauses.
-  text = text.replace('count * 2', 'count * 2 + bonus').replace('let count = 0;', 'let count = 0;\n  let bonus = 1;')
-    .replace('() => count++', '() => { count++; bonus++; }');
-  (document as { version: number }).version = 2;
-  changed({ document } as VSCode.TextDocumentChangeEvent);
-  await waitFor(() => {
-    expect(shown().map((entry) => entry[2])).toEqual([': state', ': state', ': derived ← count, bonus']);
-  }, 5_000);
-
-  // Turning the setting off clears them; a newly shown editor follows it too.
-  settings.set('auwla.reactivityHints', false);
-  configured!({ affectsConfiguration: (section) => section === 'auwla.reactivityHints' });
-  expect(painted).toEqual([]);
-  settings.set('auwla.reactivityHints', true);
-  shownEditors!([editor as unknown as VSCode.TextEditor]);
-  expect(painted).toHaveLength(3);
+it('adds nothing to the code itself: no reactivity hints, settings or hint colors', () => {
+  // Removed for the first release (2026-11-27): reading the code matters more than a label beside
+  // each declaration. The extension decorates nothing (the mock has no decoration API to call).
+  const contributes = manifest.contributes as Record<string, unknown>;
+  expect(Object.keys(contributes).sort()).toEqual(['grammars', 'languages']);
 });
 
 it('provides CSS edits, hover and live diagnostics independently of the TypeScript host', async () => {

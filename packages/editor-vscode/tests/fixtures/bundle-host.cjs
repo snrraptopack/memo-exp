@@ -4,13 +4,10 @@ const Module = require('node:module');
 const path = require('node:path');
 const { readFileSync, promises: filesystem } = require('node:fs');
 const { pathToFileURL, fileURLToPath } = require('node:url');
-const { setTimeout: delay } = require('node:timers/promises');
 
 let completionProvider;
 let hoverProvider;
 let autoInsert;
-let showEditors;
-let painted = [];
 let problems = [];
 const changeListeners = [];
 let source = process.argv[3] === undefined
@@ -62,7 +59,6 @@ const vscode = {
   SnippetString: class { constructor(value) { this.value = value; } },
   TextEdit: class { constructor(range, newText) { Object.assign(this, { range, newText }); } },
   Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
-  ThemeColor: class { constructor(id) { this.id = id; } },
   languages: {
     createDiagnosticCollection: () => ({
       set: (_uri, entries) => { problems = entries; },
@@ -90,16 +86,11 @@ const vscode = {
         return entries.map(entry => [entry.name, entry.isDirectory() ? 2 : 1]);
       },
     },
-    getConfiguration: () => ({ get: (_key, fallback) => fallback }),
-    onDidChangeConfiguration: disposable,
     onDidOpenTextDocument: disposable,
     onDidChangeTextDocument(listener) { changeListeners.push(listener); return disposable(); },
     onDidCloseTextDocument: disposable,
   },
   window: {
-    createTextEditorDecorationType: () => ({ dispose() {} }),
-    visibleTextEditors: [],
-    onDidChangeVisibleTextEditors(listener) { showEditors = listener; return disposable(); },
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
     showWarningMessage: async () => undefined,
   },
@@ -130,7 +121,6 @@ async function run() {
   const extensionPath = path.resolve(path.dirname(entry), '..');
   const context = {
     subscriptions: [], extensionPath, extension: { id: 'test.auwla' },
-    asAbsolutePath: relative => path.join(extensionPath, relative),
   };
   await require(entry).activate(context);
   if (process.argv[4] === '--tags') {
@@ -214,33 +204,10 @@ async function run() {
   const red = conditional.items.find((item) => item.label === 'red');
   assert.ok(red, 'the installed artifact must complete native values inside a class condition');
   assert.deepEqual(red.range.start, { line: 3, character: 30 });
-
-  // The installed worker must resolve beside the extension, outside the workspace.
-  const leadingComments = '// A comment before the component.\n'.repeat(520);
-  const counter = 'export function Counter() {\n  let count = 0;\n  return <button onClick={() => count++}>count</button>;\n}\n';
-  source = leadingComments + counter;
-  document.version++;
-  vscode.window.visibleTextEditors = [{ document, setDecorations(_style, options) { painted = options; } }];
-  showEditors(vscode.window.visibleTextEditors);
-  assert.equal(painted.length, 0, 'showing an editor must return before analysis finishes');
-
-  // Change the document before the first result arrives. Only the new version may paint.
-  source = leadingComments + counter.replace('  return', '  const doubled = count * 2;\n  return')
-    .replace('>count</button>', '>doubled</button>');
-  document.version++;
-  showEditors(vscode.window.visibleTextEditors);
-
-  const deadline = Date.now() + 5_000;
-  while (painted.length === 0 && Date.now() < deadline) await delay(20);
-  assert.deepEqual(painted.map((decoration) => [decoration.range.end, decoration.renderOptions.after.contentText]), [
-    [{ line: 521, character: 11 }, ': state'],
-    [{ line: 522, character: 15 }, ': derived ← count'],
-  ]);
   for (const subscription of context.subscriptions) {
     subscription.dispose();
   }
   console.log('CSS bundle: completion, hover and diagnostics passed in Node');
-  console.log('Reactivity hints passed in Node');
 }
 
 run().catch((error) => {

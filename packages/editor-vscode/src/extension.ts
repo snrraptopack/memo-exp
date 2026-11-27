@@ -3,7 +3,6 @@ import type { ExtensionAPI } from 'typescript/vscode';
 import { createMapperContribution } from '@auwla/jsx-plus/editor';
 import { findMapperPackage } from './mapper-package';
 import { registerCss } from './css';
-import { registerReactivityHints } from './hints';
 import { registerTags } from './tags';
 
 /** The provider matching the pinned TypeScript 7.1-beta extension API. */
@@ -21,7 +20,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const output = vscode.window.createOutputChannel('Auwla');
   context.subscriptions.push(output);
   registerCss(context);
-  registerReactivityHints(context, output);
 
   function unavailable(message: string) {
     output.appendLine(message);

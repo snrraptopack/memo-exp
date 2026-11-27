@@ -2,6 +2,16 @@
 
 Updated: 2026-11-16. Branch: `prototype/jsx-plus`.
 
+## The extension, ready outside this repository (2026-11-27, made on `compiler-rewrite`)
+
+The VS Code extension is now `amiheretheophilus.auwla-vscode` 0.1.0 ("Auwla"), renamed so the
+`auwla` name stays free for the npm command. It no longer shows reactivity hints: the user found a
+label beside every declaration made the code harder to read. The shared core
+(`jsx-plus/src/editor/hints.ts`) stays, unused by the extension. The `.auwla` mapper runs under
+Node from the project's installed `@auwla/jsx-plus` (`dist/mapper.js`), and `create-auwla`'s packed
+test activates the built extension in a starter installed outside the repository and runs that
+mapper on its page (FINALIZE G1.4). The section below describes the hints as they were.
+
 ## Large-file editor responsiveness (2026-11-25, made on `compiler-rewrite`)
 
 The VS Code adapter analyzes reactivity hints in a worker and drops stale
