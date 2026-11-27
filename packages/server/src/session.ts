@@ -111,6 +111,8 @@ export class RenderSession {
       effects: 'disabled',
       refs: 'disabled',
       ...(creations === undefined ? {} : { creations }),
+      // A server page's `<style>` elements carry it (`runtime/src/content-region.ts`).
+      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
     });
     this.routeRuntime = createRouteRuntime({
       routeHistory: createMemoryRouteHistory({

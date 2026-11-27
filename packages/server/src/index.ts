@@ -71,7 +71,7 @@ export interface RenderOptions {
   mode?: 'shell' | 'resolve' | 'stream';
   /** Soft settle budget in ms for 'resolve' and 'stream' modes (default 5000ms). */
   timeout?: number;
-  /** CSP nonce for the inline scripts that patch streamed regions into place. */
+  /** CSP nonce for the inline scripts that patch streamed regions into place, and server pages' styles. */
   nonce?: string;
   /**
    * Hard budget in milliseconds for the whole render, route preparation

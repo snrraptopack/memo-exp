@@ -1,5 +1,7 @@
 /** Server page content shown in a compiled child site (`render-value.ts`). */
 import type { Creations } from './adoption';
+import type { RenderEnvironment } from './environment';
+import { escapeAttribute } from './head';
 import { getActiveEnvironment } from './kernel';
 import { pageBinder, pageBindingInputs, type PageBindingHandle, type PageContent } from './page-content';
 import { updatePageRegions } from './page-regions';
@@ -15,13 +17,16 @@ import { updatePageRegions } from './page-regions';
  * (`progressive-server-pages`). Styles are parsed again either way.
  */
 function pageNodes(value: PageContent, current: () => PageContent, creations: Creations | undefined): Node[] {
-  const document = getActiveEnvironment().document;
+  const environment = getActiveEnvironment();
+  const document = environment.document;
+  const nonce = styleNonce(environment);
   const id = creations?.next();
   if (document.htmlWriter) {
     const html = document.htmlWriter.create(() => current().html);
     if (id !== undefined) creations!.note?.(html, id);
+    const open = nonce === undefined ? '<style data-aw-page-style>' : `<style data-aw-page-style nonce="${escapeAttribute(nonce)}">`;
     const styles = document.htmlWriter.create(() => (current().styles ?? [])
-      .map(css=>'<style data-aw-page-style>'+css.replaceAll('<','\\3c ')+'</style>').join(''));
+      .map(css=>open+css.replaceAll('<','\\3c ')+'</style>').join(''));
     return [html, styles];
   }
   const taken = id === undefined ? undefined : creations!.take?.(id);
@@ -29,8 +34,30 @@ function pageNodes(value: PageContent, current: () => PageContent, creations: Cr
   template.innerHTML = value.html;
   const parsed: Node[] = Array.from(template.content.childNodes);
   const nodes = taken !== undefined && fitsPage(taken, parsed) ? [taken] : parsed;
-  nodes.push(...(value.styles ?? []).map(css=>{const style=document.createElement('style');style.setAttribute('data-aw-page-style','');style.textContent=css;return style;}));
+  nodes.push(...(value.styles ?? []).map(css=>{
+    const style=document.createElement('style') as HTMLStyleElement;
+    style.setAttribute('data-aw-page-style','');
+    if (nonce !== undefined) style.nonce = nonce;
+    style.textContent=css;
+    return style;
+  }));
   return nodes;
+}
+
+/**
+ * The nonce a server page's `<style>` elements carry, so a Content Security Policy without
+ * `'unsafe-inline'` for styles lets them apply. On a server it is the render's
+ * (`RenderEnvironment.nonce`). In a browser it is the page's `<meta property="csp-nonce">`, which
+ * the server writes when it has one (Vite's convention, `html.cspNonce`); the browser hides a
+ * nonce attribute's value from scripts and keeps it on the element's `nonce` property.
+ */
+function styleNonce(environment: RenderEnvironment): string | undefined {
+  if (environment.nonce !== undefined) return environment.nonce;
+  // The page's own document: while the browser adopts the server's HTML, the environment's
+  // document is the adoption's, which looks nothing up.
+  if (typeof document === 'undefined') return undefined;
+  const meta = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]');
+  return meta?.nonce || undefined;
 }
 
 /**

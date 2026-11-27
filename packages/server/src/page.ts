@@ -1,4 +1,13 @@
-/** Render compiler-selected page definitions in isolated server sessions. */
+/**
+ * Render compiler-selected page definitions in isolated server sessions.
+ *
+ * `pageWrapper`: where a page needs an element of its own (a progressive page's owner, a bound
+ * page's numbered range), it is a `<slot>`. Outside a shadow root a slot does nothing, and every
+ * browser's own stylesheet gives it `display: contents`, so it adds no box to the layout, and it
+ * may sit where a `<div>` may not (inside a `<p>`). Until 2026-11-27 it was
+ * `<div style="display:contents">`, an inline style a Content Security Policy without
+ * `'unsafe-inline'` for styles refuses (`packages/vite/tests/csp-built.test.ts`).
+ */
 import { registerRootFactory } from '@auwla/runtime/server';
 import { render } from './render';
 import type { RenderOptions } from './index';
@@ -43,11 +52,12 @@ export function serverPageUpdates(page: ServerPageDefinition,
         sequence++;
         for (const region of tracker.changes()) changes.set(region.id, { ...region, sequence });
         let html = serialize(root);
-        // One stable owner scopes marker lookup, even for authored fragments.
+        // One stable owner scopes marker lookup, even for authored fragments (`pageWrapper`).
+        const open = `<slot data-aw-page-render="${generation}" data-aw-page-sequence="${sequence}">`;
         if (page.wrapped) {
           if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('auwla: invalid progressive page root');
-          html = `<div style="display:contents" data-aw-page-render="${generation}" data-aw-page-sequence="${sequence}">` + html.slice(5);
-        } else html = `<div style="display:contents" data-aw-page-render="${generation}" data-aw-page-sequence="${sequence}">` + html + '</div>';
+          html = open + html.slice(5, -6) + '</slot>';
+        } else html = open + html + '</slot>';
         return { $aw: 'page', version: 1, id: page.id, html,
           ...(page.styles?.length ? { styles: page.styles } : {}),
           progress: { id: generation, sequence, complete, regions: [...changes.values()].sort((a,b) => a.sequence - b.sequence) },
@@ -134,11 +144,11 @@ export async function renderServerPage(
   let html = result.html;
   if (page.wrapped) {
     if (!html.startsWith('<div>') || !html.endsWith('</div>')) throw new Error('auwla: invalid compiled page root');
-    html = page.binding ? '<div style="display:contents">' + html.slice(5) : html.slice(5, -6);
+    html = page.binding ? '<slot>' + html.slice(5, -6) + '</slot>' : html.slice(5, -6);
   } else if (page.contained && page.binding) {
-    // Keep the page's numbered range inside its own element. The containing
+    // Keep the page's numbered range inside its own element (`pageWrapper`). The containing
     // application's adoption treats that element as a single creation.
-    html = '<div style="display:contents">' + html + '</div>';
+    html = '<slot>' + html + '</slot>';
   }
   return { $aw: 'page', version: 1, id: page.id, html,
     ...(page.styles?.length ? {styles:page.styles} : {}),

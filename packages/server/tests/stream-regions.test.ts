@@ -22,7 +22,7 @@ function numberedRoot() {
 }
 
 const generation = (sequence: number, body: string) =>
-  `<div style="display:contents" data-aw-page-render="g" data-aw-page-sequence="${sequence}">${body}</div>`;
+  `<slot data-aw-page-render="g" data-aw-page-sequence="${sequence}">${body}</slot>`;
 
 it("sends the root element when content goes straight into it, as a server page's first frame does", () => {
   // Before 2026-11-22 only the numbered elements inside the root were regions, so the page the
@@ -34,7 +34,7 @@ it("sends the root element when content goes straight into it, as a server page'
 
   const regions = tracker.changes();
   expect(regions.map((region) => region.id)).toEqual(['[0']);
-  expect(regions[0]!.html).toContain('<!--[1v:0--><div style="display:contents" data-aw-page-render="g"');
+  expect(regions[0]!.html).toContain('<!--[1v:0--><slot data-aw-page-render="g"');
 });
 
 it("leaves a progressive page's later generations to its source delta", () => {
