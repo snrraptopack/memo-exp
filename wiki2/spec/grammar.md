@@ -189,11 +189,12 @@ with that conditional exactly as in host control flow.
 </section>
 ```
 
-The core child blocks contain child items, not arbitrary statement lists.
-Declarations and outward `return`/`break`/`continue` inside those blocks await a
-later profile. Their behavior MUST NOT be invented through a hidden function
-wrapper. Ordinary function expressions inside an expression child have ordinary
-host bodies and statements. Direct loops are defined by G-FOR.
+The core child blocks contain child items, not arbitrary statement lists. A
+`const` declaration is the one statement they also take (G-DECLARE). Outward
+`return`/`break`/`continue` inside those blocks await a later profile, and their
+behavior MUST NOT be invented through a hidden function wrapper. Ordinary
+function expressions inside an expression child have ordinary host bodies and
+statements. Direct loops are defined by G-FOR.
 
 ## Loop children (G-FOR)
 
@@ -214,8 +215,33 @@ expression.
 The body is a ChildBlock: it holds child items (text, expressions, markup,
 nested `if` and `for`), not statements. These are JPX1010: `let`/`var`
 bindings, a missing declaration, `for...in`, C-style `for (;;)` and
-`for await`. A non-block body is JPX1006. `break`, `continue`, `return` and
-declarations in the body are outside this profile.
+`for await`. A non-block body is JPX1006. `break`, `continue` and `return` in
+the body are outside this profile (JPX1015); a `const` is G-DECLARE.
+
+## Declarations in child blocks (G-DECLARE)
+
+Revision 11, from the user's direction (DX-55, FINALIZE D22). At a child-item
+boundary inside an `if`/`else` or `for` block, a host `const` declaration is a
+block item. It is written as in host code, with any binding pattern and one or
+more declarators; a `;` or a line break ends it as it ends any child.
+
+```auwla
+<nav>
+  for (const section of sections) {
+    const current = section.path === path
+    <a aria-current={current} href={section.path}>section.label</a>
+  }
+</nav>
+```
+
+The initializer is read as a child would be: nested markup is markup, and quoted
+text with `{...}` is interpolated text (G-INTERP), so
+`const greeting = "Hi {name}"` holds the interpolated string.
+
+These are JPX1015, over the statement: `let`, `var`, `using` or another
+declaration kind in a block; any declaration directly in an element or fragment
+body (outside an `if`/`for` block); `return`, `break` or `continue` in markup;
+and any other statement where a child is expected.
 
 ## Attributes and existing refs (G-ATTR)
 

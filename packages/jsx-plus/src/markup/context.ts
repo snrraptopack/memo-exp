@@ -16,6 +16,11 @@ export interface Markup extends ChildReplacement {
 export interface Children {
   readonly views: ChildView[];
   readonly pieces: Piece[];
+  /**
+   * Each `const` declared among a `for` or `if` block's children, in order, without its `;`. The
+   * views keep them in place; the lowering runs them before the block's markup (`children.ts`).
+   */
+  readonly declarations: Piece[][];
 }
 
 /**

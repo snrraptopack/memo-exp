@@ -67,7 +67,15 @@ type Expression = {
 type ChildBlock = {
   kind: "block";
   range: Range;
-  children: Child[];
+  children: (Child | Declaration)[];
+};
+
+// `const total = item.price * item.qty`, in place among a block's children, without its `;`
+// (G-DECLARE, revision 11). Only a ChildBlock holds one.
+type Declaration = {
+  kind: "declaration";
+  range: Range;
+  source: string;
 };
 
 type Conditional = {

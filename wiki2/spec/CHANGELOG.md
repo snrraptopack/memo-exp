@@ -1,5 +1,23 @@
 # Spec revisions
 
+## 0.1-draft, revision 11 — 2026-11-27
+
+The user's direction (DX-55, FINALIZE D22): a value per row is declared in the row.
+
+- New G-DECLARE and S-DECLARE: a `const` among an `if`/`else` or `for` block's
+  children belongs to the block, runs before its children, and is worked out
+  again when what it reads changes; each loop row owns its own. A block that
+  declares one lowers to a block-bodied row callback, or for an `if` branch an
+  arrow called in place. That wrapper is stated, not hidden: `return`, `break`
+  and `continue` stay errors, so it changes no control flow. This revises the
+  earlier "no declarations, no function wrapper" rule in grammar.md and
+  semantics.md for `const` only.
+- New JPX1015 for a statement where a child is expected (a declaration other
+  than `const` in a block, a declaration directly in an element body, `return`,
+  `break`, `continue`, other statements). These were the uncoded `HOST` error.
+- The syntax view gains `Declaration` in a ChildBlock's children.
+- Add PARSE-016, DECLARE-001, DECLARE-002, ERROR-022 and ERROR-023.
+
 ## 0.1-draft, revision 10 — 2026-11-16
 
 The user's direction: children need no `;`, and quoted attribute values take `{}`.

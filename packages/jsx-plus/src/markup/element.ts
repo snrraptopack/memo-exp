@@ -297,7 +297,7 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
           // The cached children keep its actual values.
           const from = delimiter.start - start + 1;
           const to = position - start;
-          const children = readChildren(context, nested, shadow.slice(from, to), start + from, [position, position + 1]);
+          const children = readChildren(context, nested, shadow.slice(from, to), start + from, [position, position + 1], true);
           context.blocks.set(delimiter.start, children);
           shadow = blankRange(shadow, from, to);
           continue rescan;

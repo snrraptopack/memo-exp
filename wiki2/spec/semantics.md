@@ -86,10 +86,10 @@ equivalent existing conditional/fragment nodes; it MUST preserve the existing
 branch update, disposal, ref and readiness behavior. The spec does not require a
 particular generated string or a new runtime helper.
 
-This core profile has no new declaration scope: `if` tests/children resolve host
-names in their ordinary enclosing scope, and normal functions introduce their
-normal scopes. Direct declarations/abrupt statements within child blocks are
-deferred. Do not settle those future semantics by wrapping the block in an IIFE.
+`if` tests resolve host names in their ordinary enclosing scope, and normal
+functions introduce their normal scopes. A block that declares a `const` is a
+scope of its own (S-DECLARE). Abrupt statements within child blocks are
+deferred. Do not settle their future semantics by wrapping the block in an IIFE.
 
 ## Loop children (S-FOR)
 
@@ -137,6 +137,47 @@ A loop is a list region in the existing pipeline. When its inputs change, it
 re-evaluates as the equivalent `Array.from(...)` expression would. Existing row
 optimizations may apply; the compiler treats `Array.from(x, callback)` like
 `x.map(callback)` for that purpose.
+
+## Declarations in child blocks (S-DECLARE)
+
+Revision 11 (DX-55). Each `const` in an `if`/`else` or `for` block (G-DECLARE)
+belongs to that block. Whenever the block's children are produced (each time a
+branch is chosen, and for each row of a loop), its declarations run first, in
+source order, and then its children. A name declared there is visible to the
+block's children and to later declarations in it, never outside it. When what a
+declaration reads changes, the value is worked out again, like any other value
+computed from state; each row owns its own.
+
+```auwla
+for (const item of items) {
+  const total = item.price * item.qty
+  <li key={item.id}>"{total}"</li>
+}
+```
+
+is equivalent in child production to existing JSX:
+
+```tsx
+{Array.from(items, (item) => { const total = item.price * item.qty; return <li key={item.id}>{`${total}`}</li>; })}
+```
+
+and an `if` branch that declares one to
+`(test) ? (() => { const …; return <>...</>; })() : …`. The arrow is visible here,
+unlike the hidden wrapper the previous section rules out, and changes nothing
+the block may contain: only `const`s and children are allowed, `return`, `break`
+and `continue` stay JPX1015, `this`, `arguments` and `new.target` keep their
+enclosing meaning, and TypeScript narrows a name by the `if` test inside it as
+it does in the ternary. As in a loop body, `await` and `yield` in a declaration
+are host errors at their authored location.
+
+Stated deviation from host statements: declarations run before the block's
+children, so a child written above a declaration can read it. Host code would
+throw there; the order of the rows' output is unchanged.
+
+A loop row whose body declares a `const` keeps S-LIST's identity rules. It does
+not yet take the compiler's row fast path, which reads a row written as one
+element; it takes the general list path that `items.map((item) => { ... })`
+takes.
 
 ## Lists and ordinary host forms (S-LIST)
 

@@ -44,6 +44,7 @@ retain their host diagnostics and are mapped back to authored locations.
 | JPX1012 | Quoted text interpolation has no matching `}` | The opening `{` |
 | JPX1013 | Quoted text interpolation contains no expression (including trivia-only content) | The opening `{` |
 | JPX1014 | A substitution in quoted text or an attribute string is not one host expression (`"{a b}"`; not checked in the editor, which keeps the host's error), or an attribute substitution is only a count (`pattern="\d{3}"`) | The substitution, `{` through `}` |
+| JPX1015 | A statement where a child is expected: a declaration other than `const` in an `if`/`for` block, any declaration directly in an element or fragment body, `return`/`break`/`continue`, or another statement (G-DECLARE, revision 11) | The statement, without its `;` |
 
 Do not infer duplicate-attribute, unknown-tag, unknown-method or key restrictions
 from this table. Existing JSX/host rules and agreed framework contracts decide
