@@ -109,11 +109,11 @@ export function createServerDrain(): ServerDrain {
       }
       return counted(request, response);
     },
-    drain(timeout) {
+    async drain(timeout) {
       draining = true;
       for (const end of [...liveStreams]) end();
-      if (running === 0) return Promise.resolve(true);
-      return new Promise<boolean>((resolve) => {
+      const deadline = Date.now() + timeout;
+      const requestsDone = running === 0 || await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           idle.delete(done);
           resolve(false);
@@ -125,8 +125,35 @@ export function createServerDrain(): ServerDrain {
         };
         idle.add(done);
       });
+      return requestsDone && await afterWorkDone(deadline - Date.now());
     },
   };
+}
+
+/** `after()`'s work on Bun and Node (`@auwla/server`, `after.ts`), shared through this symbol. */
+const AFTER_WORK = Symbol.for('auwla.after-work');
+
+/**
+ * Wait for the work requests asked to run after their answers, within what is left of the timeout.
+ * Work started by other work is waited for too.
+ */
+async function afterWorkDone(timeout: number): Promise<boolean> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const running = Reflect.get(globalThis, AFTER_WORK) as Set<Promise<void>> | undefined;
+    if (running === undefined || running.size === 0) return true;
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = await Promise.race([
+      Promise.allSettled([...running]).then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), left); }),
+    ]);
+    clearTimeout(timer);
+    if (!finished) return false;
+    // Let each finished piece leave the set before looking again.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
 }
 
 /** How long a server waits for running requests on `SIGTERM`, unless its entry sets `shutdownTimeout`: inside Docker's 10 seconds. */

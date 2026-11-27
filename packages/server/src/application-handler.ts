@@ -41,6 +41,7 @@ import { enhancedFormResponse, isFormRequest, submitNativeForm } from './native-
 import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
 import { answerInTime } from './request-timeout';
+import { startAfterWork, type AfterWork } from './after';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -155,6 +156,38 @@ export type ApplicationHandler = (request: Request, options?: ServerDispatchOpti
 interface ActiveServerContext {
   readonly context: ServerContext<object, unknown, object>;
   readonly dispatchDepth: number;
+  /** Work for after the answer (`after()`), the answer once the middleware has it, and whether it came. */
+  after?: AfterWork[];
+  answer?: Promise<unknown>;
+  answered?: boolean;
+}
+
+/**
+ * Run `work` once the request is answered, without the browser waiting for it: a receipt to send, a
+ * cache to warm, a log to ship (`after.ts`). Workers are kept running for it with `waitUntil`; a built
+ * Bun or Node server waits for it before it stops. Outside a request, as in a job, it starts at once.
+ */
+export function after(work: AfterWork): void {
+  const active = activeServerContext.getStore();
+  if (active === undefined) {
+    startAfterWork([work], undefined);
+  } else if (active.answered === true) {
+    startAfterWork([work], active.context.platform);
+  } else if (active.after !== undefined) {
+    active.after.push(work);
+  } else {
+    active.after = [work];
+    if (active.answer !== undefined) startWhenAnswered(active);
+  }
+}
+
+/** Nothing is added to a request that doesn't ask for work after it. */
+function startWhenAnswered(active: ActiveServerContext): void {
+  const start = (): void => {
+    active.answered = true;
+    startAfterWork(active.after!, active.context.platform);
+  };
+  active.answer!.then(start, start);
 }
 
 const activeServerContext = createStorage<ActiveServerContext>(
@@ -206,11 +239,12 @@ function serverContextMiddleware<
 ): ServerMiddleware<TLocals, TPlatform, TServices> {
   return (context, next) => {
     const inheritedDepth = activeServerContext.getStore()?.dispatchDepth ?? 0;
-    return activeServerContext.run(
-      {
-        context: context as unknown as ServerContext<object, unknown, object>,
-        dispatchDepth: inheritedDepth,
-      },
+    const active: ActiveServerContext = {
+      context: context as unknown as ServerContext<object, unknown, object>,
+      dispatchDepth: inheritedDepth,
+    };
+    const answer = activeServerContext.run(
+      active,
       async () => {
         if (normalizeRoutePath(context.url.pathname).startsWith('/_fn/')) installServerPageFetch(context, requestFetch(context));
         if (normalizeRoutePath(context.url.pathname) !== '/_aw/routed') return next();
@@ -226,6 +260,10 @@ function serverContextMiddleware<
         }
       },
     );
+    active.answer = answer;
+    // Work asked for before the handler first waited on anything.
+    if (active.after !== undefined) startWhenAnswered(active);
+    return answer;
   };
 }
 
