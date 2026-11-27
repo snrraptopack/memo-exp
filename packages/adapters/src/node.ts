@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebHandler } from './index';
-import { readFile } from 'node:fs/promises';
-import { assetResolver, type AssetOptions } from './assets';
+import { stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { assetResolver, assetResponse, type AssetOptions } from './assets';
 
 export interface NodeAdapterOptions {
   trustProxy?: boolean;
@@ -14,14 +16,20 @@ export function createAssetHandler(root: URL, options: AssetOptions) {
     const asset = resolveAsset(request);
     if (asset === undefined) return undefined;
     if (asset === null) return new Response('Not Found', { status: 404 });
-    let bytes: Uint8Array<ArrayBuffer>;
-    try { bytes = await readFile(new URL(asset.file.split('/').map(encodeURIComponent).join('/'), root)); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Response('Not Found', { status: 404 });
-      throw error;
-    }
-    asset.headers.set('content-length', String(bytes.byteLength));
-    return new Response(request.method === 'HEAD' ? null : bytes, { headers: asset.headers });
+    return assetResponse(request, asset, async (name) => {
+      const path = new URL(name.split('/').map(encodeURIComponent).join('/'), root);
+      const stats = await stat(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (stats === null || !stats.isFile()) return null;
+      return {
+        size: stats.size,
+        modified: stats.mtimeMs,
+        // Streamed as it is sent, rather than read whole into memory first.
+        body: (range) => Readable.toWeb(createReadStream(path, range)) as unknown as ReadableStream<Uint8Array>,
+      };
+    });
   };
 }
 
