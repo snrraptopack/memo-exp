@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseRawGrammar } from 'vscode-textmate';
@@ -9,9 +9,11 @@ const outputDirectory = resolve(packageRoot, 'dist');
 const sharedAssets = resolve(packageRoot, '../jsx-plus/editor-assets');
 const require = createRequire(import.meta.url);
 
+// Packaged whole (`.vscodeignore`), so nothing from an earlier build may stay.
+await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
 const build = await Bun.build({
-  entrypoints: [resolve(packageRoot, 'src/extension.ts'), resolve(packageRoot, 'src/hint-worker.ts')],
+  entrypoints: [resolve(packageRoot, 'src/extension.ts')],
   outdir: outputDirectory,
   naming: '[name].cjs',
   target: 'node',
