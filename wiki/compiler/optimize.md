@@ -475,17 +475,27 @@ row closure or nested value slot per row.
 call (`method.rowList`) when:
 
 - the call has row reuse (`row-reuse.ts`);
-- the callback's body is one element with one root, and its parameters are
-  plain identifiers;
+- the callback's body is one element with one root, or a block of `const name =
+  value;` statements ending in `return <element>` (`rowShape`; `.auwla`'s `const`
+  in a `for` block lowers to this, FINALIZE D22), and its parameters are plain
+  identifiers;
 - the root's `key`, if any, is its first site, so evaluating it before the row
-  keeps the authored order;
+  keeps the authored order, and it reads none of the row's own names: the key
+  function takes the item alone;
+- the general path observes none of the row's own names (`observesDeclared`). A
+  `const` a handler captures gets a version and a tracked reader there, so an edit
+  of the object it holds shows; a row declares plain names, which is the same only
+  for a primitive (`alwaysPrimitive`, through earlier names), never written and
+  never edited;
 - the site belongs to a component's own template (or a conditional branch of
   it), where the callback is evaluated. Rows inside stored JSX stay general.
 
 `core/emit/row-list.ts` declares, before the site evaluates, a key function and
 a row factory taking the callback's parameter names, and
-`createRowList(anchor, owner, key, create)`. A row's update assigns its
-parameters and evaluates every site again in order; a handler written as a
+`createRowList(anchor, owner, key, create)`. A row declares its own names with
+`let` when it is made. Its update assigns its parameters, works those names out
+again in order, and evaluates every site again in order. A closed root's `moved`
+skip treats a name as stable when its value is (`rowIsStable`); a handler written as a
 function literal is created once and reads the assigned parameters. The mutation
 lowering replaces the call with `list.map(receiver)` (`Names.of` gives both emitters
 the same name). The callback is gone, so its stored JSX emits no render program:

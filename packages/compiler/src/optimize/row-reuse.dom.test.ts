@@ -58,7 +58,9 @@ it('allows reuse only for JSX-returning arrows that read tracked or constant val
   expect(caches('(item) => <li>{item.id}{shared}{fixed}</li>')).toEqual(['createRowList(']);
   expect(caches('(item, index) => <li>{index}</li>')).toEqual(['createRowList(']);
   expect(caches('(item, index) => <><li>{index}</li></>')).toEqual(['createRowCache(true)']);
-  expect(caches('(item) => { const label = item.id + fixed; return <li>{label}</li>; }')).toEqual(['createRowCache(false)']);
+  // Its own `const` names first, as `.auwla`'s `const` in a `for` block lowers (FINALIZE D22).
+  expect(caches('(item) => { const label = item.id + fixed; return <li>{label}</li>; }')).toEqual(['createRowList(']);
+  expect(caches('(item) => { const label = item.id + fixed; return <><li>{label}</li></>; }')).toEqual(['createRowCache(false)']);
   // Component state and props read in a callback are emitted as tracked reads.
   expect(caches('(item) => <li>{local}</li>')).toEqual(['createRowList(']);
   expect(caches('(item) => <li>{prop}</li>')).toEqual(['createRowList(']);
@@ -76,7 +78,7 @@ it('allows reuse only for JSX-returning arrows that read tracked or constant val
   expect(caches('(row) => <li>{Math.random()}</li>')).toEqual([]);
   expect(caches('(row) => <li>{Date.now()}</li>')).toEqual([]);
   expect(caches('(row) => <li>{window.innerWidth}</li>')).toEqual([]);
-  expect(caches('(row) => { const most = Math.max(row.id, 1); return <li>{most}</li>; }')).toEqual(['createRowCache(false)']);
+  expect(caches('(row) => { const most = Math.max(row.id, 1); return <li>{most}</li>; }')).toEqual(['createRowList(']);
   expect(compile('export function App() { const a = [1]; return <ul>{a.map((x) => <li>{x}</li>)}</ul>; }', false))
     .not.toContain('createRowCache');
 });
