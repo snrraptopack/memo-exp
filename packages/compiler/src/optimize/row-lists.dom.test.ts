@@ -695,7 +695,7 @@ describe('a row that declares a const', () => {
     const first = host.querySelector('li');
     click('swap');
     expect([...host.querySelectorAll('li')].map((row) => row.textContent)).toEqual(['10', '14']);
-    expect(host.querySelectorAll('li')[1]).toBe(first);
+    expect(host.querySelectorAll('li')[1]).toBe(first!);
     host.querySelector('li')!.click();
     expect(host.querySelector('p')!.textContent).toBe('10');
     first!.click();
