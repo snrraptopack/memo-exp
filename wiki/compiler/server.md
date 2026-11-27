@@ -427,6 +427,24 @@ nothing for three of them closes the connection and reconnects, and checks as so
 shown again, which is when a laptop that slept finds its connection gone. About 760 bytes gzip.
 Tests: `packages/data/tests/live-reconnect.test.ts`.
 
+## Access checked again (FINALIZE G1.22, 2026-11-27)
+
+Middleware ran once, when a live read or a WebSocket opened, so a stream kept sending data after
+the person's session ended. Now `http-router.ts` gives a live server function's or a WebSocket's
+context a check (`LIVE_ACCESS`, `live-access.ts`): the same middleware chain, as a new request
+with the original headers and a fresh `createState`, ending in a terminal that only notes it was
+reached. Through, and `ok`: allowed. Anything else is the refusal. Routes carry `checksAccess`
+(`__awLive` or `__awSocket`), so no other request pays for it.
+
+`createLiveSubscription` calls it before every value after the first: a read after a change, a
+value a shared check read for the group (D13; each reader is checked, though the read was shared),
+and a scheduled `refresh` check, which so notices a session that ended with no change. A refusal
+throws `liveQueryRejection(answer)`, which ends the read with the middleware's status and body, as
+a function's own `error()` does. The socket room (`websocket/room.ts`) checks before each incoming
+message: a refusal answers that message with an error frame and closes with 1008, which the
+browser leaves closed. A socket that only listens is checked at its next message. Tests:
+`packages/server/tests/live-access.test.ts`.
+
 ## WebSocket server functions
 
 `define.function({ live, websocket })` uses the server-function registry and

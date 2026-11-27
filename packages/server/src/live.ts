@@ -6,6 +6,7 @@ import { resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { errorReference } from './handler-results';
 import { inDevelopment } from './json-check';
 import type { LiveRefreshScope, RefreshSample, RefreshValue } from './live-refresh';
+import type { LiveAccessCheck } from './live-access';
 
 /** Internal invalidation and delivery protocol; no authored SSE endpoints. */
 export type LiveKey = readonly (string | number | boolean | null)[];
@@ -197,8 +198,18 @@ export function createLiveSubscription(
   /** The function's `refresh`: how often to check a source that can't say it changed. */
   refresh?: LiveRefreshPlan,
   sharedRefresh?: LiveRefreshScope,
+  /** The reader's middleware, run again before each read after the first (`live-access.ts`). */
+  access?: LiveAccessCheck,
 ): LiveSubscription {
   const abort = new AbortController();
+  // The first read's middleware ran when the stream opened. Every later value this reader is sent,
+  // its own read or one shared with others, is checked first: a session that ended ends the read.
+  let opened = false;
+  const admit = async (): Promise<void> => {
+    if (access === undefined) return;
+    const refused = await access(abort.signal);
+    if (refused !== undefined) throw await liveQueryRejection(refused);
+  };
   let dirty = true;
   let wake: (() => void) | undefined;
   let rendering: { updates: ServerPageUpdates; iterator: AsyncIterator<PageContent>; stamp: LiveStamp } | undefined;
@@ -344,6 +355,9 @@ export function createLiveSubscription(
             const stamp = hub.stamp(key);
             if (liveDiagnosticsEnabled()) reportLiveDiagnostic('query-started', { source: liveDiagnosticName(request.url), stamp });
             const sharing = shareable;
+            if (opened) await admit();
+            opened = true;
+            if (abort.signal.aborted) break;
             const value = await readAfterChange(stamp.revision);
             if (abort.signal.aborted) { if (isServerPageUpdates(value) && !sharing) value.cancel(); break; }
             if (sharing && (isServerPageUpdates(value) || isPageContent(value))) {
@@ -377,11 +391,17 @@ export function createLiveSubscription(
             const sample = sharedValue;
             sharedValue = undefined;
             if (sample.json === delivered) continue;
+            // Read for the group: this reader may no longer see it.
+            await admit();
+            if (abort.signal.aborted) break;
             delivered = sample.json;
             return deliver(sample.frame.value, sample.frame.stamp);
           }
           if (recheck && !rendering) {
             recheck = false;
+            // A scheduled check also checks access, so a session that ended is noticed then too.
+            await admit();
+            if (abort.signal.aborted) break;
             const sample = await check(abort.signal, false);
             if (dirty || abort.signal.aborted) continue;
             if (sample.kind === 'value') schedule(sample.frame.value, sample.interval);
@@ -427,9 +447,10 @@ export function liveResponse(hub: LiveHub, key: string, request: Request,
   heartbeatInterval?: number,
   refresh?: LiveRefreshPlan,
   sharedRefresh?: LiveRefreshScope,
+  access?: LiveAccessCheck,
 ): Response {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
-  const subscription=createLiveSubscription(hub,key,request,query,onError,refresh,sharedRefresh);
+  const subscription=createLiveSubscription(hub,key,request,query,onError,refresh,sharedRefresh,access);
   const version=request.headers.get('x-aw-live-patches');
   const patches=version==='1'||version==='2'?new LivePatchEncoder(version==='2'):undefined;
   let pending:Promise<IteratorResult<LiveQueryValue>>|undefined;

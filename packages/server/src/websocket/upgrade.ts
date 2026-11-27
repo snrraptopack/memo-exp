@@ -1,4 +1,5 @@
 import type { ServerSocketSession } from './definition';
+import type { LiveAccessCheck } from '../live-access';
 
 // Native listeners and generated routes can be in different bundles. The
 // capability is on the in-memory request and cannot be set by an HTTP client.
@@ -7,6 +8,8 @@ const UPGRADE = Symbol.for('auwla:socket-upgrade');
 export interface PreparedSocket {
   readonly room: string;
   readonly session: ServerSocketSession<unknown>;
+  /** The upgrade's middleware, run again before each message the socket sends (`live-access.ts`). */
+  readonly access?: LiveAccessCheck;
 }
 
 interface UpgradeCapture {

@@ -15,6 +15,7 @@ import type { LiveKey, LiveRefreshPlan } from './live';
 import { createLiveSessions, LIVE_SESSION_PATH, resolveMaxLiveSessions } from './live-session';
 import type { ServerSocketSession } from './websocket/definition';
 import { LIVE_HEARTBEAT_INTERVAL, resolveLiveHeartbeatInterval } from './live-heartbeat';
+import { LIVE_ACCESS, type LiveAccessCheck } from './live-access';
 import {
   normalizeHandlerResult,
   reportUnhandledError,
@@ -236,6 +237,8 @@ interface PreparedRoute<TLocals extends object, TPlatform, TServices extends obj
   readonly handler: ServerHandler<TLocals, TPlatform, TServices>;
   /** A route only this application's own pages call: a server function or `$routed` work. */
   readonly ownPages: boolean;
+  /** A live server function or a WebSocket: what it opens checks access again (`live-access.ts`). */
+  readonly checksAccess: boolean;
 }
 
 interface PreparedGroup<TLocals extends object, TPlatform, TServices extends object> {
@@ -392,6 +395,7 @@ export function createServerRouter<
         middleware: Object.freeze([...(declared.middleware ?? [])]),
         handler: declared.handler,
         ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
+        checksAccess: internal.__awLive === true || internal.__awSocket === true,
       });
       let methodRoutes = routesByMethod.get(method);
       if (methodRoutes === undefined) {
@@ -551,14 +555,39 @@ export function createServerRouter<
       (Object.create(null) as TLocals);
     const platform = dispatchOptions.platform ?? options.createPlatform?.(request);
     const services = dispatchOptions.services ?? defaultServices;
-    const context: ServerContext<TLocals, TPlatform, TServices> = Object.freeze(Object.defineProperty({
-      request,
-      url,
-      params,
-      state,
-      platform,
-      services,
-    }, LIVE_HEARTBEAT_INTERVAL, {value: liveHeartbeatInterval}));
+    const middleware = selection === null
+      ? groupMatch.middleware
+      : [...groupMatch.middleware, ...selection.route.middleware];
+    const contextOf = (current: Request, currentState: TLocals): ServerContext<TLocals, TPlatform, TServices> => {
+      const created = Object.defineProperty({
+        request: current,
+        url,
+        params,
+        state: currentState,
+        platform,
+        services,
+      }, LIVE_HEARTBEAT_INTERVAL, {value: liveHeartbeatInterval});
+      // A live read checks its access again before each later read (`live-access.ts`): the same
+      // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
+      if (selection?.route.checksAccess === true) {
+        Object.defineProperty(created, LIVE_ACCESS, { value: checkAccessAgain });
+      }
+      return Object.freeze(created);
+    };
+    const checkAccessAgain: LiveAccessCheck = async (signal) => {
+      const again = new Request(request.url, { method: request.method, headers: request.headers, signal });
+      let reached = false;
+      const answer = await runMiddleware(middleware, async () => {
+        reached = true;
+        return new Response(null, { status: 204 });
+      }, contextOf(again, options.createState?.(again) ?? (Object.create(null) as TLocals)));
+      if (reached && answer.ok) {
+        await answer.body?.cancel();
+        return undefined;
+      }
+      return answer;
+    };
+    const context = contextOf(request, state);
     streamErrorReporters.set(context, async error => {
       // Headers/status are already committed: use onError for server-side
       // observation, discard its replacement response and release its body.
@@ -570,9 +599,7 @@ export function createServerRouter<
     let terminal: (
       value: ServerContext<TLocals, TPlatform, TServices>,
     ) => Promise<Response>;
-    let middleware = groupMatch.middleware;
     if (selection !== null) {
-      middleware = [...middleware, ...selection.route.middleware];
       terminal = async value => {
         return normalizeHandlerResult(
           await selection.route.handler(value),
