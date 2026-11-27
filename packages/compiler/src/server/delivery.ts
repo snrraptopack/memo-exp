@@ -101,7 +101,8 @@ const shutdown = async () => {
   server?.stop(false);
   await drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT);
   server?.stop(true);
-  await entry.dispose?.();
+  // Read through Reflect: a static read of an export the entry may not have warns at build.
+  await Reflect.get(entry, 'dispose')?.();
 };
 Object.defineProperty(host, Symbol.for('auwla.shutdown'), { value: shutdown });
 if (import.meta.main) {
@@ -160,7 +161,7 @@ if (import.meta.main) {
     drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT)
       .then(() => {
         listener.closeAllConnections();
-        return entry.dispose?.();
+        return Reflect.get(entry, 'dispose')?.();
       })
       .then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
   };
