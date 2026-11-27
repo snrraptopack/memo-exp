@@ -25,6 +25,7 @@ import {
   type InternalServerFunctionRoute,
 } from './handler-results';
 import { BodyTooLargeError } from './request-body';
+import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
 import { socketUpgrade } from './websocket/upgrade';
 
@@ -87,6 +88,30 @@ export interface ServerContext<
   readonly state: TLocals;
   readonly platform: TPlatform | undefined;
   readonly services: TServices;
+  /**
+   * The request's id, for logs and traces: the `x-request-id` a proxy sent, or a new random one
+   * (`trace.ts`). A page's calls to its own server functions share it.
+   */
+  readonly requestId: string;
+}
+
+/**
+ * The context with another request, such as one with its own abort signal. Spelled out rather than
+ * spread: a spread would read `requestId`, and make one for a request that never asks for it.
+ */
+export function contextWithRequest<TLocals extends object, TPlatform, TServices extends object>(
+  context: ServerContext<TLocals, TPlatform, TServices>,
+  request: Request,
+): ServerContext<TLocals, TPlatform, TServices> {
+  return {
+    request,
+    url: context.url,
+    params: context.params,
+    state: context.state,
+    platform: context.platform,
+    services: context.services,
+    get requestId() { return context.requestId; },
+  };
 }
 
 export type ServerHandler<
@@ -188,6 +213,8 @@ export interface ServerDispatchOptions<
   readonly state?: TLocals;
   readonly platform?: TPlatform;
   readonly services?: TServices;
+  /** The request id of the request an in-memory dispatch is made for. */
+  readonly requestId?: string;
 }
 
 export interface ServerRouterOptions<
@@ -209,6 +236,8 @@ export interface ServerRouterOptions<
   readonly trustedOrigins?: ReadonlySet<string>;
   /** Live sessions open at a time, one per tab. Default 5,000. */
   readonly maxLiveSessions?: number;
+  /** Told about every request, server function call and live read (`trace.ts`). */
+  readonly onTrace?: TraceHook;
   readonly onError?: (
     error: unknown,
     context: ServerContext<TLocals, TPlatform, TServices>,
@@ -239,6 +268,8 @@ interface PreparedRoute<TLocals extends object, TPlatform, TServices extends obj
   readonly ownPages: boolean;
   /** A live server function or a WebSocket: what it opens checks access again (`live-access.ts`). */
   readonly checksAccess: boolean;
+  /** A server function's id, which names its calls in a trace. */
+  readonly functionId: string | undefined;
 }
 
 interface PreparedGroup<TLocals extends object, TPlatform, TServices extends object> {
@@ -396,6 +427,7 @@ export function createServerRouter<
         handler: declared.handler,
         ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
         checksAccess: internal.__awLive === true || internal.__awSocket === true,
+        functionId: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.id ?? path : undefined,
       });
       let methodRoutes = routesByMethod.get(method);
       if (methodRoutes === undefined) {
@@ -558,6 +590,11 @@ export function createServerRouter<
     const middleware = selection === null
       ? groupMatch.middleware
       : [...groupMatch.middleware, ...selection.route.middleware];
+    // Made when first read (`trace.ts`); an in-memory dispatch has its page request's.
+    let requestId = dispatchOptions.requestId;
+    const idOfRequest = (): string => requestId ??= requestIdOf(request);
+    const tracer = options.onTrace === undefined ? undefined : createTracer(options.onTrace, idOfRequest);
+    const started = tracer === undefined ? 0 : performance.now();
     const contextOf = (current: Request, currentState: TLocals): ServerContext<TLocals, TPlatform, TServices> => {
       const created = Object.defineProperty({
         request: current,
@@ -566,7 +603,9 @@ export function createServerRouter<
         state: currentState,
         platform,
         services,
+        get requestId() { return idOfRequest(); },
       }, LIVE_HEARTBEAT_INTERVAL, {value: liveHeartbeatInterval});
+      if (tracer !== undefined) Object.defineProperty(created, TRACE, { value: tracer });
       // A live read checks its access again before each later read (`live-access.ts`): the same
       // middleware, as a new request with these headers and fresh state. Nothing else pays for it.
       if (selection?.route.checksAccess === true) {
@@ -599,7 +638,11 @@ export function createServerRouter<
     let terminal: (
       value: ServerContext<TLocals, TPlatform, TServices>,
     ) => Promise<Response>;
-    if (selection !== null) {
+    const functionId = selection?.route.functionId;
+    if (selection !== null && tracer !== undefined && functionId !== undefined && request.headers.get('x-aw-stream') !== 'live') {
+      // A call, timed to its answer's start. A live read's reads are traced one by one instead.
+      terminal = value => tracer.time('function', functionId, async () => normalizeHandlerResult(await selection.route.handler(value)));
+    } else if (selection !== null) {
       terminal = async value => {
         return normalizeHandlerResult(
           await selection.route.handler(value),
@@ -621,19 +664,26 @@ export function createServerRouter<
       terminal = async () => new Response('Not Found', { status: 404 });
     }
 
+    // The request as a whole, once: an in-memory dispatch is part of its page request.
+    const traced = (response: Response, error?: unknown): Response => {
+      if (tracer === undefined || dispatchOptions.requestId !== undefined) return response;
+      const outcome = error !== undefined || response.status >= 500 ? 'error' : 'ok';
+      tracer.emit('request', `${method} ${url.pathname}`, started, outcome, error === undefined ? { status: response.status } : { status: response.status, error });
+      return response;
+    };
     try {
       const answer = await runMiddleware(middleware, terminal, context);
       // What a server function and `$routed` work answer is this person's own.
       const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
-      return method === 'HEAD' ? withoutBody(response) : response;
+      return traced(method === 'HEAD' ? withoutBody(response) : response);
     } catch (error) {
       // Not the application's failure: `limitBody`'s caller answers it.
-      if (error instanceof BodyTooLargeError) return new Response(null, { status: 413 });
+      if (error instanceof BodyTooLargeError) return traced(new Response(null, { status: 413 }));
       if (options.onError === undefined) reportUnhandledError(request, error);
       const response = options.onError === undefined
         ? new Response('Internal Server Error', { status: 500 })
         : await options.onError(error, context);
-      return method === 'HEAD' ? withoutBody(response) : response;
+      return traced(method === 'HEAD' ? withoutBody(response) : response, error);
     }
   }
 

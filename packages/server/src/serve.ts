@@ -33,6 +33,7 @@ import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-b
 import { trustedOriginSet } from './request-origin';
 import { resolveMaxLiveSessions } from './live-session';
 import { resolveRequestTimeout } from './request-timeout';
+import type { TraceHook } from './trace';
 
 type ServerMethod =
   | 'GET'
@@ -129,6 +130,12 @@ export interface ServeOptions<
     report: RenderReport,
     context: ServerContext<TLocals, TPlatform, TServices>,
   ) => void;
+  /**
+   * Told about every request, server function call, page render and live read: its request's id,
+   * when it started, how long it took and how it ended. Feed OpenTelemetry, logs or metrics from it.
+   * Nothing is timed without it.
+   */
+  readonly onTrace?: TraceHook;
 }
 
 export interface ServerApplication<
@@ -319,6 +326,7 @@ export function serve<
         requestTimeout,
         render: options.render,
         onRender: options.onRender,
+        ...(options.onTrace === undefined ? {} : { onTrace: options.onTrace }),
       });
       current = next;
       return next;

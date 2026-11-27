@@ -41,6 +41,11 @@ export function observedContext<TLocals extends object, TPlatform, TServices ext
       reads.platform = true;
       return context.platform;
     },
+    // One request's own, as its request is.
+    get requestId() {
+      reads.request = true;
+      return context.requestId;
+    },
     url: context.url,
     params: context.params,
     services: context.services,

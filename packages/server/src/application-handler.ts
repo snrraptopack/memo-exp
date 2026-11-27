@@ -42,6 +42,7 @@ import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
 import { answerInTime } from './request-timeout';
 import { startAfterWork, type AfterWork } from './after';
+import { traceOf, type TraceEvent, type TraceHook } from './trace';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -144,6 +145,8 @@ export interface ApplicationHandlerOptions<
   readonly maxLiveSessions?: number;
   /** How long a request may take to start its answer, in milliseconds; `0` for no limit (`request-timeout.ts`). */
   readonly requestTimeout?: number;
+  /** Told about every request, server function call, page render and live read (`trace.ts`). */
+  readonly onTrace?: TraceHook;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -328,6 +331,7 @@ function createServerFetch<
         // mutate the page request or one another through hidden shared locals.
         ...(parent.platform === undefined ? {} : { platform: parent.platform }),
         services: parent.services,
+        requestId: parent.requestId,
       }),
     );
   }) as typeof globalThis.fetch;
@@ -342,6 +346,13 @@ function htmlResponse(body: BodyInit | null, init: ResponseInit = {}): Response 
   // nowhere else; `no-store` would take Back away.
   if (!headers.has('cache-control')) headers.set('cache-control', 'private, no-cache');
   return new Response(body, { ...init, headers });
+}
+
+/** How a render ended, as a trace says it (`trace.ts`). */
+function traceOutcome(outcome: RenderReport['outcome']): TraceEvent['outcome'] {
+  if (outcome === 'redirect' || outcome === 'aborted' || outcome === 'error') return outcome;
+  if (outcome === 'timeout' || outcome === 'deadline') return 'timeout';
+  return 'ok';
 }
 
 function failureOutcome(error: unknown, request: Request): RenderReport['outcome'] {
@@ -410,6 +421,7 @@ async function renderPage<
     outcome: RenderReport['outcome'],
     detail: { settleMs?: number; error?: unknown } = {},
   ): void => {
+    traceOf(context)?.emit('render', context.url.pathname, started, traceOutcome(outcome), detail.error === undefined ? {} : { error: detail.error });
     if (options.onRender === undefined) {
       // A page whose render failed still reaches the browser (an empty outlet
       // the client mounts fresh, or a 500); without onRender, say why here.
@@ -548,6 +560,7 @@ export function createApplicationHandler<
     createPlatform: options.createPlatform,
     services: options.services,
     onError: options.onError,
+    ...(options.onTrace === undefined ? {} : { onTrace: options.onTrace }),
     liveHeartbeatInterval: options.liveHeartbeatInterval,
     ...(options.trustedOrigins === undefined ? {} : { trustedOrigins: options.trustedOrigins }),
     ...(options.maxLiveSessions === undefined ? {} : { maxLiveSessions: options.maxLiveSessions }),

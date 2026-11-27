@@ -10,6 +10,8 @@ import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type Live
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { liveAccessOf } from './live-access';
+import { traceOf } from './trace';
+import { contextWithRequest } from './http-router';
 import { LiveRefreshPool } from './live-refresh';
 import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
@@ -164,7 +166,7 @@ export function createServerFunctionRoutes<
               };
             const read = async (signal: AbortSignal) => {
               const request = new Request(context.url, { method: context.request.method, headers: context.request.headers, signal });
-              const liveContext = { ...context, request };
+              const liveContext = contextWithRequest(context, request);
               const handlerContext = sharedRefresh === undefined ? liveContext : observedContext(context, request, reads);
               const result = await serverFunctionValue(await definition.handler(handlerContext, ...args), liveContext, context);
               if (result instanceof Response) {
@@ -173,8 +175,11 @@ export function createServerFunctionRoutes<
               }
               return result;
             };
+            // Each read is a span of its own when the app traces (`trace.ts`).
+            const tracer = traceOf(context);
+            const timedRead = tracer === undefined ? read : (signal: AbortSignal) => tracer.time('live', definition.id, () => read(signal));
             const query = (signal: AbortSignal, sharedCheck = false) =>
-              runInRequest === undefined || sharedCheck ? read(signal) : runInRequest(read, signal);
+              runInRequest === undefined || sharedCheck ? timedRead(signal) : runInRequest(timedRead, signal);
             const report = streamErrorReporters.get(context);
             // The reader's middleware, run again before each later read (`live-access.ts`).
             const access = liveAccessOf(context);
@@ -204,7 +209,7 @@ export function createServerFunctionRoutes<
               context.request.signal.throwIfAborted();
               snapshotStamp = snapshotKey === undefined ? undefined : hub.stamp(snapshotKey);
               const attemptContext = mode === 'generator' || mode === 'snapshot' || snapshotKey !== undefined
-                ? { ...context, request: new Request(context.url, { method: context.request.method, headers: context.request.headers, signal: AbortSignal.any([context.request.signal, cancellation.signal]) }) }
+                ? contextWithRequest(context, new Request(context.url, { method: context.request.method, headers: context.request.headers, signal: AbortSignal.any([context.request.signal, cancellation.signal]) }))
                 : context;
               value = await definition.handler(attemptContext, ...args);
               value = await serverFunctionValue(value, attemptContext, context, true);
