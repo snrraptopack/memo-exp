@@ -33,6 +33,8 @@ export interface Connection<Peer extends SocketPeer = SocketPeer> {
   readonly room: Room<Peer>;
   state: 'opening' | 'open' | 'closed';
   pending: number;
+  /** The upgrade's middleware, run again before each message (`PreparedSocket.access`). */
+  readonly access?: PreparedSocket['access'];
 }
 
 function encode(frame: object): string {
@@ -136,14 +138,14 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     }
   }
 
-  function open({ room: key, session }: PreparedSocket, peer: Peer): Connection<Peer> {
+  function open({ room: key, session, access }: PreparedSocket, peer: Peer): Connection<Peer> {
     let room = rooms.get(key);
     if (room === undefined) {
       room = { key, delivery: delivery(), tail: Promise.resolve(), jobs: 0, members: 0 };
       rooms.set(key, room);
     }
 
-    const connection: Connection<Peer> = { session, peer, room, state: 'opening', pending: 0 };
+    const connection: Connection<Peer> = { session, peer, room, state: 'opening', pending: 0, ...(access === undefined ? {} : { access }) };
     void enqueue(room, async () => {
       if (connection.state !== 'opening') return;
 
@@ -175,6 +177,23 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     connection.pending++;
     void enqueue(connection.room, async () => {
       if (connection.state !== 'open') return;
+
+      // Access checked again, as the upgrade's middleware did: a session that ended since the
+      // socket opened (signed out elsewhere, or ended on the server) closes it, as a refused
+      // upgrade would. The browser leaves a socket closed with 1008 closed.
+      if (connection.access !== undefined) {
+        const refused = await connection.access(new AbortController().signal);
+        if (connection.state !== 'open') {
+          await refused?.body?.cancel();
+          return;
+        }
+        if (refused !== undefined) {
+          await refused.body?.cancel();
+          connection.room.delivery.send(connection.peer, encode({ type: 'error', id: frame.id, message: 'Access ended', status: refused.status }));
+          connection.peer.close(1008, 'Access ended');
+          return;
+        }
+      }
 
       const result = await connection.session.message(frame.value);
       deliverResult(connection, frame.id, result);

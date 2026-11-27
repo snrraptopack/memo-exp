@@ -18,6 +18,8 @@ export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServ
     readonly [SERVER_FUNCTION_ROUTE_KEY]?: true;
     readonly __awLive?: boolean;
     readonly __awNativeForm?: boolean;
+    /** A WebSocket function: its socket checks access again on each message (`live-access.ts`). */
+    readonly __awSocket?: boolean;
   };
 
 const pageFetches = new WeakMap<object, typeof globalThis.fetch>();

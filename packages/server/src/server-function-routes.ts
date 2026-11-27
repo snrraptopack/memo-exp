@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
+import { liveAccessOf } from './live-access';
 import { LiveRefreshPool } from './live-refresh';
 import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
@@ -76,6 +77,7 @@ export function createServerFunctionRoutes<
     if (definition.method === 'WEBSOCKET') {
       const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
         [SERVER_FUNCTION_ROUTE_KEY]: true,
+        __awSocket: true,
         id: definition.id,
         path: definition.path,
         method: 'GET',
@@ -105,7 +107,8 @@ export function createServerFunctionRoutes<
 
           // Endpoints can have different message types even when using the same key.
           const key = liveHub(context.services).key(definition.live(context, ...args));
-          capture.prepared = { room: JSON.stringify([definition.id, key]), session };
+          const access = liveAccessOf(context);
+          capture.prepared = { room: JSON.stringify([definition.id, key]), session, ...(access === undefined ? {} : { access }) };
           return new Response(null, { status: 204 });
         },
       };
@@ -173,14 +176,17 @@ export function createServerFunctionRoutes<
             const query = (signal: AbortSignal, sharedCheck = false) =>
               runInRequest === undefined || sharedCheck ? read(signal) : runInRequest(read, signal);
             const report = streamErrorReporters.get(context);
+            // The reader's middleware, run again before each later read (`live-access.ts`).
+            const access = liveAccessOf(context);
             // On the shared stream, the session takes the subscription; otherwise this request
             // becomes its own live stream.
             const shared = captureLiveResponse(context.request, (run) => createLiveSubscription(
               hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
+              access,
             ));
             return shared ?? liveResponse(
               hub, liveKey, context.request, query, report,
-              Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh,
+              Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh, access,
             );
           }
           let cancellation = new AbortController();
