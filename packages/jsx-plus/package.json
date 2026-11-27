@@ -38,7 +38,7 @@
   },
   "typescript": {
     "contentMapper": {
-      "exec": ["bun", "run", "src/mapper/server.ts"],
+      "exec": ["node", "dist/mapper.js"],
       "compilerOptions": []
     }
   },

@@ -105,7 +105,7 @@ TypeScript/editor versions and permissions used by the probe.
 | `packages/jsx-plus/src/mapper/server.ts` | JSON-RPC process, UTF-16 negotiation and independent cache lifetimes by project handle |
 | `packages/jsx-plus/src/mapper/project.ts` | One latest exact filename/content checking result per open project |
 | `packages/jsx-plus/tests/mapper-cache.test.ts` | Real task-board projections, reuse counts, edits, eviction, parse errors and project isolation |
-| `packages/jsx-plus/package.json` | Private prototype mapper manifest and checking export; launches through Bun |
+| `packages/jsx-plus/package.json` | Mapper manifest and checking export; TypeScript launches `node dist/mapper.js` |
 | `packages/jsx-plus/tests/checking.test.ts` | Projection/edit fidelity, lifecycle and actual TypeScript CLI checks |
 | `packages/jsx-plus/tests/mapper-lsp.test.ts` | Actual LSP rename, authored Unicode diagnostic and incomplete/restore edit cycle |
 | `packages/jsx-plus/tests/rpc.ts` | Test-only framed transport/process cleanup and UTF-16 position helpers |
@@ -122,8 +122,13 @@ Formatting, highlighting and CSS support need separate plans for the whole gramm
 
 Verified on Windows with installed `typescript@7.1.0-beta`, package git head
 `3e9236361fa97a9e6c685f4833ac457ae2d8c50a`, and `vscode-jsonrpc@9.0.2`.
-The normalizer remains on yuku 0.19.0. Bun runs the mapper from this workspace;
-the private manifest is not a published cross-runtime distribution contract.
+TypeScript starts the mapper as the manifest says: `node dist/mapper.js`, the build of
+`src/mapper/server.ts` (`rolldown.config.ts`), with the checker in a chunk loaded after
+`initialize`. Until 2026-11-27 it ran `bun run src/mapper/server.ts`, so checking `.auwla` in an
+installed project needed Bun. `tsc` is itself a Node script, and `bun run` supplies a `node`
+shim, so Node adds no requirement. In this repository, `.auwla` checking in the editor and
+through `tsc` reads `dist/`: run `bun run build` after changing jsx-plus or the compiler, as for
+the `auwla` command. `tests/checking.test.ts` runs the protocol under both launchers.
 
 The [upstream protocol](https://github.com/microsoft/typescript-go/pull/4712)
 defines initialize/openProject/transform/closeProject over framed JSON-RPC.
@@ -246,7 +251,8 @@ exact command and transforms the real task board. Adapter tests simulate the
 editor/provider API to check registration, missing/incompatible providers, errors
 and disposal. They are not a real activation check. `scripts/build.ts` bundles
 only the adapter and emits shared assets into `dist/`; it does not bundle the
-compiler, mapper process or Bun into a self-contained VSIX.
+compiler or mapper process into a self-contained VSIX: the mapper is the project's installed
+`@auwla/jsx-plus`, run with Node.
 
 The local VSIX excludes workspace dependencies. Installed activation resolves
 `@auwla/jsx-plus` from open file-based workspace folders, with an
