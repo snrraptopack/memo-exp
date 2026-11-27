@@ -442,6 +442,20 @@ Work asked for after the answer, or outside a request, starts at once. An in-mem
 own context, so its work starts when its own answer does. Tests: `packages/server/tests/after.test.ts`,
 `packages/adapters/tests/graceful.test.ts`.
 
+**Tracing** (FINALIZE P5, 2026-11-27). `serve({ onTrace })` (`trace.ts`). The router makes a tracer
+per dispatch only when there is a hook, and puts it on the context under `TRACE` (non-enumerable);
+each place that reports asks `traceOf(context)`. Events: `request` (the router's dispatch, to its
+answer's start, not for an in-memory dispatch, which belongs to its page request), `function` (a
+server function's terminal, not for `x-aw-stream: live`), `render` (`application-handler.ts`'s
+`report`, the same moment as `onRender`, outcomes folded to `ok`/`redirect`/`timeout`/`aborted`/
+`error`), `live` (each read of a live subscription, its first and every reread, in
+`server-function-routes.ts`). A hook that throws is logged. `context.requestId` is a getter made on
+first read: a sane `x-request-id` (`[\w.:-]{1,128}`) or `crypto.randomUUID()`; an in-memory dispatch
+receives its page's through `ServerDispatchOptions.requestId`. Contexts with another request are
+built by `contextWithRequest`, not a spread, which would make an id for every snapshot read;
+`observedContext` counts reading it as reading the request, since it is one person's. A streamed
+page's `request` event comes before its `render`. Tests: `packages/server/tests/trace.test.ts`.
+
 ## When a live read fails
 
 A live read's function that throws, or answers with `error()` and a 5xx, 429 or 408, may work if
