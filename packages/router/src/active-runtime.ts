@@ -43,6 +43,18 @@ import type {
 } from './types';
 
 const asyncLocalStorage = createStorage<RouteRuntime>('router');
+
+/**
+ * `reloadData()` from `@auwla/data`, as after signing in as someone else: the page shown prepares
+ * its `$routed` data again and is built anew (`reloadPage`). Registered by the symbol both packages
+ * share, so neither imports the other. A failed preparation is reported as a navigation's is.
+ */
+const DATA_RELOAD = Symbol.for('auwla.data-reload');
+const reloadListeners = (globalThis as { [DATA_RELOAD]?: Set<() => void> })[DATA_RELOAD] ??= new Set();
+reloadListeners.add(() => {
+  const result = getActiveRouteRuntime().reloadPage();
+  if (result.status === 'preparing') result.finished.catch(() => {});
+});
 let activeOverride: RouteRuntime | null = null;
 let manifestResolver: RouteResolver | null = null;
 const manifestApplied = new WeakSet<RouteRuntime>();

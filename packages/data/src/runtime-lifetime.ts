@@ -3,6 +3,8 @@ export interface DataRuntimeProvider {
   readonly settleTimeoutMs: number;
   pending(): Iterable<Promise<unknown>>;
   clear(): void;
+  /** Start over what is in use, dropping what is cached (`reloadData`). */
+  reload?(): void;
 }
 
 interface Lifetime {
@@ -43,6 +45,14 @@ export function clearDataRuntimeSources(runtime: object): void {
   for (const provider of current.providers) provider.clear();
   for (const dispose of current.disposers) dispose();
   current.disposers.clear();
+}
+
+/**
+ * Every provider starts over what is in use (`reloadData`). Unlike `clear`, which ends a
+ * runtime (a server request, a cancelled hydration, a test), the runtime stays in use.
+ */
+export function reloadDataRuntimeSources(runtime: object): void {
+  for (const provider of [...lifetime(runtime).providers]) provider.reload?.();
 }
 
 export async function settleDataRuntimeSources(runtime: object, timeoutMs?: number): Promise<boolean> {

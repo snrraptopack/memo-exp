@@ -453,6 +453,24 @@ export class FetchStore {
     this.allEntries.clear();
     this.restoration?.clear();
   }
+
+  /**
+   * Start every request over (`reloadData`), as after signing in as someone else. Cached data,
+   * including `{ scope: 'app' }` and restored page data, is dropped. Each reader still in use
+   * loads again with no data, so nothing shows what the previous request answered meanwhile.
+   * A reader that was never started or was disposed starts nothing.
+   */
+  reload(): void {
+    const readers: ResourceController<unknown>[] = [];
+    for (const entry of [...this.allEntries]) {
+      readers.push(...entry.consumers);
+      entry.dispose(false);
+    }
+    this.entries.clear();
+    this.allEntries.clear();
+    this.restoration?.clear();
+    for (const reader of readers) reader.reload();
+  }
 }
 
 class ResourceController<T> {
@@ -521,6 +539,15 @@ class ResourceController<T> {
    * Keep the current payload visible across a rebind to another request. A
    * paused (`null`) target clears it: there is no request to refresh.
    */
+  /** Load again from nothing after its entry was dropped (`FetchStore.reload`). */
+  reload(): void {
+    if (this.disposed || this.paused || this.entry !== null) return;
+    this.previous = null;
+    this.snapshot = initialSnapshot<T>();
+    this.operationId = createRequestId();
+    this.attach(false);
+  }
+
   retainForRebind(paused: boolean): void {
     this.previous = !paused && this.snapshot.status === 'success'
       ? { data: this.snapshot.data as T }

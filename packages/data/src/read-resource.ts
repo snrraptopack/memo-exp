@@ -23,6 +23,10 @@ export class ReadStore {
     this.active.clear();
   }
 
+  reload(): void {
+    for (const controller of [...this.controllers]) controller.reload();
+  }
+
   readonly settleTimeoutMs = 30_000;
 
   pending(): Iterable<Promise<unknown>> {
@@ -116,6 +120,17 @@ class ReadController<T> {
     } catch (cause) {
       return this.replace(Promise.reject(cause));
     }
+  }
+
+  /**
+   * Run its operation again from no data (`ReadStore.reload`), so the previous answer never
+   * shows meanwhile. A read with no operation to run again keeps what it has.
+   */
+  reload(): void {
+    if (this.disposed || this.replay === undefined) return;
+    this.status = 'pending';
+    this.data = undefined;
+    void this.refresh().catch(() => {});
   }
 
   abort(): void {

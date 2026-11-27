@@ -146,6 +146,25 @@ Checked on 2026-11-14 with real builds and the real server, no new code needed:
   renders the page with its prepared value and answers `/_aw/routed`. The client's chunks
   hold the endpoint and not the server-only module's data.
 
+## The page built anew after signing in (FINALIZE G1.23, 2026-11-27)
+
+`reloadData()` (`@auwla/data`) starts the data over as the person signed in now: every reader in
+use loads again from no data, cached entries (`{ scope: 'app' }`, restored page data) are dropped,
+and the live channels open a new connection at once, since the server refuses the old session's
+controls with 403 (`Channel.renew`). `clear()` is unchanged: it ends a runtime (a server request, a
+cancelled hydration, a test) and starts nothing.
+
+It then calls the listeners registered under `Symbol.for('auwla.data-reload')`; the router
+registers one at module load (`active-runtime.ts`), so neither package imports the other.
+`reloadPage()` prepares the current URL's routes as a navigation does (`prepareRouteEntry`: a route
+now failing shows what matches without it, a redirect goes there), leaving history, scroll and
+blockers alone. On success it renews the regions: `routeRegionIdentity` includes a generation per
+route state once a page was renewed, and the runtime publishes a new matches array, so every
+routed region remounts and reads its `$routed` value again. A later navigation keeps an unchanged
+layout, as the generation stays. `reloadData(); navigate(...)` lets the navigation supersede the
+reload's preparation. `packages/router/tests/reload-page.test.ts`, `packages/data/tests/reload.test.ts`
+and `packages/vite/tests/reload-data-built.test.ts` (a built app in a browser) check it.
+
 ## A route that can't show (FINALIZE D7, 2026-11-27)
 
 Until then a `$routed` returning `error({ message }, { status: 404 })` answered 200 with an empty

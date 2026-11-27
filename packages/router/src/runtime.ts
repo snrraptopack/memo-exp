@@ -27,6 +27,7 @@ import { supportsNavigationAPI, type RouteEnvironment } from './route-environmen
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
 import { prepareKnownMatches, sameMatches, sameMatchesAndTable } from './route-matches';
 import { readonlyQuery } from './route-query';
+import { renewRouteRegions } from './region-identity';
 import type { RoutedPreparationOutcome } from './preparation';
 import type {
   NavigateOptions,
@@ -88,6 +89,8 @@ export interface RouteRuntime {
   skipRoutes(routes: Iterable<string>): void;
   /** @internal The routes skipped at the current location. */
   readonly skippedRoutes: readonly string[];
+  /** @internal Prepare the page shown again and build its route regions anew (`reloadData`). */
+  reloadPage(): RouteNavigationResult;
   dispose(): void;
 }
 
@@ -897,6 +900,37 @@ export function createRouteRuntime(
   }
 
 
+  /**
+   * Prepare the page shown again and build every route region anew, at the same URL
+   * (`reloadData`, after signing in as someone else). A page's `$routed` values are read when it is
+   * built, and a layout that stays on screen would keep the previous person's. Preparation runs as
+   * a navigation's does: a route that now fails shows what matches without it, a redirect goes
+   * there, and `route.pending` holds meanwhile. History, scroll and blockers are left alone: the
+   * person stays where they are.
+   */
+  function reloadPage(): RouteNavigationResult {
+    assertMutable('Cannot reload a disposed route runtime');
+    supersedePreparation();
+    const options = { replace: true, state } as const;
+    const navigation = navigationRecord(++navigationId, navigationLocation(url, state), url, options, 'replace');
+    const prepared = { status: 'ready', next: url, options, navigation, redirects: 0 } as const;
+    // The preparation below may skip routes again; the earlier ones get another try.
+    skipped = null;
+    const renew = (): RouteNavigationResult => {
+      renewRouteRegions(route);
+      const next = resolver === null ? prepareMatches([]) : runResolver(resolver);
+      // A new array: region identities are kept per array (`region-identity.ts`).
+      matches = Object.freeze([...next.matches]);
+      params = next.params;
+      emit();
+      return finishNavigation(navigation, 0, preparation, true);
+    };
+    const preparation = new AbortController();
+    const destination = resolveDestination(url, 'replace', state, preparation.signal);
+    if (!hasRoutedPreparations(destination.matches)) return renew();
+    return prepareRouteEntry(prepared, destination, preparation, renew, () => {});
+  }
+
   function dispose(): void {
     if (disposed) return;
     assertNotDeciding();
@@ -935,6 +969,7 @@ export function createRouteRuntime(
     setLocation,
     skipRoutes,
     get skippedRoutes() { return [...(skippedAt(pathname) ?? [])]; },
+    reloadPage,
     dispose,
   };
 
