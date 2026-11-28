@@ -72,6 +72,11 @@ methods use the existing mutation observer with a payload reader and
 `notifyResolvedValueMutation`, including unlisted methods. Root observation and
 possible-builder snapshots inspect that same payload.
 
+A `$snapshot` initializer in a replay group can wait for its first source value.
+The compiler retries it while the binding holds a waiting marker, including a
+binding from a destructuring pattern. Once the snapshot settles, only the later
+body builders can change it during replay. See [snapshots](state-and-derived.md#snapshots).
+
 Compiled reads report a source dependency through `trackSourceRead`
 (`packages/data/src/transparent.ts`) under one of two keys. `$track` getters and
 `sourceStatusInput` read the status key, bumped on every transition. Payload

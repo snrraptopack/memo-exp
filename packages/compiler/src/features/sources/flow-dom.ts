@@ -5,8 +5,10 @@ import { type Module, findAll } from '../../core/syntax';
 import type { ModulePlan, SourceInputPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy, finishCopy, originOf } from '../../core/emit/copy';
+import { patternNames } from '../../core/emit/patterns';
 import { expression, identifier, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { cleanJsxText } from '../../core/plan/jsx';
+import { snapshotCalls } from '../../core/resolve/ambient';
 import type { BindingNode } from '../../core/graph';
 
 export function emitSourceFlow(
@@ -21,7 +23,7 @@ export function emitSourceFlow(
   const declarations: Statement[] = [];
   const module = plan.module.module;
   const groupPolicies = new Map(flow?.groups.map((group) => [group, names.fresh('_groupPolicy')]) ?? []);
-  const blockedSteps = sourceBlockedSteps(plan, names);
+  const blockedSteps = sourceBlockedSteps(plan, names, data);
   const takenBindings = sourceTakeovers(plan, names, data);
   const changedBindings = sourceChanges(plan, names, data);
 
@@ -520,10 +522,29 @@ export function sourceChanges(
     })]))]));
 }
 
-export function sourceBlockedSteps(plan: ModulePlan, names: Names): ReadonlyMap<Node, Expression> {
-  return new Map([...(plan.sourceFlow?.builders.keys() ?? [])].map((step) => [step,
+export function sourceBlockedSteps(plan: ModulePlan, names: Names, data: string | undefined): ReadonlyMap<Node, Expression> {
+  const flow = plan.sourceFlow;
+  const blocked = new Map([...(flow?.builders.keys() ?? [])].map((step) => [step,
     expression('$$step.waiting !== void 0', { step: names.of(step, '_sourceStep') }),
   ]));
+  if (flow === undefined || data === undefined) return blocked;
+
+  const module = plan.module.module;
+  for (const call of snapshotCalls(module)) {
+    if (!flow.guards.has(call)) continue;
+    const declaration = module.parentOf(call);
+    if (!is.VariableDeclarator(declaration) || blocked.has(declaration)) continue;
+
+    // A pending pattern puts a waiting marker in each binding. A later write
+    // can replace one of those markers while other bindings still need values.
+    const [first, ...rest] = patternNames(declaration.id).map((binding) => {
+      return expression('$$binding instanceof $$data.WaitingSourceInputs', { binding, data });
+    });
+    if (first === undefined) continue;
+    const waiting = rest.reduce((left, right) => expression('$$left || $$right', { left, right }), first);
+    blocked.set(declaration, waiting);
+  }
+  return blocked;
 }
 
 /** A later write takes the binding over and releases the steps it alone kept running. */

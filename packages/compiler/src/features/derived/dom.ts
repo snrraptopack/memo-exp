@@ -7,6 +7,7 @@ import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, statement } from '../../core/emit/quote';
 import { liftVarDeclarations, patternNames } from '../../core/emit/patterns';
+import { snapshotCalls } from '../../core/resolve/ambient';
 import type { TakeoverEmit } from './takeover';
 
 /**
@@ -57,12 +58,13 @@ export function emitMemos(
   const observationAfter = new Map<Node, Statement[]>();
   const initialTracking = new Map<Node, { computation: string; changed: Expression }>();
   const sharedBuilders = new Map<Node, Statement>();
+  const snapshotInitializers = new Set<Node>();
 
   const trackInitializer = (
     group: MemoGroupPlan,
     step: Extract<Node, { type: 'VariableDeclarator' }>,
   ): void => {
-    if (initialTracking.has(step)) {
+    if (initialTracking.has(step) || snapshotInitializers.has(step)) {
       return;
     }
 
@@ -110,7 +112,11 @@ export function emitMemos(
 
   for (const group of plan.memos) {
     for (const memo of group.computations) {
-      if (memo.targets.some((target) => target.kind === 'Source') || keepsValue(group, memo)) {
+      const init = memo.declarator.init;
+      const module = memo.targets[0]!.binding.file;
+      if (is.CallExpression(init) && snapshotCalls(module).includes(init)) {
+        snapshotInitializers.add(memo.declarator);
+      } else if (memo.targets.some((target) => target.kind === 'Source') || keepsValue(group, memo)) {
         trackInitializer(group, memo.declarator);
       }
     }
@@ -219,6 +225,9 @@ export function emitMemos(
     }
     for (const memo of group.computations) {
       if (memo.nested) continue;
+      // Later body writes can build this binding. Its snapshot initializer is
+      // still read once, unless its first value is waiting for a source.
+      if (snapshotInitializers.has(memo.declarator) && !pendingSteps.has(memo.declarator)) continue;
       const replacements = new Map(replayReplacements);
       for (const target of memo.targets) {
         const receiver = takeovers.targets.get(target);
@@ -527,11 +536,13 @@ export function emitMemos(
         return taken === undefined ? expression('true') : expression('!$$taken', { taken });
       }).reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }), expression('false'));
 
-      eligible = expression('$$eligible || ($$pending && $$active)', {
-        eligible,
+      const retry = expression('$$pending && $$active', {
         pending,
         active: untaken,
       });
+      eligible = snapshotInitializers.has(original)
+        ? retry
+        : expression('$$eligible || ($$retry)', { eligible, retry });
     }
     let test = expression('$$changed && $$active', {
       changed: dirty.get(step.group)!, active: eligible,

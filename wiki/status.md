@@ -1,10 +1,15 @@
 # Status
 
-Last updated: 2026-11-25.
+Last updated: 2026-11-28.
 
 The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is now
 `packages/compiler`, published as `@auwla/compiler`; its CI workflow is `compiler.yml`.
 Entries below this one keep the name they were written with.
+
+The Notes app exposed a snapshot initializer replaying when a shared body
+builder woke up. Replay now preserves the snapshot once it has its first value,
+including when it starts out waiting for a source. See
+[snapshots](compiler/state-and-derived.md#snapshots).
 
 Equivalent live reads in one server process now share scheduled `refresh`
 checks, between different people too when `get` reads neither `request` nor `state`. The
