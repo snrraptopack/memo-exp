@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import { admin } from 'better-auth/plugins/admin';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
+import { after } from '@auwla/server';
 import { triaxisDatabase } from '../database/sqlite';
 import { sendEmail } from '../email/resend';
 import { passwordResetEmail, verificationEmail } from '../email/templates';
@@ -71,7 +72,9 @@ function createAuth() {
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
       async sendResetPassword({ user, url, token }) {
-        void sendEmail(user.email, passwordResetEmail(passwordResetLink(url, token))).then(delivery => {
+        const message = passwordResetEmail(passwordResetLink(url, token));
+        after(async () => {
+          const delivery = await sendEmail(user.email, message);
           if (delivery !== 'sent') console.warn('[triaxis] Password reset email could not be sent.');
         });
       },
@@ -83,7 +86,9 @@ function createAuth() {
       sendOnSignUp: true,
       expiresIn: 60 * 60,
       async sendVerificationEmail({ user, url, token }) {
-        void sendEmail(user.email, verificationEmail(verificationLink(url, token))).then(delivery => {
+        const message = verificationEmail(verificationLink(url, token));
+        after(async () => {
+          const delivery = await sendEmail(user.email, message);
           if (delivery !== 'sent') console.warn('[triaxis] Verification email could not be sent.');
         });
       },
