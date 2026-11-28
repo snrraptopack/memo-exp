@@ -6,6 +6,7 @@
     --pass: #4fbf7f;
 
     padding: clamp(3.5rem, 8vw, 8rem) var(--gutter);
+    scroll-margin-top: var(--site-header-offset);
     background: var(--night);
     color: var(--on-night);
   }

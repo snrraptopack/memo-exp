@@ -2,6 +2,7 @@ import { route } from '@auwla/router';
 import { SignOutForm } from '../../auth/SignOutForm.auwla';
 import type { Member } from '../membership';
 import { Wordmark } from '../../brand/Wordmark.auwla';
+import { PublicHeader } from '../../brand/PublicHeader.auwla';
 import { StaffBadge } from '../../desk/StaffBadge.auwla';
 
 <style>
@@ -154,6 +155,8 @@ function currentPage(isCurrent: boolean): 'page' | undefined {
  * reaches Payments from any page in one click. Staff already have access to every axis.
  */
 export function MemberHeader({ member }: { member: Member | null }) {
+  if (!member) return <PublicHeader />;
+
   const path = route.pathname;
   const onSignals = path === '/signals';
   const onPlans = path === '/pricing' || path === '/subscribe';
@@ -162,36 +165,27 @@ export function MemberHeader({ member }: { member: Member | null }) {
     <header class="member-header">
       <Wordmark href="/" label="Triaxis home" />
       <nav aria-label="Member navigation">
-        if (member) {
-          if (member.staffRole) {
-            <a class="nav-link" href="/desk">"Analyses"</a>
-            <a class="nav-link" route-to="/desk/drafts">"Drafts"</a>
-            if (member.staffRole === 'admin') {
-              <a class="nav-link" href="/desk/payments">"Payments"</a>
-              <a class="nav-link" route-to="/desk/invitations">"Analysts"</a>
-            }
+        if (member.staffRole) {
+          <a class="nav-link" href="/desk">"Analyses"</a>
+          <a class="nav-link" route-to="/desk/drafts">"Drafts"</a>
+          if (member.staffRole === 'admin') {
+            <a class="nav-link" href="/desk/payments">"Payments"</a>
+            <a class="nav-link" route-to="/desk/invitations">"Analysts"</a>
           }
-          <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>
-          if (!member.staffRole) {
-            <a class="nav-link" route-to="/pricing" aria-current={currentPage(onPlans)}>"Plans"</a>
-          }
-          <a class="nav-link" route-to="/exchanges" aria-current={currentPage(path === '/exchanges')}>"Exchanges"</a>
-        } else {
-          <a class="nav-link" route-to="/pricing" aria-current={currentPage(path === '/pricing')}>"Pricing"</a>
-          <a class="nav-link" route-to="/sign-in" aria-current={currentPage(path === '/sign-in')}>"Sign in"</a>
         }
+        <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>
+        if (!member.staffRole) {
+          <a class="nav-link" route-to="/pricing" aria-current={currentPage(onPlans)}>"Plans"</a>
+        }
+        <a class="nav-link" route-to="/exchanges" aria-current={currentPage(path === '/exchanges')}>"Exchanges"</a>
       </nav>
       <div class="account">
-        if (member) {
-          if (member.staffRole) {
-            <span class="identity"><StaffBadge member={{ id: member.id, name: member.name, role: member.staffRole }} role={true} /></span>
-          } else {
-            <span class="identity"><StaffBadge member={{ id: member.id, name: member.name, role: 'analyst' }} /></span>
-          }
-          <SignOutForm destination="/" />
+        if (member.staffRole) {
+          <span class="identity"><StaffBadge member={{ id: member.id, name: member.name, role: member.staffRole }} role={true} /></span>
         } else {
-          <a class="desk-button" route-to="/pricing">"Get started"</a>
+          <span class="identity"><StaffBadge member={{ id: member.id, name: member.name, role: 'analyst' }} /></span>
         }
+        <SignOutForm destination="/" />
       </div>
     </header>
   );
