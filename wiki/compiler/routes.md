@@ -324,6 +324,22 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
   that forwards only `/app/`: reads, a live read, routed work, a change and navigation, nothing
   outside the base).
 
+## Announcing the new page (FINALIZE N5, 2026-11-28)
+
+A page load announces itself; a client navigation only swaps content, so a screen reader user
+didn't know the page changed. The router's runtime (`packages/router/src/announce.ts`, wired in
+`runtime.ts`'s `setLocation`) calls `announce(ready)` when a connected browser runtime moves to
+another pathname, for every navigation type but `load`: a link, `navigate()`, Back and Forward. A
+query or hash change alone says nothing. Once the page's render is ready (the same `ready` the
+scroll coordinator waits for) and a timer turn later, after the page's `<head>` wrote the title,
+it writes `document.title` (or the first `<h1>`) into a visually hidden `aria-live="assertive"`
+region (`data-aw-announcer`), created on first use and emptied at each navigation so an equal title
+is said again. Focus is not moved (`f2efb822`). A server's runtime, never connected, says nothing.
+About 0.46 KB gzip on its own. Already there before this: `route-to` links get
+`aria-current="page"` (the compiler, `currentPage`) and links to a page being loaded get
+`aria-busy="true"` (`waiting.ts`). Tests: `packages/router/tests/announce.test.ts`;
+`packages/vite/tests/announce-built.test.ts` (a built app in Edge: a link and Back).
+
 ## Route types
 
 `.auwla/routes.d.ts` gives the router's `RouteTable` the app's full patterns, so TypeScript checks

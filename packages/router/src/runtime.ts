@@ -11,6 +11,7 @@ import {
   validateRoutePattern,
 } from './path';
 import { createScrollCoordinator } from './scroll';
+import { createPageAnnouncer } from './announce';
 import { createWaiting } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
@@ -205,6 +206,8 @@ export function createRouteRuntime(
     document: typeof document === 'undefined' ? undefined : document,
     history: environment.history,
   });
+  // A connected browser runtime says each new page's title to screen readers (`announce.ts`).
+  const pageAnnouncer = createPageAnnouncer(typeof document === 'undefined' ? undefined : document);
   let disconnectScroll: (() => void) | null = null;
   /** Where browser navigations come from while connected; none with a custom `RouteHistory`. */
   let browserHost: RouteBrowserHost | null = null;
@@ -503,6 +506,7 @@ export function createRouteRuntime(
       });
     }
     scrollCoordinator.restore(url, navigationType, position.key, ready);
+    if (connectionCount > 0 && type !== 'load' && nextPathname !== previousPathname) pageAnnouncer.announce(ready);
   }
 
   if (routeHistory !== undefined) {
@@ -939,6 +943,7 @@ export function createRouteRuntime(
     disconnectScroll?.();
     disconnectScroll = null;
     scrollCoordinator.dispose();
+    pageAnnouncer.dispose();
     unsubscribeRouteHistory?.();
     unsubscribeRouteHistory = null;
     disposed = true;
