@@ -518,9 +518,11 @@ const changed = name !== original;     // follows `name`, compared against its f
   value to it is no possible mutation (`core/resolve/writes.ts`). So the binding is a constant,
   or state once a later write takes it: the table's "nothing reactive" rows. A value computed
   from it is constant too.
-- The output reads the value once, untracked: `const saved = _MD.untracked(() => state.user)`,
-  so no computation running the setup subscribes to it. A module with nothing else to compile
-  still imports the runtime for it.
+- The output reads the value once through `_MD.untracked(() => state.user)`.
+  A body builder can still write the binding, and replay starts from the value
+  the binding already holds. If the snapshot is waiting for a source, replay
+  retries the initializer until it takes its first value. A module with nothing
+  else to compile still imports the runtime for the snapshot.
 - Only a declaration's whole initializer may call it, with one value. Anything else is a compile
   error at the call: `$snapshot` as a value, no value, two, a spread, or a call inside an
   expression (`<p>{$snapshot(n)}</p>`, `$snapshot(n) + 1`), where no binding keeps the value.

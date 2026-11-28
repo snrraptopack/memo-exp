@@ -164,7 +164,7 @@ export function emitShared(
       importedValues: state.importedValues,
     });
     const memos = emitMemos(owner.plan, owner.versions, names, effects.replacements, replay.replacements,
-      takeovers.get(owner)!, runtime, owner.keys, { batch: owner.batch }, undefined, undefined, sourceBlockedSteps(plan, names),
+      takeovers.get(owner)!, runtime, owner.keys, { batch: owner.batch }, undefined, undefined, sourceBlockedSteps(plan, names, data),
       sourceChanges(plan, names, data));
     const enterSource = data !== undefined && owner.plan.fn === null && owner.plan.block === null
       ? [statement('$$data.ownSourceFrame($$frame, null);', { data, frame: owner.frame })]

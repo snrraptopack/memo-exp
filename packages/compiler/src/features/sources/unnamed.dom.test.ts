@@ -56,3 +56,39 @@ it('the same read waits when what it reaches is a source still loading', async (
     }`);
   expect(mount(App).querySelector('p')?.textContent).toBe('loading');
 });
+
+it.each([
+  ['let previous = $snapshot(query.count);', ''],
+  ['let { other, count: previous } = $snapshot(query);',
+    '<button id="take" onClick={() => { other = 9; }}>Take</button>'],
+])('takes a waiting snapshot once before replaying its builder (%s)', async (declaration, take) => {
+  const { App } = await load(`
+    import { $read, Group } from '@auwla/data';
+    export function App() {
+      const response = Promise.withResolvers();
+      const query = $read(response.promise);
+      ${declaration}
+      let count = 0;
+      if (count > 0 && previous >= 0) previous += count;
+      return <main>
+        <Group pending={() => <i>loading</i>}><output>{previous}</output></Group>
+        ${take}
+        <button id="resolve" onClick={() => response.resolve({ other: 0, count: 4 })}>Resolve</button>
+        <button id="add" onClick={() => count++}>Add</button>
+      </main>;
+    }
+  `);
+  const host = mount(App);
+  const value = () => host.querySelector('output')?.textContent;
+  expect(value()).toBe('loading');
+
+  host.querySelector<HTMLButtonElement>('#take')?.click();
+  host.querySelector<HTMLButtonElement>('#resolve')!.click();
+  await Bun.sleep(0);
+  expect(value()).toBe('4');
+
+  host.querySelector<HTMLButtonElement>('#add')!.click();
+  expect(value()).toBe('5');
+  host.querySelector<HTMLButtonElement>('#add')!.click();
+  expect(value()).toBe('7');
+});

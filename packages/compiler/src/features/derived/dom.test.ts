@@ -35,6 +35,42 @@ async function compile(source: string, optimize = true) {
   return { module, root, click };
 }
 
+it.each([true, false])('keeps a snapshot when its body builder replays (optimize=%s)', async (optimize) => {
+  const { module, root, click } = await compile(`
+    export const seen = [];
+    export function App() {
+      let count = 0;
+      let previous = $snapshot(count);
+      let text = '';
+      let comparison = '';
+      if (count !== previous) {
+        comparison = previous + ':' + count;
+        text = '';
+        previous = count;
+      }
+      $effect(() => { seen.push(previous); });
+      return <main>
+        <input value={text} onInput={event => { text = event.currentTarget.value; }} />
+        <output>{comparison}</output>
+        <button onClick={() => count++}>Add</button>
+      </main>;
+    }
+  `, optimize);
+
+  const input = root.querySelector('input')!;
+  expect(module.seen).toEqual([0]);
+  input.value = 'draft';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(module.seen).toEqual([0]);
+
+  click();
+  expect(root.querySelector('output')!.textContent).toBe('0:1');
+  expect(input.value).toBe('draft');
+  click();
+  expect(root.querySelector('output')!.textContent).toBe('1:2');
+  expect(module.seen).toEqual([0, 1, 2]);
+});
+
 it('keeps native nested-block storage reactive through escaped closures', async () => {
   const { root, click } = await compile(`export function App() {
     let read, increment, take;
