@@ -50,6 +50,7 @@
   "devDependencies": {
     "@types/ws": "^8.18.1",
     "fast-check": "^4.10.2",
+    "miniflare": "5.20261006.1-alpha",
     "ws": "^8.22.2"
   }
 }

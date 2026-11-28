@@ -335,13 +335,11 @@ A project build asks for each `.auwla` module's TSX twice per change: once for i
 second ask reuses it and an edit is normalized once. Compiler-next is unchanged.
 `tests/modules.test.ts` checks it and fails without the cache.
 
-### Open, to discuss: module state during server rendering
+### Module state during server rendering: settled
 
-Not decided, not changed. The user leans toward module state being shared across requests
-during SSR (2026-11-14) and wants to talk it through first. The leak and the trade-offs are on
-[server](../wiki/compiler/server.md#request-isolation-open), under "Shared or per request". Until
-that is settled, `request-state.test.ts` stays an expected failure that assumes per-request state;
-if the answer is "shared", that test changes with the decision.
+Decided 2026-11-14 (`wiki/decisions.md`): each server request gets its own copy of module state,
+as each browser tab does ([server](../wiki/compiler/server.md#request-isolation), "Request
+isolation"). `compiler/src/server/request-state.test.ts` checks it as an ordinary test.
 
 ### Bundle size (measured 2026-11-14)
 
