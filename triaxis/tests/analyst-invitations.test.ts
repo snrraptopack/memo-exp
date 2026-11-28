@@ -6,7 +6,7 @@ import { getAnalyst, getAuth } from '../server/auth/auth';
 import { prepareExistingOwner } from '../server/auth/owner-setup';
 import { finishPasswordReset, sendPasswordReset } from '../server/auth/recovery';
 import { registerMember } from '../server/auth/registration';
-import { closeSession, loginAnalyst, loginMember } from '../server/auth/session';
+import { closeSession, loginMember } from '../server/auth/session';
 import { confirmVerification } from '../server/auth/verification';
 import { analystInvitations, users } from '../server/database/schema';
 import { triaxisDatabase } from '../server/database/sqlite';
@@ -88,11 +88,13 @@ test('only an admin can issue an invitation and only its matching account can ac
   expect(await viewAnalystInvitation(request, token)).toBeNull();
   expect(await inviteAnalyst(request, member.email, admin)).toHaveProperty('status', 409);
 
-  const { user } = await getAuth().api.signInEmail({
-    body: { email: member.email, password: 'Invitation-Test-Password' },
+  const signedIn = await loginMember(authRequest, member.email, 'Invitation-Test-Password');
+  expect(signedIn.status).toBe(200);
+  expect(await signedIn.json()).toEqual({ signedIn: true, staff: true });
+  const cookie = signedIn.headers.getSetCookie()[0]!.split(';')[0]!;
+  expect(await getAnalyst(new Request(request.url, { headers: { cookie } }))).toMatchObject({
+    id: member.id, role: 'analyst',
   });
-  expect(user.id).toBe(member.id);
-  expect(user).toHaveProperty('role', 'analyst');
 });
 
 test('new accounts can accept a replacement invitation while revoked and expired links fail', async () => {
@@ -210,6 +212,7 @@ test('sign-up sends a verification link and grants no session until the email is
   expect(await verified.json()).toEqual({ next: destination });
   const signedIn = await loginMember(authRequest, email, password);
   expect(signedIn.status).toBe(200);
+  expect(await signedIn.json()).toEqual({ signedIn: true, staff: false });
   expect(signedIn.headers.getSetCookie()).not.toHaveLength(0);
 });
 
@@ -225,12 +228,12 @@ test('the operator can provision an existing email as admin and the owner claims
 
   await prepareExistingOwner(user.email);
   expect(await getAuth().api.getSession({ headers: formerSession })).toBeNull();
-  expect((await loginAnalyst(recoveryRequest, user.email, 'Invitation-Test-Password')).status).toBe(401);
+  expect((await loginMember(recoveryRequest, user.email, 'Invitation-Test-Password')).status).toBe(401);
 
   process.env.RESEND_API_KEY = 'test-only-key';
   process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
   const { sender, started } = captureDeferredEmail();
-  const next = '/desk/sign-in';
+  const next = '/sign-in';
   const reset = await sendPasswordReset(recoveryRequest, user.email, next);
   const unknown = await sendPasswordReset(recoveryRequest, 'unknown-recovery@example.test', next);
   await started;
@@ -250,8 +253,9 @@ test('the operator can provision an existing email as admin and the owner claims
   const password = 'New-Owner-Test-Password';
   expect(await (await finishPasswordReset(recoveryRequest, token, password, next)).json()).toEqual({ next });
   expect((await finishPasswordReset(recoveryRequest, token, password, next)).status).toBe(400);
-  const signedIn = await loginAnalyst(recoveryRequest, user.email, password);
+  const signedIn = await loginMember(recoveryRequest, user.email, password);
   expect(signedIn.status).toBe(200);
+  expect(await signedIn.json()).toEqual({ signedIn: true, staff: true });
   const adminCookie = signedIn.headers.getSetCookie()[0]!.split(';')[0]!;
   expect(await getAnalyst(new Request(request.url, { headers: { cookie: adminCookie } }))).toMatchObject({
     id: user.id, role: 'admin',

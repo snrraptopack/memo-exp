@@ -8,9 +8,7 @@ import { VerificationRequestForm } from './VerificationRequestForm.auwla';
 
 export function VerifyEmailPage() {
   const token = route.query.get('token') ?? '';
-  const destination = route.query.get('next') ?? (route.query.get('desk') === '1'
-    ? '/desk/sign-in'
-    : checkoutUrl('/sign-in', checkoutQuery(route.query)));
+  const destination = route.query.get('next') ?? checkoutUrl('/sign-in', checkoutQuery(route.query));
   const confirmation = $forms(async () => await verifyEmailAddress(token, destination));
   const result = confirmation.result;
 

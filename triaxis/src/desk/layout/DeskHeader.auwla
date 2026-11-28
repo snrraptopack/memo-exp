@@ -149,41 +149,30 @@ function currentPage(isCurrent: boolean): 'page' | undefined {
 }
 
 /**
- * The desk's header. With `staff`, it shows the desk's pages, Signals and Exchanges,
- * who is signed in and a sign-out button.
+ * The desk's header shows the pages available to the signed-in staff member.
  */
-export function DeskHeader({ staff, section }: { staff: StaffMember | null; section?: 'analyses' | 'drafts' }) {
+export function DeskHeader({ staff, section }: { staff: StaffMember; section?: 'analyses' | 'drafts' }) {
   const path = route.pathname;
   const onAnalyses = path === '/desk' || section === 'analyses';
   const onDrafts = path === '/desk/drafts' || section === 'drafts';
 
   return (
     <header class="desk-header">
-      if (staff) {
-        <Wordmark href="/desk" label="All analyses" area="Desk" />
-      } else {
-        <Wordmark href="/" label="Triaxis home" area="Desk" />
-      }
+      <Wordmark href="/desk" label="All analyses" area="Desk" />
       <nav aria-label="Desk navigation">
-        if (staff) {
-          <a class="nav-link" href="/desk" aria-current={currentPage(onAnalyses)}>"Analyses"</a>
-          <a class="nav-link" href="/desk/drafts" aria-current={currentPage(onDrafts)}>"Drafts"</a>
-          if (staff.role === 'admin') {
-            <a class="nav-link" href="/desk/payments" aria-current={currentPage(path === '/desk/payments')}>"Payments"</a>
-            <a class="nav-link" route-to="/desk/invitations" aria-current={currentPage(path === '/desk/invitations')}>"Analysts"</a>
-          }
-          <a class="nav-link" href="/signals">"Signals"</a>
-          <a class="nav-link" route-to="/exchanges">"Exchanges"</a>
-        } else {
-          <a class="nav-link" href="/">"Public site"</a>
+        <a class="nav-link" href="/desk" aria-current={currentPage(onAnalyses)}>"Analyses"</a>
+        <a class="nav-link" href="/desk/drafts" aria-current={currentPage(onDrafts)}>"Drafts"</a>
+        if (staff.role === 'admin') {
+          <a class="nav-link" href="/desk/payments" aria-current={currentPage(path === '/desk/payments')}>"Payments"</a>
+          <a class="nav-link" route-to="/desk/invitations" aria-current={currentPage(path === '/desk/invitations')}>"Analysts"</a>
         }
+        <a class="nav-link" href="/signals">"Signals"</a>
+        <a class="nav-link" route-to="/exchanges">"Exchanges"</a>
       </nav>
-      if (staff) {
-        <div class="account">
-          <span class="identity"><StaffBadge member=staff role={true} /></span>
-          <SignOutForm destination="/desk/sign-in" />
-        </div>
-      }
+      <div class="account">
+        <span class="identity"><StaffBadge member=staff role={true} /></span>
+        <SignOutForm destination="/sign-in" />
+      </div>
     </header>
   );
 }

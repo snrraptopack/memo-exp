@@ -62,8 +62,7 @@ export function MemberSignIn() {
       second="back"
       lede="Forex, crypto and synthetics signals, checked before they reach you."
       title="Sign in"
-      mobileFormOnly={true}
-      text="Use the email and password you signed up with.">
+      text="Use your Triaxis email and password.">
       <head>
         <title>"Sign in · Triaxis"</title>
       </head>

@@ -2,15 +2,12 @@ import { json } from '@auwla/server';
 import { authConfigured, getAuth, isStaffRole } from './auth';
 import { authRequest, copyCookies, isSameOrigin, originRefused, refuse } from './request';
 
-/** Who may finish signing in: staff only on the desk, anyone on the member pages. */
-type Audience = 'staff' | 'members';
-
 /** The fields needed from both success and error replies. */
 async function readBody(response: Response): Promise<{ code?: string; user?: { role?: unknown } } | null> {
   return await response.json().catch(() => null);
 }
 
-async function signIn(request: Request, audience: Audience) {
+async function signIn(request: Request) {
   if (!isSameOrigin(request)) {
     return refuse('Sign in from the Triaxis site.', 403);
   }
@@ -27,11 +24,6 @@ async function signIn(request: Request, audience: Audience) {
       return refuse('Verify your email address before signing in.', 403);
     }
     return originRefused(request);
-  }
-
-  // A member's password opens no desk. The session cookie is withheld, so nothing is signed in.
-  if (response.ok && audience === 'staff' && !isStaffRole(body?.user?.role)) {
-    return refuse('This sign-in is for Triaxis staff. Members sign in at /sign-in.', 403);
   }
 
   if (response.status === 429) {
@@ -54,7 +46,7 @@ async function signIn(request: Request, audience: Audience) {
   }
 
   // Forward the cookies while keeping Better Auth's session token out of the JSON payload.
-  // `staff` tells the member sign-in form to open the desk instead of the member pages.
+  // The shared form uses the verified account's role to choose the destination.
   const signedIn = json({
     signedIn: true as const,
     staff: isStaffRole(body?.user?.role),
@@ -68,20 +60,12 @@ function validCredentials(email: unknown, password: unknown): email is string {
   return typeof email === 'string' && typeof password === 'string' && email.length <= 254 && password.length <= 128;
 }
 
-export function loginAnalyst(request: Request, email: string, password: string) {
-  if (!validCredentials(email, password)) {
-    return refuse('Enter a valid email and password.', 400);
-  }
-
-  return signIn(authRequest(request, '/api/auth/sign-in/email', { email, password }), 'staff');
-}
-
 export function loginMember(request: Request, email: string, password: string) {
   if (!validCredentials(email, password)) {
     return refuse('Enter a valid email and password.', 400);
   }
 
-  return signIn(authRequest(request, '/api/auth/sign-in/email', { email, password }), 'members');
+  return signIn(authRequest(request, '/api/auth/sign-in/email', { email, password }));
 }
 
 export async function closeSession(request: Request) {
