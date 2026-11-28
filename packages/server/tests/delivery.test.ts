@@ -77,18 +77,25 @@ async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
 }
 
 describe('SSR delivery', () => {
-  it('commits headers and the document head before request data settles', async () => {
+  // FINALIZE N1: `resolve` mode waits for all data anyway, so it answers once the render is done,
+  // and a render that fails can still answer 500.
+  it('answers in resolve mode once the render is done', async () => {
     const harness = createApp();
-    const response = await harness.app.fetch(new Request('https://app.test/'));
-    expect(response.status).toBe(200);
-
-    const reader = response.body!.getReader();
-    const head = await reader.read();
-    expect(decoder.decode(head.value)).toBe(PREFIX);
-    expect(harness.reports).toEqual([]);
+    let answered = false;
+    const pending = harness.app.fetch(new Request('https://app.test/')).then((response) => {
+      answered = true;
+      return response;
+    });
+    await waitFor(() => expect(harness.apiSignals).toHaveLength(1));
+    expect(answered).toBe(false);
 
     harness.release();
-    const rest = await readAll(reader);
+    const response = await pending;
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    const html = await readAll(reader);
+    expect(html.startsWith(PREFIX)).toBe(true);
+    const rest = html.slice(PREFIX.length);
     // The root by its component's key, then the numbered elements of the render (the compiler).
     expect(rest).toMatch(/^<!--aw:r:\.\/delivery-app\.tsx#App-->(?:<!--[^>]*-->)*<main>(?:<!--[^>]*-->)*<h1>/);
     expect(rest).toContain('Ada');
@@ -99,16 +106,43 @@ describe('SSR delivery', () => {
       .toEqual(['complete']));
   });
 
-  it('closes a document with an empty outlet when the body fails after commit', async () => {
+  it('answers 500 in resolve mode when the render fails, with an empty outlet the browser fills', async () => {
     const harness = createApp(app => app.ssr(fixture.serverModule.App, { deadline: 40 }));
     const response = await harness.app.fetch(new Request('https://app.test/'));
-    expect(response.status).toBe(200);
+    // Not 200: a crawler must not index an empty page. The document still comes, so the browser
+    // renders the page itself, as a component that needs the browser expects.
+    expect(response.status).toBe(500);
+    expect(response.headers.get('content-type')).toContain('text/html');
 
     const html = await response.text();
     expect(html).toBe(TEMPLATE.replace('<!--ssr-outlet-->', ''));
     expect(html).not.toContain('aw:r:');
     expect(harness.reports.map(report => report.outcome)).toEqual(['deadline']);
     expect(harness.apiSignals[0]!.aborted).toBe(true);
+  });
+
+  it('answers 500 in resolve mode when a component throws while rendering', async () => {
+    const throwing = await compileFixture('delivery-throws', `
+      export function App() {
+        const width = (globalThis as { window?: { innerWidth: number } }).window!.innerWidth;
+        return <main><p>{width}</p></main>;
+      }
+    `);
+    const harness = createApp(app => app.ssr(throwing.serverModule.App));
+    const response = await harness.app.fetch(new Request('https://app.test/'));
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe(TEMPLATE.replace('<!--ssr-outlet-->', ''));
+    expect(harness.reports.map(report => report.outcome)).toEqual(['error']);
+  });
+
+  it('keeps 200 in stream mode, where the head is sent before the render ends', async () => {
+    const harness = createApp(app => app.ssr(fixture.serverModule.App, { mode: 'stream', deadline: 40 }));
+    const response = await harness.app.fetch(new Request('https://app.test/'));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html.startsWith(PREFIX)).toBe(true);
+    expect(html.endsWith('</body>')).toBe(true);
+    await waitFor(() => expect(harness.reports.map(report => report.outcome)).toEqual(['deadline']));
   });
 
   it('shows a failed render where the page would have been, when a development host says how', async () => {
@@ -145,8 +179,19 @@ describe('SSR delivery', () => {
     } finally { console.error = original; }
   });
 
-  it('stops request-owned work when the client disconnects mid-stream', async () => {
+  it('stops request-owned work when the client leaves before a resolve-mode answer', async () => {
     const harness = createApp();
+    const leave = new AbortController();
+    const pending = harness.app.fetch(new Request('https://app.test/', { signal: leave.signal }));
+    await waitFor(() => expect(harness.apiSignals).toHaveLength(1));
+    leave.abort(new DOMException('client went away', 'AbortError'));
+    await pending;
+    expect(harness.apiSignals[0]!.aborted).toBe(true);
+    await waitFor(() => expect(harness.reports.map(report => report.outcome)).toEqual(['aborted']));
+  });
+
+  it('stops request-owned work when the client disconnects mid-stream', async () => {
+    const harness = createApp(app => app.ssr(fixture.serverModule.App, { mode: 'stream' }));
     const response = await harness.app.fetch(new Request('https://app.test/'));
     const reader = response.body!.getReader();
     await reader.read();

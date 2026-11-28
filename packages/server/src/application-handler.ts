@@ -407,6 +407,10 @@ async function renderPage<
   // client. Settle and validate the body before committing the response.
   const delivery = requestHtml || nativeForm !== undefined ? 'buffer' : policy.delivery ?? 'stream';
   const nonce = policy.nonce?.(context.request);
+  // A streamed page in `resolve` mode answers once its render has finished (FINALIZE N1, below),
+  // so a browser that leaves meanwhile must stop that render: it has no body to cancel yet. HEAD
+  // renders no body, so it answers after preparation as before.
+  const waitsForRender = delivery === 'stream' && (policy.mode ?? 'resolve') === 'resolve' && context.request.method !== 'HEAD';
   const renderOptions: RenderOptions = {
     mode: requestHtml || nativeForm !== undefined ? 'resolve' : policy.mode ?? 'resolve',
     markers,
@@ -418,6 +422,7 @@ async function renderPage<
     fetch: createServerFetch(router, context, options.fetch ?? globalThis.fetch),
     routedContext: context,
     ...(nativeForm === undefined ? {} : { nativeForm }),
+    ...(waitsForRender ? { signal: context.request.signal } : {}),
   };
   const started = performance.now();
   const report = (
@@ -484,12 +489,34 @@ async function renderPage<
     // The first render runs at once after preparation. One that fails sends the page with no
     // head tags of its own, and the stream reports the failure, as before head tags existed.
     const head = await application.head.catch(() => []);
-    application.ready.then(settled, (error: unknown) => {
-      report(failureOutcome(error, context.request), { error });
-    });
+    const prefix = withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce);
+    if (waitsForRender) {
+      // The page waits for all its data anyway, so it waits for its render too before answering
+      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
+      // crawler would index. The document still goes with it, its outlet empty, so the browser
+      // renders the page itself, as a component that needs the browser expects. Nothing waits on
+      // a reader here: only `stream` mode's regions do.
+      const failed = await application.ready.then(
+        (settlement) => { settled(settlement); return undefined; },
+        (error: unknown) => ({ error }),
+      );
+      if (failed !== undefined) {
+        report(failureOutcome(failed.error, context.request), { error: failed.error });
+        // The render is over; release its unread stream.
+        void application.stream.cancel().catch(() => {});
+        return htmlResponse(prefix + (developmentRenderFailure(failed.error, context.url) ?? '') + template.suffix, {
+          ...options.init,
+          status: 500,
+        });
+      }
+    } else {
+      application.ready.then(settled, (error: unknown) => {
+        report(failureOutcome(error, context.request), { error });
+      });
+    }
     return htmlResponse(
       composeDocumentStream({
-        prefix: withCspNonce(withPageHead(withRouteStyles(template.prefix, routeComponents, options.routeStyles), head), nonce),
+        prefix,
         body: application.stream,
         suffix: template.suffix,
         // Post-commit failure: leave the outlet empty so the client mounts

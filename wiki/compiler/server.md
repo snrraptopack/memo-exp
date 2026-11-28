@@ -728,6 +728,22 @@ whole compiled component, and its inputs are every path that component reads, te
   (`browser: 'bindings'` refused anything it would have to create), and it is a general delivery
   change, more work before the merge.
 
+## A render that fails
+
+`FINALIZE.md` N1 (2026-11-28). With the default `delivery: 'stream'` the head used to go out after
+route preparation, before the render, so a component that threw left an empty page with status
+200, which a crawler indexes. In `resolve` mode (the default) the page waits for all its data
+anyway, so `renderPage` (`application-handler.ts`) now waits for `ready` before answering: a
+failure answers **500 with the document**, its outlet empty (or Vite's overlay, through
+`developmentRenderFailure`), so the browser still renders the page, as a component that needs the
+browser expects. Waiting costs only the early CSS and JS fetch. The request's signal goes to the
+render while it waits, since there is no body yet for a leaving browser to cancel. `stream` and
+`shell` modes commit early as before; there a failure after the first byte keeps 200 and closes the
+document with an empty outlet. HEAD answers after preparation, without rendering. `buffer` still
+throws to the router (`onError` or a plain 500). Tests: `packages/server/tests/delivery.test.ts`;
+`packages/vite/tests/dev-recovery-browser.test.ts` (a page reading `window` answers 500 in
+development and still renders with the overlay, in Edge).
+
 ## Browser globals while rendering
 
 Folder: `features/browser-globals/`. The user asked (2026-11-26) for a compile-time warning when a
