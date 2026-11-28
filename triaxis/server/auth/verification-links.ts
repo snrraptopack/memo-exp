@@ -2,7 +2,7 @@ import { checkoutQuery, checkoutUrl } from '../../src/members/subscribe/checkout
 
 export function verificationDestination(value: unknown): string {
   if (typeof value !== 'string' || value.length > 256) return '/sign-in';
-  if (value === '/desk/sign-in' || /^\/analyst-invite\/[A-Za-z0-9_-]{43}$/.test(value)) return value;
+  if (/^\/analyst-invite\/[A-Za-z0-9_-]{43}$/.test(value)) return value;
 
   const [path, search] = value.split('?');
   if (path !== '/sign-in') return '/sign-in';

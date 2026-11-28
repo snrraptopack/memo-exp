@@ -1,7 +1,7 @@
 import { navigate } from '@auwla/router';
 import { signOut } from '#server-functions';
 
-export function SignOutForm({ destination }: { destination: '/' | '/desk/sign-in' }) {
+export function SignOutForm({ destination }: { destination: '/' | '/sign-in' }) {
   const form = $forms(async () => {
     await signOut();
 

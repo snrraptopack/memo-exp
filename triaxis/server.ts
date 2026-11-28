@@ -24,6 +24,7 @@ app.get('/readyz', async ({ services }) => {
 });
 
 app.use(protectPageResponses);
+app.get('/desk/sign-in', () => new Response(null, { status: 302, headers: { location: '/sign-in' } }));
 app.post('/webhooks/nowpayments', ({ request, services }) => {
   return receiveCryptoPayment(request, services.desk, services.cryptoCheckout);
 });

@@ -5,7 +5,7 @@ import { AuthSplit } from '../../auth/AuthSplit.auwla';
 import { PasswordField } from '../../auth/PasswordField.auwla';
 import { VerificationRequestForm } from '../../auth/verification/VerificationRequestForm.auwla';
 import { AuthForm } from '../../members/auth/AuthForm.auwla';
-import { DeskHeader } from '../layout/DeskHeader.auwla';
+import { PublicHeader } from '../../brand/PublicHeader.auwla';
 
 interface InviteFormProps {
   token: string;
@@ -79,7 +79,7 @@ export function AcceptAnalystInvitation() {
         <meta name="referrer" content="no-referrer" />
         <meta name="robots" content="noindex" />
       </head>
-      <DeskHeader slot="header" staff={null} />
+      <PublicHeader slot="header" />
       if (!invitation) {
         <p>"This invitation is no longer available. Ask a Triaxis admin for a new link."</p>
       } else if (invitation.accepted) {

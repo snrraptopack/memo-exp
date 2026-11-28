@@ -7,7 +7,7 @@ import { AnalystRoster } from './AnalystRoster.auwla';
 export function AnalystManagement() {
   const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
+    if (!staff) return redirectRoute('/sign-in');
     if (staff.role !== 'admin') return redirectRoute('/desk');
     return staff;
   });

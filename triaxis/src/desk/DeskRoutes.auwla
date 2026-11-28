@@ -1,11 +1,10 @@
 import { redirectRoute } from '@auwla/router';
 import { Group } from '@auwla/data';
 import { watchDeskAnalyses, watchDeskPayments, watchMyDrafts } from '#server-functions';
-import { authConfigured, getAnalyst } from '#server/auth/auth';
+import { getAnalyst } from '#server/auth/auth';
 import { loadAnalysis } from '#server/desk/analyses';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
 import { PaymentsBoard } from './payments/PaymentsBoard.auwla';
-import { SignInPage } from './auth/SignInPage.auwla';
 import { AnalysesBoard } from './board/AnalysesBoard.auwla';
 import { AnalysisEditor } from './draft/AnalysisEditor.auwla';
 import { DraftsBoard } from './draft/DraftsBoard.auwla';
@@ -37,7 +36,7 @@ import type { AnalysisDetail } from './analysis';
 export function AnalystDesk() {
   const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
+    if (!staff) return redirectRoute('/sign-in');
     return staff;
   });
   const desk = watchDeskAnalyses();
@@ -51,7 +50,7 @@ export function AnalystDesk() {
         if (desk) {
           <AnalysesBoard staff=staff analyses={desk.analyses} authors={desk.authors} />
         } else {
-          <a route-to="/desk/sign-in">"Sign in to see analyses"</a>
+          <a route-to="/sign-in">"Sign in to see analyses"</a>
         }
       </Group>
     </DeskShell>
@@ -61,7 +60,7 @@ export function AnalystDesk() {
 export function AnalystDrafts() {
   const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
+    if (!staff) return redirectRoute('/sign-in');
     return staff;
   });
   const drafts = watchMyDrafts();
@@ -75,7 +74,7 @@ export function AnalystDrafts() {
         if (drafts) {
           <DraftsBoard drafts=drafts />
         } else {
-          <a route-to="/desk/sign-in">"Sign in to see your drafts"</a>
+          <a route-to="/sign-in">"Sign in to see your drafts"</a>
         }
       </Group>
     </DeskShell>
@@ -95,7 +94,7 @@ function analysisTitle(analysis: AnalysisDetail | null): string {
 export function AnalysisPage() {
   const page = $routed(async ({ request, params }) => {
     const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
+    if (!staff) return redirectRoute('/sign-in');
     return { staff, analysis: loadAnalysis(Number(params.id)) };
   });
 
@@ -121,7 +120,7 @@ export function AnalysisPage() {
 export function PaymentsPage() {
   const staff = $routed(async ({ request }) => {
     const staff = await getAnalyst(request);
-    if (!staff) return redirectRoute('/desk/sign-in');
+    if (!staff) return redirectRoute('/sign-in');
     if (staff.role !== 'admin') return redirectRoute('/desk');
     return staff;
   });
@@ -140,21 +139,5 @@ export function PaymentsPage() {
         }
       </Group>
     </DeskShell>
-  );
-}
-
-export function DeskSignIn() {
-  const enabled = $routed(async ({ request }) => {
-    if (await getAnalyst(request)) return redirectRoute('/desk');
-    return authConfigured();
-  });
-
-  return (
-    <>
-      <head>
-        <title>"Staff sign in · Triaxis"</title>
-      </head>
-      <SignInPage enabled=enabled />
-    </>
   );
 }

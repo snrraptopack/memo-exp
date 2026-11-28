@@ -20,14 +20,14 @@ await migration.runMigrations();
 const existing = accountByEmail(email);
 
 if (existing?.role === 'admin') {
-  console.log('The admin account already exists. Use Forgot password on /desk/sign-in if you need access.');
+  console.log('The admin account already exists. Use Forgot password on /sign-in if you need access.');
 } else if (existing) {
   if (!requestedEmail) throw new Error('An account already uses this email. Pass it explicitly to auth:setup to make it an admin.');
   await prepareExistingOwner(email);
-  console.log('Prepared the admin account. Use Forgot password on /desk/sign-in to claim it by email.');
+  console.log('Prepared the admin account. Use Forgot password on /sign-in to claim it by email.');
 } else {
   await auth.api.createUser({
     body: { email, password: password ?? temporaryOwnerPassword(), name: 'Triaxis Admin', role: 'admin' },
   });
-  console.log('Created the admin account. Use Forgot password on /desk/sign-in to claim it by email.');
+  console.log('Created the admin account. Use Forgot password on /sign-in to claim it by email.');
 }

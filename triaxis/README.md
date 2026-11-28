@@ -23,9 +23,9 @@ bun run --cwd triaxis auth:setup owner@example.com
 bun run --cwd triaxis dev
 ```
 
-The setup command applies Better Auth's SQLite migrations. Passing an email explicitly provisions that address as an admin. If the address belongs to an existing member, setup replaces its old password, revokes previous sessions and resets, and requires the inbox owner to claim the account. Open **Forgot password?** on `/desk/sign-in` and request a link to set a password and verify the address. Sign in and use **Invitations** on the desk to invite analysts by email.
+The setup command applies Better Auth's SQLite migrations. Passing an email explicitly provisions that address as an admin. If the address belongs to an existing member, setup replaces its old password, revokes previous sessions and resets, and requires the inbox owner to claim the account. Open **Forgot password?** on `/sign-in` and request a link to set a password and verify the address. Sign in and use **Analysts** on the desk to invite analysts by email.
 
-Sign-in and sign-out use typed server functions in `server/functions/auth/session.ts`. Better Auth manages password hashing and session cookies. Staff have the `admin` or `analyst` role, declared in `server/auth/auth.ts`.
+Everyone signs in at `/sign-in`. Verified `admin` and `analyst` accounts open the desk. Members go to their signals or, if they picked a plan, to checkout. Sign-in and sign-out use typed server functions in `server/functions/auth/session.ts`. Better Auth manages password hashing and session cookies.
 
 ### Analyses
 
@@ -43,7 +43,7 @@ Desk components are grouped under `src/desk/auth`, `src/desk/layout`, `src/desk/
 
 Visitors see the plans before making an account, on `/pricing` and in the landing page's Plans section. Choosing one carries it as `?plan=` through sign-up (or sign-in) straight to checkout, with that plan already picked.
 
-Visitors create an account at `/sign-up` and verify their email before signing in at `/sign-in`. Account recovery is available from the member and staff sign-in pages. Better Auth trusts `BETTER_AUTH_URL`, both `127.0.0.1` and `localhost` on the configured port locally, and any origins in `BETTER_AUTH_TRUSTED_ORIGINS`. New member accounts start with the `user` role. Staff who sign in on the member page go to the desk. Admins hold every axis and `/subscribe` sends them to `/signals`.
+Visitors create an account at `/sign-up` and verify their email before signing in. Account recovery is available from `/sign-in`. Better Auth trusts `BETTER_AUTH_URL`, both `127.0.0.1` and `localhost` on the configured port locally, and any origins in `BETTER_AUTH_TRUSTED_ORIGINS`. New member accounts start with the `user` role. Admins hold every axis and `/subscribe` sends them to `/signals`.
 
 `/subscribe` sells the plans in `src/members/plans.ts`. Members can buy one axis for 1 month ($35) or all three axes for 3 months ($100). NOWPayments hosts the crypto checkout and displays the available coins and networks. Returning from checkout shows its status. Access starts after Triaxis verifies the signed webhook and confirms the invoice and payment amount through the provider API. The status updates live, and admins see confirmed payments at `/desk/payments`.
 

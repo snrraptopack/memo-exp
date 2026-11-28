@@ -1,7 +1,7 @@
 import './home/motion.auwla';
 import { VerifyEmailPage } from './auth/verification/VerifyEmailPage.auwla';
 import { PasswordResetPage, PasswordResetRequestPage } from './auth/recovery/PasswordResetPages.auwla';
-import { AnalysisPage, AnalystDesk, AnalystDrafts, DeskSignIn, PaymentsPage } from './desk/DeskRoutes.auwla';
+import { AnalysisPage, AnalystDesk, AnalystDrafts, PaymentsPage } from './desk/DeskRoutes.auwla';
 import { AnalystManagement } from './desk/analysts/AnalystManagement.auwla';
 import { AcceptAnalystInvitation } from './desk/invitations/AcceptAnalystInvitation.auwla';
 import { MarketHome } from './home/MarketHome.auwla';
@@ -19,7 +19,6 @@ export function App() {
       <PaymentsPage route="/desk/payments" />
       <AnalystManagement route="/desk/invitations" />
       <AcceptAnalystInvitation route="/analyst-invite/:token" />
-      <DeskSignIn route="/desk/sign-in" />
       <PricingRoute route="/pricing" />
       <MemberSignIn route="/sign-in" />
       <MemberSignUp route="/sign-up" />
