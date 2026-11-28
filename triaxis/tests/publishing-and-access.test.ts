@@ -8,9 +8,7 @@ import { createAnalysis, deleteAnalysisDraft, listAnalysisDrafts, listPublishedA
 import { changeSignalAvailability } from '../server/desk/availability';
 import { accessFor, signalsFor } from '../server/members/access';
 import { readFeed } from '../server/members/feed';
-import { submitPayment } from '../server/payments/claims';
-import { decidePayment } from '../server/payments/review';
-import { subscriptionExpiries } from '../server/members/subscriptions';
+import { extendAccess, subscriptionExpiries } from '../server/members/subscriptions';
 import type { StaffMember } from '../src/desk/analysis';
 import { emptyFields } from '../src/desk/draft/model/signal-fields';
 
@@ -95,35 +93,11 @@ test('saved numbered targets can be read and published', () => {
   expect(publishAnalysis(id, 1, analyst)).toHaveProperty('status', 'posted');
 });
 
-test('one reference can grant access once and renewals extend only the purchased axis', () => {
-  const first = submitPayment(member.id, 'single-1m', 'forex', 'bank', 'BANK-123');
-  if (!('id' in first)) throw new Error('Expected a pending payment');
-  expect(submitPayment(member.id, 'single-1m', 'forex', 'bank', ' BANK-123 ')).toHaveProperty('status', 409);
-  const other = submitPayment('other', 'single-1m', 'forex', 'bank', 'BANK-123');
-  if (!('id' in other)) throw new Error('Expected a pending payment');
-
-  expect(decidePayment(first.id, 'approved', analyst)).toHaveProperty('status', 403);
-  expect(decidePayment(first.id, 'approved', admin)).toHaveProperty('status', 'approved');
-  expect(decidePayment(first.id, 'approved', admin)).toHaveProperty('status', 409);
-  expect(decidePayment(other.id, 'approved', admin)).toHaveProperty('status', 409);
-  expect(decidePayment(other.id, 'rejected', admin)).toHaveProperty('status', 'rejected');
-  expect(subscriptionExpiries('other').size).toBe(0);
-
-  const expiry = subscriptionExpiries(member.id).get('forex');
-  expect(expiry).toBeString();
-  const renewal = submitPayment(member.id, 'single-1m', 'forex', 'bank', 'BANK-124');
-  if (!('id' in renewal)) throw new Error('Expected a pending renewal');
-  expect(decidePayment(renewal.id, 'approved', admin)).toHaveProperty('status', 'approved');
-  expect(subscriptionExpiries(member.id).get('forex')! > expiry!).toBe(true);
-  expect(subscriptionExpiries(member.id, '2100-01-01T00:00:00.000Z').size).toBe(0);
-  expect(accessFor({ member, role: 'user' }).filter(axis => axis.active).map(axis => axis.axis)).toEqual(['forex']);
-});
-
 test('the feed shows published signals only for the member’s axes', () => {
   const reader = { ...member, id: 'reader' };
-  const payment = submitPayment(reader.id, 'single-1m', 'forex', 'bank', 'BANK-FEED');
-  if (!('id' in payment)) throw new Error('Expected a pending payment');
-  expect(decidePayment(payment.id, 'approved', admin)).toHaveProperty('status', 'approved');
+  triaxisDatabase().transaction(database => {
+    extendAccess(database, { id: 1, userId: reader.id, axes: ['forex'], months: 1 }, new Date().toISOString());
+  });
 
   const { id } = createAnalysis(analyst);
   saveAnalysis(id, 1, pricedDraft, analyst);

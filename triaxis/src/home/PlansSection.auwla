@@ -105,7 +105,7 @@ export function PlansSection({ member }: { member: boolean }) {
       </div>
       <div class="layout">
         <p class="note reveal">
-          "Pay by bank transfer, mobile money or USDT. Your signals open as soon as your payment is confirmed."
+          "Pay with crypto. Your signals open as soon as your payment is confirmed."
           <a href="/pricing">"How paying works →"</a>
         </p>
         <ul class="cards" aria-label="Plans">

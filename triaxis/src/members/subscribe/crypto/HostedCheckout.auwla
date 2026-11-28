@@ -1,0 +1,55 @@
+import type { readHostedCheckout } from '#server/payments/crypto/hosted';
+import { axisLabel, monthsText } from '../../plans';
+
+type Checkout = NonNullable<ReturnType<typeof readHostedCheckout>>;
+
+<style>
+  .checkout {
+    max-width: 40rem;
+    padding: clamp(1.5rem, 4vw, 3rem);
+    border: 1px solid var(--desk-rule);
+    border-radius: 1rem;
+    background: var(--desk-surface);
+  }
+
+  .checkout h1 {
+    margin: 0 0 1rem;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 400;
+    letter-spacing: -.06em;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    margin-top: 1.5rem;
+  }
+</style>
+
+export function HostedCheckout({ checkout }: { checkout: Checkout }) {
+  return (
+    <section class="checkout" aria-labelledby="crypto-heading">
+      <h1 id="crypto-heading">"Crypto checkout"</h1>
+      <p>"${checkout.price} USD · {checkout.axes.map(axisLabel).join(', ')} · {monthsText(checkout.months)}"</p>
+      if (checkout.sandbox) {
+        <p>"Test checkout. Use simulated payments only."</p>
+      }
+      <div aria-live="polite">
+        if (checkout.paid) {
+          <p>"Payment confirmed. Your access is active."</p>
+        } else {
+          <p>"NOWPayments will show the available coins and networks. This page updates when the payment is confirmed."</p>
+        }
+      </div>
+      <div class="actions">
+        if (checkout.paid) {
+          <a class="desk-button" route-to="/signals">"View your signals"</a>
+        } else {
+          <a class="desk-button" href={checkout.checkoutUrl} rel="noreferrer">"Continue to NOWPayments"</a>
+        }
+        <a class="desk-button desk-button--quiet" route-to="/subscribe">"Back to plans"</a>
+      </div>
+    </section>
+  );
+}

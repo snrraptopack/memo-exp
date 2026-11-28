@@ -63,8 +63,7 @@ export function triaxisDatabase() {
 
     CREATE INDEX IF NOT EXISTS analyses_by_update ON analyses (updated_at DESC);
 
-    -- A member's claim of payment for a plan. An admin decides it once: approving it adds
-    -- the plan's time to each axis it covers (subscriptions below).
+    -- Payment ledger. A confirmed checkout adds the plan's time to each axis it covers.
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id TEXT NOT NULL,
@@ -84,30 +83,22 @@ export function triaxisDatabase() {
     CREATE INDEX IF NOT EXISTS payments_by_user ON payments (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS payments_by_reference ON payments (method, reference, status);
 
-    CREATE TABLE IF NOT EXISTS crypto_invoices (
+    CREATE TABLE IF NOT EXISTS hosted_checkouts (
       id TEXT PRIMARY KEY NOT NULL,
       user_id TEXT NOT NULL,
       plan_id TEXT NOT NULL,
       axes TEXT NOT NULL,
       months INTEGER NOT NULL,
       price INTEGER NOT NULL,
-      wallet TEXT NOT NULL,
-      amount_units INTEGER NOT NULL,
-      created_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('open', 'checking', 'rejected', 'paid')),
-      message TEXT,
-      hash TEXT,
-      log_index INTEGER,
-      next_check_at INTEGER,
-      stop_checking_at INTEGER,
-      payment_id INTEGER REFERENCES payments (id),
-      UNIQUE (wallet, amount_units),
-      UNIQUE (hash, log_index)
+      sandbox INTEGER NOT NULL CHECK (sandbox IN (0, 1)),
+      invoice_id TEXT UNIQUE,
+      invoice_url TEXT,
+      created_at TEXT NOT NULL,
+      provider_payment_id TEXT UNIQUE,
+      payment_id INTEGER REFERENCES payments (id)
     ) STRICT;
 
-    CREATE INDEX IF NOT EXISTS crypto_invoices_by_member ON crypto_invoices (user_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS crypto_invoices_by_check ON crypto_invoices (status, next_check_at);
+    CREATE INDEX IF NOT EXISTS hosted_checkouts_by_member ON hosted_checkouts (user_id, created_at DESC);
 
     -- One stretch of access to one axis. A member holds an axis while any of their rows covers
     -- the present moment. A renewal starts where the current stretch ends, so time is added on

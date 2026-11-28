@@ -36,9 +36,8 @@ export interface PaymentSummary {
 }
 
 /** A payment on the desk's payments page, with who paid. */
-export interface PaymentForReview extends PaymentSummary {
+export interface DeskPayment extends PaymentSummary {
   member: { id: string; name: string; email: string };
-  decidedBy: string | null;
 }
 
 export interface MemberBilling {
@@ -47,7 +46,7 @@ export interface MemberBilling {
   checkouts: { id: string; axes: string[]; months: number }[];
 }
 
-export interface MemberFeed extends Pick<MemberBilling, 'access' | 'payments'> {
+export interface MemberFeed extends Pick<MemberBilling, 'access'> {
   /** Posted signals on the axes the member holds, newest first. Locked axes contribute none. */
   signals: PublishedSignal[];
 }

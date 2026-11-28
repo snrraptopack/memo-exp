@@ -4,7 +4,7 @@ import { watchCryptoCheckout } from '#server-functions';
 import { getMember } from '#server/members/access';
 import { LoadingSection, RequestFailure } from '../../../shared/ui/LiveSection.auwla';
 import { MemberShell } from '../../layout/MemberShell.auwla';
-import { CryptoCheckout } from './CryptoCheckout.auwla';
+import { HostedCheckout } from './HostedCheckout.auwla';
 
 export function CryptoCheckoutRoute() {
   const page = $routed(async ({ request, params }) => {
@@ -18,11 +18,11 @@ export function CryptoCheckoutRoute() {
   return (
     <MemberShell member={page.member}>
       <head>
-        <title>"USDT checkout · Triaxis"</title>
+        <title>"Crypto checkout · Triaxis"</title>
       </head>
       <Group suspend pending=LoadingSection error=RequestFailure>
         if (checkout) {
-          <CryptoCheckout checkout=checkout />
+          <HostedCheckout checkout=checkout />
         } else {
           <p role="alert">"This checkout could not be found. Sign in with the account that opened it."</p>
           <a class="desk-button" route-to="/subscribe">"Back to plans"</a>

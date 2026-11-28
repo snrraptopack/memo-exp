@@ -63,20 +63,6 @@ export function axisLabel(axis: string): string {
   return axis;
 }
 
-/** How a member pays in version 1. An admin confirms each payment by hand. */
-export const paymentMethods = [
-  { id: 'bank', label: 'Bank transfer' },
-  { id: 'mobile_money', label: 'Mobile money' },
-  { id: 'usdt', label: 'USDT' },
-] as const;
-
-export type PaymentMethod = (typeof paymentMethods)[number]['id'];
-
-export function isPaymentMethod(value: string): value is PaymentMethod {
-  return paymentMethods.some(method => method.id === value);
-}
-
 export function paymentMethodLabel(value: string): string {
-  if (value === 'usdt_tron') return 'USDT on TRON';
-  return paymentMethods.find(method => method.id === value)?.label ?? value;
+  return value === 'nowpayments' ? 'Crypto' : value;
 }

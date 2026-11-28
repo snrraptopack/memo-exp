@@ -190,7 +190,7 @@ export function PricingPage({ member, plans }: { member: Member | null; plans: P
           <h2 id="how-heading">"How paying works"</h2>
           <ol class="steps">
             <li><strong>"Choose a plan"</strong> <span>"Create your account, then pick one axis or all three."</span></li>
-            <li><strong>"Pay your way"</strong> <span>"Bank transfer, mobile money or USDT, using the details shown at checkout."</span></li>
+            <li><strong>"Pay with crypto"</strong> <span>"Choose an available coin and network at checkout."</span></li>
             <li><strong>"Send the reference"</strong> <span>"We match it to your payment, and your signals open as soon as it is confirmed."</span></li>
           </ol>
         </section>

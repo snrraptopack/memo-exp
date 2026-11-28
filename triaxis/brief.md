@@ -165,7 +165,7 @@ A member buys access to **one axis** or **all three**. Access to an axis is what
 
 **Enforcement.** Every request for a signal, card or trade setting checks the member's active subscriptions on the server, never only in the screen. A locked axis shows an upgrade button. When access ends, that axis locks and the member's auto-trading on it stops. Remind members 3 days before expiry by email and push notification. **Optional** **Telegram:** if the owner later wants Telegram alerts, use one private channel per axis with single-use invite links that expire within an hour, and automatic removal at expiry. Treat it as an add-on.
 
-**Payments.** Version 1: the member pays by bank, mobile money or USDT, submits a reference, and an admin taps Approve or Reject. A payment can be decided once only. Version 2: automatic payment confirmation through a payment provider's webhook, so no admin tap is needed.
+**Payments.** The member buys the plan through a hosted crypto checkout. A verified payment confirms the checkout once and extends the chosen access. The desk shows confirmed payments.
 
 **Data to store (minimum):**
 
@@ -266,7 +266,7 @@ Members use a web app and, if approved (section 11), iOS and Android apps with t
 | Card templates | Signal, rejected, draft and result cards rendered to PNG |
 | Exchange layer | ccxt adapter for Binance, Bybit, OKX, Bitget, KuCoin, plus a paper (simulated) exchange |
 | Trade executor | Runs a crypto signal across eligible members, handles skips and failures, moves stops to break-even |
-| Subscriptions | Plans, stacking renewals, lifetime admins, manual payment approval |
+| Subscriptions | Plans, stacking renewals, lifetime admins, hosted crypto checkout |
 | Key storage | Encrypted storage of exchange keys |
 | Telegram bot | A reference for the signal desk flow. Not needed for the app itself, only for optional Telegram alerts |
 
@@ -375,7 +375,7 @@ The developer cannot finish these without an answer. Build each as a setting whe
 | --- | --- |
 | Price to upgrade from one axis to all three | Members will ask on day one |
 | Affiliate commission: percentage or flat, one-time or on every renewal, hold period, minimum payout, payout method | Drives the commission ledger and the owner's margin |
-| Payment methods: bank, mobile money, USDT, card, and which provider | Decides whether payments can be confirmed automatically |
+| Crypto settlement wallet and supported networks | Set in the NOWPayments merchant account |
 | Refund policy | Affects commission reversals and access removal |
 | Which exchange to launch auto-trading on first | Each exchange needs its own testnet round |
 | Launch signals first and auto-trading later, or both together | Auto-trading carries the legal and security risk in section 9. Launching signals first lowers the risk |
