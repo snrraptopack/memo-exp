@@ -132,6 +132,16 @@ sends on it (a 502). Tests: `packages/server/tests/request-timeout.test.ts`,
 `compiler/src/server/delivery.test.ts` (431 by default, the entry's `maxHeaderSize` and
 `keepAliveTimeout`).
 
+**Typed `error()` bodies** (`FINALIZE.md` N2, 2026-11-28). `error<TData>(data, init)` returns
+`ErrorResponse<TData>`, the body's type held in the type-only marker. For a function a form can submit
+to, the barrel adds `ServerFunctionErrors<__awErrorData<…>>` (`@auwla/data`), the union of the
+function's `error()` bodies through `Jsonified`; `$forms` infers it as `TError`, so a submit error is
+`{ kind: 'submit', message, status?, data?: TError, cause? }`. At runtime a refused call's
+`RequestError` gives `status` and `data`, and the native-form path (`native-forms.ts`) puts the same
+two in the page's form state. A function with no `error()` gives `data?: never`; a plain action keeps
+`unknown`. Tests: `packages/server/tests/form-errors.types.ts` (types), `form-error-data.test.ts`
+(`packages/data`), `native-form-errors.test.ts`, and `compiler/src/server/functions.test.ts`.
+
 **What JSON can't carry** (`FINALIZE.md` D6). Results: the barrel types a result as `Jsonified<T>`
 (a `Date` is a `string` in the browser), and in development a result JSON would send without part of
 it (a `Map`, a `Set`, a file, a function, a class whose getters hold the data) fails, naming the

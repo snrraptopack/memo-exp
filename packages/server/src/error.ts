@@ -1,15 +1,18 @@
-/** Type-only marker: an HTTP failure is not a successful client result. */
+/** Type-only marker: an HTTP failure is not a successful client result. It carries its body's type. */
 declare const errorResponseType: unique symbol;
 
-export type ErrorResponse = Response & {
-  readonly [errorResponseType]: true;
+export type ErrorResponse<TData = unknown> = Response & {
+  readonly [errorResponseType]: TData;
 };
 
-/** Return an expected HTTP failure. Use `return error(...)` in handlers. */
-export function error(data: unknown, init: ResponseInit & { status: number }): ErrorResponse {
+/**
+ * Return an expected HTTP failure. Use `return error(...)` in handlers. Its body reaches the browser
+ * typed: a form shows it in `form.errors`, as `data` (`#server-functions`, FINALIZE N2).
+ */
+export function error<TData>(data: TData, init: ResponseInit & { status: number }): ErrorResponse<TData> {
   const status = init?.status;
   if (!Number.isInteger(status) || status < 400 || status > 599) {
     throw new RangeError('error() requires an HTTP status between 400 and 599');
   }
-  return Response.json(data, init) as ErrorResponse;
+  return Response.json(data, init) as ErrorResponse<TData>;
 }

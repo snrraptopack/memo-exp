@@ -103,7 +103,8 @@ export async function submitNativeForm(
   const message = typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
     ? body.message
     : `Request failed with status ${result.status}`;
-  const errors = result.ok ? [] : issues?.length ? issues : [{ kind: 'submit' as const, message }];
+  // The body of an `error()` goes with it, as it does when the browser submits (`@auwla/data` forms).
+  const errors = result.ok ? [] : issues?.length ? issues : [{ kind: 'submit' as const, message, status: result.status, data: body }];
   if (instance === undefined) {
     const errorHeaders = new Headers({
       'content-type': 'text/plain; charset=utf-8',

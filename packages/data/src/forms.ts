@@ -16,20 +16,33 @@ import type {
   TrackedValue,
 } from './types';
 
-export type FormError =
+/**
+ * What went wrong with a submission. `parse`: the input failed a schema, at `path`. `submit`: the
+ * call failed; when a server function answered with `error(data, { status })`, `data` is that body,
+ * typed from the function (FINALIZE N2), and `status` its status.
+ */
+export type FormError<TData = unknown> =
   | { readonly kind: 'parse'; readonly message: string; readonly path?: readonly PropertyKey[] }
-  | { readonly kind: 'submit'; readonly message: string; readonly cause?: unknown };
+  | { readonly kind: 'submit'; readonly message: string; readonly status?: number; readonly data?: TData; readonly cause?: unknown };
 
-export interface FormSource<TResult> {
+export interface FormSource<TResult, TError = unknown> {
   readonly pending: boolean;
-  readonly errors: readonly FormError[];
+  readonly errors: readonly FormError<TError>[];
   readonly hasResult: boolean;
   readonly result: TResult | undefined;
   submit(input: SubmitEvent | FormData): void;
 }
 
-export interface ServerFormSource<TResult> extends FormSource<TResult>, NativeFormAction {
+export interface ServerFormSource<TResult, TError = unknown> extends FormSource<TResult, TError>, NativeFormAction {
   readonly values: Readonly<Record<string, string | undefined>>;
+}
+
+/**
+ * Type-only: the bodies a server function can pass to `error()`, which `#server-functions` puts on
+ * each function a form can submit to, for `$forms` to type `form.errors`.
+ */
+export interface ServerFunctionErrors<TError> {
+  readonly '~error'?: TError;
 }
 
 export type FormTracker<TResult> = Pick<
@@ -254,7 +267,9 @@ function createForm<TFields, TResult>(
             return;
           }
         }
-        fail({ kind: 'submit', message: message(cause), cause });
+        fail(cause instanceof RequestError
+          ? { kind: 'submit', message: message(cause), status: cause.status ?? undefined, data: cause.data, cause }
+          : { kind: 'submit', message: message(cause), cause });
       }
     };
     void run();
@@ -272,9 +287,9 @@ function createForm<TFields, TResult>(
   return form;
 }
 
-export function $forms<TResult>(
-  action: NativeFormAction & ((...args: never[]) => Promise<TResult>),
-): ServerFormSource<TResult>;
+export function $forms<TResult, TError = unknown>(
+  action: NativeFormAction & ((...args: never[]) => Promise<TResult>) & ServerFunctionErrors<TError>,
+): ServerFormSource<TResult, TError>;
 export function $forms<TResult>(
   action: (fields: FormData) => ResolvedValue<TResult>,
 ): FormSource<TResult>;

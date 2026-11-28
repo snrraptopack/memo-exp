@@ -5,5 +5,5 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["tests/define.types.ts", "tests/jsonified.types.ts"]
+  "include": ["tests/define.types.ts", "tests/jsonified.types.ts", "tests/form-errors.types.ts"]
 }
