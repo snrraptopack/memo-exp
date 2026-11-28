@@ -106,6 +106,23 @@ describe('server functions', () => {
     expect(serverFunctionClient(analyzed('server/functions/users.ts'))).not.toContain('__aw_args');
   });
 
+  // FINALIZE P6: served below a path, the browser calls the endpoints below it too.
+  it('set the base in the browser for an application served below a path, and only then', () => {
+    const plain = serverFunctionClient(analyzed('server/functions/users.ts'));
+    const below = serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { base: '/app/' });
+    expect(below).toBe([
+      'import { $fetch as __aw_fetch } from "@auwla/data";',
+      'import { setServerBasePath as __aw_base } from "@auwla/data/internal";',
+      '__aw_base("/app");',
+      ...plain.split('\n').slice(1),
+    ].join('\n'));
+    // The paths stay the functions' names.
+    expect(below).toContain('__aw_fetch("/_fn/users/createUser"');
+    for (const base of ['/', './', 'https://cdn.test/app/']) {
+      expect(serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { base })).toBe(plain);
+    }
+  });
+
   it('declare the barrel: a GET returns a resolved value, any other method a promise', () => {
     const declarations = serverFunctionDeclarations([analyzed('server/functions/users.ts')], (moduleId) => `../${moduleId.replace(/\.tsx?$/, '.js')}`);
     expect(declarations).toContain('import type * as __aw_impl_0 from "../server/functions/users.js";');

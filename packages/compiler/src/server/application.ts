@@ -168,7 +168,7 @@ export function createApplication(options: ApplicationOptions): Application {
       modules.push({ path, module });
       if (!isMiddlewareFile(path) && module.functions.length > 0) {
         // A dev server's build (`hot`) checks each call's arguments: JSON drops a file unannounced.
-        facades.set(facadePath(functionsFolder, path, languages), serverFunctionClient(module, undefined, { checkArguments: compile.hot === true }));
+        facades.set(facadePath(functionsFolder, path, languages), serverFunctionClient(module, undefined, { checkArguments: compile.hot === true, base: compile.base }));
       }
       // Server pages (`page-build.ts`): only a module that returns markup or names `page`.
       const hasMarkup = module.functions.some((fn) => fn.page === true);
@@ -540,6 +540,7 @@ ${socketImport}const __aw_integration = {
   document: (request) => __aw_delivery.document?.(request),
   assets: (request, platform) => __aw_delivery.assets?.(request, platform),
   routeStyles: __aw_delivery.routeStyles,
+  base: __aw_delivery.base,
 };
 ${serve}
 `;

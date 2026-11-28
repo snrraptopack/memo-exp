@@ -36,6 +36,7 @@ import {
   type PreparedRequestBody,
   resolveRequestURL,
 } from './request';
+import { fetchBelowBase } from './server-base';
 import type { fetchTransferIdentity } from './request-transfer';
 import type {
   FetchCache,
@@ -1000,7 +1001,8 @@ export function createFetchEnvironment(
       if (implementation === undefined) {
         throw new Error('No fetch implementation is available');
       }
-      return implementation;
+      // The browser sends the server's own endpoints below the application's base (`server-base.ts`).
+      return fetchBelowBase(implementation);
     },
   };
 }

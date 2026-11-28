@@ -32,6 +32,7 @@ export { ownedSourceEffect } from './source-effects';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';
 export { createSocketConnection } from './socket';
+export { setServerBasePath } from './server-base';
 export { createPageSource } from './page-source';
 export { applyLivePatch, LIVE_PATCH_MAX_DEPTH, LIVE_PATCH_MAX_OPERATIONS } from './live-patch';
 export type { LiveJsonValue, LivePatchOperation } from './live-patch';

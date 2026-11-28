@@ -1,5 +1,5 @@
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
-import { getActiveRouteRuntime } from './active-runtime';
+import { applicationBasePrefix, getActiveRouteRuntime } from './active-runtime';
 import {installRoutePreparationRunner, installRouteModuleLoader, prepareRoutedMatches,
   type RoutePreparationTransaction} from './preparation-capability';
 import {prepareRouteModules} from './route-modules';
@@ -195,7 +195,8 @@ async function invokeBrowserServerPreparation(
   key: string,
   input: RoutedPreparationInput,
 ): Promise<RoutedPreparationOutcome> {
-  const response = await fetch(ROUTED_ENDPOINT, {
+  // Below the application's base, where a proxy that serves only the base sends it to the server.
+  const response = await fetch(applicationBasePrefix() + ROUTED_ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({

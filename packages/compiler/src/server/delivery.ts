@@ -43,8 +43,10 @@ export function deliveryModule(options: DeliveryOptions): string {
     ...(options.base === undefined ? {} : { base: options.base }),
     ...(options.assetsDir === undefined ? {} : { assetsDir: options.assetsDir }),
   });
-  // The page links the styles of the lazily loaded routes it renders (`route-styles.ts`).
-  const routeStyles = options.routeStyles === undefined ? '' : `\n  routeStyles: ${JSON.stringify(options.routeStyles)},`;
+  // The page links the styles of the lazily loaded routes it renders (`route-styles.ts`), and the
+  // server takes the base off its own endpoints.
+  const extras = (options.routeStyles === undefined ? '' : `\n  routeStyles: ${JSON.stringify(options.routeStyles)},`)
+    + serverBase(options.base);
   if (options.runtime === 'cloudflare') {
     const binding = JSON.stringify(options.assetsBinding ?? 'ASSETS');
     return `import { env } from 'cloudflare:workers';
@@ -52,7 +54,7 @@ import { createAssetHandler } from '@auwla/adapters/cloudflare';
 const page = ${page};
 export default {
   document: () => page,
-  assets: createAssetHandler(() => env[${binding}], ${assetOptions}),${routeStyles}
+  assets: createAssetHandler(() => env[${binding}], ${assetOptions}),${extras}
 };
 `;
   }
@@ -61,9 +63,20 @@ export default {
 const page = ${page};
 export default {
   document: () => page,
-  assets: createAssetHandler(new URL(${root}, import.meta.url), ${assetOptions}),${routeStyles}
+  assets: createAssetHandler(new URL(${root}, import.meta.url), ${assetOptions}),${extras}
 };
 `;
+}
+
+/**
+ * The path the application is served below (`/app`, from a `base` of `/app/`), which the server
+ * takes off its own endpoints' paths (`/app/_fn/…`, FINALIZE P6). Nothing for `/`, `./` or a URL:
+ * those only place assets.
+ */
+function serverBase(base: string | undefined): string {
+  if (base === undefined || !base.startsWith('/')) return '';
+  const trimmed = base.replace(/\/+$/, '');
+  return trimmed === '' ? '' : `\n  base: ${JSON.stringify(trimmed)},`;
 }
 
 /**

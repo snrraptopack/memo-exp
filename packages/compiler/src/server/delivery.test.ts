@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hostEntryModule } from './delivery';
+import { deliveryModule, hostEntryModule } from './delivery';
 
 let folder: string;
 
@@ -187,4 +187,12 @@ it('stops a Node server cleanly on SIGTERM', async () => {
   expect(await slow).toBe('slow done');
   expect(await child.exited).toBe(0);
   expect(await Bun.file(join(folder, 'node-disposed.txt')).text()).toBe('yes');
+});
+
+// FINALIZE P6: the server takes the base off its own endpoints, so it is told the base.
+it('tells the server the path the client is served below, but not `/` or a URL', () => {
+  const delivery = (base?: string) => deliveryModule({ runtime: 'node', document: '<!--ssr-outlet-->', files: [], ...(base === undefined ? {} : { base }) });
+  expect(delivery('/app/')).toContain('base: "/app",');
+  expect(deliveryModule({ runtime: 'cloudflare', document: '', files: [], base: '/app/' })).toContain('base: "/app",');
+  for (const base of [undefined, '/', './', 'https://cdn.test/']) expect(delivery(base)).not.toContain('\n  base:');
 });

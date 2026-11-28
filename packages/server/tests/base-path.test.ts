@@ -1,0 +1,61 @@
+/**
+ * An application served below a path (FINALIZE P6): the browser calls the server's own endpoints
+ * below the base, and they reach the same routes as at the root.
+ */
+import { describe, expect, it } from 'bun:test';
+import { createDefine, integrateApplication, serve } from '../src/index';
+import { createServerFunctionRoutes } from '../src/http-router';
+import { belowBase } from '../src/base-path';
+
+function application(base?: string) {
+  const app = serve({ define: createDefine() });
+  app.get('/api/feed', () => ({ feed: true }));
+  integrateApplication(app, {
+    routes: createServerFunctionRoutes([
+      { id: 'notes', path: '/_fn/notes/get', method: 'GET', parameters: [], handler: ({ url }) => ({ path: url.pathname }) },
+      { id: 'save', path: '/_fn/notes/save', method: 'POST', parameters: [{ name: 'text', optional: false }], handler: (_context, text) => ({ saved: text }) },
+    ]),
+    document: () => undefined,
+    assets: () => undefined,
+    ...(base === undefined ? {} : { base }),
+  });
+  return app;
+}
+
+describe('a server below a base', () => {
+  it('answers its own endpoints below the base, under their own paths', async () => {
+    const app = application('/app');
+    const read = await app.fetch(new Request('https://app.test/app/_fn/notes/get'));
+    expect(await read.json()).toEqual({ path: '/_fn/notes/get' });
+    const saved = await app.fetch(new Request('https://app.test/app/_fn/notes/save', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hi' }),
+    }));
+    expect(await saved.json()).toEqual({ saved: 'hi' });
+  });
+
+  it('still answers them at the root', async () => {
+    const app = application('/app');
+    expect(await (await app.fetch(new Request('https://app.test/_fn/notes/get'))).json()).toEqual({ path: '/_fn/notes/get' });
+  });
+
+  it('matches the author\'s routes as written', async () => {
+    const app = application('/app');
+    expect((await app.fetch(new Request('https://app.test/api/feed'))).status).toBe(200);
+    expect((await app.fetch(new Request('https://app.test/app/api/feed'))).status).toBe(404);
+  });
+
+  it('takes off only a whole base, and only from its own endpoints', () => {
+    const path = (url: string) => new URL(belowBase(new Request(url), '/app').url).pathname;
+    expect(path('https://app.test/app/_aw/live')).toBe('/_aw/live');
+    expect(path('https://app.test/app/_aw/routed')).toBe('/_aw/routed');
+    expect(path('https://app.test/apple/_fn/notes/get')).toBe('/apple/_fn/notes/get');
+    expect(path('https://app.test/app/about')).toBe('/app/about');
+    const untouched = new Request('https://app.test/app/about');
+    expect(belowBase(untouched, '/app')).toBe(untouched);
+  });
+
+  it('keeps the query', () => {
+    expect(belowBase(new Request('https://app.test/app/_fn/notes/get?input=%7B%7D'), '/app').url)
+      .toBe('https://app.test/_fn/notes/get?input=%7B%7D');
+  });
+});

@@ -5,6 +5,7 @@ import {
   runWithApplicationRuntime,
   trackRead,
 } from '@auwla/runtime';
+import { serverRequestURL } from './server-base';
 
 export interface SocketTracker {
   readonly status: 'connecting' | 'open' | 'closed' | 'error';
@@ -173,7 +174,8 @@ export function createSocketConnection(path: string, query: Record<string, strin
     return connection;
   }
 
-  const url = new URL(path, location.href);
+  // Below the application's base, as every call to the server's own endpoints (`server-base.ts`).
+  const url = serverRequestURL(new URL(path, location.href));
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   for (const [name, value] of Object.entries(query)) {
     if (value !== undefined) url.searchParams.set(name, value);

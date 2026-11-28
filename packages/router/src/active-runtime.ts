@@ -112,6 +112,11 @@ export function setApplicationBasePath(basePath: string | null): void {
   replayBasePath(getActiveRouteRuntime());
 }
 
+/** The prefix the application is mounted at, `''` at `/`: the browser calls `/_aw/routed` below it. */
+export function applicationBasePrefix(): string {
+  return applicationBasePath ?? '';
+}
+
 export function runWithRouteRuntime<T>(runtime: RouteRuntime, fn: () => T): T {
   replayManifest(runtime);
   return asyncLocalStorage.run(runtime, fn);
