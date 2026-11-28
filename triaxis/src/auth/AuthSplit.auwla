@@ -166,6 +166,8 @@ import '../desk/desk-theme.auwla';
     }
 
     .auth-page[data-mobile-form-only] .auth-panel {
+      grid-template-columns: minmax(0, 24rem);
+      justify-content: center;
       border-top: 0;
     }
   }
