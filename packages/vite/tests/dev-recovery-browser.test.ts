@@ -152,7 +152,9 @@ it.skipIf(!chrome)('shows why the server could not render a page that the browse
   try {
     dev = await start(root);
     const page = await browser.newPage();
-    await page.goto(dev.origin, { waitUntil: 'networkidle0' });
+    const document = await page.goto(dev.origin, { waitUntil: 'networkidle0' });
+    // Not an empty 200 a crawler would index (FINALIZE N1); the page still works.
+    expect(document?.status()).toBe(500);
     try {
       await page.waitForSelector('[data-wide]', { timeout: 15_000 });
       await page.waitForSelector('vite-error-overlay', { timeout: 15_000 });

@@ -113,11 +113,11 @@ describe('onTrace', () => {
     );
     const response = await app.fetch(new Request('https://app.test/', { headers: { 'x-request-id': 'page-1' } }));
     expect(await response.text()).toContain('Fresh');
-    // A streamed page answers its head first, so its request ends before its render does.
-    await waitFor(() => expect(events.map((event) => event.kind)).toEqual(['request', 'render']));
+    // In `resolve` mode the page answers once its render is done, so the render ends first.
+    await waitFor(() => expect(events.map((event) => event.kind)).toEqual(['render', 'request']));
     expect(ids).toEqual(['page-1']);
-    expect(events[0]).toMatchObject({ kind: 'request', name: 'GET /', requestId: 'page-1', status: 200 });
-    expect(events[1]).toMatchObject({ kind: 'render', name: '/', requestId: 'page-1', outcome: 'ok' });
+    expect(events[0]).toMatchObject({ kind: 'render', name: '/', requestId: 'page-1', outcome: 'ok' });
+    expect(events[1]).toMatchObject({ kind: 'request', name: 'GET /', requestId: 'page-1', status: 200 });
   });
 
   it('reports each read of a live value', async () => {
