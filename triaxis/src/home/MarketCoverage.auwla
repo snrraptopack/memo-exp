@@ -3,6 +3,7 @@ import { getMarketAxes } from '#server-functions';
 <style>
   .market-coverage {
     padding-top: clamp(3rem, 7vw, 7rem);
+    scroll-margin-top: var(--site-header-offset);
   }
 
   .market-coverage__intro {

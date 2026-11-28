@@ -53,7 +53,7 @@ import '../desk/desk-theme.auwla';
     content: "";
   }
 
-  .auth-art h1 {
+  .auth-art__headline {
     display: flex;
     flex-wrap: wrap;
     column-gap: .2em;
@@ -93,7 +93,7 @@ import '../desk/desk-theme.auwla';
     border-left: 1px solid var(--desk-rule);
   }
 
-  .auth-panel__intro h2 {
+  .auth-panel__intro h1 {
     margin: 0;
     font-size: clamp(1.75rem, 2.8vw, 2.5rem);
     font-weight: 400;
@@ -160,6 +160,14 @@ import '../desk/desk-theme.auwla';
       border-left: 0;
       border-top: 1px solid var(--desk-rule);
     }
+
+    .auth-page[data-mobile-form-only] .auth-art {
+      display: none;
+    }
+
+    .auth-page[data-mobile-form-only] .auth-panel {
+      border-top: 0;
+    }
   }
 </style>
 
@@ -170,29 +178,30 @@ interface AuthSplitProps {
   lede: string;
   title: string;
   text: string;
+  mobileFormOnly?: boolean;
 }
 
 /**
  * A sign-in or sign-up page: the photograph and a large heading on one side, the form on the
  * other. The page's header goes in the `header` slot and the form in the default slot.
  */
-export function AuthSplit({ first, second, lede, title, text }: AuthSplitProps) {
+export function AuthSplit({ first, second, lede, title, text, mobileFormOnly }: AuthSplitProps) {
   return (
     <div class="desk">
       <slot name="header" />
-      <main class="auth-page">
+      <main class="auth-page" data-mobile-form-only={mobileFormOnly ? '' : undefined}>
         <section class="auth-art" aria-labelledby="auth-heading">
           <img src="/images/market-axes.webp" alt="" width={1536} height={1024} />
-          <h1 id="auth-heading">
+          <div class="auth-art__headline" id="auth-heading">
             <span class="word"><span>first</span></span>
             <span class="word"><span>second</span></span>
-          </h1>
+          </div>
           <p>lede</p>
         </section>
 
         <section class="auth-panel" aria-labelledby="auth-panel-heading">
           <div class="auth-panel__intro">
-            <h2 id="auth-panel-heading">title</h2>
+            <h1 id="auth-panel-heading">title</h1>
             <p>text</p>
           </div>
           <slot />
