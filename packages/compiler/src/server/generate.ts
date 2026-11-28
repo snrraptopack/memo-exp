@@ -130,7 +130,12 @@ export function serverFunctionDeclarations(
   let aliases = 0;
 
   if (modules.some(module => module.functions.some(acceptsNativeForm))) {
-    lines.push(`import type { NativeFormAction } from '@auwla/runtime';`);
+    lines.push(
+      `import type { NativeFormAction } from '@auwla/runtime';`,
+      `import type { ServerFunctionErrors } from ${JSON.stringify(dataModule)};`,
+      // The bodies a function can pass to `error()`, as JSON brings them: `form.errors[i].data`.
+      'type __awErrorData<T> = T extends ErrorResponse<infer E> ? Jsonified<E> : never;',
+    );
   }
 
   if (modules.some((module) => module.functions.some((fn) => fn.method === 'WEBSOCKET'))) {
@@ -159,8 +164,9 @@ export function serverFunctionDeclarations(
       const result = `__awClientValue<Awaited<ServerFunctionResult<typeof ${target}>>>`;
       const returned = fn.method === 'GET' ? `ResolvedValue<${result}>` : `Promise<${result}>`;
       const signature = `(...args: ServerFunctionArguments<typeof ${target}>)`;
+      const errors = `ServerFunctionErrors<__awErrorData<Awaited<ServerFunctionResult<typeof ${target}>>>>`;
       statements.push(acceptsNativeForm(fn)
-        ? `export declare const ${fn.exported}: NativeFormAction & (${signature} => ${returned});`
+        ? `export declare const ${fn.exported}: NativeFormAction & (${signature} => ${returned}) & ${errors};`
         : `export declare function ${fn.exported}${signature}: ${returned};`);
     }
   }

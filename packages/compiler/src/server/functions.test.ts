@@ -36,6 +36,9 @@ const MODULES: Record<string, string> = {
     export const panel = define.function({ async get(_context, id: string) { return <section>{id}</section>; } });
     export const savePanel = define.function({ async post(_context, text) { return <p>{text}</p>; } });
   `,
+  'server/functions/accounts.ts': `
+    export const signUp = define.function({ input: signUpInput, async post(_context, input) { return createAccount(input); } });
+  `,
   'server/functions/_middleware.ts': 'export const middleware = [logRequests];',
 };
 
@@ -130,6 +133,17 @@ describe('server functions', () => {
     expect(declarations).toContain('export declare function createUser(...args: ServerFunctionArguments<typeof __aw_impl_0.createUser>): Promise<__awClientValue<Awaited<ServerFunctionResult<typeof __aw_impl_0.createUser>>>>;');
     // The browser gets JSON of the value: a `Date` there is a string (`Jsonified`, server tests).
     expect(declarations).toContain('T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;');
+  });
+
+  // FINALIZE N2: a form gets the bodies the function passes to `error()`, typed
+  // (`packages/server/tests/form-errors.types.ts` checks what these types give).
+  it('declare the error bodies of a function a form can submit to', () => {
+    const declarations = serverFunctionDeclarations([analyzed('server/functions/accounts.ts')], (moduleId) => `../${moduleId.replace(/\.tsx?$/, '.js')}`);
+    expect(declarations).toContain('import type { ServerFunctionErrors } from "@auwla/data";');
+    expect(declarations).toContain('type __awErrorData<T> = T extends ErrorResponse<infer E> ? Jsonified<E> : never;');
+    expect(declarations).toContain('export declare const signUp: NativeFormAction & ((...args: ServerFunctionArguments<typeof __aw_impl_0.signUp>) => Promise<__awClientValue<Awaited<ServerFunctionResult<typeof __aw_impl_0.signUp>>>>) & ServerFunctionErrors<__awErrorData<Awaited<ServerFunctionResult<typeof __aw_impl_0.signUp>>>>;');
+    // A module with no such function declares none of it.
+    expect(serverFunctionDeclarations([analyzed('server/functions/users.ts')], (moduleId) => moduleId)).not.toContain('ServerFunctionErrors');
   });
 
   it('name modules by their path in the functions folder', () => {
