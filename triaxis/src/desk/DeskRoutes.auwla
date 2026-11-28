@@ -1,6 +1,6 @@
 import { redirectRoute } from '@auwla/router';
 import { Group } from '@auwla/data';
-import { watchDeskAnalyses, watchMyDrafts, watchPaymentQueue } from '#server-functions';
+import { watchDeskAnalyses, watchDeskPayments, watchMyDrafts } from '#server-functions';
 import { authConfigured, getAnalyst } from '#server/auth/auth';
 import { loadAnalysis } from '#server/desk/analyses';
 import { LoadingSection, RequestFailure } from '../shared/ui/LiveSection.auwla';
@@ -125,7 +125,7 @@ export function PaymentsPage() {
     if (staff.role !== 'admin') return redirectRoute('/desk');
     return staff;
   });
-  const payments = watchPaymentQueue();
+  const payments = watchDeskPayments();
 
   return (
     <DeskShell staff=staff>

@@ -1,17 +1,21 @@
 import { serve } from '@auwla/server';
 import { define, emptyRequestState } from './server/define';
-import { databaseIsReady } from './server/database';
 import { protectPageResponses } from './server/http/responses';
+import { receiveCryptoPayment } from './server/payments/crypto/hosted';
 import { App } from './src/App.auwla';
 
-const app = serve({ define, state: emptyRequestState });
+const app = serve({
+  define,
+  state: emptyRequestState,
+  trustProxy: process.env.TRIAXIS_TRUST_PROXY === 'true',
+});
 
 app.get('/healthz', () => Response.json({ ok: true }, {
   headers: { 'Cache-Control': 'no-store' },
 }));
 
-app.get('/readyz', async () => {
-  const ready = await databaseIsReady();
+app.get('/readyz', async ({ services }) => {
+  const ready = await services.readiness.check();
 
   return Response.json({ ok: ready }, {
     status: ready ? 200 : 503,
@@ -20,6 +24,9 @@ app.get('/readyz', async () => {
 });
 
 app.use(protectPageResponses);
+app.post('/webhooks/nowpayments', ({ request, services }) => {
+  return receiveCryptoPayment(request, services.desk, services.cryptoCheckout);
+});
 app.ssr(App);
 
 export default app;

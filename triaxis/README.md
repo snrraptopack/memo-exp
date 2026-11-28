@@ -45,13 +45,13 @@ Visitors see the plans before making an account, on `/pricing` and in the landin
 
 Visitors create an account at `/sign-up` and verify their email before signing in at `/sign-in`. Account recovery is available from the member and staff sign-in pages. Better Auth trusts `BETTER_AUTH_URL`, both `127.0.0.1` and `localhost` on the configured port locally, and any origins in `BETTER_AUTH_TRUSTED_ORIGINS`. New member accounts start with the `user` role. Staff who sign in on the member page go to the desk. Admins hold every axis and `/subscribe` sends them to `/signals`.
 
-`/subscribe` sells the plans in `src/members/plans.ts`. Members can buy one axis for 1 month ($35) or all three axes for 3 months ($100). Bank and mobile money payments use `TRIAXIS_PAY_BANK` and `TRIAXIS_PAY_MOBILE_MONEY`. The member submits the payment reference and an admin reviews it at `/desk/payments`. A member can have three manual payments waiting at once.
+`/subscribe` sells the plans in `src/members/plans.ts`. Members can buy one axis for 1 month ($35) or all three axes for 3 months ($100). NOWPayments hosts the crypto checkout and displays the available coins and networks. Returning from checkout shows its status. Access starts after Triaxis verifies the signed webhook and confirms the invoice and payment amount through the provider API. The status updates live, and admins see confirmed payments at `/desk/payments`.
 
-Set `TRIAXIS_TRON_WALLET` to the public TRON mainnet receiving address to enable automatic USDT checkout. Set `TRONGRID_API_KEY` in production for reliable receipt lookups. Members send the displayed amount from a wallet or exchange that supports USDT on TRON (TRC20) and can deliver the exact six-decimal amount after fees. Each checkout has a distinct amount within one cent of the plan price and a two-hour payment window. The checkout's live read checks finalized TRON receipts after a member submits a hash. Auwla refreshes the read while the checkout is open. Members can reopen a recent checkout from `/subscribe` to resume checking or submit a hash for a transfer made during the original window. `TRIAXIS_PAY_USDT` supplies manual payment instructions when automatic checkout is disabled.
+Set `TRIAXIS_CHECKOUT_ORIGIN` to a public HTTPS origin serving Triaxis and set `NOWPAYMENTS_API_KEY` and `NOWPAYMENTS_IPN_SECRET` on the server. The callback goes to `/webhooks/nowpayments` at that origin. To test without funds, use `NOWPAYMENTS_SANDBOX=true` with sandbox credentials and a separate SQLite database. Set `NOWPAYMENTS_SANDBOX=false` with production credentials when ready to accept payments. Configure the payout wallet in the provider dashboard. [NOWPayments API documentation](https://documenter.getpostman.com/view/7907941/S1a32n38)
 
 A confirmed payment adds the plan's months to each covered axis. Renewals start where the member's current access ends. Verified staff can see published signals on all axes through their role. Members see published signals for their subscribed axes.
 
-`/signals` shows which axes the member holds, any payment waiting, and the posted signals they can access. `server/members/access.ts` decides which signals to send. The member feed uses server functions in `server/functions/members`, and billing, claims, reviews and USDT checkout share the payment feature under `server/functions/payments` and `server/payments`. Session guards fill the request state through exported middleware.
+`/signals` shows the axes the member holds and the signals they can access. `server/members/access.ts` decides which signals to send. The member feed uses server functions in `server/functions/members`. Billing, the desk ledger and crypto checkout use `server/functions/payments`, `server/payments` and Auwla services in `server/services`. Session guards fill the request state through exported middleware.
 
 Not built yet: expiry reminders, revoking access, upgrade pricing, Google and phone sign-in, and referral codes.
 
@@ -84,6 +84,8 @@ bun run --cwd triaxis start
 ```
 
 Keep `dist/server.js` and the rest of `dist/` together. Set `DATABASE_URL` and `PORT` in the hosting environment. The start command sets `NODE_ENV=production`. The server connects to Neon on demand.
+
+Set `TRIAXIS_TRUST_PROXY=true` if requests reach Triaxis only through a trusted reverse proxy that supplies the public scheme and host. Set `BETTER_AUTH_URL` to the same public origin. Verification and reset emails use Auwla's `after()` for delivery after the request completes.
 
 | Route | Check |
 | --- | --- |

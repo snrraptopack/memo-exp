@@ -95,30 +95,20 @@ export const payments = sqliteTable('payments', {
   index('payments_by_reference').on(table.method, table.reference, table.status),
 ]);
 
-export const cryptoInvoices = sqliteTable('crypto_invoices', {
+export const hostedCheckouts = sqliteTable('hosted_checkouts', {
   id: text().primaryKey(),
   userId: text('user_id').notNull(),
   planId: text('plan_id').notNull(),
   axes: text({ mode: 'json' }).$type<string[]>().notNull(),
   months: integer().notNull(),
   price: integer().notNull(),
-  wallet: text().notNull(),
-  amountUnits: integer('amount_units').notNull(),
-  createdAt: integer('created_at').notNull(),
-  expiresAt: integer('expires_at').notNull(),
-  status: text({ enum: ['open', 'checking', 'rejected', 'paid'] }).notNull(),
-  message: text(),
-  hash: text(),
-  logIndex: integer('log_index'),
-  nextCheckAt: integer('next_check_at'),
-  stopCheckingAt: integer('stop_checking_at'),
+  sandbox: integer({ mode: 'boolean' }).notNull(),
+  invoiceId: text('invoice_id').unique(),
+  invoiceUrl: text('invoice_url'),
+  createdAt: text('created_at').notNull(),
+  providerPaymentId: text('provider_payment_id').unique(),
   paymentId: integer('payment_id').references(() => payments.id),
-}, table => [
-  unique().on(table.wallet, table.amountUnits),
-  unique().on(table.hash, table.logIndex),
-  index('crypto_invoices_by_member').on(table.userId, table.createdAt),
-  index('crypto_invoices_by_check').on(table.status, table.nextCheckAt),
-]);
+}, table => [index('hosted_checkouts_by_member').on(table.userId, table.createdAt)]);
 
 export const subscriptions = sqliteTable('subscriptions', {
   id: integer().primaryKey({ autoIncrement: true }),

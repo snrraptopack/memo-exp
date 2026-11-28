@@ -1,5 +1,4 @@
-import { formatDay, paymentStatusLabels, type AxisAccess, type Member, type MemberFeed } from '../membership';
-import { axisLabel, findPlan, planLength, planTitle } from '../plans';
+import { formatDay, type AxisAccess, type Member, type MemberFeed } from '../membership';
 import { formatSignalTime, levelsText, type PublishedSignal } from '../../signals/signal-card';
 import { SignalEntry } from './SignalEntry.auwla';
 import { availabilityLabels } from '../../signals/availability';
@@ -122,19 +121,6 @@ import { availabilityLabels } from '../../signals/availability';
   .unlock:focus-visible {
     outline: 2px solid var(--desk-ink);
     outline-offset: 3px;
-  }
-
-  .notice {
-    margin: 0 0 1.5rem;
-    padding: .85rem 1rem;
-    border-left: 2px solid #c98a00;
-    background: var(--desk-surface);
-    font-size: .875rem;
-    line-height: 1.45;
-  }
-
-  .notice[data-status="rejected"] {
-    border-left-color: var(--desk-accent);
   }
 
   /* The feed. */
@@ -380,16 +366,6 @@ function accessLine(entry: AxisAccess, staffRole: Member['staffRole']): string {
   return 'Active until ' + formatDay(entry.expiresAt);
 }
 
-/** "One axis · 1 month (Forex)" for a payment's plan. */
-function paymentPlanLabel(planId: string, axes: string[]): string {
-  const plan = findPlan(planId);
-  const covered = axes.map(axisLabel).join(', ');
-  if (!plan) {
-    return covered;
-  }
-  return `${planTitle(plan)} · ${planLength(plan)} (${covered})`;
-}
-
 export function MemberDashboard({ member, feed }: { member: Member; feed: MemberFeed }) {
   let axisFilter = 'all';
   let availabilityFilter = 'active';
@@ -404,7 +380,6 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
   );
   const latest = visible[0];
   const earlier = visible.slice(1);
-  const latestPayment = feed.payments.find(payment => payment.status === 'pending') ?? feed.payments[0];
 
   function copyLevels(signal: PublishedSignal) {
     void navigator.clipboard?.writeText(levelsText(signal.card)).then(() => {
@@ -435,12 +410,6 @@ export function MemberDashboard({ member, feed }: { member: Member; feed: Member
           </li>
         }
       </ul>
-
-      if (latestPayment && latestPayment.status === 'pending') {
-        <p class="notice" data-status="pending">"Your payment for {paymentPlanLabel(latestPayment.planId, latestPayment.axes)} (reference {latestPayment.reference}) is {paymentStatusLabels.pending.toLowerCase()}. Access starts when an admin approves it."</p>
-      } else if (latestPayment && latestPayment.status === 'rejected') {
-        <p class="notice" data-status="rejected">"Your payment {latestPayment.reference} was not approved. Check the reference and submit it again, or contact Triaxis."</p>
-      }
 
       <div class="feed-head">
         <h2>"Signal feed"</h2>

@@ -56,6 +56,15 @@ function markVerified(id: string) {
   triaxisDatabase().update(users).set({ emailVerified: true }).where(eq(users.id, id)).run();
 }
 
+function captureDeferredEmail() {
+  const started = Promise.withResolvers<void>();
+  const send = Object.assign(async () => {
+    started.resolve();
+    return new Response(null, { status: 200 });
+  }, { preconnect: fetch.preconnect });
+  return { sender: spyOn(globalThis, 'fetch').mockImplementation(send), started: started.promise };
+}
+
 async function issue(email: string) {
   const result = await inviteAnalyst(request, email, admin);
   if (result instanceof Response) throw new Error(`Invitation failed with ${result.status}`);
@@ -178,11 +187,12 @@ test('delivery uses the configured Resend sender and reports provider failure', 
 test('sign-up sends a verification link and grants no session until the email is verified', async () => {
   process.env.RESEND_API_KEY = 'test-only-key';
   process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
-  const sender = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  const { sender, started } = captureDeferredEmail();
   const email = 'verify-member@example.test';
   const password = 'Invitation-Test-Password';
   const destination = '/sign-in?plan=single-1m&axis=crypto';
   const signup = await registerMember(authRequest, 'Verify Tester', email, password, destination);
+  await started;
   const emailRequest = sender.mock.calls[0];
   sender.mockRestore();
   delete process.env.RESEND_API_KEY;
@@ -219,12 +229,13 @@ test('the operator can provision an existing email as admin and the owner claims
 
   process.env.RESEND_API_KEY = 'test-only-key';
   process.env.TRIAXIS_EMAIL_FROM = 'Triaxis <invitations@auwla.dev>';
-  const delivery = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  const { sender, started } = captureDeferredEmail();
   const next = '/desk/sign-in';
   const reset = await sendPasswordReset(recoveryRequest, user.email, next);
   const unknown = await sendPasswordReset(recoveryRequest, 'unknown-recovery@example.test', next);
-  const emailCall = delivery.mock.calls[0];
-  delivery.mockRestore();
+  await started;
+  const emailCall = sender.mock.calls[0];
+  sender.mockRestore();
   delete process.env.RESEND_API_KEY;
 
   expect(await unknown.json()).toEqual(await reset.json());

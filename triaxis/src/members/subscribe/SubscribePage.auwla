@@ -1,5 +1,4 @@
-import { claimPayment, createCryptoCheckout } from '#server-functions';
-import { navigate } from '@auwla/router';
+import { createCryptoCheckout } from '#server-functions';
 import { formatDay, paymentStatusLabels, type AxisAccess, type MemberBilling } from '../membership';
 import { axisLabel, findPlan, monthsText, paymentMethodLabel, planLength, planTitle, type Plan } from '../plans';
 import { PlanCard } from '../../pricing/PlanCard.auwla';
@@ -94,18 +93,6 @@ import { PlanCard } from '../../pricing/PlanCard.auwla';
     font-size: .82rem;
   }
 
-  .price {
-    margin-top: .4rem;
-    font-size: 1.9rem;
-    letter-spacing: -.05em;
-  }
-
-  .price small {
-    color: var(--desk-muted);
-    font-size: .85rem;
-    letter-spacing: 0;
-  }
-
   /* The plan picker: the pricing cards, each wrapped in a label around a hidden radio. */
   .plan-picks {
     display: grid;
@@ -167,23 +154,6 @@ import { PlanCard } from '../../pricing/PlanCard.auwla';
     white-space: pre-line;
   }
 
-  .details strong {
-    display: block;
-    margin-bottom: .3rem;
-    font-weight: 500;
-  }
-
-  .details[data-missing="true"] {
-    border-left-color: #c98a00;
-    color: var(--desk-muted);
-  }
-
-  .reference {
-    display: grid;
-    gap: .9rem;
-    max-width: 30rem;
-  }
-
   .summary {
     margin: 0;
     font-size: .95rem;
@@ -209,28 +179,6 @@ import { PlanCard } from '../../pricing/PlanCard.auwla';
 
   .actions p[role="alert"] {
     color: var(--desk-accent);
-  }
-
-  .done {
-    display: grid;
-    justify-items: start;
-    gap: .75rem;
-    padding: 1.5rem 1.25rem;
-    border-left: 2px solid var(--desk-pass);
-    background: var(--desk-surface);
-  }
-
-  .done h2 {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 400;
-    letter-spacing: -.04em;
-  }
-
-  .done p {
-    margin: 0;
-    color: var(--desk-muted);
-    line-height: 1.5;
   }
 
   .history {
@@ -277,12 +225,6 @@ import { PlanCard } from '../../pricing/PlanCard.auwla';
   }
 </style>
 
-interface Instruction {
-  method: string;
-  label: string;
-  details: string | null;
-}
-
 interface SubscribeProps {
   plans: Plan[];
   /** The plan picked on the pricing page, or ''. */
@@ -290,7 +232,6 @@ interface SubscribeProps {
   /** The axis picked from a locked axis on the signals page, or ''. */
   chosenAxis: string;
   billing: MemberBilling;
-  instructions: Instruction[];
   cryptoAvailable: boolean;
 }
 
@@ -313,14 +254,10 @@ function heldLine(entry: AxisAccess | undefined): string {
   return `Held until ${formatDay(entry.expiresAt)}. Time is added on top.`;
 }
 
-export function SubscribePage({ plans, chosen, chosenAxis, billing, instructions, cryptoAvailable }: SubscribeProps) {
+export function SubscribePage({ plans, chosen, chosenAxis, billing, cryptoAvailable }: SubscribeProps) {
   let planId = startingPlan(plans, chosen);
   let axis = chosenAxis || 'forex';
-  let method = cryptoAvailable ? 'usdt_tron' : instructions[0]?.method ?? 'bank';
-
   const plan = findPlan(planId);
-  const instruction = instructions.find(entry => entry.method === method);
-  const onChain = method === 'usdt_tron';
 
   let summary = '';
   if (plan && plan.scope === 'single') {
@@ -345,166 +282,89 @@ export function SubscribePage({ plans, chosen, chosenAxis, billing, instructions
     event.currentTarget.querySelector('input')?.focus({ preventScroll: true });
   }
 
-  const claim = $forms(async (fields: FormData) => {
-    const plan = String(fields.get('plan') ?? '');
-    const selectedAxis = String(fields.get('axis') ?? '');
-    const paymentMethod = String(fields.get('method') ?? '');
-    if (paymentMethod === 'usdt_tron') {
-      const checkout = await createCryptoCheckout(plan, selectedAxis);
-      navigate('/subscribe/crypto/:id', { params: { id: checkout.id } });
-      return;
-    }
-
-    return await claimPayment(
-      plan,
-      selectedAxis,
-      paymentMethod,
-      String(fields.get('reference') ?? ''),
-    );
-  });
-  const submitted = claim.result;
-  const savedPayment = submitted && billing.payments.find(payment => payment.id === submitted.id);
-  const receipt = savedPayment ?? submitted;
-  const history = submitted && !savedPayment ? [submitted, ...billing.payments] : billing.payments;
+  const checkout = $forms(createCryptoCheckout);
 
   return (
     <section aria-labelledby="subscribe-heading">
       <div class="title">
         <p class="kicker">"Plans"</p>
         <h1 id="subscribe-heading">"Subscribe"</h1>
-        <p>"Choose your plan and how you’d like to pay. Your access starts when your payment is confirmed."</p>
+        <p>"Choose your plan and pay with crypto. Your access starts when your payment is confirmed."</p>
       </div>
 
-      if (receipt && receipt.status !== 'rejected') {
-        <div class="done" role="status">
-          if (receipt.status === 'approved') {
-            <h2>"Payment approved"</h2>
-            <p>"You now have access to {receipt.axes.map(axisLabel).join(', ')}."</p>
-          } else {
-            <h2>"Payment submitted"</h2>
-            <p>"We will check reference {receipt.reference} and open your access once it is approved."</p>
-          }
-          <a class="desk-button" route-to="/signals">"Back to your signals"</a>
-        </div>
-      } else {
-        if (receipt && receipt.status === 'rejected') {
-          <p class="done" role="alert">"Reference {receipt.reference} was rejected. Check it and submit it again, or contact Triaxis."</p>
-        }
-        <form class="steps" onSubmit={claim.submit}>
-          <section class="desk-row" aria-labelledby="plan-heading">
-            <div class="desk-row__head">
-              <h2 id="plan-heading">"Plan"</h2>
-              <p>"One axis, or all three together."</p>
-            </div>
-            <div>
-              <fieldset class="plan-picks">
-                <legend class="visually-hidden">"Plan"</legend>
-                for (const option of plans) {
-                  <label key={option.id} class="plan-pick" onClick={(event) => pickPlan(event, option.id)}>
-                    <input class="visually-hidden" type="radio" name="plan" value={option.id} checked={planId === option.id} onChange={() => planId = option.id} />
-                    <PlanCard plan=option selected={planId === option.id}>
-                      if (planId === option.id) {
-                        <span slot="action" class="pick-state" data-picked="true">"✓ Selected"</span>
-                      } else {
-                        <span slot="action" class="pick-state" data-picked="false">"Choose this plan"</span>
-                      }
-                    </PlanCard>
-                  </label>
-                }
-              </fieldset>
-              <p class="more">"More plan lengths are coming. Buying the same axis again adds time on top of what you hold."</p>
-            </div>
-          </section>
-
-          if (plan && plan.scope === 'single') {
-            <section class="desk-row" aria-labelledby="axis-heading">
-              <div class="desk-row__head">
-                <h2 id="axis-heading">"Axis"</h2>
-                <p>"The market this plan opens."</p>
-              </div>
-              <fieldset class="choices">
-                <legend class="visually-hidden">"Axis"</legend>
-                for (const entry of billing.access) {
-                  <label key={entry.axis} class="choice">
-                    <input type="radio" name="axis" value={entry.axis} checked={axis === entry.axis} onChange={() => axis = entry.axis} />
-                    <strong>entry.label</strong>
-                    <span>heldLine(entry)</span>
-                  </label>
-                }
-              </fieldset>
-            </section>
-          }
-
-          <section class="desk-row" aria-labelledby="method-heading">
-            <div class="desk-row__head">
-              <h2 id="method-heading">"Payment"</h2>
-              <p>"Choose how to pay for your plan."</p>
-            </div>
-            <div>
-              <fieldset class="choices">
-                <legend class="visually-hidden">"Payment method"</legend>
-                if (cryptoAvailable) {
-                  <label class="choice">
-                    <input type="radio" name="method" value="usdt_tron" checked=onChain onChange={() => method = 'usdt_tron'} />
-                    <strong>"USDT on TRON"</strong>
-                    <span>"Automatic confirmation"</span>
-                  </label>
-                }
-                for (const entry of instructions) {
-                  <label key={entry.method} class="choice">
-                    <input type="radio" name="method" value={entry.method} checked={method === entry.method} onChange={() => method = entry.method} />
-                    <strong>entry.label</strong>
-                  </label>
-                }
-              </fieldset>
-              if (onChain) {
-                <p class="details">"Open the checkout to get the wallet address and exact amount. Send from any wallet or exchange that supports TRON (TRC20), then paste the transaction hash."</p>
-              } else if (instruction && instruction.details) {
-                <p class="details"><strong>"Pay {paymentMethodLabel(method)} to"</strong> instruction.details</p>
-              } else {
-                <p class="details" data-missing="true">"The payment details for this method are not published yet. Contact Triaxis for them before paying."</p>
-              }
-            </div>
-          </section>
-
-          if (!onChain) {
-            <section class="desk-row" aria-labelledby="reference-heading">
-              <div class="desk-row__head">
-                <h2 id="reference-heading">"Reference"</h2>
-                <p>"The transaction ID or reference from your payment."</p>
-              </div>
-              <div class="reference">
-                if (plan) {
-                  <p class="summary">"You are paying " <strong>"${plan.price}"</strong> " for {summary}."</p>
-                }
-                <label class="desk-label">
-                  "Payment reference"
-                  <input name="reference" minlength={3} maxlength={120} required autocomplete="off" />
+      <form class="steps" action={checkout}>
+        <section class="desk-row" aria-labelledby="plan-heading">
+          <div class="desk-row__head">
+            <h2 id="plan-heading">"Plan"</h2>
+            <p>"One axis, or all three together."</p>
+          </div>
+          <div>
+            <fieldset class="plan-picks">
+              <legend class="visually-hidden">"Plan"</legend>
+              for (const option of plans) {
+                <label key={option.id} class="plan-pick" onClick={(event) => pickPlan(event, option.id)}>
+                  <input class="visually-hidden" type="radio" name="plan" value={option.id} checked={planId === option.id} onChange={() => planId = option.id} />
+                  <PlanCard plan=option selected={planId === option.id}>
+                    if (planId === option.id) {
+                      <span slot="action" class="pick-state" data-picked="true">"✓ Selected"</span>
+                    } else {
+                      <span slot="action" class="pick-state" data-picked="false">"Choose this plan"</span>
+                    }
+                  </PlanCard>
                 </label>
-              </div>
-            </section>
-          }
-
-          <div class="actions">
-            <button class="desk-button" type="submit" disabled=(claim.pending || !plan)>
-              if (claim.pending) {
-                "Submitting…"
-              } else if (onChain) {
-                "Open USDT checkout"
-              } else {
-                "Submit payment"
               }
-            </button>
-            if (claim.errors.length > 0) {
-              <p role="alert">claim.errors[0]?.message</p>
+            </fieldset>
+            <p class="more">"More plan lengths are coming. Buying the same axis again adds time on top of what you hold."</p>
+          </div>
+        </section>
+
+        if (plan && plan.scope === 'single') {
+          <section class="desk-row" aria-labelledby="axis-heading">
+            <div class="desk-row__head">
+              <h2 id="axis-heading">"Axis"</h2>
+              <p>"The market this plan opens."</p>
+            </div>
+            <fieldset class="choices">
+              <legend class="visually-hidden">"Axis"</legend>
+              for (const entry of billing.access) {
+                <label key={entry.axis} class="choice">
+                  <input type="radio" name="axis" value={entry.axis} checked={axis === entry.axis} onChange={() => axis = entry.axis} />
+                  <strong>entry.label</strong>
+                  <span>heldLine(entry)</span>
+                </label>
+              }
+            </fieldset>
+          </section>
+        }
+
+        <section class="desk-row" aria-labelledby="method-heading">
+          <div class="desk-row__head">
+            <h2 id="method-heading">"Payment"</h2>
+            <p>"Pay through NOWPayments."</p>
+          </div>
+          <div>
+            if (plan) {
+              <p class="summary">"You are paying " <strong>"${plan.price}"</strong> " for {summary}."</p>
+            }
+            if (!cryptoAvailable) {
+              <p class="details">"Crypto checkout is currently unavailable."</p>
             }
           </div>
-        </form>
-      }
+        </section>
+
+        <div class="actions">
+          <button class="desk-button" type="submit" disabled=(checkout.pending || !plan || !cryptoAvailable)>
+            checkout.pending ? "Opening…" : "Open crypto checkout"
+          </button>
+          for (const issue of checkout.errors) {
+            <p role="alert">issue.message</p>
+          }
+        </div>
+      </form>
 
       if (billing.checkouts.length > 0) {
         <section class="history" aria-labelledby="checkouts-heading">
-          <h2 id="checkouts-heading">"Recent USDT checkouts"</h2>
+          <h2 id="checkouts-heading">"Open crypto checkouts"</h2>
           <ul>
             for (const checkout of billing.checkouts) {
               <li key={checkout.id}>
@@ -516,11 +376,11 @@ export function SubscribePage({ plans, chosen, chosenAxis, billing, instructions
         </section>
       }
 
-      if (history.length > 0) {
+      if (billing.payments.length > 0) {
         <section class="history" aria-labelledby="history-heading">
           <h2 id="history-heading">"Your payments"</h2>
           <ul>
-            for (const payment of history) {
+            for (const payment of billing.payments) {
               <li key={payment.id}>
                 <span>"${payment.amount} · {payment.axes.map(axisLabel).join(', ')} · {monthsText(payment.months)} · {paymentMethodLabel(payment.method)} {payment.reference}"</span>
                 <span data-status={payment.status}>paymentStatusLabels[payment.status]</span>

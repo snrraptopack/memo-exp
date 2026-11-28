@@ -141,3 +141,21 @@ it('runs the real TypeScript CLI with an authored Unicode error location', async
   expect(denied.exitCode).toBe(2);
   expect(denied.output).toContain('TS18068');
 }, 20000);
+
+// FINALIZE N4: a project with both `.tsx` and `.auwla` files checks on TypeScript 7 beta. A `.tsx`
+// file sees an `.auwla` component's props, and its own type errors are reported as usual.
+it('checks .tsx files beside .auwla files in one TypeScript 7 project', async () => {
+  const check = async (config: string) => {
+    const child = Bun.spawn([typescriptExecutable, '--project', resolve(checkingRoot, config), '--runExternalCode', '--pretty', 'false'], {
+      cwd: packageRoot, stdout: 'pipe', stderr: 'pipe',
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    ]);
+    return { output: stdout + stderr, exitCode };
+  };
+  expect(await check('tsconfig.mixed.json')).toEqual({ output: '', exitCode: 0 });
+  const wrong = await check('tsconfig.mixed-error.json');
+  expect(wrong.exitCode).toBe(2);
+  expect(wrong.output).toContain('PageError.tsx(5,21): error TS2322');
+}, 20000);
