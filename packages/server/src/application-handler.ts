@@ -42,6 +42,7 @@ import { bodyTooLarge, limitBody } from './request-body';
 import { forwardedRequest } from './forwarded';
 import { answerInTime } from './request-timeout';
 import { startAfterWork, type AfterWork } from './after';
+import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
 import type { InternalServerFunctionRoute } from './handler-results';
 
@@ -147,6 +148,8 @@ export interface ApplicationHandlerOptions<
   readonly requestTimeout?: number;
   /** Told about every request, server function call, page render and live read (`trace.ts`). */
   readonly onTrace?: TraceHook;
+  /** The path the application is served below (`/app`), taken off its own endpoints (`base-path.ts`). */
+  readonly base?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -583,7 +586,8 @@ export function createApplicationHandler<
     return bodyTooLarge(limit);
   };
   return async (received, dispatchOptions) => {
-    const request = options.trustProxy === true ? forwardedRequest(received) : received;
+    const proxied = options.trustProxy === true ? forwardedRequest(received) : received;
+    const request = options.base === undefined ? proxied : belowBase(proxied, options.base);
     const answer = limitedDispatch(request, dispatchOptions);
     const response = await (options.requestTimeout === undefined ? answer : answerInTime(request, answer, options.requestTimeout));
     if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {

@@ -310,6 +310,7 @@ export function serve<
         resolveDocumentTemplate: integration?.document,
         resolveAsset: integration?.assets,
         ...(integration?.routeStyles === undefined ? {} : { routeStyles: integration.routeStyles }),
+        ...(integration?.base === undefined ? {} : { base: integration.base }),
         ...(fallback === undefined && ssr.length === 0 ? {} : { resolveApp }),
         middleware,
         groups,

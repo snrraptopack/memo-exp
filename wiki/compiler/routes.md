@@ -309,8 +309,20 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
   it loads, before any request) has only the fallback `/`, so a base moves it to the base's root
   instead of refusing it. Once a location is set, one outside the base is refused again (found by
   the Vite acceptance run, 2026-11-16).
-- Not covered yet: server function endpoints (`/_fn/…`) and the server's own mounting below a
-  base.
+- **The server's own endpoints** (FINALIZE P6, 2026-11-28). The browser calls `/_fn/…`,
+  `/_aw/live` and `/_aw/routed` below the base, so a proxy that sends only `/app/` to the server
+  reaches all of it. Their paths stay `/_fn/…` as names (a read's key, the data sent with a page, a
+  live subscription, a page's in-memory calls); only the request sent moves. The client facades set
+  the base in the browser (`serverFunctionClient`, `__aw_base("/app")`, `@auwla/data`
+  `server-base.ts`): the data runtime's fetch, which the shared live stream also uses, and a
+  socket's URL put it in front. The router's routed fetch uses `applicationBasePrefix()`. The
+  delivery module gives the server `base` (`delivery.ts`), and the application takes it off those
+  three paths before routing (`@auwla/server` `base-path.ts`); calls at the root still work. The
+  author's routes (`app.get`) are matched as written. Tests: `packages/data/tests/server-base.test.ts`,
+  `packages/server/tests/base-path.test.ts`, `compiler/src/server/functions.test.ts` and
+  `delivery.test.ts`, and `packages/vite/tests/base-path-built.test.ts` (a built app behind a proxy
+  that forwards only `/app/`: reads, a live read, routed work, a change and navigation, nothing
+  outside the base).
 
 ## Route types
 

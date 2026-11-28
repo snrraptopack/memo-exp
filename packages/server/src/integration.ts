@@ -13,6 +13,11 @@ export interface ServerIntegration {
    * its head (`route-styles.ts`). Absent: the chunks load their styles when they run.
    */
   readonly routeStyles?: RouteStyles;
+  /**
+   * The path the application is served below (`/app`), when not `/`. The browser calls the
+   * server's own endpoints below it (`/app/_fn/…`, `/app/_aw/live`), which reach the same routes.
+   */
+  readonly base?: string;
 }
 
 /** Used by generated backend integrations, including applications mounted in another router. */

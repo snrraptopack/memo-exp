@@ -22,9 +22,18 @@ export function acceptsNativeForm(fn: ServerFunctionDefinition): boolean {
 export function serverFunctionClient(
   module: ServerFunctionModule,
   dataModule = '@auwla/data',
-  options: { readonly checkArguments?: boolean } = {},
+  options: { readonly checkArguments?: boolean; readonly base?: string } = {},
 ): string {
   const lines = [`import { $fetch as __aw_fetch } from ${JSON.stringify(dataModule)};`];
+  // Served below a path (FINALIZE P6): the browser calls the endpoints below it too
+  // (`@auwla/data` `server-base.ts`). Without one, the facade is what it was.
+  const base = serverBasePath(options.base);
+  if (base !== null) {
+    lines.push(
+      `import { setServerBasePath as __aw_base } from ${JSON.stringify(`${dataModule}/internal`)};`,
+      `__aw_base(${JSON.stringify(base)});`,
+    );
+  }
   const checkArguments = options.checkArguments === true && module.functions.some((fn) => fn.parameters.length > 0);
   if (checkArguments) {
     lines.push(`import { checkServerFunctionArguments as __aw_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
@@ -46,6 +55,13 @@ export function serverFunctionClient(
   }
   for (const fn of module.functions) lines.push(clientFunction(fn, checkArguments));
   return `${lines.join('\n')}\n`;
+}
+
+/** `/app` for a `base` of `/app/`; null for `/`, `./` or a URL, which only place assets. */
+function serverBasePath(base: string | undefined): string | null {
+  if (base === undefined || !base.startsWith('/')) return null;
+  const trimmed = base.replace(/\/+$/, '');
+  return trimmed === '' ? null : trimmed;
 }
 
 function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): string {
