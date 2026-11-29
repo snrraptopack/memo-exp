@@ -78,6 +78,10 @@ their own scope. A synchronously caught nested setup failure therefore does not
 misclassify the parent's next builder write as takeover. Expired captures cannot
 revive ownership after a microtask boundary.
 
+Passing a function to Auwla's `$forms` schedules its execution for submission.
+The form initializer needs no mutation observation or replay for writes made
+inside that action. Those writes use the normal callback path.
+
 Possible body builders retain per-statement observation flags. Their first run
 joins replay only when it changes a candidate output; a read-only receiver stays
 held while an immediately invoked callback can build another output. Shared

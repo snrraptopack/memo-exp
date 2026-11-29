@@ -6,6 +6,10 @@ The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is
 `packages/compiler`, published as `@auwla/compiler`; its CI workflow is `compiler.yml`.
 Entries below this one keep the name they were written with.
 
+Form actions execute on submission. The compiler skips treating their writes
+as possible builders during form setup, which removes the extra checks around
+the Notes demo's form initializer. See [derived values](compiler/state-and-derived.md).
+
 The Notes demo exposed an event name mismatch. Explicit `onDoubleClick` now
 registers the native `dblclick` event, matching `onDblClick` and spread props.
 See [handlers](compiler/handlers.md#files-and-current-slice).
