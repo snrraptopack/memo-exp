@@ -128,6 +128,20 @@ describe('derived computations', () => {
     expect(result.node('total').takeovers).toHaveLength(1);
   });
 
+  it('keeps a form action out of the setup that registers it', () => {
+    const result = inspect(`
+      import { $forms as createForm } from '@auwla/data';
+      function App({ seed }) {
+        let total = 0;
+        const form = createForm(async () => { total = seed; });
+        return <button onClick={form.submit}>{total}</button>;
+      }`);
+
+    expect(result.reads('form')).not.toContain('seed');
+    expect(result.node('total').initial?.builders).toEqual([]);
+    expect(result.node('total').takeovers).toHaveLength(1);
+  });
+
   it('does not expand async continuations or generator bodies as immediate computation', () => {
     const result = inspect(`
       function App({ source }) {

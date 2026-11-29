@@ -11,6 +11,7 @@ import type { InputQueries } from '../../core/graph/inputs';
 import type { BindingComputation } from '../../core/graph/classification';
 import type { BodyBuilder, ReadFact } from '../../core/graph';
 import { callOnlyReads } from '../../optimize/effects';
+import { formAction } from '../sources/classify';
 
 export function collectComputations(
   resolved: Resolved,
@@ -82,6 +83,8 @@ export function collectComputations(
       for (const argument of call.arguments) {
         const summary = queries.summaryOf(functionValue(module, argument));
         if (summary === undefined || summary.fn.body === null) continue;
+        // Creating a form stores its action. Only submission can run it.
+        if (formAction(module, argument, call)) continue;
         const invoked = queries.inputsOf(summary.module, summary.fn.body);
         for (const site of [...summary.writes, ...invoked.writes]) {
           const binding = site.binding;
