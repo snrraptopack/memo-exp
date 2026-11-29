@@ -6,7 +6,7 @@
  * the same component and key again sends the new props through that cell. A
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
-import { getActiveEnvironment, getEntity, registerEntity, unregisterSubtree, type Entity } from './kernel';
+import { getActiveEnvironment, getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
 import { cleanup, ownCleanup } from './cleanup';
 import { mountRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
@@ -120,7 +120,29 @@ export function createPropsCell(value: unknown, args: readonly unknown[] = [valu
 const componentPrograms = new WeakMap<Function, RenderProgram>();
 const compiledComponents = new WeakSet<Function>();
 const hostPrograms = new Map<string, RenderProgram>();
-let nextChild = 0;
+/** Numbers discarded setup calls (`componentSetup`), which mount nothing and leave no id behind. */
+let nextSetup = 0;
+
+/**
+ * The id of the next component `owner` mounts: its owner's id and its place among that owner's
+ * components (`root/c0`, `root/c1`). It counts per owner and per application runtime, so the server
+ * and the browser give a component the same id whatever ran before, and ids scoped to an instance
+ * (`scoped-ids.ts`) match on both. A component that holds a slot has an entity of its own id, which
+ * keeps the count and is dropped with it; an owner without one counts in its runtime.
+ */
+function childId(owner: RenderOwner): string {
+  const entity = owner.entity;
+  let index: number;
+  if (entity !== undefined && entity.id === owner.id) {
+    index = entity.childCount ?? 0;
+    entity.childCount = index + 1;
+  } else {
+    const counts = getExtensionStore('aw:child-counts', () => new Map<string, number>());
+    index = counts.get(owner.id) ?? 0;
+    counts.set(owner.id, index + 1);
+  }
+  return `${owner.id}/c${index}`;
+}
 
 /** What a compiled component is called with: enough to call a new definition the same way. */
 export interface ComponentMount {
@@ -250,7 +272,7 @@ export function valueComponent(value: Function): Function {
 export function componentSetup(component: Component): (...args: unknown[]) => void {
   const callable = (valueComponents.get(component) ?? component) as Component;
   return (...args: unknown[]) => {
-    const id = `aw:setup:${nextChild++}`;
+    const id = `aw:setup:${nextSetup++}`;
     callable(id, null, createPropsCell(args[0], args), 'html', true);
     unregisterSubtree(id);
   };
@@ -288,7 +310,7 @@ function componentProgram(
 
   program = {
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const id = `${owner.id}/c${nextChild++}`;
+      const id = childId(owner);
       const cell = createPropsCell(values[0], values[1] as readonly unknown[] | undefined, values[2]);
       const parent = owner.entity?.id ?? null;
       const nodes = nodesOf(hooks === null
@@ -325,7 +347,7 @@ function componentProgram(
 function nativeComponentProgram(component: Function): RenderProgram {
   return {
     mount(initial: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const id = `${owner.id}/c${nextChild++}`;
+      const id = childId(owner);
       let values = initial;
       let mounted = false;
       const entity: Entity = { id, parent: owner.entity?.id ?? null, render: render };

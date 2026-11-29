@@ -17,6 +17,11 @@ declare global {
   function $effect(callback: () => void | (() => void)): void;
   /** Capture `value` once. The binding does not follow later changes to its sources. */
   function $snapshot<T>(value: T): T;
+  /**
+   * An id unique to this use of the component, the same on the server and in the browser:
+   * `const id = $id();` then `<label for={id}>` and `<input id={id}>`. Each call gives another one.
+   */
+  function $id(): string;
 
   /** Platform DOM elements plus compiler-authored attributes. */
   namespace JSX {

@@ -26,6 +26,10 @@ Finds components, and compiles calls to them: props, children and slots.
 | `features/slots/lower.ts` | Lowers `<slot>` placeholders and `slot="x"` markers to props before analysis (below, "Slots") |
 | `features/slots/lower.test.ts` | The props a slot component reads from, and the slot mistakes that are compile errors |
 | `tests/cases/components.slots.test.ts` | Slots compared with the reference's own lowering (`tests/reference/slots.ts`) |
+| `features/ids/instance-id.ts` | `$id()`: its checks and its lowering to `instanceId(<component id>, n)` (below, "Instance ids") |
+| `features/ids/instance-id.test.ts` | Ids per use and per row component, no update work, text ids untouched, and each mistake's message |
+| `packages/runtime/src/instance-id.ts` | `instanceId(owner, index)`: a 53-bit hash of the instance id, `aw` + base 36 |
+| `packages/vite/tests/ids-built.test.ts` | A built app in a browser: server and browser ids equal, the same on every request, server nodes adopted, labels focus their own inputs |
 
 ## General path
 
@@ -212,6 +216,42 @@ its own code (`tests/reference/slots.ts`) on its AST, so a shared mistake cannot
 `tests/cases/components.slots.test.ts`, 12 programs in all three modes; errors and the props rewrite
 in `features/slots/lower.test.ts`. The old `tests/r50-component-slots.test.ts` behaviour test
 passes through the acceptance switch.
+
+## Instance ids
+
+A component used twice puts its markup on the page twice, so an id written in it as text repeats,
+and the second copy's `<label for>` points at the first copy's input. `$id()` gives each use of a
+component its own id, which the author writes where it belongs (FINALIZE N6, 2026-11-29):
+
+```tsx
+function Field(props) {
+  const input = $id();
+  const hint = $id();
+  return <p><label for={input}>{props.label}</label><input id={input} aria-describedby={hint} /><small id={hint}>…</small></p>;
+}
+```
+
+- **Opt-in.** Ids written as text are never renamed. An automatic rewrite of ids the component
+  refers to was built and reverted the same day: it silently broke author code and CSS that select
+  the id by name (`querySelector('#new-task')` in the task-board example), so the author decides.
+- **Value:** `instanceId(<instance id>, n)` (`runtime/src/instance-id.ts`), `n` the call's order in
+  the component, hashed to `aw` + base 36: valid in HTML and in a CSS selector without escaping.
+- **Same on the server and in the browser.** The instance id is the component's place in the tree:
+  its owner's id and its number among that owner's components (`root/c0/c1`). Each owner numbers its
+  own children, per application runtime (`childId` in `runtime/src/components.ts`; the count lives
+  on the owner's entity). Until 2026-11-29 one counter served the whole process, so a server gave a
+  component another id on every request and the browser yet another; that is fixed for every use of
+  instance ids, not only `$id()`.
+- **Rows.** A row component is an instance like any other, so each row gets its own ids, and a row
+  added later gets new ones. Inline row markup (`items.map((item) => <li>…</li>)`) is not a
+  component; a row that needs ids is written as one.
+- **Rules**, each a compile error with what to write instead: `$id` used as a value, given
+  arguments, called inside an expression rather than as a declaration's whole initializer, at the
+  top of a module, or in a function inside the component (a handler or a `.map` callback, which can
+  run many times for one instance). A module that declares or assigns its own `$id` has an ordinary
+  function, as with `$snapshot`.
+- The id is a constant: the analysis reads nothing in the call (`core/graph/inputs.ts`), so using it
+  adds no computation and no update work. Also usable in `.auwla` files (`const id = $id();`).
 
 ## Inputs and outputs
 

@@ -91,6 +91,7 @@ export {
 } from './setters';
 
 export { rootNodes } from './jsx-dom';
+export { instanceId } from './instance-id';
 export { HydrationMismatchError } from './hydration-error';
 export { mount, mountOnce } from './mount';
 export { registerRootFactory, rootFactoryStore, whileApplicationMounted } from './mount-core';

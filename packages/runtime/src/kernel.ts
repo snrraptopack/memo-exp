@@ -43,6 +43,8 @@ export interface Entity {
   phase?: 'render' | 'effect';
   depth?: number;
   children?: Set<EntityId>;
+  /** @internal How many child components this entity has mounted: the next one's id (`components.ts`). */
+  childCount?: number;
   /** @internal Detached activation owner, propagated through child creation. */
   preparation?: RenderPreparationOwner;
 }
