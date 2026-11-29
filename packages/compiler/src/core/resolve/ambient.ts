@@ -10,7 +10,8 @@
  *
  * `$routed` is declared there too, and is compiler syntax with or without an import: the routes
  * pass lowers every call (`features/routes/routed.ts`). So is `$snapshot`, recognized here
- * (`snapshotCalls`) and lowered by `features/state/snapshot.ts`.
+ * (`snapshotCalls`) and lowered by `features/state/snapshot.ts`, and `$id` (`instanceIdCalls`),
+ * lowered by `features/ids/instance-id.ts`.
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
@@ -58,19 +59,20 @@ export function lifecycleKind(module: Module, node: Node): '$effect' | '$cleanup
 
 type CallNode = Extract<Node, { type: 'CallExpression' }>;
 
-/** Each module's `$snapshot` calls, found once. */
-const snapshotsByModule = new WeakMap<Module, readonly CallNode[]>();
+/** Each module's calls of a marker, found once per marker. */
+const markerCallsByModule = new Map<string, WeakMap<Module, readonly CallNode[]>>();
 
 /**
- * The `$snapshot(...)` calls in `module` (`features/state/snapshot.ts`): a value taken once, whose
- * reads are no input of anything. Empty when the module declares or assigns its own `$snapshot`,
- * which is then an ordinary function.
+ * The direct calls of the ambient marker `name` in `module`. Empty when the module declares or
+ * assigns its own function of that name, which is then an ordinary function.
  */
-export function snapshotCalls(module: Module): readonly CallNode[] {
-  const known = snapshotsByModule.get(module);
+function markerCalls(module: Module, name: string): readonly CallNode[] {
+  let byModule = markerCallsByModule.get(name);
+  if (byModule === undefined) markerCallsByModule.set(name, byModule = new WeakMap());
+  const known = byModule.get(module);
   if (known !== undefined) return known;
 
-  const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === '$snapshot');
+  const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === name);
   const calls: CallNode[] = [];
   // Code that assigns the global itself has a function of that name, not the marker.
   if (!references.some((reference) => reference.isWrite)) {
@@ -79,8 +81,24 @@ export function snapshotCalls(module: Module): readonly CallNode[] {
       if (parent !== null && is.CallExpression(parent) && parent.callee === reference.node) calls.push(parent);
     }
   }
-  snapshotsByModule.set(module, calls);
+  byModule.set(module, calls);
   return calls;
+}
+
+/**
+ * The `$snapshot(...)` calls in `module` (`features/state/snapshot.ts`): a value taken once, whose
+ * reads are no input of anything.
+ */
+export function snapshotCalls(module: Module): readonly CallNode[] {
+  return markerCalls(module, '$snapshot');
+}
+
+/**
+ * The `$id()` calls in `module` (`features/ids/instance-id.ts`): an id unique to the component
+ * instance, which reads nothing that can change.
+ */
+export function instanceIdCalls(module: Module): readonly CallNode[] {
+  return markerCalls(module, '$id');
 }
 
 /**

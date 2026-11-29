@@ -10,7 +10,7 @@ import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Binding, Module, Reference, WriteSite } from '../resolve';
 import { declaringRunner, isParameter, namespaceExport, namespaceModule } from '../resolve';
-import { snapshotCalls } from '../resolve/ambient';
+import { instanceIdCalls, snapshotCalls } from '../resolve/ambient';
 import { isNamed } from '../syntax';
 import { isEditRoot } from '../resolve/edit-roots';
 import { functionValue } from '../resolve/functions';
@@ -85,6 +85,11 @@ export class InputQueries {
           }
           // A value taken once (`$snapshot(x)`): what `x` reads is no input.
           if (is.CallExpression(node) && snapshotCalls(module).includes(node)) {
+            ctx.skip();
+            return;
+          }
+          // An id unique to the instance (`$id()`) is fixed when the instance is made.
+          if (is.CallExpression(node) && instanceIdCalls(module).includes(node)) {
             ctx.skip();
             return;
           }

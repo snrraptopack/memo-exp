@@ -8,6 +8,7 @@ import { componentFunctions, propBindings } from '../../features/props/classify'
 import { checkComponentParameters } from '../../features/props/parameters';
 import { checkLifecycleMarkers } from '../../features/effects/markers';
 import { checkSnapshots } from '../../features/state/snapshot';
+import { checkInstanceIds } from '../../features/ids/instance-id';
 import { checkElementContent } from '../plan/content-rules';
 import type { Resolved } from '../resolve';
 import { summarizeFunctions } from '../resolve/functions';
@@ -44,6 +45,7 @@ export function classifyGraph(resolved: Resolved): ClassifiedGraph {
   checkComponentParameters(resolved, components);
   checkLifecycleMarkers(resolved);
   checkSnapshots(resolved);
+  checkInstanceIds(resolved, components);
   checkElementContent(resolved);
   const props = propBindings(resolved, components);
   // Implicit ref writes supply reactive roots before derivation propagates.

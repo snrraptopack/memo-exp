@@ -36,6 +36,7 @@ import { emitSources } from '../../features/sources/dom';
 import { emitSourceFlow, sourceReadinessStorage } from '../../features/sources/flow-dom';
 import { markProcessWide } from '../../features/state/request-dom';
 import { emitSnapshots } from '../../features/state/snapshot';
+import { emitInstanceIds } from '../../features/ids/instance-id';
 import { snapshotCalls } from '../resolve/ambient';
 
 /**
@@ -109,6 +110,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
   }
   const lifecycle = emitLifecycleCalls(plan, names, runtime, data);
   if (snapshots) emitSnapshots(module, runtime, lifecycle);
+  // An id unique to the component instance (`features/ids/instance-id.ts`).
+  emitInstanceIds(module, runtime, (component) => names.of(component, '_id'), lifecycle);
   const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState);
   const sourceFlow = emitSourceFlow(plan, names, runtime, data, shared.replacements);
   hoisted.push(...sourceFlow.declarations);
