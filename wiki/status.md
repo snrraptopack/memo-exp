@@ -1,10 +1,14 @@
 # Status
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is now
 `packages/compiler`, published as `@auwla/compiler`; its CI workflow is `compiler.yml`.
 Entries below this one keep the name they were written with.
+
+The Notes demo exposed an event name mismatch. Explicit `onDoubleClick` now
+registers the native `dblclick` event, matching `onDblClick` and spread props.
+See [handlers](compiler/handlers.md#files-and-current-slice).
 
 The Notes app exposed a snapshot initializer replaying when a shared body
 builder woke up. Replay now preserves the snapshot once it has its first value,
