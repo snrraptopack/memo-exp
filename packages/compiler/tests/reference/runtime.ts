@@ -1860,7 +1860,10 @@ function updateProps(record: HostRecord, props: Record<string, unknown>): void {
     if (name.startsWith('slot:')) continue;
 
     if (name.startsWith('on')) {
-      if (typeof value === 'function') handlers.set(name.slice(2).toLowerCase(), value as EventListener);
+      if (typeof value === 'function') {
+        const event = name.slice(2).toLowerCase();
+        handlers.set(event === 'doubleclick' ? 'dblclick' : event, value as EventListener);
+      }
       continue;
     }
 

@@ -63,9 +63,12 @@ export function attributeName(name: string): string {
   return name;
 }
 
-/** `onClick` → `click`. Any attribute starting with `on` is an event, as in the reference. */
+/** Native listener names for explicit JSX attributes, including the alias used by spread props. */
 export function eventName(name: string): string | null {
-  return name.startsWith('on') ? name.slice(2).toLowerCase() : null;
+  if (!name.startsWith('on')) return null;
+
+  const event = name.slice(2).toLowerCase();
+  return event === 'doubleclick' ? 'dblclick' : event;
 }
 
 /** A lowercase tag is a DOM element; anything else is a component. */

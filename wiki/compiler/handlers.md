@@ -32,6 +32,13 @@ Finds every place that changes state and makes the UI update after it.
 | `packages/runtime/tests/write-batch-recovery.test.ts` | Commit/callback counts, parent-child overlap, later writes, explicit renders, cross-application order and recovery failures |
 | `packages/runtime/tests/retention.test.ts` | Completed batch, observation and notification payload release, bounded recovery scheduling, and guaranteed recovery of abandoned calls |
 
+Explicit DOM event attributes get their listener name from `core/plan/jsx.ts`.
+`onClick` becomes `click`, and both `onDoubleClick` and `onDblClick` become
+`dblclick`. The spread-prop path resolves the same names in
+`packages/runtime/src/dom-props.ts` because the prop name may only be known at
+runtime. The DOM test dispatches `dblclick` against both spellings and the
+spread form.
+
 The outer listener and pre-await boundary drain newly dirtied batches as well as
 the initial set. A parent commit can deliver props that dirty a child; that child
 settles before the same listener returns. A focused runtime regression and the

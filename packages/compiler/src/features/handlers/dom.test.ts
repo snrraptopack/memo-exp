@@ -72,6 +72,29 @@ it('keeps each invocation state and versions separate', async () => {
   expect(first.firstChild).not.toBe(second.firstChild);
 });
 
+it('listens for native dblclick with either JSX spelling and with spread props', async () => {
+  const { mount } = await compile(`
+    export function App() {
+      let count = 0;
+      const handler = () => count++;
+      const props = { onDoubleClick: handler };
+      return <main>
+        <button onDoubleClick={handler}>full</button>
+        <button onDblClick={handler}>short</button>
+        <button {...props}>spread</button>
+        <output>{count}</output>
+      </main>;
+    }
+  `);
+  const root = mount('double-click');
+  for (const [index, button] of [...root.querySelectorAll('button')].entries()) {
+    button.click();
+    expect(root.querySelector('output')!.textContent).toBe(String(index));
+    button.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(root.querySelector('output')!.textContent).toBe(String(index + 1));
+  }
+});
+
 it('preserves typed text when a same-value write leaves the property unchanged', async () => {
   const { mount } = await compile(`export function App() {
     let value = 'initial';
