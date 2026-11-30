@@ -100,6 +100,51 @@ export function Address() {
 }
 ```
 
+### Calls in a derived initializer
+
+An initializer can call a function. In `const matches = search(query)`, a
+change to `query` runs `search(query)` again. `search` can call other functions
+too.
+
+```tsx
+const cities = ['Accra', 'Kumasi', 'Cape Coast', 'Tamale'];
+
+function normalize(text: string) {
+  return text.trim().toLowerCase();
+}
+
+function search(text: string) {
+  const query = normalize(text);
+  return cities.filter(city => normalize(city).includes(query));
+}
+
+export function CitySearch() {
+  let query = '';
+  const matches = search(query);
+
+  function updateQuery(event: InputEvent) {
+    query = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  return (
+    <section>
+      <label for="city-query">"City"</label>
+      <input id="city-query" value={query} onInput={updateQuery} />
+      <ul>
+        for (const city of matches) {
+          <li key={city}>city</li>
+        }
+      </ul>
+    </section>
+  );
+}
+```
+
+Type `c` and the call returns `Accra` and `Cape Coast`. `normalize` runs as
+part of that call, and the list follows `matches`. The same initializer works
+with `let matches = search(query)` until a later assignment takes control of
+`matches`. See [Changing a derived value](#changing-a-derived-value).
+
 ### Statements in the body run again
 
 Derived values don't have to be one expression. Loops and `if` statements in the

@@ -222,21 +222,41 @@ A few more details:
 
 ## Effects outside components
 
-`$effect` also works at the top of a module. It runs once when the module loads,
-then whenever what it reads changes. Use it for app-wide work, like saving a
-shared store:
+`$effect` also works at module scope. When the browser runs this module,
+Auwla registers the effect for the app. It runs initially and whenever a
+value it reads changes. Here any route can change the shared theme, and the
+effect applies it to the document.
 
 ```ts
 // settings.ts
 export const settings = {
-  theme: localStorage.getItem('theme') ?? 'light',
+  theme: 'light' as 'light' | 'dark',
 };
 
+export function toggleTheme() {
+  settings.theme = settings.theme === 'light' ? 'dark' : 'light';
+}
+
 $effect(() => {
-  localStorage.setItem('theme', settings.theme);
   document.documentElement.dataset.theme = settings.theme;
 });
 ```
+
+```tsx
+// ThemeButton.auwla
+import { settings, toggleTheme } from './settings';
+
+export function ThemeButton() {
+  return <button onClick={toggleTheme}>"Theme: {settings.theme}"</button>;
+}
+```
+
+Any component that calls `toggleTheme()` changes the same object. The module
+effect runs from that change even if the button that made it is in a different
+route. Components that read `settings.theme` update too. The effect belongs to
+the module's runtime scope and stays active as individual pages come and go.
+Keep browser APIs such as `document` and `localStorage` inside the effect so
+the module can also load during server rendering.
 
 ## You don't need an effect for
 

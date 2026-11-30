@@ -76,7 +76,9 @@ Returns an object:
 | `message(value)` | Runs for each message. What it returns goes to everyone in the room |
 | `close()` | Optional. Runs when someone leaves. What it returns goes to the others |
 
-Return `replyToSocket(value)` from `message` to answer only the sender.
+Return `replyToSocket(value)` from `message` to resolve the sender's `send()`
+promise with `value`. An ordinary return value also broadcasts to the room.
+See [the chat example](../server-streaming.md#websockets) for both paths.
 
 ## `ServerContext`
 

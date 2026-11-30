@@ -435,6 +435,42 @@ if it has no title). Focus stays on the link that was followed. Changing only th
 the hash stays on the page and announces nothing. Give each page its own title, so people
 know where they are.
 
+## Reacting to completed navigation
+
+`subscribeNavigation` receives the router's events while your component is on
+the page. The Docs menu uses it to close a native `<details>` after the new
+article is ready. The pathname check leaves it open when a reader follows a
+heading link or changes a query on the same page.
+
+```tsx
+import { subscribeNavigation } from '@auwla/router';
+
+export function DocsMenu() {
+  let menu: HTMLDetailsElement | undefined;
+
+  $effect(() => {
+    return subscribeNavigation(event => {
+      const { from, to } = event.navigation;
+      if (event.phase === 'complete' && from.pathname !== to.pathname && menu) {
+        menu.open = false;
+      }
+    });
+  });
+
+  return (
+    <details ref={menu}>
+      <summary>"Documentation"</summary>
+      <slot />
+    </details>
+  );
+}
+```
+
+`subscribeNavigation` returns an unsubscribe function. Returning it from
+`$effect` lets Auwla remove the listener before the effect runs again or when
+the menu is removed. See the [event phases](./reference/router.md#subscribenavigation)
+and [effect cleanup](./effects.md#cleaning-up).
+
 ## Stopping navigation
 
 `blockNavigation` lets you cancel a navigation, for example when a form has unsaved

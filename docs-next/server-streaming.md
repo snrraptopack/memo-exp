@@ -44,6 +44,7 @@ Everyone who joins with the same `live` key shares a room:
 
 ```ts
 // server/functions/chat.ts
+import { replyToSocket } from '@auwla/server';
 import { define } from '../define';
 
 const history = new Map<string, string[]>();
@@ -51,7 +52,7 @@ const history = new Map<string, string[]>();
 export const joinChat = define.function({
   live: (_context, room: string) => ['chat', room],
 
-  websocket({ state }, room: string) {
+  websocket(_context, room: string) {
     if (!history.has(room)) {
       history.set(room, []);
     }
@@ -61,7 +62,11 @@ export const joinChat = define.function({
       initial: () => ({ room, messages }),
 
       async message(text: string) {
-        const line = `${state.userName}: ${text}`;
+        if (typeof text !== 'string' || text.trim() === '') {
+          return replyToSocket({ error: 'Write a message first.' });
+        }
+
+        const line = text.trim();
         messages.push(line);
         return line;
       },
@@ -76,22 +81,21 @@ export const joinChat = define.function({
 - An optional `close` runs when someone leaves. What it returns is sent to the
   others.
 
-Use `replyToSocket(value)` from `@auwla/server` when a handler needs to reply to
-the sender alone.
-
-In the browser, calling the function opens the connection:
+The compiler gives the browser a `joinChat` import in `#server-functions`.
+Calling `joinChat('lobby')` starts a WebSocket connection to the server and
+selects the `['chat', 'lobby']` room. `room.ready` resolves with the initial
+snapshot. This component renders snapshots and broadcasts through one
+`onMessage` handler.
 
 ```tsx
+// src/Chat.auwla
 import { joinChat } from '#server-functions';
 
 export function Chat() {
   const lines: string[] = [];
+  let sendError = '';
   const room = joinChat('lobby');
   const connection = $track(room);
-
-  room.ready.then((initial) => {
-    lines.push(...initial.messages);
-  });
 
   room.onMessage((event) => {
     if (typeof event === 'string') {
@@ -105,11 +109,18 @@ export function Chat() {
     room.close();
   });
 
-  function send(event: SubmitEvent) {
+  async function send(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const text = String(new FormData(form).get('text') ?? '');
-    room.send(text);
+    const reply = await room.send(text).catch(() => ({ error: 'The message could not be sent.' }));
+
+    if (typeof reply !== 'string') {
+      sendError = reply.error;
+      return;
+    }
+
+    sendError = '';
     form.reset();
   }
 
@@ -123,18 +134,31 @@ export function Chat() {
       </ul>
       <form onSubmit=send>
         <input name="text" />
-        <button type="submit">"Send"</button>
+        <button type="submit" disabled={connection.status !== 'open'}>"Send"</button>
       </form>
+      if (sendError) {
+        <p role="alert">sendError</p>
+      }
     </section>
   );
 }
 ```
 
+Import `Chat` from `./Chat.auwla` in the starter's `src/App.auwla` and return
+`<Chat />`. Open the app in two tabs joined to `lobby`. Send `Hello` in
+the first tab. The server saves it and returns a string, so both tabs receive
+the line through `onMessage`. The first tab also gets the string back from
+`await room.send(text)` and resets its form. The list is updated in `onMessage`.
+
+Send a blank message. The server returns `replyToSocket({ error: ... })`, and
+only the caller receives the object as the result of `send`. It shows the
+error under its form. Neither tab gets a room message from that reply.
+
 | On the connection | Meaning |
 | --- | --- |
 | `ready` | A promise of what `initial` returned |
 | `send(value)` | Send a message. Returns a promise of the reply |
-| `onMessage(fn)` | Run `fn` for every message from the room |
+| `onMessage(fn)` | Run `fn` for the initial snapshot, reconnect snapshots, and room broadcasts |
 | `close()` | Leave the room |
 
 `$track(room).status` is `'connecting'`, `'open'`, `'closed'` or `'error'`. If the

@@ -141,8 +141,7 @@ function readNavigation(): DocGroup[] {
 }
 
 const navigation = readNavigation();
-const guides = navigation.filter(section => section.title !== 'Reference' && section.title !== 'Further reading')
-  .flatMap(section => section.pages);
+const pages = navigation.flatMap(section => section.pages);
 
 export function getDocumentationNavigation() {
   return navigation;
@@ -156,13 +155,13 @@ export async function getDocument(pathname: string) {
   }
 
   const highlight = await loadSyntaxHighlighter();
-  const index = guides.findIndex(page => page.path === path);
+  const index = pages.findIndex(page => page.path === path);
 
   return {
     title: document.title,
     headings: document.headings,
     html: markdown.renderer.render(document.tokens, { ...markdown.options, highlight }, {}),
-    previous: index > 0 ? guides[index - 1] : undefined,
-    next: index >= 0 ? guides[index + 1] : undefined,
+    previous: index > 0 ? pages[index - 1] : undefined,
+    next: index >= 0 ? pages[index + 1] : undefined,
   };
 }

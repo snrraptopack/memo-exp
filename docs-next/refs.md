@@ -139,30 +139,46 @@ export function LoginForm() {
 
 ## Callback refs
 
-Pass a function to `ref` to run code when the element is added. The function
-receives the element, and `undefined` when it's removed:
+Pass a function to `ref` to set something up when the element is connected.
+The callback receives the element. Return a cleanup function to undo the setup
+when that element goes away or the ref is replaced.
 
 ```tsx
-export function Gallery() {
-  let imageCount = 0;
+export function MeasuredPanel() {
+  let open = true;
+  let width = 0;
 
-  function countImages(element: HTMLElement | undefined) {
-    if (element) {
-      imageCount = element.querySelectorAll('img').length;
-    }
+  function observePanel(element: HTMLDivElement) {
+    const observer = new ResizeObserver(() => {
+      width = Math.round(element.getBoundingClientRect().width);
+    });
+
+    observer.observe(element);
+
+    return () => {
+      observer.disconnect();
+    };
+  }
+
+  function toggle() {
+    open = !open;
   }
 
   return (
     <section>
-      <div ref=countImages>
-        <img src="/a.jpg" alt="" />
-        <img src="/b.jpg" alt="" />
-      </div>
-      <p>"{imageCount} images"</p>
+      <button onClick={toggle}>"Toggle panel"</button>
+      if (open) {
+        <div ref={observePanel}>"Panel width: {width}px"</div>
+      }
     </section>
   );
 }
 ```
+
+Closing the panel calls `observer.disconnect()` through the returned cleanup.
+Reopening creates a new element and a new observer. Use a variable ref when
+other code needs to read the element. Use a callback ref when the setup and
+cleanup belong to that element itself.
 
 ## Passing a ref to a component
 
