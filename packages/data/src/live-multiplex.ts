@@ -45,6 +45,12 @@ interface Slot {
 
 class SessionExpired extends Error {}
 
+/**
+ * A control reached a server that doesn't know the session while its stream is still open: the app
+ * runs as several instances, and the load balancer sent the control to another one (FINALIZE L8).
+ */
+class SessionElsewhere extends Error {}
+
 const endpoint = '/_aw/live';
 /** Per-read and per-connection limits on frames received and not yet handled. */
 const SLOT_BYTES = 2_097_152;
@@ -260,6 +266,9 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             body: JSON.stringify({ version: 1, session: this.token, revision: this.revision + 1, subscribe, unsubscribe }),
           });
           await response.body?.cancel();
+          if (response.status === 409 && response.headers.get('x-aw-session') === 'unknown' && !controller.signal.aborted) {
+            throw new SessionElsewhere('Live session is on another instance');
+          }
           if (response.status === 409) throw new SessionExpired('Live session expired');
           // A session belongs to the credentials that opened it; after sign-in
           // or sign-out the server refuses it. Reopen as the current reader.
@@ -270,7 +279,13 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           for (const item of subscribe) this.remote.add(item.id);
         }
       } catch (error) {
-        if (generation === this.generation && !controller.signal.aborted) {
+        if (error instanceof SessionElsewhere && generation === this.generation) {
+          // Each read gets a stream of its own, which any instance can serve: the app's bus brings
+          // changes made on the others (`serve({ bus })`). Later reads from this origin go direct too.
+          unsupported.add(this.origin);
+          for (const slot of Array.from(this.slots.values())) this.fallback(slot, 'session-on-another-instance');
+          controller.abort();
+        } else if (generation === this.generation && !controller.signal.aborted) {
           this.reconnectReason = error;
           controller.abort();
         }

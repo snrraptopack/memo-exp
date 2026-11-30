@@ -240,12 +240,18 @@ export interface WorkerConfigOptions {
 export const COMPATIBILITY_DATE = '2026-10-01';
 export const SOCKET_BINDING = 'AUWLA_WEBSOCKETS';
 export const SOCKET_HOST = 'MemoizedWebSocketHost';
+/** The live host (`@auwla/server/live-cloudflare`): every live reader of a Worker app, in one place. */
+export const LIVE_BINDING = 'AUWLA_LIVE';
+export const LIVE_HOST = 'AuwlaLiveHost';
 
 /**
  * `wrangler.json` for a built Worker: `wrangler deploy --config dist/wrangler.json`. The Worker runs
  * first for every request, so it renders pages and answers server functions; the assets binding
  * then serves the client's files when the Worker asks for one. Request context needs Node
  * compatibility (`AsyncLocalStorage`).
+ *
+ * Every Worker app declares the live host, used or not (a Durable Object costs nothing idle), so its
+ * migration always comes first and an app that adds WebSockets later only appends one.
  */
 export function workerConfig(options: WorkerConfigOptions): Record<string, unknown> {
   return {
@@ -253,10 +259,16 @@ export function workerConfig(options: WorkerConfigOptions): Record<string, unkno
     main: options.main,
     compatibility_date: options.compatibilityDate ?? COMPATIBILITY_DATE,
     compatibility_flags: ['nodejs_compat'],
-    ...(options.webSockets ? {
-      durable_objects: { bindings: [{ name: SOCKET_BINDING, class_name: SOCKET_HOST }] },
-      migrations: [{ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] }],
-    } : {}),
+    durable_objects: {
+      bindings: [
+        { name: LIVE_BINDING, class_name: LIVE_HOST },
+        ...(options.webSockets ? [{ name: SOCKET_BINDING, class_name: SOCKET_HOST }] : []),
+      ],
+    },
+    migrations: [
+      { tag: 'auwla-live-v1', new_sqlite_classes: [LIVE_HOST] },
+      ...(options.webSockets ? [{ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] }] : []),
+    ],
     assets: {
       directory: options.assets,
       binding: options.assetsBinding ?? 'ASSETS',

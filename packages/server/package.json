@@ -40,6 +40,10 @@
     "./ws-cloudflare": {
       "types": "./dist/websocket/ws-cloudflare.d.ts",
       "import": "./dist/ws-cloudflare.js"
+    },
+    "./live-cloudflare": {
+      "types": "./dist/live-cloudflare.d.ts",
+      "import": "./dist/live-cloudflare.js"
     }
   },
   "scripts": {

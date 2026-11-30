@@ -10,6 +10,7 @@ export default defineConfig({
     'ws-bun': './src/websocket/ws-bun.ts',
     'ws-node': './src/websocket/ws-node.ts',
     'ws-cloudflare': './src/websocket/ws-cloudflare.ts',
+    'live-cloudflare': './src/live-cloudflare.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },

@@ -32,6 +32,7 @@ import { bunIdleTimeout, resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { bodySizeBytes, DEFAULT_MAX_BODY_SIZE, type BodySize } from './request-body';
 import { trustedOriginSet } from './request-origin';
 import { resolveMaxLiveSessions } from './live-session';
+import { LiveBusConnection, type LiveBus } from './live-bus';
 import { resolveRequestTimeout } from './request-timeout';
 import type { TraceHook } from './trace';
 
@@ -103,6 +104,13 @@ export interface ServeOptions<
    * A tab over the limit is told to wait, and keeps trying. Each session holds memory and a connection.
    */
   readonly maxLiveSessions?: number;
+  /**
+   * For an app that runs as several instances (processes behind a load balancer, a cluster,
+   * replicas): the service they share, through which a change made on one reaches the live readers
+   * on the others. `redisBus(...)` or `postgresBus(sql)` with the app's own client, or any
+   * `{ publish, subscribe }`. Without one, a live reader hears only of changes made on its instance.
+   */
+  readonly bus?: LiveBus;
   /**
    * How long a request may take before the server answers 504, in milliseconds; `0` for no limit.
    * Default 60,000. It bounds the start of the answer, not its body: a live read, a streamed page or
@@ -265,7 +273,10 @@ export function serve<
   >[] = [];
   let documentTemplate: string | undefined;
   let integration: ServerIntegration | undefined;
-  const resolveDefinedServices = createServiceResolver(options.define);
+  const resolveDefinedServices = createServiceResolver(
+    options.define,
+    options.bus === undefined ? undefined : new LiveBusConnection(options.bus),
+  );
   let current: ApplicationHandler | undefined;
   let dirty = true;
 

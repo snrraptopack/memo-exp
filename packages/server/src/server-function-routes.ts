@@ -8,6 +8,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
+import { busOf } from './live-bus';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { liveAccessOf } from './live-access';
 import { traceOf } from './trace';
@@ -146,7 +147,15 @@ export function createServerFunctionRoutes<
           }
           const hub = liveHub(context.services);
           const key = definition.live?.(context, ...args);
-          const update = () => definition.updates === undefined ? [] : [hub.invalidate(definition.updates(context, ...args))];
+          // Readers here, then the app's other instances through its bus (`live-bus.ts`).
+          const update = (): LiveStamp[] => {
+            if (definition.updates === undefined) return [];
+            const changed = definition.updates(context, ...args);
+            const stamp = hub.invalidate(changed);
+            // The stamp goes along: a page whose stream is on another instance confirms against it.
+            busOf(hub)?.publish([{ key: changed, stamp }]);
+            return [stamp];
+          };
           const mode = context.request.headers.get('x-aw-stream');
           if (key !== undefined && mode === 'live') {
             const liveKey = hub.key(key);

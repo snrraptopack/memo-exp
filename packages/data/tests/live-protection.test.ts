@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { LiveProtection } from '../src/live-protocol';
+import { LiveProtection, OTHER_INSTANCE_WAIT } from '../src/live-protocol';
 
 const stamp = (revision: number) => ({ epoch: 'server', key: '["notes"]', revision });
 describe('optimistic live delivery boundaries', () => {
@@ -96,4 +96,59 @@ describe('optimistic live delivery boundaries', () => {
     source.receive(2, { ...stamp(0), epoch: 'new-server' });
     expect(values.at(-1)).toBe(2);
   });
+});
+
+describe('a change made through another instance of the app (FINALIZE L5)', () => {
+  // The read's stream is on instance B; the mutation was answered by instance A.
+  const onB = (revision: number, covers: Record<string, number> = {}) => ({ epoch: 'B', key: '["notes"]', revision, covers });
+  const fromA = { epoch: 'A', key: '["notes"]', revision: 5 };
+
+  it("holds B's values until one says it includes A's change", () => {
+    const values: unknown[] = [];
+    const source = new LiveProtection((value) => values.push(value));
+    source.receive('before', onB(1));
+    const release = source.protect();
+    // Read on B before A's change reached it.
+    source.receive('stale', onB(2));
+    release([fromA]);
+    expect(values).toEqual(['before']);
+    // B received A's change over the bus and read again.
+    source.receive('after', onB(3, { A: 5 }));
+    expect(values).toEqual(['before', 'after']);
+    source.clear();
+  });
+
+  it('confirms once: a later stream to B, which covers nothing yet, shows at once', () => {
+    const values: unknown[] = [];
+    const source = new LiveProtection((value) => values.push(value));
+    source.receive('before', onB(1));
+    const release = source.protect();
+    release([fromA]);
+    source.receive('after', onB(2, { A: 5 }));
+    source.receive('reconnected', { ...onB(1), epoch: 'C' });
+    expect(values).toEqual(['before', 'after', 'reconnected']);
+    source.clear();
+  });
+
+  it('accepts a value from a server without a bus at once, as before', () => {
+    const values: unknown[] = [];
+    const source = new LiveProtection((value) => values.push(value));
+    source.receive('before', { epoch: 'B', key: '["notes"]', revision: 1 });
+    const release = source.protect();
+    release([fromA]);
+    source.receive('next', { epoch: 'B', key: '["notes"]', revision: 2 });
+    expect(values).toEqual(['before', 'next']);
+  });
+
+  it("shows B's newest value after a while when A's change never arrives", async () => {
+    const values: unknown[] = [];
+    const source = new LiveProtection((value) => values.push(value));
+    source.receive('before', onB(1));
+    const release = source.protect();
+    release([fromA]);
+    source.receive('newest', onB(2));
+    expect(values).toEqual(['before']);
+    await new Promise((resolve) => setTimeout(resolve, OTHER_INSTANCE_WAIT + 100));
+    expect(values).toEqual(['before', 'newest']);
+  }, OTHER_INSTANCE_WAIT + 2000);
 });
