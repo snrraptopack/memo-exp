@@ -113,6 +113,10 @@ Called as each navigation progresses. `event.phase` is `'start'`, `'prepare'`,
 `'redirect'`, `'blocked'`, `'error'` or `'complete'`. `event.navigation` has `from`
 and `to`. On `'error'`, `event.retry()` tries the navigation again.
 
+The returned function removes the listener. See the
+[menu example](../routing.md#reacting-to-completed-navigation) for using it as
+an effect cleanup.
+
 ## `$routed`
 
 ```ts

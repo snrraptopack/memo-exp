@@ -1,13 +1,62 @@
 # Data
 
-Auwla treats loaded data as ordinary values. `$fetch` gives you the response
-itself, not a promise, and you use it the way you'd use any variable. While it's
-loading, the parts of the page that need it wait.
-
-`$fetch`, `$read`, `$track` and `$forms` are available in every file without an
-import. `Group` is imported from `@auwla/data`.
-
 ## Loading data
+
+### Start with `fetch`
+
+With browser `fetch`, the request gives you a promise for a `Response`. Check
+the status, then read the body to get the user. This helper is ordinary
+TypeScript.
+
+```ts
+// user.ts
+export type User = {
+  name: string;
+  email: string;
+};
+
+export async function loadUser(url: string | URL): Promise<User> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`User request failed with status ${response.status}`);
+  }
+
+  return await response.json() as User;
+}
+```
+
+An ordinary caller uses `const user = await loadUser('/api/me')` in browser
+code. It then decides where to store the result and how to show loading or
+failure. The `User` type describes the expected response. For runtime checks,
+see [Validating responses](#validating-responses).
+
+### Read the value with `$fetch`
+
+For an HTTP read used in markup, `$fetch` lets you write `user.name` directly.
+It gives you the parsed value. The parts that read it wait for the response.
+Other markup can show immediately. `$fetch` is available without an import.
+
+```tsx
+import type { User } from './user';
+
+export function Profile() {
+  const user = $fetch<User>('/api/me');
+
+  return (
+    <section>
+      <h1>"Profile"</h1>
+      <p>user.name</p>
+      <p>user.email</p>
+    </section>
+  );
+}
+```
+
+### Add loading feedback with `Group`
+
+The page can now display a profile, but readers need feedback while it loads.
+`Group` supplies a `pending` component for the parts inside it that are waiting.
+Here each value shows its placeholder until the same user response arrives.
 
 ```tsx
 import { Group } from '@auwla/data';
@@ -285,18 +334,20 @@ clear loading state instead of numbers that change a moment after the page appea
 ## Any promise with `$read`
 
 `$read` turns any promise into a value that works like `$fetch`'s. Use it with
-libraries that return promises:
+the `loadUser` helper from [Start with `fetch`](#start-with-fetch), or with a
+library that already returns a promise. This example takes a URL from its caller.
+Pass an absolute URL when the helper also runs during server rendering.
 
 ```tsx
 import { Group } from '@auwla/data';
-import { loadCity } from './geo';
+import { loadUser } from './user';
 
-export function Location() {
-  const city = $read(loadCity());
+export function UserCard({ url }: { url: string }) {
+  const user = $read(loadUser(url));
 
   return (
-    <Group pending={() => <p role="status">"Finding you…"</p>}>
-      <p>"You're in {city}"</p>
+    <Group pending={() => <p role="status">"Loading profile…"</p>}>
+      <p>user.name</p>
     </Group>
   );
 }
@@ -524,14 +575,22 @@ If validation fails, nothing is sent, and `form.errors` holds the problems with
 
 ## Optimistic updates
 
-`optimistic` from `@auwla/utils` changes the page right away, and undoes
-the change if the request fails:
+`$fetch` or `$read` provides the data on screen. A write still takes time to
+reach the server. `optimistic` from `@auwla/utils` lets you change the visible
+value while a fresh request is in progress. It uses the request's result to
+confirm the change or run its rollback.
+
+Here a `GET` returns `{ likes }` for the current post. The `POST` returns the
+same shape with the saved count. The button shows the updated count immediately.
 
 ```tsx
+import { Group } from '@auwla/data';
 import { optimistic } from '@auwla/utils';
 
 export function LikeButton({ postId }: { postId: number }) {
-  const post = { likes: 10 };
+  const post = $fetch<{ likes: number }>(`/api/posts/${postId}`);
+  let saving = false;
+  let failure = '';
 
   const like = optimistic({
     action: () => {
@@ -551,11 +610,25 @@ export function LikeButton({ postId }: { postId: number }) {
     },
   });
 
-  function handleClick() {
-    like(undefined);
+  async function handleClick() {
+    saving = true;
+    failure = '';
+    await like(undefined).catch(() => {
+      failure = 'The like could not be saved.';
+    });
+    saving = false;
   }
 
-  return <button onClick=handleClick>"♥ {post.likes}"</button>;
+  return (
+    <Group pending={() => <p role="status">"Loading likes…"</p>}>
+      <div suspend>
+        <button onClick={handleClick} disabled={saving}>"Like ({post.likes})"</button>
+        if (failure) {
+          <p role="alert">failure</p>
+        }
+      </div>
+    </Group>
+  );
 }
 ```
 
@@ -565,6 +638,11 @@ export function LikeButton({ postId }: { postId: number }) {
 
 Whatever you pass to `like(...)` is given to all three.
 
+The initial value can come from `$read(loadPost(url))` if you already have a
+promise-based loader. `action` can also return a fresh promise from an SDK or
+a write server function. `optimistic` tracks that promise using `$read` so it
+can run the same confirmation or rollback.
+
 ### Optimistic changes to live data
 
 When the change goes into data that is `live`, the server's own update can arrive
@@ -573,12 +651,15 @@ with a list that doesn't have it yet, then put it back. Name the live values in
 `source`, and they hold their updates until the server confirms your change:
 
 ```tsx
+import { Group } from '@auwla/data';
 import { optimistic } from '@auwla/utils';
 import { getNotes, getSummary, postNote } from '#server-functions';
 
 export function Notes({ expeditionId }: { expeditionId: string }) {
   const notes = getNotes(expeditionId);
   const summary = getSummary(expeditionId);
+  let saving = false;
+  let failure = '';
 
   const addNote = optimistic({
     source: [notes, summary],
@@ -590,22 +671,61 @@ export function Notes({ expeditionId }: { expeditionId: string }) {
 
       return () => {
         const index = notes.findIndex((note) => note.id === operationId);
-        if (index !== -1) notes.splice(index, 1);
+        if (index !== -1) {
+          notes.splice(index, 1);
+        }
         summary.count--;
       };
     },
 
     reconcile(saved, _text, operationId) {
       const index = notes.findIndex((note) => note.id === operationId);
-      if (index !== -1) notes.splice(index, 1, saved);
+      if (index !== -1) {
+        notes.splice(index, 1, saved);
+      }
     },
   });
 
-  // ...
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const text = String(new FormData(form).get('note') ?? '').trim();
+    if (text === '' || saving) {
+      return;
+    }
+
+    failure = '';
+    saving = true;
+    await addNote(text).then(() => form.reset(), () => {
+      failure = 'The note could not be saved.';
+    });
+    saving = false;
+  }
+
+  return (
+    <Group pending={() => <p role="status">"Loading notes…"</p>}>
+      <section suspend>
+        <h2>"Notes ({summary.count})"</h2>
+        <ul>
+          for (const note of notes) {
+            <li key={note.id}>note.text</li>
+          }
+        </ul>
+        <form onSubmit={submit}>
+          <input name="note" aria-label="New note" required />
+          <button type="submit" disabled={saving}>"Add note"</button>
+        </form>
+        if (failure) {
+          <p role="alert">failure</p>
+        }
+      </section>
+    </Group>
+  );
 }
 ```
 
 `getNotes` and `getSummary` are `live`, and `postNote` has a matching `updates` key.
+In this example, note IDs are strings and the summary returns `{ count }`.
 While the note is saving, other changes still reach these values, but they wait.
 When the server confirms the note, they're applied in order, and the note appears
 once. If the request fails, the rollback runs and the waiting updates are applied.

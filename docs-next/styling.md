@@ -118,7 +118,8 @@ component's own `<style>`. So a component can set a variable on `:root`.
 ## A value for a class
 
 `value @.name:other` sets a different value when the element also has the class
-`name`:
+`name`. The first value is the default. Auwla compiles the clause into another
+CSS selector, so the class can come from markup or from reactive state.
 
 ```css
 .card {
@@ -140,11 +141,47 @@ This is the same as writing:
 
 You can chain several: `color: black @.loading:gray @.error:red;`.
 
+Here the button changes a class on the card. The stylesheet sets both sizes.
+
+```tsx
+export function ProfileCard() {
+  let expanded = false;
+
+  function toggle() {
+    expanded = !expanded;
+  }
+
+  return (
+    <section class={expanded ? 'profile-card expanded' : 'profile-card'}>
+      <button onClick={toggle} aria-expanded={expanded}>"Toggle details"</button>
+      if (expanded) {
+        <p>"Email and preferences"</p>
+      }
+    </section>
+  );
+}
+
+<style>
+  .profile-card {
+    padding: 12px @.expanded:24px;
+    border-width: 1px @.expanded:2px;
+    border-style: solid;
+  }
+</style>
+```
+
+The extra class goes on the element selected at the end of the rule. For
+`.toolbar > button`, `opacity: 1 @.busy:.65` produces a rule for
+`.toolbar > button.busy`. Both `@.busy` and `@.error` can match at once. If their
+selectors have the same specificity, the later clause wins.
+
 ## A value for wider screens
 
 `value @700:other` uses the other value when the screen is at least 700px wide.
 `@700` and `@700px` mean the same thing. You can also use `rem` or `em`, like
-`@40rem`.
+`@40rem`. The threshold is the viewport width. A `@700` clause applies at
+700px and above, and `gap: 8px @40rem:16px;` applies the larger gap at 40rem and
+above.
 
 ```css
 .title {
@@ -194,6 +231,27 @@ export function Layout({ children }) {
 
 For anything else, like maximum widths, ranges or dark mode, use a normal `@media`
 rule. It works as usual.
+
+Viewport clauses stay in the order you write them. In
+`padding: 8px @700:16px @1100:24px`, the last rule also matches at 1100px and
+wins. Class and viewport clauses each emit their own rule. Nest the class
+inside the width group to make a rule that requires both.
+
+```css
+.profile-card {
+  padding: 12px @.expanded:18px;
+
+  @900 {
+    &.expanded {
+      padding: 24px;
+    }
+  }
+}
+```
+
+Here a regular card keeps 12px, an expanded card uses 18px, and an expanded
+card at 900px or wider uses 24px. Use a single declaration clause for one
+property and a width group when several rules share the breakpoint.
 
 ## Sharing styles between components
 

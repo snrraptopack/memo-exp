@@ -294,6 +294,34 @@ export function Tree({ node }: { node: Node }) {
 }
 ```
 
+## Set the document head from a component
+
+A `<head>` block in component markup contributes `title`, `meta`, and `link`
+tags to the document's head. Its values can come from the component's props.
+
+```tsx
+type Article = { title: string; summary: string; url: string };
+
+export function ArticlePage({ article }: { article: Article }) {
+  return (
+    <article>
+      <head>
+        <title>article.title</title>
+        <meta name="description" content={article.summary} />
+        <link rel="canonical" href={article.url} />
+      </head>
+      <h1>article.title</h1>
+    </article>
+  );
+}
+```
+
+The title, description and canonical link follow `article`. For these keyed
+tags, a deeper component's block takes precedence. When it goes away, the
+layout's tag or the original tag from `index.html` comes back. Auwla puts the
+active tags in the initial HTML during SSR and updates them in the browser
+after navigation. See [Page titles and meta tags](./routing.md#page-titles-and-meta-tags).
+
 ## Mistakes the compiler catches
 
 Because a component receives one props object, two easy mistakes would silently
