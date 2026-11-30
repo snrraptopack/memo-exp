@@ -1,5 +1,9 @@
 # Events
 
+A handler is one way to change the [state](./state-and-derived.md) a component
+reads. A button click can change a count, and typing into an input can change a
+query. Any values computed from that state update with it.
+
 ## Listening to an event
 
 Add an attribute named `on` plus the event name: `onClick`, `onInput`,

@@ -24,7 +24,6 @@ export function App() {
       <div id="content">
         <Home route="/" />
         <Docs route="/docs" />
-        <Docs route="/docs/*" />
         <CounterPlayground route="/playground" />
         <ListPlayground route="/playground/list" />
         <NotesPlayground route="/playground/notes" />

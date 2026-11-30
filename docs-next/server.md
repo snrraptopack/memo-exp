@@ -4,6 +4,9 @@ An Auwla app can have its own server. It renders pages before they reach the
 browser, and it runs **server functions**: functions you write on the server and
 call from your components as if they were local.
 
+Server functions use the same loading and form behavior covered in [Data](./data.md).
+This guide shows where to write the functions and how to connect them to your app.
+
 ```bash
 npm install @auwla/server
 ```

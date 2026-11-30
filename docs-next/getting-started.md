@@ -266,5 +266,5 @@ TypeScript you installed.
 
 ## Next
 
-- [Writing `.auwla` files](./auwla-files.md) covers the syntax.
-- [How it works](./how-it-works.md) explains state and updates, if you skipped it.
+Now that the starter runs, read [Writing `.auwla` files](./auwla-files.md) to
+see how its markup and TypeScript work together.

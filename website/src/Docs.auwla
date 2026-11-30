@@ -1,9 +1,7 @@
-import { getDocument } from '#server/documentation';
+import { route, subscribeNavigation } from '@auwla/router';
+import { getDocsNavigation, getDocsPage } from '#server-functions';
 
-interface DocGroup {
-  title: string;
-  pages: { path: string; title: string; number: string }[];
-}
+type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
 function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) {
   return (
@@ -15,8 +13,7 @@ function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) 
             for (const page of group.pages) {
               <li>
                 <a href={page.path} aria-current={current === page.path ? 'page' : undefined}>
-                  <span class="docs-number" aria-hidden="true">page.number</span>
-                  <span>page.title</span>
+                  page.title
                 </a>
               </li>
             }
@@ -27,24 +24,48 @@ function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) 
   );
 }
 
-export function Docs() {
-  const document = $routed(async ({ url }) => getDocument(url.pathname));
+function DocPage() {
+  const document = $routed(({ url, routeState }) => {
+    const path = url.pathname.replace(/\/$/, '');
+    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
+    if (cached) {
+      return cached;
+    }
+
+    const page = getDocsPage(path);
+    if (page === null) {
+      return new Response(null, { status: 404 });
+    }
+
+    routeState[path] = page;
+    return page;
+  });
 
   return (
-    <main class="wide docs-layout">
+    <div class="docs-page">
       if ('html' in document) {
         <head><title>document.title + ' · Auwla Docs'</title></head>
 
-        <aside class="docs-sidebar">
-          <DocLinks groups={document.navigation} current={document.path} />
-        </aside>
+        <div class="docs-article">
+          <article class="docs-prose" innerHTML={document.html}></article>
 
-        <details class="docs-menu">
-          <summary>"Documentation"</summary>
-          <DocLinks groups={document.navigation} current={document.path} />
-        </details>
-
-        <article class="docs-prose" innerHTML={document.html}></article>
+          if (document.previous || document.next) {
+            <nav class="docs-pagination" aria-label="Guide pages">
+              if (document.previous) {
+                <a href={document.previous.path} rel="prev">
+                  <span>"Previous"</span>
+                  <strong>document.previous.title</strong>
+                </a>
+              }
+              if (document.next) {
+                <a href={document.next.path} rel="next">
+                  <span>"Next"</span>
+                  <strong>document.next.title</strong>
+                </a>
+              }
+            </nav>
+          }
+        </div>
 
         if (document.headings.length) {
           <nav class="docs-contents" aria-label="On this page">
@@ -57,6 +78,43 @@ export function Docs() {
           </nav>
         }
       }
+    </div>
+  );
+}
+
+export function Docs() {
+  const navigation = $routed(({ routeState }) => {
+    const cached = routeState.navigation as ReturnType<typeof getDocsNavigation> | undefined;
+    if (cached) {
+      return cached;
+    }
+
+    const groups = getDocsNavigation();
+    routeState.navigation = groups;
+    return groups;
+  });
+  const current = route.pathname.replace(/\/$/, '');
+  let menu: HTMLDetailsElement | undefined;
+
+  $effect(() => subscribeNavigation(event => {
+    if (event.phase === 'complete' && event.navigation.from.pathname !== event.navigation.to.pathname && menu) {
+      menu.open = false;
+    }
+  }));
+
+  return (
+    <main class="wide docs-layout">
+      <aside class="docs-sidebar">
+        <DocLinks groups={navigation} current={current} />
+      </aside>
+
+      <details class="docs-menu" ref={menu}>
+        <summary>"Documentation"</summary>
+        <DocLinks groups={navigation} current={current} />
+      </details>
+
+      <DocPage route="/" />
+      <DocPage route="/*" />
     </main>
   );
 }
@@ -69,7 +127,11 @@ export function Docs() {
     align-items: start;
     gap: clamp(1.1rem, 3vw, 2.75rem);
     width: min(100% - 2rem, 88rem);
-    padding-block: clamp(1.4rem, 5vw, 3.75rem) 4rem;
+    padding-block: 1.5rem 4rem;
+  }
+
+  .docs-page {
+    display: contents;
   }
 
   .docs-sidebar, .docs-contents {
@@ -84,6 +146,8 @@ export function Docs() {
   .docs-sidebar {
     padding-inline-end: .85rem;
     border-inline-end: 1px solid var(--line);
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
   }
 
   .docs-menu {
@@ -123,24 +187,11 @@ export function Docs() {
     color: var(--accent);
   }
 
-  .docs-links a {
-    display: grid;
-    grid-template-columns: 1.35rem minmax(0, 1fr);
-    align-items: baseline;
-    gap: .45rem;
-  }
-
-  .docs-number {
-    color: var(--muted);
-    font: .73rem/1.35 var(--mono);
-  }
-
-  .docs-links a[aria-current="page"] {
-    font-weight: 740;
+  .docs-article {
+    min-width: 0;
   }
 
   .docs-prose {
-    min-width: 0;
     font-size: 1.04rem;
     line-height: 1.7;
     overflow-wrap: anywhere;
@@ -248,8 +299,43 @@ export function Docs() {
     border-inline-start: 1px solid var(--line);
   }
 
+  .docs-pagination {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+    margin-top: 2.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .docs-pagination a {
+    display: grid;
+    gap: .25rem;
+    padding: .7rem .85rem;
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    color: var(--ink);
+    background: var(--surface);
+    line-height: 1.4;
+    text-decoration: none;
+  }
+
+  .docs-pagination a[rel="next"] {
+    grid-column: 2;
+  }
+
+  .docs-pagination a:hover {
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+
+  .docs-pagination span {
+    color: var(--muted);
+    font-size: .8rem;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    .docs-links a, .docs-contents a {
+    .docs-links a, .docs-contents a, .docs-pagination a {
       transition: background-color 150ms ease, color 150ms ease;
     }
   }

@@ -1,8 +1,9 @@
 # State and derived values
 
-[How it works](./how-it-works.md) introduced state and computed values. This page
-goes further: where state lives, how computed values behave, and the patterns
-you'll use most.
+In [Writing `.auwla` files](./auwla-files.md), you saw how to show a value in
+markup. When your code changes that value, the parts of the page that read it
+update. This page covers where state lives, how computed values behave, and the
+patterns you'll use most.
 
 ## Where state lives
 

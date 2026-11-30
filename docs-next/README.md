@@ -44,32 +44,63 @@ It asks whether your app has a server and where it runs, and sets everything up.
 
 ## Docs
 
-Start with [How it works](./how-it-works.md). It's short and explains the ideas
-the rest of the docs build on. Then read [Best practices](./best-practices.md).
+Follow the guides in order when learning Auwla. Each section uses the pieces you
+already know and adds one more part of an app.
 
-**Guides**
+### Start here
+
+Set up a project and learn how TypeScript and markup fit together in an `.auwla`
+file.
 
 - [Getting started](./getting-started.md)
 - [Writing `.auwla` files](./auwla-files.md)
+
+### Build the interface
+
+Start with a value that changes. Use a DOM event to change it, show different
+markup as it changes, then split the interface into components.
+
+- [State and derived values](./state-and-derived.md)
+- [Events](./events.md)
+- [Conditionals and lists](./conditionals-and-lists.md)
+- [Components](./components.md)
+- [Refs](./refs.md)
+- [Effects](./effects.md)
+
+### Style the interface
+
+Add styles to the components and bring in the images and fonts they use.
+
 - [Styling](./styling.md)
 - [Images, fonts and site files](./assets.md)
-- [State and derived values](./state-and-derived.md)
-- [Components](./components.md)
-- [Conditionals and lists](./conditionals-and-lists.md)
-- [Events](./events.md)
-- [Effects](./effects.md)
-- [Refs](./refs.md)
-- [Data](./data.md)
+
+### Build an app
+
+Give the interface pages and URLs. Load and submit data from those pages, then
+move reads and writes to Auwla's server when the app needs its own backend.
+
 - [Routing](./routing.md)
+- [Data](./data.md)
 - [Server](./server.md)
 - [Dates, numbers and languages](./dates-and-languages.md)
-- [Deploying](./deploying.md)
+
+### Prepare for production
+
+Review how the pieces fit together, then protect and deploy the app. Package
+components and helpers when you need to share them across apps.
+
+- [Best practices](./best-practices.md)
 - [Security](./security.md)
-- [What Auwla doesn't do yet](./limits.md)
+- [Deploying](./deploying.md)
 - [Publishing packages](./packages.md)
+
+### Further reading
+
+- [How it works](./how-it-works.md)
+- [What Auwla doesn't do yet](./limits.md)
 - [Coming from Next.js](./coming-from-nextjs.md)
 
-**Reference**
+### Reference
 
 - [Runtime](./reference/runtime.md)
 - [Data](./reference/data.md)
