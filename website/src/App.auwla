@@ -181,3 +181,36 @@ export function App() {
     }
   }
 </style>
+
+<style global>
+  .site-header::after {
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 2px;
+    pointer-events: none;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0s;
+    content: '';
+  }
+
+  html[data-navigating] .site-header::after {
+    opacity: 1;
+    transition-delay: 150ms;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .site-header::after {
+      background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 35% 100% no-repeat;
+    }
+
+    html[data-navigating] .site-header::after {
+      animation: site-navigation-progress 900ms linear infinite;
+    }
+  }
+
+  @keyframes site-navigation-progress {
+    from { background-position-x: -60%; }
+    to { background-position-x: 160%; }
+  }
+</style>

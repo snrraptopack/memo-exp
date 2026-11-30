@@ -70,6 +70,9 @@ With `suspend`, the section shows the pending component until **everything** it
 reads has loaded, then appears all at once. `suspend` works on any element or
 component. You can also put it on the `Group` itself: `<Group suspend>`.
 
+For feedback while the router prepares a different page, use the
+[navigation loading state](./routing.md#showing-that-a-page-is-loading).
+
 After the first load, the content stays on the page while data refreshes.
 
 The pending component is yours, so its markup is too. `role="status"` on it, as above,

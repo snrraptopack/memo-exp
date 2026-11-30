@@ -338,35 +338,62 @@ A `$routed` that throws is a failure, not a missing page: the server answers 500
 
 ## Showing that a page is loading
 
-While the next page loads, Auwla marks the page so CSS can show it:
+While the router waits for `$routed` data or a lazy route's code, Auwla marks
+the current document and links to the destination.
 
 - `<html>` gets `data-navigating`.
-- Each link to the page that's loading gets `aria-busy="true"`.
+- Each link to the page that's loading gets `aria-busy="true"`, unless you set
+  `aria-busy` yourself.
+
+Both attributes clear when the wait ends. The current page stays visible while
+the next page is prepared. Instant navigations skip the loading state.
+
+### Loading styles in CSS
+
+Target the part you want to dim. The Docs site dims the article and leaves the
+sidebar readable. Use the same selector to reveal an indeterminate progress bar,
+as the site does under its header.
 
 ```css
-.nav-link[aria-busy="true"] {
-  opacity: .6;
+.page-content {
+  transition: opacity 180ms ease;
 }
 
-html[data-navigating] main {
-  opacity: .7;
-  transition: opacity .2s .15s;
+html[data-navigating] .page-content {
+  opacity: .72;
+  transition-delay: 150ms;
+}
+
+.nav-link[aria-busy="true"] {
+  text-decoration: underline;
 }
 ```
 
-The delay keeps a fast page from flashing. This works in a component's own
-`<style>` too.
+The delay keeps quick navigations from flashing. Use a global stylesheet or a
+component's `<style>` for these selectors.
 
-To show something else, like a progress bar, read `route.pending`. It's `true`
-while a page loads, and `route.next` is the page that's loading:
+### Loading UI in markup
+
+Read `route.pending` when your component needs to render something during the
+wait. `route.next` describes the destination and is `null` when the router is
+idle.
 
 ```tsx
-if (route.pending) {
-  <div class="progress" />
+import { route } from '@auwla/router';
+
+export function NavigationProgress() {
+  return (
+    <>
+      if (route.pending) {
+        <div class="progress" role="progressbar" aria-label="Loading page" />
+      }
+    </>
+  );
 }
 ```
 
-A link to a page with nothing to load never sets any of this.
+Once the page is shown, [`Group` and `suspend`](./data.md#what-shows-while-data-loads)
+can show pending UI for data inside it.
 
 ## Page titles and meta tags
 
