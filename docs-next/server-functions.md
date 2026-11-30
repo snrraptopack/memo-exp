@@ -120,27 +120,108 @@ one character before the function saves it.
 ```ts
 // server/functions/create-note.ts
 import { z } from 'zod';
+import { error } from '@auwla/server';
 import { define } from '../define';
 
 export const createNote = define.function({
   input: z.object({ text: z.string().trim().min(1) }),
 
   async post({ services, state }, { text }) {
+    if (text.length > 200) {
+      return error({ message: 'Keep it under 200 characters.', field: 'text' }, { status: 422 });
+    }
+
     return services.database.add(text, state.userName);
   },
 });
 ```
 
-In a component, import `createNote` from `#server-functions` and use
-`<form action={createNote}>` for a native submission. Use
-`<form action={$forms(createNote)}>` to submit in place once JavaScript is
-ready and show pending state or validation errors. A `post` that takes only
-the context also works as a form action.
+Use `<form action={createNote}>` for a native submission. For a form that
+submits in place once JavaScript loads, pass `createNote` directly to `$forms`
+and use its result as the action.
 
-For a function with positional parameters, read the fields in a `$forms`
-callback and call the function there, as the notes example does. See
-[submitting to a server function](./data.md#submit-to-a-server-function)
-for file uploads and field errors.
+```tsx
+import { createNote } from '#server-functions';
+
+export function NoteForm() {
+  const form = $forms(createNote);
+  const refusedText = form.errors.some((failure) =>
+    failure.kind === 'submit' && failure.data?.field === 'text');
+
+  return (
+    <form action={form}>
+      <label>
+        "Note"
+        <input name="text" value={form.values.text ?? ''} aria-invalid={refusedText} required />
+      </label>
+      <button type="submit" disabled={form.pending}>
+        form.pending ? "Saving…" : "Save note"
+      </button>
+      for (const failure of form.errors) {
+        <p role="alert">failure.message</p>
+      }
+      if (form.hasResult) {
+        <p role="status">"Note saved."</p>
+      }
+    </form>
+  );
+}
+```
+
+`form.values.text` is the submitted text. When the handler returns `error()`,
+`form.errors` includes a `'submit'` error with its HTTP `status` and a typed
+`data` property. Here `data.field` comes from the object passed to `error()`.
+Schema failures use `kind: 'parse'` and can include the field's `path`.
+
+A `post` that takes only the context also works as a form action. For a
+function with positional parameters, read the fields in a `$forms` callback
+and call the function there, as the first notes example does. See
+[Forms before JavaScript loads](./server-rendering.md#forms-before-javascript-loads)
+for native submission behavior on rendered pages.
+
+### File uploads
+
+Form controls send strings or files. Repeated names send arrays. Match a file
+input with a `File` in the schema and set `enctype="multipart/form-data"` so
+the browser sends it in a native submission.
+
+```ts
+// server/functions/upload-photo.ts
+import { z } from 'zod';
+import { define } from '../define';
+
+export const uploadPhoto = define.function({
+  input: z.object({ caption: z.string(), photo: z.instanceof(File) }),
+
+  async post({ services }, { caption, photo }) {
+    await services.photos.save(caption, photo.name, await photo.arrayBuffer());
+    return { saved: photo.name };
+  },
+});
+```
+
+```tsx
+import { uploadPhoto } from '#server-functions';
+
+export function PhotoForm() {
+  const form = $forms(uploadPhoto);
+
+  return (
+    <form action={form} enctype="multipart/form-data">
+      <input name="caption" aria-label="Caption" />
+      <input name="photo" aria-label="Photo" type="file" accept="image/*" required />
+      <button type="submit" disabled={form.pending}>"Upload"</button>
+      for (const failure of form.errors) {
+        <p role="alert">failure.message</p>
+      }
+    </form>
+  );
+}
+```
+
+The `File` provides the name, media type and contents. A request larger than
+10 MB gets a 413 response, which appears in `form.errors`. You can change the
+app-wide limit with `serve({ define, maxBodySize: '25mb' })`.
 
 ## What the browser receives
 

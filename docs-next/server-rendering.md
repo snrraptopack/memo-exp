@@ -51,6 +51,19 @@ and CSS alone. A page with fixed content can be rendered at build time. A page
 that needs request data can still be HTML-only, with the server rendering it on
 each request. Those request-time pages wait for their data before answering.
 
+## Forms before JavaScript loads
+
+A form rendered by `app.ssr()` can submit as soon as its HTML arrives. Both
+`action={createNote}` and `action={$forms(createNote)}` run the same server
+function, including its middleware and input validation. See the full
+[`$forms(createNote)` example](./server-functions.md#forms).
+
+After a successful native submission, the direct action redirects back to
+the document by default. The `$forms` action can render the submitted result
+and show validation errors in the returned page. If the function returns a
+redirect, the browser follows it with either action. The hydration payload
+includes only the submitted fields the component reads through `form.values`.
+
 ## Request isolation
 
 Each request gets its own copy of mutable module state in the compiled
@@ -70,6 +83,13 @@ check `typeof window !== 'undefined'` first.
 The build warns about a read it can see in a component's own code, with the file
 and line. A read through a helper or a library it can't see; in development with
 Node or Bun, Vite's error overlay says which page failed and why.
+
+## Fetching from a helper
+
+If a component uses `$read` with a helper that calls ordinary `fetch`, pass
+the helper an absolute URL when rendering on the server. The browser can
+resolve a path like `/api/me` against the document URL. On the server, a
+plain `fetch` call needs the full URL, such as `https://api.example.com/me`.
 
 ## Loading route data on the server
 

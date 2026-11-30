@@ -69,8 +69,8 @@ during server rendering and from the browser through `#server-functions`.
 
 Your components reach your server through server functions. Use your own routes for
 what isn't a call from your app: webhooks, sign-in callbacks from other services,
-and health checks. A server function receives files from a form (see
-[Files](./data.md#submit-to-a-server-function)).
+and health checks. A server function can receive files directly from
+[a form upload](./server-functions.md#file-uploads).
 
 A request body larger than 10 MB answers 413 everywhere, your own routes included.
 `serve({ define, maxBodySize: '25mb' })` changes it.
