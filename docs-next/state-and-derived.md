@@ -1,9 +1,14 @@
 # State and derived values
 
-In [Writing `.auwla` files](./auwla-files.md), you saw how to show a value in
-markup. When your code changes that value, the parts of the page that read it
-update. This page covers where state lives, how computed values behave, and the
-patterns you'll use most.
+Auwla uses ordinary JavaScript for state. **Both `let` and `const` can hold state
+or derived values.** The compiler follows which values change and which other
+values read them.
+
+The usual JavaScript rules apply. You can reassign a `let` binding. A `const`
+binding stays attached to the same value, and an object or array it holds can
+still change. An array declared with `const` can be state when a handler calls
+`push` on it. A `let` declared as `let doubled = count * 2` can be derived and
+follow `count`.
 
 ## Where state lives
 

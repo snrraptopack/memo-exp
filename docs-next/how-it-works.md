@@ -34,8 +34,9 @@ run again, so `Counter ran` is logged once.
 
 ## Variables are state
 
-Any variable that your code changes later, in a click handler, a timer or a
-callback, is state. You don't declare it in a special way.
+Values your code changes later, in a click handler, a timer or a callback, are
+state. Both `let` and `const` can hold state or derived values. The compiler
+follows how your code uses them. See [State and derived values](./state-and-derived.md).
 
 ## Values computed from state stay up to date
 
