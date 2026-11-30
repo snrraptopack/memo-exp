@@ -647,4 +647,4 @@ A response that doesn't match is treated as an error, and shows the `Group`'s
 
 If your app has a server, you can skip writing URLs. Server functions let you
 call server code as if it were a local function, and they work with everything on
-this page. See [Server](./server.md).
+this page. See [Server functions](./server-functions.md).

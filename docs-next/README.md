@@ -77,12 +77,28 @@ Add styles to the components and bring in the images and fonts they use.
 
 ### Build an app
 
-Give the interface pages and URLs. Load and submit data from those pages, then
-move reads and writes to Auwla's server when the app needs its own backend.
+Give the interface pages and URLs. Load and submit data from those pages.
 
 - [Routing](./routing.md)
 - [Data](./data.md)
+
+### Run an Auwla server
+
+Set up the server and give your components typed reads and writes. Then choose
+how pages render, add access checks, and connect live reads to the systems that
+change the data.
+
 - [Server](./server.md)
+- [Server functions](./server-functions.md)
+- [Services](./server-services.md)
+- [Server rendering](./server-rendering.md)
+- [Server-rendered components](./server-components.md)
+- [Middleware](./server-middleware.md)
+- [Cookies and sign-in](./server-auth.md)
+- [Live data](./server-live.md)
+- [Streaming and WebSockets](./server-streaming.md)
+- [External backends and APIs](./server-integrations.md)
+- [Server tracing](./server-tracing.md)
 - [Dates, numbers and languages](./dates-and-languages.md)
 
 ### Prepare for production

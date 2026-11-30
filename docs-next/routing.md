@@ -297,7 +297,7 @@ const post = $routed(async ({ params }) => {
 ```
 
 If your app has a server, a `$routed` function can run there instead and read
-cookies and request data. See [Server](./server.md).
+cookies and request data. See [Server rendering](./server-rendering.md#loading-route-data-on-the-server).
 
 ## When a page can't show
 
@@ -334,7 +334,7 @@ engines don't index the page.
 - If nothing else matches, the page is empty, with the status.
 
 A `$routed` that throws is a failure, not a missing page: the server answers 500
-(see [Errors](./server.md#errors)), and a link to it leaves the current page in place.
+(see [Errors](./server-functions.md#errors)), and a link to it leaves the current page in place.
 
 ## Showing that a page is loading
 

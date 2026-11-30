@@ -23,7 +23,17 @@ Important for code generation:
 - [Images, fonts and site files](assets.md): imported assets, `public/`, `robots.txt`, sitemaps, link previews.
 - [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, scroll.
 - [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
-- [Server](server.md): server functions, live data, WebSockets, middleware, cookies, signing in, rendering.
+- [Server](server.md): set up the server entry, server folder, and SSR outlet.
+- [Server functions](server-functions.md): reads and mutations, arguments, schema input, forms, errors, and `after`.
+- [Services](server-services.md): shared resources and service dependencies.
+- [Server rendering](server-rendering.md): resolve, stream and shell modes, policy, request isolation, and `$routed` data.
+- [Server-rendered components](server-components.md): return markup from a server function with `page`.
+- [Middleware](server-middleware.md): request state and global, path, folder, file, and function scope.
+- [Cookies and sign-in](server-auth.md): session checks, sign-in and sign-out, and cache behavior.
+- [Live data](server-live.md): `live`, `updates`, and named invalidation keys.
+- [Streaming and WebSockets](server-streaming.md): generator results and two-way rooms.
+- [External backends and APIs](server-integrations.md): call another API, mount Auwla inside another server, and handle webhooks or scheduled changes.
+- [Server tracing](server-tracing.md): timings, request IDs, and OpenTelemetry.
 - [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
 - [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
 - [Security](security.md): what Auwla protects against by default, and what stays your job.

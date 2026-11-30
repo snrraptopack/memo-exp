@@ -19,17 +19,17 @@ reloading data after every change. Use this page as a map while you port.
 | `router.push`, `router.replace`, `window.location` | `navigate(path, { params, query, replace })` | [Routing](./routing.md#navigating-from-code) |
 | `usePathname`, `useSearchParams`, `useParams` | `route.pathname`, `route.query`, `route.params` | [Routing](./routing.md#the-route-object) |
 | `metadata`, `next/head` | `<head>` in the component | [Routing](./routing.md#page-titles-and-meta-tags) |
-| `app/api/**/route.ts`, `pages/api` | server functions in `server/functions` | [Server](./server.md#server-functions) |
+| `app/api/**/route.ts`, `pages/api` | server functions in `server/functions` | [Server](./server-functions.md) |
 | Server Actions | a server function, submitted with `$forms` | [Data](./data.md#forms-with-forms) |
-| `fetch` in a Server Component, `getServerSideProps` | call a `get` server function in the component | [Server](./server.md#server-rendering) |
+| `fetch` in a Server Component, `getServerSideProps` | call a `get` server function in the component | [Server](./server-rendering.md) |
 | data a page can't show without, sign-in checks | `$routed` | [Routing](./routing.md#loading-data-before-a-page-shows) |
 | SWR, React Query | the value a `get` function returns | [Data](./data.md) |
 | `isLoading`, `error` | `Group`, or `$track(value).pending` and `.error` | [Data](./data.md) |
 | `<Suspense>`, `loading.tsx`, `error.tsx` | `<Group pending=… error=…>` | [Data](./data.md#group) |
-| `mutate()`, `revalidatePath`, `router.refresh()` | `live` and `updates` keys | [Server](./server.md#live-data) |
-| SWR's `refreshInterval`, `revalidateOnFocus` | a `live` read, updated by the other service's webhook, or `refresh: '30s'` when it has none | [Server](./server.md#data-another-service-changes) |
-| `middleware.ts` that redirects signed-out users | middleware that reads the session, `$routed` that redirects | [Server](./server.md#signing-users-in) |
-| `cookies()`, `headers()` | `getCookie(request, name)`, `setCookie(response, …)`, `request.headers` | [Server](./server.md#cookies) |
+| `mutate()`, `revalidatePath`, `router.refresh()` | `live` and `updates` keys | [Server](./server-live.md) |
+| SWR's `refreshInterval`, `revalidateOnFocus` | a `live` read, updated by the other service's webhook, or `refresh: '30s'` when it has none | [Server](./server-integrations.md#data-another-service-changes) |
+| `middleware.ts` that redirects signed-out users | middleware that reads the session, `$routed` that redirects | [Server](./server-auth.md#signing-users-in) |
+| `cookies()`, `headers()` | `getCookie(request, name)`, `setCookie(response, …)`, `request.headers` | [Server](./server-auth.md#cookies) |
 | secrets in `process.env` | code in the `server` folder, which never reaches the browser | [Server](./server.md) |
 
 ## Move with the router
@@ -78,7 +78,7 @@ export function ProfilePage() {
 ```
 
 Keep your own routes for what isn't a call from your app: webhooks, callbacks from
-other services, and file uploads. See [Your own routes](./server.md#your-own-routes).
+other services, and file uploads. See [Your own routes](./server-integrations.md#your-own-routes).
 
 ## Don't reload data after a change
 
@@ -91,7 +91,7 @@ In React it's usual to call `mutate()` or `router.refresh()` after saving. In Au
   value, with no reload calls in your components.
 
 `$track(value).refresh()` is left for the rare value nobody else shows and you can't
-work out yourself. See [Live data](./server.md#live-data).
+work out yourself. See [Live data](./server-live.md).
 
 ## Let `$forms` handle pending and errors
 
@@ -99,7 +99,7 @@ work out yourself. See [Live data](./server.md#live-data).
 `form.errors` follow the latest submission. Return `error({ message }, { status })`
 from the server function, and the message lands in `form.errors`, with no
 `try`/`catch` in the component. See [Forms](./data.md#forms-with-forms) and
-[Errors](./server.md#errors).
+[Errors](./server-functions.md#errors).
 
 ## Put loading states in a `Group`
 
