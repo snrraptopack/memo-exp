@@ -1,6 +1,5 @@
 import { Home } from './Home.auwla';
 import { Docs } from './Docs.auwla';
-import { CounterPlayground, ListPlayground, NotesPlayground } from './Playground.auwla';
 
 export function App() {
   return (
@@ -15,7 +14,6 @@ export function App() {
           </a>
           <nav aria-label="Main navigation">
             <a route-to="/docs">"Docs"</a>
-            <a route-to="/playground">"Playground"</a>
             <a href="https://github.com/amiheretheophilus/auwla">"GitHub" <span aria-hidden="true">"↗"</span></a>
           </nav>
         </div>
@@ -24,9 +22,6 @@ export function App() {
       <div id="content">
         <Home route="/" />
         <Docs route="/docs" />
-        <CounterPlayground route="/playground" />
-        <ListPlayground route="/playground/list" />
-        <NotesPlayground route="/playground/notes" />
         <main class="wide missing" route="/*" route-status={404}>
           <head><title>"Page not found · Auwla"</title></head>
           <h1>"Page not found"</h1>
