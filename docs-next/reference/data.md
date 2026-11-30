@@ -94,7 +94,7 @@ $forms(serverFunction): ServerFormSource<Result>
 A `ServerFormSource` can be bound as `<form action={form}>` and also exposes
 `values`, a read-only record of submitted text. Its SSR payload carries
 the fields the component reads.
-See [server-function forms](../data.md#submit-to-a-server-function).
+See [server-function forms](../server-functions.md#forms).
 
 ## `Group`
 

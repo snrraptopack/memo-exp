@@ -378,7 +378,7 @@ arguments or result flows through to the caller's types. See
 Use [custom routes](./server-integrations.md#your-own-routes) for requests that
 need a URL you control, such as provider webhooks, sign-in callbacks, health
 checks, or an API consumed by another app. Use a
-[schema-backed form action](./data.md#submit-to-a-server-function) for file
+[schema-backed form action](./server-functions.md#file-uploads) for file
 uploads from your own form.
 
 ### Read the session once

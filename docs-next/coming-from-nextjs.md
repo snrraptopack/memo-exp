@@ -20,7 +20,7 @@ reloading data after every change. Use this page as a map while you port.
 | `usePathname`, `useSearchParams`, `useParams` | `route.pathname`, `route.query`, `route.params` | [Routing](./routing.md#the-route-object) |
 | `metadata`, `next/head` | `<head>` in the component | [Routing](./routing.md#page-titles-and-meta-tags) |
 | `app/api/**/route.ts`, `pages/api` | server functions in `server/functions` | [Server](./server-functions.md) |
-| Server Actions | a server function, submitted with `$forms` | [Data](./data.md#forms-with-forms) |
+| Server Actions | a server function, submitted with `$forms` | [Server functions](./server-functions.md#forms) |
 | `fetch` in a Server Component, `getServerSideProps` | call a `get` server function in the component | [Server](./server-rendering.md) |
 | data a page can't show without, sign-in checks | `$routed` | [Routing](./routing.md#loading-data-before-a-page-shows) |
 | SWR, React Query | the value a `get` function returns | [Data](./data.md) |
@@ -98,7 +98,7 @@ work out yourself. See [Live data](./server-live.md).
 `useFormStatus` and `useActionState` become `$forms`. `form.pending` and
 `form.errors` follow the latest submission. Return `error({ message }, { status })`
 from the server function, and the message lands in `form.errors`, with no
-`try`/`catch` in the component. See [Forms](./data.md#forms-with-forms) and
+`try`/`catch` in the component. See [Forms](./server-functions.md#forms) and
 [Errors](./server-functions.md#errors).
 
 ## Put loading states in a `Group`

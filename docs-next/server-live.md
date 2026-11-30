@@ -174,3 +174,109 @@ development, the browser console also shows what went wrong. With your own
 See [data another service changes](./server-integrations.md#data-another-service-changes)
 for webhooks, change notifications, and scheduled checks. If you run several
 server instances, see [how they share invalidations](./deploying.md#several-server-processes).
+
+## Optimistic changes to live data
+
+The [optimistic update](./data.md#optimistic-updates) in Data changed a value
+while a write was pending. With live data, a refreshed list can arrive during
+that same write and replace the temporary change. Pass the live read as
+`source` to hold incoming updates until the write settles.
+
+In the notes starter, install the helper and then use the app below in
+`src/App.auwla`.
+
+```bash
+npm install @auwla/utils
+```
+
+The app uses the same `getNotes` and `addNote` functions. The service assigns
+positive IDs, so the browser can use a negative ID for each temporary row.
+
+```tsx
+// src/App.auwla
+import { Group } from '@auwla/data';
+import { optimistic } from '@auwla/utils';
+import { addNote, getNotes } from '#server-functions';
+
+type Note = { id: number; text: string };
+
+export function App() {
+  const notes = getNotes();
+  let nextDraftId = -1;
+  let saving = false;
+  let failure = '';
+
+  const save = optimistic({
+    source: notes,
+    action: (draft: Note) => addNote(draft.text),
+
+    apply(draft) {
+      notes.unshift(draft);
+
+      return () => {
+        const index = notes.findIndex((note) => note.id === draft.id);
+        if (index !== -1) {
+          notes.splice(index, 1);
+        }
+      };
+    },
+
+    reconcile(saved, draft) {
+      const index = notes.findIndex((note) => note.id === draft.id);
+      if (index !== -1) {
+        notes.splice(index, 1, saved);
+      }
+    },
+  });
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const text = String(new FormData(form).get('note') ?? '').trim();
+    if (text === '' || saving) {
+      return;
+    }
+
+    failure = '';
+    saving = true;
+    try {
+      await save({ id: nextDraftId--, text });
+      form.reset();
+    } catch {
+      failure = 'The note could not be saved.';
+    } finally {
+      saving = false;
+    }
+  }
+
+  return (
+    <Group pending={() => <p role="status">"Loading notes…"</p>}>
+      <main suspend>
+        <h1>"Notes"</h1>
+        <form onSubmit={submit}>
+          <input name="note" aria-label="New note" required />
+          <button type="submit" disabled={saving}>"Add note"</button>
+        </form>
+        if (failure) {
+          <p role="alert">failure</p>
+        }
+        <ul>
+          for (const note of notes) {
+            <li key={note.id}>note.text</li>
+          }
+        </ul>
+      </main>
+    </Group>
+  );
+}
+```
+
+When you add a note, the first tab immediately shows the draft. The other tab
+gets the note when its live read refreshes. In the first tab, `reconcile`
+replaces the draft with the saved note. If the write fails, the rollback
+removes the draft. The live read can then apply the waiting updates.
+
+If your page also changes a separate live summary, pass both reads as
+`source: [notes, summary]`. For lists keyed by strings, `apply` and `reconcile`
+also receive the per-request `operationId`, which you can use as the temporary
+row's key.

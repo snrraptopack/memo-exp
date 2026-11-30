@@ -42,6 +42,7 @@ run(payload, { id? });
 
 Changes the page right away, and undoes the change if the request fails.
 Guide: [Optimistic updates](../data.md#optimistic-updates).
+For live reads, see [Optimistic changes to live data](../server-live.md#optimistic-changes-to-live-data).
 
 | Option | Meaning |
 | --- | --- |
