@@ -1,0 +1,77 @@
+export function Counter() {
+  let count = 0;
+  const doubled = count * 2;
+
+  function decrease() {
+    count--;
+  }
+
+  function increase() {
+    count++;
+  }
+
+  return (
+    <section class="counter">
+      <h2>"Counter"</h2>
+      <div class="controls">
+        <button type="button" aria-label="Decrease count" onClick={decrease}>"−"</button>
+        <output aria-live="polite">count</output>
+        <button type="button" aria-label="Increase count" onClick={increase}>"+"</button>
+      </div>
+      <p>"Double: " <strong>doubled</strong></p>
+    </section>
+  );
+}
+
+<style>
+  .counter {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-height: 11.5rem;
+    padding: 1.2rem 1rem;
+    border-top: 1px solid var(--code-border);
+    background: var(--code-bar);
+  }
+
+  .counter h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
+    margin: 0.65rem 0 0;
+  }
+
+  .controls button {
+    width: 2.4rem;
+    height: 2.4rem;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
+    font-size: 1.35rem;
+  }
+
+  .controls button:hover {
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+
+  .controls output {
+    min-width: 4rem;
+    text-align: center;
+    font-size: clamp(2.75rem, 7vw, 4.5rem);
+    font-weight: 790;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .counter p {
+    margin: 0.6rem 0 0;
+    color: var(--muted);
+  }
+</style>

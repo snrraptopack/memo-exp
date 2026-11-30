@@ -1,0 +1,43 @@
+interface CodeSampleProps {
+  html: string;
+  filename?: string;
+}
+
+export function CodeSample({ html, filename }: CodeSampleProps) {
+  return (
+    <div class="sample">
+      if (filename) {
+        <div class="filename">filename</div>
+      }
+      <pre><code innerHTML={html}></code></pre>
+    </div>
+  );
+}
+
+<style>
+  .sample {
+    min-width: 0;
+    align-self: start;
+    overflow: hidden;
+    border-radius: .65rem;
+    background: var(--code-paper);
+    color: var(--code-ink);
+  }
+
+  .filename {
+    padding: .7rem 1.1rem;
+    border-bottom: 1px solid var(--code-border);
+    background: var(--code-bar);
+    font: .8rem/1.4 var(--mono);
+  }
+
+  pre {
+    max-height: 28rem;
+    overflow-x: auto;
+    margin: 0;
+    padding: 1.05rem 1.1rem;
+    font: .85rem/1.7 var(--mono);
+    tab-size: 2;
+    font-variant-ligatures: none;
+  }
+</style>

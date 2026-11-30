@@ -1,0 +1,189 @@
+import { Home } from './Home.auwla';
+import { Docs } from './Docs.auwla';
+import { CounterPlayground, ListPlayground, NotesPlayground } from './Playground.auwla';
+
+export function App() {
+  return (
+    <div class="site">
+      <a class="skip-link" href="#content">"Skip to content"</a>
+
+      <header class="site-header">
+        <div class="wide header-inner">
+          <a class="wordmark" route-to="/" aria-label="Auwla home">
+            <img src="/auwla.svg" width="32" height="32" alt="" />
+            "auwla"
+          </a>
+          <nav aria-label="Main navigation">
+            <a route-to="/docs">"Docs"</a>
+            <a route-to="/playground">"Playground"</a>
+            <a href="https://github.com/amiheretheophilus/auwla">"GitHub" <span aria-hidden="true">"↗"</span></a>
+          </nav>
+        </div>
+      </header>
+
+      <div id="content">
+        <Home route="/" />
+        <Docs route="/docs" />
+        <Docs route="/docs/*" />
+        <CounterPlayground route="/playground" />
+        <ListPlayground route="/playground/list" />
+        <NotesPlayground route="/playground/notes" />
+        <main class="wide missing" route="/*" route-status={404}>
+          <head><title>"Page not found · Auwla"</title></head>
+          <h1>"Page not found"</h1>
+          <a route-to="/">"Back to Auwla"</a>
+        </main>
+      </div>
+
+      <footer class="site-footer">
+        <div class="wide footer-inner">
+          <a class="wordmark" route-to="/">
+            <img src="/auwla.svg" width="24" height="24" alt="" />
+            "auwla"
+          </a>
+          <a href="https://github.com/amiheretheophilus/auwla">"View source on GitHub ↗"</a>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+<style>
+  .site {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .site-header {
+    position: sticky;
+    z-index: 10;
+    top: 0;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 93%, transparent);
+    backdrop-filter: blur(14px);
+  }
+
+  .header-inner, .footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.7rem;
+    min-height: var(--header-height);
+  }
+
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--ink);
+    font-size: 1.5rem;
+    font-weight: 825;
+    letter-spacing: -.07em;
+    text-decoration: none;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    align-items: center;
+    gap: clamp(.6rem, 3vw, 1.9rem);
+  }
+
+  nav a, .footer-inner > a:last-child {
+    color: var(--muted);
+    font-size: .9rem;
+    font-weight: 680;
+    text-decoration: none;
+  }
+
+  nav a {
+    position: relative;
+    padding-block: .4rem;
+  }
+
+  nav a::after {
+    position: absolute;
+    inset: auto 0 .14rem;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    content: '';
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  nav a:hover, nav a[aria-current="page"], .footer-inner > a:last-child:hover {
+    color: var(--accent);
+  }
+
+  nav a:hover::after, nav a[aria-current="page"]::after {
+    transform: scaleX(1);
+  }
+
+  nav span {
+    margin-left: .13rem;
+  }
+
+  .site-footer {
+    margin-top: auto;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .footer-inner {
+    min-height: 5rem;
+  }
+
+  .footer-inner .wordmark {
+    font-size: 1.15rem;
+  }
+
+  .missing {
+    padding-block: 4rem;
+  }
+
+  .skip-link {
+    position: fixed;
+    z-index: 11;
+    padding: .65rem 1rem;
+    background: var(--accent);
+    color: var(--surface);
+    translate: 0 -150%;
+  }
+
+  .skip-link:focus {
+    translate: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    nav a {
+      transition: color 150ms ease;
+    }
+
+    nav a::after {
+      transition: transform 180ms ease;
+    }
+  }
+
+  @media (max-width: 27rem) {
+    .header-inner {
+      width: calc(100% - 1.5rem);
+    }
+
+    .wordmark {
+      gap: .35rem;
+      font-size: 1.28rem;
+    }
+
+    .wordmark img {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+
+    nav a {
+      font-size: .78rem;
+    }
+  }
+</style>

@@ -1,0 +1,486 @@
+# Routing
+
+Routing is part of the markup. Put `route="/path"` on an element or component to
+show it only at that path, and `route-to="/path"` on a link to go there. There's
+no router to set up.
+
+Routing comes from `@auwla/router`:
+
+```bash
+npm install @auwla/router
+```
+
+## Routes and links
+
+```tsx
+// pages.auwla
+export function Home() {
+  return <h1>"Welcome"</h1>;
+}
+
+export function About() {
+  return <h1>"About us"</h1>;
+}
+
+export function NotFound() {
+  return <h1>"Page not found"</h1>;
+}
+```
+
+```tsx
+// App.auwla
+import { Home, About, NotFound } from './pages.auwla';
+
+export function App() {
+  return (
+    <div>
+      <nav>
+        <a route-to="/">"Home"</a>
+        <a route-to="/about">"About"</a>
+      </nav>
+
+      <main>
+        <Home route="/" />
+        <About route="/about" />
+        <NotFound route="/*" route-status={404} />
+      </main>
+    </div>
+  );
+}
+```
+
+- `route` shows the element or component when the path matches. It works on plain
+  elements too: `<p route="/">"Pick a page."</p>`.
+- `/*` matches anything no other route matched, which makes it a good "not found"
+  page. When several routes could match, the most specific one wins.
+- `route-status={404}` makes your server answer with that status when the route
+  shows, so search engines don't index the "not found" page. A wildcard alone can't
+  say it, because `/docs/*` can be a real page.
+- `route-to` on an `<a>` becomes a normal `href`, so links work before scripts load,
+  open in new tabs and show the URL on hover. Clicking one changes the page without
+  a reload.
+- A plain `<a href="/about">` to a page in your app works the same way. `route-to`
+  adds checked paths and parameters. Links with `download` or a `target` load the
+  usual way.
+- A `route-to` link to the page you're on gets `aria-current="page"`, so you can
+  style it with `a[aria-current="page"]`. Set `aria-current` yourself to decide it.
+- The `nav` stays on the page. Only the parts with a `route` change.
+
+## Path parameters
+
+Put `:name` in a path to capture that part of the URL. Read it from `route.params`:
+
+```tsx
+import { route } from '@auwla/router';
+
+function ProductPage() {
+  const id = route.params.id;
+
+  return (
+    <article>
+      <h1>"Product {id}"</h1>
+      <a route-to={{ path: '/products/:id', params: { id: Number(id) + 1 } }}>"Next product"</a>
+    </article>
+  );
+}
+
+export function Shop() {
+  return (
+    <main>
+      <ProductPage route="/products/:id" />
+    </main>
+  );
+}
+```
+
+For a link with parameters, pass an object to `route-to` with `path` and `params`.
+You can add `query` and `hash` too:
+
+```tsx
+<a route-to={{ path: '/products/:id', params: { id: 7 }, query: { tab: 'reviews' } }}>
+  "Reviews"
+</a>
+```
+
+When you go from `/products/42` to `/products/43`, `ProductPage` is built again from
+scratch, so it starts with fresh state. Parameters are always strings.
+
+## Nested routes and layouts
+
+A route inside another route adds to its path. The outer component is a layout: it
+stays on the page, with its state, while the routes inside it change.
+
+```tsx
+function Profile() {
+  return <p>"Your profile"</p>;
+}
+
+function Security() {
+  return <p>"Password and sign-in"</p>;
+}
+
+export function Settings() {
+  return (
+    <section>
+      <h1>"Settings"</h1>
+      <nav>
+        <a route-to="/settings/profile">"Profile"</a>
+        <a route-to="/settings/security">"Security"</a>
+      </nav>
+
+      <Profile route="/profile" />
+      <Security route="/security" />
+      <p route="/">"Pick a section."</p>
+    </section>
+  );
+}
+```
+
+```tsx
+<Settings route="/settings" />
+```
+
+`Profile` shows at `/settings/profile` and `Security` at `/settings/security`.
+`route="/"` inside a layout means the layout's own path, so "Pick a section."
+shows at `/settings`. Links always use the full path.
+
+A component can declare routes anywhere in its markup, and they nest under the
+route it's shown at, even across files.
+
+## Query strings
+
+Read query parameters with `route.query`, which works like `URLSearchParams`:
+
+```tsx
+import { route, navigate } from '@auwla/router';
+
+export function SearchPage() {
+  const query = route.query.get('q') ?? '';
+
+  function searchFor(term: string) {
+    navigate('/search', { query: { q: term } });
+  }
+
+  return (
+    <section>
+      <h1>"Results for {query}"</h1>
+      <button onClick=(() => searchFor('waakye'))>"Search waakye"</button>
+    </section>
+  );
+}
+```
+
+Changing only the query or hash keeps the page on screen with its state. Anything
+that reads `route.query` updates.
+
+### Keeping filters and search in the URL
+
+Search terms, filters and the page number belong in the query, so a reload or a
+shared link shows the same thing. Read them from `route.query`, and pass them to
+the request. Write them back with `replace: true`, so typing doesn't add a history
+entry for every letter:
+
+```tsx
+import { route, navigate } from '@auwla/router';
+import { getOrders } from '#server-functions';
+
+export function Orders() {
+  const search = route.query.get('search') ?? '';
+  const page = Number(route.query.get('page') ?? '1');
+  const orders = getOrders(page, search);
+
+  function searchFor(event: InputEvent) {
+    const value = (event.currentTarget as HTMLInputElement).value;
+    navigate('/orders', { query: value ? { search: value } : {}, replace: true });
+  }
+
+  return <input type="search" value=search onInput=searchFor />;
+}
+```
+
+`orders` loads again whenever the search or page changes, because it reads them.
+
+## The `route` object
+
+`route` always describes the current location, and anything that reads it updates
+when you navigate.
+
+| Property | Example |
+| --- | --- |
+| `params` | `{ id: '42' }` |
+| `query` | `route.query.get('tab')` |
+| `pathname` | `'/products/42'` |
+| `search` | `'?tab=reviews'` |
+| `hash` | `'#top'` |
+| `href` | The full URL |
+| `state` | The `state` passed to `navigate` |
+| `pending` | `true` while the next page loads |
+| `next` | The page that's loading, or `null` |
+
+## Navigating from code
+
+```tsx
+import { navigate } from '@auwla/router';
+
+function Checkout() {
+  async function pay() {
+    await submitPayment();
+    navigate('/orders/:id', { params: { id: 'A17' } });
+  }
+
+  return <button onClick=pay>"Pay now"</button>;
+}
+```
+
+`navigate(path, options)` takes the same `params`, `query` and `hash` as
+`route-to`, plus:
+
+- `replace: true` to replace the current history entry instead of adding one.
+- `state` to attach any value to the entry. Read it back from `route.state`.
+
+`back()` and `forward()` move through history. `navigateRelative` goes to a path
+relative to the current one: from `/posts/7`, `navigateRelative('./edit')` goes to
+`/posts/7/edit`.
+
+Always move through the router. Setting `window.location` reloads the whole app, and
+`history.pushState` changes the URL without the router knowing, so `route`,
+`$routed` and the page's code loading all fall out of step.
+
+## Loading data before a page shows
+
+`$routed` loads what a page needs before the page appears. While it loads, the
+current page stays on screen:
+
+```tsx
+import { loadPost } from './api';
+
+function PostPage() {
+  const post = $routed(async ({ params }) => {
+    return await loadPost(params.slug);
+  });
+
+  return (
+    <article>
+      <h1>post.title</h1>
+      <p>post.body</p>
+    </article>
+  );
+}
+```
+
+```tsx
+<PostPage route="/posts/:slug" />
+```
+
+Clicking a link to a post leaves the list visible until the post has loaded, then
+switches. On the first page load, the app waits for the first page's data before
+it shows.
+
+The function receives `params`, `query` and `url`. It's moved out of the component
+when compiled, so it can't use the component's variables. `$routed` is available
+without an import.
+
+To send the user elsewhere instead, return `redirectRoute`:
+
+```tsx
+import { redirectRoute } from '@auwla/router';
+
+const post = $routed(async ({ params }) => {
+  const found = await loadPost(params.slug);
+
+  if (found.movedTo) {
+    return redirectRoute(`/posts/${found.movedTo}`);
+  }
+
+  return found;
+});
+```
+
+If your app has a server, a `$routed` function can run there instead and read
+cookies and request data. See [Server](./server.md).
+
+## When a page can't show
+
+When there's nothing to show, a story that doesn't exist or a page the reader may
+not see, return `error` from `@auwla/server` in a `$routed` that runs on the server:
+
+```tsx
+import { error } from '@auwla/server';
+
+function StoryPage() {
+  const story = $routed(async ({ params, services }) => {
+    const found = await services.stories.find(params.id);
+
+    if (found === null) {
+      return error({ message: 'No such story' }, { status: 404 });
+    }
+
+    return found;
+  });
+
+  return <h1>story.title</h1>;
+}
+```
+
+The page doesn't show. What would match if it didn't exist shows instead, at the
+same URL: usually your `/*` route, your "not found" page. The server answers with
+the status you gave, even if that route has a different `route-status`, so search
+engines don't index the page.
+
+- A layout's `$routed` works the same way: the layout and every page inside it are
+  left out.
+- Clicking a link to such a page shows your `/*` route too. A later visit asks again,
+  so a story created meanwhile shows.
+- If nothing else matches, the page is empty, with the status.
+
+A `$routed` that throws is a failure, not a missing page: the server answers 500
+(see [Errors](./server.md#errors)), and a link to it leaves the current page in place.
+
+## Showing that a page is loading
+
+While the next page loads, Auwla marks the page so CSS can show it:
+
+- `<html>` gets `data-navigating`.
+- Each link to the page that's loading gets `aria-busy="true"`.
+
+```css
+.nav-link[aria-busy="true"] {
+  opacity: .6;
+}
+
+html[data-navigating] main {
+  opacity: .7;
+  transition: opacity .2s .15s;
+}
+```
+
+The delay keeps a fast page from flashing. This works in a component's own
+`<style>` too.
+
+To show something else, like a progress bar, read `route.pending`. It's `true`
+while a page loads, and `route.next` is the page that's loading:
+
+```tsx
+if (route.pending) {
+  <div class="progress" />
+}
+```
+
+A link to a page with nothing to load never sets any of this.
+
+## Page titles and meta tags
+
+Put a `<head>` in a component to set the page's title and meta tags while it's
+shown:
+
+```tsx
+function PostPage() {
+  const post = $routed(async ({ params }) => {
+    return await loadPost(params.slug);
+  });
+
+  return (
+    <article>
+      <head>
+        <title>"{post.title} · Blog"</title>
+        <meta name="description" content={post.summary} />
+      </head>
+      <h1>post.title</h1>
+    </article>
+  );
+}
+```
+
+- Nothing shows where you write it. The tags go in the document's head, and
+  update like anything else.
+- A page's title replaces its layout's. Leaving the page brings the layout's back.
+- Your `index.html` stays as it is. Its `<title>` and meta tags show on pages
+  that don't set their own.
+- With a server, the tags are in the HTML it sends, so search engines and link
+  previews see them.
+
+A `<head>` holds `title`, `meta` and `link` tags only.
+
+The title is also what a screen reader hears after a navigation inside the app. A page
+load announces itself, but replacing the page's content doesn't, so the router says the
+new page's title in a hidden live region once the page has rendered (or its first `<h1>`
+if it has no title). Focus stays on the link that was followed. Changing only the query or
+the hash stays on the page and announces nothing. Give each page its own title, so people
+know where they are.
+
+## Stopping navigation
+
+`blockNavigation` lets you cancel a navigation, for example when a form has unsaved
+changes. Return `false` to stop it:
+
+```tsx
+import { blockNavigation } from '@auwla/router';
+
+function EditPage() {
+  let dirty = false;
+
+  function markDirty() {
+    dirty = true;
+  }
+
+  const stopBlocking = blockNavigation(() => {
+    if (dirty) {
+      return false;
+    }
+  });
+
+  $cleanup(stopBlocking);
+
+  return (
+    <section>
+      <textarea onInput=markDirty />
+      <a route-to="/">"Leave"</a>
+    </section>
+  );
+}
+```
+
+`blockNavigation` returns a function that removes the block. The block function
+receives the navigation's `from` and `to`, and can also return a `redirectRoute(...)`
+to send the user somewhere else.
+
+## Scroll position
+
+Auwla puts the page where you'd expect it after you navigate:
+
+- A link opens a page at the top. If you've been on that page before, it opens
+  where you left it, so going from a list to an item and back to the list keeps
+  your place.
+- Back and forward return to where you were on that page.
+- Reloading keeps your place.
+- A link with a hash, like `/docs#install`, scrolls to the element with that `id`,
+  even if it only appears once its data loads.
+- If you scroll while a page is still loading, Auwla leaves you where you are.
+
+## Pages load when they're needed
+
+A component that you import only to show at a route is split into its own file
+when you build. It's downloaded the first time someone visits that route. You
+don't have to do anything for this.
+
+## Type-checked links
+
+Auwla writes your app's routes to `.auwla/routes.d.ts` while you work. With
+that file included in your `tsconfig.json`, TypeScript suggests your routes in
+`route-to` and `navigate`, and checks that you pass the right parameters.
+
+## Serving from a sub-folder
+
+If your app lives below a path, like `example.com/app/`, set Vite's `base`:
+
+```ts
+export default defineConfig({
+  base: '/app/',
+  plugins: [
+    auwla({ clientEntry: 'src/main.ts' }),
+  ],
+});
+```
+
+Keep writing routes and links from `/`. Auwla adds `/app` to every link and reads
+paths below it.

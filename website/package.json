@@ -1,0 +1,35 @@
+{
+  "name": "auwla-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "auwla types && tsc --runExternalCode",
+    "start": "bun dist/server.js"
+  },
+  "dependencies": {
+    "@auwla/compiler": "workspace:*",
+    "@auwla/data": "workspace:*",
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/server": "workspace:*",
+    "@fontsource-variable/geist": "5.3.0",
+    "@shikijs/core": "4.6.0",
+    "@shikijs/engine-oniguruma": "4.6.0",
+    "@shikijs/langs": "4.6.0",
+    "@shikijs/themes": "4.6.0",
+    "esbuild": "0.28.1",
+    "github-slugger": "2.0.0",
+    "markdown-it": "15.0.3",
+    "vscode-textmate": "9.3.2"
+  },
+  "devDependencies": {
+    "@auwla/vite": "workspace:*",
+    "@types/bun": "1.4.4",
+    "@types/markdown-it": "14.2.0",
+    "typescript": "7.1.0-beta",
+    "vite": "^8.3.8"
+  }
+}
