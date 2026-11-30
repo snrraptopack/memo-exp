@@ -13,6 +13,9 @@ Auwla attaches a normal `addEventListener` listener to the element. Your functio
 receives the browser's own event object, so everything you know about DOM events
 applies.
 
+Pass the handler with the JSX attribute syntax `onClick={handleClick}`.
+In `.auwla`, `onClick=handleClick` is shorthand for the same thing.
+
 ```tsx
 export function ClickTracker() {
   let lastButton = 'none';
@@ -24,19 +27,23 @@ export function ClickTracker() {
 
   return (
     <section>
-      <button data-name="Red" onClick=handleClick>"Red"</button>
-      <button data-name="Blue" onClick=handleClick>"Blue"</button>
+      <button data-name="Red" onClick={handleClick}>"Red"</button>
+      <button data-name="Blue" onClick={handleClick}>"Blue"</button>
       <p>"Last clicked: {lastButton}"</p>
     </section>
   );
 }
 ```
 
-To pass your own arguments, wrap the call in a function:
+To pass your own arguments, use an arrow function. This calls `remove(task.id)`
+when the button is clicked.
 
 ```tsx
-<button onClick=(() => remove(task.id))>"Remove"</button>
+<button onClick={() => remove(task.id)}>"Remove"</button>
 ```
+
+The `.auwla` shorthand for an expression uses parentheses, as in
+`onClick=(() => remove(task.id))`.
 
 ## Form inputs
 
@@ -68,15 +75,15 @@ export function Signup() {
 
   return (
     <form>
-      <input type="email" value={email} onInput=updateEmail />
+      <input type="email" value={email} onInput={updateEmail} />
 
-      <select value={plan} onChange=updatePlan>
+      <select value={plan} onChange={updatePlan}>
         <option value="free">"Free"</option>
         <option value="pro">"Pro"</option>
       </select>
 
       <label>
-        <input type="checkbox" checked={agreed} onChange=updateAgreed />
+        <input type="checkbox" checked={agreed} onChange={updateAgreed} />
         "I agree to the terms"
       </label>
 
@@ -117,7 +124,7 @@ export function NewNote() {
 
   return (
     <section>
-      <form onSubmit=addNote>
+      <form onSubmit={addNote}>
         <input name="note" placeholder="Write a note" />
         <button type="submit">"Add"</button>
       </form>
@@ -159,7 +166,7 @@ export function Search() {
 
   return (
     <section>
-      <input value={query} onInput=updateQuery onKeyDown=handleKey />
+      <input value={query} onInput={updateQuery} onKeyDown={handleKey} />
       <p>"Results for: {searched}"</p>
     </section>
   );
@@ -186,7 +193,7 @@ export function EditableTitle() {
 
   return (
     <section>
-      <button onClick=(editing ? save : edit)>editing ? "Save" : "Edit"</button>
+      <button onClick={editing ? save : edit}>editing ? "Save" : "Edit"</button>
       <p>"Saved {saves} times"</p>
     </section>
   );

@@ -65,31 +65,32 @@ export function Card() {
       aria-selected=(selected ? 'true' : 'false')
       data-size={size}
     >
-      <button onClick=toggle>"Select"</button>
+      <button onClick={toggle}>"Select"</button>
     </article>
   );
 }
 ```
 
-An attribute value can be written four ways:
+Use JSX braces for attribute expressions. `.auwla` also supports shorthand
+for names and other expressions.
 
 | Form | Example | Use it for |
 | --- | --- | --- |
 | A quoted string | `class="card"` | Fixed text |
 | A string with values | `class="card {size}"` | Text that includes a value |
-| A name | `onClick=toggle` | One variable or function |
-| Parentheses | `aria-selected=(selected ? 'true' : 'false')` | Any other expression |
+| JSX braces | `onClick={toggle}` | Any expression |
+| A bare name | `onClick=toggle` | Shorthand for `onClick={toggle}` |
+| Parentheses | `aria-selected=(selected ? 'true' : 'false')` | Shorthand for `aria-selected={selected ? 'true' : 'false'}` |
 
-Braces work as in JSX too: `data-size={size}`. Spread props are written
-`{...props}`.
+Spread props are written `{...props}`.
 
 Use `class`, not `className`.
 
-An event attribute takes a function. `onClick=toggle` passes `toggle` itself. For a
-call with arguments, wrap it in a function:
+An event attribute takes a function. Use an arrow function to pass your own
+arguments when the event fires.
 
 ```tsx
-<button onClick=(() => remove(task))>"Remove"</button>
+<button onClick={() => remove(task)}>"Remove"</button>
 ```
 
 ## Conditions
