@@ -103,7 +103,7 @@ export function Docs() {
   }));
 
   return (
-    <main class="wide docs-layout">
+    <main class="docs-layout">
       <aside class="docs-sidebar">
         <DocLinks groups={navigation} current={current} />
       </aside>
@@ -127,6 +127,7 @@ export function Docs() {
     align-items: start;
     gap: clamp(1.1rem, 3vw, 2.75rem);
     width: min(100% - 2rem, 88rem);
+    margin-inline: auto;
     padding-block: 1.5rem 4rem;
   }
 

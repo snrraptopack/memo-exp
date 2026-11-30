@@ -11,10 +11,8 @@
     --accent-soft: #f2e9e1;
     --accent-line: #d9c2b1;
     --code-paper: #fff;
-    --code-bar: #f2eee9;
     --code-border: #e3ddd4;
     --code-ink: #24292e;
-    --shadow: 0 14px 38px #3a292114, 0 1px 3px #3a29210b;
     --header-height: 4.25rem;
     --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
     font: 16px/1.6 "Geist Variable", system-ui, sans-serif;
@@ -76,29 +74,6 @@
   .button-link:hover {
     border-color: var(--accent-hover);
     background: var(--accent-hover);
-  }
-
-  .button-link.secondary {
-    border-color: var(--line);
-    background: var(--surface);
-    color: var(--ink);
-  }
-
-  .button-link.secondary:hover {
-    border-color: var(--accent-line);
-    background: var(--accent-soft);
-  }
-
-  @keyframes hero-enter {
-    from {
-      opacity: .35;
-      transform: translateY(8px);
-    }
-
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
   }
 
   @media (prefers-reduced-motion: no-preference) {

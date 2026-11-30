@@ -205,7 +205,6 @@
     "website": {
       "name": "auwla-website",
       "dependencies": {
-        "@auwla/compiler": "workspace:*",
         "@auwla/data": "workspace:*",
         "@auwla/jsx-plus": "workspace:*",
         "@auwla/router": "workspace:*",
@@ -216,7 +215,6 @@
         "@shikijs/engine-oniguruma": "4.6.0",
         "@shikijs/langs": "4.6.0",
         "@shikijs/themes": "4.6.0",
-        "esbuild": "0.28.1",
         "github-slugger": "2.0.0",
         "markdown-it": "15.0.3",
         "vscode-textmate": "9.3.2",
