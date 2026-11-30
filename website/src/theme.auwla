@@ -1,0 +1,117 @@
+<style global>
+  :root {
+    color-scheme: light;
+    --paper: #f8f7f5;
+    --surface: #fff;
+    --ink: #24211e;
+    --muted: #655f58;
+    --line: #e4dfd7;
+    --accent: #a43812;
+    --accent-hover: #832809;
+    --accent-soft: #f2e9e1;
+    --accent-line: #d9c2b1;
+    --code-paper: #fff;
+    --code-bar: #f2eee9;
+    --code-border: #e3ddd4;
+    --code-ink: #24292e;
+    --shadow: 0 14px 38px #3a292114, 0 1px 3px #3a29210b;
+    --header-height: 4.25rem;
+    --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    font: 16px/1.6 "Geist Variable", system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+    scroll-padding-top: calc(var(--header-height) + 1rem);
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+  }
+
+  button, input, textarea {
+    color: inherit;
+    font: inherit;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: .6;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .wide {
+    width: min(100% - 2rem, 75rem);
+    margin-inline: auto;
+  }
+
+  .button-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55rem;
+    min-height: 2.8rem;
+    padding: .55rem .9rem;
+    border: 1px solid var(--accent);
+    border-radius: .55rem;
+    background: var(--accent);
+    color: var(--surface);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .button-link:hover {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+
+  .button-link.secondary {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .button-link.secondary:hover {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+
+  @keyframes hero-enter {
+    from {
+      opacity: .35;
+      transform: translateY(8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .button-link {
+      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+    }
+
+    .button-link:hover {
+      transform: translateY(-2px);
+    }
+
+    .button-link:active {
+      transform: translateY(0);
+    }
+  }
+</style>

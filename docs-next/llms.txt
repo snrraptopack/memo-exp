@@ -1,0 +1,50 @@
+# Auwla
+
+> Auwla is a compiled UI framework for plain TypeScript. State is ordinary variables (`let`, objects, arrays, Map, Set, classes); the compiler works out what depends on what and updates only the DOM that changed. There is no virtual DOM, no signals and no hooks. Components run once. Data calls (`$fetch`, server functions) give values, not promises. Routing is markup (`route="/path"`, `route-to`). An optional server adds server functions, server rendering, live reads and WebSockets.
+
+Important for code generation:
+
+- Components usually live in `.auwla` files: markup with `if`/`for` blocks, text in quotes (`"Hello {name}"`), unbraced attribute values only for one identifier (`value=name`; otherwise `value={user.name}` or `onClick=(() => count++)`), and scoped `<style>` blocks. `.tsx` works too.
+- Don't use React habits: no `useState`, `useEffect`, memoization, or `fetch` in effects. Write `let count = 0` and `count++`; `const total = price * qty` is derived and updates by itself. Side effects go in `$effect` and `$cleanup`.
+- Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
+- Server functions are `define.function({ get | post, live, updates })` in `server/functions/`, imported in components from `#server-functions`. Return `error(body, { status })` for an expected failure.
+
+## Docs
+
+- [Getting started](getting-started.md): create a project with `npm create auwla`, or set one up by hand.
+- [How it works](how-it-works.md): state, derived values and components running once. Read first.
+- [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
+- [Writing `.auwla` files](auwla-files.md): the markup syntax, `if` and `for` blocks, text and attributes.
+- [Styling](styling.md): CSS files, scoped `<style>` blocks, responsive values, global styles.
+- [Images, fonts and site files](assets.md): imported assets, `public/`, `robots.txt`, sitemaps, link previews.
+- [State and derived values](state-and-derived.md): what is state, what is derived, module state and classes.
+- [Components](components.md): props, children, slots and component state.
+- [Conditionals and lists](conditionals-and-lists.md): showing markup conditionally and rendering lists with keys.
+- [Events](events.md): listening to events and handlers.
+- [Effects](effects.md): `$effect` and `$cleanup`, and when not to use them.
+- [Refs](refs.md): the DOM element, and using plain browser libraries.
+- [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
+- [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, scroll.
+- [Server](server.md): server functions, live data, WebSockets, middleware, cookies, signing in, rendering.
+- [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
+- [Deploying](deploying.md): static hosts, Node, Bun and Cloudflare Workers.
+- [Security](security.md): what Auwla protects against by default, and what stays your job.
+- [What Auwla doesn't do yet](limits.md): current limits, each with a way around it.
+- [Coming from Next.js](coming-from-nextjs.md): Next.js patterns and their Auwla equivalents.
+
+## Reference
+
+- [Runtime](reference/runtime.md): `@auwla/runtime`, `mount` and what compiled code runs on.
+- [Data](reference/data.md): `$fetch`, `$read`, `$track`, `$forms`, `Group`, `reloadData`, `RequestError`.
+- [Router](reference/router.md): `route`, `route-to`, `route-status`, `navigate`, `$routed`, `redirectRoute`.
+- [Server](reference/server.md): `serve`, `define.function`, `define.service`, `error`, cookies, middleware.
+- [JSX attributes](reference/jsx.md): attributes and elements with special meaning in Auwla markup.
+- [Errors](reference/errors.md): every compile error and how to fix it.
+- [CLI](reference/cli.md): the `auwla` command.
+- [Vite plugin](reference/vite-plugin.md): `@auwla/vite` options.
+
+## Optional
+
+- [Utils](reference/utils.md): optional helpers in `@auwla/utils`.
+- [Compiler API](reference/compiler-api.md): using `@auwla/compiler` directly.
+- [Publishing packages](packages.md): shipping Auwla components as an npm package.

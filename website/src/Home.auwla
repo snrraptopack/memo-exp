@@ -1,0 +1,206 @@
+import { Counter } from './Counter.auwla';
+import { LiveNotes } from './LiveNotes.auwla';
+import { CodeSample } from './CodeSample.auwla';
+import { openNoteSession } from '#server/notes-store';
+import { loadSyntaxHighlighter } from '#server/syntax';
+import counterSource from './Counter.auwla?raw';
+
+const liveSnippet = `live:    () => ['notes'] // getNotes
+updates: () => ['notes'] // addNote`;
+
+export function Home() {
+  const demo = $routed(async () => {
+    const highlight = await loadSyntaxHighlighter();
+    return { sessionId: openNoteSession(), html: highlight(counterSource, 'auwla') };
+  });
+
+  return (
+    <main>
+      <head><title>"Auwla · Reactive web apps with JavaScript"</title></head>
+      <section class="wide hero">
+        <div class="hero-copy">
+          <h1>"Build reactive web apps with " <em>"JavaScript."</em></h1>
+          <p>"Write ordinary variables and functions. Auwla compiles them into direct DOM updates and keeps live server data in sync."</p>
+          <div class="hero-actions">
+            <a class="button-link" route-to="/playground">"Open playground" <span aria-hidden="true">"→"</span></a>
+            <a class="button-link secondary" route-to="/docs">"Quickstart"</a>
+          </div>
+        </div>
+
+        <div class="example">
+          <div class="example-bar">
+            <span>"Counter.auwla"</span>
+            <a route-to="/playground">"Edit example ↗"</a>
+          </div>
+          <CodeSample html={demo.html} />
+          <Counter />
+        </div>
+      </section>
+
+      <section class="wide server-section" aria-labelledby="server-title">
+        <div class="server-copy">
+          <h2 id="server-title">"Make a server read live."</h2>
+          <p>"Add a note in Preview A. The write invalidates the notes read, and the server streams the updated list to both previews."</p>
+          <pre><code>liveSnippet</code></pre>
+          <a class="text-link" route-to="/playground/notes">"Explore Live Notes →"</a>
+        </div>
+        <LiveNotes sessionId={demo.sessionId} />
+      </section>
+
+      <section class="guide">
+        <div class="wide guide-inner">
+          <div>
+            <h2>"Follow the code to the browser."</h2>
+            <p>"Edit the component, run it, and inspect the JavaScript Auwla generates."</p>
+          </div>
+          <a class="button-link" route-to="/playground/list">"Try a keyed list →"</a>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(1.75rem, 5vw, 5rem);
+    padding-block: clamp(2.8rem, 7vw, 6.75rem);
+  }
+
+  .hero h1 {
+    max-width: 12ch;
+    margin: 0;
+    color: var(--ink);
+    font-size: clamp(3rem, 6.5vw, 6.4rem);
+    font-weight: 800;
+    letter-spacing: -.06em;
+    line-height: 1.01;
+  }
+
+  .hero em {
+    color: var(--accent);
+    font-style: normal;
+    white-space: nowrap;
+  }
+
+  .hero p {
+    max-width: 38ch;
+    margin: 1.4rem 0;
+    color: var(--muted);
+    font-size: clamp(1.05rem, 1.5vw, 1.22rem);
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+  }
+
+  .example {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--code-border);
+    border-radius: .85rem;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .example-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem;
+    padding: .8rem 1rem;
+    border-bottom: 1px solid var(--code-border);
+    background: var(--code-bar);
+    color: var(--muted);
+    font: .82rem var(--mono);
+  }
+
+  .example-bar a {
+    color: var(--accent);
+    text-underline-offset: .2em;
+  }
+
+  pre {
+    overflow-x: auto;
+    margin: 0;
+    font: .82rem/1.7 var(--mono);
+  }
+
+  .server-section {
+    display: grid;
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+    align-items: start;
+    gap: clamp(1.5rem, 5vw, 4rem);
+    padding-block: clamp(2.4rem, 6vw, 4.5rem);
+    border-top: 1px solid var(--line);
+  }
+
+  .server-copy h2, .guide h2 {
+    margin: 0;
+    color: var(--ink);
+    font-size: clamp(1.7rem, 3.6vw, 3rem);
+    font-weight: 790;
+    letter-spacing: -.055em;
+    line-height: 1.12;
+  }
+
+  .server-copy p, .guide p {
+    max-width: 45ch;
+    margin: .7rem 0 1rem;
+    color: var(--muted);
+  }
+
+  .server-copy pre {
+    width: fit-content;
+    max-width: 100%;
+    padding: .6rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    background: var(--surface);
+  }
+
+  .text-link {
+    display: inline-block;
+    margin-top: .75rem;
+    font-weight: 650;
+    text-underline-offset: .23em;
+  }
+
+  .guide {
+    border-top: 1px solid var(--line);
+    background: var(--code-bar);
+  }
+
+  .guide-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-block: 3rem;
+  }
+
+  .guide p {
+    margin-bottom: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-copy, .example {
+      animation: hero-enter 320ms ease-out both;
+    }
+
+    .example {
+      animation-delay: 55ms;
+    }
+  }
+
+  @media (max-width: 52rem) {
+    .hero, .server-section {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
