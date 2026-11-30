@@ -354,19 +354,32 @@ A reload or a shared link then shows the same page. See
 
 ### Call your server through server functions
 
-```ts
-// Don't
-app.get('/api/profile', profileHandler);
-const profile = $fetch<Profile>('/api/profile');
+Prefer server functions for reads and writes initiated by your Auwla components.
+Keep the handler, its arguments, and its result type together with
+`define.function`. Auwla creates the endpoint and the typed import, so the
+component can call a named function.
 
-// Do
-export const getProfile = define.function({ async get({ state, services }) { … } });
-const profile = getProfile();
+```ts
+// server/functions/projects.ts
+import { define } from '../define';
+
+export const getProjects = define.function({
+  async get({ services }) {
+    return services.projects.list();
+  },
+});
 ```
 
-A server function is typed from end to end and needs no URL. Keep your own routes
-for webhooks, callbacks from other services and file uploads. See
-[Your own routes](./server-integrations.md#your-own-routes).
+Import `getProjects` from `#server-functions` and call `getProjects()` from a
+component. The name leads back to the handler, and a change to the handler's
+arguments or result flows through to the caller's types. See
+[Server functions](./server-functions.md).
+
+Use [custom routes](./server-integrations.md#your-own-routes) for requests that
+need a URL you control, such as provider webhooks, sign-in callbacks, health
+checks, or an API consumed by another app. Use a
+[schema-backed form action](./data.md#submit-to-a-server-function) for file
+uploads from your own form.
 
 ### Read the session once
 
@@ -391,11 +404,25 @@ See [Signing users in](./server-auth.md#signing-users-in).
 
 ### Keep server functions thin
 
-A server function checks access, calls code in `server/`, and returns the result.
-Put the work in modules, and repeated checks in middleware or one helper.
+Keep `server/functions/` as the entry points for calls from your app. Group
+related `define.function` exports in one file. Use a file's `middleware` export
+or a folder's `_middleware.ts` to apply shared access checks.
+
+- Put reusable helpers such as parsing, normalization, and calculations in
+  `server/helpers/`.
+- Put business operations in feature modules such as `server/desk/analyses.ts`.
+- Put shared connections and SDK clients in `server/services/` and expose them
+  with `define.service`.
+
+The function takes the request inputs, calls the feature module, and returns
+its result.
 
 ```ts
 // server/functions/desk.ts
+import { define } from '../define';
+import { requireStaff } from '../auth/guards';
+import { saveAnalysis, type AnalysisFields } from '../desk/analyses';
+
 export const middleware = [requireStaff];
 
 export const saveAnalysisDraft = define.function({
@@ -405,7 +432,7 @@ export const saveAnalysisDraft = define.function({
 });
 ```
 
-See [Middleware](./server-middleware.md).
+See [Middleware](./server-middleware.md) and [Services](./server-services.md).
 
 ### Return `error()` for failures the user should see
 
