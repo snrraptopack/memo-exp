@@ -183,13 +183,20 @@ export function Docs() {
     text-decoration: none;
   }
 
-  .docs-links a:hover, .docs-contents a:hover, .docs-links a[aria-current="page"] {
+  .docs-links a:hover, .docs-contents a:hover, .docs-links a[aria-current="page"],
+  .docs-links a[aria-busy="true"] {
     background: var(--accent-soft);
     color: var(--accent);
   }
 
   .docs-article {
     min-width: 0;
+    transition: opacity 0s;
+  }
+
+  html[data-navigating] .docs-article {
+    opacity: .72;
+    transition-delay: 150ms;
   }
 
   .docs-prose {
@@ -273,11 +280,24 @@ export function Docs() {
     color: var(--muted);
   }
 
-  .docs-prose table {
-    display: block;
+  .docs-table {
+    margin-block: 1.25rem;
     overflow-x: auto;
+  }
+
+  .docs-table table {
+    width: 100%;
     border-collapse: collapse;
     font-size: .92rem;
+    overflow-wrap: normal;
+  }
+
+  .docs-table table:has(tr > :nth-child(3)) {
+    min-width: 30rem;
+  }
+
+  .docs-table code {
+    white-space: nowrap;
   }
 
   .docs-prose :is(th, td) {
@@ -336,6 +356,10 @@ export function Docs() {
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    .docs-article {
+      transition-duration: 180ms;
+    }
+
     .docs-links a, .docs-contents a, .docs-pagination a {
       transition: background-color 150ms ease, color 150ms ease;
     }

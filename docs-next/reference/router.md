@@ -58,7 +58,10 @@ navigate.
 | --- | --- | --- |
 | `aria-current="page"` | A `route-to` link | Its path is the page shown, unless you set `aria-current` |
 | `aria-busy="true"` | Any link to the page loading | While that page loads, unless you set `aria-busy` |
-| `data-navigating` | `<html>` | While any page loads |
+| `data-navigating` | `<html>` | While the router waits for the next page's route data or code |
+
+See [Showing that a page is loading](../routing.md#showing-that-a-page-is-loading)
+for CSS and `.auwla` examples.
 
 ## `navigate`
 

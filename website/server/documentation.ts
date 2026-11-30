@@ -12,6 +12,13 @@ const files = import.meta.glob<string>('../../docs-next/**/*.md', {
 
 const markdown = new MarkdownIt({ html: false });
 
+markdown.renderer.rules.table_open = (tokens, index, options, _env, renderer) => (
+  '<div class="docs-table" tabindex="0">' + renderer.renderToken(tokens, index, options)
+);
+markdown.renderer.rules.table_close = (tokens, index, options, _env, renderer) => (
+  renderer.renderToken(tokens, index, options) + '</div>\n'
+);
+
 type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 
 interface DocLink {
