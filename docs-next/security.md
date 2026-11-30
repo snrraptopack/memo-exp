@@ -21,7 +21,7 @@ cookies even when another website's page makes the request. So a `post`, `put`,
 middleware runs. Forms, `$routed` data loaded on the server, live data and WebSockets
 refuse other websites the same way. To let one of your own front ends at another
 address call your functions, name it: `serve({ define, trustedOrigins: [...] })`
-([Server](./server.md#signing-users-in)).
+([Server](./server-auth.md#signing-users-in)).
 
 **One user's page isn't cached for another.** Pages are sent as
 `Cache-Control: private, no-cache`, and server function answers as
@@ -60,7 +60,7 @@ the object, rather than just not showing them.
 
 **Who may call what.** Every server function is a URL anyone can call. Check who is
 signed in, and what they may see or change, in the function or its middleware
-([Server](./server.md#middleware)). A `get` isn't checked against other websites, so
+([Server](./server-middleware.md)). A `get` isn't checked against other websites, so
 a `get` must never change anything.
 
 **Live data after a session ends.** A live read runs its middleware again, with the

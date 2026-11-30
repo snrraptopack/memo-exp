@@ -113,7 +113,7 @@ written, so put the base in them: `app.get('/app/api/health', …)`.
 **Stopping.** When the server gets `SIGTERM`, as platforms send before a deploy or a
 scale-down, or `SIGINT` (Ctrl+C), it stops taking new requests, ends its live reads so
 browsers reconnect to the next server, and lets running requests and their
-[work after the response](./server.md#work-after-the-response) finish, for up to 8
+[work after the response](./server-functions.md#work-after-the-response) finish, for up to 8
 seconds. Then it calls your entry's exported `dispose()`, if it has one, and exits. To
 wait longer, raise your platform's grace period and set `shutdownTimeout`:
 
@@ -295,7 +295,7 @@ type Platform = {
 export const define = createDefine<Record<string, never>, Platform>();
 ```
 
-A [service](./server.md#services) has no request, so it reads bindings from
+A [service](./server-services.md) has no request, so it reads bindings from
 `cloudflare:workers`, typed by the same `Env`:
 
 ```ts
@@ -317,4 +317,4 @@ one with `npx wrangler secret put NAME`.
 
 `app.fetch(request)` takes a standard `Request` and returns a `Response`, so an Auwla
 app can run inside any server that speaks the Fetch API. See
-[Server](./server.md#your-own-routes) for an example with Hono.
+[Server](./server-integrations.md#your-own-routes) for an example with Hono.

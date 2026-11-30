@@ -4,7 +4,9 @@ export function Home() {
       <head><title>"Auwla · Reactive web apps with JavaScript"</title></head>
       <h1>"Build reactive web apps with " <em>"JavaScript."</em></h1>
       <p>"Write ordinary variables and functions. Auwla compiles them into direct DOM updates and keeps live server data in sync."</p>
-      <a class="button-link" href="/docs/getting-started">"Quickstart" <span aria-hidden="true">"→"</span></a>
+      <a class="button-link" route-to={{ path: '/docs/*', params: { '*': 'getting-started' } }}>
+        "Quickstart" <span aria-hidden="true">"→"</span>
+      </a>
     </main>
   );
 }

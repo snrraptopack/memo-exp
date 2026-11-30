@@ -366,7 +366,7 @@ const profile = getProfile();
 
 A server function is typed from end to end and needs no URL. Keep your own routes
 for webhooks, callbacks from other services and file uploads. See
-[Your own routes](./server.md#your-own-routes).
+[Your own routes](./server-integrations.md#your-own-routes).
 
 ### Read the session once
 
@@ -387,7 +387,7 @@ export const getProfile = define.function({
 });
 ```
 
-See [Signing users in](./server.md#signing-users-in).
+See [Signing users in](./server-auth.md#signing-users-in).
 
 ### Keep server functions thin
 
@@ -405,7 +405,7 @@ export const saveAnalysisDraft = define.function({
 });
 ```
 
-See [Middleware](./server.md#middleware).
+See [Middleware](./server-middleware.md).
 
 ### Return `error()` for failures the user should see
 
@@ -420,7 +420,7 @@ return error({ message: 'Your session has ended.' }, { status: 401 });
 With `{ ok: false }`, every caller has to check `ok` by hand, and a missed check
 shows the wrong thing. `error()` makes the call fail, so `$forms`, `Group` and
 `$track` handle it, and `error.message` is ready to show. See
-[Errors](./server.md#errors).
+[Errors](./server-functions.md#errors).
 
 ### Give `get` functions simple arguments
 
@@ -448,7 +448,7 @@ export const addNote = define.function({
 ```
 
 Every browser showing the notes updates when one is added. No refresh calls in your
-components. See [Live data](./server.md#live-data).
+components. See [Live data](./server-live.md).
 
 ### Don't poll from the browser
 
@@ -472,7 +472,7 @@ export const getVerificationStatus = define.function({
 The page updates when the change happens, not up to 15 seconds later. If the other
 service has no webhooks, add `refresh: '30s'` to the live read: the server checks it
 while someone is reading, and the browser only hears about real changes. See
-[Data another service changes](./server.md#data-another-service-changes).
+[Data another service changes](./server-integrations.md#data-another-service-changes).
 
 ### Make shared resources services
 
@@ -487,7 +487,7 @@ export const database = define.service('database', () => {
 ```
 
 A service is created the first time it's needed, and it's typed on
-`context.services`. See [Services](./server.md#services).
+`context.services`. See [Services](./server-services.md).
 
 ## Types
 
