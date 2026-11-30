@@ -516,6 +516,58 @@ message: a refusal answers that message with an error frame and closes with 1008
 browser leaves closed. A socket that only listens is checked at its next message. Tests:
 `packages/server/tests/live-access.test.ts`.
 
+## Live data on several instances (FINALIZE L5–L8, 2026-11-30)
+
+A live reader is a stream held by one instance, and a change is a signal in that instance's
+memory (`LiveHub`). With several instances (processes behind a load balancer, a cluster,
+replicas, Worker isolates), a change on one never reached a reader on another, and the shared
+session's control requests answered 409 on the wrong one. Three parts fix it, on every runtime:
+
+- **The bus** (`packages/server/src/live-bus.ts`): `serve({ define, bus })`. An instance that
+  changes data (a server function's `updates`, `define.invalidate`) tells its own readers, then
+  publishes the keys; every other instance receives them and tells its readers. Each instance
+  still reads for its own readers, so nothing is read twice. A bus is any `{ publish, subscribe }`
+  of text messages; `redisBus({ publisher, subscriber })` (Bun's `RedisClient`, node-redis) and
+  `postgresBus(sql)` (postgres.js `LISTEN`/`NOTIFY`) take the app's own client, so there is no new
+  dependency; `memoryBus()` serves tests and several apps in one process. Messages stay under 7,500
+  bytes (Postgres refuses 8,000) and are split as needed. Fire and forget: a reader that missed one
+  reads again when it reconnects. The connection's id is made on its first publish, since
+  `serve()` runs at a Worker's global scope, where random values aren't allowed.
+- **Your own change** (L5): a mutation's answer carries its instance's stamp, which a stream on
+  another instance can't compare with its own (another epoch). The bus carries the stamp; the
+  receiving hub records, per read, the newest revision of each other instance it has taken in
+  (`LiveHub.covers`, at most 16 instances), and its stamps say so. The page holds its optimistic
+  value until a value covers its change (`data/live-protocol.ts`), at most `OTHER_INSTANCE_WAIT`
+  (3 s) in case a message was lost. A server without a bus sends no `covers`, and its values are
+  accepted as before.
+- **The session on another instance** (L8): a control for a session this instance doesn't hold
+  answers 409 with `x-aw-session: unknown`, apart from "out of order". A browser whose session
+  stream is still open moves its reads to streams of their own, once, and later reads there go
+  direct too (`data/live-multiplex.ts`); any instance serves those, and the bus keeps them right.
+  Without that, each control could reopen the session on another instance (up to 4 s per page).
+
+**Cloudflare** (L6). A Worker can't hold a bus subscription: what a request opens belongs to it,
+and a change heard on one request's subscription can't be written to another request's stream. A
+Durable Object can, as WebSocket rooms already show. So the generated Worker sends every live
+request (`/_aw/live`, or `x-aw-stream: live`) to one Durable Object, `AuwlaLiveHost`
+(`@auwla/server/live-cloudflare`), which runs the same app, and gives `serve()` a bus by default
+(`cloudflareBus`): publishing is Durable Object RPC (`publish`), which no HTTP request can call,
+and the live host hands each message to the app's hub as any bus delivers one, stamps included.
+The live host calls the app with two arguments, so what it answers is never sent on again. Every
+Worker app's `wrangler.json` declares the live host (`AUWLA_LIVE`, migration `auwla-live-v1`) before
+the WebSocket host, so an app adding sockets later only appends a migration. Without the binding
+(a hand-written config), a warning says live readers hear only their own isolate's changes.
+
+Tests: `server/tests/live-bus.test.ts` (two instances with separate definitions and hubs: a
+mutation and `define.invalidate` reach the other's reader, nothing without a bus, one read for an
+echoed change, stamps in `covers`, message splitting, the adapters);
+`data/tests/live-instances.test.ts` (the real client against two instances behind a balancer that
+alternates: one switch to direct streams, every change reaches every read);
+`data/tests/live-protection.test.ts` (confirming against `covers`, once, without a bus, after the
+wait); `server/live-cloudflare.app.test.ts` (the built Worker as two workers in workerd, so the
+isolate making a change isn't the live host's: the live host serves the reads, a mutation and a
+webhook's `define.invalidate` on the front reach it, its stamps cover the mutation's).
+
 ## WebSocket server functions
 
 `define.function({ live, websocket })` uses the server-function registry and
@@ -549,7 +601,10 @@ initial snapshot. The successful publish path walks only the room's listeners.
 Cloudflare generates a Durable Object class and forwards upgrades to one object
 per application. That object shares the room runtime across Worker isolates and
 uses awake sockets to preserve the handler's closures. The CLI emits its binding
-and migration when the application declares a WebSocket server function.
+and migration when the application declares a WebSocket server function. Both
+Durable Objects come from one generated module, `.auwla/durable-objects.ts`, which
+the server entry re-exports; the live host is always first (below, "Live data on
+several instances").
 
 `server/websocket.app.test.ts` exercises built Bun, Node and workerd servers,
 including middleware, argument transport, room isolation, private results, and

@@ -1,6 +1,28 @@
 import { liveDiagnosticsEnabled, reportLiveDiagnostic, observeLiveDiagnostic } from './live-diagnostics';
 
-export interface LiveStamp { epoch: string; key: string; revision: number }
+export interface LiveStamp {
+  epoch: string;
+  key: string;
+  revision: number;
+  /**
+   * From a server whose app has a bus (several instances): the revisions of other instances whose
+   * changes this read includes, by their epoch (`server/live.ts`, `LiveHub.covers`).
+   */
+  covers?: Readonly<Record<string, number>>;
+}
+
+/**
+ * How long a read waits, at most, to confirm a change made through another instance of the app. The
+ * change reaches this read's instance over the bus within milliseconds; a lost message must not
+ * hold the read's later values back for long.
+ */
+export const OTHER_INSTANCE_WAIT = 3000;
+
+/** The revision of `epoch` that a stamp from another instance says it includes, if any. */
+function coveredRevision(stamp: LiveStamp, epoch: string): number | undefined {
+  const covered = stamp.covers?.[epoch];
+  return typeof covered === 'number' && Number.isSafeInteger(covered) ? covered : undefined;
+}
 export function liveStamp(value: unknown): LiveStamp | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
@@ -35,6 +57,7 @@ export class LiveProtection {
   private readonly required = new Map<string, LiveStamp>();
   private pending = 0;
   private buffered: { value: unknown; stamp: LiveStamp } | undefined;
+  private otherInstanceTimer: ReturnType<typeof setTimeout> | undefined;
   private releaseDiagnostic: (() => void) | undefined;
   constructor(
     private readonly apply: (value: unknown) => void,
@@ -116,7 +139,21 @@ export class LiveProtection {
       });
       return;
     }
-    if (required !== undefined && required.epoch !== snapshot.stamp.epoch && liveDiagnosticsEnabled()) {
+    // The change was made through another instance of the app than this read's: its stamp compares
+    // with what this read says it has taken in from that instance over the bus (FINALIZE L5).
+    if (required !== undefined && required.epoch !== snapshot.stamp.epoch && snapshot.stamp.covers !== undefined) {
+      const covered = coveredRevision(snapshot.stamp, required.epoch);
+      if (covered === undefined || covered < required.revision) {
+        this.waitForOtherInstance(snapshot.stamp.key);
+        if (liveDiagnosticsEnabled()) this.report('snapshot-held', {
+          reason: 'awaiting-other-instance-confirmation', stamp: snapshot.stamp, required,
+        });
+        return;
+      }
+      // Confirmed. A later stream to this read (after a reconnect) starts with nothing covered.
+      this.required.delete(snapshot.stamp.key);
+      this.stopWaiting();
+    } else if (required !== undefined && required.epoch !== snapshot.stamp.epoch && liveDiagnosticsEnabled()) {
       this.report('confirmation-epoch-changed', {
         reason: 'confirmation-not-comparable; accepting-new-epoch', stamp: snapshot.stamp, required,
       });
@@ -125,7 +162,23 @@ export class LiveProtection {
     this.apply(snapshot.value);
     if (liveDiagnosticsEnabled()) this.report('snapshot-applied', { stamp: snapshot.stamp });
   }
+  /** A lost bus message mustn't hold the read back: after `OTHER_INSTANCE_WAIT`, the newest value shows. */
+  private waitForOtherInstance(key: string): void {
+    if (this.otherInstanceTimer !== undefined) return;
+    this.otherInstanceTimer = setTimeout(() => {
+      this.otherInstanceTimer = undefined;
+      this.required.delete(key);
+      if (liveDiagnosticsEnabled()) this.report('confirmation-timed-out', { key, waited: OTHER_INSTANCE_WAIT });
+      this.flush();
+    }, OTHER_INSTANCE_WAIT);
+  }
+  private stopWaiting(): void {
+    if (this.otherInstanceTimer === undefined) return;
+    clearTimeout(this.otherInstanceTimer);
+    this.otherInstanceTimer = undefined;
+  }
   clear(): void {
+    this.stopWaiting();
     this.buffered = undefined;
     this.releaseDiagnostic?.(); this.releaseDiagnostic = undefined;
     if (liveDiagnosticsEnabled()) this.report('source-disposed', {});

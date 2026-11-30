@@ -285,14 +285,16 @@ describe('WebSocket server functions', () => {
   test('Cloudflare CLI config starts a Durable Object and delivers room updates in workerd', async () => {
     const out = await build('cloudflare');
     const config = JSON.parse(readFileSync(join(out, 'wrangler.json'), 'utf8'));
-    const binding = config.durable_objects.bindings[0];
-    expect(config.migrations[0].new_sqlite_classes).toEqual([binding.class_name]);
+    const bindings = config.durable_objects.bindings as { name: string; class_name: string }[];
+    // The live host first, always; the WebSocket host appended.
+    expect(bindings.map((binding) => binding.class_name)).toEqual(['AuwlaLiveHost', 'MemoizedWebSocketHost']);
+    expect(config.migrations.map((migration: { new_sqlite_classes: string[] }) => migration.new_sqlite_classes)).toEqual([['AuwlaLiveHost'], ['MemoizedWebSocketHost']]);
     const worker = new Miniflare(convertV4MiniflareOptions({
       modules: true,
       scriptPath: join(out, 'worker.js'),
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
-      durableObjects: { [binding.name]: { className: binding.class_name, useSQLite: true } },
+      durableObjects: Object.fromEntries(bindings.map((binding) => [binding.name, { className: binding.class_name, useSQLite: true }])),
     }));
     cleanups.push(() => worker.dispose());
     await assertRoomDelivery(await worker.ready);

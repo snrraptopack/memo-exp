@@ -10,7 +10,13 @@ import type { LiveAccessCheck } from './live-access';
 
 /** Internal invalidation and delivery protocol; no authored SSE endpoints. */
 export type LiveKey = readonly (string | number | boolean | null)[];
-export interface LiveStamp { epoch: string; key: string; revision: number }
+export interface LiveStamp {
+  epoch: string;
+  key: string;
+  revision: number;
+  /** With a bus: other instances' revisions this read includes, by epoch (`LiveHub.covers`). */
+  covers?: Readonly<Record<string, number>>;
+}
 type StreamErrorReporter = (error: unknown) => void | Promise<void>;
 
 export async function reportStreamError(error: unknown, request: Request, report?: StreamErrorReporter): Promise<void> {
@@ -90,32 +96,51 @@ export function liveErrorFields(error: unknown): Record<string, unknown> {
   };
 }
 
+/** A live key as text, checked: a nonempty array of finite JSON primitives. */
+export function liveKeyText(key: LiveKey): string {
+  if (!Array.isArray(key) || key.length === 0 || key.some(part =>
+    part !== null && typeof part !== 'string' && typeof part !== 'boolean' &&
+    (typeof part !== 'number' || !Number.isFinite(part)))) {
+    throw new TypeError('Live keys must be nonempty arrays of finite JSON primitives');
+  }
+  return JSON.stringify(key);
+}
+
+/** At most this many other instances' revisions are kept for one read (`LiveHub.covers`). */
+const MAX_COVERED_INSTANCES = 16;
+
 export class LiveHub {
   readonly epoch = crypto.randomUUID();
   private readonly revisions = new Map<string, number>();
   private readonly listeners = new Map<string, Set<() => void>>();
   /** Active query keys below each structural prefix; unrelated families are never scanned. */
   private readonly descendants = new Map<string, Set<string>>();
+  /**
+   * For each read, the latest revision of each other instance whose change it has taken in, by that
+   * instance's epoch (`live-bus.ts`). A page that changed data through another instance confirms its
+   * change against these, since that instance's stamps don't compare with this one's.
+   */
+  private readonly covers = new Map<string, Map<string, number>>();
   private revision = 0;
+  /** Set when the app has a bus: stamps then say which other instances' changes a read includes. */
+  sharesChanges = false;
   onActivity: ((active: boolean) => void) | undefined;
 
   key(key: LiveKey): string {
-    if (!Array.isArray(key) || key.length === 0 || key.some(part =>
-      part !== null && typeof part !== 'string' && typeof part !== 'boolean' &&
-      (typeof part !== 'number' || !Number.isFinite(part)))) {
-      throw new TypeError('Live keys must be nonempty arrays of finite JSON primitives');
-    }
-    return JSON.stringify(key);
+    return liveKeyText(key);
   }
   stamp(key: string): LiveStamp {
-    return { epoch: this.epoch, key, revision: this.revisions.get(key) ?? this.revision };
+    const stamp: LiveStamp = { epoch: this.epoch, key, revision: this.revisions.get(key) ?? this.revision };
+    if (!this.sharesChanges) return stamp;
+    return { ...stamp, covers: Object.fromEntries(this.covers.get(key) ?? []) };
   }
   private prefixes(key: LiveKey): string[] {
     const prefixes: string[] = [];
     for (let length = 1; length <= key.length; length++) prefixes.push(JSON.stringify(key.slice(0, length)));
     return prefixes;
   }
-  invalidate(input: LiveKey): LiveStamp {
+  /** `from`: the stamp another instance gave this change, when it came over the bus. */
+  invalidate(input: LiveKey, from?: { readonly epoch: string; readonly revision: number }): LiveStamp {
     const key = this.key(input);
     const revision = ++this.revision;
     const affected = new Set(this.descendants.get(key));
@@ -125,6 +150,8 @@ export class LiveHub {
     // Advance every affected query before waking any of them. One mutation
     // cursor covers its ancestors and descendants without an expanding header.
     for (const query of affected) this.revisions.set(query, revision);
+    // A read started from here on includes the other instance's change.
+    if (from !== undefined) for (const query of affected) this.cover(query, from.epoch, from.revision);
     if (liveDiagnosticsEnabled()) reportLiveDiagnostic('invalidate', {
       key, revision, epoch: this.epoch, matchedKeys: [...affected],
       subscribers: [...affected].reduce((count, query) => count + (this.listeners.get(query)?.size ?? 0), 0),
@@ -135,6 +162,15 @@ export class LiveHub {
       for (const listener of [...this.listeners.get(query) ?? []]) listener();
     }
     return { epoch: this.epoch, key, revision };
+  }
+  private cover(query: string, epoch: string, revision: number): void {
+    let covered = this.covers.get(query);
+    if (covered === undefined) this.covers.set(query, covered = new Map());
+    if ((covered.get(epoch) ?? -1) >= revision) return;
+    // Most recent last, so the oldest instance (one long replaced, usually) is the one dropped.
+    covered.delete(epoch);
+    covered.set(epoch, revision);
+    if (covered.size > MAX_COVERED_INSTANCES) covered.delete(covered.keys().next().value!);
   }
   subscribe(key: string, listener: () => void): () => void {
     const prefixes = this.prefixes(JSON.parse(key) as LiveKey);
@@ -159,7 +195,7 @@ export class LiveHub {
       listeners!.delete(listener);
       if (liveDiagnosticsEnabled()) reportLiveDiagnostic('unsubscribe', { key, subscribers: listeners!.size, epoch: this.epoch });
       if (listeners!.size === 0) {
-        this.listeners.delete(key); this.revisions.delete(key);
+        this.listeners.delete(key); this.revisions.delete(key); this.covers.delete(key);
         for (const prefix of prefixes) {
           const queries = this.descendants.get(prefix)!;
           queries.delete(key);

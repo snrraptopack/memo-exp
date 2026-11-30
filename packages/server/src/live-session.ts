@@ -423,7 +423,10 @@ export function createLiveSessions(
 
       let session = input.session === undefined ? undefined : sessions.get(input.session);
       if (input.session !== undefined) {
-        if (!session) return new Response('Live session expired', { status: 409 });
+        // Not here: ended, or held by another instance of the app behind a load balancer that
+        // doesn't keep a browser on one (FINALIZE L8). Said apart from "out of order", so a browser
+        // whose session stream is still open moves its reads to streams of their own.
+        if (!session) return new Response('Live session unknown here', { status: 409, headers: { 'x-aw-session': 'unknown' } });
         if (session.auth !== fingerprint(request)) return new Response('Forbidden', { status: 403 });
         // A retried control the session already applied.
         if (input.revision <= session.revision) return new Response(null, { status: 204 });

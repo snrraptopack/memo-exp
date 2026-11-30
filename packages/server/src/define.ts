@@ -10,6 +10,7 @@ import {
 
 export type { LiveRefresh } from './live';
 import type { ServerSocketSession } from './websocket/definition';
+import type { LiveBusConnection } from './live-bus';
 import type {
   RegisteredServerServices,
   ServerContext,
@@ -247,6 +248,8 @@ const SERVER_DEFINITION = Symbol('auwla.server-definition');
 interface ServerDefinitionRuntime {
   readonly services: Map<string, ServiceDefinition>;
   readonly hubs: Set<LiveHub>;
+  /** The buses of the apps served with this definition (`serve({ bus })`, `live-bus.ts`). */
+  readonly buses: Set<LiveBusConnection>;
 }
 
 export interface ServerDefinition<
@@ -371,7 +374,7 @@ export function createDefine<
   TPlatform = unknown,
   TServices extends object = RegisteredServerServices,
 >(): ServerDefinition<TState, TPlatform, TServices> {
-  const runtime: ServerDefinitionRuntime = { services: new Map(), hubs: new Set() };
+  const runtime: ServerDefinitionRuntime = { services: new Map(), hubs: new Set(), buses: new Set() };
   const registerService = <TName extends string, TValue>(
     name: TName,
     value: (() => TValue | Promise<TValue>) | ServiceDescriptor<ServiceDependencies, TValue>,
@@ -397,7 +400,9 @@ export function createDefine<
     [SERVER_DEFINITION]: runtime,
     function: createFunctionDefinition<TState, TPlatform, TServices>(),
     invalidate(key: LiveKey) {
+      // Readers on this instance, then the app's other instances through its bus (`live-bus.ts`).
       for (const hub of runtime.hubs) hub.invalidate(key);
+      for (const bus of runtime.buses) bus.publish([{ key }]);
     },
     middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
       middleware: TMiddleware,
@@ -415,8 +420,10 @@ export function createServiceResolver<
   TServices extends object,
 >(
   definition: ServerDefinition<TState, TPlatform, TServices>,
+  bus?: LiveBusConnection,
 ): () => Promise<Record<string, unknown>> {
   const runtime = definition[SERVER_DEFINITION];
+  if (bus !== undefined) runtime.buses.add(bus);
   const values = new Map<ServiceDefinition, Promise<unknown>>();
   const resolving: ServiceDefinition[] = [];
 
@@ -454,6 +461,7 @@ export function createServiceResolver<
         const services = Object.freeze(Object.fromEntries(entries));
         const hub = liveHub(services);
         hub.onActivity = active => { if (active) runtime.hubs.add(hub); else runtime.hubs.delete(hub); };
+        bus?.attach(hub);
         return services;
       });
       all.catch(() => { all = undefined; });

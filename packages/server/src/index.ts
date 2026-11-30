@@ -120,6 +120,7 @@ export { errorReference } from './handler-results';
 export { page } from './page-definition';
 export { getCookie, setCookie, deleteCookie, type CookieOptions } from './cookies';
 export { after } from './application-handler';
+export { memoryBus, postgresBus, redisBus, type LiveBus } from './live-bus';
 export type { AfterWork } from './after';
 export type { TraceEvent, TraceHook, TraceKind } from './trace';
 export {

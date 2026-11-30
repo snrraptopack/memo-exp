@@ -28,7 +28,7 @@ import { isSourcePath } from '../project/collect';
 import { normalizeProjectPath, type ProjectHost } from '../project/host';
 import { createProject, type ProjectBuild } from '../project/project';
 import { analyzeServerFunctions, type ServerFunctionModule } from './functions';
-import { SOCKET_BINDING, SOCKET_HOST } from './delivery';
+import { LIVE_BINDING, LIVE_HOST, SOCKET_BINDING, SOCKET_HOST } from './delivery';
 import { serverFunctionClient, serverFunctionDeclarations } from './generate';
 import { routeDeclarations } from '../features/routes/declarations';
 import { SERVER_CONFIG_DECLARATIONS, serverConfigDeclarations } from './config-declarations';
@@ -126,7 +126,8 @@ export const GENERATED = {
   barrel: './.auwla/server-functions.ts',
   registry: './.auwla/server-functions.server.ts',
   server: './.auwla/server-application.ts',
-  socketHost: './.auwla/websocket-host.ts',
+  /** On Cloudflare: the Durable Objects, the live host and the WebSocket host when there are sockets. */
+  durableObjects: './.auwla/durable-objects.ts',
   facades: './.auwla/functions/',
 } as const;
 
@@ -215,14 +216,16 @@ export function createApplication(options: ApplicationOptions): Application {
           const specifier = delivery.startsWith('.') ? relativeModule(GENERATED.server, normalizeProjectPath(delivery), true) : delivery;
           return serverApplication(specifier, server?.runtime ?? 'bun', socketPaths());
         }
-        if (side === 'server' && path === GENERATED.socketHost && serverEntry !== undefined) {
-          return cloudflareSocketHostModule(serverEntry, socketPaths());
+        if (side === 'server' && path === GENERATED.durableObjects && serverEntry !== undefined) {
+          return durableObjectsModule(serverEntry, socketPaths());
         }
         const text = host.readFile(path);
-        if (side === 'server' && path === serverEntry && server?.runtime === 'cloudflare' && socketPaths().length > 0) {
-          const source = relativeModule(serverEntry, GENERATED.socketHost, true);
+        // A Worker's Durable Object classes are exports of its main module.
+        if (side === 'server' && path === serverEntry && server?.runtime === 'cloudflare') {
+          const source = relativeModule(serverEntry, GENERATED.durableObjects, true);
+          const classes = [LIVE_HOST, ...(socketPaths().length > 0 ? [SOCKET_HOST] : [])];
           return Promise.resolve(text).then(value => value === undefined ? undefined
-            : `${value}\nexport { ${SOCKET_HOST} } from ${JSON.stringify(source)};\n`);
+            : `${value}\nexport { ${classes.join(', ')} } from ${JSON.stringify(source)};\n`);
         }
         // Appended, so the entry's authored offsets stay in place for its source map.
         if (side === 'client' && path === clientEntry && serverEntry !== undefined) {
@@ -269,7 +272,7 @@ export function createApplication(options: ApplicationOptions): Application {
     dataDelivery: 'universal',
     // Backend code, compiled as plain code (`options.ts`, `serverOnly`): the server folder, the
     // entry, and the generated routes and `serve()` wrapper. Not the facades: components call them.
-    serverOnly: [...(root === null ? [] : [root]), serverEntry, GENERATED.registry, GENERATED.server, GENERATED.socketHost],
+    serverOnly: [...(root === null ? [] : [root]), serverEntry, GENERATED.registry, GENERATED.server, GENERATED.durableObjects],
     // Hot replacement is the browser's: a server loads each module again for the next request.
     hot: false,
   });
@@ -342,7 +345,7 @@ export function createApplication(options: ApplicationOptions): Application {
     if (touchesServer) {
       generatedPaths.push(GENERATED.server);
       if (server?.runtime === 'cloudflare' && serverEntry !== undefined) {
-        generatedPaths.push(GENERATED.socketHost, serverEntry);
+        generatedPaths.push(GENERATED.durableObjects, serverEntry);
       }
     }
     // A page's generated modules change with any module it reaches, inside the server folder or not.
@@ -513,17 +516,29 @@ async function serverModule(
  * two arguments (`app.fetch(request, { platform })`, from a Hono backend) passes through as it is.
  */
 function serverApplication(delivery: string, runtime: 'bun' | 'node' | 'cloudflare', sockets: readonly string[]): string {
-  const socketImport = sockets.length === 0 ? '' : socketHostImport(runtime, sockets);
+  const socketImport = (sockets.length === 0 ? '' : socketHostImport(runtime, sockets)) + (runtime === 'cloudflare'
+    ? `import { env as __aw_env } from 'cloudflare:workers';
+import { cloudflareBus as __aw_cloudflareBus, forwardLiveRequest as __aw_forwardLive, isLiveRequest as __aw_isLive } from '@auwla/server/live-cloudflare';
+`
+    : '');
   const application = '__aw_integrate(__aw_serve(options), __aw_integration)';
   const attach = sockets.length === 0 ? application : `__aw_sockets(${application}, ${JSON.stringify(sockets)})`;
+  // On Cloudflare the live host is the bus, and the Worker sends it every live request
+  // (`@auwla/server/live-cloudflare`). The live host calls the app with two arguments, so what it
+  // dispatches is answered there and never sent on again.
   const serve = runtime === 'cloudflare'
     ? `export function serve(options) {
-  const application = __aw_integrate(__aw_serve(options), __aw_integration);
+  const bus = options.bus ?? __aw_cloudflareBus(__aw_env, ${JSON.stringify(LIVE_BINDING)});
+  const application = __aw_integrate(__aw_serve(bus === undefined ? options : { ...options, bus }), __aw_integration);
   const dispatch = application.fetch;
   application.fetch = (request, options, executionCtx) => {
-    ${sockets.length === 0 ? '' : `if (executionCtx !== undefined && __aw_isSocket(request)) {
-      return __aw_forwardSocket(request, options, ${JSON.stringify(SOCKET_BINDING)});
-    }`}
+    if (executionCtx !== undefined) {
+      ${sockets.length === 0 ? '' : `if (__aw_isSocket(request)) return __aw_forwardSocket(request, options, ${JSON.stringify(SOCKET_BINDING)});
+      `}if (__aw_isLive(request)) {
+        const forwarded = __aw_forwardLive(request, options, ${JSON.stringify(LIVE_BINDING)});
+        if (forwarded !== null) return forwarded;
+      }
+    }
     return dispatch(request, executionCtx === undefined ? options : { platform: { env: options, executionCtx } });
   };
   return application;
@@ -557,10 +572,19 @@ const __aw_isSocket = (request) => __aw_matchesSocket(request, __aw_socketPaths)
   return `import { ${attach} as __aw_sockets } from '@auwla/server/ws-${runtime}';\n`;
 }
 
-function cloudflareSocketHostModule(entry: string, sockets: readonly string[]): string {
+/**
+ * A Worker's Durable Objects: the live host always, and the WebSocket host when the app has sockets.
+ * Each calls the app with two arguments, so it answers what it is sent and never sends it on.
+ */
+function durableObjectsModule(entry: string, sockets: readonly string[]): string {
   // Read the default backend only on dispatch, after the entry's exports initialize.
-  return `import backend from ${JSON.stringify(relativeModule(GENERATED.socketHost, entry, true))};
-import { cloudflareSocketHost } from '@auwla/server/ws-cloudflare';
+  const live = `import { DurableObject } from 'cloudflare:workers';
+import backend from ${JSON.stringify(relativeModule(GENERATED.durableObjects, entry, true))};
+import { cloudflareLiveHost } from '@auwla/server/live-cloudflare';
+export const ${LIVE_HOST} = cloudflareLiveHost(DurableObject, (request, platform) => backend.fetch(request, { platform }));
+`;
+  if (sockets.length === 0) return live;
+  return `${live}import { cloudflareSocketHost } from '@auwla/server/ws-cloudflare';
 export const ${SOCKET_HOST} = cloudflareSocketHost((request, platform) =>
   backend.fetch(request, { platform }), ${JSON.stringify(sockets)});
 `;
