@@ -306,4 +306,5 @@ and it's getting faster with each release.
 
 ## Next
 
-[Getting started](./getting-started.md) walks you through setting up a project.
+[The guide index](./README.md#docs) links to the detailed guides for the features
+on this page.

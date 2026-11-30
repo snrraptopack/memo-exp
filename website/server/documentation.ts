@@ -1,4 +1,3 @@
-import { error } from '@auwla/server';
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 import { posix } from 'node:path';
@@ -12,6 +11,22 @@ const files = import.meta.glob<string>('../../docs-next/**/*.md', {
 });
 
 const markdown = new MarkdownIt({ html: false });
+
+type MarkdownToken = ReturnType<typeof markdown.parse>[number];
+
+interface DocLink {
+  path: string;
+  title: string;
+}
+
+interface DocGroup {
+  title: string;
+  pages: DocLink[];
+}
+
+function inlineText(token: MarkdownToken | undefined) {
+  return token?.children?.map(child => child.content).join('') ?? '';
+}
 
 function docsPath(file: string) {
   if (file === 'README.md') {
@@ -43,8 +58,7 @@ function readDocument(path: string, source: string) {
 
   for (const [index, token] of tokens.entries()) {
     if (token.type === 'heading_open') {
-      const inline = tokens[index + 1];
-      const text = inline?.children?.map(child => child.content).join('') ?? '';
+      const text = inlineText(tokens[index + 1]);
       const id = slugger.slug(text);
       token.attrSet('id', id);
 
@@ -73,77 +87,75 @@ const documents = new Map(Object.entries(files).map(([file, source]) => {
   return [docsPath(path), readDocument(path, source)] as const;
 }));
 
-const guideOrder = [
-  '/docs',
-  '/docs/getting-started',
-  '/docs/how-it-works',
-  '/docs/auwla-files',
-  '/docs/components',
-  '/docs/state-and-derived',
-  '/docs/conditionals-and-lists',
-  '/docs/events',
-  '/docs/effects',
-  '/docs/refs',
-  '/docs/styling',
-  '/docs/assets',
-  '/docs/data',
-  '/docs/routing',
-  '/docs/server',
-  '/docs/dates-and-languages',
-  '/docs/best-practices',
-  '/docs/security',
-  '/docs/deploying',
-  '/docs/packages',
-  '/docs/coming-from-nextjs',
-  '/docs/limits',
-];
+function readNavigation(): DocGroup[] {
+  const overview = documents.get('/docs')!;
+  const groups: DocGroup[] = [];
+  const seen = new Set(['/docs']);
+  let inIndex = false;
+  let group: DocGroup | undefined;
 
-const referenceOrder = [
-  '/docs/reference/runtime',
-  '/docs/reference/jsx',
-  '/docs/reference/data',
-  '/docs/reference/router',
-  '/docs/reference/server',
-  '/docs/reference/utils',
-  '/docs/reference/cli',
-  '/docs/reference/vite-plugin',
-  '/docs/reference/compiler-api',
-  '/docs/reference/errors',
-];
-
-function navigationPages(order: string[], reference: boolean) {
-  const section = Array.from(documents.keys()).filter(path => path.startsWith('/docs/reference/') === reference);
-  const paths = new Set([...order, ...section]);
-  const pages = Array.from(paths).flatMap(path => {
-    const document = documents.get(path);
-    if (!document) {
-      return [];
+  // Under "Docs", the README's headings and list links define the reading order.
+  for (const [index, token] of overview.tokens.entries()) {
+    if (token.type === 'heading_open' && token.tag === 'h2') {
+      inIndex = token.attrGet('id') === 'docs';
+      group = undefined;
     }
 
-    return [{ path, title: document.title }];
-  });
+    if (!inIndex) {
+      continue;
+    }
 
-  return pages.map((page, index) => ({ ...page, number: String(index + 1).padStart(2, '0') }));
+    if (token.type === 'heading_open' && token.tag === 'h3') {
+      group = { title: inlineText(overview.tokens[index + 1]), pages: [] };
+      groups.push(group);
+    }
+
+    if (!group || token.type !== 'inline' || token.level < 3) {
+      continue;
+    }
+
+    for (const child of token.children ?? []) {
+      const path = child.attrGet('href');
+      if (child.type !== 'link_open' || typeof path !== 'string' || seen.has(path)) {
+        continue;
+      }
+
+      const page = documents.get(path);
+      if (page) {
+        seen.add(path);
+        group.pages.push({ path, title: page.title });
+      }
+    }
+  }
+
+  groups[0]?.pages.unshift({ path: '/docs', title: 'Overview' });
+
+  return groups.filter(section => section.pages.length > 0);
 }
 
-const navigation = [
-  { title: 'Guides', pages: navigationPages(guideOrder, false) },
-  { title: 'Reference', pages: navigationPages(referenceOrder, true) },
-];
+const navigation = readNavigation();
+const guides = navigation.filter(section => section.title !== 'Reference' && section.title !== 'Further reading')
+  .flatMap(section => section.pages);
+
+export function getDocumentationNavigation() {
+  return navigation;
+}
 
 export async function getDocument(pathname: string) {
   const path = pathname.replace(/\/$/, '');
   const document = documents.get(path);
   if (!document) {
-    return error({ message: 'Documentation page not found.' }, { status: 404 });
+    return null;
   }
 
   const highlight = await loadSyntaxHighlighter();
+  const index = guides.findIndex(page => page.path === path);
+
   return {
-    path,
     title: document.title,
     headings: document.headings,
     html: markdown.renderer.render(document.tokens, { ...markdown.options, highlight }, {}),
-    navigation,
+    previous: index > 0 ? guides[index - 1] : undefined,
+    next: index >= 0 ? guides[index + 1] : undefined,
   };
 }

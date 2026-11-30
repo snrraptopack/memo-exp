@@ -13,8 +13,10 @@ Open <http://127.0.0.1:3080>. The main routes are `/`, `/docs`, `/playground`,
 
 The `/docs` section renders Markdown directly from `../docs-next/`. The overview
 comes from `README.md`, and each guide and reference has its own URL. Edit the
-Markdown there to update the content. `server/documentation.ts` sets the numbered
-sidebar order, and the server applies Auwla's editor grammar to JSX+ examples.
+Markdown there to update the content. The guide index in `docs-next/README.md`
+sets the sidebar and reading order. The server applies Auwla's editor grammar
+to JSX+ examples. Auwla server functions supply the sidebar and pages, and
+`$routed` retains their results in the browser's route state.
 
 ```powershell
 bun run --cwd website check

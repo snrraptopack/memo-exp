@@ -261,3 +261,8 @@ files if you like. Auwla follows state across all of them.
 
 A `.auwla` file can include its own CSS in a `<style>` block. See
 [Styling](./styling.md).
+
+## Next
+
+The examples on this page put values in markup. [State and derived values](./state-and-derived.md)
+shows what happens when those values change.

@@ -12,23 +12,23 @@ Important for code generation:
 ## Docs
 
 - [Getting started](getting-started.md): create a project with `npm create auwla`, or set one up by hand.
-- [How it works](how-it-works.md): state, derived values and components running once. Read first.
-- [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
 - [Writing `.auwla` files](auwla-files.md): the markup syntax, `if` and `for` blocks, text and attributes.
+- [State and derived values](state-and-derived.md): what is state, what is derived, module state and classes.
+- [Events](events.md): listening to events and handlers.
+- [Conditionals and lists](conditionals-and-lists.md): showing markup conditionally and rendering lists with keys.
+- [Components](components.md): props, children, slots and component state.
+- [Refs](refs.md): the DOM element, and using plain browser libraries.
+- [Effects](effects.md): `$effect` and `$cleanup`, and when not to use them.
 - [Styling](styling.md): CSS files, scoped `<style>` blocks, responsive values, global styles.
 - [Images, fonts and site files](assets.md): imported assets, `public/`, `robots.txt`, sitemaps, link previews.
-- [State and derived values](state-and-derived.md): what is state, what is derived, module state and classes.
-- [Components](components.md): props, children, slots and component state.
-- [Conditionals and lists](conditionals-and-lists.md): showing markup conditionally and rendering lists with keys.
-- [Events](events.md): listening to events and handlers.
-- [Effects](effects.md): `$effect` and `$cleanup`, and when not to use them.
-- [Refs](refs.md): the DOM element, and using plain browser libraries.
-- [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
 - [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, scroll.
+- [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
 - [Server](server.md): server functions, live data, WebSockets, middleware, cookies, signing in, rendering.
 - [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
-- [Deploying](deploying.md): static hosts, Node, Bun and Cloudflare Workers.
+- [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
 - [Security](security.md): what Auwla protects against by default, and what stays your job.
+- [Deploying](deploying.md): static hosts, Node, Bun and Cloudflare Workers.
+- [How it works](how-it-works.md): state, derived values and components running once.
 - [What Auwla doesn't do yet](limits.md): current limits, each with a way around it.
 - [Coming from Next.js](coming-from-nextjs.md): Next.js patterns and their Auwla equivalents.
 

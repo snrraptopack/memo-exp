@@ -3,6 +3,9 @@
 A component is a function that returns markup. You use it as a tag. It runs once,
 when it's first shown.
 
+A row in a [list](./conditionals-and-lists.md#lists) can be a component. Pass in
+the item as a prop and let the row decide how to show it.
+
 ## Props
 
 A component receives one object with all its props. Destructure it in the
