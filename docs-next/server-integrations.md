@@ -163,35 +163,16 @@ orders.onChange(() => define.invalidate(['orders']));
 ### When the other service can't tell you
 
 Some services have no webhooks and no events. The only way to know is to ask them
-again. Add `refresh` to the live read, and your server asks for you:
-
-```ts
-export const getShipment = define.function({
-  async get({ services }, trackingNumber: string) {
-    return services.carrier.track(trackingNumber);
-  },
-
-  live: (_context, trackingNumber) => ['shipment', trackingNumber],
-  refresh: '30s',
-});
-```
-
-The component stays the same: `getShipment(trackingNumber)`. While someone has it on
-screen, the server runs `get` again every 30 seconds. The browser gets the result
-only when it changed, so nothing on the page redraws for an unchanged answer. When
-nobody is reading it anymore, the checks stop.
-
-- Write the interval in seconds or minutes: `'30s'`, `'5m'`. The shortest is `'1s'`.
-- If a check fails, the page keeps showing the last value, and the next check tries
-  again. One bad answer from the other service doesn't end the read.
-- `updates` and `define.invalidate` still update it at once. `refresh` only covers
-  the changes nobody tells you about.
+again. The [shipment example in Live data](./server-live.md#schedule-checks-with-refresh)
+sets `refresh: '30s'` so your server asks the carrier while someone is following a
+shipment. Pick an interval that fits the provider's rate limits and how quickly
+your users need to see a change.
 
 ### Many people watching the same thing
 
-A hundred people following one shipment don't cost a hundred checks every 30 seconds.
-`getShipment` above reads only `services` and its tracking number, so its answer is the
-same for everyone, and your server makes one check for all of them.
+A hundred people following the same shipment in one server process can share a
+single check. The live guide's `getShipment` reads only `services` and its tracking
+number, so its answer is the same for everyone following that shipment.
 
 A read that looks at the person is different, and the server notices. If `get` uses
 `state` or `request`, people whose `state` or headers differ never receive each other's

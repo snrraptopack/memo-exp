@@ -34,6 +34,10 @@ Components run once. There is no virtual DOM.
 Data works the same way. `$fetch('/api/user')` gives you the user, not a promise,
 and the parts of the page that use it wait until it arrives.
 
+Reactivity can start on the server too. A [live server function](./server-live.md)
+keeps its result up to date in every subscribed browser. When a note is saved in
+one tab, the server runs the live read again and the list updates in both tabs.
+
 Start a project with:
 
 ```bash

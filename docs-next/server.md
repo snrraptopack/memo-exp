@@ -12,7 +12,8 @@ the parts you can add to that setup.
 - [Server rendering](./server-rendering.md) for the initial document and route data.
 - [Server-rendered components](./server-components.md) for markup returned by a function.
 - [Middleware](./server-middleware.md) and [cookies and sign-in](./server-auth.md) for request state and access checks.
-- [Live data](./server-live.md) and [streaming and WebSockets](./server-streaming.md) for updates over time.
+- [Live data](./server-live.md) for server reads that update the UI as data changes.
+- [Streaming and WebSockets](./server-streaming.md) for operation progress and two-way messages.
 - [External backends and APIs](./server-integrations.md) for HTTP endpoints, providers, and hosting Auwla inside another server.
 - [Server tracing](./server-tracing.md) for timings and request IDs.
 

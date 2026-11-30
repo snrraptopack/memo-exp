@@ -64,7 +64,8 @@ and reads its own initial result.
 Checks stop when the last reader leaves. Reads with request data the server
 cannot compare, such as class instances in state, keep their own schedule.
 
-See the [payment status example](../server-integrations.md#checking-faster-or-slower-depending-on-the-answer).
+See [Schedule checks with `refresh`](../server-live.md#schedule-checks-with-refresh)
+for a complete server function and a callback that adjusts the interval.
 
 ### `websocket` handler
 
