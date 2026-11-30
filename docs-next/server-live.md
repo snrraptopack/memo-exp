@@ -1,7 +1,13 @@
 # Live data
 
-Use a live read when a result should stay up to date after it first loads.
-For progress from one operation, see [streaming results](./server-streaming.md#streaming-results).
+Auwla's reactivity can start on the server. A component reads a server
+function's result as a normal value. When the server detects a change, Auwla
+runs the read again and sends the new result to the browsers subscribed to it.
+The bindings that use that result update in each browser.
+
+`live` gives the read a key. A successful write can announce a change to that
+key with `updates`. When another system can't announce its changes, `refresh`
+has the server check on a schedule.
 
 ## Define a live read
 
@@ -106,8 +112,9 @@ export function App() {
    write. Each tab updates its list through the existing `notes` binding.
 
 Submit just spaces to see the other path. The handler returns `error()`, so the
-form displays the message and the server skips invalidation. Changes made by
-other programs need an [invalidation signal](#invalidate-from-another-handler).
+form displays the message and the server skips invalidation. For changes made by
+other programs, you can send an [invalidation signal](#invalidate-from-another-handler)
+or [schedule a check](#schedule-checks-with-refresh).
 
 ## Match keys to changes
 
@@ -155,6 +162,72 @@ app.post('/api/import', (context) => {
   return { ok: true };
 });
 ```
+
+## Schedule checks with `refresh`
+
+Suppose a carrier's API gives you a shipment's current status, and the carrier
+provides no webhook. Add `refresh` after `get` and `live` so Auwla checks the
+carrier while someone is following the shipment.
+
+```ts
+// server/functions/shipments.ts
+import { define } from '../define';
+
+export const getShipment = define.function({
+  async get({ services }, trackingNumber: string) {
+    return services.carrier.track(trackingNumber);
+  },
+
+  live: (_context, trackingNumber) => ['shipment', trackingNumber],
+  refresh: '30s',
+});
+```
+
+```tsx
+// src/ShipmentStatus.auwla
+import { getShipment } from '#server-functions';
+
+export function ShipmentStatus({ trackingNumber }: { trackingNumber: string }) {
+  const shipment = getShipment(trackingNumber);
+
+  return <p>"Status: {shipment.state}"</p>;
+}
+```
+
+Auwla runs `get` on the server each time a check is due. If the carrier's next
+result changes from `out-for-delivery` to `delivered`, both tabs following that
+tracking number show the new state through the same `shipment.state` binding.
+
+- Use seconds or minutes, such as `'30s'` or `'5m'`. The minimum is `'1s'`.
+- Auwla sends an update only when the result's JSON changes. If a scheduled
+  check fails, it keeps the last value on screen and tries at the next interval.
+- Equivalent reads can share a check in the same server process. Checks stop
+  when the last subscriber leaves.
+- `updates` and `define.invalidate` still trigger a read as soon as the change
+  is announced, so subscribers can get it before the next scheduled check.
+
+You can also pick the interval from the latest result. Replace `refresh: '30s'`
+with this callback to check more often once the shipment is out for delivery.
+
+```ts
+refresh: (shipment) => {
+  if (shipment.state === 'delivered') {
+    return false;
+  }
+
+  if (shipment.state === 'out-for-delivery') {
+    return '10s';
+  }
+
+  return '1m';
+},
+```
+
+The callback receives the result of `get`. Returning `false` pauses the
+scheduled checks and keeps the subscription open. If an invalidation later
+produces a new result, Auwla runs the callback again to decide when to check next.
+See the [`refresh` reference](./reference/server.md#refresh) for how Auwla decides
+which reads can share a check.
 
 ## When reading fails
 
