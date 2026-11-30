@@ -1,9 +1,10 @@
 # Auwla
 
-Auwla is a UI framework where you write plain TypeScript, and the page updates
-when your variables change.
+Auwla is a UI framework where you write ordinary JavaScript or TypeScript, and
+the page updates when the values it reads change.
 
-Components are written in `.auwla` files:
+You can write components in standard `.tsx` or in `.auwla`. We prefer `.auwla`
+and use it in these guides:
 
 ```tsx
 export function Counter() {

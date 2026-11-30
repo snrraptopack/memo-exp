@@ -2,6 +2,9 @@
 
 You'll need Node 24.11 or newer. Bun 1.4.3 or newer works too.
 
+The starter uses `.auwla`, the component syntax we prefer in these guides.
+Auwla also compiles standard `.tsx` components, and you can use both in one app.
+
 ## Create a project
 
 ```bash
