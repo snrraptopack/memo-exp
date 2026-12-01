@@ -8,10 +8,10 @@ import { lifecycleKind } from '../../core/resolve/ambient';
 import { functionValue } from '../../core/resolve/functions';
 import { bodyStatement, parameterPattern, variableDeclaration } from '../../core/graph/inputs';
 import type { InputQueries } from '../../core/graph/inputs';
+import { formAction } from '../../core/graph/data-calls';
 import type { BindingComputation } from '../../core/graph/classification';
 import type { BodyBuilder, ReadFact } from '../../core/graph';
 import { callOnlyReads } from '../../optimize/effects';
-import { formAction } from '../sources/classify';
 
 export function collectComputations(
   resolved: Resolved,

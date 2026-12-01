@@ -1,8 +1,9 @@
 /** Source identity follows values and bindings, independently of payload reads. */
 import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll, isNamespaceImport } from '../../core/syntax';
+import { findAll } from '../../core/syntax';
 import type { BindingFacts, ReadFact } from '../../core/graph';
+import { dataExport, formAction, importedValue, staticPropertyName } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { unwrap } from '../../core/plan/jsx';
 import { importedDefinition, runnerOf, type Binding, type Module } from '../../core/resolve';
@@ -24,97 +25,6 @@ const STATUS_READ: SourceReadUse = { handle: true, payload: false };
 /** The value moves on whole (`handsOn`): its payload isn't read here, and a request doesn't wait. */
 const HANDED_ON: SourceReadUse = { handle: true, payload: false, handed: true };
 
-interface ImportedValue {
-  readonly specifier: string;
-  /** Null denotes the package namespace, not a default export. */
-  readonly name: string | null;
-}
-
-/** Only immutable aliases identify a framework API; other calls remain opaque. */
-function importedValue(module: Module, value: Node, seen = new Set<object>()): ImportedValue | null {
-  value = unwrap(value as Expression);
-
-  if (is.MemberExpression(value)) {
-    const namespace = importedValue(module, value.object, seen);
-
-    if (namespace?.name !== null) {
-      return null;
-    }
-
-    const name = staticPropertyName(value.property, value.computed);
-
-    return name === null ? null : { specifier: namespace.specifier, name };
-  }
-
-  if (!is.Identifier(value) && !is.JSXIdentifier(value)) {
-    return null;
-  }
-
-  const binding = module.bindingOf(value);
-
-  if (binding === null || seen.has(binding)) {
-    return null;
-  }
-
-  if (binding.references.some((reference) => reference.isWrite)) {
-    return null;
-  }
-
-  seen.add(binding);
-
-  const definition = importedDefinition(binding);
-
-  if (definition !== null) {
-    const name = definition.declarations[0];
-
-    return name === undefined ? null : importedValue(definition.file, name, seen);
-  }
-
-  const imported = binding.file.imports.find((entry) => entry.local === binding && !entry.typeOnly);
-
-  if (imported !== undefined) {
-    if (imported.resolvedFile === null) {
-      return { specifier: imported.specifier, name: isNamespaceImport(imported) ? null : imported.name };
-    }
-
-    if (imported.name !== null) {
-      return exportedValue(imported.resolvedFile, imported.name, seen);
-    }
-  }
-
-  const declaration = variableDeclaration(binding);
-
-  if (declaration?.init == null || declaration.id !== binding.declarations[0]) {
-    return null;
-  }
-
-  return importedValue(binding.file, declaration.init, seen);
-}
-
-/** External package re-exports have no definition binding for yuku to follow. */
-function exportedValue(module: Module, name: string, seen: Set<object>): ImportedValue | null {
-  const definition = module.resolveExport(name)?.binding;
-  const declaration = definition?.declarations[0];
-
-  if (definition != null && declaration !== undefined) {
-    return importedValue(definition.file, declaration, seen);
-  }
-
-  const exported = module.exports.find((entry) => entry.name === name && entry.specifier !== null && !entry.typeOnly);
-
-  if (exported === undefined || seen.has(exported)) {
-    return null;
-  }
-
-  seen.add(exported);
-
-  if (exported.resolvedFile !== null && exported.fromName !== null) {
-    return exportedValue(exported.resolvedFile, exported.fromName, seen);
-  }
-
-  return { specifier: exported.specifier!, name: exported.fromName };
-}
-
 export function dataApi(module: Module, value: Node): DataApi | null {
   const name = dataExport(module, value);
 
@@ -123,36 +33,6 @@ export function dataApi(module: Module, value: Node): DataApi | null {
   }
 
   return null;
-}
-
-export function dataExport(module: Module, value: Node): string | null {
-  const imported = importedValue(module, value);
-
-  if (imported?.specifier !== '@auwla/data') {
-    return null;
-  }
-
-  return imported.name;
-}
-
-/**
- * A function in the action position of `$forms`: its first argument, `$forms(save)`, or the
- * `action` of its options, `$forms({ schema, action: save })`.
- */
-export function formAction(module: Module, position: Node, parent: Node | null): boolean {
-  if (is.CallExpression(parent) && parent.arguments[0] === position) {
-    return dataExport(module, parent.callee) === '$forms';
-  }
-
-  if (!is.Property(parent) || parent.value !== position || parent.computed
-    || !is.Identifier(parent.key) || parent.key.name !== 'action') {
-    return false;
-  }
-
-  const options = module.parentOf(parent);
-  const call = options === null ? null : module.parentOf(options);
-  return is.ObjectExpression(options) && is.CallExpression(call) && call.arguments[0] === options
-    && dataExport(module, call.callee) === '$forms';
 }
 
 /**
@@ -540,16 +420,4 @@ function isTransparentWrapper(node: Node): boolean {
     || is.TSAsExpression(node)
     || is.TSNonNullExpression(node)
     || is.TSSatisfiesExpression(node);
-}
-
-export function staticPropertyName(key: Node, computed: boolean): string | null {
-  if (!computed && is.Identifier(key)) {
-    return key.name;
-  }
-
-  if (is.StringLiteral(key)) {
-    return key.value;
-  }
-
-  return null;
 }

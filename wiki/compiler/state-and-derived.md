@@ -80,7 +80,8 @@ revive ownership after a microtask boundary.
 
 Passing a function to Auwla's `$forms` schedules its execution for submission.
 The form initializer needs no mutation observation or replay for writes made
-inside that action. Those writes use the normal callback path.
+inside that action. Those writes use the normal callback path. Derivation and
+source tracking both identify the action through `core/graph/data-calls.ts`.
 
 Possible body builders retain per-statement observation flags. Their first run
 joins replay only when it changes a candidate output; a read-only receiver stays

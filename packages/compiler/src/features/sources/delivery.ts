@@ -9,10 +9,11 @@ import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, isNamed } from '../../core/syntax';
 import { expression, statement } from '../../core/emit/quote';
+import { staticPropertyName } from '../../core/graph/data-calls';
 import type { Module } from '../../core/resolve';
 import type { CompileModulesOptions } from '../../options';
 import { unwrap } from '../../core/plan/jsx';
-import { fetchMethod, staticPropertyName } from './classify';
+import { fetchMethod } from './classify';
 
 const PUBLIC_DATA = '@auwla/data';
 const INTERNAL_DATA = '@auwla/data/internal';
