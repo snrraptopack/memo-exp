@@ -145,10 +145,42 @@ Write `live` and `updates` after the function, as here. They take their argument
 types from it, and TypeScript reads the definition from top to bottom. If one comes
 first, the build tells you to move it.
 
-Keys made of several parts are hierarchical. A change to `['comments', postId]`
-refreshes that post's read and a broader `['comments']` read. Invalidating
-`['comments']` also refreshes every active per-post read. Include the post or
-account ID when the change affects only that group.
+### Hierarchical invalidation
+
+Put the broadest part of a key first. For a product catalog, the list, a product
+page, and its reviews can use these keys:
+
+```ts
+['products']                        // Product list
+['products', productId]             // One product
+['products', productId, 'reviews']  // Reviews for that product
+```
+
+Use the reviews key when a write changes a review. Auwla also refreshes broader
+reads in that branch, so a product page can update its review count and the list
+can update its average ratings.
+
+```ts
+export const addReview = define.function({
+  async post({ services }, productId: number, text: string) {
+    return services.database.addReview(productId, text);
+  },
+
+  updates: (_context, productId) => ['products', productId, 'reviews'],
+});
+```
+
+- `['products', 42, 'reviews']` refreshes the list, product 42, and its reviews.
+  Active reads for product 43 and sibling keys such as `['products', 42, 'stock']`
+  keep their current values.
+- `['products', 42]` refreshes the list and all active reads in product 42's
+  branch, including its reviews and stock.
+- `['products']` refreshes all active product reads, including both products'
+  reviews.
+
+A read matches when either key is a prefix of the other. Matching compares whole
+segments in order, including their type, so product `42` and product `'42'`
+are different keys.
 
 ## Invalidate from another handler
 
