@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-01.
 
+The compiler's general type check keeps the Cloudflare `Element` augmentation
+in the separate Worker JSX project. Source tracking and derivation share form
+callback recognition through the core graph, and the structure check passes.
+
 `@auwla/compiler/browser` compiles in-memory modules with Yuku WASM. A real
 Chromium worker test compares output, styles, source maps and authored diagnostics
 to the build-tool compiler, then mounts and interacts with the emitted app.

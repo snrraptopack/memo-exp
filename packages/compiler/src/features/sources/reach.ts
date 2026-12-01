@@ -23,6 +23,7 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import type { Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
+import { dataExport, formAction } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { hasComputedImport, importedDefinition, namespaceModule } from '../../core/resolve';
@@ -30,7 +31,7 @@ import { isStylesheet } from '../../core/resolve/imports';
 import { frameworkPackage, importOf, isFrameworkMount } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { lifecycleKind } from '../../core/resolve/ambient';
-import { dataExport, formAction, internalSourceCall } from './classify';
+import { internalSourceCall } from './classify';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 type CallNode = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;

@@ -272,6 +272,7 @@ separate invocations will need separate storage.
 | `rules.ts` | Iterative, cycle-safe `isReactive(node)` and `pending(node, follows?)` queries |
 | `classify.ts` | `classifyGraph(resolved)`: the feature order, then `buildGraph`. Returns the graph plus the dependency query cache and known component identities for planning |
 | `inputs.ts` | `InputQueries`: what evaluating a node reads and writes, through visible helpers; each root, call and function is analysed once and cached |
+| `data-calls.ts` | Shared facts for framework imports, immutable aliases and `$forms` callback positions |
 | `classification.ts` | `BindingComputation`, the fact the derived feature hands to the state feature |
 | `escaping.ts` | what each escaping function reads (its body and the helpers it calls directly, not its own parameters or locals); `buildGraph` keeps the reactive reads as `SemanticGraph.escaping`. Components are excluded |
 | `test-helpers.ts` | `inspect(source)`: classify real code in feature tests |
