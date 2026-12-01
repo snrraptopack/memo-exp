@@ -24,12 +24,12 @@ function Results({ query, close }: { query: string; close: () => void }) {
             for (const match of matches) {
               <li key={match.path}>
                 <DocsLink path={match.path} onClick={close}>
-                  <span class="result-page">match.title</span>
                   if (match.heading) {
-                    <strong>match.heading</strong>
+                    <span class="result-page">match.title</span>
                   }
+                  <strong class="result-heading">match.heading || match.title</strong>
                   if (match.snippet) {
-                    <span>match.snippet</span>
+                    <span class="result-snippet">match.snippet</span>
                   }
                 </DocsLink>
               </li>
@@ -127,6 +127,7 @@ export function DocSearch() {
   .search-controls {
     position: sticky;
     top: 0;
+    z-index: 1;
     display: flex;
     gap: .6rem;
     padding: .8rem;
@@ -146,35 +147,63 @@ export function DocSearch() {
   }
 
   .search-results {
+    display: grid;
+    gap: .2rem;
     margin: 0;
-    padding: .35rem .5rem;
+    padding: .45rem;
     list-style: none;
   }
 
-  .search-results a {
-    display: grid;
-    gap: .2rem;
-    border-radius: .35rem;
-    padding: .55rem .5rem;
+  .result-page {
     color: var(--muted);
-    font-size: .86rem;
-    text-decoration: none;
+    font-size: .72rem;
   }
 
-  .search-results a:hover, .search-results a:focus-visible {
-    background: var(--accent-soft);
-  }
-
-  .search-results .result-page, .search-results strong {
+  .result-heading {
     color: var(--ink);
+    font-size: .94rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
   }
 
-  .search-results strong {
-    font-weight: 700;
+  .result-snippet {
+    display: -webkit-box;
+    color: var(--muted);
+    font-size: .83rem;
+    line-height: 1.42;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .search-status {
     padding: 0 .9rem;
     color: var(--muted);
+  }
+</style>
+
+<style global>
+  .docs-search .search-results a {
+    display: grid;
+    gap: .2rem;
+    padding: .6rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    color: var(--ink);
+    line-height: 1.3;
+    text-decoration: none;
+  }
+
+  .docs-search .search-results a:hover,
+  .docs-search .search-results a:focus-visible {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+
+  .docs-search .search-results a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 </style>
