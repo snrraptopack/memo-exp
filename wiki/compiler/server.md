@@ -292,7 +292,7 @@ stays traditional. Built the same day. In a server build (`routedEnvironment: 's
   so every request starts from the same value), and writes from server-only code. So a client a
   page only calls stays one per process.
 - **The record.** `features/state/request-dom.ts` runs after every pass that adds module code
-  (`pipeline.ts`, after `link/captured-dom.ts`, whose captured default is state too). The module
+  (`compile-program.ts`, after `link/captured-dom.ts`, whose captured default is state too). The module
   keeps its own top-level variables, which serve code outside any render: the module's top level,
   and a backend reading it. They are reached through an accessor object, the process record.
   `_initModuleState(record)` repeats the module's state setup against a fresh record. Each

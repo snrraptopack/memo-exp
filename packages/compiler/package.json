@@ -28,11 +28,21 @@
       "import": "./dist/analysis.js",
       "default": "./dist/analysis.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
     "./jsx": {
       "types": "./src/jsx-types.ts"
     },
     "./jsx-runtime": {
       "types": "./src/jsx-runtime.ts"
+    }
+  },
+  "imports": {
+    "#auwla-source-languages": {
+      "browser": "./src/core/parse/built-in-browser.ts",
+      "default": "./src/core/parse/built-in.ts"
     }
   },
   "scripts": {

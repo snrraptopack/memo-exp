@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-01.
 
+`@auwla/compiler/browser` compiles in-memory modules with Yuku WASM. A real
+Chromium worker test compares output, styles, source maps and authored diagnostics
+to the build-tool compiler, then mounts and interacts with the emitted app.
+See [browser compiler](compiler/toolchain.md#browser-compiler).
+
 `ScrollRestoration` selects a viewport policy for the destination route.
 View transitions restore the ready destination's offset before the new
 capture by default. A policy can delay restoration from readiness or

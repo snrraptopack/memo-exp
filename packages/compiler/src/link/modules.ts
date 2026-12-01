@@ -1,5 +1,4 @@
 /** Keep compiler-only exports outside native namespaces that authored code sees. */
-import { posix } from 'node:path';
 import { b, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { CompileModulesOptions } from '../options';
@@ -149,7 +148,10 @@ export function linkModuleNamespaces(
 }
 
 function privatePath(path: string, occupied: Set<string>): string {
-  const extension = posix.extname(path);
+  // Module IDs are virtual POSIX paths. Keep a leading dot as part of the name.
+  const file = path.replace(/\/+$/, '').split('/').at(-1)!;
+  const dot = file.lastIndexOf('.');
+  const extension = dot > 0 && file !== '..' ? file.slice(dot) : '';
   const base = path.slice(0, path.length - extension.length);
   let candidate = `${base}.aw${extension}`;
 

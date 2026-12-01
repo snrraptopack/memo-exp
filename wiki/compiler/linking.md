@@ -392,7 +392,7 @@ What this says for native packages too:
 
 Add value-export facts to the shared resolver, source-graph boundaries to
 `link/`, and cases to this page's case file. Keep state/source behavior in its
-existing feature. `pipeline.ts` alone orders parsing, resolution, graph/planning,
+existing feature. `compile-program.ts` orders parsing, resolution, graph/planning,
 optimization, emission, namespace linking and printing.
 
 ## Remaining Phase 9 work

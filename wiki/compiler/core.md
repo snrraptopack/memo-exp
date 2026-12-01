@@ -8,7 +8,7 @@ The core holds the stage machinery and the shared types. What a concept means
 
 The [read-only analysis folder](analysis.md) exposes existing frontend facts.
 Its shared frontend runs parse, resolve and graph in their existing order;
-production continues in `pipeline.ts`. Serialization adds no classification rules.
+production continues in `compile-program.ts`. Serialization adds no classification rules.
 
 Component integration adds ordered call expressions and callable references to
 `core/plan/model.ts`. The template planner routes component/dynamic tags and
@@ -84,6 +84,7 @@ inside the compiler or a new list implementation.
 | `index.ts` | `parseModule(path, source, languages)`: language from the path (`langFromPath`), or the TSX a source language gives; syntax errors as `CompileError` with line and column in the authored text, JSX detection |
 | `languages.ts` | source languages: authoring syntaxes that become TSX first (below) |
 | `built-in.ts` | `.auwla`, read with no option: JSX+'s language, loaded at the first `.auwla` module |
+| `built-in-browser.ts` | The same `.auwla` language imported as ESM in the browser bundle |
 | `built-in.test.ts` | `.auwla` with no option through `compileModules` and a project, an extensionless import, an authored error, given languages |
 | `languages.test.ts` | a toy language through compiling, imports, errors, source maps and a project |
 | `lower-typescript.ts` | lowers `enum` (numbered members, reverse mapping, member names in initializers, `const enum`; `declare enum` removed) and constructor parameter properties, as `tsc` emits them, by editing the text. A member maps back unless its value is a string, which includes `B = A`, `E.A` and `A + 'x'` over a string member. Members are kept per enum, by scope and name, so two enums `E` in different namespaces or blocks stay apart, and merged declarations of one enum share names and string members |
@@ -108,10 +109,11 @@ because the only two functions that find a module's language, `languageOf` and
 `languageExtensions`, include it. No tool adds it itself, so none can drift. The `languages`
 option adds other languages, ahead of the built-in one; a language given for `.auwla` replaces it.
 
-JSX+ is loaded the first time a `.auwla` module is read (`createRequire`), not when the compiler
-loads. JSX+ uses the compiler's `analysis` entry and its errors extend `CompileError`, so a load-time
-import would be a cycle that can reach `CompileError` before it exists (in the bundled `dist`, one
-chunk holds both). An app with no `.auwla` file never loads JSX+.
+In the Node and Bun builds, JSX+ is loaded the first time a `.auwla` module is read (`createRequire`).
+JSX+ uses the compiler's `analysis` entry and its errors extend `CompileError`, so a load-time
+import there can reach `CompileError` before it exists. In the [browser entry](toolchain.md#browser-compiler),
+the `#auwla-source-languages` condition selects `built-in-browser.ts`. The browser bundle uses one
+copy of the analysis entry and the error class for both JSX+ and the compiler.
 
 A `SourceLanguage` owns extensions and has `toTsx(text, path)`, which returns the TSX and a
 `TextOrigin` back to the authored text, and throws a located `CompileError` for an authored
@@ -288,7 +290,7 @@ preserves every write site and its runner separately from the initial computatio
 no potential write changes the supplied initial kind. The authored AST and
 analyzer identities remain untouched.
 
-`pipeline.ts` runs `classifyGraph` after resolve, then `planModules` and `emitDom`.
+The frontend runs `classifyGraph` after resolve, then `compile-program.ts` runs `planModules` and `emitDom`.
 Planning reuses classification's dependency cache and component identities.
 
 **Speed.** A query must never scan the whole module once per binding, call or
