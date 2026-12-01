@@ -363,9 +363,11 @@ synchronous commit that already happened from a region still waiting for data.
 Scroll applies once, before capture when the DOM is ready, and otherwise waits
 for render readiness. An `after-transition` policy waits for the browser's
 finish promise. A `delay` begins at the chosen phase, and its timer shares
-the cancellation path with scheduled frames. New navigation or user input
-cancels obsolete work. The Navigation API retargets the pending restore
-to the committed history key.
+the cancellation path with scheduled frames. The coordinator records the viewport
+position after applying the policy, so movement during a wait cancels restoration
+even when a scrollbar drag sends no wheel or key event. Scroll intent also skips
+the active route view transition so the browser shows the live page. The Navigation
+API retargets the pending restore to the committed history key.
 
 Focused tests are in `packages/router/tests/scroll.test.ts`. The built browser
 test records the scroll position inside the native update callback and covers

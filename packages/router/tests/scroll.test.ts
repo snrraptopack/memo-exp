@@ -200,6 +200,51 @@ describe('scroll restoration coordinator', () => {
     coordinator.dispose();
   });
 
+  it.each([true, false])('a viewport scroll overrides delayed restoration (scroll event: %s)', async (reportScroll) => {
+    vi.useFakeTimers();
+    const frames = deferredFrames();
+    const position = spyOnAccessor(window, 'scrollY', 'get').mockReturnValue(0);
+    const motion = Promise.withResolvers<void>();
+    const coordinator = createScrollCoordinator({
+      policy: () => ({ behavior: 'smooth', timing: 'after-transition', delay: 250 }),
+    });
+    coordinator.connect();
+    coordinator.restore(new URL('http://localhost/getting-started'), 'push', 'started');
+    coordinator.beforeTransitionCapture(motion.promise);
+
+    // The queued event from setting the initial position does not cancel a restore.
+    window.dispatchEvent(new Event('scroll'));
+    motion.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(100);
+    position.mockReturnValue(490);
+    if (reportScroll) {
+      window.dispatchEvent(new Event('scroll'));
+    }
+    vi.advanceTimersByTime(150);
+    frames.flush();
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    coordinator.dispose();
+  });
+
+  it('manual wheel scrolling shows the live page immediately during a view transition', async () => {
+    const frames = deferredFrames();
+    const motion = Promise.withResolvers<void>();
+    const skip = vi.fn();
+    const coordinator = createScrollCoordinator({ policy: () => ({ timing: 'after-transition' }) });
+    coordinator.connect();
+    coordinator.restore(new URL('http://localhost/getting-started'), 'push', 'started');
+    coordinator.beforeTransitionCapture(motion.promise, skip);
+
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 300 }));
+    expect(skip).toHaveBeenCalledTimes(1);
+    motion.resolve();
+    await Promise.resolve();
+    frames.flush();
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    coordinator.dispose();
+  });
+
   it('does not restore a destination whose readiness fails', async () => {
     const frames = deferredFrames();
     const coordinator = createScrollCoordinator();

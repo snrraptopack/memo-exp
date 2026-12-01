@@ -40,7 +40,7 @@ export interface ScrollCoordinator {
   /** Attach the browser's committed key without scheduling a second scroll. */
   retarget(key: string): void;
   /** Restore in the destination view, after its DOM commit and before browser capture. */
-  beforeTransitionCapture(finished: Promise<void>): void;
+  beforeTransitionCapture(finished: Promise<void>, skip?: () => void): void;
   /** Cancel work belonging to an obsolete destination. */
   cancel(): void;
   /** Connect global scroll and navigation listeners. Returns a disconnect callback. */
@@ -111,6 +111,8 @@ export function createScrollCoordinator(
   let awaitingRestoration = false;
   let generation = 0;
   let pendingRestore: ((finished: Promise<void>) => void) | undefined;
+  let waitingPosition: ScrollPosition | undefined;
+  let skipMotion: (() => void) | undefined;
   let smoothing = false;
   const scheduledRestores = new Set<() => void>();
   let hashObserver: MutationObserver | null = null;
@@ -120,6 +122,7 @@ export function createScrollCoordinator(
     generation++;
     awaitingRestoration = false;
     pendingRestore = undefined;
+    waitingPosition = undefined;
     if (smoothing && win !== undefined) {
       smoothing = false;
       const { x, y } = currentPosition();
@@ -131,6 +134,13 @@ export function createScrollCoordinator(
     scheduledRestores.clear();
     hashObserver?.disconnect();
     hashObserver = null;
+  }
+
+  function yieldToScroll(): void {
+    const skip = skipMotion;
+    skipMotion = undefined;
+    cancelRestore();
+    skip?.();
   }
 
   function schedule(fn: () => void, token: number, delay = 0): void {
@@ -168,6 +178,14 @@ export function createScrollCoordinator(
       x: win.scrollX ?? win.pageXOffset ?? 0,
       y: win.scrollY ?? win.pageYOffset ?? 0,
     };
+  }
+
+  function movedWhileWaiting(): boolean {
+    if (waitingPosition === undefined) {
+      return false;
+    }
+    const { x, y } = currentPosition();
+    return x !== waitingPosition.x || y !== waitingPosition.y;
   }
 
   /**
@@ -253,7 +271,15 @@ export function createScrollCoordinator(
   }
 
   function onScroll(): void {
-    if (awaitingRestoration || disposed) return;
+    if (disposed) {
+      return;
+    }
+    if (awaitingRestoration) {
+      if (!movedWhileWaiting()) {
+        return;
+      }
+      yieldToScroll();
+    }
     if (activeKey === null) return;
     if (pendingFrame !== null) return;
     const key = activeKey;
@@ -291,13 +317,13 @@ export function createScrollCoordinator(
   function onWheel(event: Event): void {
     const wheel = event as WheelEvent;
     if (Math.abs(wheel.deltaX ?? 0) > Math.abs(wheel.deltaY ?? 0)) return;
-    cancelRestore();
+    yieldToScroll();
   }
 
   function onScrollIntent(event: Event): void {
     const key = (event as KeyboardEvent).key;
     if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(key)) {
-      cancelRestore();
+      yieldToScroll();
     }
   }
 
@@ -325,7 +351,16 @@ export function createScrollCoordinator(
       activeKey = key;
     },
 
-    beforeTransitionCapture(finished) {
+    beforeTransitionCapture(finished, skip) {
+      if (skip !== undefined) {
+        skipMotion = skip;
+        const release = () => {
+          if (skipMotion === skip) {
+            skipMotion = undefined;
+          }
+        };
+        void finished.then(release, release);
+      }
       pendingRestore?.(finished);
     },
 
@@ -387,6 +422,13 @@ export function createScrollCoordinator(
         };
 
         const restoreDestination = () => {
+          // A scrollbar drag can move the viewport before its scroll event is delivered.
+          if (movedWhileWaiting()) {
+            yieldToScroll();
+            return;
+          }
+          waitingPosition = undefined;
+
           // The default gives a saved Back/Forward or reload position precedence over a hash.
           const saved = !top && (type === 'pop' || type === 'load') && activeKey !== null
             ? getPosition(activeKey) : undefined;
@@ -436,6 +478,11 @@ export function createScrollCoordinator(
           }
         };
 
+        // Take the starting position after evaluating the policy, which may put the new page
+        // at the top. Only movement during the wait can override the queued scroll.
+        if ((afterTransition && finished !== undefined) || delay > 0) {
+          waitingPosition = currentPosition();
+        }
         const scheduleRestore = () => schedule(restoreDestination, token, delay);
         if (afterTransition && finished !== undefined) {
           void finished.then(scheduleRestore, scheduleRestore);
@@ -482,7 +529,7 @@ export function createScrollCoordinator(
         win.addEventListener('pagehide', onPageHide);
         // User intent takes precedence over a target appearing much later.
         win.addEventListener('wheel', onWheel, { passive: true });
-        win.addEventListener('touchstart', cancelRestore, { passive: true });
+        win.addEventListener('touchstart', yieldToScroll, { passive: true });
         win.addEventListener('keydown', onScrollIntent);
       }
       doc?.addEventListener?.('visibilitychange', onVisibilityChange);
@@ -515,7 +562,7 @@ export function createScrollCoordinator(
           win.removeEventListener('scrollend', onScrollEnd);
           win.removeEventListener('pagehide', onPageHide);
           win.removeEventListener('wheel', onWheel);
-          win.removeEventListener('touchstart', cancelRestore);
+          win.removeEventListener('touchstart', yieldToScroll);
           win.removeEventListener('keydown', onScrollIntent);
         }
         doc?.removeEventListener?.('visibilitychange', onVisibilityChange);

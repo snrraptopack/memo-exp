@@ -812,9 +812,9 @@ export function createRouteRuntime(
     const before = locationRevision;
     const transition = animate(navigation.from, navigation.to, publish,
       () => !disposed && navigationId === navigation.id,
-      finished => {
+      motion => {
         if (locationRevision !== before && url.href === prepared.next.href) {
-          scrollCoordinator.beforeTransitionCapture(finished);
+          scrollCoordinator.beforeTransitionCapture(motion.finished, () => motion.skipTransition());
         }
       });
     if (transition === undefined) {

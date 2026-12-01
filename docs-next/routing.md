@@ -581,7 +581,8 @@ function restoreFromTop({ type, url, transition }: ScrollContext): ScrollDecisio
 </ScrollRestoration>
 ```
 
-A new navigation, wheel scroll, touch, or scroll key cancels the waiting restore.
+A new navigation cancels the waiting restore. When you start scrolling,
+Auwla stops the waiting restore and shows the live page immediately.
 
 ## Pages load when they're needed
 
