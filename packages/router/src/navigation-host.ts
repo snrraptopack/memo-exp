@@ -139,12 +139,17 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
       }
       scroll.capture(position.key);
       supersedePreparation();
-      position.key = navigationEvent.destination.key || generateHistoryKey();
-      setLocation(destination, type, destinationState);
-      const result = finishNavigation(prepared.navigation, prepared.redirects);
+      let published = false;
+      const result = controls.publishNavigation(prepared, () => {
+        position.key = navigationEvent.destination.key || generateHistoryKey();
+        setLocation(destination, type, destinationState);
+        published = true;
+        return finishNavigation(prepared.navigation, prepared.redirects);
+      });
       navigationEvent.intercept({
         ...APPLICATION_OWNED,
         async handler() {
+          if (!published && result.status === 'preparing') await result.finished;
           restoreCommittedNavigationScroll(navigationEvent, destination, type, host.pendingRenderReady);
           if (result.status === 'preparing') await result.finished;
         },

@@ -1,5 +1,7 @@
 import { route, subscribeNavigation } from '@auwla/router';
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { getDocsNavigation, getDocsPage } from '#server-functions';
+import { DocsLink } from './DocsLink.auwla';
 
 type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
@@ -12,14 +14,87 @@ function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) 
           <ul>
             for (const page of group.pages) {
               <li>
-                <a href={page.path} aria-current={current === page.path ? 'page' : undefined}>
+                <DocsLink path={page.path} current={current === page.path ? 'page' : undefined}>
+                  if (current === page.path) {
+                    <span class="docs-current-mark" aria-hidden="true" />
+                  }
                   page.title
-                </a>
+                </DocsLink>
               </li>
             }
           </ul>
         </div>
       }
+    </nav>
+  );
+}
+
+function articlePage(location: TransitionLocation) {
+  const path = location.pathname.replace(/\/$/, '');
+  if (path === '/docs' || path.startsWith('/docs/')) {
+    return path;
+  }
+}
+
+type Heading = { id: string; title: string };
+
+function OnThisPage({ headings }: { headings: Heading[] }) {
+  let active = '';
+
+  $effect(() => {
+    const sections = headings.map(heading => document.getElementById(heading.id));
+    let frame = 0;
+
+    function update() {
+      frame = 0;
+      const header = document.querySelector('.site-header');
+      const top = (header?.getBoundingClientRect().bottom ?? 0) + 35;
+      let next = '';
+
+      for (const section of sections) {
+        if (section && section.getBoundingClientRect().top <= top) {
+          next = section.id;
+        }
+      }
+
+      const last = sections.at(-1);
+      const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      if (atEnd && last) {
+        next = last.id;
+      }
+
+      active = next;
+    }
+
+    function schedule() {
+      if (frame === 0) {
+        frame = window.requestAnimationFrame(update);
+      }
+    }
+
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  });
+
+  return (
+    <nav class="docs-contents" aria-label="On this page">
+      <strong>"On this page"</strong>
+      <ul>
+        for (const heading of headings) {
+          <li>
+            <a href={'#' + heading.id} aria-current={active === heading.id ? 'location' : undefined}>
+              heading.title
+            </a>
+          </li>
+        }
+      </ul>
     </nav>
   );
 }
@@ -46,36 +121,29 @@ function DocPage() {
       if ('html' in document) {
         <head><title>document.title + ' · Auwla Docs'</title></head>
 
-        <div class="docs-article">
+        <Transition class="docs-article" name="docs-article" change={articlePage}>
           <article class="docs-prose" innerHTML={document.html}></article>
 
           if (document.previous || document.next) {
             <nav class="docs-pagination" aria-label="Guide pages">
               if (document.previous) {
-                <a href={document.previous.path} rel="prev">
+                <DocsLink path={document.previous.path} rel="prev">
                   <span>"Previous"</span>
                   <strong>document.previous.title</strong>
-                </a>
+                </DocsLink>
               }
               if (document.next) {
-                <a href={document.next.path} rel="next">
+                <DocsLink path={document.next.path} rel="next">
                   <span>"Next"</span>
                   <strong>document.next.title</strong>
-                </a>
+                </DocsLink>
               }
             </nav>
           }
-        </div>
+        </Transition>
 
         if (document.headings.length) {
-          <nav class="docs-contents" aria-label="On this page">
-            <strong>"On this page"</strong>
-            <ul>
-              for (const heading of document.headings) {
-                <li><a href={'#' + heading.id}>heading.title</a></li>
-              }
-            </ul>
-          </nav>
+          <OnThisPage headings={document.headings} />
         }
       }
     </div>
@@ -93,6 +161,7 @@ export function Docs() {
     routeState.navigation = groups;
     return groups;
   });
+
   const current = route.pathname.replace(/\/$/, '');
   let menu: HTMLDetailsElement | undefined;
 
@@ -183,7 +252,28 @@ export function Docs() {
     text-decoration: none;
   }
 
-  .docs-links a:hover, .docs-contents a:hover, .docs-links a[aria-current="page"],
+  .docs-links a {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .docs-current-mark {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--accent-soft);
+  }
+
+  .docs-sidebar .docs-current-mark {
+    view-transition-name: docs-current;
+  }
+
+  .docs-links a[aria-current="page"] {
+    color: var(--accent);
+  }
+
+  .docs-links a:hover, .docs-contents a:hover, .docs-contents a[aria-current="location"],
   .docs-links a[aria-busy="true"] {
     background: var(--accent-soft);
     color: var(--accent);

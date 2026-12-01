@@ -1,5 +1,11 @@
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { Home } from './Home.auwla';
 import { Docs } from './Docs.auwla';
+import { DocSearch } from './DocSearch.auwla';
+
+function page(location: TransitionLocation) {
+  return location.pathname;
+}
 
 export function App() {
   return (
@@ -14,12 +20,13 @@ export function App() {
           </a>
           <nav aria-label="Main navigation">
             <a route-to="/docs">"Docs"</a>
+            <DocSearch />
             <a href="https://github.com/amiheretheophilus/auwla">"GitHub" <span aria-hidden="true">"↗"</span></a>
           </nav>
         </div>
       </header>
 
-      <div id="content">
+      <Transition id="content" name="site-page" change={page}>
         <Home route="/" />
         <Docs route="/docs" />
         <main class="wide missing" route="/*" route-status={404}>
@@ -27,7 +34,7 @@ export function App() {
           <h1>"Page not found"</h1>
           <a route-to="/">"Back to Auwla"</a>
         </main>
-      </div>
+      </Transition>
 
       <footer class="site-footer">
         <div class="wide footer-inner">
@@ -178,6 +185,50 @@ export function App() {
 
     nav a {
       font-size: .78rem;
+    }
+  }
+</style>
+
+<style global>
+  :root {
+    view-transition-name: none;
+  }
+
+  ::view-transition {
+    pointer-events: none;
+  }
+
+  ::view-transition-group(site-page), ::view-transition-group(docs-article) {
+    animation-duration: 180ms;
+  }
+
+  ::view-transition-old(site-page), ::view-transition-old(docs-article) {
+    animation: page-out 120ms ease both;
+  }
+
+  ::view-transition-new(site-page), ::view-transition-new(docs-article) {
+    animation: page-in 180ms ease-out both;
+  }
+
+  ::view-transition-group(docs-current) {
+    animation-duration: 220ms;
+    animation-timing-function: ease;
+  }
+
+  ::view-transition-old(docs-current), ::view-transition-new(docs-current) {
+    animation-duration: 220ms;
+  }
+
+  @keyframes page-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
     }
   }
 </style>

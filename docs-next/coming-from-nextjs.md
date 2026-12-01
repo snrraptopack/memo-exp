@@ -18,7 +18,7 @@ reloading data after every change. Use this page as a map while you port.
 | `<Link href>` | `<a route-to="/path">`, checked when you build | [Routing](./routing.md) |
 | `router.push`, `router.replace`, `window.location` | `navigate(path, { params, query, replace })` | [Routing](./routing.md#navigating-from-code) |
 | `usePathname`, `useSearchParams`, `useParams` | `route.pathname`, `route.query`, `route.params` | [Routing](./routing.md#the-route-object) |
-| `metadata`, `next/head` | `<head>` in the component | [Routing](./routing.md#page-titles-and-meta-tags) |
+| `metadata`, `next/head` | `<head>` in the component | [Head management](./head-management.md) |
 | `app/api/**/route.ts`, `pages/api` | server functions in `server/functions` | [Server](./server-functions.md) |
 | Server Actions | a server function, submitted with `$forms` | [Server functions](./server-functions.md#forms) |
 | `fetch` in a Server Component, `getServerSideProps` | call a `get` server function in the component | [Server](./server-rendering.md) |

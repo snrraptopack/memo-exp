@@ -56,15 +56,14 @@ export function enableHistoryControls(runtime: CoreRouteRuntime): CoreRouteRunti
       });
     }
 
-    if (
-      prepared.navigation.type === 'pop' &&
-      prepared.next.href === destination.href
-    ) {
-      history.go(delta);
-    } else {
-      context.commitNavigation(prepared.next, prepared.options);
-    }
-    return context.finishNavigation(prepared.navigation, prepared.redirects);
+    return context.publishNavigation(prepared, () => {
+      if (prepared.navigation.type === 'pop' && prepared.next.href === destination.href) {
+        history.go(delta);
+      } else {
+        context.commitNavigation(prepared.next, prepared.options);
+      }
+      return context.finishNavigation(prepared.navigation, prepared.redirects);
+    });
   }
 
   function back(): RouteNavigationResult | null {

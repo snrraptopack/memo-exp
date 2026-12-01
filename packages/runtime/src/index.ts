@@ -56,6 +56,7 @@ export {
 export { formTag, setFormAction } from './server-form-action';
 export { encodePageHtml, decodePageHtml, encodePageFrame, encodePageFailure, decodePageFrames } from './page-html';
 export { collectRenderReadiness } from './render-readiness';
+export { readRouteTransition } from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
 export { mountRef, assignRef, isRefNode } from './refs';

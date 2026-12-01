@@ -1,0 +1,25 @@
+export interface DocsLinkProps {
+  path: string;
+  current?: 'page';
+  rel?: 'prev' | 'next';
+  onClick?: () => void;
+}
+
+export function DocsLink({ path, current, rel, onClick }: DocsLinkProps) {
+  const [page, hash] = path.split('#', 2);
+
+  if (page === '/docs') {
+    return (
+      <a route-to={{ path: '/docs', hash }} aria-current={current} onClick={onClick} rel={rel}>
+        <slot />
+      </a>
+    );
+  }
+
+  const slug = page!.slice('/docs/'.length);
+  return (
+    <a route-to={{ path: '/docs/*', params: { '*': slug }, hash }} aria-current={current} onClick={onClick} rel={rel}>
+      <slot />
+    </a>
+  );
+}

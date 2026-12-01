@@ -42,6 +42,9 @@ work as usual, with CSS (`@starting-style`, keyframes).
 To animate a closing panel, keep it on the page and animate a class instead, and
 remove it after the animation ends if you need to.
 
+[View transitions](./view-transitions.md#animate-a-local-change) can animate
+a browser capture of a closing panel while the DOM follows its normal lifetime.
+
 ## Portals
 
 A component draws its elements where it is used. There is no way to put them in

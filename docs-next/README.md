@@ -69,6 +69,7 @@ markup as it changes, then split the interface into components.
 - [Events](./events.md)
 - [Conditionals and lists](./conditionals-and-lists.md)
 - [Components](./components.md)
+- [Head management](./head-management.md)
 - [Refs](./refs.md)
 - [Effects](./effects.md)
 
@@ -84,6 +85,7 @@ Add styles to the components and bring in the images and fonts they use.
 Give the interface pages and URLs. Load and submit data from those pages.
 
 - [Routing](./routing.md)
+- [View transitions](./view-transitions.md)
 - [Data](./data.md)
 
 ### Run an Auwla server

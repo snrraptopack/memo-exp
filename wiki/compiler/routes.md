@@ -324,6 +324,29 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
   that forwards only `/app/`: reads, a live read, routed work, a change and navigation, nothing
   outside the base).
 
+## View transitions at publication (FINALIZE I11)
+
+Mounting `<Transition>` installs an optional callback in the active application
+runtime. `publishNavigation` calls it once the destination is prepared. The
+callback checks the navigation ID before running the delayed publication. The
+registration is released when the last boundary leaves. Route completion
+waits for publication and DOM readiness. The browser's animation finish is
+independent of route completion.
+
+`@auwla/runtime/transition` provides the named DOM region and the explicit
+`createTransition().run(update)` API. The region stores its selection function
+in the current application. The callback chooses a mounted region by comparing
+the old and new locations, with a containing region giving precedence to a
+chosen descendant. The browser captures the old view, the callback performs
+the update and drains the application commit, and the new region is named for
+the second capture. Temporary inline names are restored after capture. CSS
+names authored by the app can capture additional elements in the same transition.
+
+The public transition entries are optional. Browsers without the API, hidden
+documents, reduced-motion preferences, and equal selector values use ordinary
+publication. Test that a superseded callback cannot publish its older route
+(`packages/router/tests/transition.test.ts`).
+
 ## Announcing the new page (FINALIZE N5, 2026-11-28)
 
 A page load announces itself; a client navigation only swaps content, so a screen reader user

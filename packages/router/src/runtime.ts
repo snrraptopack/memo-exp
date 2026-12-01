@@ -15,7 +15,7 @@ import { createPageAnnouncer } from './announce';
 import { createWaiting } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
-import { collectRenderReadiness } from '@auwla/runtime';
+import { collectRenderReadiness, readRouteTransition } from '@auwla/runtime';
 import { hasRoutedPreparations, prepareRoutedMatches } from './preparation-capability';
 import {
   RouteHistoryCommittedUpdateError,
@@ -797,6 +797,26 @@ export function createRouteRuntime(
     );
   }
 
+  function publishNavigation(
+    prepared: PreparedRouteNavigation,
+    publish: () => RouteNavigationResult,
+  ): RouteNavigationResult {
+    const animate = readRouteTransition();
+    if (animate === undefined) {
+      return publish();
+    }
+
+    const { navigation, redirects } = prepared;
+    const transition = animate(navigation.from, navigation.to, publish, () => !disposed && navigationId === navigation.id);
+    if (transition === undefined) {
+      return publish();
+    }
+
+    const finished = transition.then(result => result.status === 'preparing' ? result.finished : result);
+    void finished.catch(() => {});
+    return Object.freeze({ status: 'preparing', navigation, redirects, finished });
+  }
+
   /** Preparation ordering is shared; each host owns publication and recovery. */
   function prepareRouteEntry(
     prepared: Extract<ReturnType<typeof prepareNavigation>, { status: 'ready' }>,
@@ -838,7 +858,7 @@ export function createRouteRuntime(
           replace: outcome.redirect.replace ?? prepared.options.replace,
           state: outcome.redirect.state ?? null,
         });
-      } else result = publish();
+      } else result = publishNavigation(prepared, publish);
       return result.status === 'preparing' ? result.finished : result;
     }).catch(error => {
       if (activePreparation === preparation) setPreparation(null);
@@ -888,8 +908,10 @@ export function createRouteRuntime(
         }
       });
     }
-    commitNavigation(next, options);
-    return finishNavigation(routeNavigation, redirects);
+    return publishNavigation(prepared, () => {
+      commitNavigation(next, options);
+      return finishNavigation(routeNavigation, redirects);
+    });
   }
 
   function navigateToURL(
@@ -1003,6 +1025,7 @@ export function createRouteRuntime(
     executePreparedNavigation,
     resolveDestination,
     isHashOnlyDestination,
+    publishNavigation,
     prepareRouteEntry,
     finishNavigation,
     commitNavigation,

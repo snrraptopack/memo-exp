@@ -55,6 +55,11 @@
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js",
       "default": "./dist/testing.js"
+    },
+    "./transition": {
+      "types": "./dist/transition.d.ts",
+      "import": "./dist/transition.js",
+      "default": "./dist/transition.js"
     }
   },
   "scripts": {

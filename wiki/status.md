@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-11-29.
+Last updated: 2026-12-01.
+
+Named view transitions can wrap a route region or an explicit local update.
+Browser captures start around publication of the prepared route so user CSS
+can animate the old and new views. See [routes](compiler/routes.md#view-transitions-at-publication-finalize-i11).
 
 The old compiler is gone (Phase 10's exit, `compiler/plan.md`). compiler-next is now
 `packages/compiler`, published as `@auwla/compiler`; its CI workflow is `compiler.yml`.
