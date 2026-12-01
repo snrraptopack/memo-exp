@@ -40,11 +40,9 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
    */
   let committing = 0;
 
-  function restoreCommittedNavigationScroll(
+  function retargetCommittedScroll(
     event: NavigationEventLike,
     destination: URL,
-    type: NavigationType,
-    ready?: Promise<void>,
   ): void {
     // For push/replace, Chrome's pre-commit destination.key can be empty.
     // The intercept handler runs after commit, when currentEntry has its real
@@ -53,7 +51,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
     const key = environment.navigation?.currentEntry?.key;
     if (!key) return;
     position.key = key;
-    scroll.restore(controls.url, type, key, ready);
+    scroll.retarget(key);
   }
 
   const onNavigate: EventListener = event => {
@@ -150,7 +148,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
         ...APPLICATION_OWNED,
         async handler() {
           if (!published && result.status === 'preparing') await result.finished;
-          restoreCommittedNavigationScroll(navigationEvent, destination, type, host.pendingRenderReady);
+          retargetCommittedScroll(navigationEvent, destination);
           if (result.status === 'preparing') await result.finished;
         },
       });
@@ -163,7 +161,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
     navigationEvent.intercept({
       ...APPLICATION_OWNED,
       async handler() {
-        restoreCommittedNavigationScroll(navigationEvent, destination, type, ready);
+        retargetCommittedScroll(navigationEvent, destination);
         // Route subscribers render from the synchronous location update.
         // Yielding here lets their microtask commit settle before navigation
         // success. Our coordinator, not the browser, owns scroll restoration.

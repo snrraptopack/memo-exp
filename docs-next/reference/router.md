@@ -117,6 +117,26 @@ The returned function removes the listener. See the
 [menu example](../routing.md#reacting-to-completed-navigation) for using it as
 an effect cleanup.
 
+## `ScrollRestoration`
+
+```tsx
+import { ScrollRestoration } from '@auwla/router';
+
+<ScrollRestoration policy="top">
+  <Page route="/page" />
+</ScrollRestoration>
+```
+
+`policy` accepts `'default'`, `'top'`, `'preserve'`, or a `ScrollDecision`
+object. It can also be a function from `ScrollContext` to `ScrollDecision`.
+The context supplies the destination `url`, the navigation `type` (`'load'`,
+`'push'`, `'replace'`, or `'pop'`), and a `transition` boolean.
+
+An object can set `position` (`'default'` or `'top'`), `behavior` (`'instant'`
+or `'smooth'`), and `timing` (`'before-transition'` or `'after-transition'`).
+See [Scroll position](../routing.md#scroll-position) for nested policies and
+examples.
+
 ## `$routed`
 
 ```ts

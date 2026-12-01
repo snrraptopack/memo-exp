@@ -5,6 +5,12 @@ interface Publication {
   resolve(): void;
   reject(error: unknown): void;
 }
+const rendered = new WeakSet<PromiseLike<void>>();
+
+/** Whether a collected publication has committed all of its regions. */
+export function isRenderReady(ready: PromiseLike<void>): boolean {
+  return rendered.has(ready);
+}
 function readinessStore(): { collecting?: PromiseLike<void>[]; queued: Publication[]; pending: Set<Publication> } {
   return getExtensionStore('render-readiness', () => ({ queued: [], pending: new Set<Publication>() }));
 }
@@ -21,7 +27,11 @@ function publicationReadiness(regions: PromiseLike<void>[], queued: boolean): Pr
   const ready = new Promise<void>((resolve, reject) => {
     const publication: Publication = {
       regions,
-      resolve() { store.pending.delete(publication); resolve(); },
+      resolve() {
+        rendered.add(ready);
+        store.pending.delete(publication);
+        resolve();
+      },
       reject(error) { store.pending.delete(publication); reject(error); },
     };
     store.pending.add(publication);
@@ -37,8 +47,13 @@ onCommitFinished((failed, error) => {
   const store = readinessStore();
   const publications = store.queued.splice(0);
   for (const publication of publications) {
-    if (failed) publication.reject(error);
-    else void Promise.all(publication.regions).then(publication.resolve, publication.reject);
+    if (failed) {
+      publication.reject(error);
+    } else if (publication.regions.length === 0) {
+      publication.resolve();
+    } else {
+      void Promise.all(publication.regions).then(publication.resolve, publication.reject);
+    }
   }
 });
 

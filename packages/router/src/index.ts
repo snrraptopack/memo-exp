@@ -76,6 +76,8 @@ export function setActiveRouteRuntime(runtime: RouteRuntime | null): RouteRuntim
 export { createRouteRuntime } from './runtime-full';
 export { supportsNavigationAPI } from './route-environment';
 export { redirectRoute } from './types';
+export { ScrollRestoration } from './scroll-restoration';
+export type { ScrollContext, ScrollDecision, ScrollPolicy } from './scroll-policy';
 export type { RouteEnvironment } from './route-environment';
 export type { RouteRuntime, RouteRuntimeOptions } from './runtime';
 

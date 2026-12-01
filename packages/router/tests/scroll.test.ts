@@ -88,6 +88,73 @@ describe('scroll restoration coordinator', () => {
     coordinator.dispose();
   });
 
+  it('top ignores saved history offsets and still honors an explicit hash', () => {
+    const frames = deferredFrames();
+    seed([['visited', 0, 560]]);
+    const coordinator = createScrollCoordinator({ policy: () => 'top' });
+    coordinator.restore(new URL('http://localhost/visited'), 'pop', 'visited');
+    frames.flush();
+    expect(frames.scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 0, behavior: 'instant' });
+
+    const target = document.createElement('h2');
+    target.id = 'intro';
+    document.body.appendChild(target);
+    const jump = vi.spyOn(target, 'scrollIntoView');
+    coordinator.restore(new URL('http://localhost/visited#intro'), 'push', 'another');
+    frames.flush();
+    expect(jump).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    expect(frames.scrollTo).toHaveBeenCalledTimes(1);
+    coordinator.dispose();
+  });
+
+  it('preserve leaves the viewport alone even for a saved Back entry', () => {
+    const frames = deferredFrames();
+    seed([['visited', 0, 560]]);
+    const coordinator = createScrollCoordinator({ policy: () => 'preserve' });
+    coordinator.restore(new URL('http://localhost/visited'), 'pop', 'visited');
+    frames.flush();
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    coordinator.dispose();
+  });
+
+  it('moves before the incoming capture once and retargets the history key', () => {
+    const frames = deferredFrames();
+    const coordinator = createScrollCoordinator();
+    coordinator.restore(new URL('http://localhost/next'), 'push', 'provisional');
+    coordinator.beforeTransitionCapture(Promise.resolve());
+    coordinator.retarget('actual');
+    expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'instant' });
+    frames.flush();
+    expect(frames.scrollTo).toHaveBeenCalledTimes(1);
+    coordinator.dispose();
+  });
+
+  it('smooth restoration can wait for the view transition and is canceled by newer routes', async () => {
+    const frames = deferredFrames();
+    const decision = vi.fn(({ transition }: { transition: boolean }) => transition
+      ? { behavior: 'smooth', timing: 'after-transition' } as const : 'preserve');
+    const coordinator = createScrollCoordinator({ policy: () => decision });
+    const first = Promise.withResolvers<void>();
+    coordinator.restore(new URL('http://localhost/first'), 'push', 'first');
+    coordinator.beforeTransitionCapture(first.promise);
+    frames.flush();
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    coordinator.restore(new URL('http://localhost/second'), 'push', 'second');
+    first.resolve();
+    await Promise.resolve();
+    frames.flush();
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+
+    const third = Promise.withResolvers<void>();
+    coordinator.restore(new URL('http://localhost/third'), 'push', 'third');
+    coordinator.beforeTransitionCapture(third.promise);
+    third.resolve();
+    await Promise.resolve();
+    frames.flush();
+    expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'smooth' });
+    coordinator.dispose();
+  });
+
   it('does not restore a destination whose readiness fails', async () => {
     const frames = deferredFrames();
     const coordinator = createScrollCoordinator();
@@ -456,7 +523,7 @@ describe('scroll restoration coordinator', () => {
     coordinator.capture('k2');
     coordinator.restore(new URL('http://localhost/desk'), 'push', 'k3');
     expect(scrollTo).toHaveBeenLastCalledWith(0, 880);
-    // The runtime restores a pushed entry again once the browser commits its real key.
+    // Repeating restoration with a new key still uses the last position for that page.
     coordinator.restore(new URL('http://localhost/desk'), 'push', 'k3-committed');
     expect(scrollTo).toHaveBeenLastCalledWith(0, 880);
 

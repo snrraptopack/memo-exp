@@ -63,13 +63,14 @@ export function lowerRouteModules(
   modules: readonly Module[],
   splits: readonly RouteSplit[],
   options: CompileModulesOptions,
+  scrollScopes: boolean,
 ): LoweredRoutes {
   const known = new Map(graph.instances.map((instance) => [instance.fullPattern, instance]));
   const texts = new Map<Module, LoweredText>();
   const printed = new Map<string, readonly PrintedRouteSplit[]>();
 
   for (const module of modules) {
-    const lowering = new ModuleLowering(module, graph, known, splits, options);
+    const lowering = new ModuleLowering(module, graph, known, splits, options, scrollScopes);
     const text = lowering.run(links.filter((link) => link.module === module));
     if (text !== null) texts.set(module, text);
     if (lowering.splits.length > 0) printed.set(pathOf(module), lowering.splits);
@@ -93,6 +94,7 @@ class ModuleLowering {
     private readonly known: ReadonlyMap<string, RouteInstance>,
     private readonly routeSplits: readonly RouteSplit[],
     private readonly options: CompileModulesOptions,
+    private readonly scrollScopes: boolean,
   ) {}
 
   run(links: readonly RouteLink[]): LoweredText | null {
@@ -221,8 +223,9 @@ class ModuleLowering {
 
     const parent = this.module.parentOf(template.element);
     const inJsx = is.JSXElement(parent) || is.JSXFragment(parent);
-    this.#edits.push({ start: template.element.start, end: template.element.start, text: `${inJsx ? '{' : '('}${read} && ` });
-    this.#edits.push({ start: template.element.end, end: template.element.end, text: inJsx ? '}' : ')' });
+    const fence = this.scrollScopes ? `${this.#import('scrollRoute')}(${this.#instance(template)}, ` : '';
+    this.#edits.push({ start: template.element.start, end: template.element.start, text: `${inJsx ? '{' : '('}${read} && ${fence}` });
+    this.#edits.push({ start: template.element.end, end: template.element.end, text: `${fence ? ')' : ''}${inJsx ? '}' : ')'}` });
   }
 
   /** The expression of a template's instance id inside its component's context. */

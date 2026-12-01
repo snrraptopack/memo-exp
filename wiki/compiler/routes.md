@@ -347,6 +347,28 @@ documents, reduced-motion preferences, and equal selector values use ordinary
 publication. Test that a superseded callback cannot publish its older route
 (`packages/router/tests/transition.test.ts`).
 
+## Scroll policy around a destination
+
+`ScrollRestoration` exposes the existing viewport coordinator with a scoped
+policy. When the program imports the component, route lowering wraps matched
+values in `scrollRoute(id, value)`. Those markers and the component register
+DOM ranges in the application runtime. The router reads the deepest applicable
+policy against the destination's rendered match. A policy on an outgoing route
+does not affect the incoming route. There is no layout box around either range.
+Programs without the import keep their existing route lowering.
+
+Before a view transition captures its new DOM, `publishNavigation` gives the
+coordinator a chance to run the pending restore. `isRenderReady` distinguishes a
+synchronous commit that already happened from a region still waiting for data.
+Scroll applies once, before capture when the DOM is ready, and otherwise waits
+for render readiness. An `after-transition` policy waits for the browser's
+finish promise. New navigation or user input cancels obsolete work. The
+Navigation API retargets the pending restore to the committed history key.
+
+Focused tests are in `packages/router/tests/scroll.test.ts`. The built browser
+test records the scroll position inside the native update callback and covers
+Back and Forward into both root and nested policies.
+
 ## Announcing the new page (FINALIZE N5, 2026-11-28)
 
 A page load announces itself; a client navigation only swaps content, so a screen reader user

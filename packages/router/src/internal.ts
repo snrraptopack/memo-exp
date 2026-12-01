@@ -52,6 +52,7 @@ export function currentPage(href: string): 'page' | undefined {
 
 export { createRouteRuntime } from './runtime-full';
 export { redirectRoute } from './types';
+export { scrollRoute } from './scroll-restoration';
 export type { RouteRuntime } from './runtime';
 export { createMemoryRouteHistory } from './history';
 export { buildRoutePath } from './path';
