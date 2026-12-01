@@ -100,6 +100,9 @@ function OnThisPage({ headings }: { headings: Heading[] }) {
 }
 
 function DocPage() {
+  const copyAttempts = new WeakMap<HTMLButtonElement, object>();
+  let copyStatus = '';
+
   const document = $routed(({ url, routeState }) => {
     const pathname = url.pathname.replace(/\/$/, '');
     let path = pathname.replace(/\.md$/, '');
@@ -121,13 +124,58 @@ function DocPage() {
     return page;
   });
 
+  function copyCode(event: MouseEvent) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+
+    const button = event.target.closest<HTMLButtonElement>('button.docs-copy-code');
+    const code = button?.closest('.docs-code-block')?.querySelector('pre > code');
+    if (!button || !code) {
+      return;
+    }
+
+    const attempt = {};
+    copyAttempts.set(button, attempt);
+    copyStatus = '';
+
+    const showResult = (state: 'copied' | 'failed', message: string) => {
+      if (copyAttempts.get(button) !== attempt || !button.isConnected) {
+        return;
+      }
+
+      button.dataset.copyState = state;
+      button.title = message;
+      copyStatus = message;
+      setTimeout(() => {
+        if (copyAttempts.get(button) === attempt) {
+          delete button.dataset.copyState;
+          button.title = 'Copy code';
+          copyAttempts.delete(button);
+        }
+      }, 1600);
+    };
+
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
+      showResult('failed', 'Could not copy code');
+      return;
+    }
+
+    void clipboard.writeText(code.textContent ?? '').then(
+      () => showResult('copied', 'Code copied'),
+      () => showResult('failed', 'Could not copy code'),
+    );
+  }
+
   return (
     <div class="docs-page">
       if ('html' in document) {
         <head><title>document.title + ' · Auwla Docs'</title></head>
 
         <Transition class="docs-article" name="docs-article" change={articlePage}>
-          <article class="docs-prose" innerHTML={document.html}></article>
+          <article class="docs-prose" onClick={copyCode} innerHTML={document.html}></article>
+          <span class="docs-copy-status" role="status">copyStatus</span>
 
           if (document.previous || document.next) {
             <nav class="docs-pagination" aria-label="Guide pages">
@@ -170,6 +218,13 @@ export function Docs() {
   const current = route.pathname.replace(/\/$/, '');
   let menu: HTMLDetailsElement | undefined;
 
+  function dismissMenu(event: KeyboardEvent) {
+    if (event.key === 'Escape' && menu?.open) {
+      menu.open = false;
+      menu.querySelector('summary')?.focus({ preventScroll: true });
+    }
+  }
+
   $effect(() => subscribeNavigation(event => {
     if (event.phase === 'complete' && event.navigation.from.pathname !== event.navigation.to.pathname && menu) {
       menu.open = false;
@@ -182,7 +237,7 @@ export function Docs() {
         <DocLinks groups={navigation} current={current} />
       </aside>
 
-      <details class="docs-menu" ref={menu}>
+      <details class="docs-menu" ref={menu} onKeyDown={dismissMenu}>
         <summary>"Documentation"</summary>
         <DocLinks groups={navigation} current={current} />
       </details>
@@ -351,13 +406,20 @@ export function Docs() {
     font: .86em var(--mono);
   }
 
-  .docs-prose pre {
+  .docs-code-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     margin: 1.25rem 0;
-    padding: 1rem 1.2rem;
-    overflow-x: auto;
     border: 1px solid var(--code-border);
     border-radius: .5rem;
     background: var(--code-paper);
+  }
+
+  .docs-prose pre {
+    margin: 0;
+    padding: 1rem .5rem 1rem 1.2rem;
+    overflow-x: auto;
     color: var(--code-ink);
     font: 400 .85rem/1.7 var(--mono);
     font-variant-ligatures: none;
@@ -366,6 +428,75 @@ export function Docs() {
 
   .docs-prose pre code {
     font: inherit;
+  }
+
+  .docs-copy-code {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    place-items: center;
+    margin: .45rem;
+    padding: 0;
+    border: 1px solid var(--code-border);
+    border-radius: .35rem;
+    background: var(--code-paper);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .docs-copy-code:hover, .docs-copy-code:focus-visible,
+  .docs-copy-code[data-copy-state] {
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+
+  .docs-copy-icon {
+    position: relative;
+    width: .95rem;
+    height: .95rem;
+  }
+
+  .docs-copy-icon::before, .docs-copy-icon::after {
+    position: absolute;
+    width: .62rem;
+    height: .68rem;
+    border: 1.5px solid currentColor;
+    border-radius: .12rem;
+    content: '';
+  }
+
+  .docs-copy-icon::before {
+    inset-block-start: 0;
+    inset-inline-start: 0;
+  }
+
+  .docs-copy-icon::after {
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    background: var(--code-paper);
+  }
+
+  .docs-copy-code[data-copy-state='copied'] .docs-copy-icon::before {
+    inset-block-start: .2rem;
+    inset-inline-start: .12rem;
+    height: .36rem;
+    border-block-start: 0;
+    border-inline-end: 0;
+    border-radius: 0;
+    transform: rotate(-45deg);
+  }
+
+  .docs-copy-code[data-copy-state='copied'] .docs-copy-icon::after {
+    content: none;
+  }
+
+  .docs-copy-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .docs-prose blockquote {
@@ -469,12 +600,27 @@ export function Docs() {
     .docs-contents {
       display: none;
     }
+
+    .docs-table table:not(:has(tr > :nth-child(3))) {
+      table-layout: fixed;
+      overflow-wrap: anywhere;
+    }
+
+    .docs-table table:not(:has(tr > :nth-child(3))) code {
+      white-space: normal;
+    }
   }
 
   @media (max-width: 46rem) {
+    html:has(.docs-layout) {
+      --docs-menu-height: 2.75rem;
+      scroll-padding-top: calc(var(--header-height) + var(--docs-menu-height) + 1rem);
+    }
+
     .docs-layout {
       grid-template-columns: minmax(0, 1fr);
       gap: 1.45rem;
+      padding-block-start: 0;
     }
 
     .docs-sidebar {
@@ -483,22 +629,40 @@ export function Docs() {
 
     .docs-menu {
       display: block;
-      padding: .6rem .8rem;
-      border: 1px solid var(--line);
-      border-radius: .4rem;
+      position: sticky;
+      z-index: 5;
+      top: calc(var(--header-height) + 1px);
+      margin-inline: -1rem;
+      padding-inline: 1rem;
+      border-bottom: 1px solid var(--line);
       background: var(--surface);
       font-size: .875rem;
     }
 
     .docs-menu summary {
+      box-sizing: border-box;
+      min-height: var(--docs-menu-height);
+      padding-block: .6rem;
+      align-content: center;
       cursor: pointer;
       font-weight: 650;
     }
 
     .docs-menu .docs-links {
-      max-height: 45vh;
-      margin-block-start: .75rem;
+      position: absolute;
+      inset: 100% 0 auto;
+      max-height: min(65dvh, calc(100dvh - var(--header-height) - var(--docs-menu-height) - .5rem));
+      padding: .85rem 1rem 1rem;
       overflow-y: auto;
+      overscroll-behavior-y: contain;
+      border-block: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: 0 .75rem 1.5rem rgb(0 0 0 / .12);
+    }
+
+    .docs-menu .docs-links a {
+      margin-inline: -.5rem;
+      padding-block: .65rem;
     }
   }
 </style>

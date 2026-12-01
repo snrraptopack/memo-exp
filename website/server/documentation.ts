@@ -12,6 +12,15 @@ const files = import.meta.glob<string>('../../docs-next/**/*.md', {
 
 const markdown = new MarkdownIt({ html: false });
 
+for (const rule of ['fence', 'code_block'] as const) {
+  const renderCode = markdown.renderer.rules[rule]!;
+  markdown.renderer.rules[rule] = (...args) => (
+    '<div class="docs-code-block">' + renderCode(...args) +
+    '<button class="docs-copy-code" type="button" aria-label="Copy code" title="Copy code">' +
+    '<span class="docs-copy-icon" aria-hidden="true"></span></button></div>\n'
+  );
+}
+
 markdown.renderer.rules.table_open = (tokens, index, options, _env, renderer) => (
   '<div class="docs-table" tabindex="0">' + renderer.renderToken(tokens, index, options)
 );
