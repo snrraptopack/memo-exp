@@ -2,9 +2,10 @@
  * @auwla/router — Deterministic scroll position restoration coordinator.
  *
  * Manages history-keyed scroll positions, hash navigation, and manual scroll
- * restoration across single-page transitions without exposing any extra
- * public API surface.
+ * restoration across single-page transitions.
  */
+import { getActiveApplicationRuntime, isRenderReady, runWithApplicationRuntime } from '@auwla/runtime';
+import type { ScrollPolicy } from './scroll-policy';
 
 export interface ScrollPosition {
   readonly x: number;
@@ -23,6 +24,7 @@ export interface ScrollCoordinatorOptions {
   readonly window?: Window;
   readonly document?: Document;
   readonly history?: History;
+  readonly policy?: () => ScrollPolicy | undefined;
 }
 
 export interface ScrollCoordinator {
@@ -35,6 +37,10 @@ export interface ScrollCoordinator {
     key?: string | null,
     ready?: PromiseLike<void>,
   ): void;
+  /** Attach the browser's committed key without scheduling a second scroll. */
+  retarget(key: string): void;
+  /** Restore in the destination view, after its DOM commit and before browser capture. */
+  beforeTransitionCapture(finished: Promise<void>): void;
   /** Cancel work belonging to an obsolete destination. */
   cancel(): void;
   /** Connect global scroll and navigation listeners. Returns a disconnect callback. */
@@ -104,6 +110,8 @@ export function createScrollCoordinator(
   let disposed = false;
   let awaitingRestoration = false;
   let generation = 0;
+  let pendingRestore: ((finished: Promise<void>) => void) | undefined;
+  let smoothing = false;
   const restoreFrames = new Map<number, boolean>();
   let hashObserver: MutationObserver | null = null;
   let disconnectListeners: (() => void) | null = null;
@@ -111,6 +119,12 @@ export function createScrollCoordinator(
   function cancelRestore(): void {
     generation++;
     awaitingRestoration = false;
+    pendingRestore = undefined;
+    if (smoothing && win !== undefined) {
+      smoothing = false;
+      const { x, y } = currentPosition();
+      win.scrollTo({ left: x, top: y, behavior: 'instant' });
+    }
     for (const [handle, animationFrame] of restoreFrames) {
       if (animationFrame) win?.cancelAnimationFrame?.(handle);
       else clearTimeout(handle);
@@ -274,6 +288,10 @@ export function createScrollCoordinator(
     }
   }
 
+  function onScrollEnd(): void {
+    smoothing = false;
+  }
+
   return {
     capture(key) {
       if (disposed) return;
@@ -290,50 +308,97 @@ export function createScrollCoordinator(
 
     cancel: cancelRestore,
 
+    retarget(key) {
+      activeKey = key;
+    },
+
+    beforeTransitionCapture(finished) {
+      pendingRestore?.(finished);
+    },
+
     restore(url, type, key, ready) {
       if (disposed) return;
       cancelRestore();
       const token = generation;
+      const application = getActiveApplicationRuntime();
       activeKey = key ?? null;
       const page = pageOf(url);
       activePage = page;
-      // From the last capture, not the last restore: the runtime restores a pushed entry twice,
-      // the second time only to give it the key the browser committed.
       const leavingPage = leftPage;
       if (win === undefined) return;
+      if (ready === undefined && options.policy === undefined && !url.hash &&
+        (type === 'replace' || type === 'load' && (key == null || getPosition(key) === undefined))) {
+        return;
+      }
       awaitingRestoration = true;
+      let waiting = ready !== undefined;
+      let finished: Promise<void> | undefined;
+      let applied = false;
+
       const apply = () => {
-        if (disposed || token !== generation) return;
-        // A saved history offset takes precedence over the entry's hash. A load reads it too:
-        // `connect` sets `history.scrollRestoration` to 'manual', which the browser keeps on the
-        // entry, so after a reload (or a cross-document return to this entry) the browser
-        // leaves the page at the top. The entry keeps its key across the reload, and `pagehide`
-        // stored its offset in session storage, so the coordinator restores it instead. A fresh
-        // visit is a new entry with no saved offset and keeps the browser's position.
-        const saved = (type === 'pop' || type === 'load') && key != null ? getPosition(key) : undefined;
-        if (saved !== undefined) {
-          schedule(() => {
-            awaitingRestoration = false;
-            win.scrollTo(saved.x, saved.y);
-          }, token);
+        if (disposed || token !== generation || waiting || applied) {
+          return;
+        }
+        applied = true;
+        pendingRestore = undefined;
+        const decision = runWithApplicationRuntime(application, () => {
+          const policy = options.policy?.();
+          return typeof policy === 'function'
+            ? policy({ type, url: new URL(url.href), transition: finished !== undefined })
+            : policy ?? 'default';
+        });
+        if (decision === 'preserve') {
+          awaitingRestoration = false;
           return;
         }
 
-        // Hash targets may be created by a later resource commit. Observe DOM
-        // readiness instead of assuming they appear within two animation frames.
-        if (url.hash !== '' && url.hash !== '#' && doc !== undefined) {
-          const tryHash = () => {
-            if (disposed || token !== generation) return true;
-            const element = findHashElement(doc, url.hash);
-            if (element === null) return false;
-            hashObserver?.disconnect();
-            hashObserver = null;
-            awaitingRestoration = false;
-            element.scrollIntoView({ block: 'start' });
-            return true;
-          };
-          schedule(() => {
-            if (tryHash()) return;
+        const settings = typeof decision === 'object' ? decision : undefined;
+        const top = decision === 'top' || settings?.position === 'top';
+        const afterTransition = settings?.timing === 'after-transition';
+        let behavior = settings?.behavior;
+        if ((finished !== undefined && !afterTransition) || top && behavior === undefined ||
+          behavior === 'smooth' && win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          behavior = 'instant';
+        }
+
+        const move = ({ x, y }: ScrollPosition) => {
+          awaitingRestoration = false;
+          smoothing = behavior === 'smooth';
+          if (behavior === undefined) {
+            win.scrollTo(x, y);
+          } else {
+            win.scrollTo({ left: x, top: y, behavior });
+          }
+        };
+
+        const restoreDestination = () => {
+          // The default gives a saved Back/Forward or reload position precedence over a hash.
+          const saved = !top && (type === 'pop' || type === 'load') && activeKey !== null
+            ? getPosition(activeKey) : undefined;
+          if (saved !== undefined) {
+            move(saved);
+            return;
+          }
+
+          if (url.hash !== '' && url.hash !== '#' && doc !== undefined) {
+            const tryHash = () => {
+              if (disposed || token !== generation) {
+                return true;
+              }
+              const element = findHashElement(doc, url.hash);
+              if (element === null) {
+                return false;
+              }
+              hashObserver?.disconnect();
+              hashObserver = null;
+              awaitingRestoration = false;
+              smoothing = behavior === 'smooth';
+              element.scrollIntoView(behavior === undefined ? { block: 'start' } : { block: 'start', behavior });
+              return true;
+            };
+            if (tryHash()) {
+              return;
+            }
             const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
             if (Observer !== undefined && doc.documentElement != null) {
               hashObserver = new Observer(() => { tryHash(); });
@@ -341,35 +406,41 @@ export function createScrollCoordinator(
                 childList: true, subtree: true, attributes: true,
                 attributeFilter: ['id', 'name'],
               });
-            } else awaitingRestoration = false;
-          }, token);
-          return;
-        }
+            } else {
+              awaitingRestoration = false;
+            }
+            return;
+          }
 
-        // A link opens its page where it was last left, or at the top.
-        if (type === 'push') {
-          const position = linkPosition(page, leavingPage);
-          schedule(() => {
+          if (top || type === 'pop') {
+            move({ x: 0, y: 0 });
+          } else if (type === 'push') {
+            move(linkPosition(page, leavingPage));
+          } else {
             awaitingRestoration = false;
-            win.scrollTo(position.x, position.y);
-          }, token);
-          return;
-        }
+          }
+        };
 
-        // History traversals without a snapshot fall back to top.
-        if (type === 'pop') {
-          schedule(() => {
-            awaitingRestoration = false;
-            win.scrollTo(0, 0);
-          }, token);
-          return;
+        if (afterTransition && finished !== undefined) {
+          const scheduleRestore = () => schedule(restoreDestination, token);
+          void finished.then(scheduleRestore, scheduleRestore);
+        } else {
+          restoreDestination();
         }
-
-        // Load/replace retain current position when no hash target is provided.
-        awaitingRestoration = false;
       };
-      if (ready === undefined) apply();
-      else void Promise.resolve(ready).then(apply, () => {
+
+      pendingRestore = transition => {
+        finished = transition;
+        if (ready !== undefined && isRenderReady(ready)) {
+          waiting = false;
+        }
+        apply();
+      };
+      if (ready === undefined) schedule(apply, token);
+      else void Promise.resolve(ready).then(() => {
+        waiting = false;
+        schedule(apply, token);
+      }, () => {
         if (token === generation) cancelRestore();
       });
     },
@@ -390,6 +461,7 @@ export function createScrollCoordinator(
 
       if (win !== undefined) {
         win.addEventListener('scroll', onScroll, { passive: true });
+        win.addEventListener('scrollend', onScrollEnd);
         win.addEventListener('pagehide', onPageHide);
         // User intent takes precedence over a target appearing much later.
         win.addEventListener('wheel', onWheel, { passive: true });
@@ -423,6 +495,7 @@ export function createScrollCoordinator(
 
         if (win !== undefined) {
           win.removeEventListener('scroll', onScroll);
+          win.removeEventListener('scrollend', onScrollEnd);
           win.removeEventListener('pagehide', onPageHide);
           win.removeEventListener('wheel', onWheel);
           win.removeEventListener('touchstart', cancelRestore);

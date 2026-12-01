@@ -492,6 +492,69 @@ Auwla puts the page where you'd expect it after you navigate:
   even if it only appears once its data loads.
 - If you scroll while a page is still loading, Auwla leaves you where you are.
 
+### Choose a scroll policy for a section
+
+Wrap the routes you want to control in `ScrollRestoration`. The closest
+wrapper around the destination page provides the policy. The wrapper scrolls
+the browser viewport and adds no layout element.
+
+```tsx
+import { ScrollRestoration } from '@auwla/router';
+import { About, Docs, Home } from './pages.auwla';
+
+export function App() {
+  return (
+    <ScrollRestoration policy="top">
+      <main>
+        <Home route="/" />
+        <About route="/about" />
+
+        <ScrollRestoration route="/docs" policy="default">
+          <Docs />
+        </ScrollRestoration>
+      </main>
+    </ScrollRestoration>
+  );
+}
+```
+
+Returning to About starts at the top, including with Back and Forward.
+Returning to a docs page uses the usual saved position. The root policy also
+applies when you leave the docs for another section.
+
+| Policy | Behavior |
+| --- | --- |
+| `'default'` | Use the usual saved positions and heading links. |
+| `'top'` | Start at the top on every visit. Explicit heading links still jump to the heading. |
+| `'preserve'` | Leave the viewport where it is. The router skips its automatic scroll, including heading jumps. |
+
+### Choose when to scroll during a transition
+
+A policy can be a function of `type`, the destination `url`, and whether a
+view `transition` started. This page group scrolls smoothly to the top after
+a link's animation and otherwise uses the usual restoration.
+
+```tsx
+import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
+
+function restoreScroll({ type, transition }: ScrollContext): ScrollDecision {
+  if (type === 'push' && transition) {
+    return { position: 'top', behavior: 'smooth', timing: 'after-transition' };
+  }
+
+  return 'default';
+}
+
+<ScrollRestoration policy={restoreScroll}>
+  <AppPages />
+</ScrollRestoration>
+```
+
+By default the router moves to the destination position before the browser
+captures the incoming view, once that view is ready. If it is still loading,
+restoration waits for its content. `after-transition` waits for the animation
+to finish, and reduced-motion preferences make smooth scrolling instant.
+
 ## Pages load when they're needed
 
 A component that you import only to show at a route is split into its own file

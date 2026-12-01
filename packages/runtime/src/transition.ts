@@ -88,7 +88,11 @@ function applyName(region: Region, owner: object, touched: Set<HTMLElement>): vo
 }
 
 /** Prepare before the browser captures the old view, then write inside its callback. */
-function start(update: () => void, select: () => readonly Region[]): Promise<void> | undefined {
+function start(
+  update: () => void,
+  select: () => readonly Region[],
+  beforeCapture?: (finished: Promise<void>) => void,
+): Promise<void> | undefined {
   const runtime = getActiveApplicationRuntime();
   const environment = getActiveEnvironment();
   if (environment.mode.startsWith('server-')) {
@@ -127,6 +131,7 @@ function start(update: () => void, select: () => readonly Region[]): Promise<voi
     update();
     commit();
     if (active.get(document) === transition) {
+      beforeCapture?.(transition.finished);
       capture();
     }
   }));
@@ -167,6 +172,7 @@ function transitionRoute<T>(
   to: TransitionLocation,
   publish: () => T,
   isCurrent: () => boolean,
+  beforeCapture: (finished: Promise<void>) => void,
 ): Promise<T> | undefined {
   const mounted = regions().items;
 
@@ -201,7 +207,11 @@ function transitionRoute<T>(
     if (isCurrent()) {
       committed = { value: publish() };
     }
-  }, select);
+  }, select, finished => {
+    if (committed !== undefined && isCurrent()) {
+      beforeCapture(finished);
+    }
+  });
 
   return transition?.then(() => {
     if (committed === undefined) {

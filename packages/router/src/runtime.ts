@@ -16,6 +16,7 @@ import { createWaiting } from './waiting';
 import { registerRouteControlContext, type RouteControlContext,
   type PreparedRouteNavigation, type RouteNavigationPreparation, type PreparedRouteMatches } from './control-context';
 import { collectRenderReadiness, readRouteTransition } from '@auwla/runtime';
+import { readScrollPolicy } from './scroll-policy';
 import { hasRoutedPreparations, prepareRoutedMatches } from './preparation-capability';
 import {
   RouteHistoryCommittedUpdateError,
@@ -205,6 +206,7 @@ export function createRouteRuntime(
     window: typeof window === 'undefined' ? undefined : window,
     document: typeof document === 'undefined' ? undefined : document,
     history: environment.history,
+    policy: () => readScrollPolicy(matches),
   });
   // A connected browser runtime says each new page's title to screen readers (`announce.ts`).
   const pageAnnouncer = createPageAnnouncer(typeof document === 'undefined' ? undefined : document);
@@ -807,7 +809,14 @@ export function createRouteRuntime(
     }
 
     const { navigation, redirects } = prepared;
-    const transition = animate(navigation.from, navigation.to, publish, () => !disposed && navigationId === navigation.id);
+    const before = locationRevision;
+    const transition = animate(navigation.from, navigation.to, publish,
+      () => !disposed && navigationId === navigation.id,
+      finished => {
+        if (locationRevision !== before && url.href === prepared.next.href) {
+          scrollCoordinator.beforeTransitionCapture(finished);
+        }
+      });
     if (transition === undefined) {
       return publish();
     }

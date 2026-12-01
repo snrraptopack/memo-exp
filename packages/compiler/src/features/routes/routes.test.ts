@@ -8,6 +8,28 @@ import { compileModules } from '../../pipeline';
 const compile = (source: string, modules: Record<string, string> = {}) => compileModules({ ...modules, './App.tsx': source }, {});
 
 describe('what a program with routes compiles to', () => {
+  it('emits destination markers only when a scroll wrapper is imported', () => {
+    const app = `export function App() { return <main><article route="/docs">Docs</article></main>; }`;
+    expect(compile(app)['./App.tsx']).not.toContain('scrollRoute');
+
+    const output = compile(`
+      import { ScrollRestoration as Restore } from '@auwla/router';
+      export function App() {
+        return <Restore policy="top"><main><article route="/docs">Docs</article></main></Restore>;
+      }
+    `)['./App.tsx'];
+    expect(output).toContain('scrollRoute');
+    expect(output).toContain('fullPattern: "/docs"');
+
+    const namespace = compile(`
+      import * as Router from '@auwla/router';
+      export function App() {
+        return <Router.ScrollRestoration policy="top"><main route="/">Home</main></Router.ScrollRestoration>;
+      }
+    `)['./App.tsx'];
+    expect(namespace).toContain('scrollRoute');
+  });
+
   it('installs one route table, in the module of the component nothing calls', () => {
     const output = compile(
       `import { Docs } from './docs'; export function App() { return <main route="/"><Docs /></main>; }`,

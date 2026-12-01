@@ -7,9 +7,10 @@
  * a program without routes is analyzed once.
  */
 import type { ParsedModule } from '../../core/parse';
+import { is } from 'yuku/utils';
 import { composeOrigins } from '../../core/parse/text-edits';
-import type { Resolved } from '../../core/resolve';
-import { pathOf } from '../../core/syntax';
+import type { Module, Resolved } from '../../core/resolve';
+import { findAll, pathOf } from '../../core/syntax';
 import type { CompileModulesOptions } from '../../options';
 import { programComponents } from '../../core/graph/classify';
 import { collectRoutes, mayHaveRoutes } from './collect';
@@ -38,6 +39,30 @@ export interface RoutedProgram {
   readonly patterns: readonly string[];
 }
 
+function importsScrollRestoration(module: Module): boolean {
+  return module.program.body.some(statement => {
+    if (is.ExportNamedDeclaration(statement) && statement.source?.value === '@auwla/router') {
+      return statement.specifiers.some(specifier =>
+        is.Identifier(specifier.local) && specifier.local.name === 'ScrollRestoration');
+    }
+
+    if (!is.ImportDeclaration(statement) || statement.source.value !== '@auwla/router') {
+      return false;
+    }
+
+    return statement.specifiers.some(specifier => {
+      if (is.ImportSpecifier(specifier)) {
+        return is.Identifier(specifier.imported) && specifier.imported.name === 'ScrollRestoration';
+      }
+      if (is.ImportNamespaceSpecifier(specifier)) {
+        return findAll(module.program, 'JSXMemberExpression').some(tag =>
+          is.JSXIdentifier(tag.object) && tag.object.name === specifier.local.name && tag.property.name === 'ScrollRestoration');
+      }
+      return false;
+    });
+  });
+}
+
 /** The modules with their routes lowered, or null when the program has none. */
 export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved, options: CompileModulesOptions): RoutedProgram | null {
   if (!resolved.modules.some((entry) => mayHaveRoutes(entry.module.source))) return null;
@@ -51,7 +76,9 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
   const graph = buildRouteGraph(collected);
   const links = collected.flatMap((entry) => entry.links);
   const splits = planRouteSplits(graph, resolved.modules, options);
-  const lowered = lowerRouteModules(graph, links, resolved.modules.map((entry) => entry.module), splits, options);
+  const modulesForLowering = resolved.modules.map((entry) => entry.module);
+  const scrollScopes = modulesForLowering.some(importsScrollRestoration);
+  const lowered = lowerRouteModules(graph, links, modulesForLowering, splits, options, scrollScopes);
 
   const modules = parsed.map((input) => {
     const entry = resolved.modules.find((candidate) => candidate.path === input.path);
