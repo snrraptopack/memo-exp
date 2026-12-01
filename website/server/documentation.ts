@@ -1,6 +1,8 @@
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 import { posix } from 'node:path';
+import derivedCounterSource from '../src/docs/DerivedCounter.auwla?raw';
+import derivedExampleSource from '../src/docs/DerivedExample.auwla.md?raw';
 import { loadSyntaxHighlighter } from './syntax';
 
 const root = '../../docs-next/';
@@ -11,6 +13,9 @@ const files = import.meta.glob<string>('../../docs-next/**/*.md', {
 });
 
 const markdown = new MarkdownIt({ html: false });
+const derivedExampleFile = 'state-and-derived.md';
+const derivedExampleIntro = '\n\n## Try a derived value\n\n' +
+  'Increase the count to see the doubled value follow it. The component starts at 2, so the first doubled value is 4.\n';
 
 for (const rule of ['fence', 'code_block'] as const) {
   const renderCode = markdown.renderer.rules[rule]!;
@@ -81,7 +86,7 @@ function resolveLink(file: string, href: string) {
 }
 
 function readDocument(path: string, source: string) {
-  const tokens = markdown.parse(source, {});
+  const tokens = markdown.parse(path === derivedExampleFile ? source + derivedExampleIntro : source, {});
   const slugger = new GithubSlugger();
   const headings: { id: string; title: string }[] = [];
   let title = '';
@@ -243,6 +248,20 @@ export function getDocumentationNavigation() {
   return navigation;
 }
 
+function renderExampleFile(name: string, source: string, options: typeof markdown.options, omitStyles = false) {
+  const text = source.replace(/\r\n/g, '\n');
+  // An example can opt out of showing the standalone CSS at the end of its file.
+  const code = omitStyles ? text.replace(/\n\n<style>\n(?:(?!\n<\/style>).)*\n<\/style>\s*$/s, '\n') : text;
+  const tokens = markdown.parse('```auwla\n```\n', {});
+  tokens[0]!.content = code;
+
+  return {
+    name,
+    html: markdown.renderer.render(tokens, options, {}),
+    stylesOmitted: code !== text,
+  };
+}
+
 export async function getDocument(pathname: string) {
   const path = pathname.replace(/\/$/, '');
   const document = documents.get(path);
@@ -251,12 +270,18 @@ export async function getDocument(pathname: string) {
   }
 
   const highlight = await loadSyntaxHighlighter();
+  const options = { ...markdown.options, highlight };
   const index = pages.findIndex(page => page.path === path);
+  const exampleFiles = path === docsPath(derivedExampleFile) ? [
+    renderExampleFile('DerivedCounter.auwla', derivedCounterSource, options, true),
+    renderExampleFile('DerivedExample.auwla.md', derivedExampleSource, options),
+  ] : undefined;
 
   return {
     title: document.title,
     headings: document.headings,
-    html: markdown.renderer.render(document.tokens, { ...markdown.options, highlight }, {}),
+    html: markdown.renderer.render(document.tokens, options, {}),
+    exampleFiles,
     previous: index > 0 ? pages[index - 1] : undefined,
     next: index >= 0 ? pages[index + 1] : undefined,
   };
