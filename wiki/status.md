@@ -4,7 +4,8 @@ Last updated: 2026-12-01.
 
 `ScrollRestoration` selects a viewport policy for the destination route.
 View transitions restore the ready destination's offset before the new
-capture by default. See [routes](compiler/routes.md#scroll-policy-around-a-destination).
+capture by default. A policy can delay restoration from readiness or
+the end of the transition. See [routes](compiler/routes.md#scroll-policy-around-a-destination).
 
 Named view transitions can wrap a route region or an explicit local update.
 Browser captures start around publication of the prepared route so user CSS

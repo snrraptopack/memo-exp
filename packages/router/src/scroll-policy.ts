@@ -11,6 +11,8 @@ export type ScrollDecision = 'default' | 'top' | 'preserve' | {
   readonly position?: 'default' | 'top';
   readonly behavior?: 'instant' | 'smooth';
   readonly timing?: 'before-transition' | 'after-transition';
+  /** Milliseconds to wait from readiness or the end of the view transition. */
+  readonly delay?: number;
 };
 
 export type ScrollPolicy = ScrollDecision | ((context: ScrollContext) => ScrollDecision);
