@@ -1,4 +1,4 @@
-import { route, subscribeNavigation } from '@auwla/router';
+import { redirectRoute, route, subscribeNavigation } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { getDocsNavigation, getDocsPage } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
@@ -101,15 +101,20 @@ function OnThisPage({ headings }: { headings: Heading[] }) {
 
 function DocPage() {
   const document = $routed(({ url, routeState }) => {
-    const path = url.pathname.replace(/\/$/, '');
-    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
-    if (cached) {
-      return cached;
+    const pathname = url.pathname.replace(/\/$/, '');
+    let path = pathname.replace(/\.md$/, '');
+    if (path === '/docs/README') {
+      path = '/docs';
     }
 
-    const page = getDocsPage(path);
+    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
+    const page = cached ?? getDocsPage(path);
     if (page === null) {
       return new Response(null, { status: 404 });
+    }
+
+    if (path !== pathname) {
+      return redirectRoute(path + url.search + url.hash, { replace: true });
     }
 
     routeState[path] = page;
