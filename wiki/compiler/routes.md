@@ -362,8 +362,10 @@ coordinator a chance to run the pending restore. `isRenderReady` distinguishes a
 synchronous commit that already happened from a region still waiting for data.
 Scroll applies once, before capture when the DOM is ready, and otherwise waits
 for render readiness. An `after-transition` policy waits for the browser's
-finish promise. New navigation or user input cancels obsolete work. The
-Navigation API retargets the pending restore to the committed history key.
+finish promise. A `delay` begins at the chosen phase, and its timer shares
+the cancellation path with scheduled frames. New navigation or user input
+cancels obsolete work. The Navigation API retargets the pending restore
+to the committed history key.
 
 Focused tests are in `packages/router/tests/scroll.test.ts`. The built browser
 test records the scroll position inside the native update callback and covers

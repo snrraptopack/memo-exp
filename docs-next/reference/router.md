@@ -133,7 +133,9 @@ The context supplies the destination `url`, the navigation `type` (`'load'`,
 `'push'`, `'replace'`, or `'pop'`), and a `transition` boolean.
 
 An object can set `position` (`'default'` or `'top'`), `behavior` (`'instant'`
-or `'smooth'`), and `timing` (`'before-transition'` or `'after-transition'`).
+or `'smooth'`), `timing` (`'before-transition'` or `'after-transition'`), and
+`delay` in milliseconds. The delay starts when the animation finishes with
+`'after-transition'`, or when the destination content is ready otherwise.
 See [Scroll position](../routing.md#scroll-position) for nested policies and
 examples.
 

@@ -112,7 +112,7 @@ export function createScrollCoordinator(
   let generation = 0;
   let pendingRestore: ((finished: Promise<void>) => void) | undefined;
   let smoothing = false;
-  const restoreFrames = new Map<number, boolean>();
+  const scheduledRestores = new Set<() => void>();
   let hashObserver: MutationObserver | null = null;
   let disconnectListeners: (() => void) | null = null;
 
@@ -125,28 +125,41 @@ export function createScrollCoordinator(
       const { x, y } = currentPosition();
       win.scrollTo({ left: x, top: y, behavior: 'instant' });
     }
-    for (const [handle, animationFrame] of restoreFrames) {
-      if (animationFrame) win?.cancelAnimationFrame?.(handle);
-      else clearTimeout(handle);
+    for (const cancel of scheduledRestores) {
+      cancel();
     }
-    restoreFrames.clear();
+    scheduledRestores.clear();
     hashObserver?.disconnect();
     hashObserver = null;
   }
 
-  function schedule(fn: () => void, token: number): void {
-    if (win === undefined || disposed || token !== generation) return;
+  function schedule(fn: () => void, token: number, delay = 0): void {
+    if (win === undefined || disposed || token !== generation) {
+      return;
+    }
     let ran = false;
-    let handle = 0;
+    let cancel: (() => void) | undefined;
     const run = () => {
       ran = true;
-      restoreFrames.delete(handle);
-      if (!disposed && token === generation) fn();
+      if (cancel !== undefined) {
+        scheduledRestores.delete(cancel);
+      }
+      if (!disposed && token === generation) {
+        fn();
+      }
     };
-    const animationFrame = typeof win.requestAnimationFrame === 'function';
-    handle = animationFrame ? win.requestAnimationFrame(run) : setTimeout(run, 0) as unknown as number;
+
+    if (delay === 0 && typeof win.requestAnimationFrame === 'function') {
+      const handle = win.requestAnimationFrame(run);
+      cancel = () => win.cancelAnimationFrame?.(handle);
+    } else {
+      const handle = setTimeout(run, delay);
+      cancel = () => clearTimeout(handle);
+    }
     // Test adapters may run synchronously; do not retain a completed handle.
-    if (!ran) restoreFrames.set(handle, animationFrame);
+    if (!ran) {
+      scheduledRestores.add(cancel);
+    }
   }
 
   function currentPosition(): ScrollPosition {
@@ -355,8 +368,10 @@ export function createScrollCoordinator(
         const settings = typeof decision === 'object' ? decision : undefined;
         const top = decision === 'top' || settings?.position === 'top';
         const afterTransition = settings?.timing === 'after-transition';
+        const requestedDelay = settings?.delay ?? 0;
+        const delay = Number.isFinite(requestedDelay) ? Math.min(Math.max(requestedDelay, 0), 2_147_483_647) : 0;
         let behavior = settings?.behavior;
-        if ((finished !== undefined && !afterTransition) || top && behavior === undefined ||
+        if ((finished !== undefined && !afterTransition && delay === 0) || top && behavior === undefined ||
           behavior === 'smooth' && win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
           behavior = 'instant';
         }
@@ -421,9 +436,11 @@ export function createScrollCoordinator(
           }
         };
 
+        const scheduleRestore = () => schedule(restoreDestination, token, delay);
         if (afterTransition && finished !== undefined) {
-          const scheduleRestore = () => schedule(restoreDestination, token);
           void finished.then(scheduleRestore, scheduleRestore);
+        } else if (delay > 0) {
+          scheduleRestore();
         } else {
           restoreDestination();
         }

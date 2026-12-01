@@ -555,6 +555,34 @@ captures the incoming view, once that view is ready. If it is still loading,
 restoration waits for its content. `after-transition` waits for the animation
 to finish, and reduced-motion preferences make smooth scrolling instant.
 
+### Open at the top, then return to the saved position
+
+For a longer pause, set `delay` in milliseconds. With `after-transition`, the
+delay starts when the animation finishes. With the default timing, or when no
+animation runs, it starts once the destination is ready. A delay lets the
+browser capture and show the new view while the scroll is waiting.
+
+This policy puts the incoming page at the top for its transition, waits another
+250 ms, then scrolls to the position Auwla saved when you left. It uses the
+usual behavior for explicit heading links and visits without a transition.
+
+```tsx
+function restoreFromTop({ type, url, transition }: ScrollContext): ScrollDecision {
+  if (!transition || url.hash || (type !== 'push' && type !== 'pop')) {
+    return 'default';
+  }
+
+  window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+  return { behavior: 'smooth', timing: 'after-transition', delay: 250 };
+}
+
+<ScrollRestoration policy={restoreFromTop}>
+  <AppPages />
+</ScrollRestoration>
+```
+
+A new navigation, wheel scroll, touch, or scroll key cancels the waiting restore.
+
 ## Pages load when they're needed
 
 A component that you import only to show at a route is split into its own file

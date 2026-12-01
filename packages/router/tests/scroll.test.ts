@@ -11,6 +11,7 @@ describe('scroll restoration coordinator', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.replaceChildren();
   });
@@ -152,6 +153,50 @@ describe('scroll restoration coordinator', () => {
     await Promise.resolve();
     frames.flush();
     expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'smooth' });
+    coordinator.dispose();
+  });
+
+  it('counts the delay from the end of the view transition', async () => {
+    vi.useFakeTimers();
+    const frames = deferredFrames();
+    const motion = Promise.withResolvers<void>();
+    const coordinator = createScrollCoordinator({
+      policy: () => ({ behavior: 'smooth', timing: 'after-transition', delay: 250 }),
+    });
+
+    coordinator.restore(new URL('http://localhost/next'), 'push', 'next');
+    coordinator.beforeTransitionCapture(motion.promise);
+    frames.flush();
+    vi.advanceTimersByTime(500);
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+
+    motion.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(249);
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(frames.scrollTo).toHaveBeenCalledTimes(1);
+    expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'smooth' });
+    coordinator.dispose();
+  });
+
+  it('delays from readiness without a transition and clears the timer on navigation', () => {
+    vi.useFakeTimers();
+    const frames = deferredFrames();
+    const coordinator = createScrollCoordinator({
+      policy: () => ({ position: 'top', timing: 'after-transition', delay: 250 }),
+    });
+
+    coordinator.restore(new URL('http://localhost/first'), 'push', 'first');
+    frames.flush();
+    vi.advanceTimersByTime(200);
+    coordinator.restore(new URL('http://localhost/second'), 'push', 'second');
+    frames.flush();
+    vi.advanceTimersByTime(249);
+    expect(frames.scrollTo).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(frames.scrollTo).toHaveBeenCalledTimes(1);
+    expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'instant' });
     coordinator.dispose();
   });
 
