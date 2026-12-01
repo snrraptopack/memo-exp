@@ -1,0 +1,9 @@
+export function Counter() {
+  let count = 0;
+
+  function increment() {
+    count++;
+  }
+
+  return <button onClick=increment>"Count: {count}"</button>;
+}

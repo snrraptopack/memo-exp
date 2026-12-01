@@ -80,7 +80,8 @@ update; it does not change the browser runtime or emitted programs.
 
 `@auwla/compiler/browser` is a standalone browser ESM entry (`browser.ts`). The
 browser build in `packages/compiler/rolldown.config.ts` selects Yuku's inline
-WASM and bundles the JSX+ language with the compiler analysis it uses. Module
+WASM and bundles the JSX+ and documents languages with the compiler analysis
+they use. Markdown entity decoding selects the worker-safe export. Module
 compilation and artifact collection in `compile-program.ts` are shared with
 `pipeline.ts`. Static HTML planning and delivery remain in the build-tool facade.
 

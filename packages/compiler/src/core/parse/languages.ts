@@ -10,8 +10,7 @@
  * found after parsing is moved back to it too (`authoredError`).
  *
  * A language is plain code: it reads no files and needs no particular runtime. `.auwla`
- * (`packages/jsx-plus`) is built in, as JSX is: every entry point reads it with no option
- * (`built-in.ts`). The `languages` option adds other languages.
+ * and `.auwla.md` are built in (`built-in.ts`). The `languages` option adds other languages.
  */
 import type { SourceLang } from 'yuku';
 import { CompileError, locate } from '../diagnostics';
@@ -54,8 +53,8 @@ export interface SourceStylesheet {
 }
 
 /**
- * The languages a compile reads: the given ones, then each built-in one (`.auwla`, `built-in.ts`)
- * whose extensions none of them owns. A language given for `.auwla` replaces the built-in one.
+ * The languages a compile reads: the given ones, then each built-in whose extensions none of
+ * them owns. A language given for a built-in extension replaces that built-in.
  */
 function readLanguages(given: readonly SourceLanguage[] | undefined): readonly SourceLanguage[] {
   if (given === undefined || given.length === 0) return BUILT_IN_LANGUAGES;
@@ -76,7 +75,7 @@ export function languageOf(path: string, languages: readonly SourceLanguage[] | 
   return readLanguages(languages).find((language) => language.extensions.some((extension) => path.endsWith(extension)));
 }
 
-/** Every extension the languages own, the given ones first, then the built-in ones (`.auwla`). */
+/** Every extension the languages own, the given ones first, then the built-in ones. */
 export function languageExtensions(languages: readonly SourceLanguage[] | undefined): readonly string[] {
   return readLanguages(languages).flatMap((language) => language.extensions);
 }

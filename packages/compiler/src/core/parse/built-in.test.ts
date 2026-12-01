@@ -36,11 +36,11 @@ describe('.auwla is built in', () => {
 
   it('another language is added before it, and one given for .auwla replaces it', () => {
     const other: SourceLanguage = { extensions: ['.other'], toTsx: (text) => ({ code: text, origin: {} as never }) };
-    expect(languageExtensions(undefined)).toEqual(['.auwla']);
-    expect(languageExtensions([other])).toEqual(['.other', '.auwla']);
+    expect(languageExtensions(undefined)).toEqual(['.auwla', '.auwla.md']);
+    expect(languageExtensions([other])).toEqual(['.other', '.auwla', '.auwla.md']);
 
     const own: SourceLanguage = { extensions: ['.auwla'], toTsx: (text) => ({ code: text, origin: {} as never }) };
     expect(languageOf('./App.auwla', [own])).toBe(own);
-    expect(languageExtensions([own])).toEqual(['.auwla']);
+    expect(languageExtensions([own])).toEqual(['.auwla', '.auwla.md']);
   });
 });

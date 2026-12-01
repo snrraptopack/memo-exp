@@ -83,8 +83,8 @@ inside the compiler or a new list implementation.
 | --- | --- |
 | `index.ts` | `parseModule(path, source, languages)`: language from the path (`langFromPath`), or the TSX a source language gives; syntax errors as `CompileError` with line and column in the authored text, JSX detection |
 | `languages.ts` | source languages: authoring syntaxes that become TSX first (below) |
-| `built-in.ts` | `.auwla`, read with no option: JSX+'s language, loaded at the first `.auwla` module |
-| `built-in-browser.ts` | The same `.auwla` language imported as ESM in the browser bundle |
+| `built-in.ts` | `.auwla` and `.auwla.md`, loaded on first use through the same source-language hook |
+| `built-in-browser.ts` | The same languages imported as ESM in the browser bundle |
 | `built-in.test.ts` | `.auwla` with no option through `compileModules` and a project, an extensionless import, an authored error, given languages |
 | `languages.test.ts` | a toy language through compiling, imports, errors, source maps and a project |
 | `lower-typescript.ts` | lowers `enum` (numbered members, reverse mapping, member names in initializers, `const enum`; `declare enum` removed) and constructor parameter properties, as `tsc` emits them, by editing the text. A member maps back unless its value is a string, which includes `B = A`, `E.A` and `A + 'x'` over a string member. Members are kept per enum, by scope and name, so two enums `E` in different namespaces or blocks stay apart, and merged declarations of one enum share names and string members |
@@ -106,8 +106,9 @@ Source languages are authoring syntaxes that become TSX before the compiler read
 `.auwla` (`packages/jsx-plus`) is built in, as JSX is (`built-in.ts`; the user, 2026-11-16: "the
 compiler already knows auwla"). Every entry point and tool reads it with no import and no option,
 because the only two functions that find a module's language, `languageOf` and
-`languageExtensions`, include it. No tool adds it itself, so none can drift. The `languages`
-option adds other languages, ahead of the built-in one; a language given for `.auwla` replaces it.
+`languageExtensions`, include it. They also include `.auwla.md` (`@auwla/documents`,
+[documents architecture](../../wiki3/architecture.md)). The compiler project discovers and
+rebuilds both formats through these lookups. The `languages` option adds or overrides frontends.
 
 In the Node and Bun builds, JSX+ is loaded the first time a `.auwla` module is read (`createRequire`).
 JSX+ uses the compiler's `analysis` entry and its errors extend `CompileError`, so a load-time

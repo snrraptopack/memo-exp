@@ -3,10 +3,8 @@
  * (their imports leave out the extension). Bun keeps loading `src/` directly, through the `bun`
  * export condition (`package.json`), so tests, previews and the editor need no build.
  *
- * Two entries share one copy of the language: the root (`index.ts`) and `./language`, which
- * the compiler's project layer imports to read `.auwla` by default
- * (`compiler/src/project/languages.ts`). The editor and checking entries are bundled by the
- * editor extension itself.
+ * The root, `./language`, and `./document-syntax` share one copy of the JSX+ readers.
+ * The editor and checking entries are bundled by the editor extension itself.
  *
  * `mapper` is the content mapper TypeScript starts for `.auwla` files (`package.json`,
  * `typescript.contentMapper`): in the editor and for `tsc --runExternalCode`. It runs under Node,
@@ -20,6 +18,7 @@ export default defineConfig({
   input: {
     index: './src/index.ts',
     language: './src/language.ts',
+    'document-syntax': './src/document-syntax.ts',
     mapper: './src/mapper/server.ts',
   },
   platform: 'node',

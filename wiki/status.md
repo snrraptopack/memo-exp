@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-01.
 
+The compiler project recognizes `.auwla.md` through `@auwla/documents`. The
+source language feeds the same pipeline on Node, Bun, and browser workers.
+See [documents status](../wiki3/status.md) for the supported draft profile.
+
 The compiler's general type check keeps the Cloudflare `Element` augmentation
 in the separate Worker JSX project. Source tracking and derivation share form
 callback recognition through the core graph, and the structure check passes.

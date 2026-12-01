@@ -1,14 +1,18 @@
 # Status
 
-Updated: 2026-11-16. Branch: `compiler-rewrite`.
+Updated: 2026-12-01. Branch: `compiler-rewrite`.
 
 ## Where it stands
 
-- Architecture proposed ([architecture.md](architecture.md)); spec revision 1 drafted
-  ([spec/](spec/README.md)) with 11 emit and 8 diagnostic fixtures. Nothing is implemented.
-- Accepted: the `.auwla.md` extension (DOC-01) and a wiki of its own (DOC-02).
-- Waiting on the user ([decisions](decisions.md#open)): the micromark dependencies, the brace
-  rule, metadata, the comment form.
+- `@auwla/documents` implements [spec revision 2](spec/README.md). The compiler
+  recognizes `.auwla.md` through the same registry its project, Bun plugin, Vite
+  adapter, and browser compiler use.
+- Documents compile Markdown and GFM through Auwla's native JSX path. Imports,
+  exports, inline values, block and inline components, headings, and authored
+  positions are covered by the package fixtures. A prose-only document yields
+  initial HTML through a compiler project.
+- `bun run example:documents` opens the interactive guide in `examples/documents`.
+- The brace, metadata, and comment forms remain draft choices for release.
 
 ## Evidence so far
 
@@ -32,5 +36,7 @@ Scratch tests in `tests/fixtures/out/perf/` (ignored), 2026-11-16:
 
 ## Next
 
-Slice 1 needs the user's answers to the [open decisions](decisions.md#open); slice 2 waits on
-the dependency approval.
+The [open decisions](decisions.md#open) describe choices for release. The type
+mapper, editor highlighting, and code-fence highlighting are later slices.
+Reference links and footnotes in nested component bodies need shared document
+scope. The current body parser resolves them within its own Markdown fragment.

@@ -21,6 +21,8 @@ export default function Guide() {
   `getting-started.auwla.md` → `GettingStarted`. The name is the file name before `.auwla.md`,
   split on `-`, `_`, `.` and spaces, each part capitalized. A name that would not start
   with a letter gets a `Document` prefix (`01-intro` → `Document01Intro`).
+  If a module binding already uses that name, the generated component picks an
+  available name. An authored default export conflicts with the component and is `JPD1009`.
 - **`headings`** is generated (S-HEADINGS). An authored export named `headings` is `JPD1008`.
 - **`meta`** is authored, not generated. **Provisional** (decision 3).
 - A document's default export may be imported by `.auwla`, `.tsx` or another document, and
@@ -71,9 +73,10 @@ of the document's fragment or of its element. A comment produces nothing.
 ## Headings (S-HEADINGS)
 
 Every heading gets an `id`, the slug of its text content: lower-cased, characters other than
-letters, digits, spaces and `-` removed, spaces turned into `-`. A repeated slug gets `-1`,
-`-2`, … in document order. A heading's text is its static text; an interpolation inside a
-heading contributes nothing to the slug, so slugs never change at run time.
+letters, digits, spaces and `-` removed, spaces turned into `-`. Use `section` when there is
+no static text to slug. A repeated slug uses the next available suffix (`-1`, `-2`, …) in
+document order. A heading's text is its static text; an interpolation inside a heading
+contributes nothing to the slug, so slugs never change at run time.
 
 `headings` lists every heading in document order: `{ depth, id, text }`, with `text` the same
 static text the slug was made from.

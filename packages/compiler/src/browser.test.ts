@@ -27,10 +27,23 @@ const files = {
     }
   `,
   './App.auwla': `
+    import Guide from './Guide.auwla.md';
+
+    export function App() {
+      return <main><Guide /></main>;
+    }
+  `,
+  './Guide.auwla.md': `import { Counter } from './Counter.auwla';
+
+# Browser guide &copy;
+
+<Counter />
+`,
+  './Counter.auwla': `
     import { next, double } from './steps';
     import { Total } from './Total.tsx';
 
-    export function App() {
+    export function Counter() {
       let count = 0;
       const total = double(count);
 
@@ -39,10 +52,10 @@ const files = {
       }
 
       return (
-        <main>
+        <section>
           <button class="increment" onClick=increment>"Count: {count}"</button>
           <Total value={total} />
-        </main>
+        </section>
       );
     }
 
@@ -57,6 +70,8 @@ const invalidFiles = {
   return <p><strong>"Hello"</p>;
 }`,
 };
+
+const invalidDocument = { './Bad.auwla.md': '# Guide\n\n<Counter>\n' };
 
 const workerSource = `
   import { compileModules } from '/browser.js';
@@ -135,7 +150,7 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
   browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'], headless: true });
   const page = await browser.newPage();
   await page.goto(host.url.href);
-  const { failed, built } = await page.evaluate(async ({ invalidFiles, files }) => {
+  const { failed, documentError, built } = await page.evaluate(async ({ invalidFiles, invalidDocument, files }) => {
     const worker = new Worker('/worker.js', { type: 'module' });
 
     function compile(input: Record<string, string>) {
@@ -154,10 +169,11 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
     }
 
     const failed = await compile(invalidFiles);
+    const documentError = await compile(invalidDocument);
     const built = await compile(files);
     worker.terminate();
-    return { failed, built };
-  }, { invalidFiles, files });
+    return { failed, documentError, built };
+  }, { invalidFiles, invalidDocument, files });
 
   const expectedError = await Promise.resolve().then(() => compileModulesDetailed(invalidFiles)).then(
     () => { throw new Error('The invalid fixture compiled'); },
@@ -167,6 +183,9 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
   const error = expectedError as CompileError;
   expect(failed).toEqual({ ok: false, diagnostics: [{
     message: error.message, reason: error.reason, path: './App.auwla', line: 2, column: error.column, code: 'JPX1001',
+  }] });
+  expect(documentError).toMatchObject({ ok: false, diagnostics: [{
+    path: './Bad.auwla.md', line: 3, column: 1, code: 'JPD1001',
   }] });
 
   if (!built.ok) {
@@ -178,10 +197,12 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
   expect(built.css).toEqual(expected.css);
   expect(built.maps).toEqual(expected.maps);
   expect(built.maps?.['./App.auwla']?.sourcesContent).toEqual([files['./App.auwla']]);
+  expect(built.maps?.['./Guide.auwla.md']?.sourcesContent).toEqual([files['./Guide.auwla.md']]);
 
   artifacts = built;
   await page.goto(new URL('/preview', host.url).href);
   await page.waitForSelector('button.increment', { timeout: 5000 });
+  expect(await page.$eval('h1', heading => heading.textContent)).toBe('Browser guide ©');
   expect(await page.$eval('button.increment', button => getComputedStyle(button).color)).toBe('rgb(10, 20, 30)');
   expect(await page.$eval('output', output => output.textContent)).toBe('0');
   await page.click('button.increment');

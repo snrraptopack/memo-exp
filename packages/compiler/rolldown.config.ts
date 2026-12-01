@@ -32,10 +32,14 @@ export default defineConfig([{
   platform: 'browser',
   transform: { target: 'es2022' },
   resolve: {
+    // The compiler also runs in workers. Markdown entity decoding must use its DOM-free entry.
+    conditionNames: ['worker'],
     alias: {
       // JSX+ and the compiler need the same CompileError and markup analysis in this bundle.
       '@auwla/compiler/analysis': resolve('src/analysis/index.ts'),
       '@auwla/jsx-plus/language': resolve('../jsx-plus/src/language.ts'),
+      '@auwla/jsx-plus/document-syntax': resolve('../jsx-plus/src/document-syntax.ts'),
+      '@auwla/documents': resolve('../documents/src/index.ts'),
     },
   },
   onwarn(warning, defaultHandler) {

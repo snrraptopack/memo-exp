@@ -1,0 +1,15 @@
+export function Counter({ start }: { start: number }) {
+  let count = start;
+  const double = count * 2;
+
+  function increment() {
+    count++;
+  }
+
+  return (
+    <section>
+      <button onClick=increment>"Count: {count}"</button>
+      <p>"Double: {double}"</p>
+    </section>
+  );
+}
