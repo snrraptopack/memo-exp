@@ -87,3 +87,39 @@ mount('root', Guide);`,
     kind: 'html', html: '<h1 id="edited-guide">Edited guide</h1>',
   });
 });
+
+it('resolves references and numbers footnotes across nested component bodies', () => {
+  const source = [
+    '[Inside][nested] uses a definition from its child. Here is a note[^inner].', '',
+    '<Callout>', '',
+    '[Guide][docs] and a second note[^outer]. Repeat[^inner].', '',
+    '[nested]: /inside', '',
+    '[^inner]: **From inside.**', '',
+    '</Callout>', '',
+    '[docs]: /docs', '',
+    '[^outer]: From outside.', '',
+    '```md', '[docs]: /fixture',
+  ].join('\n');
+  const { code } = normalizeDocument(source);
+  expect(code).toContain('<a href="/inside">Inside</a>');
+  expect(code).toContain('<a href="/docs">Guide</a>');
+  expect(code).toContain('id="user-content-fnref-inner"');
+  expect(code).toContain('id="user-content-fnref-inner-2"');
+  expect(code.match(/class="footnotes"/g)).toHaveLength(1);
+  expect(code.indexOf('From inside.')).toBeLessThan(code.indexOf('From outside.'));
+  expect(code).toContain('{"[docs]: /fixture\\n"}');
+});
+
+it('keeps the document extension on the generated companion for namespace imports', () => {
+  const { output } = compileModulesDetailed({
+    './App.tsx': `import * as Guide from './Guide.auwla.md';
+export function App() { return <button onClick={Guide.increment}>{Guide.count}</button>; }`,
+    './Guide.auwla.md': `export let count = 0;
+export function increment() { count++; }
+
+# Guide`,
+  });
+  expect(output['./Guide.aw.auwla.md']).toBeDefined();
+  expect(output['./App.tsx']).toContain('./Guide.aw.auwla.md');
+  expect(isSourcePath('./Guide.aw.auwla.md')).toBe(true);
+});

@@ -230,6 +230,7 @@
       "name": "auwla-website",
       "dependencies": {
         "@auwla/data": "workspace:*",
+        "@auwla/documents": "workspace:*",
         "@auwla/jsx-plus": "workspace:*",
         "@auwla/router": "workspace:*",
         "@auwla/runtime": "workspace:*",

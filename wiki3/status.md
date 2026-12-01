@@ -12,6 +12,13 @@ Updated: 2026-12-01. Branch: `compiler-rewrite`.
   positions are covered by the package fixtures. A prose-only document yields
   initial HTML through a compiler project.
 - `bun run example:documents` opens the interactive guide in `examples/documents`.
+- The TypeScript 7 content mapper checks document imports, exports and embedded
+  component props, with diagnostics mapped to the authored Markdown.
+- Link definitions and footnotes share one scope across Markdown component bodies.
+- Plain-paragraph text edits keep mounted components and their state when the
+  rest of the compiled document is equivalent.
+- The State and derived values guide has a compiled `.auwla.md` example at
+  `website/src/docs/DerivedExample.auwla.md`.
 - The brace, metadata, and comment forms remain draft choices for release.
 
 ## Evidence so far
@@ -36,7 +43,6 @@ Scratch tests in `tests/fixtures/out/perf/` (ignored), 2026-11-16:
 
 ## Next
 
-The [open decisions](decisions.md#open) describe choices for release. The type
-mapper, editor highlighting, and code-fence highlighting are later slices.
-Reference links and footnotes in nested component bodies need shared document
-scope. The current body parser resolves them within its own Markdown fragment.
+The [open decisions](decisions.md#open) describe choices for release. Markdown
+editor highlighting, recovery for incomplete documents, and code-fence
+highlighting are later slices.

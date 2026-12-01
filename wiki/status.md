@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-01.
 
+The `.auwla.md` mapper checks authored TypeScript spans, and Markdown reference
+links and footnotes share a document scope. Plain prose edits can keep embedded
+components mounted. The docs site pilots the format in State and derived values.
+
 The compiler project recognizes `.auwla.md` through `@auwla/documents`. The
 source language feeds the same pipeline on Node, Bun, and browser workers.
 See [documents status](../wiki3/status.md) for the supported draft profile.

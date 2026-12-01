@@ -19,6 +19,7 @@ export default defineConfig({
     index: './src/index.ts',
     language: './src/language.ts',
     'document-syntax': './src/document-syntax.ts',
+    'mapper-transport': './src/mapper/transport.ts',
     mapper: './src/mapper/server.ts',
   },
   platform: 'node',

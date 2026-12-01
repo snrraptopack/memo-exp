@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "files": ["Syntax.auwla.md"]
+}

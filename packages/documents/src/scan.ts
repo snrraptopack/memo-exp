@@ -73,7 +73,7 @@ function markdownRanges(source: string) {
         break;
     }
 
-    if ('children' in node) {
+    if ('children' in node && node.children) {
       for (const child of node.children) {
         visit(child);
       }
@@ -93,6 +93,7 @@ export function scanDocument(source: string, filename: string) {
   const { literal, containers } = markdownRanges(source);
   const declarations: Piece[] = [];
   const bindings = new Set<string>();
+  let hasExports = false;
   const input = source.replace(/\r\n|\r/g, (line) => line.length === 2 ? ' \n' : '\n');
 
   function readModule(start: number): Region {
@@ -109,8 +110,10 @@ export function scanDocument(source: string, filename: string) {
       switch (statement.type) {
         case 'ImportDeclaration':
         case 'TSImportEqualsDeclaration':
+          break;
         case 'ExportNamedDeclaration':
         case 'ExportAllDeclaration':
+          hasExports = true;
           break;
         case 'ExportDefaultDeclaration':
         case 'TSExportAssignment':
@@ -230,5 +233,5 @@ export function scanDocument(source: string, filename: string) {
   }
 
   const body = readSection(0);
-  return { body, declarations, bindings };
+  return { body, declarations, bindings, hasExports };
 }

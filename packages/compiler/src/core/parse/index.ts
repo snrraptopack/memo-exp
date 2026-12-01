@@ -9,7 +9,7 @@
 import { parse, type SourceLang } from 'yuku';
 import { findAll } from '../syntax';
 import { CompileError } from '../diagnostics';
-import { authoredError, moduleText, type SourceLanguage, type SourceStylesheet } from './languages';
+import { authoredError, moduleText, type SourceHotText, type SourceLanguage, type SourceStylesheet } from './languages';
 import { lowerTypeScript, type LoweredRequireImport } from './lower-typescript';
 import { lowerSlotsWithOrigin } from '../../features/slots/lower';
 import { lowerHeadWithOrigin } from '../../features/head/lower';
@@ -18,6 +18,7 @@ import { composeOrigins, UNEDITED, type TextOrigin } from './text-edits';
 export type { LoweredRequireImport } from './lower-typescript';
 
 export interface ParsedModule {
+  readonly hotText?: SourceHotText;
   readonly stylesheet?: SourceStylesheet;
   /** The module's path, as the caller gave it. */
   readonly path: string;
@@ -40,8 +41,8 @@ export interface ParsedModule {
  * `languages`: a module whose extension a source language owns is read as the TSX the language
  * gives (`languages.ts`). `authored` stays the text as written, and `origin` leads back to it.
  */
-export function parseModule(path: string, authored: string, languages?: readonly SourceLanguage[]): ParsedModule {
-  const written = moduleText(path, authored, languages);
+export function parseModule(path: string, authored: string, languages?: readonly SourceLanguage[], hot?: boolean): ParsedModule {
+  const written = moduleText(path, authored, languages, hot);
   const { text, lang } = written;
   const { program, diagnostics } = parse(text, { lang, sourceType: 'module' });
 
@@ -81,6 +82,7 @@ function lowerModule(
   const markup = hasJsx ? lowerMarkup(path, lowered.source) : { text: lowered.source, origin: UNEDITED };
   return {
     ...(written.stylesheet === undefined ? {} : { stylesheet: written.stylesheet }),
+    ...(written.hotText === undefined ? {} : { hotText: written.hotText }),
     path,
     lang,
     authored,

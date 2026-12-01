@@ -26,38 +26,52 @@ function unusedName(name: string, used: ReadonlySet<string>): string {
 
 /** Read Markdown and JSX+ as ordinary TSX with verbatim mappings back to the document. */
 export function normalizeDocument(source: string, filename = './Document.auwla.md') {
-  const { body, declarations, bindings } = scanDocument(source, filename);
-  const { pieces, headings } = emitDocument(source, body);
-  const name = unusedName(documentName(filename), bindings);
-  const headingsName = unusedName('headings', bindings);
-  const headingsCode = headingsName === 'headings'
-    ? `export const headings = ${JSON.stringify(headings)};\n`
-    : `const ${headingsName} = ${JSON.stringify(headings)};\nexport { ${headingsName} as headings };\n`;
+  const { document } = prepareDocument(source, filename, false);
+  return document;
+}
 
-  const output = assemble([
+function prepareDocument(source: string, filename: string, hot: boolean) {
+  const { body, declarations, bindings, hasExports } = scanDocument(source, filename);
+  const name = unusedName(documentName(filename), bindings);
+  const key = `${filename}#${name}`;
+  const { pieces, headings, paragraphs, paragraphPieces } = emitDocument(source, body, hot && !hasExports ? key : undefined);
+  const headingsName = unusedName('headings', bindings);
+  const headingsType = 'readonly { readonly depth: number; readonly id: string; readonly text: string }[]';
+  const headingsDeclaration = `const ${headingsName}: ${headingsType} = ${JSON.stringify(headings)};\n`;
+  const headingsCode = headingsName === 'headings' ? `export ${headingsDeclaration}`
+    : `${headingsDeclaration}export { ${headingsName} as headings };\n`;
+
+  const prefix = [
     ...declarations.flatMap((code) => [code, generated('\n')]),
     generated(`${headingsCode}export default function ${name}() {\n  return <>`),
-    ...pieces,
-    generated('</>;\n}\n'),
-  ]);
-  return { ...output, headings };
+  ];
+  const suffix = generated('</>;\n}\n');
+  const output = assemble([...prefix, ...pieces, suffix]);
+  // Only the string literals of the marked paragraphs may differ between two text edits.
+  const signature = paragraphs.length === 0 ? undefined : assemble([
+    ...prefix, ...pieces.map((piece, index) => paragraphPieces.has(index) ? generated('{""}') : piece), suffix,
+  ]).code;
+  const hotText = signature === undefined ? undefined : { key, signature, paragraphs };
+  return { document: { ...output, headings }, hotText };
 }
 
 type DocumentModule = ReturnType<SourceLanguage['toTsx']>;
 const latest = new Map<string, { text: string; module: DocumentModule }>();
+const latestHot = new Map<string, { text: string; module: DocumentModule }>();
 
 export const documentsSource: SourceLanguage = {
   extensions: ['.auwla.md'],
-  toTsx(source, path) {
-    const known = latest.get(path);
+  toTsx(source, path, hot = false) {
+    const cache = hot ? latestHot : latest;
+    const known = cache.get(path);
     if (known?.text === source) {
       return known.module;
     }
 
-    const { code, mappings } = normalizeDocument(source, path);
-    const module = { code, origin: copiedSpanOrigin(mappings) };
+    const { document: { code, mappings }, hotText } = prepareDocument(source, path, hot);
+    const module = { code, origin: copiedSpanOrigin(mappings), ...(hotText === undefined ? {} : { hotText }) };
     // The project reads imports before it compiles the complete graph.
-    latest.set(path, { text: source, module });
+    cache.set(path, { text: source, module });
     return module;
   },
 };

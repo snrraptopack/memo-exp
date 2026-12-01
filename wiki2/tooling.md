@@ -102,7 +102,7 @@ TypeScript/editor versions and permissions used by the probe.
 | `packages/jsx-plus/tests/checking-projection.test.ts` | Coverage of delegated spans, overlap merging, unmapped scaffolding and lowering fallback |
 | `packages/jsx-plus/src/checking/facts.ts` | Opt-in public compiler inspection and authored fact locations |
 | `packages/jsx-plus/tests/checking-facts.test.ts` | Identity/provenance, mapping fidelity and lowering-coordinate tests |
-| `packages/jsx-plus/src/mapper/server.ts` | JSON-RPC process, UTF-16 negotiation and independent cache lifetimes by project handle |
+| `packages/jsx-plus/src/mapper/server.ts`, `transport.ts` | Lazy JSX+ checker and shared JSON-RPC transport for the JSX+ and documents mappers |
 | `packages/jsx-plus/src/mapper/project.ts` | One latest exact filename/content checking result per open project |
 | `packages/jsx-plus/tests/mapper-cache.test.ts` | Real task-board projections, reuse counts, edits, eviction, parse errors and project isolation |
 | `packages/jsx-plus/package.json` | Mapper manifest and checking export; TypeScript launches `node dist/mapper.js` |

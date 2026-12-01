@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["@auwla/jsx-plus/types"]
+  },
+  "contentMappers": [
+    { "package": "@auwla/jsx-plus", "extensions": [".auwla"] },
+    { "package": "@auwla/documents", "extensions": [".auwla.md"] }
+  ],
+  "files": ["App.tsx"]
+}
