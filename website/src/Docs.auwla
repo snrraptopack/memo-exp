@@ -2,7 +2,7 @@ import { redirectRoute, route, subscribeNavigation } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { getDocsNavigation, getDocsPage } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
-import DerivedExample, { headings as derivedExampleHeadings } from './docs/DerivedExample.auwla.md';
+import DerivedExample from './docs/DerivedExample.auwla.md';
 
 type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
@@ -100,11 +100,88 @@ function OnThisPage({ headings }: { headings: Heading[] }) {
   );
 }
 
+type ExampleFile = { name: string; html: string; stylesOmitted: boolean };
+
+function DocExampleFiles({ files, id }: { files: ExampleFile[]; id: string }) {
+  let active = 0;
+
+  function moveTab(event: KeyboardEvent) {
+    if (!(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLButtonElement)) {
+      return;
+    }
+
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const current = tabs.indexOf(event.target);
+    if (current < 0) {
+      return;
+    }
+
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = (current + 1) % tabs.length;
+        break;
+      case 'ArrowLeft':
+        next = (current - 1 + tabs.length) % tabs.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    active = next;
+    tabs[next]?.focus();
+  }
+
+  return (
+    <div class="docs-example-files">
+      <div class="docs-example-tabs" role="tablist" aria-label="Example files" onKeyDown={moveTab}>
+        for (const [index, file] of files.entries()) {
+          <button
+            type="button"
+            role="tab"
+            id={id + '-tab-' + index}
+            aria-selected={active === index ? 'true' : 'false'}
+            aria-controls={id + '-file-' + index}
+            tabindex={active === index ? 0 : -1}
+            onClick={() => {
+              active = index;
+            }}
+          >
+            file.name
+          </button>
+        }
+      </div>
+
+      for (const [index, file] of files.entries()) {
+        <div
+          class="docs-example-file"
+          role="tabpanel"
+          id={id + '-file-' + index}
+          aria-labelledby={id + '-tab-' + index}
+          hidden={active !== index}
+          tabindex={0}
+        >
+          <div innerHTML={file.html}></div>
+          if (file.stylesOmitted) {
+            <p class="docs-example-note">"Preview styles omitted."</p>
+          }
+        </div>
+      }
+    </div>
+  );
+}
+
 function DocPage() {
   const copyAttempts = new WeakMap<HTMLButtonElement, object>();
   let copyStatus = '';
   const showDerivedExample = route.pathname.replace(/\/$/, '') === '/docs/state-and-derived';
-  const exampleHeadings = derivedExampleHeadings.map(({ id, text }) => ({ id, title: text }));
 
   const document = $routed(({ url, routeState }) => {
     const pathname = url.pathname.replace(/\/$/, '');
@@ -180,8 +257,11 @@ function DocPage() {
           <article class="docs-prose" onClick={copyCode} innerHTML={document.html}></article>
           <span class="docs-copy-status" role="status">copyStatus</span>
 
-          if (showDerivedExample) {
-            <section class="docs-prose"><DerivedExample /></section>
+          if (showDerivedExample && document.exampleFiles) {
+            <section class="docs-prose" aria-labelledby="try-a-derived-value" onClick={copyCode}>
+              <DocExampleFiles id="derived-example" files={document.exampleFiles} />
+              <DerivedExample />
+            </section>
           }
 
           if (document.previous || document.next) {
@@ -202,8 +282,8 @@ function DocPage() {
           }
         </Transition>
 
-        if (document.headings.length || showDerivedExample) {
-          <OnThisPage headings={showDerivedExample ? [...document.headings, ...exampleHeadings] : document.headings} />
+        if (document.headings.length) {
+          <OnThisPage headings={document.headings} />
         }
       }
     </div>
@@ -421,6 +501,57 @@ export function Docs() {
     border: 1px solid var(--code-border);
     border-radius: .5rem;
     background: var(--code-paper);
+  }
+
+  .docs-example-files {
+    margin-block: 1.25rem;
+    border: 1px solid var(--code-border);
+    border-radius: .5rem;
+    background: var(--code-paper);
+  }
+
+  .docs-example-tabs {
+    display: flex;
+    gap: .25rem;
+    overflow-x: auto;
+    padding-inline: .45rem;
+    border-bottom: 1px solid var(--code-border);
+  }
+
+  .docs-example-tabs button {
+    flex: none;
+    padding: .65rem .55rem .5rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: .8rem/1.4 var(--mono);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .docs-example-tabs button:is(:hover, [aria-selected='true']) {
+    color: var(--accent);
+  }
+
+  .docs-example-tabs button[aria-selected='true'] {
+    border-bottom-color: var(--accent);
+  }
+
+  .docs-example-tabs button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .docs-example-file .docs-code-block {
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .docs-prose .docs-example-note {
+    margin: 0 1.2rem .75rem;
+    color: var(--muted);
+    font-size: .8rem;
   }
 
   .docs-prose pre {
