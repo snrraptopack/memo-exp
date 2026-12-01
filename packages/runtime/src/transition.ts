@@ -91,7 +91,7 @@ function applyName(region: Region, owner: object, touched: Set<HTMLElement>): vo
 function start(
   update: () => void,
   select: () => readonly Region[],
-  beforeCapture?: (finished: Promise<void>) => void,
+  beforeCapture?: (motion: ViewTransition) => void,
 ): Promise<void> | undefined {
   const runtime = getActiveApplicationRuntime();
   const environment = getActiveEnvironment();
@@ -131,7 +131,7 @@ function start(
     update();
     commit();
     if (active.get(document) === transition) {
-      beforeCapture?.(transition.finished);
+      beforeCapture?.(transition);
       capture();
     }
   }));
@@ -172,7 +172,7 @@ function transitionRoute<T>(
   to: TransitionLocation,
   publish: () => T,
   isCurrent: () => boolean,
-  beforeCapture: (finished: Promise<void>) => void,
+  beforeCapture: (motion: ViewTransition) => void,
 ): Promise<T> | undefined {
   const mounted = regions().items;
 
@@ -207,9 +207,9 @@ function transitionRoute<T>(
     if (isCurrent()) {
       committed = { value: publish() };
     }
-  }, select, finished => {
+  }, select, motion => {
     if (committed !== undefined && isCurrent()) {
-      beforeCapture(finished);
+      beforeCapture(motion);
     }
   });
 

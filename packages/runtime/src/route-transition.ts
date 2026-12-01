@@ -13,7 +13,7 @@ type RouteTransition = <T>(
   to: TransitionLocation,
   publish: () => T,
   isCurrent: () => boolean,
-  beforeCapture: (finished: Promise<void>) => void,
+  beforeCapture: (motion: ViewTransition) => void,
 ) => Promise<T> | undefined;
 
 const key = 'aw:route-transition';
