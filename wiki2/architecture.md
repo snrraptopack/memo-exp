@@ -30,6 +30,10 @@ The [browser compiler](../wiki/compiler/toolchain.md#browser-compiler) bundles
 this same `./language` entry and the compiler's markup analysis as ESM. It
 normalizes in-memory `.auwla` text and collects CSS through the same language hook.
 
+`src/document-syntax.ts` exports the shared opening tag, closing tag, and
+substitution readers to `@auwla/documents`. The documents package owns Markdown
+body grammar. See the [documents architecture](../wiki3/architecture.md#where-code-lives).
+
 CSS uses this same language hook: a module returns stylesheet text or a pure
 recipe. The compiler's project reads/caches source-only dependencies and passes
 resolved text to that recipe; those sources never enter the JS import graph.

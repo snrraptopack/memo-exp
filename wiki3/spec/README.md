@@ -1,6 +1,7 @@
 # Documents spec
 
-Version: **0.1-draft**, revision **1**, 2026-11-16. Nothing is implemented yet.
+Version: **0.1-draft**, revision **2**, 2026-12-01. The package implements the
+initial profile and uses the fixtures in this folder.
 
 The language rules for `.auwla.md` documents. Rules marked **provisional** wait on an
 open decision ([decisions](../decisions.md)); the others follow accepted direction. A rule

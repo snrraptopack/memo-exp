@@ -402,7 +402,7 @@ function headerRepairs(tokens: HostTokens, base: number, headerStart: number): R
  * possibly empty for `</>`), and the offset just after its `>`, or null when
  * something other than whitespace follows the name first.
  */
-function closingTag(source: string, position: number): { name: string; nameEnd: number; end: number | null } {
+export function closingTag(source: string, position: number): { name: string; nameEnd: number; end: number | null } {
   const { name, end: nameEnd } = tagName(source, position + 2);
   let cursor = nameEnd;
   while (cursor < source.length && /\s/.test(source[cursor]!)) {

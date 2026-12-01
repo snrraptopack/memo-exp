@@ -25,6 +25,11 @@
       "import": "./dist/language.js",
       "default": "./dist/language.js"
     },
+    "./document-syntax": {
+      "bun": "./src/document-syntax.ts",
+      "types": "./src/document-syntax.ts",
+      "default": "./dist/document-syntax.js"
+    },
     "./checking": "./src/checking/project.ts",
     "./checking/facts": "./src/checking/facts.ts",
     "./editor": "./src/editor/registration.ts",

@@ -2,7 +2,7 @@
 
 The working map for **Auwla documents**: Markdown files (`.auwla.md`) that use Auwla
 components and values, compiled by the compiler like any other module. It is a new
-authoring language, so it has its own wiki and spec, apart from `.auwla` itself.
+authoring language with its own package, `@auwla/documents`, and spec.
 
 | Track | Wiki |
 | --- | --- |

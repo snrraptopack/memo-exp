@@ -5,11 +5,11 @@ Ordered, not frozen: reorder or split a slice when evidence says so, and note wh
 | Slice | Outcome | Needs |
 | --- | --- | --- |
 | 0 | **Done** (2026-11-16). The compiler folds constant string children into templates, so `.auwla` quoted text ships in templates ([architecture](architecture.md#the-compiler-change-this-needs-and-auwla-needs-now), [core](../wiki/compiler/core.md#plan--coreplan)) | nothing |
-| 1 | Spec settled: the open decisions answered, the provisional rules confirmed or revised, fixtures pinned | the user's answers |
-| 2 | Pre-scan, Markdown and emit for prose: headings, paragraphs, lists, links, images, tables, code, escapes; static output; exact mappings | approval of the micromark dependencies |
-| 3 | ESM blocks, block and inline elements with Markdown children, `{expr}`, comments; the `JPD` diagnostics | slice 2 |
-| 4 | `.auwla.md` as a compiler built-in language; Vite and Bun with no option; hot replacement | slice 3 |
-| 5 | `headings`; code-fence highlighting at build time (Shiki's synchronous highlighter with Auwla's TextMate grammar) | approval of Shiki |
+| 1 | Confirm the provisional grammar and dependency choices for release | [Open decisions](decisions.md#open) |
+| 2 | Built: CommonMark and GFM prose, literal code, static output and copied-span mappings | Slice 1 for release |
+| 3 | Built: ESM, block and inline elements with Markdown children, `{expr}`, comments and authored diagnostics | More nested-container cases |
+| 4 | Built: compiler registration, Vite and Bun builds with normal project options, browser compiler, project updates | Test dev-server hot replacement |
+| 5 | `headings` is built. Code-fence syntax highlighting is a separate slice | Review Shiki integration |
 | 6 | Editor: mapper projection for `*.auwla.md`, recovery, highlighting | slice 3 |
 | 7 | The docs site, written in documents | slices 4–6 |
 

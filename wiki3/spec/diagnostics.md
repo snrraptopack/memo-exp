@@ -13,6 +13,7 @@ pins codes, severity and ranges, not wording (as wiki2's D-FORMAT).
 | JPD1006 | `<!--`: HTML comments are not available; the message names `{/* … */}` | The `<!--` |
 | JPD1007 | A fragment `<>` | The `<>` |
 | JPD1008 | An authored export named `headings`, which the document generates | The exported name |
+| JPD1009 | An authored default export, which the document generates | The default export statement or specifier |
 
 ## Reused from `.auwla`
 

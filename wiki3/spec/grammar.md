@@ -76,8 +76,8 @@ Comment       ::= "{" HostTrivia "}"       (* only comments and whitespace *)
   The matching `}` is found with host tokens, as G-INTERP; the expression is TypeScript.
 - A paragraph whose only content is one interpolation is a **block value**: no `<p>` is made
   around it (MDX's rule).
-- `{}` with only comments or whitespace inside is a comment and produces nothing. An empty
-  `{}` is `JPX1013` as in `.auwla`. **Provisional** (decision 4): the comment form.
+- A substitution containing comments and optional whitespace produces nothing. `{}` and
+  whitespace-only substitutions are `JPX1013` as in `.auwla`. **Provisional** (decision 4).
 - **Provisional** (decision 2): `{expr}` is the interpolation syntax in prose.
 
 ## Code (D-CODE)

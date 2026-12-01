@@ -24,7 +24,7 @@ import { expectNotesFlow, freePort, run, serve, stopAll } from '../tests/support
 
 const repository = resolve(import.meta.dirname, '../../..');
 /** What a full-stack starter installs, directly or through another package, and the starter itself. */
-const PACKAGES = ['adapters', 'runtime', 'data', 'router', 'compiler', 'jsx-plus', 'server', 'vite', 'create-auwla'];
+const PACKAGES = ['adapters', 'runtime', 'data', 'router', 'compiler', 'jsx-plus', 'documents', 'server', 'vite', 'create-auwla'];
 /** Over a minute: past the live connection's heartbeats and any idle timeout on the way. */
 const STAY_OPEN = 65_000;
 
