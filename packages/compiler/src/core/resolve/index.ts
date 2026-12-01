@@ -13,7 +13,7 @@ import { findAll, type Module } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
 import { CompileError } from '../diagnostics';
 import type { ParsedModule } from '../parse';
-import type { SourceStylesheet } from '../parse/languages';
+import type { SourceHotText, SourceStylesheet } from '../parse/languages';
 import { composeOrigins, type TextOrigin } from '../parse/text-edits';
 import { withAmbientImports } from './ambient';
 import { findGlobalWrites, type GlobalWrites } from './globals';
@@ -31,6 +31,7 @@ export { declaringRunner, runnerOf } from './writes';
 export { namespaceExport, namespaceModule } from './exports';
 
 export interface ResolvedModule {
+  readonly hotText?: SourceHotText;
   readonly stylesheet?: SourceStylesheet;
   readonly path: string;
   /** yuku's model: bindings, references, imports, exports, scopes, the AST. */
@@ -117,6 +118,7 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     return {
       path: input.path, module, hasJsx: input.hasJsx, writes: findWrites(module), authored: input.authored, origin,
       ...(input.stylesheet === undefined ? {} : { stylesheet: input.stylesheet }),
+      ...(input.hotText === undefined ? {} : { hotText: input.hotText }),
     };
   });
 

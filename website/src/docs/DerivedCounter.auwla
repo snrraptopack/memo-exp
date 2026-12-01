@@ -1,0 +1,35 @@
+export function DerivedCounter({ start }: { start: number }) {
+  let count = start;
+  const double = count * 2;
+
+  function increment() {
+    count++;
+  }
+
+  return (
+    <div class="derived-counter">
+      <button type="button" onClick=increment>"Increase count"</button>
+      <output aria-live="polite">"Count: {count}. Double: {double}."</output>
+    </div>
+  );
+}
+
+<style>
+  .derived-counter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+  }
+
+  button {
+    padding: .45rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    background: var(--code-paper);
+    color: inherit;
+  }
+</style>

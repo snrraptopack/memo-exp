@@ -230,6 +230,72 @@ export function acceptComponents(): void {
   }
 }
 
+interface HotProse {
+  readonly key: string;
+  readonly signature: string;
+  readonly paragraphs: readonly string[];
+}
+
+/** Replace only the static text sites the compiler proved independent of mounted children. */
+export function acceptProse(previous: HotProse, next: HotProse | undefined): boolean {
+  if (next === undefined || next === previous || next.key !== previous.key || next.signature !== previous.signature) {
+    return false;
+  }
+  if (!newestDefinitions.has(next.key)) {
+    return false;
+  }
+
+  const updates: { paragraph: Element; text: string }[] = [];
+  const selector = '[data-aw-prose]';
+  const prefix = `${next.key}:`;
+
+  for (const record of componentsById.values()) {
+    if (record.key !== next.key) {
+      continue;
+    }
+
+    const paragraphs = new Map<string, Element>();
+    for (const node of record.nodes) {
+      if (node.nodeType !== 1) {
+        continue;
+      }
+
+      const host = node as Element;
+      const matches = [...host.querySelectorAll(selector)];
+      if (host.matches(selector)) {
+        matches.push(host);
+      }
+      for (const paragraph of matches) {
+        const marker = paragraph.getAttribute('data-aw-prose')!;
+        if (!marker.startsWith(prefix)) {
+          continue;
+        }
+        if (paragraphs.has(marker)) {
+          return false;
+        }
+        paragraphs.set(marker, paragraph);
+      }
+    }
+
+    // Resolve every target before changing any live instance. A child may have moved its content.
+    for (const [index, text] of next.paragraphs.entries()) {
+      const paragraph = paragraphs.get(`${prefix}${index}`);
+      if (paragraph === undefined || paragraph.childElementCount !== 0) {
+        return false;
+      }
+      if (paragraph.textContent !== text) {
+        updates.push({ paragraph, text });
+      }
+    }
+  }
+
+  for (const { paragraph, text } of updates) {
+    paragraph.textContent = text;
+  }
+  redefinedKeys.delete(next.key);
+  return true;
+}
+
 function replaceComponent(record: ComponentRecord, definition: Function): void {
   const { id, parent, cell, namespace } = record.mount;
   const first = record.nodes.find((node) => node.parentNode !== null);

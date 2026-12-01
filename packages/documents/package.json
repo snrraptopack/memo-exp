@@ -12,6 +12,12 @@
       "default": "./dist/index.js"
     }
   },
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "dist/mapper.js"],
+      "compilerOptions": []
+    }
+  },
   "scripts": {
     "build": "rolldown -c rolldown.config.ts",
     "check": "bun check -p tsconfig.json",

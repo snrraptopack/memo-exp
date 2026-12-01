@@ -50,6 +50,9 @@ export default function Guide() {
 Link reference definitions produce nothing themselves. Attribute values from Markdown (`href`,
 `src`, `alt`, `title`) are static strings.
 
+Link definitions and footnotes apply across the whole document, including Markdown inside
+component tags. Footnote references share numbering and backlinks in document order.
+
 ## Text (S-TEXT)
 
 Markdown text is static: it is emitted as JSX text, part of the element's template. A soft

@@ -4,4 +4,6 @@ import { Counter } from './Counter.auwla';
 
 A paragraph with **static text**.
 
+Edit this paragraph.
+
 <Counter />

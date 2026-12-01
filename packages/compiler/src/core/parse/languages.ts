@@ -32,6 +32,13 @@ export interface SourceStylesheetRecipe {
   render(resolve: SourceAssetResolver): string;
 }
 
+/** Static prose sites a development build can update without remounting the document. */
+export interface SourceHotText {
+  readonly key: string;
+  readonly signature: string;
+  readonly paragraphs: readonly string[];
+}
+
 export interface SourceLanguage {
   /** The extensions the language owns, with their dot: `['.auwla']`. */
   readonly extensions: readonly string[];
@@ -39,11 +46,12 @@ export interface SourceLanguage {
    * The module as TSX, and where each offset of that TSX was in `text`. An authored error is
    * thrown as a `CompileError` located in `text`.
    */
-  toTsx(text: string, path: string): {
+  toTsx(text: string, path: string, hot?: boolean): {
     readonly code: string;
     readonly origin: TextOrigin;
     /** Static CSS or a pure source-linking recipe. The compiler owns reading and delivery. */
     readonly stylesheet?: string | SourceStylesheetRecipe;
+    readonly hotText?: SourceHotText;
   };
 }
 
@@ -94,12 +102,14 @@ export function moduleText(
   path: string,
   authored: string,
   languages: readonly SourceLanguage[] | undefined,
-): { readonly text: string; readonly lang: SourceLang; readonly origin: TextOrigin; readonly stylesheet?: SourceStylesheet } {
+  hot?: boolean,
+): { readonly text: string; readonly lang: SourceLang; readonly origin: TextOrigin; readonly stylesheet?: SourceStylesheet; readonly hotText?: SourceHotText } {
   const language = languageOf(path, languages);
   if (language === undefined) return { text: authored, lang: langFromPath(path), origin: UNEDITED };
-  const { code, origin, stylesheet } = language.toTsx(authored, path);
+  const written = hot === true ? language.toTsx(authored, path, true) : language.toTsx(authored, path);
+  const { code, origin, stylesheet, hotText } = written;
   if (stylesheet === undefined) {
-    return { text: code, lang: 'tsx', origin };
+    return { text: code, lang: 'tsx', origin, ...(hotText === undefined ? {} : { hotText }) };
   }
 
   // A companion in the same directory keeps authored CSS URLs relative to their module.
@@ -107,7 +117,7 @@ export function moduleText(
   const asset = `${path}.css`;
   const basename = asset.slice(asset.lastIndexOf('/') + 1);
   const text = `${code}\nimport ${JSON.stringify(`./${basename}`)};\n`;
-  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet } };
+  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet }, ...(hotText === undefined ? {} : { hotText }) };
 }
 
 /** What `authoredError` needs of a module: the text the analyzer read, and the way back. */

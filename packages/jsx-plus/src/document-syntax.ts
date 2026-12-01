@@ -6,6 +6,9 @@ import { copied, replaceRange } from './source';
 
 export { assemble, copied, generated, type Piece } from './source';
 export { copiedSpanOrigin } from './language';
+export { editorSpans } from './checking/spans';
+export type { CheckingSource } from './checking/protocol';
+export { JsxPlusError } from './diagnostics';
 
 export function documentSyntax(source: string, filename: string) {
   const context = new MarkupContext(source, filename);

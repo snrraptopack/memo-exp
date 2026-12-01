@@ -30,6 +30,11 @@
       "types": "./src/document-syntax.ts",
       "default": "./dist/document-syntax.js"
     },
+    "./mapper-transport": {
+      "bun": "./src/mapper/transport.ts",
+      "types": "./src/mapper/transport.ts",
+      "default": "./dist/mapper-transport.js"
+    },
     "./checking": "./src/checking/project.ts",
     "./checking/facts": "./src/checking/facts.ts",
     "./editor": "./src/editor/registration.ts",

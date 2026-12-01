@@ -8,6 +8,7 @@ import { stringLiteral as literal } from '../core/emit/quote';
 import { importResolver, relativeModule } from '../core/resolve/imports';
 import { dynamicallyImported, namespaceModule, type ResolvedModule } from '../core/resolve';
 import { explicitValueExportNames } from '../core/resolve/exports';
+import { languageOf } from '../core/parse/languages';
 
 type Program = Extract<Node, { type: 'Program' }>;
 
@@ -80,7 +81,7 @@ export function linkModuleNamespaces(
 
     if (hidden.size > 0) {
       boundaries.set(plan.module.path, {
-        implementation: privatePath(plan.module.path, occupied), hidden, names,
+        implementation: privatePath(plan.module.path, occupied, options), hidden, names,
       });
     }
   }
@@ -147,11 +148,12 @@ export function linkModuleNamespaces(
   return output;
 }
 
-function privatePath(path: string, occupied: Set<string>): string {
+function privatePath(path: string, occupied: Set<string>, options: CompileModulesOptions): string {
   // Module IDs are virtual POSIX paths. Keep a leading dot as part of the name.
   const file = path.replace(/\/+$/, '').split('/').at(-1)!;
   const dot = file.lastIndexOf('.');
-  const extension = dot > 0 && file !== '..' ? file.slice(dot) : '';
+  const languageExtension = languageOf(path, options.languages)?.extensions.find((suffix) => path.endsWith(suffix));
+  const extension = languageExtension ?? (dot > 0 && file !== '..' ? file.slice(dot) : '');
   const base = path.slice(0, path.length - extension.length);
   let candidate = `${base}.aw${extension}`;
 

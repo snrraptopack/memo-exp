@@ -30,7 +30,11 @@ interface KeyedComponent {
 /** What the hot runtime needs from this module (`emit.ts`). */
 export function hotModule(plan: ModulePlan): HotModule {
   const components = keyedComponents(plan);
-  return { definesComponents: components.length > 0, accepts: acceptsHotUpdate(plan, components) };
+  return {
+    definesComponents: components.length > 0,
+    accepts: acceptsHotUpdate(plan, components),
+    ...(plan.module.hotText === undefined || components.length === 0 ? {} : { hotText: plan.module.hotText }),
+  };
 }
 
 /** Whether this module accepts its own hot update. */

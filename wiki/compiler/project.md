@@ -121,6 +121,11 @@ gives it to the client build only), the compiler's output works with any dev ser
   (`main.ts`, which calls `mount()` and defines no component) never does, so an edit reaching it
   reloads the page. A component file holding its own top-level `mount(...)` does accept its edits
   ("Mount in a component's file", below).
+- **Document prose** uses a source-language hot update. The compiler emits text
+  markers only in development and compares the document modules with the marked
+  paragraph strings removed. For a matching signature, `acceptProse()` patches
+  those paragraphs and keeps their siblings and embedded components mounted.
+  A change to the signature invalidates the boundary and uses ordinary HMR.
 - **Module effects:** a dev server calls `dispose` only on the accepting module, so a module evaluated
   again on the way would start its module-scope effects twice. Before the top-level statement that
   makes its effect scope, the module calls `moduleEvaluating(path)`, which stops the previous

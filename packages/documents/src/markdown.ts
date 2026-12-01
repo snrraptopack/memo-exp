@@ -1,11 +1,12 @@
 import { fromMarkdown, type Extension as MarkdownExtension } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
-import type { Node, Root } from 'mdast';
+import type { Node, Root, RootContent } from 'mdast';
 import type { Construct, Extension as TokenExtension, State } from 'micromark-util-types';
 
 interface RegionNode extends Node {
   readonly type: 'auwlaDocumentRegion';
+  children?: RootContent[];
 }
 
 declare module 'mdast' {
@@ -94,7 +95,7 @@ function regionTokens(placeholders: ReadonlyMap<number, Placeholder>): TokenExte
 export function markdown(source: string, placeholders?: ReadonlyMap<number, Placeholder>, inline = false): Root {
   const disabled = ['htmlFlow', 'htmlText', 'codeIndented'];
   if (inline) {
-    disabled.push('blockQuote', 'codeFenced', 'definition', 'headingAtx', 'headingSetext', 'list', 'table', 'thematicBreak');
+    disabled.push('blockQuote', 'codeFenced', 'headingAtx', 'headingSetext', 'list', 'table', 'thematicBreak');
   }
 
   return fromMarkdown(source, {

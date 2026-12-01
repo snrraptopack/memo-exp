@@ -8,10 +8,10 @@ Ordered, not frozen: reorder or split a slice when evidence says so, and note wh
 | 1 | Confirm the provisional grammar and dependency choices for release | [Open decisions](decisions.md#open) |
 | 2 | Built: CommonMark and GFM prose, literal code, static output and copied-span mappings | Slice 1 for release |
 | 3 | Built: ESM, block and inline elements with Markdown children, `{expr}`, comments and authored diagnostics | More nested-container cases |
-| 4 | Built: compiler registration, Vite and Bun builds with normal project options, browser compiler, project updates | Test dev-server hot replacement |
+| 4 | Built: compiler registration, Vite and Bun builds with normal project options, browser compiler, project updates and hot prose edits | Broader hot replacement for markup edits |
 | 5 | `headings` is built. Code-fence syntax highlighting is a separate slice | Review Shiki integration |
-| 6 | Editor: mapper projection for `*.auwla.md`, recovery, highlighting | slice 3 |
-| 7 | The docs site, written in documents | slices 4–6 |
+| 6 | The TypeScript mapper is built and tested. Editor recovery and highlighting remain | slice 3 |
+| 7 | State and derived values uses a compiled document example | Evaluate the pilot before migrating more guides |
 
 ## Acceptance for slices 2–4
 

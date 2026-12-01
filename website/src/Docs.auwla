@@ -2,6 +2,7 @@ import { redirectRoute, route, subscribeNavigation } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { getDocsNavigation, getDocsPage } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
+import DerivedExample, { headings as derivedExampleHeadings } from './docs/DerivedExample.auwla.md';
 
 type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
@@ -102,6 +103,8 @@ function OnThisPage({ headings }: { headings: Heading[] }) {
 function DocPage() {
   const copyAttempts = new WeakMap<HTMLButtonElement, object>();
   let copyStatus = '';
+  const showDerivedExample = route.pathname.replace(/\/$/, '') === '/docs/state-and-derived';
+  const exampleHeadings = derivedExampleHeadings.map(({ id, text }) => ({ id, title: text }));
 
   const document = $routed(({ url, routeState }) => {
     const pathname = url.pathname.replace(/\/$/, '');
@@ -177,6 +180,10 @@ function DocPage() {
           <article class="docs-prose" onClick={copyCode} innerHTML={document.html}></article>
           <span class="docs-copy-status" role="status">copyStatus</span>
 
+          if (showDerivedExample) {
+            <section class="docs-prose"><DerivedExample /></section>
+          }
+
           if (document.previous || document.next) {
             <nav class="docs-pagination" aria-label="Guide pages">
               if (document.previous) {
@@ -195,8 +202,8 @@ function DocPage() {
           }
         </Transition>
 
-        if (document.headings.length) {
-          <OnThisPage headings={document.headings} />
+        if (document.headings.length || showDerivedExample) {
+          <OnThisPage headings={showDerivedExample ? [...document.headings, ...exampleHeadings] : document.headings} />
         }
       }
     </div>

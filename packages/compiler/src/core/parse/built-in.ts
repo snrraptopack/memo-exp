@@ -15,9 +15,9 @@ function lazyLanguage(extension: string, packageName: string, exportName: string
 
   return {
     extensions: [extension],
-    toTsx(text, path) {
+    toTsx(text, path, hot) {
       language ??= (load(packageName) as Record<string, SourceLanguage>)[exportName]!;
-      return language.toTsx(text, path);
+      return language.toTsx(text, path, hot);
     },
   };
 }

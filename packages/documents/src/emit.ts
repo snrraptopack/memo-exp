@@ -3,7 +3,7 @@ import type { Element, Nodes as HtmlNode, Text } from 'hast';
 import { toHast } from 'mdast-util-to-hast';
 import { sanitizeUri } from 'micromark-util-sanitize-uri';
 import { find, html } from 'property-information';
-import { markdown, REGION_CHARACTER } from './markdown';
+import { documentTree } from './tree';
 import type { Region, Section } from './scan';
 
 export interface DocumentHeading {
@@ -71,9 +71,11 @@ function attributes(node: Element): string {
   return pieces.join('');
 }
 
-export function emitDocument(source: string, body: Section) {
+export function emitDocument(source: string, body: Section, hotKey?: string) {
   const pieces: Piece[] = [];
   const headings: DocumentHeading[] = [];
+  const paragraphs: string[] = [];
+  const paragraphPieces = new Set<number>();
   const ids = new Set<string>();
 
   function headingId(text: string): string {
@@ -87,7 +89,7 @@ export function emitDocument(source: string, body: Section) {
     return id;
   }
 
-  function writeText(node: Text, start: number, preserveLines: boolean) {
+  function writeText(node: Text, preserveLines: boolean) {
     const value = node.value;
     // JSX normalizes whitespace in text nodes. A literal child keeps fenced code's exact lines
     // and tabs, and the existing compiler folds that literal into its static template.
@@ -105,9 +107,9 @@ export function emitDocument(source: string, body: Section) {
       return;
     }
 
-    const authored = source.slice(start + from, start + to);
+    const authored = source.slice(from, to);
     if (authored === escaped) {
-      pieces.push(copied(source, start + from, start + to));
+      pieces.push(copied(source, from, to));
       return;
     }
 
@@ -116,67 +118,50 @@ export function emitDocument(source: string, body: Section) {
       return;
     }
 
-    let cursor = start + from;
+    let cursor = from;
     for (const match of value.matchAll(/[ \t]*(?:\r\n|\r|\n)[ \t]*|[&<>{}]/g)) {
-      const offset = start + from + match.index;
+      const offset = from + match.index;
       pieces.push(copied(source, cursor, offset), generated(textEntities[match[0]] ?? ' '));
       cursor = offset + match[0].length;
     }
-    pieces.push(copied(source, cursor, start + to));
+    pieces.push(copied(source, cursor, to));
   }
 
-  function write(section: Section) {
-    const shadow: string[] = [];
-    const placeholders = new Map<number, { length: number; block: boolean }>();
-    const regions = new Map<number, Region>();
-    let cursor = section.start;
-
-    for (const region of section.regions) {
-      shadow.push(source.slice(cursor, region.start));
-      if (region.kind === 'module') {
-        shadow.push(source.slice(region.start, region.end).replace(/[^\r\n]/g, ' '));
-      } else {
-        const offset = region.start - section.start;
-        const length = region.end - region.start;
-        shadow.push(REGION_CHARACTER.repeat(length));
-        placeholders.set(offset, { length, block: region.block && !section.inline });
-        regions.set(offset, region);
-      }
-
-      cursor = region.end;
-    }
-    shadow.push(source.slice(cursor, section.end));
-
-    const tree = markdown(shadow.join(''), placeholders, section.inline);
+  const { tree, regions } = documentTree(source, body);
+  const embedded = new Map<HtmlNode, { region: Region; children: readonly HtmlNode[] }>();
+  function write() {
     const markup = toHast(tree, {
       handlers: {
         auwlaDocumentRegion(state, node) {
-          const region = { type: 'raw', value: '' } as const;
-          state.patch(node, region);
-          return region;
+          const raw = { type: 'raw', value: '' } as const;
+          const region = regions.get(node.position.start.offset)!;
+          embedded.set(raw, { region, children: node.children ? state.all(node) : [] });
+          return raw;
         },
       },
     });
 
-    function render(node: HtmlNode, topLevel = false, preserveLines = false) {
+    function render(node: HtmlNode, preserveLines = false) {
       switch (node.type) {
         case 'root':
           for (const child of node.children) {
-            render(child, true);
+            render(child);
           }
           return;
         case 'text':
-          writeText(node, section.start, preserveLines);
+          writeText(node, preserveLines);
           return;
         case 'raw': {
-          const offset = node.position?.start.offset;
-          const region = offset === undefined ? undefined : regions.get(offset);
+          const entry = embedded.get(node);
+          const region = entry?.region;
           if (region?.kind === 'value') {
             pieces.push(...region.pieces);
           } else if (region?.kind === 'element') {
             pieces.push(...region.opening);
-            if (region.body && region.closing) {
-              write(region.body);
+            if (region.closing) {
+              for (const child of entry!.children) {
+                render(child);
+              }
               pieces.push(region.closing);
             }
           }
@@ -185,7 +170,7 @@ export function emitDocument(source: string, body: Section) {
         case 'element': {
           const tag = node.tagName;
           const single = node.children.length === 1 ? node.children[0] : undefined;
-          if (tag === 'p' && ((topLevel && section.inline) || single?.type === 'raw')) {
+          if (tag === 'p' && single?.type === 'raw') {
             for (const child of node.children) {
               render(child);
             }
@@ -201,6 +186,15 @@ export function emitDocument(source: string, body: Section) {
           }
 
           const props = attributes(node);
+          if (hotKey !== undefined && tag === 'p' && node.children.every((child) => child.type === 'text')) {
+            const text = staticText(node).replace(/[ \t]*(?:\r\n|\r|\n)[ \t]*/g, ' ').replaceAll('\t', ' ');
+            const marker = `${hotKey}:${paragraphs.length}`;
+            pieces.push(generated(`<p${props} data-aw-prose={${JSON.stringify(marker)}}>`));
+            paragraphPieces.add(pieces.length);
+            pieces.push(generated(`{${JSON.stringify(text)}}`), generated('</p>'));
+            paragraphs.push(text);
+            return;
+          }
           if (voidElements.has(tag)) {
             pieces.push(generated(`<${tag}${props} />`));
             return;
@@ -208,7 +202,7 @@ export function emitDocument(source: string, body: Section) {
 
           pieces.push(generated(`<${tag}${props}>`));
           for (const child of node.children) {
-            render(child, false, preserveLines || tag === 'code' || tag === 'pre');
+            render(child, preserveLines || tag === 'code' || tag === 'pre');
           }
           pieces.push(generated(`</${tag}>`));
           return;
@@ -219,6 +213,6 @@ export function emitDocument(source: string, body: Section) {
     render(markup);
   }
 
-  write(body);
-  return { pieces, headings };
+  write();
+  return { pieces, headings, paragraphs, paragraphPieces };
 }

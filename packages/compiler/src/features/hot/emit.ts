@@ -7,6 +7,7 @@ import type { Node, Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import { statement, stringLiteral } from '../../core/emit/quote';
+import type { SourceHotText } from '../../core/parse/languages';
 
 const DEFAULT_HOT_RUNTIME_PATH = '@auwla/runtime/hot';
 const MODULE_EFFECTS = 'aw:effects:';
@@ -18,6 +19,7 @@ export interface HotModule {
   readonly definesComponents: boolean;
   /** The module accepts its own update (`boundary.ts`). */
   readonly accepts: boolean;
+  readonly hotText?: SourceHotText;
 }
 
 /**
@@ -47,7 +49,18 @@ export function addHotRuntime(tree: Program, module: HotModule, hotRuntimePath =
     body.push(node);
   }
 
-  if (module.accepts) {
+  if (module.hotText !== undefined) {
+    const record = JSON.stringify(module.hotText);
+    body.push(statement(`if (import.meta.hot) {
+      const prose = ${record};
+      import.meta.hot.data.auwlaProse = prose;
+      import.meta.hot.accept(() => {
+        if (!$$hot.acceptProse(prose, import.meta.hot.data.auwlaProse)) {
+          import.meta.hot.invalidate();
+        }
+      });
+    }`, { hot }));
+  } else if (module.accepts) {
     // A dev server finds `import.meta.hot.accept(` in the code to know the module accepts itself.
     body.push(statement('if (import.meta.hot) import.meta.hot.accept(() => $$hot.acceptComponents());', { hot }));
   }

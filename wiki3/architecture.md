@@ -91,6 +91,9 @@ cover line breaks so a multiline tag can stay inside a paragraph.
 
 A block element's body is parsed by the same pipeline from its own offset, so a callout
 holds paragraphs, lists and nested components. An inline element's body is inline Markdown.
+`tree.ts` recognizes references using labels collected across all bodies, and joins the
+parsed body trees before conversion to HTML nodes. The final tree keeps the actual authored
+definitions, so links, footnote numbers and backlinks use one scope.
 
 ### 2. Markdown parser
 
@@ -130,10 +133,10 @@ back exactly.
 - **The compiler project** registers `.auwla.md` beside `.auwla`
   (`core/parse/built-in.ts` and `built-in-browser.ts`). Import discovery, rebuilding,
   and compilation use that registry on every host, including Vite and Bun.
-- **Editor**: the content mapper already serves `normalizeForChecking`'s TSX for `.auwla`;
-  documents give it the same shape, so completion, hover, rename and errors work inside
-  `{expr}` and on attributes. VS Code associates `*.auwla.md`; highlighting injects Auwla's
-  grammar into the Markdown grammar.
+- **TypeScript**: `mapper.ts` shares JSX+'s JSON-RPC transport and loads `checking.ts`
+  after initialization. It projects the same authored TSX with verbatim mappings.
+  Native type errors and parser diagnostics use Markdown positions. Editors can use
+  this via TypeScript 7's `contentMappers`; document highlighting and recovery are later work.
 
 ## The compiler change this needs (and `.auwla` needs now)
 

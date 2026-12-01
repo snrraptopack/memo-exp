@@ -19,7 +19,7 @@ objects; it does not introduce a second state model.
 | `core/resolve/exports.ts` | Cached value-export identities: live bindings, captured default expressions, namespaces, erased types, star conflicts and cycles |
 | `core/resolve/exports.test.ts` | Independent export-fact checks, including a default capture conflicting with its original live binding |
 | `core/resolve/imports.ts` | Existing module-path resolver, extension/index probing and caller-provided resolution |
-| `link/modules.ts` | Native public re-export boundaries that exclude compiler-only exports; collision-free private siblings and original diagnostic provenance |
+| `link/modules.ts` | Native public re-export boundaries that exclude compiler-only exports; private siblings keep the source language suffix, including compound extensions |
 | `link/captured-plan.ts` | One value cell per captured default expression, shared by importing bindings and namespaces |
 | `link/captured-dom.ts` | Native default evaluation and contextual naming, with existing shared mutation roots for the captured value |
 | `link/specifiers.ts` | A bare or alias specifier the caller's `resolveImport` maps to a compiled module is printed as a relative path to it, so output loads without the resolver (`project.md`, `server.md`) |
