@@ -8,6 +8,7 @@ export default defineConfig({
     'hydrate-program': './src/hydrate-program.ts',
     server: './src/server.ts',
     testing: './src/testing.ts',
+    transition: './src/transition.ts',
   },
   external: ['node:async_hooks'],
   platform: 'browser',

@@ -1,9 +1,14 @@
 # Effects
 
-Most of the time you don't need effects. Values computed from state update on
-their own, and so does the page. Use an effect when something **outside** your
-components has to follow your state: the document title, `localStorage`, a timer,
-a WebSocket, a chart library.
+Use `$effect` **inside a component or at module scope, outside any component**.
+A component effect follows that component's lifetime. A
+[module-level effect](#effects-outside-components) can follow shared state
+changed from anywhere in the app and keep running across navigation.
+
+Use an effect when a browser API or external system needs to follow your state,
+such as `localStorage`, a timer, a WebSocket, or a chart library. Computed values
+and markup already update when the values they read change. For page titles and
+metadata, see [Head management](./head-management.md).
 
 `$effect` and `$cleanup` are available in every file without an import.
 
@@ -14,7 +19,7 @@ export function Inbox() {
   let unread = 3;
 
   $effect(() => {
-    document.title = `(${unread}) Inbox`;
+    console.log('Unread messages:', unread);
   });
 
   function readOne() {
@@ -27,8 +32,7 @@ export function Inbox() {
 
 The effect runs once after the component is on the page. After that, it runs
 again whenever something it reads changes. Here it reads `unread`, so each click
-updates the title. You don't list what it depends on. Auwla works it out from the
-code.
+logs the new count. Auwla works out the dependencies from the code.
 
 Another common use is saving to storage:
 

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import fixtures from '../../../wiki2/spec/cases.json';
 import flowFixtures from './fixtures/checking-flow.json';
 import * as runtime from '../../runtime/src/index';
+import * as transitions from '../../runtime/src/transition';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import { CompileError } from '@auwla/compiler';
 import { compile, JsxPlusError, normalize } from '../src';
@@ -88,6 +89,61 @@ for (const optimize of [true, false]) {
     expect(button.className).toBe('tab active');
   });
 }
+
+it('runs a compiled local transition and supplies one node to several .auwla refs', async () => {
+  const { container, exports } = start(`
+    import { createTransition, Transition } from '@auwla/runtime/transition';
+
+    export let input;
+    export const fields = {};
+    export let seen;
+    export let cleaned = 0;
+
+    function observe(node) {
+      seen = node;
+      return () => {
+        cleaned++;
+      };
+    }
+
+    export function App() {
+      let open = false;
+      const transition = createTransition({ names: ['field'] });
+
+      function toggle() {
+        void transition.run(() => {
+          open = !open;
+        });
+      }
+
+      return (
+        <section>
+          <button onClick={toggle}>"Toggle"</button>
+          if (open) {
+            <Transition name="field">
+              <input ref={[input, fields.search, observe]} />
+            </Transition>
+          }
+        </section>
+      );
+    }
+  `, true, { modules: { '@auwla/runtime/transition': transitions } });
+
+  container.querySelector('button')!.click();
+  await Promise.resolve();
+  const field = container.querySelector('input');
+  expect(field).not.toBeNull();
+  const fields = exports.fields as { search?: HTMLInputElement };
+  expect(exports.input === field).toBe(true);
+  expect(fields.search === field).toBe(true);
+  expect(exports.seen === field).toBe(true);
+
+  container.querySelector('button')!.click();
+  expect(container.querySelector('input')).toBeNull();
+  expect(exports.input).toBeUndefined();
+  expect(fields.search).toBeUndefined();
+  expect(exports.cleaned).toBe(1);
+});
 
 it('reports a compiler error found after parsing at its authored .auwla position', () => {
   // The compiler rejects a POST `$fetch` during setup while planning, long after parsing. On the

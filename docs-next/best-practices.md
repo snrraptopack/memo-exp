@@ -332,13 +332,23 @@ Wait for the content a page is about. Give details a fallback. See
 
 ### Move with the router
 
+Always use `route-to` for links to a route in your app. Auwla checks the path
+and its parameters, renders a real link, and supplies `aria-current` for the
+current route. Use `href` for external URLs and anchors within the current page.
+
+```tsx
+<a route-to="/dashboard">"Dashboard"</a>
+<a href="https://example.com/docs">"External documentation"</a>
+```
+
+Use `navigate()` when code needs to change the route.
+
 ```tsx
 // Don't
 window.location.href = '/dashboard';
 
 // Do
 navigate('/dashboard');
-<a route-to="/dashboard">"Dashboard"</a>
 ```
 
 `window.location` reloads the app and `history.pushState` hides the change from the

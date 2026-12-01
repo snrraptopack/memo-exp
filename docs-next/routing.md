@@ -397,43 +397,15 @@ can show pending UI for data inside it.
 
 ## Page titles and meta tags
 
-Put a `<head>` in a component to set the page's title and meta tags while it's
-shown:
+Give each route its own title with `<head>` in the route component. The router
+announces that title after navigation. See [Head management](./head-management.md)
+for the full example, layout defaults, and browser and server behavior.
 
-```tsx
-function PostPage() {
-  const post = $routed(async ({ params }) => {
-    return await loadPost(params.slug);
-  });
+## Animate a route change
 
-  return (
-    <article>
-      <head>
-        <title>"{post.title} · Blog"</title>
-        <meta name="description" content={post.summary} />
-      </head>
-      <h1>post.title</h1>
-    </article>
-  );
-}
-```
-
-- Nothing shows where you write it. The tags go in the document's head, and
-  update like anything else.
-- A page's title replaces its layout's. Leaving the page brings the layout's back.
-- Your `index.html` stays as it is. Its `<title>` and meta tags show on pages
-  that don't set their own.
-- With a server, the tags are in the HTML it sends, so search engines and link
-  previews see them.
-
-A `<head>` holds `title`, `meta` and `link` tags only.
-
-The title is also what a screen reader hears after a navigation inside the app. A page
-load announces itself, but replacing the page's content doesn't, so the router says the
-new page's title in a hidden live region once the page has rendered (or its first `<h1>`
-if it has no title). Focus stays on the link that was followed. Changing only the query or
-the hash stays on the page and announces nothing. Give each page its own title, so people
-know where they are.
+Wrap the route content in a named `<Transition>` and style it with your CSS.
+See [View transitions](./view-transitions.md) for an app-wide transition and
+a separate animation inside a layout.
 
 ## Reacting to completed navigation
 

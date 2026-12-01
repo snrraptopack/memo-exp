@@ -137,6 +137,38 @@ export function LoginForm() {
 
 `ref={fields.email}` uses braces because it's a property, not a single name.
 
+## Give one element several refs
+
+Pass a ref array to give the same element to several targets. This works in
+both `.auwla` and `.tsx`. An entry can be a writable variable, a writable object
+property, or a callback. Each callback can return its own cleanup.
+
+```tsx
+export function SearchField() {
+  let input: HTMLInputElement | undefined;
+  const fields: { search?: HTMLInputElement } = {};
+
+  function observe(node: HTMLInputElement) {
+    const observer = new ResizeObserver(() => console.log(node.clientWidth));
+    observer.observe(node);
+
+    return () => {
+      observer.disconnect();
+    };
+  }
+
+  return (
+    <section>
+      <input aria-label="Search" ref={[input, fields.search, observe]} />
+      <button type="button" onClick={() => input?.focus()}>"Focus search"</button>
+    </section>
+  );
+}
+```
+
+Here `input` and `fields.search` both point to the search field. When the field
+leaves, Auwla clears those assignments and calls the observer cleanup.
+
 ## Callback refs
 
 Pass a function to `ref` to set something up when the element is connected.

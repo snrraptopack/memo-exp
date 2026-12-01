@@ -1,0 +1,180 @@
+import { Group } from '@auwla/data';
+import { searchDocs } from '#server-functions';
+import { DocsLink } from './DocsLink.auwla';
+
+function SearchError({ retry }: { retry: () => void }) {
+  return (
+    <div class="search-status" role="alert">
+      <p>"Search couldn't load."</p>
+      <button type="button" onClick={retry}>"Try again"</button>
+    </div>
+  );
+}
+
+function Results({ query, close }: { query: string; close: () => void }) {
+  const matches = searchDocs(query);
+
+  return (
+    <Group pending={() => <p class="search-status" role="status">"Searching…"</p>} error={SearchError}>
+      <section suspend>
+        if (matches.length === 0) {
+          <p class="search-status" role="status">"No results for {query}."</p>
+        } else {
+          <ul class="search-results" aria-label="Search results">
+            for (const match of matches) {
+              <li key={match.path}>
+                <DocsLink path={match.path} onClick={close}>
+                  <span class="result-page">match.title</span>
+                  if (match.heading) {
+                    <strong>match.heading</strong>
+                  }
+                  if (match.snippet) {
+                    <span>match.snippet</span>
+                  }
+                </DocsLink>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </Group>
+  );
+}
+
+export function DocSearch() {
+  let dialog: HTMLDialogElement | undefined;
+  let input: HTMLInputElement | undefined;
+  let query = '';
+  const term = query.trim();
+
+  function open() {
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      input?.focus();
+    }
+  }
+
+  function close() {
+    dialog?.close();
+  }
+
+  function updateQuery(event: InputEvent) {
+    query = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  function shortcuts(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      open();
+    }
+  }
+
+  $effect(() => {
+    window.addEventListener('keydown', shortcuts);
+    return () => {
+      window.removeEventListener('keydown', shortcuts);
+    };
+  });
+
+  return (
+    <>
+      <button class="search-open" type="button" aria-haspopup="dialog" onClick={open}>"Search"</button>
+      <dialog class="docs-search" aria-label="Search documentation" ref={dialog}>
+        <div class="search-controls">
+          <input aria-label="Search documentation" maxlength={120} onInput={updateQuery} placeholder="Find a topic or API…" ref={input} type="search" value={query} />
+          <button type="button" onClick={close}>"Close"</button>
+        </div>
+        if (term.length >= 2) {
+          <Results query={term} close={close} />
+        }
+      </dialog>
+    </>
+  );
+}
+
+<style>
+  .search-open, .search-controls button {
+    padding: .28rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: .88rem;
+    cursor: pointer;
+  }
+
+  .search-open:hover, .search-controls button:hover {
+    background: var(--accent-soft);
+  }
+
+  .docs-search {
+    width: min(calc(100% - 2rem), 36rem);
+    max-height: min(75dvh, 35rem);
+    margin: min(14dvh, 7rem) auto auto;
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+    padding: 0;
+    background: var(--surface);
+    color: var(--ink);
+    overflow: auto;
+  }
+
+  .docs-search::backdrop {
+    background: rgb(29 25 23 / .32);
+  }
+
+  .search-controls {
+    position: sticky;
+    top: 0;
+    display: flex;
+    gap: .6rem;
+    padding: .8rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .search-controls input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    padding: .5rem;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .search-results {
+    margin: 0;
+    padding: .35rem .5rem;
+    list-style: none;
+  }
+
+  .search-results a {
+    display: grid;
+    gap: .2rem;
+    border-radius: .35rem;
+    padding: .55rem .5rem;
+    color: var(--muted);
+    font-size: .86rem;
+    text-decoration: none;
+  }
+
+  .search-results a:hover, .search-results a:focus-visible {
+    background: var(--accent-soft);
+  }
+
+  .search-results .result-page, .search-results strong {
+    color: var(--ink);
+  }
+
+  .search-results strong {
+    font-weight: 700;
+  }
+
+  .search-status {
+    padding: 0 .9rem;
+    color: var(--muted);
+  }
+</style>

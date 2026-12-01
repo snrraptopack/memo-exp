@@ -93,7 +93,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
       return redirect(prepared.next, prepared.options);
     }
     if (controls.isHashOnlyDestination(destination, userState) || !hasRoutedPreparations(destinationMatches.matches)) {
-      return publish();
+      return controls.publishNavigation(prepared, publish);
     }
     preparingEntry = true;
     return controls.prepareRouteEntry(prepared, destinationMatches, preparation, publish, error => {

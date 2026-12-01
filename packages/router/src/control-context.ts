@@ -51,6 +51,7 @@ export interface RouteControlContext {
   executePreparedNavigation(prepared: PreparedRouteNavigation): RouteNavigationResult;
   resolveDestination(next: URL, type: NavigationType, state: unknown, signal: AbortSignal): PreparedRouteMatches;
   isHashOnlyDestination(next: URL, state: unknown): boolean;
+  publishNavigation(prepared: PreparedRouteNavigation, publish: () => RouteNavigationResult): RouteNavigationResult;
   prepareRouteEntry(prepared: PreparedRouteNavigation, matches: PreparedRouteMatches,
     preparation: AbortController, publish: () => RouteNavigationResult,
     failed: (error: unknown) => void,

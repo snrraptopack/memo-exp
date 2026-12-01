@@ -20,9 +20,10 @@ markdown.renderer.rules.table_close = (tokens, index, options, _env, renderer) =
 );
 
 type MarkdownToken = ReturnType<typeof markdown.parse>[number];
+type LocalPath = `/${string}`;
 
 interface DocLink {
-  path: string;
+  path: LocalPath;
   title: string;
 }
 
@@ -31,16 +32,29 @@ interface DocGroup {
   pages: DocLink[];
 }
 
-function inlineText(token: MarkdownToken | undefined) {
-  return token?.children?.map(child => child.content).join('') ?? '';
+interface SearchSection {
+  path: LocalPath;
+  title: string;
+  heading: string;
+  paragraphs: string[];
+  text: string;
 }
 
-function docsPath(file: string) {
+function inlineText(token: MarkdownToken | undefined) {
+  return token?.children?.map(child => {
+    if (child.type === 'softbreak' || child.type === 'hardbreak') {
+      return ' ';
+    }
+    return child.content;
+  }).join('') ?? '';
+}
+
+function docsPath(file: string): LocalPath {
   if (file === 'README.md') {
     return '/docs';
   }
 
-  return '/docs/' + file.slice(0, -'.md'.length);
+  return `/docs/${file.slice(0, -'.md'.length)}`;
 }
 
 function resolveLink(file: string, href: string) {
@@ -89,7 +103,7 @@ function readDocument(path: string, source: string) {
   return { title, headings, tokens };
 }
 
-const documents = new Map(Object.entries(files).map(([file, source]) => {
+const documents = new Map<string, ReturnType<typeof readDocument>>(Object.entries(files).map(([file, source]) => {
   const path = file.slice(root.length);
   return [docsPath(path), readDocument(path, source)] as const;
 }));
@@ -123,7 +137,7 @@ function readNavigation(): DocGroup[] {
 
     for (const child of token.children ?? []) {
       const path = child.attrGet('href');
-      if (child.type !== 'link_open' || typeof path !== 'string' || seen.has(path)) {
+      if (child.type !== 'link_open' || !isLocalPath(path) || seen.has(path)) {
         continue;
       }
 
@@ -142,6 +156,79 @@ function readNavigation(): DocGroup[] {
 
 const navigation = readNavigation();
 const pages = navigation.flatMap(section => section.pages);
+
+function isLocalPath(value: string | number | null): value is LocalPath {
+  return typeof value === 'string' && value.startsWith('/');
+}
+
+function readSearchSections() {
+  const sections: SearchSection[] = [];
+  for (const page of pages) {
+    const tokens = documents.get(page.path)!.tokens;
+    let path = page.path;
+    let heading = '';
+    let paragraphs: string[] = [];
+
+    function saveSection() {
+      const text = paragraphs.join(' ').toLowerCase();
+      sections.push({ path, title: page.title, heading, paragraphs, text });
+    }
+
+    for (const [index, token] of tokens.entries()) {
+      if (token.type === 'heading_open' && (token.tag === 'h2' || token.tag === 'h3')) {
+        saveSection();
+        path = `${page.path}#${token.attrGet('id')}`;
+        heading = inlineText(tokens[index + 1]);
+        paragraphs = [];
+      } else if (token.type === 'inline' && tokens[index - 1]?.type !== 'heading_open') {
+        const text = inlineText(token).replace(/\s+/g, ' ').trim();
+        if (text) {
+          paragraphs.push(text);
+        }
+      }
+    }
+
+    saveSection();
+  }
+  return sections;
+}
+
+const searchSections = readSearchSections();
+
+export function searchDocumentation(input: string) {
+  const query = input.trim().toLowerCase().slice(0, 120);
+  if (query.length < 2) {
+    return [];
+  }
+
+  const words = [...new Set(query.split(/\s+/))];
+  const results = searchSections.flatMap((section) => {
+    const title = section.title.toLowerCase();
+    const heading = section.heading.toLowerCase();
+    const match = (word: string) => title.includes(word) || heading.includes(word) || section.text.includes(word);
+    if (!words.every(match)) {
+      return [];
+    }
+
+    const titleScore = title.includes(query) ? (section.heading ? 12 : 30) : 0;
+    const headingScore = heading.includes(query) ? 24 : 0;
+    const wordScore = words.reduce((score, word) => {
+      if (heading.includes(word)) {
+        return score + 5;
+      }
+      return score + (title.includes(word) ? 3 : 1);
+    }, 0);
+
+    return [{ section, score: titleScore + headingScore + wordScore }];
+  });
+
+  return results.sort((left, right) => right.score - left.score).slice(0, 12).map(({ section }) => {
+    const paragraph = section.paragraphs.find(text => words.some(word => text.toLowerCase().includes(word)));
+    const text = paragraph ?? section.paragraphs[0] ?? '';
+    const snippet = text.length > 150 ? text.slice(0, 147) + '…' : text;
+    return { path: section.path, title: section.title, heading: section.heading, snippet };
+  });
+}
 
 export function getDocumentationNavigation() {
   return navigation;

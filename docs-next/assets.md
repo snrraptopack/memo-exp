@@ -91,7 +91,7 @@ Without a server, write the sitemap into `public/` before you build.
 
 Chat apps and social sites show a preview of a shared link from the page's meta tags.
 Set them in the page's `<head>`, like its title (see
-[Page titles and meta tags](./routing.md#page-titles-and-meta-tags)):
+[Head management](./head-management.md)):
 
 ```tsx
 import cover from './cover.png';
