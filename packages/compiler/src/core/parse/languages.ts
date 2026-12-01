@@ -15,7 +15,7 @@
  */
 import type { SourceLang } from 'yuku';
 import { CompileError, locate } from '../diagnostics';
-import { BUILT_IN_LANGUAGES } from './built-in';
+import { BUILT_IN_LANGUAGES } from '#auwla-source-languages';
 import { UNEDITED, type TextOrigin } from './text-edits';
 
 /** A source-only dependency: reading it must not add it to the JavaScript graph. */

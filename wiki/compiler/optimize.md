@@ -919,7 +919,7 @@ The run, raw-sample location and other measurements are recorded in `../status.m
    needed. Count row evaluations, snapshots, listener changes and DOM writes;
    correctness counters do not substitute for VM timings or memory measurements.
 2. **Build the optimization boundary first.** Add `optimize/index.ts` between
-   planning and emission in `pipeline.ts`, with a switch to disable the passes.
+   planning and emission in `compile-program.ts`, with a switch to disable the passes.
    Each pass returns a new plan or keeps the general one. It never edits authored
    AST nodes, and graph facts remain keyed by resolved bindings/references.
 3. **Remove list allocation and repeated row work.** A proven keyed iteration
@@ -944,7 +944,7 @@ Passes live in `optimize/`, general language behavior in `features/`, shared pla
 types in `core/plan/`, and reusable DOM/lifecycle operations in `packages/runtime/`.
 An explicit list plan's emitter belongs in the planned `features/lists/` folder;
 recognition/proof logic stays in its optimization pass. A feature never imports
-another feature, and only `pipeline.ts` orders compiler stages.
+another feature, and `compile-program.ts` orders compiler stages.
 
 Each pass includes native checks for why it applies and why it must fall back:
 overridden/unknown methods, mutating callbacks, getters, aliases, sparse arrays,

@@ -26,6 +26,10 @@ it names no particular language. Extended syntax and checking stay in
 `packages/jsx-plus`. The compiler's `src/analysis/` folder exposes a read-only
 snapshot of the same frontend for checking.
 
+The [browser compiler](../wiki/compiler/toolchain.md#browser-compiler) bundles
+this same `./language` entry and the compiler's markup analysis as ESM. It
+normalizes in-memory `.auwla` text and collects CSS through the same language hook.
+
 CSS uses this same language hook: a module returns stylesheet text or a pure
 recipe. The compiler's project reads/caches source-only dependencies and passes
 resolved text to that recipe; those sources never enter the JS import graph.

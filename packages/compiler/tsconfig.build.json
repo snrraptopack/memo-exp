@@ -11,5 +11,6 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["dist", "src/**/*.test.ts"]
+  // Rolldown bundles this internal loader with JSX+; the public types use the shared interfaces.
+  "exclude": ["dist", "src/**/*.test.ts", "src/core/parse/built-in-browser.ts"]
 }

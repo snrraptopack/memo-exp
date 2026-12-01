@@ -75,3 +75,21 @@ update; it does not change the browser runtime or emitted programs.
 
 - Is the native core fine for every place the compiler runs (Vite, the language
   service, CLI)? `yuku` falls back to its WebAssembly core where no native addon loads.
+
+## Browser compiler
+
+`@auwla/compiler/browser` is a standalone browser ESM entry (`browser.ts`). The
+browser build in `packages/compiler/rolldown.config.ts` selects Yuku's inline
+WASM and bundles the JSX+ language with the compiler analysis it uses. Module
+compilation and artifact collection in `compile-program.ts` are shared with
+`pipeline.ts`. Static HTML planning and delivery remain in the build-tool facade.
+
+`compileModules` takes an in-memory map of source files and compiles in client
+mode. Results contain JS, generated CSS, source maps by default, and route
+metadata where available. Authored failures return a structured diagnostic with
+the authored position. Unexpected failures reject the promise. The host resolves
+bare imports and loads the emitted modules and CSS.
+
+`browser.test.ts` serves the built entry to a Chromium module worker. It checks
+JS, CSS, maps and diagnostics against the build-tool compiler, then mounts the
+worker's output and clicks a styled counter that imports TypeScript and TSX.

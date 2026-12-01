@@ -25,7 +25,7 @@ The order of work for the new compiler, from an empty `src/` to replacing
 - **A failing case is never accepted as expected.** Old-compiler failures must pass
   on the new compiler.
 - **Structure first** (`README.md`): one graph decides what each binding is;
-  features depend only on `core/`; `pipeline.ts` alone orders stages; the authored
+  features depend only on `core/`; `compile-program.ts` orders stages; the authored
   AST is never edited; no `try`/`catch`/`finally` in output; anything not proven is
   `Opaque`, never an error (except framework API contracts, `sources.md`).
 - **Readable code**: one step per line, named helpers, comments that say why.
@@ -62,7 +62,7 @@ array child). Remove each check when its phase is built.
   Vite plugin can switch without changes. Options so far: `runtimePath`,
   `resolveImport` (`src/options.ts`); the others arrive with their phase, and
   unknown ones are ignored.
-- [x] `src/pipeline.ts` calls the stages in order; each stage is a function from
+- [x] `src/compile-program.ts` calls the stages in order; each stage is a function from
   the previous result to its own (`core.md`).
 - [x] `src/core/parse/`: source text and language → yuku AST, diagnostics as errors.
   Also lowers `enum` and parameter properties.
@@ -96,7 +96,7 @@ array child). Remove each check when its phase is built.
   (`output.md`, "State lives anywhere"): module scope, closures in helpers and
   factories, class fields, objects reached from any binding. Function summaries
   record which state a call writes, so `store.inc()` is a write of `store`.
-  Done 2026-10-21 and wired into `pipeline.ts`. Globals the program never writes
+  Done 2026-10-21 and wired into the module pipeline. Globals the program never writes
   are not inputs; imports take their definition's kind; possible builders are
   decided at runtime. Still open: mapping `this` writes in a method to the
   receiver's fields (the call is already a write of the receiver).

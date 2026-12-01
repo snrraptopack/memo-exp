@@ -32,6 +32,41 @@ const output = compileModules({
 | `optimize` | `false` keeps only the general mode. It must behave the same as the optimized one. |
 | `runtimePath` | Where generated code imports the runtime from. |
 
+## Compiling in the browser
+
+Import `compileModules` from `@auwla/compiler/browser` in a browser module or
+module worker. The entry includes Yuku's WebAssembly core. Supply the source
+files together so the compiler can follow their imports.
+
+```ts
+import { compileModules } from '@auwla/compiler/browser';
+
+const result = await compileModules({
+  './App.auwla': `
+    export function App() {
+      let count = 0;
+      return <button onClick={() => count++}>"Count: {count}"</button>;
+    }
+  `,
+});
+
+if (result.ok) {
+  console.log(result.output['./App.auwla']);
+} else {
+  console.log(result.diagnostics);
+}
+```
+
+A successful compile returns `output` by module path, any generated `css`, and
+source `maps` by default. Pass `{ sourceMaps: false }` to skip maps. Authored
+errors return a diagnostic with the path and available line, column, and syntax
+code. The diagnostic can be sent through `postMessage`. Internal compiler errors
+reject the promise.
+
+The preview host loads the emitted modules, resolves runtime and package imports,
+and attaches stylesheets. The browser entry compiles a client program. SSR and
+server functions use the build-tool entry.
+
 ## What the output does
 
 - **State is plain variables.** `let count` stays a `let`. Each component has one `_update` that

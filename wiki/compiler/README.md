@@ -80,7 +80,7 @@ Rules for the whole pipeline:
    no shared mutable context. Options (runtime paths, delivery mode, hot reload)
    are one read-only object.
 3. **Stage order is explicit.** `analysis/frontend.ts` owns the shared
-   parse → resolve → graph sequence. `pipeline.ts` calls it and orders the
+   parse → resolve → graph sequence. `compile-program.ts` calls it and orders the
    remaining production stages. The [read-only analysis API](analysis.md) uses
    that same frontend and stops before planning.
 4. **Facts are keyed by yuku `Binding` and `Reference` objects**, never by name and
@@ -94,7 +94,9 @@ Rules for the whole pipeline:
 ```
 packages/compiler/src/
   index.ts          public API, the same as packages/compiler
-  pipeline.ts       orders the stages
+  compile-program.ts  orders the stages and collects module artifacts
+  pipeline.ts         adds build-time delivery to the public compiler API
+  browser.ts          public browser compiler for files in memory
   jsx-types.ts      the JSX and ambient calls apps type against (`@auwla/compiler/jsx`)
   jsx-runtime.ts    the same through `jsxImportSource` (`…/jsx-runtime`); with jsx/dom-types.ts, types only
   core/
