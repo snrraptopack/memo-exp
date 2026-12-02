@@ -187,8 +187,11 @@ answer 409 on the wrong process. The plan, nothing external first:
 - [x] **L7. Other people's changes at once: a bus** (`155ff394`). `serve({ define, bus })`, any `{ publish,
   subscribe }`; `redisBus` and `postgresBus` with the app's own client (no new dependency),
   `memoryBus` for tests. Messages split under 7,500 bytes. Tested with two instances in one process
-  and the real client behind an alternating balancer. **Not yet tried with a real Redis or Postgres
-  server**, nor two real processes (L10).
+  and the real client behind an alternating balancer. Real Postgres (Neon), 2026-12-02:
+  `postgresBus` between two local processes and on deployed Vercel (sync board: 30 readers over 13
+  instances, every save reached every reader); `pgBus` (node-postgres API, added after) through
+  Neon's `Pool`/`Client`, two instances. A failed subscribe is now retried. **Not yet tried with a
+  real Redis server**, nor deployed Cloudflare.
 - [ ] **L9. End a stream before the host does.** Vercel's adapter closes Auwla live streams five
   seconds before the invocation deadline. Both client transports reconnect at once after the
   planned close. Verified locally. Verify the deadline and reconnect on a deployed Function.
@@ -197,7 +200,9 @@ answer 409 on the wrong process. The plan, nothing external first:
   two workers, so the change and the reader are in different isolates.
 - [ ] **L10. Tests:** two processes behind a random balancer, one killed every few seconds; a host
   that cuts streams at 10 s.
-- [ ] **L11. Docs:** one table of hosts: what works live on each, and what to set.
+- [x] **L11. Docs:** one table of hosts: what works live on each, and what to set.
+  `docs-next/server-instances.md` (uncommitted, as all of `docs-next/`): the hosts table with what's
+  tested, each bus, direct-not-pooled Postgres, rooms, limits; `deploying.md` points to it.
 
 ---
 

@@ -3,9 +3,10 @@
  * and hub as two processes have, sharing a bus. A change on one reaches a reader on the other.
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { createDefine, memoryBus, postgresBus, redisBus, serve, type LiveBus } from '../src/index';
+import { createDefine, memoryBus, pgBus, postgresBus, redisBus, serve, type LiveBus } from '../src/index';
 import { createServerFunctionRoutes } from '../src/http-router';
 import { LIVE_BUS_MESSAGE_LIMIT, liveBusMessages } from '../src/live-bus';
+import { BEFORE_ANSWER_LIMIT } from '../src/application-handler';
 
 const decoder = new TextDecoder();
 const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
@@ -137,6 +138,49 @@ describe('the live bus', () => {
   });
 });
 
+describe('sending before the answer', () => {
+  /** A bus that takes `delay` ms to send, or never sends; it records when each send ends. */
+  function slowBus(delay: number | 'never') {
+    const events: string[] = [];
+    const bus: LiveBus = {
+      publish: () => delay === 'never'
+        ? new Promise(() => {})
+        : new Promise<void>((resolve) => setTimeout(() => { events.push('sent'); resolve(); }, delay)),
+      subscribe: () => {},
+    };
+    return { bus, events };
+  }
+
+  // A host that freezes an instance once it has answered (Vercel) would cut a send still running.
+  it("answers a mutation only once its change is sent to the other instances", async () => {
+    const { bus, events } = slowBus(150);
+    const app = instance({ count: 0, reads: 0 }, bus);
+    const answer = await add(app);
+    events.push('answered');
+    expect(answer.status).toBe(200);
+    expect(events).toEqual(['sent', 'answered']);
+  });
+
+  it('holds a route that calls define.invalidate the same way', async () => {
+    const { bus, events } = slowBus(150);
+    const app = instance({ count: 0, reads: 0 }, bus);
+    const answer = await app.fetch(new Request('https://app.test/webhook', { method: 'POST' }));
+    events.push('answered');
+    expect(answer.status).toBe(204);
+    expect(events).toEqual(['sent', 'answered']);
+  });
+
+  it('answers after BEFORE_ANSWER_LIMIT when the bus never sends', async () => {
+    const { bus } = slowBus('never');
+    const app = instance({ count: 0, reads: 0 }, bus);
+    const started = Date.now();
+    expect((await add(app)).status).toBe(200);
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(BEFORE_ANSWER_LIMIT - 50);
+    expect(waited).toBeLessThan(BEFORE_ANSWER_LIMIT + 1000);
+  }, BEFORE_ANSWER_LIMIT + 5000);
+});
+
 describe('bus messages', () => {
   it('splits many keys into messages under the limit, and keeps every key', () => {
     const keys = Array.from({ length: 2000 }, (_, index) => ['orders', `customer-${index}`]);
@@ -186,5 +230,128 @@ describe('bus adapters', () => {
     bus.subscribe(() => {});
     bus.publish('hello');
     expect(calls).toEqual([['listen', 'shop_live'], ['notify', 'shop_live', 'hello']]);
+  });
+});
+
+describe('pgBus', () => {
+  /** A node-postgres `Client` as far as pgBus uses it: it records queries and emits events. */
+  function fakeClient(calls: unknown[], options: { failConnect?: boolean } = {}) {
+    const listeners = new Map<string, ((...args: any[]) => void)[]>();
+    return {
+      emit(event: string, ...args: unknown[]) {
+        for (const listener of listeners.get(event) ?? []) listener(...args);
+      },
+      connect: async () => {
+        calls.push('connect');
+        if (options.failConnect === true) throw new Error('refused');
+      },
+      query: async (text: string) => { calls.push(text); },
+      on(event: string, listener: (...args: any[]) => void) {
+        listeners.set(event, [...listeners.get(event) ?? [], listener]);
+      },
+      end: async () => { calls.push('end'); },
+    };
+  }
+
+  it("listens on one client and sends with pg_notify on the pool", async () => {
+    const calls: unknown[] = [];
+    const client = fakeClient(calls);
+    const bus = pgBus({
+      pool: { query: (text, values) => calls.push([text, values]) },
+      listener: () => client,
+      channel: 'shop_live',
+    });
+    const received: string[] = [];
+    await bus.subscribe((message) => received.push(message));
+    await bus.publish('hello');
+    client.emit('notification', { channel: 'shop_live', payload: 'from another' });
+    client.emit('notification', { channel: 'other', payload: 'not ours' });
+    expect(calls).toEqual(['connect', 'LISTEN shop_live', ['SELECT pg_notify($1, $2)', ['shop_live', 'hello']]]);
+    expect(received).toEqual(['from another']);
+  });
+
+  it('makes a new client and listens again when the connection drops', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const calls: unknown[] = [];
+      const clients = [fakeClient(calls), fakeClient(calls)];
+      let made = 0;
+      const bus = pgBus({ pool: { query: () => {} }, listener: () => clients[made++]! });
+      const received: string[] = [];
+      await bus.subscribe((message) => received.push(message));
+      clients[0]!.emit('error', new Error('connection reset'));
+      expect(String(logged.mock.calls[0]?.[0])).toContain('Connecting again in 1 s');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(made).toBe(2);
+      expect(calls).toEqual(['connect', 'LISTEN auwla_live', 'end', 'connect', 'LISTEN auwla_live']);
+      clients[1]!.emit('notification', { channel: 'auwla_live', payload: 'after' });
+      expect(received).toEqual(['after']);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('closes without connecting again', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const calls: unknown[] = [];
+      let made = 0;
+      const client = fakeClient(calls);
+      const bus = pgBus({ pool: { query: () => {} }, listener: () => { made++; return client; } });
+      await bus.subscribe(() => {});
+      await bus.close();
+      // Ending the client emits 'end', as pg's does: that is not a dropped connection.
+      client.emit('end');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(made).toBe(1);
+      expect(calls).toEqual(['connect', 'LISTEN auwla_live', 'end']);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('fails to subscribe when the first connection fails, so the app subscribes again later', async () => {
+    const calls: unknown[] = [];
+    const bus = pgBus({ pool: { query: () => {} }, listener: () => fakeClient(calls, { failConnect: true }) });
+    await expect(Promise.resolve(bus.subscribe(() => {}))).rejects.toThrow('refused');
+    expect(calls).toEqual(['connect', 'end']);
+  });
+
+  it("refuses a channel name LISTEN can't take as written", () => {
+    for (const channel of ['Shop', 'shop-live', 'x; DROP TABLE notes', '9live', 'a'.repeat(64)]) {
+      expect(() => pgBus({ pool: { query: () => {} }, listener: () => fakeClient([]), channel })).toThrow('lowercase letters, digits and underscores');
+    }
+  });
+});
+
+describe('subscribing again', () => {
+  it('subscribes again after a bus that was down at start comes back', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const shared = memoryBus();
+      let attempts = 0;
+      const flaky: LiveBus = {
+        publish: (message) => shared.publish(message),
+        subscribe(receive) {
+          attempts++;
+          if (attempts === 1) throw new Error('bus down');
+          return shared.subscribe(receive);
+        },
+      };
+      const store = { count: 0, reads: 0 };
+      const first = instance(store, shared);
+      const second = instance(store, flaky);
+      const reader = await liveReader(second);
+      expect(await next(reader)).toBe(0);
+      expect(String(logged.mock.calls[0]?.[0])).toContain('Trying again in 1 s');
+
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(attempts).toBe(2);
+      await add(first);
+      expect(await next(reader)).toBe(1);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

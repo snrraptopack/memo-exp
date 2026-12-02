@@ -553,9 +553,9 @@ start it by hand, choosing a suite (`all`, `cases`, `reference`, `generators`,
 `unit`):
 
 ```sh
-gh workflow run compiler.yml --ref compiler-rewrite -f suite=cases
-gh run list --repo amiheretheophilus/auwla --workflow compiler.yml --limit 1
-gh run watch <id> --repo amiheretheophilus/auwla --exit-status
+gh workflow run compiler.yml --repo snrraptopack/memo-exp --ref main -f suite=cases
+gh run list --repo snrraptopack/memo-exp --workflow compiler.yml --limit 1
+gh run watch <id> --repo snrraptopack/memo-exp --exit-status
 ```
 
 The `cases` job keeps its log as an artifact for 3 days

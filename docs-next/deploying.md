@@ -162,54 +162,10 @@ messages of a live read; set `idleTimeout` (in seconds) the same way.
 
 ### Several server processes
 
-Two copies behind a load balancer, PM2's cluster mode, replicas on a container platform:
-each process holds its own live readers. A change made on one reaches the others through a
-**bus**, a service they all reach. Give `serve` one:
-
-```ts
-// server.ts, with Redis (Bun's client; with node-redis, connect the duplicate first)
-import { RedisClient } from 'bun';
-import { serve, redisBus } from '@auwla/server';
-
-const publisher = new RedisClient(process.env.REDIS_URL);
-const subscriber = await publisher.duplicate();
-
-const app = serve({ define, bus: redisBus({ publisher, subscriber }) });
-```
-
-```ts
-// server.ts, with the Postgres you already have (postgres.js)
-import postgres from 'postgres';
-import { serve, postgresBus } from '@auwla/server';
-
-const sql = postgres(process.env.DATABASE_URL);
-
-const app = serve({ define, bus: postgresBus(sql) });
-```
-
-Set `DATABASE_URL` to a direct Postgres connection. The bus uses `LISTEN` and
-`NOTIFY`, which need a persistent session. If you use Neon, turn off **Connection
-pooling** when you copy the URL. Run your app's schema or migrations on that
-database before starting the first instance. Include the migration command or
-SQL file in your app's setup instructions.
-
-Then a mutation's `updates` and every `define.invalidate` reach the live readers on every
-process, and a tab that changed something sees its own change, whichever process answered
-it. Without a bus, a reader hears only of changes made on its own process.
-
-| Where it runs | What to set |
-| --- | --- |
-| One Bun or Node process | Nothing |
-| Several processes, a cluster or replicas | `bus` in `serve`, as above |
-| Vercel Functions | `bus` in `serve` for updates across instances |
-| Cloudflare Workers | Nothing: see below |
-
-Each process still reads the data for its own readers, so a change costs one read per
-process with readers, not one per process. Messages are small ("this key changed") and
-aren't stored: a process that was down when one was sent reads its readers' data again
-when they reconnect. Your load balancer doesn't need to keep a browser on one process.
-Another bus is any object with `publish(message)` and `subscribe(receive)` for text
-messages; `memoryBus()` connects several apps in one process.
+One process needs nothing more. With several, such as two copies behind a load balancer,
+PM2's cluster mode or replicas on a container platform, each process holds its own live
+readers, so give `serve` a bus, such as your Postgres database, to carry changes between
+them. See [Several server instances](./server-instances.md).
 
 ### Vercel
 
@@ -229,14 +185,15 @@ bunx vercel deploy --prebuilt
 The generated Function uses a 300-second duration. Auwla closes each live
 stream shortly before the invocation deadline, so the browser reconnects and
 reads the current value. Work registered with `after()` uses Vercel's
-`waitUntil`, including a mutation's publication to the live bus.
+`waitUntil`.
+
+Vercel runs your Function as several instances, so live reads and WebSocket rooms
+need a bus: see [Vercel](./server-instances.md#vercel) in Several server instances.
+With Postgres, use a direct connection, not a pooled one.
 
 WebSocket server functions use the native Bun or Node upgrade handler and
-require Fluid compute. Two connections in one Function instance can share a
-room. For updates that must reach users on different instances, keep the shared
-state in a database and use a live read with the shared bus. Vercel's Bun
-runtime omits custom response headers on the WebSocket upgrade. See
-[WebSockets on Vercel](https://vercel.com/docs/functions/websockets).
+require Fluid compute. Vercel's Bun runtime omits custom response headers on the
+WebSocket upgrade. See [WebSockets on Vercel](https://vercel.com/docs/functions/websockets).
 
 ### Cloudflare Workers
 
@@ -292,14 +249,11 @@ The build writes `dist/ssr/wrangler.json`, which uploads the browser's files as 
 Worker's static assets and turns on what the server needs. `auwla dev` runs
 your app in Cloudflare's local runtime, so bindings work the same as in production.
 
-**Live data across Workers.** Cloudflare runs your Worker as many copies at once, so live
-data works differently here, with nothing for you to set. Every live read goes to one
-Durable Object, `AuwlaLiveHost`, which runs your app, and a change made in any copy
-reaches it. The build adds its binding (`AUWLA_LIVE`) and its migration (`auwla-live-v1`)
-to `dist/ssr/wrangler.json`; you don't write them in `wrangler.jsonc`. Durable Objects
-are on Cloudflare's free plan, and one costs nothing while no one reads live data. Deploy
-with the generated `wrangler.json`: deployed with another config that lacks the binding,
-the server warns that live readers hear only of changes made in their own copy.
+**Live data across Workers.** Cloudflare runs your Worker as many copies at once. Live
+data works across them with nothing for you to set: the build adds a Durable Object that
+holds the live readers, with its binding (`AUWLA_LIVE`) and migration, to
+`dist/ssr/wrangler.json`. Deploy with that generated file. See
+[Cloudflare Workers](./server-instances.md#cloudflare-workers) in Several server instances.
 
 Your Worker's bindings, like KV namespaces and D1 databases, are on
 `context.platform.env` in server functions and middleware:

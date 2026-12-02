@@ -266,7 +266,7 @@ reload the inbox every 15 seconds.
 ## Jobs on a schedule
 
 `define.invalidate` reaches the live readers of the server process that calls it, and,
-with a [bus](./deploying.md#several-server-processes), those of your app's other server
+with a [bus](./server-instances.md), those of your app's other server
 processes. A process that isn't one of them can't reach the readers, so where a job runs
 decides how it tells them.
 
@@ -321,5 +321,5 @@ await fetch('https://example.com/jobs/orders-changed', {
 Check a secret on that route. Your own routes are open to anyone who knows the address.
 
 With several web server processes, each has its own readers and the route reaches one of
-them; give `serve` a [bus](./deploying.md#several-server-processes) and that one tells
+them; give `serve` a [bus](./server-instances.md) and that one tells
 the rest. On Cloudflare Workers it does with nothing to set.

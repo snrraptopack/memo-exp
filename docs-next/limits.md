@@ -5,16 +5,19 @@ for now.
 
 ## Live data on several processes
 
-With several server processes, a change reaches the others through a bus you give
-`serve` ([Deploying](./deploying.md#several-server-processes)); on Cloudflare Workers
-it's set up for you. Two things are still missing:
+With several server instances, a change reaches the others through a bus you give
+`serve` ([Several server instances](./server-instances.md)); on Cloudflare Workers it's
+set up for you. One process needs none of this. What's tested so far:
 
-- Auwla ships helpers for Redis and Postgres (postgres.js), but hasn't been tested yet
-  against a real Redis or Postgres server, only against its own in-memory bus and in
-  Cloudflare's local runtime.
-- When a browser's live reads land on different processes, each read gets its own
-  connection. Over HTTP/1, browsers allow six per site, so serve a page with many live
-  reads over HTTP/2 or HTTP/3 (most load balancers and CDNs do).
+- **Postgres** (`postgresBus` and `pgBus`): against a real Postgres, between local
+  processes and on Vercel.
+- **Vercel**: deployed, with live readers spread over many instances.
+- **Redis** (`redisBus`): not yet tested against a real Redis server.
+- **Cloudflare Workers**: tested in Cloudflare's local runtime, not yet deployed.
+
+When a browser's live reads land on different instances, each read gets its own
+connection. Over HTTP/1, browsers allow six per site, so serve a page with many live
+reads over HTTP/2 or HTTP/3 (most load balancers and CDNs do).
 
 ## The editor
 

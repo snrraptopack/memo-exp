@@ -37,7 +37,8 @@ Important for code generation:
 - [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
 - [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
 - [Security](security.md): what Auwla protects against by default, and what stays your job.
-- [Deploying](deploying.md): static hosts, Node, Bun and Cloudflare Workers.
+- [Deploying](deploying.md): static hosts, Node, Bun, Vercel and Cloudflare Workers.
+- [Several server instances](server-instances.md): live data and WebSocket rooms across processes, replicas, Vercel and Cloudflare, with a Postgres or Redis bus. One process needs none of it.
 - [How it works](how-it-works.md): state, derived values and components running once.
 - [What Auwla doesn't do yet](limits.md): current limits, each with a way around it.
 - [Coming from Next.js](coming-from-nextjs.md): Next.js patterns and their Auwla equivalents.

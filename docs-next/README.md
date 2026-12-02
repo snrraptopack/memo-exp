@@ -115,6 +115,7 @@ components and helpers when you need to share them across apps.
 - [Best practices](./best-practices.md)
 - [Security](./security.md)
 - [Deploying](./deploying.md)
+- [Several server instances](./server-instances.md)
 - [Publishing packages](./packages.md)
 
 ### Further reading

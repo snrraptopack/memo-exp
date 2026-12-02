@@ -4,12 +4,11 @@ For JSX+ authoring work on `prototype/jsx-plus`, start at
 [wiki2/README.md](../wiki2/README.md). This wiki continues to describe the compiler
 rewrite and its acceptance work; the prototype links back to those contracts.
 
-Notes for the compiler rewrite (branch `compiler-rewrite`). A new session reads
+Notes for the compiler rewrite on `main`. A new session reads
 `../AGENTS.md` first, then these pages in this order, then continues from
 `status.md`.
 
-**Push only to `amiheretheophilus/auwla` (remote `origin`).** Never push to
-`snrraptopack/memo-exp`: its account has a billing lock and CI cannot run there.
+**Push to `snrraptopack/memo-exp` (remote `origin`).**
 
 | Page | What it holds |
 | --- | --- |

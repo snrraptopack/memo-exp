@@ -5,27 +5,23 @@ Read this file first. For JSX+ prototyping on `prototype/jsx-plus`, continue at
 at `wiki/README.md`. Both tracks follow `wiki/rules.md` and the user's latest
 instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 
-## Repository: push only to `amiheretheophilus/auwla`
+## Repository: push only to `snrraptopack/memo-exp`
 
 | Remote | Repository | Use |
 | --- | --- | --- |
-| `origin` | `https://github.com/amiheretheophilus/auwla` | **The only repository.** Push here. CI runs here. |
-| `memo-exp` | `https://github.com/snrraptopack/memo-exp` | Old, read-only. Its push URL is disabled on purpose. |
+| `origin` | `https://github.com/snrraptopack/memo-exp` | Active repository. The compiler rewrite is on `main`. |
 
-- **Never push to `snrraptopack/memo-exp`**, and never re-enable its push URL. That
-  account has a billing lock, so GitHub Actions does not run there, and work pushed
-  there is lost to the project.
+- Keep `amiheretheophilus/auwla` as historical source. Push new work to `origin`.
 - **Never touch `snrraptopack/auwla`.** It is an unrelated old project with the same
   name.
-- The `gh` CLI is logged in to both accounts. `amiheretheophilus` must be the active
-  one (`gh auth status`). If it is not, run `gh auth switch -u amiheretheophilus`.
-  Do not switch to `snrraptopack`.
+- Use the `snrraptopack` account for GitHub operations in this repository.
+  Check it with `gh auth status`.
 - Remotes are local git config, not part of the repository. If yours differ from
   the table, set them to match before pushing.
 
 ## Work in progress
 
-- The compiler is being rewritten on branch `compiler-rewrite`. The design is in
+- The compiler rewrite is on `main`. The design is in
   `wiki/compiler/`, with one page per group of related files.
 - JSX+ authoring is being explored on `prototype/jsx-plus`. `dx.md` holds the
   design discussion; `wiki2/` maps the prototype, decisions, checks and next slice.
@@ -73,7 +69,7 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 - Test locally first: `bun check`, the touched feature's unit tests, and the case
   files a change affects. Only batches that are slow here (minutes, not
   milliseconds) go to GitHub Actions, started by hand:
-  `gh workflow run compiler.yml --ref compiler-rewrite -f suite=<all|cases|reference|generators|unit>`.
+  `gh workflow run compiler.yml --repo snrraptopack/memo-exp --ref main -f suite=<all|cases|reference|generators|unit>`.
   Use it at a phase exit or after changing shared machinery, not after every
   edit. Details: `wiki/compiler/testing.md`, "Where tests run".
 - Type-check with `bun check` (in a package, or `bun check -p <tsconfig>`). It reports

@@ -540,9 +540,28 @@ session's control requests answered 409 on the wrong one. Three parts fix it, on
   still reads for its own readers, so nothing is read twice. A bus is any `{ publish, subscribe }`
   of text messages; `redisBus({ publisher, subscriber })` (Bun's `RedisClient`, node-redis) and
   `postgresBus(sql)` (postgres.js `LISTEN`/`NOTIFY`) take the app's own client, so there is no new
-  dependency; `memoryBus()` serves tests and several apps in one process. Messages stay under 7,500
-  bytes (Postgres refuses 8,000) and are split as needed. Fire and forget: a reader that missed one
-  reads again when it reconnects. The connection's id is made on its first publish, since
+  dependency; `memoryBus()` serves tests and several apps in one process.
+  `pgBus({ pool, listener, channel? })` is for node-postgres and its look-alikes (Neon's serverless
+  `Pool`/`Client`): `pg_notify` on the pool, `LISTEN` on a client `listener()` makes. It's a
+  factory because a closed `pg` client can't reconnect: on `error`/`end` pgBus makes a new one
+  (1 s, doubling to 30 s). It owns those clients, so `close()` stops it; ending one by hand reads as
+  a drop. Its channel must match `[a-z_][a-z0-9_]{0,62}`, since `LISTEN` takes an identifier, not
+  a parameter, and a lowercase name means the same channel unquoted and in `pg_notify`. Checked
+  against Neon through `@neondatabase/serverless` (two instances, 5/5 changes, ~230 ms; 2026-12-02);
+  `pg` itself is untested but is the API Neon's driver copies. A subscribe that fails (the bus down
+  at start) is retried by `LiveBusConnection` (1 s, doubling to 30 s); before, only a WebSocket
+  room opening subscribed again, so plain live reads never heard the other instances. Messages stay
+  under 7,500 bytes (Postgres refuses 8,000) and are split as needed. Fire and forget: a reader that
+  missed one reads again when it reconnects. A request's sends finish before it answers (`beforeAnswer` in
+  `application-handler.ts`, at most `BEFORE_ANSWER_LIMIT`, 2 s): Vercel freezes an instance once it
+  has answered, so a send left for after the answer depends on `waitUntil`, which `@vercel/functions`
+  finds through Vercel's per-request context. An app with WebSockets answers through its own
+  listener (`adapters/src/vercel.ts`), probably outside that context, where `waitUntil` does
+  nothing. Checked on Vercel (2026-12-02): the sync board, deployed with `beforeAnswer`, 30 live
+  readers spread over 13 instances (told apart by their stamps' epochs), 5 saves each answered by a
+  different instance under burst load: every reader received every save, about 230–500 ms after
+  sending. Two local instances of its built Function against its Postgres pass too, but prove
+  nothing about freezing, since nothing freezes a local process. The connection's id is made on its first publish, since
   `serve()` runs at a Worker's global scope, where random values aren't allowed.
 - **Your own change** (L5): a mutation's answer carries its instance's stamp, which a stream on
   another instance can't compare with its own (another epoch). The bus carries the stamp; the

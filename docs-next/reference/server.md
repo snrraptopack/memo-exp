@@ -108,7 +108,7 @@ export default app;
 | `state(request)` | Creates the state for each request |
 | `platform(request)` | Creates `context.platform` |
 | `render` | Default `RenderPolicy` for every `app.ssr` |
-| `bus` | Shares invalidations across [server instances](../deploying.md#several-server-processes) |
+| `bus` | Shares invalidations across [server instances](../server-instances.md): `postgresBus`, `pgBus`, `redisBus` or your own |
 | `onError(error, context)` | Builds the response for an error thrown by a handler |
 | `onRender(report, context)` | Called after each page render, with how it went |
 | `onTrace(event)` | Called for every request, server function call, page render and live read, with `kind`, `name`, `requestId`, `startTime`, `durationMs`, `outcome`, and `status` or `error`. Nothing is timed without it |

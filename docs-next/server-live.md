@@ -278,7 +278,7 @@ development, the browser console also shows what went wrong. With your own
 
 See [data another service changes](./server-integrations.md#data-another-service-changes)
 for webhooks, change notifications, and scheduled checks. If you run several
-server instances, see [how they share invalidations](./deploying.md#several-server-processes).
+server instances, see [Several server instances](./server-instances.md).
 
 ## Optimistic changes to live data
 

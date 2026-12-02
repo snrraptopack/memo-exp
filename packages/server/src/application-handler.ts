@@ -166,6 +166,43 @@ interface ActiveServerContext {
   after?: AfterWork[];
   answer?: Promise<unknown>;
   answered?: boolean;
+  /** Sends the answer waits for (`beforeAnswer`): changes on their way to the app's other instances. */
+  sending?: Promise<unknown>[];
+}
+
+/**
+ * How long an answer waits, at most, for its changes to be sent to the app's other instances. A host
+ * that freezes or throttles an instance once it has answered (Vercel, Cloud Run, Lambda) would cut
+ * a send still running, and `waitUntil` isn't always there to keep it: a Vercel function behind its
+ * own listener runs outside Vercel's request context. A bus that takes longer is slow or down; the
+ * send then carries on after the answer, as other work does.
+ */
+export const BEFORE_ANSWER_LIMIT = 2000;
+
+/**
+ * Hold this request's answer until `sending` settles, up to `BEFORE_ANSWER_LIMIT`: a live change
+ * on its way to the app's other instances (`live-bus.ts`). False outside a request, or once it is
+ * answered, where nothing can wait for it.
+ */
+export function beforeAnswer(sending: Promise<unknown>): boolean {
+  const active = activeServerContext.getStore();
+  if (active === undefined || active.answered === true) return false;
+  (active.sending ??= []).push(sending);
+  return true;
+}
+
+/** Every send held so far, including any started while waiting, or until the limit. */
+async function settleSending(active: ActiveServerContext): Promise<void> {
+  const deadline = Date.now() + BEFORE_ANSWER_LIMIT;
+  while (active.sending !== undefined && active.sending.length > 0) {
+    const batch = active.sending.splice(0);
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, left); });
+    await Promise.race([Promise.allSettled(batch), limit]);
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -252,18 +289,25 @@ function serverContextMiddleware<
     const answer = activeServerContext.run(
       active,
       async () => {
+        let response: Response;
         if (normalizeRoutePath(context.url.pathname).startsWith('/_fn/')) installServerPageFetch(context, requestFetch(context));
-        if (normalizeRoutePath(context.url.pathname) !== '/_aw/routed') return next();
-        const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
-        const cancel = () => data.clear();
-        context.request.signal.addEventListener('abort', cancel, { once: true });
-        try {
-          context.request.signal.throwIfAborted();
-          return await runWithDataRuntime(data, next);
-        } finally {
-          context.request.signal.removeEventListener('abort', cancel);
-          data.clear();
+        if (normalizeRoutePath(context.url.pathname) !== '/_aw/routed') {
+          response = await next();
+        } else {
+          const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
+          const cancel = () => data.clear();
+          context.request.signal.addEventListener('abort', cancel, { once: true });
+          try {
+            context.request.signal.throwIfAborted();
+            response = await runWithDataRuntime(data, next);
+          } finally {
+            context.request.signal.removeEventListener('abort', cancel);
+            data.clear();
+          }
         }
+        // Changes this request made reach the app's other instances before it answers (`beforeAnswer`).
+        if (active.sending !== undefined) await settleSending(active);
+        return response;
       },
     );
     active.answer = answer;

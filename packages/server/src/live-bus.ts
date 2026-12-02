@@ -15,7 +15,7 @@
  * reconnects, as it does after any lost connection.
  */
 import { liveKeyText, type LiveHub, type LiveKey } from './live';
-import { after } from './application-handler';
+import { after, beforeAnswer } from './application-handler';
 
 /**
  * What the app needs from the service its instances share: send a text message to every instance,
@@ -31,6 +31,9 @@ export interface LiveBus {
  * whatever the bus, so one app can move from one bus to another without a new limit.
  */
 export const LIVE_BUS_MESSAGE_LIMIT = 7_500;
+
+/** The longest wait, in ms, before subscribing to a bus again, or reconnecting `pgBus`'s listener. */
+const SUBSCRIBE_RETRY_LIMIT = 30_000;
 
 /** The stamp the sending instance gave a change: the receiver's reads say they include it (`LiveHub.covers`). */
 export interface LiveBusStamp {
@@ -88,11 +91,32 @@ export class LiveBusConnection {
   }
 
   #subscribe(): Promise<boolean> {
-    return this.#subscription ??= this.#startSubscription().then(() => true, (error: unknown) => {
+    return this.#subscription ??= this.#startSubscription().then(() => {
+      this.#failures = 0;
+      return true;
+    }, (error: unknown) => {
       this.#subscription = undefined;
-      report(error);
+      this.#retrySubscription(error);
       return false;
     });
+  }
+
+  #failures = 0;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * A bus that was down when the app started would otherwise stay unheard: nothing else subscribes
+   * again but a WebSocket room opening. Tries again after 1 s, doubling up to 30 s.
+   */
+  #retrySubscription(error: unknown): void {
+    if (this.#retry !== undefined) return;
+    const delay = Math.min(SUBSCRIBE_RETRY_LIMIT, 1_000 * 2 ** this.#failures++);
+    console.error(`[auwla] The live bus could not subscribe, so this instance's live readers don't hear of changes made on the app's other instances. Trying again in ${delay / 1000} s.`, error);
+    this.#retry = setTimeout(() => {
+      this.#retry = undefined;
+      void this.#subscribe();
+    }, delay);
+    (this.#retry as { unref?(): void }).unref?.();
   }
 
   async #startSubscription(): Promise<void> {
@@ -106,11 +130,15 @@ export class LiveBusConnection {
     busByHub.set(hub, this);
   }
 
-  /** Sends the changes to the app's other instances; the request keeps running until they are sent. */
+  /**
+   * Sends the changes to the app's other instances. In a request, its answer waits for them
+   * (`beforeAnswer`): a host that freezes an instance once it has answered would cut the send.
+   * Outside one (a job), the host keeps running for them as for other work (`after`).
+   */
   publish(changes: readonly LiveBusChange[]): void {
     for (const message of liveBusMessages(this.origin, changes)) {
       const sent = Promise.resolve().then(() => this.bus.publish(message)).then(undefined, report);
-      after(() => sent);
+      if (!beforeAnswer(sent)) after(() => sent);
     }
   }
 
@@ -273,5 +301,125 @@ export function postgresBus(sql: PostgresLike, options: { channel?: string } = {
   return {
     publish: (message) => sql.notify(channel, message),
     subscribe: (receive) => sql.listen(channel, receive),
+  };
+}
+
+/** What `pgBus` uses of a node-postgres `Pool`, or of Neon's serverless `Pool`: one query. */
+interface PgQueryable {
+  query(text: string, values: unknown[]): unknown;
+}
+
+/** What `pgBus` uses of a node-postgres `Client`, or of Neon's serverless `Client`. */
+interface PgListener {
+  connect(): unknown;
+  query(text: string): unknown;
+  on(event: string, listener: (...args: any[]) => void): unknown;
+  end?(): unknown;
+}
+
+/**
+ * A bus over Postgres `LISTEN` and `NOTIFY` for node-postgres (`pg`) and the clients that share its
+ * API, like Neon's serverless `Pool` and `Client`. Sending is a query on the app's `pool`. Hearing
+ * needs one connection that stays open, which a pool doesn't keep, so `listener` makes a `Client`.
+ * It's a function because a closed `pg` client can't connect again: when the connection drops,
+ * `pgBus` makes a new one and listens again, after 1 s, doubling up to 30 s.
+ *
+ *   pgBus({ pool, listener: () => new pg.Client({ connectionString }) })
+ *
+ * `pgBus` owns the clients it makes, so ending one yourself looks like a dropped connection; stop
+ * with `close()` instead, as in the app's `dispose()`.
+ */
+export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; channel?: string }): LiveBus & { close(): Promise<void> } {
+  const channel = options.channel ?? 'auwla_live';
+  // `LISTEN` takes a name, not a query parameter, so the name is checked rather than escaped. A
+  // lowercase name means the same channel in `LISTEN` and in `pg_notify`, which keeps its case.
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(channel)) {
+    throw new Error(`auwla: pgBus can't use the channel "${channel}". Postgres channel names given to pgBus use lowercase letters, digits and underscores, start with a letter or an underscore, and are at most 63 characters, like "shop_live".`);
+  }
+  let receive: ((message: string) => void) | undefined;
+  let active: PgListener | undefined;
+  let connecting: Promise<void> | undefined;
+  let failures = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+
+  const ended = new WeakSet<PgListener>();
+  const end = async (client: PgListener): Promise<void> => {
+    if (ended.has(client)) return;
+    ended.add(client);
+    await Promise.resolve().then(() => client.end?.()).then(() => {}, () => {});
+  };
+
+  const reconnect = (error: unknown) => {
+    if (stopped) return;
+    const delay = Math.min(SUBSCRIBE_RETRY_LIMIT, 1_000 * 2 ** failures++);
+    console.error(`[auwla] pgBus lost its LISTEN connection, so this instance's live readers don't hear of changes made on the app's other instances. Connecting again in ${delay / 1000} s.`, error);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void listen().catch(reconnect);
+    }, delay);
+    (timer as { unref?(): void }).unref?.();
+  };
+
+  const open = async (): Promise<void> => {
+    if (stopped) throw new Error('pgBus is closed');
+    const client = options.listener();
+    let closed = false;
+    const close = (error?: unknown) => {
+      if (closed) return;
+      closed = true;
+      end(client);
+      // Only a connection that was listening reconnects; one that fails while connecting throws.
+      if (active === client) {
+        active = undefined;
+        reconnect(error ?? new Error('The connection ended'));
+      }
+    };
+    client.on('notification', (notification: { channel?: string; payload?: string }) => {
+      if (notification.channel === channel && typeof notification.payload === 'string') {
+        receive?.(notification.payload);
+      }
+    });
+    client.on('error', close);
+    client.on('end', () => close());
+    try {
+      await client.connect();
+      await client.query(`LISTEN ${channel}`);
+    } catch (error) {
+      closed = true;
+      end(client);
+      throw error;
+    }
+    if (closed) throw new Error('The connection closed while pgBus started listening');
+    if (stopped) {
+      closed = true;
+      await end(client);
+      throw new Error('pgBus is closed');
+    }
+    active = client;
+    failures = 0;
+  };
+
+  const listen = (): Promise<void> => {
+    return connecting ??= open().finally(() => {
+      connecting = undefined;
+    });
+  };
+
+  return {
+    publish: (message) => options.pool.query('SELECT pg_notify($1, $2)', [channel, message]),
+    subscribe(receiver) {
+      receive = receiver;
+      return active === undefined ? listen() : undefined;
+    },
+    /** Stops listening and ends the listener client, without connecting again. The pool stays yours. */
+    async close() {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      const client = active;
+      active = undefined;
+      if (client !== undefined) await end(client);
+    },
   };
 }

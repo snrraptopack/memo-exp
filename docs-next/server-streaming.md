@@ -169,3 +169,8 @@ waits a quarter of a second, then twice as long each time, up to 30 seconds. Aft
 a reconnect, `onMessage` receives
 a fresh copy of what `initial` returns, so the chat above replaces its lines when
 it gets one.
+
+The chat keeps its history in the server's memory, which is enough for one server
+process. If your app runs as several instances, keep the history in a database and see
+[Several server instances](./server-instances.md) so broadcasts reach members on every
+instance.
