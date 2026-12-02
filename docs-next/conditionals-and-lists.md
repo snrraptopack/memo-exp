@@ -45,6 +45,66 @@ prop.
 While a branch stays open, nothing in it is rebuilt. Only the parts that changed
 are updated.
 
+## Animating an element as it leaves
+
+An element can animate as it appears with plain CSS: `@starting-style` or a
+keyframe animation runs when it's added. When a branch closes or a row is removed,
+though, the element goes at once, before an animation could run. Give it `leave`
+to let it finish first.
+
+With a class, the element gets that class as it leaves, and stays until the
+animations and transitions the class starts have ended:
+
+```tsx
+if (saved) {
+  <p class="notice" leave="closing">"Saved"</p>
+}
+```
+
+```css
+.closing {
+  animation: fade-out 200ms ease forwards;
+}
+
+@keyframes fade-out {
+  to { opacity: 0; transform: translateY(4px); }
+}
+```
+
+With a function, the element stays until the promise the function returns
+settles. Use it with the browser's `animate()` or with an animation library:
+
+```tsx
+function fadeOut(element: Element) {
+  return element.animate({ opacity: [1, 0] }, 200).finished;
+}
+
+export function Notes({ notes }: { notes: Note[] }) {
+  return (
+    <ul>
+      for (const note of notes) {
+        <li key={note.id} leave=fadeOut>note.text</li>
+      }
+    </ul>
+  );
+}
+```
+
+While the element leaves:
+
+- It can't be clicked or focused: it is `inert`.
+- The rest of the page carries on. The other branch appears beside it, the rows
+  around it are updated, and the effects and cleanups of what was inside it have
+  already run.
+- An animation that was already running inside it, like a loading spinner, isn't
+  waited for, and neither is one that never ends.
+- After 5 seconds it goes anyway, so a broken animation can't keep it on the page.
+
+Put `leave` on the element that is removed: the root of a branch or of a row. An
+element inside it leaves together with it. If the class starts no animation, for
+example because your CSS turns animations off for people who ask for reduced
+motion, the element is removed at once.
+
 ## Returning early
 
 A component can return different markup depending on its props or state, the

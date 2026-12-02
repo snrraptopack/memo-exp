@@ -190,6 +190,38 @@ scope, and a folded tail that never updated.
 - Inside a row, the item and index are props of the row. A row's sites update
   like a component's.
 
+### Leaving (`leave`, FINALIZE I16)
+
+`<p leave="closing">` or `<p leave={fadeOut}>`: an element a branch, a row or a value slot
+removes stays until its exit ends (`runtime/src/leave.ts`). The compiler adds nothing of its own:
+`leave` is in `PROPERTIES` (`core/plan/jsx.ts`), so it plans as a property site, and its write is
+`setLeave(node, value)` instead of `node.leave = value` (`core/emit/sites.ts`, `writeValue`); a
+spread's `leave` takes the same call (`runtime/src/dom-props.ts`). It is never an attribute, on the
+server either.
+
+- Removal goes through `removeNode` in `cond.ts` (`clearContent`), `row-list.ts` (`detach`) and
+  `render-value.ts` (`clear`). Until some element has had `leave`, `removeNode` is one flag check and
+  `removeChild`, so pages without it pay nothing; a row list that would clear its parent in one call
+  (`replaceChildren`) takes the per-row path only when a removed row stays to leave.
+- A string is classes added on removal; the element waits for the animations started after they
+  were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
+  function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends
+  the wait. A throw or rejection removes it and logs; the region's removal loop carries on.
+- Only in `client-create` and `hydrate` modes, and only an attached element: a server render
+  removes at once.
+- The region moves on at once: the branch's disposal has run, the next branch or row is inserted
+  beside the leaving element, and a later clear of the same range skips it (`leaving` set). A value
+  slot list checks placement past leaving rows (`nextStaying`), or a leaving row between two rows
+  would make the first look out of place and move it.
+- Not built: a branch coming back while its old element leaves gets a new element; the old one
+  doesn't turn round.
+
+Tests: `packages/runtime/tests/leave.test.ts` (region, list, limit, throws, detached, stubs for
+the class form), `packages/compiler/src/features/leave/leave.dom.test.ts` (compiled, optimized and
+general: not an attribute, branch, row, class, spread). Real CSS was checked in Edge on 2026-12-02:
+keyframes and a transition wait about 300 ms, a class with no animation goes at once, a looping
+spinner inside isn't waited for.
+
 ## Inputs and outputs
 
 - In: JSX sites from the graph.

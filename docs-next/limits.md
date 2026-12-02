@@ -36,18 +36,6 @@ plugins yet. So in a project with `.auwla` files, which needs 7.1, Auwla's error
 build and in Vite's overlay, rather than as you type. The plugin moves to TypeScript 7
 when 7 supports plugins. Other editors get no help with `.auwla` files yet.
 
-## Animating an element as it leaves
-
-An element is removed the moment its condition turns false or its row goes away, so
-there is no time for an animation on the way out. Animations as an element appears
-work as usual, with CSS (`@starting-style`, keyframes).
-
-To animate a closing panel, keep it on the page and animate a class instead, and
-remove it after the animation ends if you need to.
-
-[View transitions](./view-transitions.md#animate-a-local-change) can animate
-a browser capture of a closing panel while the DOM follows its normal lifetime.
-
 ## Portals
 
 A component draws its elements where it is used. There is no way to put them in

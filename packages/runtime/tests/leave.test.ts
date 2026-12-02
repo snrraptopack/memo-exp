@@ -1,0 +1,231 @@
+/**
+ * `leave` (`src/leave.ts`): an element a conditional, a list or a value slot removes stays until its
+ * exit ends. happy-dom runs no CSS animations, so the class form's animations are stubbed on the
+ * element. The compiler wiki records the browser verification for real CSS.
+ */
+import { afterAll, afterEach, beforeAll, expect, it, jest, spyOn } from 'bun:test';
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { createCondRegion } from '../src/cond';
+import { LEAVE_LIMIT, setLeave } from '../src/leave';
+import { createRowList, type RowEntry } from '../src/row-list';
+
+// Another test file in the same run may have registered a global DOM already.
+let registered = false;
+beforeAll(() => {
+  if (GlobalRegistrator.isRegistered) return;
+  const native = Object.fromEntries(['setTimeout', 'clearTimeout'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!]));
+  GlobalRegistrator.register({ url: 'http://localhost:3000' });
+  Object.defineProperties(globalThis, native);
+  registered = true;
+});
+afterAll(async () => {
+  if (registered) await GlobalRegistrator.unregister();
+});
+afterEach(() => {
+  jest.useRealTimers();
+  document.body.replaceChildren();
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** An animation that ends when `end()` is called, as `getAnimations()` reports one. */
+function animation(endTime = 200) {
+  let end!: () => void;
+  const finished = new Promise<void>((resolve) => { end = resolve; });
+  return { finished, effect: { getComputedTiming: () => ({ endTime }) }, end };
+}
+
+/** Stub `getAnimations` on `element`: `running` before the class, `started` once it is added. */
+function animate(element: Element, running: object[], started: object[], leaving: string) {
+  (element as unknown as { getAnimations(): object[] }).getAnimations = () => (
+    element.classList.contains(leaving) ? [...running, ...started] : running
+  );
+}
+
+/** A host with one conditional region: branch 0 is `first`, branch 1 a new `<b>`. */
+function conditional(first: Element) {
+  const host = document.createElement('main');
+  document.body.append(host);
+  let index = 0;
+  const region = createCondRegion(host, 'leave', () => index, [
+    () => ({ nodes: [first], update() {} }),
+    () => ({ nodes: [document.createElement('b')], update() {} }),
+  ]);
+  return { host, show(next: number) { index = next; region.update(); }, region };
+}
+
+it('removes an element without leave at once', () => {
+  const first = document.createElement('p');
+  const { host, show } = conditional(first);
+  show(1);
+  expect(first.isConnected).toBe(false);
+  expect(host.querySelector('b')).not.toBeNull();
+});
+
+it('keeps an element with a leave class until the animations that class started end', async () => {
+  const first = document.createElement('p');
+  setLeave(first, 'closing');
+  const exit = animation();
+  animate(first, [], [exit], 'closing');
+  const { host, show } = conditional(first);
+
+  show(1);
+  // Still there, marked and out of reach, with the new branch beside it.
+  expect(first.isConnected).toBe(true);
+  expect(first.classList.contains('closing')).toBe(true);
+  expect((first as HTMLElement).inert).toBe(true);
+  expect([...host.children].map((element) => element.localName)).toEqual(['p', 'b']);
+
+  exit.end();
+  await settle();
+  expect(first.isConnected).toBe(false);
+  expect([...host.children].map((element) => element.localName)).toEqual(['b']);
+});
+
+it("doesn't wait for animations already running, or endless ones", async () => {
+  const first = document.createElement('p');
+  setLeave(first, 'closing');
+  const spinner = animation(Infinity);
+  const endless = animation(Infinity);
+  animate(first, [spinner], [endless], 'closing');
+  const { show } = conditional(first);
+  show(1);
+  await settle();
+  expect(first.isConnected).toBe(false);
+});
+
+it('removes an element at once when its class starts no animation', async () => {
+  const first = document.createElement('p');
+  setLeave(first, 'closing');
+  animate(first, [], [], 'closing');
+  const { show } = conditional(first);
+  show(1);
+  await settle();
+  expect(first.isConnected).toBe(false);
+});
+
+it('waits for the promise a leave function returns', async () => {
+  const first = document.createElement('p');
+  let done!: () => void;
+  const seen: Element[] = [];
+  setLeave(first, (element: Element) => {
+    seen.push(element);
+    return new Promise<void>((resolve) => { done = resolve; });
+  });
+  const { show } = conditional(first);
+  show(1);
+  expect(seen).toEqual([first]);
+  expect(first.isConnected).toBe(true);
+  done();
+  await settle();
+  expect(first.isConnected).toBe(false);
+});
+
+it('removes the element after LEAVE_LIMIT when its exit never ends', () => {
+  jest.useFakeTimers();
+  const first = document.createElement('p');
+  setLeave(first, () => new Promise(() => {}));
+  const { show } = conditional(first);
+  show(1);
+  jest.advanceTimersByTime(LEAVE_LIMIT - 1);
+  expect(first.isConnected).toBe(true);
+  jest.advanceTimersByTime(1);
+  expect(first.isConnected).toBe(false);
+});
+
+it('removes the element and the rest of the range when a leave function throws', async () => {
+  const logged = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const host = document.createElement('main');
+    document.body.append(host);
+    const failing = document.createElement('p');
+    const after = document.createElement('span');
+    setLeave(failing, () => { throw new Error('broken exit'); });
+    let index = 0;
+    const region = createCondRegion(host, 'throws', () => index, [
+      () => ({ nodes: [failing, after], update() {} }),
+      () => ({ nodes: [], update() {} }),
+    ]);
+    index = 1;
+    region.update();
+    expect(failing.isConnected).toBe(false);
+    expect(after.isConnected).toBe(false);
+    expect(String(logged.mock.calls[0]?.[0])).toContain('`leave` failed');
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+it('lets a leaving element finish when its range is cleared again', async () => {
+  const first = document.createElement('p');
+  let done!: () => void;
+  let calls = 0;
+  setLeave(first, () => { calls++; return new Promise<void>((resolve) => { done = resolve; }); });
+  const { host, show } = conditional(first);
+  show(1);
+  show(0);
+  show(1);
+  expect(calls).toBe(1);
+  done();
+  await settle();
+  expect(first.isConnected).toBe(false);
+  expect(host.querySelectorAll('b')).toHaveLength(1);
+});
+
+it('removes a detached element at once', () => {
+  const host = document.createElement('main');
+  const first = document.createElement('p');
+  setLeave(first, () => new Promise(() => {}));
+  let index = 0;
+  const region = createCondRegion(host, 'detached', () => index, [() => ({ nodes: [first], update() {} }), null]);
+  index = 1;
+  region.update();
+  expect(first.parentNode).toBeNull();
+});
+
+it('explains a leave value that is neither a class nor a function', () => {
+  expect(() => setLeave(document.createElement('div'), 42)).toThrow('`leave` takes a class name or a function');
+  expect(() => setLeave(document.createElement('div'), {})).toThrow('<div> got an object');
+});
+
+it('keeps a leaving list row in place while the other rows are placed', async () => {
+  const list = document.createElement('ul');
+  document.body.append(list);
+  const anchor = document.createTextNode('');
+  list.append(anchor);
+  const exits = new Map<string, () => void>();
+  const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+    const node = document.createElement('li');
+    node.textContent = String(item);
+    setLeave(node, () => new Promise<void>((resolve) => exits.set(String(item), resolve)));
+    return { node, update() {} };
+  });
+  rows.map(['a', 'b', 'c']);
+  rows.map(['a', 'c', 'd']);
+  // `b` stays where it was, leaving; `d` is placed after `c`.
+  expect([...list.children].map((element) => element.textContent)).toEqual(['a', 'b', 'c', 'd']);
+  expect((list.children[1] as HTMLElement).inert).toBe(true);
+  exits.get('b')!();
+  await settle();
+  expect([...list.children].map((element) => element.textContent)).toEqual(['a', 'c', 'd']);
+});
+
+it('keeps leaving rows when a list empties, rather than clearing its parent in one call', async () => {
+  const list = document.createElement('ul');
+  document.body.append(list);
+  const anchor = document.createTextNode('');
+  list.append(anchor);
+  const exits: (() => void)[] = [];
+  const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+    const node = document.createElement('li');
+    node.textContent = String(item);
+    setLeave(node, () => new Promise<void>((resolve) => exits.push(resolve)));
+    return { node, update() {} };
+  });
+  rows.map(['a', 'b']);
+  rows.map([]);
+  expect(list.children).toHaveLength(2);
+  for (const exit of exits) exit();
+  await settle();
+  expect(list.children).toHaveLength(0);
+});

@@ -8,6 +8,7 @@ import { takeVerified } from './list-map';
 import { buildInScope, reserveCreationScope, type CreationScope } from './adoption';
 import { mountPage, type MountedPage } from './content-region';
 import { isRenderablePage } from './page-content';
+import { nextStaying, removeNode } from './leave';
 
 export interface RenderOwner {
   readonly id: string;
@@ -259,7 +260,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     let node = openingAnchor.nextSibling;
     while (node !== null && node !== text) {
       const next = node.nextSibling;
-      node.parentNode!.removeChild(node);
+      // An element with `leave` stays until it has left (`leave.ts`), outside this range.
+      removeNode(node.parentNode!, node);
       node = next;
     }
 
@@ -328,7 +330,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     let reference: Node = text;
     for (let index = next.rows.length - 1; index >= 0; index--) {
       const row = next.rows[index]!;
-      if (row.text.nextSibling !== reference) row.slot.moveBefore(reference);
+      // A row leaving with `leave` between two rows doesn't put the first out of place.
+      if (nextStaying(row.text) !== reference) row.slot.moveBefore(reference);
       reference = row.slot.first();
     }
 

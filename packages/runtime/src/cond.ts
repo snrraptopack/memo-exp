@@ -15,6 +15,7 @@
 
 import { getActiveEnvironment, type EntityId } from './kernel';
 import { buildInScope, reserveCreationScope } from './adoption';
+import { removeNode } from './leave';
 
 export interface CondEntry {
   /** Root nodes of the mounted branch (elements or fragment children). */
@@ -70,7 +71,8 @@ export function createCondRegion(
     const disposing = disposed;
     for (let node = openAnchor.nextSibling; node !== null && node !== anchor;) {
       const next = node.nextSibling;
-      parent.removeChild(node);
+      // An element with `leave` stays until it has left (`leave.ts`); the new branch goes beside it.
+      removeNode(parent, node);
       if (!disposing && disposed) return;
       node = next;
     }

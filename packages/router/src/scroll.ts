@@ -114,6 +114,13 @@ export function createScrollCoordinator(
   let waitingPosition: ScrollPosition | undefined;
   let skipMotion: (() => void) | undefined;
   let smoothing = false;
+  /**
+   * The page scrolled since the smooth restore began, so it is animating. A smooth scroll to where
+   * the page already is moves nothing, and Firefox then sends no `scrollend`: `smoothing` stays set,
+   * and stopping that "animation" at the person's first wheel turn would snap the page back to where
+   * it was, cancelling their scroll.
+   */
+  let smoothMoved = false;
   const scheduledRestores = new Set<() => void>();
   let hashObserver: MutationObserver | null = null;
   let disconnectListeners: (() => void) | null = null;
@@ -123,11 +130,12 @@ export function createScrollCoordinator(
     awaitingRestoration = false;
     pendingRestore = undefined;
     waitingPosition = undefined;
-    if (smoothing && win !== undefined) {
-      smoothing = false;
+    if (smoothing && smoothMoved && win !== undefined) {
       const { x, y } = currentPosition();
       win.scrollTo({ left: x, top: y, behavior: 'instant' });
     }
+    smoothing = false;
+    smoothMoved = false;
     for (const cancel of scheduledRestores) {
       cancel();
     }
@@ -274,6 +282,7 @@ export function createScrollCoordinator(
     if (disposed) {
       return;
     }
+    if (smoothing) smoothMoved = true;
     if (awaitingRestoration) {
       if (!movedWhileWaiting()) {
         return;
@@ -298,11 +307,41 @@ export function createScrollCoordinator(
     if (!ran) pendingFrame = handle;
   }
 
-  /** `pagehide` keeps back/forward cache eligibility, unlike `beforeunload`. */
+  /**
+   * `pagehide` keeps back/forward cache eligibility, unlike `beforeunload`.
+   *
+   * The entry goes back to the browser's own restoration: a reload, or a return that loads the
+   * document again, then opens at the old position at the first paint. Left in `manual`, the page
+   * would show at the top until the app had started and the restore below had run, then jump.
+   */
   function onPageHide(): void {
     if (disposed) return;
     if (activeKey !== null && !awaitingRestoration) savePosition(activeKey, currentPosition());
     writeStorage();
+    if (connected) setScrollRestoration('auto');
+  }
+
+  /** Back from the back/forward cache: the same document again, whose navigations are the app's. */
+  function onPageShow(event: Event): void {
+    if (!disposed && connected && (event as PageTransitionEvent).persisted) setScrollRestoration('manual');
+  }
+
+  /**
+   * The browser restores a loading document's position as its content arrives. Taking over before
+   * the document has loaded would stop that halfway, so the app takes over once it has; its own
+   * restore (`restore`, type `load`) goes to the same saved position meanwhile.
+   */
+  function onLoad(): void {
+    if (!disposed && connected) setScrollRestoration('manual');
+  }
+
+  function setScrollRestoration(mode: ScrollRestoration): void {
+    if (history === undefined || !('scrollRestoration' in history)) return;
+    try {
+      history.scrollRestoration = mode;
+    } catch {
+      // Some custom or mock history objects may reject assignment.
+    }
   }
 
   function onVisibilityChange(): void {
@@ -414,6 +453,7 @@ export function createScrollCoordinator(
         const move = ({ x, y }: ScrollPosition) => {
           awaitingRestoration = false;
           smoothing = behavior === 'smooth';
+          smoothMoved = false;
           if (behavior === undefined) {
             win.scrollTo(x, y);
           } else {
@@ -450,6 +490,7 @@ export function createScrollCoordinator(
               hashObserver = null;
               awaitingRestoration = false;
               smoothing = behavior === 'smooth';
+              smoothMoved = false;
               element.scrollIntoView(behavior === undefined ? { block: 'start' } : { block: 'start', behavior });
               return true;
             };
@@ -516,17 +557,16 @@ export function createScrollCoordinator(
 
       if (history !== undefined && 'scrollRestoration' in history) {
         previousScrollRestoration = history.scrollRestoration;
-        try {
-          history.scrollRestoration = 'manual';
-        } catch {
-          // Some custom or mock history objects may reject assignment.
-        }
+        // A document still loading may be restoring its position itself (`onLoad`).
+        if (win === undefined || doc === undefined || doc.readyState === 'complete') setScrollRestoration('manual');
+        else win.addEventListener('load', onLoad, { once: true });
       }
 
       if (win !== undefined) {
         win.addEventListener('scroll', onScroll, { passive: true });
         win.addEventListener('scrollend', onScrollEnd);
         win.addEventListener('pagehide', onPageHide);
+        win.addEventListener('pageshow', onPageShow);
         // User intent takes precedence over a target appearing much later.
         win.addEventListener('wheel', onWheel, { passive: true });
         win.addEventListener('touchstart', yieldToScroll, { passive: true });
@@ -561,6 +601,8 @@ export function createScrollCoordinator(
           win.removeEventListener('scroll', onScroll);
           win.removeEventListener('scrollend', onScrollEnd);
           win.removeEventListener('pagehide', onPageHide);
+          win.removeEventListener('pageshow', onPageShow);
+          win.removeEventListener('load', onLoad);
           win.removeEventListener('wheel', onWheel);
           win.removeEventListener('touchstart', yieldToScroll);
           win.removeEventListener('keydown', onScrollIntent);

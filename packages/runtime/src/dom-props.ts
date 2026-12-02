@@ -8,6 +8,7 @@
 import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
+import { setLeave } from './leave';
 
 interface EventRecord {
   source: EventListener;
@@ -184,6 +185,11 @@ function eventType(key: string): string {
 /** Set one mapped JSX DOM value. */
 function setDomValue(element: Element, name: string, value: unknown): void {
   if (name === 'action' && formActionHook.set?.(element, value)) return;
+  // Not an attribute: what the element does as it leaves (`leave.ts`).
+  if (name === 'leave') {
+    setLeave(element, value);
+    return;
+  }
   if (name === 'class' || name === 'className') {
     setClassValue(element, value);
     return;

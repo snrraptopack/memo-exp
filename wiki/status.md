@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-02.
+
+Elements removed by a branch, list or value slot can use `leave` with a CSS class
+or a callback. The runtime keeps the element inert until the exit finishes.
+See [leaving animations](compiler/conditionals-and-lists.md#leaving-leave-finalize-i16).
 
 The compiler project supports `vercel-bun` and `vercel-node`. The Vite and Bun
 build paths share the Function handler generator and the Build Output API writer.

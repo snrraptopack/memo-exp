@@ -132,6 +132,12 @@ type Common<T> = JSX.IntrinsicAttributes &
     className?: ClassValue;
     style?: string | CSSProperties;
     ref?: RefValue<T>;
+    /**
+     * What the element does as it leaves, when a condition or a list removes it: a class it gets
+     * while leaving, removed once the animations that class starts end (`leave="closing"`), or a
+     * function whose promise it waits for (`leave={(element) => element.animate(…).finished}`).
+     */
+    leave?: string | ((element: T) => unknown) | null | false;
     role?: string;
     [attribute: `data-${string}`]: Scalar;
     [attribute: `aria-${string}`]: Scalar;

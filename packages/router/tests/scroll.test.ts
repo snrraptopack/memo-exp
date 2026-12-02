@@ -180,6 +180,52 @@ describe('scroll restoration coordinator', () => {
     coordinator.dispose();
   });
 
+  // Firefox: a smooth scroll to where the page already is sends no `scrollend`.
+  it("doesn't snap back the first wheel after a smooth restore that moved nothing", async () => {
+    vi.useFakeTimers();
+    const frames = deferredFrames();
+    spyOnAccessor(window, 'scrollY', 'get').mockReturnValue(0);
+    const motion = Promise.withResolvers<void>();
+    const coordinator = createScrollCoordinator({
+      policy: () => ({ behavior: 'smooth', timing: 'after-transition', delay: 250 }),
+    });
+    coordinator.connect();
+    coordinator.restore(new URL('http://localhost/next'), 'push', 'next');
+    coordinator.beforeTransitionCapture(motion.promise);
+    frames.flush();
+    motion.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(250);
+    expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 0, behavior: 'smooth' });
+
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }));
+    expect(frames.scrollTo).toHaveBeenCalledTimes(1);
+    coordinator.dispose();
+  });
+
+  it('stops a smooth restore that is moving when the person scrolls', async () => {
+    vi.useFakeTimers();
+    const frames = deferredFrames();
+    const position = spyOnAccessor(window, 'scrollY', 'get').mockReturnValue(0);
+    seed([['back', 0, 600]]);
+    const coordinator = createScrollCoordinator({ policy: () => ({ behavior: 'smooth', delay: 250 }) });
+    try {
+      coordinator.connect();
+      coordinator.restore(new URL('http://localhost/back'), 'pop', 'back');
+      frames.flush();
+      vi.advanceTimersByTime(250);
+      expect(frames.scrollTo).toHaveBeenCalledWith({ left: 0, top: 600, behavior: 'smooth' });
+
+      // The animation has started moving the page.
+      position.mockReturnValue(40);
+      window.dispatchEvent(new Event('scroll'));
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }));
+      expect(frames.scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 40, behavior: 'instant' });
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
   it('delays from readiness without a transition and clears the timer on navigation', () => {
     vi.useFakeTimers();
     const frames = deferredFrames();
@@ -511,6 +557,39 @@ describe('scroll restoration coordinator', () => {
     frames.flush();
     expect(frames.scrollTo).toHaveBeenCalledWith(0, 0);
     coordinator.dispose();
+  });
+
+  // A hard refresh then opens at the old position at the first paint, instead of at the top until
+  // the app has started and jumping.
+  it("gives a page's position back to the browser when the page unloads, and takes it again from the cache", () => {
+    const fakeHistory = { scrollRestoration: 'auto' as ScrollRestoration, state: null };
+    const coordinator = createScrollCoordinator({ history: fakeHistory as unknown as History });
+    try {
+      coordinator.connect();
+      expect(fakeHistory.scrollRestoration).toBe('manual');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(fakeHistory.scrollRestoration).toBe('auto');
+      // Back from the back/forward cache: the same document, whose navigations are the app's.
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      expect(fakeHistory.scrollRestoration).toBe('manual');
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
+  it("lets a loading document finish the browser's own restore before taking over", () => {
+    const fakeHistory = { scrollRestoration: 'auto' as ScrollRestoration, state: null };
+    const loading = spyOnAccessor(document, 'readyState', 'get').mockReturnValue('interactive');
+    const coordinator = createScrollCoordinator({ history: fakeHistory as unknown as History });
+    try {
+      coordinator.connect();
+      expect(fakeHistory.scrollRestoration).toBe('auto');
+      loading.mockReturnValue('complete');
+      window.dispatchEvent(new Event('load'));
+      expect(fakeHistory.scrollRestoration).toBe('manual');
+    } finally {
+      coordinator.dispose();
+    }
   });
 
   it('dispose releases listeners, cancels queued work and restores browser policy', () => {

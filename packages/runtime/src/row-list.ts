@@ -22,6 +22,7 @@ import { buildInScope, reserveCreationScope } from './adoption';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
+import { leaveInUse, removeNode, staysToLeave } from './leave';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {
@@ -217,10 +218,14 @@ export function createRowList(
     }
   }
 
-  /** A row's node leaves only the list's own parent, as a slot removes only its own range. */
+  /**
+   * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
+   * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
+   */
   function detach(row: Row): void {
     const node = row.entry.node;
-    if (node.parentNode === anchor.parentNode) node.parentNode?.removeChild(node);
+    const parent = node.parentNode;
+    if (parent !== null && parent === anchor.parentNode) removeNode(parent, node);
   }
 
   /**
@@ -231,7 +236,9 @@ export function createRowList(
     const parent = anchor.parentNode;
     const whole = (): boolean => remaining === 0 && parent !== null && parent.lastChild === anchor
       && parent.childNodes.length === removed.length + 1;
-    if (!whole() || !removed.every((row) => row.entry.node.parentNode === parent)) {
+    // Clearing the parent in one call would cut short a row leaving with `leave`.
+    const leaves = leaveInUse() && removed.some((row) => staysToLeave(row.entry.node));
+    if (leaves || !whole() || !removed.every((row) => row.entry.node.parentNode === parent)) {
       for (const row of removed) {
         row.entry.dispose?.();
         detach(row);

@@ -228,7 +228,10 @@ Each needs a real screen before it is built (DRAFT). Ticking one means "write it
 
 **Later**
 - [ ] **I15** A value for everything below a component (theme, tabs, menus), for component libraries.
-- [ ] **I16** Leaving animations: a removed row stays until its animation ends.
+- [x] **I16** Leaving animations: a removed row stays until its animation ends. Built 2026-12-02.
+  Use `leave="class"` or `leave={fn}` on the element a
+  branch, row or value slot removes (`runtime/src/leave.ts`; `wiki/compiler/conditionals-and-lists.md`,
+  "Leaving"). Not built: a branch coming back doesn't turn the leaving element round.
 - [ ] **I17** Hide and keep: a tab's markup and state stay while another shows.
 - [ ] **I18** Streamed parts shown in order or together.
 - [ ] **I19** Long lists that render only what is in view.

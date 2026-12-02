@@ -22,8 +22,11 @@ export const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr',
 ]);
 
-/** Written as DOM properties, as the reference does (`tests/reference/runtime.ts`). */
-export const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML']);
+/**
+ * Written as DOM properties, as the reference does (`tests/reference/runtime.ts`). `leave` is the
+ * runtime's own: what the element does as it leaves, never an attribute (`runtime/src/leave.ts`).
+ */
+export const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML', 'leave']);
 
 /** Attributes the renderer handles itself, never written to the DOM. */
 export const RESERVED_ATTRIBUTES = new Set(['key', 'children', 'suspend']);

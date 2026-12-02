@@ -559,6 +559,7 @@ function writeValue(
     return [statement('$$node.data = $$runtime.textValue($$value);', { runtime, node, value })];
   }
   if (site.kind === 'property') {
+    if (site.name === 'leave') return [statement('$$runtime.setLeave($$node, $$value);', { node, value, runtime })];
     return [statement('$$node[$$name] = $$value;', { node, value, name: stringLiteral(site.name) })];
   }
   if (site.kind === 'attribute') {

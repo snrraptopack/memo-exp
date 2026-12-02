@@ -105,6 +105,7 @@ export type {
 } from './mount';
 export { setStyleValue } from './dom-values';
 export { createCondRegion } from './cond';
+export { setLeave, LEAVE_LIMIT, type LeaveValue } from './leave';
 export {
   createRenderValue, createKeyedRenderValue, createPresentationValue, createValueSlot, createIndexedValueSlot, renderNamespace,
   childSlot, disposeSlot, fuseText, disposeFused,
