@@ -41,3 +41,4 @@ tests/dbg-out.txt
 # generated framework artifacts (declarations, routes)
 .auwla/
 .tmp-bundle/
+.vercel

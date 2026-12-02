@@ -7,6 +7,7 @@ import json from '@shikijs/langs/json';
 import jsonc from '@shikijs/langs/jsonc';
 import shell from '@shikijs/langs/shellscript';
 import typescript from '@shikijs/langs/typescript';
+import githubDark from '@shikijs/themes/github-dark-default';
 import githubLight from '@shikijs/themes/github-light';
 import MarkdownIt from 'markdown-it';
 import { parseRawGrammar } from 'vscode-textmate';
@@ -23,6 +24,18 @@ const languages: Record<string, string | undefined> = {
   tsx: 'auwla',
 };
 
+/** The name shown above a code block for each fence language. */
+export const languageLabels: Record<string, string | undefined> = {
+  auwla: 'Auwla',
+  bash: 'Terminal',
+  css: 'CSS',
+  html: 'HTML',
+  json: 'JSON',
+  jsonc: 'JSONC',
+  ts: 'TypeScript',
+  tsx: 'TSX',
+};
+
 const escape = new MarkdownIt().utils.escapeHtml;
 let highlighter: ReturnType<typeof createHighlighterCore> | undefined;
 
@@ -32,11 +45,15 @@ function createHighlighter() {
 
   return createHighlighterCore({
     engine: createOnigurumaEngine(import('@shikijs/engine-oniguruma/wasm-inlined')),
-    themes: [githubLight],
+    themes: [githubLight, githubDark],
     langs: [auwla, css, html, json, jsonc, shell, typescript],
   });
 }
 
+/**
+ * Highlights code for both themes at once: each token carries its light and dark color as `--l`
+ * and `--d`, and the page's `.code-tokens` rule picks one, so switching themes needs no request.
+ */
 export async function loadSyntaxHighlighter() {
   highlighter ??= createHighlighter();
   const syntax = await highlighter;
@@ -47,11 +64,18 @@ export async function loadSyntaxHighlighter() {
       return '';
     }
 
-    return syntax.codeToTokensBase(source, { lang, theme: githubLight.name }).map(line => (
+    const lines = syntax.codeToTokensWithThemes(source, {
+      lang,
+      themes: { light: githubLight.name!, dark: githubDark.name! },
+    });
+
+    return lines.map(line => (
       line.map(token => {
         const text = escape(token.content);
-        if (token.color) {
-          return `<span style="color:${token.color}">${text}</span>`;
+        const light = token.variants.light?.color;
+        const dark = token.variants.dark?.color;
+        if (light || dark) {
+          return `<span style="--l:${light ?? 'inherit'};--d:${dark ?? 'inherit'}">${text}</span>`;
         }
 
         return text;

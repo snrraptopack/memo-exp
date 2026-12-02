@@ -4,9 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Build reactive web apps with ordinary JavaScript. Read the Auwla guides and API reference." />
-    <meta name="theme-color" content="#f8f7f5" />
-    <link rel="icon" href="/auwla.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f8f7f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/auwla-leaf.png" type="image/png" sizes="128x128" />
     <link rel="stylesheet" href="/src/fonts.css" />
+    <script>
+      // The reader's theme, before the first paint. Without a saved choice the system decides.
+      try {
+        var theme = localStorage.getItem('auwla-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch (error) {}
+    </script>
     <title>Auwla</title>
   </head>
   <body>

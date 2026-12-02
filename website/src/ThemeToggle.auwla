@@ -1,0 +1,76 @@
+import { Icon } from './Icon.auwla';
+
+type Choice = 'system' | 'light' | 'dark';
+
+const NEXT: Record<Choice, Choice> = { system: 'light', light: 'dark', dark: 'system' };
+const NAMES: Record<Choice, string> = { system: 'system', light: 'light', dark: 'dark' };
+
+function saved(): Choice {
+  const theme = document.documentElement.dataset.theme;
+  return theme === 'light' || theme === 'dark' ? theme : 'system';
+}
+
+/**
+ * Cycles the color theme: the system's, light, then dark. index.html applies the saved choice
+ * before the first paint; the server can't know it, so the button reads it once mounted.
+ */
+export function ThemeToggle() {
+  let choice: Choice = 'system';
+  const label = `Color theme: ${NAMES[choice]}. Switch to ${NAMES[NEXT[choice]]}.`;
+
+  $effect(() => {
+    choice = saved();
+  });
+
+  function cycle() {
+    choice = NEXT[choice];
+    const root = document.documentElement;
+    if (choice === 'system') {
+      delete root.dataset.theme;
+    } else {
+      root.dataset.theme = choice;
+    }
+
+    try {
+      if (choice === 'system') {
+        localStorage.removeItem('auwla-theme');
+      } else {
+        localStorage.setItem('auwla-theme', choice);
+      }
+    } catch {
+      // Private windows may refuse storage; the choice still holds for this page.
+    }
+  }
+
+  return (
+    <button class="theme-toggle" type="button" onClick={cycle} aria-label={label} title={label}>
+      if (choice === 'light') {
+        <Icon name="sun" size={18} />
+      } else if (choice === 'dark') {
+        <Icon name="moon" size={18} />
+      } else {
+        <Icon name="system" size={18} />
+      }
+    </button>
+  );
+}
+
+<style>
+  .theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .theme-toggle:hover {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+</style>

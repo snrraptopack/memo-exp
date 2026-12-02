@@ -1,40 +1,648 @@
-export function Home() {
+import { getHomeSamples } from '#server-functions';
+import { DocsLink } from './DocsLink.auwla';
+import { Icon } from './Icon.auwla';
+
+const INSTALL = 'npm create auwla@latest';
+
+const FEATURES = [
+  {
+    icon: 'feather',
+    title: 'Variables are state',
+    text: 'Write let and const. Change a value and the parts of the page that read it update. No hooks, no signals to wrap.',
+    path: '/docs/state-and-derived',
+  },
+  {
+    icon: 'bolt',
+    title: 'Compiled to direct updates',
+    text: 'The compiler sees which values depend on which and writes the DOM updates. Components run once; there is no virtual DOM.',
+    path: '/docs/how-it-works',
+  },
+  {
+    icon: 'server',
+    title: 'Typed server functions',
+    text: 'Define a read or a write on the server and import it in a component. The call, its types and its errors cross over for you.',
+    path: '/docs/server-functions',
+  },
+  {
+    icon: 'signal',
+    title: 'Live data',
+    text: 'Give a read a key. When a write updates that key, every browser reading it gets the new result, across tabs and server instances.',
+    path: '/docs/server-live',
+  },
+  {
+    icon: 'route',
+    title: 'Routing and rendering',
+    text: 'Routes, server rendering, streaming and view transitions are part of the framework, with the data each page needs.',
+    path: '/docs/routing',
+  },
+  {
+    icon: 'layers',
+    title: 'Runs where you deploy',
+    text: 'One build for Bun, Node, Vercel or Cloudflare Workers, or static files for any host when your app has no server.',
+    path: '/docs/deploying',
+  },
+];
+
+/** The counter from the code beside it, running on this page. */
+function LiveCounter() {
+  let count = 0;
+  const doubled = count * 2;
+
+  function increment() {
+    count++;
+  }
+
   return (
-    <main class="wide hero">
+    <button class="live-counter" type="button" onClick={increment}>
+      "{count} × 2 = {doubled}"
+    </button>
+  );
+}
+
+export function Home() {
+  let copied = false;
+  const copyLabel = copied ? 'Copied' : 'Copy';
+  const copyStatus = copied ? 'Install command copied' : '';
+
+  const samples = $routed(({ routeState }) => {
+    const cached = routeState.home as ReturnType<typeof getHomeSamples> | undefined;
+    if (cached) {
+      return cached;
+    }
+
+    const value = getHomeSamples();
+    routeState.home = value;
+    return value;
+  });
+
+  function copyInstall() {
+    void navigator.clipboard?.writeText(INSTALL).then(() => {
+      copied = true;
+      setTimeout(() => {
+        copied = false;
+      }, 1600);
+    }, () => {});
+  }
+
+  return (
+    <main class="home">
       <head><title>"Auwla · Reactive web apps with JavaScript"</title></head>
-      <h1>"Build reactive web apps with " <em>"JavaScript."</em></h1>
-      <p>"Write ordinary variables and functions. Auwla compiles them into direct DOM updates and keeps live server data in sync."</p>
-      <a class="button-link" route-to={{ path: '/docs/*', params: { '*': 'getting-started' } }}>
-        "Quickstart" <span aria-hidden="true">"→"</span>
-      </a>
+
+      <section class="hero">
+        <div class="hero-field" aria-hidden="true" />
+        <div class="wide hero-inner">
+          <div class="hero-copy">
+            <p class="label">"A compiler for reactive JavaScript"</p>
+            <h1>"Build reactive web apps with " <em>"JavaScript."</em></h1>
+            <p class="hero-lead">"Write ordinary variables and functions. Auwla compiles them into direct DOM updates and keeps live server data in sync in every open tab."</p>
+            <div class="hero-actions">
+              <DocsLink path="/docs/getting-started">
+                "Get started"
+                <Icon name="arrow" size={16} />
+              </DocsLink>
+              <DocsLink path="/docs">"Read the guide"</DocsLink>
+            </div>
+            <div class="install">
+              <code>INSTALL</code>
+              <button type="button" onClick={copyInstall} aria-label="Copy the install command">copyLabel</button>
+              <span class="visually-hidden" role="status">copyStatus</span>
+            </div>
+          </div>
+
+          <div class="hero-demo">
+            <div class="docs-prose demo-code" innerHTML={samples.counter}></div>
+            <div class="demo-result">
+              <span class="label demo-label">
+                <span class="demo-live" aria-hidden="true" />
+                "Running on this page"
+              </span>
+              <LiveCounter />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ruled features" aria-labelledby="features-title">
+        <div class="wide section-head">
+          <p class="label">"Why Auwla"</p>
+          <h2 id="features-title">"The whole app, in the JavaScript you already write"</h2>
+        </div>
+        <ul class="wide feature-grid">
+          for (const feature of FEATURES) {
+            <li key={feature.title}>
+              <DocsLink path={feature.path}>
+                <Icon name={feature.icon} size={20} />
+                <strong>feature.title</strong>
+                <span class="feature-text">feature.text</span>
+              </DocsLink>
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="ruled live-section" aria-labelledby="live-title">
+        <div class="wide live-inner">
+          <div class="section-head">
+            <p class="label">"Live data"</p>
+            <h2 id="live-title">"Reactivity that starts on the server"</h2>
+            <p>"A read names a key. A write says which keys it changed. Auwla runs the read again and sends the new list to every browser showing it, the one that wrote included."</p>
+            <DocsLink path="/docs/server-live">
+              "Learn how live data works"
+              <Icon name="arrow" size={16} />
+            </DocsLink>
+          </div>
+          <div class="live-grid">
+            <div class="docs-prose" innerHTML={samples.live}></div>
+            <div class="docs-prose" innerHTML={samples.page}></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ruled closing">
+        <div class="hero-field" aria-hidden="true" />
+        <div class="wide closing-inner">
+          <h2>"Start with one command"</h2>
+          <p>"The starter asks whether your app has a server and where it runs, then sets everything up."</p>
+          <div class="hero-actions">
+            <DocsLink path="/docs/getting-started">
+              "Read Getting started"
+              <Icon name="arrow" size={16} />
+            </DocsLink>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
 
-<style>
+<style global>
+  .home {
+    overflow-x: clip;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .home h1, .home h2 {
+    color: var(--ink);
+    font-family: var(--serif);
+    font-weight: 400;
+    letter-spacing: -.02em;
+  }
+
+  /* A field of fine dots fading out from the center, with a warm glow: drawing paper, not glass. */
+  .hero, .closing {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .hero-field {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background:
+      radial-gradient(circle, color-mix(in srgb, var(--accent) 38%, transparent) 1px, transparent 1.3px) 0 0 / 18px 18px;
+    mask-image: radial-gradient(ellipse 60% 70% at 70% 45%, #000 10%, transparent 75%);
+    opacity: .55;
+  }
+
+  .hero-field::after {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(40rem 26rem at 72% 45%, var(--accent-glow), transparent 70%);
+    content: '';
+  }
+
   .hero {
-    padding-block: clamp(3.5rem, 10vw, 9rem);
+    padding-block: clamp(3.5rem, 8vw, 6.5rem) clamp(3.5rem, 8vw, 6rem);
+  }
+
+  .hero-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    align-items: center;
+    gap: clamp(2.5rem, 5vw, 4.5rem);
   }
 
   .hero h1 {
-    max-width: 15ch;
-    margin: 0;
-    color: var(--ink);
-    font-size: clamp(3rem, 6.5vw, 6.4rem);
-    font-weight: 800;
-    letter-spacing: -.06em;
-    line-height: 1.01;
+    max-width: 13ch;
+    margin: 1.1rem 0 0;
+    font-size: clamp(3rem, 6.4vw, 5.4rem);
+    line-height: .98;
   }
 
-  .hero em {
+  .hero h1 em {
     color: var(--accent);
-    font-style: normal;
+    font-style: italic;
   }
 
-  .hero p {
-    max-width: 48ch;
-    margin: 1.4rem 0;
+  .hero-lead {
+    max-width: 44ch;
+    margin: 1.5rem 0 2rem;
     color: var(--muted);
-    font-size: clamp(1.05rem, 1.5vw, 1.22rem);
+    font-size: clamp(1.05rem, 1.4vw, 1.18rem);
+    line-height: 1.65;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+  }
+
+  .hero-actions a {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.6rem;
+    padding: .5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .hero-actions a:first-child {
+    border-color: var(--button);
+    background: var(--button);
+    color: var(--button-ink);
+  }
+
+  .hero-actions a:first-child:hover {
+    border-color: var(--button-hover);
+    background: var(--button-hover);
+  }
+
+  .hero-actions a:not(:first-child):hover {
+    border-color: var(--line);
+    background: var(--surface);
+  }
+
+  .install {
+    display: inline-flex;
+    align-items: center;
+    gap: .75rem;
+    margin-top: 1.25rem;
+    padding: .3rem .3rem .3rem .9rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  .install code {
+    color: var(--ink);
+    font: 500 .85rem var(--mono);
+  }
+
+  .install code::before {
+    color: var(--accent);
+    content: '$ ';
+  }
+
+  .install button {
+    min-width: 4.2rem;
+    padding: .3rem .65rem;
+    border: 1px solid var(--line);
+    border-radius: .3rem;
+    background: var(--paper);
+    color: var(--muted);
+    font: 500 .7rem var(--mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .install button:hover {
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+
+  .hero-demo {
+    min-width: 0;
+  }
+
+  .demo-code .docs-code-block {
+    margin: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: color-mix(in srgb, var(--code-paper) 86%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .home .docs-copy-code {
+    display: none;
+  }
+
+  .demo-result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .85rem 1rem .85rem 1.2rem;
+    border: 1px solid var(--code-border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: color-mix(in srgb, var(--code-bar) 86%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .demo-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    color: var(--muted);
+  }
+
+  .demo-live {
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: #2f9e6a;
+    box-shadow: 0 0 0 3px rgb(47 158 106 / .18);
+  }
+
+  .live-counter {
+    min-width: 8.5rem;
+    padding: .5rem .95rem;
+    border: 1px solid var(--button);
+    border-radius: var(--radius-sm);
+    background: var(--button);
+    color: var(--button-ink);
+    font: 500 .9rem var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .live-counter:hover {
+    background: var(--button-hover);
+  }
+
+  .live-counter:active {
+    transform: translateY(1px);
+  }
+
+  .section-head {
+    padding-block: clamp(3.5rem, 7vw, 5rem) 2.5rem;
+  }
+
+  .section-head h2, .closing h2 {
+    max-width: 22ch;
+    margin: .8rem 0 0;
+    font-size: clamp(2rem, 4vw, 3rem);
+    line-height: 1.05;
+  }
+
+  .section-head p:not(.label), .closing p {
+    max-width: 46ch;
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1.65;
+  }
+
+  /* One ruled table from rail to rail: the gaps are the hairlines. */
+  ul.feature-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin-block: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+    background: var(--line);
+    list-style: none;
+  }
+
+  .feature-grid li {
+    background: var(--paper);
+  }
+
+  .feature-grid a {
+    display: grid;
+    align-content: start;
+    gap: .55rem;
+    height: 100%;
+    padding: 2rem var(--gutter) 2.25rem;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .feature-grid a svg {
+    margin-bottom: .6rem;
+    color: var(--accent);
+  }
+
+  .feature-grid a:hover {
+    background: var(--surface);
+  }
+
+  .feature-grid strong {
+    font-size: 1.02rem;
+    font-weight: 600;
+  }
+
+  .feature-text {
+    max-width: 34ch;
+    color: var(--muted);
+    font-size: .93rem;
+    line-height: 1.6;
+  }
+
+  .live-inner {
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    align-items: start;
+    gap: clamp(2rem, 4vw, 3.5rem);
+    padding-block: 0 clamp(3.5rem, 7vw, 5rem);
+  }
+
+  .live-inner .section-head {
+    position: sticky;
+    top: calc(var(--header-height) + 1rem);
+  }
+
+  .live-inner .section-head > a {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    margin-top: 1.5rem;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .live-inner .section-head > a:hover {
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+
+  .live-grid {
+    display: grid;
+    gap: 1rem;
+    padding-top: clamp(3.5rem, 7vw, 5rem);
+  }
+
+  .live-grid .docs-code-block {
+    margin: 0;
+  }
+
+  .closing {
+    padding-block: clamp(4rem, 9vw, 6.5rem);
+  }
+
+  .closing .hero-field {
+    mask-image: radial-gradient(ellipse 55% 80% at 50% 50%, #000 5%, transparent 72%);
+  }
+
+  .closing .hero-field::after {
+    background: radial-gradient(34rem 18rem at 50% 50%, var(--accent-glow), transparent 70%);
+  }
+
+  .closing-inner {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .closing h2 {
+    margin: 0;
+  }
+
+  .closing p {
+    max-width: 40ch;
+    margin-bottom: 2rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-actions a, .feature-grid a, .install button, .live-counter {
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    /* The hero arrives in reading order: label, headline, its last word, text, actions, then the
+       running example beside it. */
+    .hero-copy > * {
+      animation: hero-rise 700ms cubic-bezier(.2, .7, .2, 1) both;
+    }
+
+    .hero-copy > :nth-child(1) { animation-delay: 60ms; }
+    .hero-copy > :nth-child(2) { animation-delay: 140ms; }
+    .hero-copy > :nth-child(3) { animation-delay: 320ms; }
+    .hero-copy > :nth-child(4) { animation-delay: 400ms; }
+    .hero-copy > :nth-child(5) { animation-delay: 480ms; }
+
+    .hero h1 em {
+      display: inline-block;
+      animation: hero-word 900ms cubic-bezier(.2, .7, .2, 1) 420ms both;
+    }
+
+    .hero-demo {
+      animation: hero-panel 900ms cubic-bezier(.2, .7, .2, 1) 300ms both;
+    }
+
+    .hero-field {
+      animation: field-drift 40s linear infinite;
+    }
+
+    /* A live signal: the dot sends out a ring every two seconds. */
+    .demo-live {
+      position: relative;
+    }
+
+    .demo-live::after {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: #2f9e6a;
+      content: '';
+      animation: live-ping 2s cubic-bezier(0, 0, .2, 1) 1.2s infinite;
+    }
+
+    .live-counter:active {
+      transform: translateY(1px) scale(.98);
+    }
+  }
+
+  @keyframes hero-rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+      filter: blur(4px);
+    }
+  }
+
+  @keyframes hero-word {
+    from {
+      opacity: 0;
+      transform: translateX(-10px) skewX(-6deg);
+      filter: blur(6px);
+    }
+  }
+
+  @keyframes hero-panel {
+    from {
+      opacity: 0;
+      transform: translateY(24px) scale(.985);
+    }
+  }
+
+  @keyframes field-drift {
+    to {
+      background-position: 18px 36px;
+    }
+  }
+
+  @keyframes live-ping {
+    0% {
+      opacity: .7;
+      transform: scale(1);
+    }
+
+    80%, 100% {
+      opacity: 0;
+      transform: scale(3.2);
+    }
+  }
+
+  @media (max-width: 62rem) {
+    .hero-inner, .live-inner {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .live-inner .section-head {
+      position: static;
+      padding-bottom: 0;
+    }
+
+    .live-grid {
+      padding-top: 0;
+    }
+
+    ul.feature-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 36rem) {
+    ul.feature-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .install {
+      display: flex;
+      width: 100%;
+    }
+
+    .install code {
+      flex: 1;
+      min-width: 0;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
   }
 </style>

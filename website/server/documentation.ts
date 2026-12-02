@@ -1,7 +1,7 @@
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 import { posix } from 'node:path';
-import { loadSyntaxHighlighter } from './syntax';
+import { languageLabels, loadSyntaxHighlighter } from './syntax';
 
 const root = '../../docs-next/';
 const files = import.meta.glob<string>('../../docs-next/**/*.md', {
@@ -11,15 +11,49 @@ const files = import.meta.glob<string>('../../docs-next/**/*.md', {
 });
 
 const markdown = new MarkdownIt({ html: false });
+const escapeHtml = markdown.utils.escapeHtml;
+
+/** A first line that only names a file, like `// server.ts`, becomes the block's title. */
+const FILE_COMMENT = /^(?:\/\/|#)\s*([\w@.-]+(?:\/[\w@.-]+)*\.[a-z]{1,6})\s*\n/i;
 
 for (const rule of ['fence', 'code_block'] as const) {
-  const renderCode = markdown.renderer.rules[rule]!;
-  markdown.renderer.rules[rule] = (...args) => (
-    '<div class="docs-code-block">' + renderCode(...args) +
-    '<button class="docs-copy-code" type="button" aria-label="Copy code" title="Copy code">' +
-    '<span class="docs-copy-icon" aria-hidden="true"></span></button></div>\n'
-  );
+  markdown.renderer.rules[rule] = (tokens, index, options) => {
+    const token = tokens[index]!;
+    const language = rule === 'fence' ? token.info.trim().split(/\s+/)[0] ?? '' : '';
+    let source = token.content.replace(/\n$/, '');
+    let title = '';
+    const file = FILE_COMMENT.exec(source + '\n');
+    if (file) {
+      title = file[1]!;
+      source = source.slice(file[0].length);
+    }
+
+    const highlighted = options.highlight?.(source, language, '') || escapeHtml(source);
+    const label = languageLabels[language] ?? language;
+    const name = title
+      ? `<span class="docs-code-file">${escapeHtml(title)}</span>`
+      : `<span class="docs-code-language">${escapeHtml(label)}</span>`;
+    const tag = title && label ? `<span class="docs-code-tag">${escapeHtml(label)}</span>` : '';
+
+    return (
+      `<div class="docs-code-block" data-language="${escapeHtml(language)}">` +
+      `<div class="docs-code-bar">${name}${tag}` +
+      '<button class="docs-copy-code" type="button" aria-label="Copy code" title="Copy code">' +
+      '<span class="docs-copy-icon" aria-hidden="true"></span></button></div>' +
+      `<pre class="code-tokens"><code>${highlighted}</code></pre></div>\n`
+    );
+  };
 }
+
+// Sections and subsections get a link to themselves, shown when the heading is hovered or focused.
+markdown.renderer.rules.heading_close = (tokens, index, options, _env, renderer) => {
+  const open = tokens[index - 2];
+  const id = open?.attrGet('id');
+  const anchor = id && (open!.tag === 'h2' || open!.tag === 'h3')
+    ? `<a class="docs-anchor" href="#${escapeHtml(String(id))}" aria-label="Link to this section"></a>`
+    : '';
+  return anchor + renderer.renderToken(tokens, index, options);
+};
 
 markdown.renderer.rules.table_open = (tokens, index, options, _env, renderer) => (
   '<div class="docs-table" tabindex="0">' + renderer.renderToken(tokens, index, options)
@@ -109,7 +143,11 @@ function readDocument(path: string, source: string) {
     }
   }
 
-  return { title, headings, tokens };
+  // Prose only, at a reading pace of about 230 words a minute; code is skimmed.
+  const words = source.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter(Boolean).length;
+  const minutes = Math.max(1, Math.round(words / 230));
+
+  return { title, headings, tokens, file: path, minutes };
 }
 
 const documents = new Map<string, ReturnType<typeof readDocument>>(Object.entries(files).map(([file, source]) => {
@@ -239,6 +277,14 @@ export function searchDocumentation(input: string) {
   });
 }
 
+/** A code block rendered as the docs render one, for other pages. */
+export async function renderCodeBlock(source: string, language: string) {
+  const highlight = await loadSyntaxHighlighter();
+  const fence = '`'.repeat(3);
+  const tokens = markdown.parse(`${fence}${language}\n${source}\n${fence}\n`, {});
+  return markdown.renderer.render(tokens, { ...markdown.options, highlight }, {});
+}
+
 export function getDocumentationNavigation() {
   return navigation;
 }
@@ -252,9 +298,15 @@ export async function getDocument(pathname: string) {
 
   const highlight = await loadSyntaxHighlighter();
   const index = pages.findIndex(page => page.path === path);
+  const section = path.startsWith('/docs/reference/')
+    ? 'Reference'
+    : navigation.find(group => group.pages.some(page => page.path === path))?.title;
 
   return {
     title: document.title,
+    section: section ?? 'Documentation',
+    source: `docs-next/${document.file}`,
+    minutes: document.minutes,
     headings: document.headings,
     html: markdown.renderer.render(document.tokens, { ...markdown.options, highlight }, {}),
     previous: index > 0 ? pages[index - 1] : undefined,

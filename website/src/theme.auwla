@@ -1,24 +1,116 @@
 <style global>
+  /* Colors. Light is the default; dark follows the system unless the reader picked a theme
+     (html[data-theme], set before the first paint by index.html and by the theme button). */
   :root {
     color-scheme: light;
-    --paper: #f8f7f5;
-    --surface: #fff;
-    --ink: #24211e;
-    --muted: #655f58;
-    --line: #e4dfd7;
+    --paper: #f4f1ea;
+    --paper-deep: #efebe2;
+    --surface: #faf8f4;
+    --surface-raised: #fdfcf9;
+    --ink: #33241e;
+    --ink-soft: #4a3a32;
+    --muted: #7a685e;
+    --faint: #806d61;
+    --line: #e4d8cc;
+    --line-strong: #d6c6b7;
     --accent: #a43812;
     --accent-hover: #832809;
-    --accent-soft: #f2e9e1;
-    --accent-line: #d9c2b1;
-    --code-paper: #fff;
-    --code-border: #e3ddd4;
-    --code-ink: #24292e;
-    --header-height: 4.25rem;
+    --accent-ink: #fff;
+    --accent-soft: #f2e4d8;
+    --accent-line: #e0c3ae;
+    --accent-glow: rgb(164 56 18 / .12);
+    --button: #33241e;
+    --button-hover: #4d382e;
+    --button-ink: #f4f1ea;
+    --code-paper: #faf8f4;
+    --code-bar: #f4f0e9;
+    --code-border: #e4d8cc;
+    --code-ink: #33241e;
+    --shadow-sm: none;
+    --shadow-md: 0 12px 32px -18px rgb(51 36 30 / .28);
+    --shadow-lg: 0 24px 60px -24px rgb(51 36 30 / .32);
+    --backdrop: rgb(51 36 30 / .3);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --paper: #17120f;
+      --paper-deep: #130f0c;
+      --surface: #1e1814;
+      --surface-raised: #241d18;
+      --ink: #f3ece3;
+      --ink-soft: #ddd3c8;
+      --muted: #ab9d91;
+      --faint: #938478;
+      --line: #33291f;
+      --line-strong: #44382c;
+      --accent: #f2895c;
+      --accent-hover: #f7a37f;
+      --accent-ink: #1b1110;
+      --accent-soft: #2b1d15;
+      --accent-line: #5a3827;
+      --accent-glow: rgb(242 137 92 / .14);
+      --button: #f3ece3;
+      --button-hover: #ffffff;
+      --button-ink: #17120f;
+      --code-paper: #1c1612;
+      --code-bar: #211a15;
+      --code-border: #33291f;
+      --code-ink: #ece4da;
+      --shadow-sm: none;
+      --shadow-md: 0 12px 32px -18px rgb(0 0 0 / .7);
+      --shadow-lg: 0 24px 60px -24px rgb(0 0 0 / .8);
+      --backdrop: rgb(0 0 0 / .55);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #17120f;
+    --paper-deep: #130f0c;
+    --surface: #1e1814;
+    --surface-raised: #241d18;
+    --ink: #f3ece3;
+    --ink-soft: #ddd3c8;
+    --muted: #ab9d91;
+    --faint: #938478;
+    --line: #33291f;
+    --line-strong: #44382c;
+    --accent: #f2895c;
+    --accent-hover: #f7a37f;
+    --accent-ink: #1b1110;
+    --accent-soft: #2b1d15;
+    --accent-line: #5a3827;
+    --accent-glow: rgb(242 137 92 / .14);
+    --button: #f3ece3;
+    --button-hover: #ffffff;
+    --button-ink: #17120f;
+    --code-paper: #1c1612;
+    --code-bar: #211a15;
+    --code-border: #33291f;
+    --code-ink: #ece4da;
+    --shadow-sm: none;
+    --shadow-md: 0 12px 32px -18px rgb(0 0 0 / .7);
+    --shadow-lg: 0 24px 60px -24px rgb(0 0 0 / .8);
+    --backdrop: rgb(0 0 0 / .55);
+  }
+
+  :root {
+    --header-height: 4rem;
+    --page-width: min(100% - 2rem, 82rem);
+    --radius-sm: .4375rem;
+    --radius: .625rem;
+    --radius-lg: .75rem;
     --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --gutter: clamp(1rem, 3.5vw, 3rem);
+    --serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
     font: 16px/1.6 "Geist Variable", system-ui, sans-serif;
     color: var(--ink);
     background: var(--paper);
     scroll-padding-top: calc(var(--header-height) + 1rem);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   *, *::before, *::after {
@@ -27,6 +119,7 @@
 
   body {
     margin: 0;
+    background: var(--paper);
   }
 
   button, input, textarea {
@@ -46,47 +139,272 @@
     color: inherit;
   }
 
+  ::selection {
+    background: var(--accent-glow);
+  }
+
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
 
+  kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.35rem;
+    height: 1.35rem;
+    padding: 0 .3rem;
+    border: 1px solid var(--line-strong);
+    border-bottom-width: 2px;
+    border-radius: .3rem;
+    background: var(--surface);
+    color: var(--muted);
+    font: 600 .68rem/1 var(--mono);
+  }
+
   .wide {
-    width: min(100% - 2rem, 75rem);
+    width: var(--page-width);
     margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  /* The page's frame: two hairline rails down the content column, on every page. Sections that
+     span the page draw a hairline across, with a small tick where it meets each rail (.ruled). */
+  .site {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .site::before {
+    position: fixed;
+    z-index: 4;
+    inset: 0;
+    width: calc(var(--page-width) + 2px);
+    margin-inline: auto;
+    border-inline: 1px solid var(--line);
+    content: '';
+    pointer-events: none;
+  }
+
+  .ruled {
+    position: relative;
+    border-top: 1px solid var(--line);
+  }
+
+  .ruled::before, .ruled::after {
+    position: absolute;
+    z-index: 5;
+    top: -3px;
+    width: 5px;
+    height: 5px;
+    background: var(--accent);
+    content: '';
+  }
+
+  .ruled::before {
+    left: calc((100% - var(--page-width)) / 2 - 3px);
+  }
+
+  .ruled::after {
+    right: calc((100% - var(--page-width)) / 2 - 3px);
+  }
+
+  /* Small uppercase labels above headings and on panels. */
+  .label {
+    margin: 0;
+    color: var(--accent);
+    font: 500 .7rem/1.4 var(--mono);
+    letter-spacing: .06em;
+    text-transform: uppercase;
   }
 
   .button-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: .55rem;
-    min-height: 2.8rem;
-    padding: .55rem .9rem;
-    border: 1px solid var(--accent);
-    border-radius: .55rem;
-    background: var(--accent);
-    color: var(--surface);
-    font-weight: 700;
+    gap: .5rem;
+    min-height: 2.6rem;
+    padding: .5rem 1rem;
+    border: 1px solid var(--button);
+    border-radius: var(--radius-sm);
+    background: var(--button);
+    color: var(--button-ink);
+    font-weight: 600;
     text-decoration: none;
   }
 
   .button-link:hover {
-    border-color: var(--accent-hover);
-    background: var(--accent-hover);
+    border-color: var(--button-hover);
+    background: var(--button-hover);
+  }
+
+  @media (max-width: 40rem) {
+    .site::before, .ruled::before, .ruled::after {
+      display: none;
+    }
+  }
+
+  .button-link.quiet {
+    border-color: var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .button-link.quiet:hover {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .button-link {
-      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
     }
 
     .button-link:hover {
-      transform: translateY(-2px);
+      transform: translateY(-1px);
     }
 
     .button-link:active {
       transform: translateY(0);
     }
+  }
+
+  /* Code blocks, as the docs renderer writes them (server/documentation.ts), on every page. */
+  .docs-code-block {
+    margin: 1.5rem 0;
+    overflow: hidden;
+    border: 1px solid var(--code-border);
+    border-radius: var(--radius-lg);
+    background: var(--code-paper);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .docs-code-bar {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    min-height: 2.5rem;
+    padding: 0 .35rem 0 1rem;
+    border-bottom: 1px solid var(--code-border);
+    background: var(--code-bar);
+    font-size: .78rem;
+  }
+
+  .docs-code-file {
+    color: var(--ink);
+    font: 500 .78rem var(--mono);
+  }
+
+  .docs-code-language, .docs-code-tag {
+    color: var(--faint);
+    font-weight: 550;
+  }
+
+  .docs-code-tag {
+    padding: .05rem .4rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    font-size: .7rem;
+  }
+
+  .docs-code-block pre {
+    margin: 0;
+    padding: 1rem 1.2rem 1.1rem;
+    overflow-x: auto;
+    color: var(--code-ink);
+    font: 400 .84rem/1.7 var(--mono);
+    font-variant-ligatures: none;
+    tab-size: 2;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .docs-code-block pre code {
+    font: inherit;
+  }
+
+  .docs-copy-code {
+    display: grid;
+    width: 1.9rem;
+    height: 1.9rem;
+    place-items: center;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--faint);
+    cursor: pointer;
+  }
+
+  .docs-copy-code:hover, .docs-copy-code:focus-visible {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .docs-copy-code[data-copy-state] {
+    color: var(--accent);
+  }
+
+  .docs-copy-icon {
+    position: relative;
+    width: .9rem;
+    height: .9rem;
+  }
+
+  .docs-copy-icon::before, .docs-copy-icon::after {
+    position: absolute;
+    width: .6rem;
+    height: .66rem;
+    border: 1.5px solid currentColor;
+    border-radius: .14rem;
+    content: '';
+  }
+
+  .docs-copy-icon::before {
+    inset-block-start: 0;
+    inset-inline-start: 0;
+  }
+
+  .docs-copy-icon::after {
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    background: var(--code-bar);
+  }
+
+  .docs-copy-code:hover .docs-copy-icon::after {
+    background: var(--surface);
+  }
+
+  .docs-copy-code[data-copy-state='copied'] .docs-copy-icon::before {
+    inset-block-start: .2rem;
+    inset-inline-start: .12rem;
+    height: .36rem;
+    border-block-start: 0;
+    border-inline-end: 0;
+    border-radius: 0;
+    transform: rotate(-45deg);
+  }
+
+  .docs-copy-code[data-copy-state='copied'] .docs-copy-icon::after {
+    content: none;
+  }
+
+  /* Syntax colors come from the server as two custom properties per token. */
+  .code-tokens span {
+    color: var(--l);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .code-tokens span {
+      color: var(--d);
+    }
+  }
+
+  :root[data-theme="dark"] .code-tokens span {
+    color: var(--d);
   }
 </style>
