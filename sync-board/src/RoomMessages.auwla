@@ -1,0 +1,76 @@
+import { joinBoard } from '#server-functions';
+import { Entries } from './Entries.auwla';
+import type { Entry } from './types';
+
+const statusLabels = {
+  connecting: 'Connecting',
+  open: 'Connected',
+  closed: 'Disconnected',
+  error: 'Connection failed',
+};
+
+export function RoomMessages({ room }: { room: string }) {
+  const socket = joinBoard(room);
+  const connection = $track(socket);
+  const messages: Entry[] = [];
+  let instance = '';
+  let formElement: HTMLFormElement | undefined;
+ 
+
+  socket.onMessage((event) => {
+    if ('entries' in event) {
+      messages.splice(0, messages.length, ...event.entries);
+      instance = event.instance;
+      return;
+    }
+
+    if ('id' in event && !messages.some((entry) => entry.id === event.id)) {
+      messages.push(event);
+      messages.sort((left, right) => left.id - right.id);
+      if (messages.length > 30) {
+        messages.shift();
+      }
+    }
+  });
+
+  $cleanup(() => {
+    socket.close();
+  });
+
+  async function send(fields: FormData) {
+    const text = String(fields.get('text') ?? '');
+    const reply = await socket.send(text);
+
+    if ('error' in reply) {
+      throw new Error(reply.error);
+    }
+
+    formElement?.reset();
+  }
+
+  const form = $forms(send);
+
+  return (
+    <section class="panel" aria-labelledby="messages-heading">
+      <h2 id="messages-heading">"Room messages"</h2>
+      <p class="panel-status" role="status" data-socket-status={connection.status}>
+        statusLabels[connection.status]
+        if (instance) {
+          " · Socket instance "<strong data-socket-instance>instance</strong>
+        }
+      </p>
+      <Entries rows=messages label="Chat messages" />
+
+      <form ref=formElement onSubmit={form.submit} data-message-form>
+        <label for="message-text">"Message"</label>
+        <input id="message-text" name="text" required maxlength="400" />
+        <button type="submit" disabled=(form.pending || connection.status !== 'open')>
+          form.pending ? 'Sending…' : 'Send message'
+        </button>
+        for (const failure of form.errors) {
+          <p role="alert">failure.message</p>
+        }
+      </form>
+    </section>
+  );
+}

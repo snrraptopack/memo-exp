@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -95,6 +95,41 @@ function shortPath(path: string): string {
 }
 
 describe('consistent CLI launcher', () => {
+  it('installs the auwla command before the workspace builds the CLI', async () => {
+    const parent = join(import.meta.dirname, 'fixtures/out');
+    await mkdir(parent, { recursive: true });
+    fixture = await mkdtemp(join(parent, 'install-cli-'));
+    const packageDirectory = join(fixture, 'packages/vite');
+    const appDirectory = join(fixture, 'website');
+    const manifest = JSON.parse(await readFile(join(repository, 'packages/vite/package.json'), 'utf8'));
+    const launcher = manifest.bin.auwla;
+    await mkdir(dirname(join(packageDirectory, launcher)), { recursive: true });
+    await mkdir(appDirectory);
+    await copyFile(join(repository, 'packages/vite', launcher), join(packageDirectory, launcher));
+    await writeFile(join(packageDirectory, 'package.json'), JSON.stringify({
+      name: manifest.name, version: manifest.version, type: manifest.type, bin: manifest.bin,
+    }));
+    await writeFile(join(fixture, 'package.json'), JSON.stringify({
+      name: 'launcher-fixture', private: true, workspaces: ['packages/*', 'website'],
+    }));
+    await writeFile(join(appDirectory, 'package.json'), JSON.stringify({
+      name: 'launcher-website',
+      dependencies: { [manifest.name]: 'workspace:*' },
+      scripts: { build: 'auwla build' },
+    }));
+
+    const install = spawnSync(process.execPath, ['install', '--ignore-scripts'], { cwd: fixture, encoding: 'utf8' });
+    expect(install.status, install.stdout + install.stderr).toBe(0);
+    const dist = join(packageDirectory, 'dist');
+    expect(existsSync(dist)).toBe(false);
+    await mkdir(dist);
+    await writeFile(join(dist, 'cli.js'), `console.log('CLI ' + process.argv[2]);`);
+
+    const build = spawnSync(process.execPath, ['run', 'build'], { cwd: appDirectory, encoding: 'utf8' });
+    expect(build.status, build.stdout + build.stderr).toBe(0);
+    expect(build.stdout).toContain('CLI build');
+  });
+
   // `npm run dev` in a folder reached by its short path runs the command by its short path too.
   // Node then loaded the CLI, and Vite with it, under that spelling, while the project's config
   // loaded them by the long one; the dev server answered Vite's own client with the page's HTML,

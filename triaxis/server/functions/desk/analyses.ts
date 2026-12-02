@@ -1,9 +1,9 @@
-import { define } from '../../define';
-import { staffOf } from '../../auth/guards';
+import { define } from '#server/define';
+import { staffOf } from '#server/auth/guards';
 import { createAnalysis, deleteAnalysisDraft, publishAnalysis, saveAnalysis } from '../../desk/analyses';
-import { changeSignalAvailability } from '../../desk/availability';
-import { analystDraftsKey, deskDraftsKey } from '../../desk/live';
-import { signalFeedKey } from '../../members/live';
+import { changeSignalAvailability } from '#server/desk/availability';
+import { analystDraftsKey, deskDraftsKey } from '#server/desk/live';
+import { signalFeedKey } from '#server/members/live';
 
 export const startAnalysis = define.function({
   async post({ state }) {

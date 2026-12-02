@@ -19,7 +19,30 @@ to JSX+ examples. Auwla server functions supply the sidebar and pages, and
 
 ```powershell
 bun run --cwd website check
-bun run --cwd website build
-$env:PORT = '3080'
-bun run --cwd website start
 ```
+
+## Vercel
+
+Set the Vercel project's **Root Directory** to `website` and enable **Include
+source files outside of the Root Directory**. The cloud build uses the workspace
+packages and `docs-next/` from the same checkout. See the
+[Vercel monorepo settings](https://vercel.com/docs/monorepos/monorepo-faq#can-i-share-source-files-between-projects-are-shared-packages-supported).
+
+From the `auwla/` repository root, run the Vercel CLI with the project name.
+
+```powershell
+bunx vercel deploy --project auwla
+```
+
+From `auwla/website/`, use `--cwd ..` to upload from the workspace root.
+
+```powershell
+bunx vercel --cwd .. deploy --project auwla
+```
+
+Add `--prod` to deploy to the production domain. Each additional app can have
+its own Vercel project and Root Directory in this workspace.
+
+The website sets `runtime: 'vercel-bun'` in `vite.config.ts`. The build writes
+`.vercel/output` with the browser assets and a Bun Function for SSR and server
+functions. See the [Vercel CLI deployment guide](https://vercel.com/docs/cli/deploy).

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
@@ -135,6 +136,112 @@ describe('the command line', () => {
 
     const answer = await app.fetch(new Request('http://localhost/_fn/time/getAnswer'));
     expect(await answer.json()).toBe(42);
+  });
+
+  it.each([
+    ['vercel-node', 'nodejs24.x'],
+    ['vercel-bun', 'bun1.4.x'],
+  ])('builds %s and publishes only the client assets as static files', async (runtime, version) => {
+    write(`${runtime}/index.html`, '<!doctype html><html><head><title>Vercel</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
+    write(`${runtime}/src/main.ts`, `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);
+    write(`${runtime}/src/Page.tsx`, `export function Page() { return <main><h1>On Vercel</h1></main>; }`);
+    write(`${runtime}/server.ts`, `
+      import { after, serve } from '@auwla/server';
+      import { Page } from './src/Page';
+      import { define } from '#server/define';
+
+      const app = serve({ define });
+      let completed = false;
+      app.get('/after', () => {
+        after(() => { completed = true; });
+        return new Response('queued');
+      });
+      app.get('/after-status', () => Response.json(completed));
+      app.ssr(Page);
+      export default app;
+    `);
+    write(`${runtime}/server/define.ts`, `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
+    write(`${runtime}/server/functions/time.ts`, `
+      import { define } from '../define';
+      export const getAnswer = define.function({
+        live: () => ['answer'],
+        async get() { return 42; },
+      });
+    `);
+
+    const folder = join(root, runtime);
+    const command = parseArguments(['build', 'src/main.ts', '--server', 'server.ts', '--server-folder', 'server', '--runtime', runtime], folder);
+    if (typeof command === 'string') {
+      throw new Error(command);
+    }
+    const lines: string[] = [];
+    expect(await run(command, (line) => lines.push(line)), lines.join('\n')).toBe(0);
+
+    const output = join(folder, '.vercel', 'output');
+    const config = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8'));
+    expect(config).toEqual({ version: 3, routes: [{ handle: 'filesystem' }, { src: '/.*', dest: '/ssr' }] });
+    expect(existsSync(join(output, 'static', 'index.html'))).toBe(false);
+
+    const fn = join(output, 'functions', 'ssr.func');
+    const functionConfig = JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'));
+    expect(functionConfig).toEqual({
+      runtime: version,
+      launcherType: 'Nodejs',
+      handler: 'index.mjs',
+      maxDuration: 300,
+      supportsResponseStreaming: true,
+    });
+    const { default: handler } = await import(pathToFileURL(join(fn, functionConfig.handler)).href);
+    const server = createServer(handler);
+    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('Missing test server address');
+    }
+    const origin = `http://127.0.0.1:${address.port}`;
+    const kept: Promise<unknown>[] = [];
+    const context = Symbol.for('@vercel/request-context');
+    const previous = Reflect.get(globalThis, context);
+    let deadline: number | undefined;
+    Reflect.set(globalThis, context, {
+      get: () => ({ deadline, waitUntil: (work: Promise<unknown>) => kept.push(work) }),
+    });
+
+    await (async () => {
+      const page = await fetch(`${origin}/`);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('<h1>On Vercel</h1>');
+      const script = /<script[^>]+src="([^"]+)"/.exec(html)?.[1];
+      expect(script).toBeDefined();
+      const asset = new URL(script!, origin).pathname.slice(1);
+      expect(readFileSync(join(output, 'static', asset), 'utf8')).toContain('hydrat');
+
+      const answer = await fetch(`${origin}/_fn/time/getAnswer`);
+      expect(await answer.json()).toBe(42);
+
+      expect(await (await fetch(`${origin}/after`)).text()).toBe('queued');
+      expect(kept).toHaveLength(1);
+      await kept[0];
+      expect(await (await fetch(`${origin}/after-status`)).json()).toBe(true);
+
+      deadline = Date.now() + 5250;
+      const live = await fetch(`${origin}/_fn/time/getAnswer`, {
+        headers: { 'x-aw-stream': 'live' },
+        signal: AbortSignal.timeout(2000),
+      });
+      const frames = await live.text();
+      expect(live.headers.get('content-type')).toContain('text/event-stream');
+      expect(frames).toContain('"value":42');
+      expect(frames).toEndWith(': aw-reconnect\n\n');
+    })().finally(() => {
+      if (previous === undefined) {
+        Reflect.deleteProperty(globalThis, context);
+      } else {
+        Reflect.set(globalThis, context, previous);
+      }
+      return new Promise<void>((closed) => server.close(() => closed()));
+    });
   });
 
   it('builds the server as a Cloudflare Worker that renders, serves its assets and answers in workerd', async () => {

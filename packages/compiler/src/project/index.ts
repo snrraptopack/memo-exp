@@ -8,6 +8,7 @@ export { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 export type { ProjectHost } from './host';
 export { isSourcePath } from './collect';
 export { initialPage } from './page';
+export { VERCEL_HANDLER, writeVercelOutput, type VercelOutputOptions } from './vercel';
 export { COMPILER_DIAGNOSTIC_CODE, COMPILER_DIAGNOSTIC_SOURCE, diagnoseModules } from './diagnose';
 export type { CompilerDiagnostic } from './diagnose';
 export { isStylesheetPath } from './stylesheets';

@@ -3,7 +3,7 @@ import type { Axis } from '../../src/desk/draft/model/signal-fields';
 import type { SignalAvailability } from '../../src/signals/availability';
 import type { PublishedSignal } from '../../src/signals/signal-card';
 import { analyses, publications, signalAvailability } from '../database/schema';
-import { triaxisDatabase } from '../database/sqlite';
+import { triaxisDatabase } from '#server/database/sqlite';
 
 export function publicationFromRow(
   row: typeof publications.$inferSelect,

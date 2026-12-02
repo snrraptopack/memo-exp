@@ -13,7 +13,7 @@ export default defineConfig({
       clientEntry: 'src/main.ts',
       serverEntry: 'server.ts',
       server: 'server',
-      runtime: 'bun',
+      runtime: 'vercel-bun',
     }),
   ],
 });

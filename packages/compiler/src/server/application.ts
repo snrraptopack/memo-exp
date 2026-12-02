@@ -28,7 +28,7 @@ import { isSourcePath } from '../project/collect';
 import { normalizeProjectPath, type ProjectHost } from '../project/host';
 import { createProject, type ProjectBuild } from '../project/project';
 import { analyzeServerFunctions, type ServerFunctionModule } from './functions';
-import { LIVE_BINDING, LIVE_HOST, SOCKET_BINDING, SOCKET_HOST } from './delivery';
+import { LIVE_BINDING, LIVE_HOST, nativeServerRuntime, SOCKET_BINDING, SOCKET_HOST, type ServerRuntime } from './delivery';
 import { serverFunctionClient, serverFunctionDeclarations } from './generate';
 import { routeDeclarations } from '../features/routes/declarations';
 import { SERVER_CONFIG_DECLARATIONS, serverConfigDeclarations } from './config-declarations';
@@ -73,7 +73,7 @@ export interface ServerOptions {
    * `fetch(request, env, ctx)`; the application reads its bindings as `platform.env` and
    * `platform.executionCtx`, as on every runtime, so the wrapper passes them on. Default `bun`.
    */
-  readonly runtime?: 'bun' | 'node' | 'cloudflare';
+  readonly runtime?: ServerRuntime;
 }
 
 export interface ApplicationBuild {
@@ -214,7 +214,7 @@ export function createApplication(options: ApplicationOptions): Application {
         if (side === 'server' && path === GENERATED.server) {
           // A relative delivery module is relative to the project, and the wrapper is in `.auwla/`.
           const specifier = delivery.startsWith('.') ? relativeModule(GENERATED.server, normalizeProjectPath(delivery), true) : delivery;
-          return serverApplication(specifier, server?.runtime ?? 'bun', socketPaths());
+          return serverApplication(specifier, nativeServerRuntime(server?.runtime ?? 'bun'), socketPaths());
         }
         if (side === 'server' && path === GENERATED.durableObjects && serverEntry !== undefined) {
           return durableObjectsModule(serverEntry, socketPaths());

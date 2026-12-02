@@ -1,5 +1,5 @@
 import { closeSession, loginMember } from '../../auth/session';
-import { define } from '../../define';
+import { define } from '#server/define';
 
 export const memberLogin = define.function({
   async post({ request }, email: string, password: string) {

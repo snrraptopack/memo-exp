@@ -17,7 +17,7 @@ import type { FetchEnvironment } from './resource';
 import type { FetchOptions, ResolvedValue } from './types';
 // One definition for both transports: `LiveBaseline` throws these, and both catch them.
 import { LivePatchBaselineError, StreamProtocolError } from './stream-frames';
-import { reconnectDelay, retryField, waitToReconnect, watchSilence } from './live-reconnect';
+import { LIVE_RECONNECT_COMMENT, reconnectDelay, retryField, waitToReconnect, watchSilence } from './live-reconnect';
 
 
 /** The first value settles request readiness; the pump belongs to the source lifetime. */
@@ -46,6 +46,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
     let baselineRecoveries = 0;
     /** The least wait before reconnecting, from the server's last `retry:` field. */
     let retryAfter = 0;
+    let rotate = false;
     const value = (data: unknown, stamp?: LiveStamp) => {
       last = data;
       delivery.value(data, stamp);
@@ -59,6 +60,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       completed.reject(error);
     };
     const request = async () => {
+      rotate = false;
       connection('connecting',diagnosticAttempt);
       const headers = new Headers(descriptor.headers);
       const pageDecoder = responseStreamDecoder(descriptor.schema);
@@ -117,11 +119,15 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       let event = '';
       let data: string[] = [];
       let terminal = false;
+      let delivered = false;
       // Connection-local and never exposed: optimistic callbacks mutate delivered copies.
       const baseline = new LiveBaseline();
       const deliver = async (input: unknown, stamp?: LiveStamp) => {
         const decoded = descriptor.schema ? await validateValue(descriptor.schema,input) : input;
-        if (!signal.aborted) value(decoded,stamp);
+        if (!signal.aborted) {
+          value(decoded, stamp);
+          delivered = true;
+        }
       };
       const line = async (input: string) => {
         frameBytes += encoder.encode(input).byteLength + 1;
@@ -175,6 +181,9 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
         }
         if (input.startsWith('event:')) event = input.slice(6).trimStart();
         else if (input.startsWith('data:')) data.push(input.slice(5).replace(/^ /, ''));
+        else if (input === LIVE_RECONNECT_COMMENT && descriptor.stream === 'live') {
+          rotate = delivered;
+        }
         else retryAfter = retryField(input) ?? retryAfter;
       };
       try {
@@ -213,6 +222,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
           if (await request()) { completed.resolve(); return; }
           failures = 0;
         } catch (error) {
+          rotate = false;
           if (signal.aborted || isAbortError(error)) break;
           if (error instanceof LivePatchBaselineError) {
             diagnostic('baseline-recovery',{reason:'patch-baseline-mismatch'});
@@ -232,6 +242,9 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
         }
         delivery.state(true, shown);
         connection('reconnecting',failures+1);
+        if (rotate) {
+          continue;
+        }
         try { await waitToReconnect(reconnectDelay(failures, retryAfter), signal); }
         catch { break; }
       }

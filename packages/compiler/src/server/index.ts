@@ -8,5 +8,5 @@ export type { Application, ApplicationBuild, ApplicationOptions, ApplicationUpda
 export { analyzeServerFunctions, serverFunctionModuleName } from './functions';
 export type { ServerFunctionDefinition, ServerFunctionMethod, ServerFunctionModule, ServerFunctionParameter } from './functions';
 export { serverFunctionClient, serverFunctionDeclarations } from './generate';
-export { COMPATIBILITY_DATE, deliveryModule, hostEntryModule, standaloneDeliveryModule, workerConfig } from './delivery';
-export type { DeliveryOptions, ServerRuntime, WorkerConfigOptions } from './delivery';
+export { COMPATIBILITY_DATE, deliveryModule, hostEntryModule, isVercelRuntime, liveHostConfig, nativeServerRuntime, standaloneDeliveryModule, workerConfig } from './delivery';
+export type { DeliveryOptions, ServerRuntime, VercelRuntime, WorkerConfigOptions } from './delivery';

@@ -146,6 +146,32 @@ it('shows an edit to a package file in the dev server, with no packaging step', 
   }
 }, 60_000);
 
+it('serves a linked package companion in development without watching a virtual path', async () => {
+  await write(kit, {
+    '.lib.config.ts': `export default { entry: './src/Badge.tsx', source: true, declarations: false };`,
+    'src/Badge.tsx': `
+      export let count = 1;
+      export function Badge() { return <button onClick={() => count++}>{count}</button>; }
+    `,
+  });
+  await write(app, {
+    'App.tsx': `
+      import * as kit from 'kit';
+      export function App() { return <main><kit.Badge />{kit.count}</main>; }
+    `,
+  });
+  const server = await createServer({ ...viteConfig(), server: { middlewareMode: true } });
+
+  async function verify() {
+    const url = `/@fs/${kit.replaceAll('\\', '/')}/src/Badge.aw.tsx`;
+    expect(existsSync(join(kit, 'src/Badge.aw.tsx'))).toBe(false);
+    const transformed = await server.transformRequest(url);
+    expect(transformed?.code).toContain('count = 1');
+  }
+
+  await verify().finally(() => server.close());
+}, 60_000);
+
 it('follows one linked package through another', async () => {
   await write(join(repo, 'packages/base'), {
     'package.json': JSON.stringify({ name: 'base', version: '1.0.0', type: 'module' }),

@@ -12,7 +12,7 @@ export function analyzeFrontend(
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
 ) {
-  let parsed = Object.entries(modules).map(([path, source]) => parseModule(path, source, options.languages, options.hot));
+  let parsed = Object.entries(modules).map(([path, source]) => parseModule(path, source, options.languages));
   try {
     let resolved = resolve(parsed, options);
 

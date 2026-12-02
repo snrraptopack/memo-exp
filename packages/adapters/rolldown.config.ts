@@ -7,6 +7,7 @@ export default defineConfig({
     node: './src/node.ts',
     bun: './src/bun.ts',
     cloudflare: './src/cloudflare.ts',
+    vercel: './src/vercel.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },

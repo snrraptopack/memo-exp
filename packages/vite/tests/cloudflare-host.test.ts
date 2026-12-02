@@ -177,5 +177,8 @@ describe('Cloudflare Worker host', () => {
     expect(config.kv_namespaces).toEqual([{ binding: 'STORE', id: '00000000000000000000000000000000' }]);
     expect(config.compatibility_flags).toEqual(['nodejs_compat']);
     expect(config.vars).toEqual({ MESSAGE: 'binding' });
+    // The live host, which the app's own Wrangler file doesn't declare, added once (`liveHostConfig`).
+    expect(config.durable_objects.bindings).toEqual([{ name: 'AUWLA_LIVE', class_name: 'AuwlaLiveHost' }]);
+    expect(config.migrations).toEqual([{ tag: 'auwla-live-v1', new_sqlite_classes: ['AuwlaLiveHost'] }]);
   }, 180_000);
 });

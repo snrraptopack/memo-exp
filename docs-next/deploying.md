@@ -187,6 +187,12 @@ const sql = postgres(process.env.DATABASE_URL);
 const app = serve({ define, bus: postgresBus(sql) });
 ```
 
+Set `DATABASE_URL` to a direct Postgres connection. The bus uses `LISTEN` and
+`NOTIFY`, which need a persistent session. If you use Neon, turn off **Connection
+pooling** when you copy the URL. Run your app's schema or migrations on that
+database before starting the first instance. Include the migration command or
+SQL file in your app's setup instructions.
+
 Then a mutation's `updates` and every `define.invalidate` reach the live readers on every
 process, and a tab that changed something sees its own change, whichever process answered
 it. Without a bus, a reader hears only of changes made on its own process.
@@ -195,6 +201,7 @@ it. Without a bus, a reader hears only of changes made on its own process.
 | --- | --- |
 | One Bun or Node process | Nothing |
 | Several processes, a cluster or replicas | `bus` in `serve`, as above |
+| Vercel Functions | `bus` in `serve` for updates across instances |
 | Cloudflare Workers | Nothing: see below |
 
 Each process still reads the data for its own readers, so a change costs one read per
@@ -203,6 +210,33 @@ aren't stored: a process that was down when one was sent reads its readers' data
 when they reconnect. Your load balancer doesn't need to keep a browser on one process.
 Another bus is any object with `publish(message)` and `subscribe(receive)` for text
 messages; `memoryBus()` connects several apps in one process.
+
+### Vercel
+
+Set the server runtime to `'vercel-bun'` for Bun 1.4 or `'vercel-node'` for
+Node.js 24. In a Vite project, set `runtime` in your existing `auwla()` options.
+The standalone compiler CLI takes the same values through `--runtime`.
+
+`auwla build` writes `.vercel/output`. Vercel serves the browser assets from its
+CDN and sends page requests and server-function calls to the bundled Function.
+From the app directory, deploy that build with the Vercel CLI.
+
+```bash
+auwla build
+bunx vercel deploy --prebuilt
+```
+
+The generated Function uses a 300-second duration. Auwla closes each live
+stream shortly before the invocation deadline, so the browser reconnects and
+reads the current value. Work registered with `after()` uses Vercel's
+`waitUntil`, including a mutation's publication to the live bus.
+
+WebSocket server functions use the native Bun or Node upgrade handler and
+require Fluid compute. Two connections in one Function instance can share a
+room. For updates that must reach users on different instances, keep the shared
+state in a database and use a live read with the shared bus. Vercel's Bun
+runtime omits custom response headers on the WebSocket upgrade. See
+[WebSockets on Vercel](https://vercel.com/docs/functions/websockets).
 
 ### Cloudflare Workers
 

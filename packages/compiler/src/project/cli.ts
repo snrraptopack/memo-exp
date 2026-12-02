@@ -17,10 +17,11 @@ import { basename, relative, resolve } from 'node:path';
 import type { BuildOutput, BunPlugin } from 'bun';
 import { formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
-import { deliveryModule, workerConfig, type ServerRuntime } from '../server/delivery';
-import { auwla, auwlaApplication } from './bun';
+import { deliveryModule, isVercelRuntime, nativeServerRuntime, workerConfig, type ServerRuntime, type VercelRuntime } from '../server/delivery';
+import { auwla, auwlaApplication, VERCEL_ENTRY } from './bun';
 import { fileSystemHost, normalizeProjectPath } from './host';
 import { packageLibrary } from './packages/package';
+import { VERCEL_HANDLER, writeVercelOutput } from './vercel';
 
 type Command = ApplicationCommand | PackageCommand;
 
@@ -44,7 +45,7 @@ interface PackageCommand {
 
 const USAGE = `usage:
   cli.ts check <client entry> [--root <folder>] [--server <entry> [--server-folder <folder>]]
-  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--server <entry> [--server-folder <folder>] [--runtime bun|cloudflare]]
+  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--server <entry> [--server-folder <folder>] [--runtime bun|cloudflare|vercel-node|vercel-bun]]
   cli.ts package [--root <folder>] [--config <file>]`;
 
 /** The command the arguments describe, or a message saying what is wrong with them. */
@@ -77,7 +78,9 @@ export function parseArguments(args: readonly string[], cwd: string): Command | 
   }
   if (serverFolder !== undefined && serverEntry === undefined) return `--server-folder needs --server\n${USAGE}`;
   if (runtime !== undefined && serverEntry === undefined) return `--runtime needs --server\n${USAGE}`;
-  if (runtime !== undefined && runtime !== 'bun' && runtime !== 'cloudflare') return `--runtime is bun or cloudflare\n${USAGE}`;
+  if (runtime !== undefined && runtime !== 'bun' && runtime !== 'cloudflare' && runtime !== 'vercel-node' && runtime !== 'vercel-bun') {
+    return `--runtime is bun, cloudflare, vercel-node or vercel-bun\n${USAGE}`;
+  }
   const server = serverEntry === undefined ? undefined : {
     entry: normalizeProjectPath(serverEntry),
     ...(serverFolder === undefined ? {} : { folder: normalizeProjectPath(serverFolder) }),
@@ -155,7 +158,12 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
 
   const document = await documentOf(client, clientOut);
   const files = client.outputs.map((output) => relative(clientOut, output.path).replaceAll('\\', '/'));
-  const delivery = deliveryModule({ runtime: command.runtime, document, files });
+  const delivery = deliveryModule({
+    runtime: command.runtime,
+    document,
+    files,
+    ...(isVercelRuntime(command.runtime) ? { clientRoot: '../client/' } : {}),
+  });
   if (command.runtime === 'cloudflare') {
     const application = auwlaApplication({ ...shared, delivery });
     const compiled = await application.build();
@@ -163,6 +171,9 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
     return buildWorker(command, server, [application.plugin('server')], webSockets, log);
   }
   const plugins = [auwla({ ...shared, target: 'server', delivery })];
+  if (isVercelRuntime(command.runtime)) {
+    return buildVercel(command, command.runtime, clientOut, plugins, log);
+  }
   const backend = await Bun.build({
     entrypoints: [resolve(root, server.entry)],
     outdir: command.out,
@@ -173,6 +184,34 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
     throw: false,
   });
   return report(backend, log) ? 0 : 1;
+}
+
+async function buildVercel(
+  command: ApplicationCommand,
+  runtime: VercelRuntime,
+  clientDirectory: string,
+  plugins: BunPlugin[],
+  log: (line: string) => void,
+): Promise<number> {
+  const serverDirectory = resolve(command.out, 'vercel');
+  rmSync(serverDirectory, { recursive: true, force: true });
+  const server = await Bun.build({
+    entrypoints: [resolve(command.root, VERCEL_ENTRY)],
+    outdir: serverDirectory,
+    naming: { entry: VERCEL_HANDLER },
+    target: nativeServerRuntime(runtime),
+    sourcemap: 'linked',
+    minify: command.minify,
+    plugins,
+    throw: false,
+  });
+  if (!report(server, log)) {
+    return 1;
+  }
+
+  const output = await writeVercelOutput({ root: command.root, runtime, clientDirectory, serverDirectory });
+  log(`wrote ${output}`);
+  return 0;
 }
 
 /**

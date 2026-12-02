@@ -1,7 +1,7 @@
 import { hashPassword } from 'better-auth/crypto';
 import { and, eq, like } from 'drizzle-orm';
-import { authAccounts, authSessions, authVerifications, users } from '../database/schema';
-import { triaxisDatabase } from '../database/sqlite';
+import { authAccounts, authSessions, authVerifications, users } from '#server/database/schema';
+import { triaxisDatabase } from '#server/database/sqlite';
 
 export function temporaryOwnerPassword() {
   return `${crypto.randomUUID()}${crypto.randomUUID()}`;

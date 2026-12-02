@@ -14,13 +14,13 @@ export function attachNodeSockets<T extends Application>(application: T, endpoin
   const adapter = crossws({ hooks: host.hooks, serverOptions: { maxPayload: MAX_MESSAGE_BYTES } });
   const paths = new Set(endpoints);
 
-  async function handleUpgrade(request: Request, incoming: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+  async function handleUpgrade(request: Request, incoming: IncomingMessage, socket: Duplex, head: Buffer, platform: unknown = { incoming, socket }): Promise<void> {
     if (!matchesSocket(request, paths)) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
 
-    host.platform(request, { incoming, socket });
+    host.platform(request, platform);
     await adapter.handleUpgrade(incoming, socket, head, request);
   }
 

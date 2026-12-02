@@ -1,0 +1,25 @@
+{
+  "name": "auwla-sync-board",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "auwla types && tsc --runExternalCode"
+  },
+  "dependencies": {
+    "@auwla/data": "workspace:*",
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/server": "workspace:*",
+    "postgres": "^3.4.10",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@auwla/vite": "workspace:*",
+    "@types/bun": "1.4.4",
+    "typescript": "7.1.0-beta",
+    "vite": "^8.3.8"
+  }
+}

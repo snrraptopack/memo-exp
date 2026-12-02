@@ -1,0 +1,28 @@
+import { listNotes, saveNote } from '#server-functions';
+import { Entries } from './Entries.auwla';
+
+export function LiveNotes({ room }: { room: string }) {
+  const notes = listNotes(room);
+  const form = $forms(saveNote);
+
+  return (
+    <section class="panel" aria-labelledby="notes-heading">
+      <h2 id="notes-heading">"Live notes"</h2>
+      <p class="panel-status">"Saved by an HTTP server function and delivered through SSE."</p>
+      <Entries rows=notes label="Saved notes" />
+
+      <form action={form} data-note-form>
+        <input name="room" type="hidden" value=room />
+        <label for="note-text">"Note"</label>
+        <input id="note-text" name="text" required maxlength="400" />
+        <button type="submit" disabled={form.pending}>
+          form.pending ? 'Saving…' : 'Save note'
+        </button>
+
+        for (const error of form.errors) {
+          <p role="alert">error.message</p>
+        }
+      </form>
+    </section>
+  );
+}

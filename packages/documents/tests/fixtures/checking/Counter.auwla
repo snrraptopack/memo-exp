@@ -1,3 +1,0 @@
-export function Counter({ start }: { start: number }) {
-  return <output>start</output>;
-}

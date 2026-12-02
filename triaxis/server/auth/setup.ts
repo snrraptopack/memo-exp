@@ -1,6 +1,6 @@
 import { getMigrations } from 'better-auth/db/migration';
-import { accountByEmail } from './accounts';
-import { getAuth } from './auth';
+import { accountByEmail } from '#server/auth/accounts';
+import { getAuth } from '#server/auth/auth';
 import { prepareExistingOwner, temporaryOwnerPassword } from './owner-setup';
 
 const requestedEmail = process.argv[2];

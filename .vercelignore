@@ -1,0 +1,10 @@
+# The CLI uploads from the monorepo root. Keep local app credentials out of that upload.
+.env
+.env.*
+!.env.example
+.local/
+.cache/
+.auwla/
+dist/
+out/
+/bench/octane/upstream/

@@ -1,6 +1,6 @@
 import { json } from '@auwla/server';
-import { authConfigured, getAuth, isStaffRole } from './auth';
-import { authRequest, copyCookies, isSameOrigin, originRefused, refuse } from './request';
+import { authConfigured, getAuth, isStaffRole } from '#server/auth/auth'
+import { authRequest, copyCookies, isSameOrigin, originRefused, refuse } from '#server/auth/request';
 
 /** The fields needed from both success and error replies. */
 async function readBody(response: Response): Promise<{ code?: string; user?: { role?: unknown } } | null> {

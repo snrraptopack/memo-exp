@@ -85,7 +85,8 @@ The compiler gives the browser a `joinChat` import in `#server-functions`.
 Calling `joinChat('lobby')` starts a WebSocket connection to the server and
 selects the `['chat', 'lobby']` room. `room.ready` resolves with the initial
 snapshot. This component renders snapshots and broadcasts through one
-`onMessage` handler.
+`onMessage` handler. Pass `send` to `$forms` so the form reads the fields,
+tracks the pending acknowledgement, and shows submission errors.
 
 ```tsx
 // src/Chat.auwla
@@ -93,9 +94,9 @@ import { joinChat } from '#server-functions';
 
 export function Chat() {
   const lines: string[] = [];
-  let sendError = '';
   const room = joinChat('lobby');
   const connection = $track(room);
+  let formElement: HTMLFormElement | undefined;
 
   room.onMessage((event) => {
     if (typeof event === 'string') {
@@ -109,20 +110,18 @@ export function Chat() {
     room.close();
   });
 
-  async function send(event: SubmitEvent) {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const text = String(new FormData(form).get('text') ?? '');
-    const reply = await room.send(text).catch(() => ({ error: 'The message could not be sent.' }));
+  async function send(fields: FormData) {
+    const text = String(fields.get('text') ?? '');
+    const reply = await room.send(text);
 
     if (typeof reply !== 'string') {
-      sendError = reply.error;
-      return;
+      throw new Error(reply.error);
     }
 
-    sendError = '';
-    form.reset();
+    formElement?.reset();
   }
+
+  const form = $forms(send);
 
   return (
     <section>
@@ -132,13 +131,15 @@ export function Chat() {
           <li key={index}>line</li>
         }
       </ul>
-      <form onSubmit=send>
+      <form ref=formElement onSubmit={form.submit}>
         <input name="text" />
-        <button type="submit" disabled={connection.status !== 'open'}>"Send"</button>
+        <button type="submit" disabled=(form.pending || connection.status !== 'open')>
+          form.pending ? 'Sending…' : 'Send'
+        </button>
+        for (const failure of form.errors) {
+          <p role="alert">failure.message</p>
+        }
       </form>
-      if (sendError) {
-        <p role="alert">sendError</p>
-      }
     </section>
   );
 }
@@ -151,8 +152,9 @@ the line through `onMessage`. The first tab also gets the string back from
 `await room.send(text)` and resets its form. The list is updated in `onMessage`.
 
 Send a blank message. The server returns `replyToSocket({ error: ... })`, and
-only the caller receives the object as the result of `send`. It shows the
-error under its form. Neither tab gets a room message from that reply.
+only the caller receives the object as the result of `send`. The form callback
+throws that message so it appears in `form.errors`. Neither tab gets a room
+message from that reply.
 
 | On the connection | Meaning |
 | --- | --- |

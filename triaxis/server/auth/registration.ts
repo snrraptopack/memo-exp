@@ -1,8 +1,8 @@
 import { json } from '@auwla/server';
-import { emailConfigured } from '../email/resend';
-import { authConfigured, getAuth } from './auth';
+import { emailConfigured } from '#server/email/resend';
+import { authConfigured, getAuth } from '#server/auth/auth';
 import { authRequest, isSameOrigin, originRefused, refuse } from './request';
-import { verificationDestination } from './verification-links';
+import { verificationDestination } from '#server/auth/verification-links';
 
 /** Creates an account and sends verification. Sign-in becomes available once the address is verified. */
 export async function registerMember(request: Request, name: string, email: string, password: string, destination: string) {

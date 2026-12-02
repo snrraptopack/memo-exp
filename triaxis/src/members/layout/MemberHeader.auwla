@@ -141,13 +141,7 @@ import { StaffBadge } from '../../desk/StaffBadge.auwla';
   }
 </style>
 
-/** `aria-current="page"` for the link to the page being shown, so it is marked and announced. */
-function currentPage(isCurrent: boolean): 'page' | undefined {
-  if (isCurrent) {
-    return 'page';
-  }
-  return undefined;
-}
+
 
 /**
  * The member area's header: the member and their pages, or sign-in links for a visitor.
@@ -157,9 +151,7 @@ function currentPage(isCurrent: boolean): 'page' | undefined {
 export function MemberHeader({ member }: { member: Member | null }) {
   if (!member) return <PublicHeader />;
 
-  const path = route.pathname;
-  const onSignals = path === '/signals';
-  const onPlans = path === '/pricing' || path === '/subscribe';
+ 
 
   return (
     <header class="member-header">
@@ -173,11 +165,11 @@ export function MemberHeader({ member }: { member: Member | null }) {
             <a class="nav-link" route-to="/desk/invitations">"Analysts"</a>
           }
         }
-        <a class="nav-link" route-to="/signals" aria-current={currentPage(onSignals)}>"Signals"</a>
+        <a class="nav-link" route-to="/signals" >"Signals"</a>
         if (!member.staffRole) {
-          <a class="nav-link" route-to="/pricing" aria-current={currentPage(onPlans)}>"Plans"</a>
+          <a class="nav-link" route-to="/pricing" >"Plans"</a>
         }
-        <a class="nav-link" route-to="/exchanges" aria-current={currentPage(path === '/exchanges')}>"Exchanges"</a>
+        <a class="nav-link" route-to="/exchanges">"Exchanges"</a>
       </nav>
       <div class="account">
         if (member.staffRole) {

@@ -25,8 +25,8 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  createApplication, declarationFiles, deliveryModule, formatWarning, hostEntryModule, importCandidates, initialPage, isSourcePath, languageExtensions,
-  nativePackages, normalizeProjectPath, projectPath, standaloneDeliveryModule, writeLinkedTypes,
+  createApplication, declarationFiles, deliveryModule, formatWarning, hostEntryModule, importCandidates, initialPage, isSourcePath, isVercelRuntime, languageExtensions,
+  nativePackages, normalizeProjectPath, projectPath, standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
@@ -57,6 +57,7 @@ type Side = 'client' | 'server';
 export function auwla(options: AuwlaViteOptions): Plugin {
   if (options.clientEntry.trim() === '') throw new Error('auwla: clientEntry must not be empty');
   const { clientEntry, serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
+  const vercel = isVercelRuntime(runtime);
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
   const extensions = languageExtensions(languages);
 
@@ -240,14 +241,22 @@ export function auwla(options: AuwlaViteOptions): Plugin {
             client: { build: { outDir: 'dist/client' } },
             ...(runtime === 'cloudflare' ? {} : {
               ssr: {
-                resolve: {
+                resolve: vercel && command === 'build' ? { noExternal: true } : {
                   noExternal: ['@auwla/adapters'],
                   // A native package is compiled as source, so it is never an import.
                   ...(command === 'build' ? { external: FRAMEWORK_SERVER_PACKAGES.filter(name => !nativeNames.includes(name)) } : {}),
                 },
                 build: {
-                  outDir: 'dist', ssr: true, copyPublicDir: false, emptyOutDir: false,
-                  rollupOptions: { input: productionEntryVirtualId, output: { entryFileNames: 'server.js' } },
+                  outDir: vercel ? 'dist/vercel' : 'dist',
+                  ssr: true,
+                  copyPublicDir: false,
+                  emptyOutDir: vercel,
+                  rollupOptions: {
+                    input: productionEntryVirtualId,
+                    output: vercel
+                      ? { entryFileNames: VERCEL_HANDLER, chunkFileNames: '[name]-[hash].mjs' }
+                      : { entryFileNames: 'server.js' },
+                  },
                 },
               },
             }),
@@ -316,6 +325,16 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         ...(clientRouteStyles === undefined ? {} : { routeStyles: clientRouteStyles }),
       };
       await builder.build(ssr);
+      if (vercel) {
+        const output = await writeVercelOutput({
+          root: ssr.config.root,
+          runtime,
+          clientDirectory,
+          serverDirectory,
+          base: client.config.base,
+        });
+        ssr.config.logger.info(`auwla: wrote ${output}`);
+      }
     },
 
     buildStart() {
@@ -369,9 +388,9 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         return { code, map: { mappings: '' } };
       }
       if (id === resolvedProductionEntryVirtualId) {
-        // A Worker is started by workerd itself; only Bun and Node get an entry.
-        const host = runtime === 'node' ? 'node' : 'bun';
-        return { code: hostEntryModule(host, api.serverEntry!), map: { mappings: '' } };
+        // The Cloudflare plugin uses the application entry directly.
+        if (runtime === 'cloudflare') return null;
+        return { code: hostEntryModule(runtime, api.serverEntry!), map: { mappings: '' } };
       }
       const cssAsset = cleanId(id).endsWith('.css');
       if (id.startsWith('\0') || (!cssAsset && (id.includes('?') || !isSourcePath(id, languages)))) return null;
@@ -401,9 +420,13 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       }
       const code = program.output[path];
       if (code === undefined) return null;
-      // A linked package's file lives outside the root, where Vite's watcher does not look by itself.
-      if (path.startsWith('../')) this.addWatchFile(fileOf(path));
       const map = program.maps?.[path];
+      // A linked companion is virtual. Watch the authored files from the compiler's map.
+      for (const source of map?.sources ?? [path]) {
+        if (source.startsWith('../') && program.modules.includes(source)) {
+          this.addWatchFile(fileOf(source));
+        }
+      }
       if (map === undefined) return { code, map: null };
       // The compiler names sources by project path; Vite expects files, which it makes relative to
       // the module, so the browser finds each beside the module's URL. Its map type has mutable arrays.

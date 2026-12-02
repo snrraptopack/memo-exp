@@ -1,9 +1,9 @@
-import { getAnalyst } from '../../auth/auth';
-import { requireAdmin, requireStaff, staffOf } from '../../auth/guards';
-import { define } from '../../define';
-import { analystDraftsKey, deskAnalysesKey } from '../../desk/live';
-import { updateMemberAccess } from '../../members/live';
-import { analystRosterKey, listAnalysts, revokeAnalystRole } from '../../staff/analysts';
+import { getAnalyst } from '#server/auth/auth';
+import { requireAdmin, requireStaff, staffOf } from '#server/auth/guards';
+import { define } from '#server/define';
+import { analystDraftsKey, deskAnalysesKey } from '#server/desk/live';
+import { updateMemberAccess } from '#server/members/live';
+import { analystRosterKey, listAnalysts, revokeAnalystRole } from '#server/staff/analysts';
 
 export const middleware = [requireStaff, requireAdmin];
 
@@ -18,6 +18,7 @@ export const watchAnalysts = define.function({
 export const revokeAnalyst = define.function({
   async post({ state }, accountId: string) {
     const revoked = revokeAnalystRole(staffOf(state), accountId);
+    
     if (!(revoked instanceof Response)) {
       define.invalidate(deskAnalysesKey);
       define.invalidate(analystDraftsKey(accountId));

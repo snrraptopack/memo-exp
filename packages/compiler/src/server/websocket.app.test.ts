@@ -93,10 +93,10 @@ function endpointURL(origin: URL, room: string, prefix?: string): URL {
   return url;
 }
 
-function wire(origin: URL, room: string, viewer: string, prefix?: string) {
+function wire(origin: URL, room: string, viewer: string, prefix?: string, headers: Record<string, string> = {}) {
   const url = endpointURL(origin, room, prefix);
   url.protocol = 'ws:';
-  const socket = new WebSocket(url, { headers: { 'x-viewer': viewer } });
+  const socket = new WebSocket(url, { headers: { ...headers, 'x-viewer': viewer } });
   sockets.add(socket);
   const frames: unknown[] = [];
   let available = Promise.withResolvers<void>();
@@ -166,7 +166,7 @@ async function assertRoomDelivery(origin: URL, peerOrigin = origin): Promise<voi
   }
 }
 
-async function build(runtime: 'bun' | 'cloudflare'): Promise<string> {
+async function build(runtime: 'bun' | 'cloudflare' | 'vercel-bun' | 'vercel-node'): Promise<string> {
   const out = `out-${runtime}`;
   const command = parseArguments([
     'build', 'main.ts', '--server', 'server.ts', '--server-folder', 'server', '--runtime', runtime, '--out', out,
@@ -299,6 +299,58 @@ describe('WebSocket server functions', () => {
     cleanups.push(() => worker.dispose());
     await assertRoomDelivery(await worker.ready);
   }, 25_000);
+
+  test('Vercel Bun output serves native WebSockets through middleware', async () => {
+    await build('vercel-bun');
+    const entry = pathToFileURL(join(root, '.vercel/output/functions/ssr.func/index.mjs')).href;
+    const { default: server } = await import(entry);
+    const proxied = wire(server.url, 'proxied', 'Proxy', undefined, {
+      origin: `https://${server.url.host}`,
+      'x-forwarded-proto': 'https',
+    });
+
+    await (async () => {
+      expect(await proxied.next()).toEqual({ type: 'ready', value: { count: 0, viewer: 'Proxy' } });
+      await assertRoomDelivery(server.url);
+    })().finally(() => {
+      proxied.close();
+      server.stop(true);
+    });
+  }, 20_000);
+
+  test('Vercel Node output exports a server that accepts upgrades', async () => {
+    await build('vercel-node');
+    const entry = pathToFileURL(join(root, '.vercel/output/functions/ssr.func/index.mjs')).href;
+    const child = Bun.spawn(['node', '--input-type=module', '-e', `
+      import { once } from 'node:events';
+      const { default: server } = await import(${JSON.stringify(entry)});
+      if (!server.listening) {
+        await once(server, 'listening');
+      }
+      console.log('http://127.0.0.1:' + server.address().port);
+    `], { stdout: 'pipe', stderr: 'inherit' });
+    const reader = child.stdout.getReader();
+    const decoder = new TextDecoder();
+    await (async () => {
+      let text = '';
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          throw new Error('Vercel Node entry exited before listening');
+        }
+        text += decoder.decode(chunk.value, { stream: true });
+        const origin = /http:\/\/127\.0\.0\.1:\d+/.exec(text)?.[0];
+        if (origin !== undefined) {
+          await assertRoomDelivery(new URL(origin));
+          return;
+        }
+      }
+    })().finally(async () => {
+      reader.releaseLock();
+      child.kill();
+      await child.exited;
+    });
+  }, 20_000);
 
   const chrome = browserExecutable();
 

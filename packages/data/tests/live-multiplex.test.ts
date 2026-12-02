@@ -229,6 +229,52 @@ describe('transparent live multiplexing',()=>{
     disposeFetchResource(orders);
   }, 15_000);
 
+  it.each([true, false])('reconnects after a planned close and reads a new value (multiplexed: %s)', async (shared) => {
+    const encoder = new TextEncoder();
+    let attempts = 0;
+    let retire = () => {};
+    const runtime = createDataRuntime({ baseURL: 'https://rotate.test', fetch: async (input, init) => {
+      const multiplexed = String(input).endsWith('/_aw/live');
+      if (multiplexed && !shared) {
+        return new Response(null, { status: 404 });
+      }
+      const body = multiplexed ? JSON.parse(String(init?.body)) : undefined;
+      const attempt = ++attempts;
+      const headers = new Headers({ 'content-type': 'text/event-stream' });
+      if (multiplexed) {
+        headers.set('x-aw-multiplex', '1');
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          function send(event: string, data: object): void {
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          }
+          if (multiplexed) {
+            send('session', { version: 1, session: `session-${attempt}` });
+          }
+          send('value', {
+            sub: body?.subscribe[0].id,
+            value: attempt,
+            seq: 1,
+            stamp: { epoch: `instance-${attempt}`, key: '["orders"]', revision: 0 },
+          });
+          retire = () => {
+            // An unplanned close would have to honor this retry delay.
+            controller.enqueue(encoder.encode('retry: 11000\n\n: aw-reconnect\n\n'));
+            controller.close();
+          };
+        },
+      });
+      return new Response(stream, { headers });
+    } });
+    runtimes.push(runtime);
+    const orders = runWithDataRuntime(runtime, () => createStreamingSource<number>('/_fn/orders', {}, 'live')) as unknown as FetchResource<number>;
+    await waitFor(() => expect(orders.data).toBe(1));
+    retire();
+    await waitFor(() => expect(orders.data).toBe(2), 3_000);
+    expect(resourceController(orders).snapshot.error).toBeNull();
+  });
+
   it('updates a refresh read in the browser when the outside data changes, on every transport',async()=>{
     let outside='pending';
     const router=createServerRouter({services:{},routes:createServerFunctionRoutes([{

@@ -13,8 +13,11 @@ export function nextAccessCheck(access: AxisAccess[]): `${number}s` {
   const now = Date.now();
   const nextExpiry = access.reduce((soonest, axis) => {
     if (!axis.active || !axis.expiresAt) return soonest;
+
     return Math.min(soonest, Date.parse(axis.expiresAt));
+
   }, now + 5 * 60_000);
+  
   const seconds = Math.max(1, Math.ceil((nextExpiry - now) / 1_000));
   return `${seconds}s`;
 }

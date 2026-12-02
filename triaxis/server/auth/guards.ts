@@ -4,8 +4,8 @@ import { error } from '@auwla/server';
 import type { StaffMember } from '../../src/desk/analysis';
 import type { Member } from '../../src/members/membership';
 import { define, type RequestState } from '../define';
-import { getMember } from '../members/access';
-import { getAnalyst } from './auth';
+import { getMember } from '#server/members/access';
+import { getAnalyst } from '#server/auth/auth';
 /** A signed-in member of staff, stored on `state.staff`. */
 export const requireStaff = define.middleware(async (context, next) => {
   const staff = await getAnalyst(context.request);

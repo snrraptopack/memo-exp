@@ -108,7 +108,8 @@ export interface ServeOptions<
    * For an app that runs as several instances (processes behind a load balancer, a cluster,
    * replicas): the service they share, through which a change made on one reaches the live readers
    * on the others. `redisBus(...)` or `postgresBus(sql)` with the app's own client, or any
-   * `{ publish, subscribe }`. Without one, a live reader hears only of changes made on its instance.
+   * `{ publish, subscribe }`. Bun and Node socket hosts, including Vercel, also use it to relay room
+   * broadcasts. Cloudflare keeps a room's sockets together in a Durable Object.
    */
   readonly bus?: LiveBus;
   /**

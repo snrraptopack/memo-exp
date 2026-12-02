@@ -137,7 +137,8 @@ async function main(): Promise<void> {
   }
   const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, values.config, values.root);
   const api = await applicationPlugin(loaded?.config.plugins ?? []);
-  const host = api?.serverEntry && api.runtime === 'bun' ? 'bun' : 'node';
+  const { nativeServerRuntime } = await import('@auwla/compiler');
+  const host = api?.serverEntry && nativeServerRuntime(api.runtime) === 'bun' ? 'bun' : 'node';
   const currentHost = process.versions.bun ? 'bun' : 'node';
   if (host !== currentHost) {
     if (values['runtime-child']) throw new Error('auwla: configured runtime changed during launch; restart development');

@@ -51,6 +51,9 @@ interface LiveBusMessage {
   readonly keys: readonly LiveKey[];
   /** Beside `keys`, one for each: its stamp, or null. */
   readonly stamps?: readonly (LiveBusStamp | null)[];
+  /** A broadcast already framed by the socket host. Replies and snapshots stay on their socket. */
+  readonly room?: string;
+  readonly socket?: string;
 }
 
 function busStamp(value: unknown): LiveBusStamp | undefined {
@@ -73,18 +76,27 @@ export class LiveBusConnection {
    */
   #origin: string | undefined;
   readonly #hubs = new Set<LiveHub>();
+  readonly #rooms = new Map<string, Set<(frame: string) => void>>();
+  #subscription: Promise<boolean> | undefined;
 
   get origin(): string {
     return this.#origin ??= crypto.randomUUID();
   }
 
   constructor(private readonly bus: LiveBus) {
-    try {
-      const subscribed = bus.subscribe((message) => this.#receive(message));
-      if (subscribed instanceof Promise) subscribed.catch(report);
-    } catch (error) {
+    void this.#subscribe();
+  }
+
+  #subscribe(): Promise<boolean> {
+    return this.#subscription ??= this.#startSubscription().then(() => true, (error: unknown) => {
+      this.#subscription = undefined;
       report(error);
-    }
+      return false;
+    });
+  }
+
+  async #startSubscription(): Promise<void> {
+    await this.bus.subscribe((message) => this.#receive(message));
   }
 
   /** The app's hub, told of the keys other instances publish. */
@@ -102,6 +114,36 @@ export class LiveBusConnection {
     }
   }
 
+  listenRoom(room: string, receive: (frame: string) => void): { ready: Promise<boolean>; stop(): void } {
+    let listeners = this.#rooms.get(room);
+    if (listeners === undefined) {
+      listeners = new Set();
+      this.#rooms.set(room, listeners);
+    }
+    const active = listeners;
+    active.add(receive);
+    return {
+      ready: this.#subscribe(),
+      stop: () => {
+        active.delete(receive);
+        if (active.size === 0 && this.#rooms.get(room) === active) {
+          this.#rooms.delete(room);
+        }
+      },
+    };
+  }
+
+  async publishRoom(room: string, frame: string): Promise<void> {
+    const message = JSON.stringify({ aw: 1, origin: this.origin, room, socket: frame });
+    if (new TextEncoder().encode(message).byteLength > LIVE_BUS_MESSAGE_LIMIT) {
+      console.error('[auwla] The WebSocket room broadcast exceeds the shared bus limit of 7,500 bytes');
+      return;
+    }
+    await Promise.resolve().then(() => this.bus.publish(message)).catch((error: unknown) => {
+      console.error('[auwla] The shared bus could not publish a WebSocket room broadcast', error);
+    });
+  }
+
   #receive(message: string): void {
     let parsed: Partial<LiveBusMessage>;
     try {
@@ -109,8 +151,21 @@ export class LiveBusConnection {
     } catch {
       return;
     }
-    // Another app's message on a shared channel, or this connection's own, echoed back.
-    if (parsed?.aw !== 1 || typeof parsed.origin !== 'string' || parsed.origin === this.#origin || !Array.isArray(parsed.keys)) return;
+    // Ignore other protocols and the sending connection's echo.
+    if (parsed?.aw !== 1 || typeof parsed.origin !== 'string' || parsed.origin === this.#origin) {
+      return;
+    }
+    if (typeof parsed.room === 'string' && typeof parsed.socket === 'string') {
+      if (parsed.socket.startsWith('{"type":"message"')) {
+        for (const receive of this.#rooms.get(parsed.room) ?? []) {
+          receive(parsed.socket);
+        }
+      }
+      return;
+    }
+    if (!Array.isArray(parsed.keys)) {
+      return;
+    }
     const stamps = Array.isArray(parsed.stamps) ? parsed.stamps : [];
     parsed.keys.forEach((key, index) => {
       try {

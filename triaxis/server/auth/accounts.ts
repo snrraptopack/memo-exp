@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import { users } from '../database/schema';
-import { triaxisDatabase } from '../database/sqlite';
+import { users } from '#server/database/schema';
+import { triaxisDatabase } from '#server/database/sqlite';
 
 export function accountByEmail(email: string) {
   return triaxisDatabase().select({ id: users.id, role: users.role, emailVerified: users.emailVerified })

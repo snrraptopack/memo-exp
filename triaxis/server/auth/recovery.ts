@@ -1,9 +1,9 @@
 import { json } from '@auwla/server';
-import { emailConfigured } from '../email/resend';
-import { authConfigured, getAuth } from './auth';
-import { passwordResetDestination } from './recovery-links';
-import { authRequest, isSameOrigin, refuse } from './request';
-import { verificationDestination } from './verification-links';
+import { emailConfigured } from '#server/email/resend';
+import { authConfigured, getAuth } from '#server/auth/auth';
+import { passwordResetDestination } from '#server/auth/recovery-links';
+import { authRequest, isSameOrigin, refuse } from '#server/auth/request';
+import { verificationDestination } from '#server/auth/verification-links';
 
 export async function sendPasswordReset(request: Request, email: string, next: string) {
   if (!isSameOrigin(request)) {
