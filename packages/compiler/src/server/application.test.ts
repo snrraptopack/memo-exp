@@ -45,7 +45,7 @@ describe('applications', () => {
     const build = await createApplication({ client: './src/main.ts', server: { entry: './server.ts' }, host: memoryHost(FILES) }).build();
     // No functions are looked for, so `#server-functions` has nothing; `#server/` names nothing.
     expect(build.functions).toEqual([]);
-    expect(!build.server?.ok && build.server?.error.message).toContain("'#server/database' needs the server folder: declare it as server.folder");
+    expect(!build.server?.ok && build.server?.error.message).toContain("auwla: '#server/database' is imported, but the app has no server folder");
   });
 
   it('read server functions from another folder when told to', async () => {
@@ -170,7 +170,7 @@ export default { fetch: (request) => api.fetch(request) };`,
   it('report a server-only import in client code', async () => {
     const files = { ...FILES, './src/App.tsx': `import { database } from '#server/database';\nexport function App() { return <p>{database.users.size}</p>; }` };
     const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
-    expect(!build.client.ok && build.client.error.message).toContain("'#server/database' is server-only");
+    expect(!build.client.ok && build.client.error.message).toContain("auwla: Browser code imports '#server/database' (./src/App.tsx:1:26)");
   });
 
   it('give the types of each request from the folder\'s define module and its services', async () => {
@@ -195,7 +195,7 @@ export default { fetch: (request) => api.fetch(request) };`,
     const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(direct) }).build();
     expect(build.client.ok).toBe(false);
     if (build.client.ok) return;
-    expect(build.client.error.message).toContain("'../server/functions/users' is in './server', which is server-only");
+    expect(build.client.error.message).toStartWith("auwla: Browser code imports '../server/functions/users', which is in the server-only folder './server' (./src/App.tsx:1:25)");
     expect(build.client.error.path).toBe('./src/App.tsx');
 
     // A functions folder outside the server folder is server-only too.
@@ -203,7 +203,7 @@ export default { fetch: (request) => api.fetch(request) };`,
     const outside = await createApplication({
       client: './src/main.ts', server: { ...SERVER, functions: './api' }, host: memoryHost(elsewhere),
     }).build();
-    expect(!outside.client.ok && outside.client.error.message).toContain("is in './api', which is server-only");
+    expect(!outside.client.ok && outside.client.error.message).toContain("which is in the server-only folder './api' (./src/App.tsx:1:25)");
   });
 
   it('load an interactive server page component from the server folder, and nothing else of it', async () => {
@@ -243,8 +243,8 @@ export function Board({ count }) { return <section><p>{count}{database.users.siz
     const refused = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(leaking) }).build();
     expect(refused.client.ok).toBe(false);
     if (refused.client.ok) return;
-    expect(refused.client.error.message).toContain("'./server/database.ts' is in './server', which is server-only, and ./server/components/Board.tsx imports it");
-    expect(refused.client.error.message).toContain('pass the page what it needs as props');
+    expect(refused.client.error.message).toStartWith("auwla: ./server/components/Board.tsx imports '../database', which is in the server-only folder './server' (./server/components/Board.tsx:1:26)");
+    expect(refused.client.error.message).toContain('Fix: Read what the page needs in the server function that renders it, and pass it to the page as props.');
     expect(refused.client.error.path).toBe('./server/components/Board.tsx');
   });
 
@@ -271,7 +271,10 @@ export function Post({ html }) { let liked = false; return <article><div innerHT
     if (!build.client.ok || build.server?.ok !== true) return;
     for (const code of Object.values(build.client.output)) expect(code).not.toContain('MARKDOWN_LIBRARY');
     expect(build.server.warnings?.map((warning) => [warning.path, warning.line, warning.column])).toEqual([['./server/components/Post.tsx', 1, 1]]);
-    expect(build.server.warnings?.[0]?.message).toContain('`date-fns` goes to the browser');
+    const warning = build.server.warnings![0]!;
+    expect(warning.message).toStartWith('`date-fns` will be sent to the browser.\nWhy: ./server/components/Post.tsx is a component of an interactive server page');
+    expect(warning.explanation.code).toBe('AW-W002');
+    expect(warning.frame).toBe("  1 | import { format } from 'date-fns';\n    | ^");
 
     // A package only called while rendering leaves its result in the HTML: the page stays passive,
     // ships no code, and nothing is said.
@@ -288,7 +291,7 @@ export function Post({ html }) { return <article><div innerHTML={html} />{format
     const rendered = { ...files, './server/components/Post.tsx': `import { Chart } from 'charts';
 export function Post({ html }) { return <article><div innerHTML={html} /><Chart /></article>; }` };
     const shipped = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(rendered) }).build();
-    expect(shipped.server?.ok && shipped.server.warnings?.map((warning) => warning.message.slice(0, 30))).toEqual(['`charts` goes to the browser: ']);
+    expect(shipped.server?.ok && shipped.server.warnings?.map((warning) => warning.message.split('\n')[0])).toEqual(['`charts` will be sent to the browser.']);
   });
 
   it('let a server-backed $routed callback read server-only code, dropped from the client', async () => {

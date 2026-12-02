@@ -26,7 +26,7 @@ import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
   createApplication, declarationFiles, deliveryModule, formatWarning, hostEntryModule, importCandidates, initialPage, isSourcePath, isVercelRuntime, languageExtensions,
-  nativePackages, normalizeProjectPath, projectPath, standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
+  nativePackages, normalizeProjectPath, projectPath, SETUP_ERRORS, standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
@@ -55,7 +55,7 @@ const FRAMEWORK_SERVER_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/rout
 type Side = 'client' | 'server';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
-  if (options.clientEntry.trim() === '') throw new Error('auwla: clientEntry must not be empty');
+  if (options.clientEntry.trim() === '') throw SETUP_ERRORS.emptyClientEntry();
   const { clientEntry, serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
   const vercel = isVercelRuntime(runtime);
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
@@ -592,6 +592,11 @@ function cleanId(id: string): string {
  * A compile error as Vite reports one: its message, file, line and column. The mistake is in the
  * author's file, which Vite shows with its code frame, so the stack names none of the plugin's own
  * frames (`at load (…/vite/dist/index.js)`), which say nothing about it.
+ */
+/**
+ * Vite's overlay shows `message`, and under it a `frame` when there is one. The compiler's message
+ * already quotes the line with the spot marked (`CompileError`), so no `frame` is given: it would
+ * show the same line twice.
  */
 function viteError(error: CompileError, file: string): Error & { id: string; loc?: { file: string; line: number; column: number } } {
   const reported = new Error(error.message);

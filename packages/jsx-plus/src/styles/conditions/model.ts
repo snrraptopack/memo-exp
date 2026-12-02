@@ -1,9 +1,11 @@
 import { ident, walk, type Atrule, type CssNode, type Declaration } from 'css-tree';
 import { parseStylesheet, viewportGroup, type ViewportGroup } from '../syntax';
 import { conditionClauses, hasValue, type ConditionClause } from './values';
+import type { Explanation } from '../../diagnostics';
+import { CSS_MESSAGES } from '../messages';
 
 export interface ConditionProblem {
-  readonly message: string;
+  readonly explanation: Explanation;
   readonly start: number;
   readonly end: number;
 }
@@ -25,7 +27,7 @@ function descriptorContext(parents: readonly CssNode[]): boolean {
 /** A shared syntax model for production lowering and the equal-width editor view. */
 export function readConditions(source: string) {
   const problems: ConditionProblem[] = [];
-  const report = (message: string, start: number, end: number) => problems.push({ message, start, end });
+  const report = (explanation: Explanation, start: number, end: number) => problems.push({ explanation, start, end });
   const markers = source.includes('@') ? conditionClauses(source, () => {}, false) : [];
   const declarations = new Map<Declaration, ConditionalDeclaration>();
   const groups = new Map<Atrule, ViewportGroup>();
@@ -52,7 +54,7 @@ export function readConditions(source: string) {
           report(group.problem, group.start, group.headerEnd);
         }
         if (descriptorContext(parents)) {
-          report('Viewport groups require style rules or grouping contexts, outside keyframes and descriptors', group.start, group.headerEnd);
+          report(CSS_MESSAGES.groupPlace(), group.start, group.headerEnd);
         }
       }
       if (node.type === 'Declaration' && node.value.loc !== null && node.value.loc !== undefined) {
@@ -60,12 +62,12 @@ export function readConditions(source: string) {
         const qualified = owner?.type === 'Rule' && owner.prelude.type === 'SelectorList'
           && !descriptorContext(parents);
         if (parents.some((parent) => viewportGroup(parent) !== undefined) && !qualified) {
-          report('A declaration in a viewport group requires an enclosing qualified style rule', node.loc!.start.offset, node.loc!.end.offset);
+          report(CSS_MESSAGES.groupDeclaration(), node.loc!.start.offset, node.loc!.end.offset);
         }
         const valueStart = node.value.loc.start.offset;
         const valueEnd = node.value.loc.end.offset;
         const value = source.slice(valueStart, valueEnd);
-        const localReport = (message: string, start: number, end: number) => report(message, valueStart + start, valueStart + end);
+        const localReport = (explanation: Explanation, start: number, end: number) => report(explanation, valueStart + start, valueStart + end);
         const clauses = conditionClauses(value, localReport);
 
         // Anything nested in a function, string, URL or custom-property token
@@ -77,22 +79,22 @@ export function readConditions(source: string) {
         }
         if (clauses.length > 0) {
           if (typeof node.important === 'string' && ident.decode(node.important).toLowerCase() !== 'important') {
-            report('Only a final !important is supported on a conditional declaration', valueEnd, node.loc!.end.offset);
+            report(CSS_MESSAGES.conditionalImportant(), valueEnd, node.loc!.end.offset);
           }
           for (const clause of clauses) {
             headers.push({ start: valueStart + clause.start, end: valueStart + clause.headerEnd });
             if (clause.complete && !hasValue(value.slice(clause.valueStart, clause.valueEnd))) {
               const label = clause.kind === 'class' ? 'class' : 'viewport';
-              localReport(`A ${label} condition requires a CSS value`, clause.start, clause.headerEnd);
+              localReport(CSS_MESSAGES.conditionValue(label), clause.start, clause.headerEnd);
             }
           }
           const base = value.slice(0, clauses[0]!.start);
           if (!hasValue(base)) {
-            localReport('A conditional declaration requires a base CSS value', 0, clauses[0]!.headerEnd);
+            localReport(CSS_MESSAGES.baseValue(), 0, clauses[0]!.headerEnd);
           }
           // Native and numeric grouping blocks inherit their nearest selector.
           if (!qualified) {
-            localReport('CSS conditions require a qualified style rule, outside keyframes and descriptors', clauses[0]!.start, clauses[0]!.headerEnd);
+            localReport(CSS_MESSAGES.conditionPlace(), clauses[0]!.start, clauses[0]!.headerEnd);
           }
           declarations.set(node, { declaration: node, base: base.trim(), clauses, valueStart });
           affected.add(node);
@@ -110,7 +112,7 @@ export function readConditions(source: string) {
 
   for (const marker of markers) {
     if (!accounted.has(marker.start)) {
-      report('A CSS condition requires a complete native property declaration in a style rule', marker.start, marker.headerEnd);
+      report(CSS_MESSAGES.incompleteCondition(), marker.start, marker.headerEnd);
       headers.push({ start: marker.start, end: marker.headerEnd });
     }
   }

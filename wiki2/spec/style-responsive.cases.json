@@ -41,15 +41,15 @@
       "source": "@media (max-width:900px) { .card { --space:4px @.5em:8px @1e2px:12px; } }",
       "css": "@media (max-width:900px) { .card { --space:4px; } @media (min-width:.5em) { .card { --space:8px; } } @media (min-width:1e2px) { .card { --space:12px; } } }"
     },
-    { "id": "RESP-009", "source": ".a { padding:4px @-1:8px; }", "error": "finite nonnegative" },
-    { "id": "RESP-010", "source": ".a { padding:4px @700%:8px; }", "error": "finite nonnegative" },
-    { "id": "RESP-011", "source": ".a { padding:4px @700foo:8px; }", "error": "finite nonnegative" },
-    { "id": "RESP-012", "source": ".a { padding:4px @700px; }", "error": "Expected :" },
-    { "id": "RESP-013", "source": ".a { padding:4px @700:; }", "error": "requires a CSS value" },
-    { "id": "RESP-014", "source": ".a { padding: @700:8px; }", "error": "requires a base CSS value" },
-    { "id": "RESP-015", "source": "@keyframes fade { from { opacity:0 @700:1; } }", "error": "outside keyframes" },
-    { "id": "RESP-016", "source": "@font-face { font-family:normal @700:other; }", "error": "qualified style rule" },
-    { "id": "RESP-017", "source": ".a { padding:4px@700:8px; }", "error": "needs whitespace" },
-    { "id": "RESP-018", "source": ".a { padding:4px @1e999px:8px; }", "error": "finite nonnegative" }
+    { "id": "RESP-009", "source": ".a { padding:4px @-1:8px; }", "error": "isn't a plain number of pixels" },
+    { "id": "RESP-010", "source": ".a { padding:4px @700%:8px; }", "error": "isn't a plain number of pixels" },
+    { "id": "RESP-011", "source": ".a { padding:4px @700foo:8px; }", "error": "isn't a plain number of pixels" },
+    { "id": "RESP-012", "source": ".a { padding:4px @700px; }", "error": "has no `:` before its value" },
+    { "id": "RESP-013", "source": ".a { padding:4px @700:; }", "error": "has no value after its `:`" },
+    { "id": "RESP-014", "source": ".a { padding: @700:8px; }", "error": "has no value before its first condition" },
+    { "id": "RESP-015", "source": "@keyframes fade { from { opacity:0 @700:1; } }", "error": "aren't in a style rule" },
+    { "id": "RESP-016", "source": "@font-face { font-family:normal @700:other; }", "error": "aren't in a style rule" },
+    { "id": "RESP-017", "source": ".a { padding:4px@700:8px; }", "error": "is joined to the value before it" },
+    { "id": "RESP-018", "source": ".a { padding:4px @1e999px:8px; }", "error": "isn't a plain number of pixels" }
   ]
 }

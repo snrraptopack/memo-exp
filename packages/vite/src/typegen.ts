@@ -1,4 +1,5 @@
 import { DevEnvironment, resolveConfig, type InlineConfig } from 'vite';
+import { SETUP_ERRORS } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 
 /** Run the configured graph/declaration hooks without a server, optimizer, or bundle. */
@@ -21,7 +22,7 @@ export async function generateProjectTypes(config: InlineConfig): Promise<void> 
   }, 'serve', 'development');
   const plugin = resolved.plugins.find(candidate => candidate.name === 'auwla');
   if (plugin === undefined) {
-    throw new Error('auwla: types requires the auwla() Vite plugin');
+    throw SETUP_ERRORS.typesWithoutPlugin();
   }
   const environment = new DevEnvironment('client', resolved, { hot: false });
   try {

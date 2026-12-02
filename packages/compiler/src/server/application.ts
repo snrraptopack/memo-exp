@@ -20,7 +20,7 @@
  */
 import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { CompileError, type CompileWarning } from '../core/diagnostics';
+import { CompileError, formatReason, type CompileWarning, type Explanation } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
 import { importCandidates, relativeModule } from '../core/resolve/imports';
 import type { CompileModulesOptions } from '../options';
@@ -291,9 +291,9 @@ export function createApplication(options: ApplicationOptions): Application {
     const discovered = await discoverSafely();
     if (discovered instanceof CompileError) return failed(discovered);
     generated = discovered;
-    const clientBuild = checkServerOnly(await clientProject.build(), 'client', serverOnlyFolders, browserComponents(), languages);
+    const clientBuild = await checkServerOnly(await clientProject.build(), 'client', serverOnlyFolders, browserComponents(), languages, host);
     const serverBuild = await serverProject?.build();
-    return finish(clientBuild, serverBuild === undefined ? undefined : checkServerOnly(serverBuild, 'server', serverOnlyFolders, browserComponents(), languages));
+    return finish(clientBuild, serverBuild === undefined ? undefined : await checkServerOnly(serverBuild, 'server', serverOnlyFolders, browserComponents(), languages, host));
   }
 
   /**
@@ -354,9 +354,9 @@ export function createApplication(options: ApplicationOptions): Application {
     generated = discovered;
 
     const clientUpdate = await clientProject.update([...paths, ...generatedPaths]);
-    const clientBuild = checkServerOnly(clientUpdate.build, 'client', serverOnlyFolders, browserComponents(), languages);
+    const clientBuild = await checkServerOnly(clientUpdate.build, 'client', serverOnlyFolders, browserComponents(), languages, host);
     const serverUpdate = await serverProject?.update([...paths, ...generatedPaths]);
-    const serverBuild = serverUpdate === undefined ? undefined : checkServerOnly(serverUpdate.build, 'server', serverOnlyFolders, browserComponents(), languages);
+    const serverBuild = serverUpdate === undefined ? undefined : await checkServerOnly(serverUpdate.build, 'server', serverOnlyFolders, browserComponents(), languages, host);
     return {
       build: finish(clientBuild, serverBuild),
       client: clientBuild.ok ? { changed: clientUpdate.changed, removed: clientUpdate.removed } : { changed: [], removed: [] },
@@ -416,13 +416,23 @@ export function createApplication(options: ApplicationOptions): Application {
     const components = browserComponents();
     return generated.pages.flatMap((page) => page.browserPackages)
       .filter((found) => root !== null && found.path.startsWith(`${root}/`) && components.has(found.path))
-      .map((found) => ({
-        message: `\`${found.specifier}\` goes to the browser: an interactive server page runs ${found.path} there too, `
-          + 'with what it imports. To keep it on the server, use it in the server function and pass the page its result as a prop.',
-        path: found.path,
-        line: found.line,
-        column: found.column,
-      }));
+      .map((found): CompileWarning => {
+        const explanation: Explanation = {
+          what: `\`${found.specifier}\` will be sent to the browser`,
+          why: `${found.path} is a component of an interactive server page, which runs in the browser too, with everything it imports.`,
+          fix: 'If the package is meant for the server only, use it in the server function that renders the page, and pass the page its result as a prop. '
+            + 'If it is UI the page needs, nothing needs changing.',
+          code: 'AW-W002',
+        };
+        return {
+          explanation,
+          message: formatReason(explanation),
+          path: found.path,
+          line: found.line,
+          column: found.column,
+          ...(found.frame === undefined ? {} : { frame: found.frame }),
+        };
+      });
   }
 
   /** The types of `#server-functions` and of each request, from the server folder's discovery. */
@@ -601,36 +611,81 @@ function implementationSpecifier(moduleId: string): string {
  * folder by a relative path (`serverFolderImport`), except for the components of interactive server
  * pages (`page-build.ts`, `browserComponents`): the browser runs those too.
  */
-function checkServerOnly(
+async function checkServerOnly(
   build: ProjectBuild,
   side: 'client' | 'server',
   serverOnlyFolders: readonly string[],
   browserComponents: ReadonlySet<string>,
   languages: readonly SourceLanguage[] | undefined,
-): ProjectBuild {
+  host: ProjectHost,
+): Promise<ProjectBuild> {
   if (!build.ok) return build;
   for (const folder of side === 'client' ? serverOnlyFolders : []) {
     const reached = serverFolderImport(build.output, folder, browserComponents, languages);
     if (reached !== null) {
-      const message = browserComponents.has(reached.importer)
-        ? `'${authoredModule(reached.module)}' is in '${folder}', which is server-only, and ${reached.importer} imports it: `
-          + 'an interactive server page runs its components in the browser too. '
-          + 'Read it in the server function, and pass the page what it needs as props'
-        : `'${reached.specifier}' is in '${folder}', which is server-only: `
-          + `client code calls server functions through '#server-functions'`;
-      return { ok: false, error: new CompileError(message, reached.importer), modules: build.modules };
+      const module = authoredModule(reached.module);
+      const explain = (specifier: string): Explanation => browserComponents.has(reached.importer)
+        ? {
+          what: `${authoredModule(reached.importer)} imports '${specifier}', which is in the server-only folder '${folder}'`,
+          why: `${authoredModule(reached.importer)} is a component of an interactive server page, which runs in the browser too, `
+            + `so ${module} would be sent to the browser with it.`,
+          fix: 'Read what the page needs in the server function that renders it, and pass it to the page as props.',
+          code: 'AW-S001',
+        }
+        : {
+          what: `Browser code imports '${specifier}', which is in the server-only folder '${folder}'`,
+          why: `Code in '${folder}' runs only on the server and may hold secrets, so importing it here would send it to the browser.`,
+          fix: 'Call it through a server function imported from \'#server-functions\', which runs it on the server and sends back the result.',
+          example: { before: "import { getOrders } from '../server/orders';", after: "import { getOrders } from '#server-functions';" },
+          code: 'AW-S001',
+        };
+      return { ok: false, error: await importError(explain, host, authoredModule(reached.importer), reached.specifier), modules: build.modules };
     }
   }
   for (const [path, code] of Object.entries(build.output)) {
     const match = /from\s+["'](#server\/[^"']+)["']|import\s+["'](#server\/[^"']+)["']/.exec(code);
     if (match === null) continue;
-    const specifier = match[1] ?? match[2];
-    const message = side === 'client'
-      ? `'${specifier}' is server-only: client code cannot import it outside a server-backed $routed callback`
-      : `'${specifier}' needs the server folder: declare it as server.folder`;
-    return { ok: false, error: new CompileError(message, path), modules: build.modules };
+    const specifier = match[1] ?? match[2]!;
+    const explain = (written: string): Explanation => side === 'client'
+      ? {
+        what: `Browser code imports '${written}'`,
+        why: '`#server/` modules run only on the server and may hold secrets, so importing one here would send it to the browser. '
+          + 'The one exception is a `$routed` preparation that runs on the server.',
+        fix: 'Call the code through a server function imported from \'#server-functions\', or read it in a `$routed` preparation that runs on the server.',
+        example: { before: "import { db } from '#server/database';", after: "import { getOrders } from '#server-functions';" },
+        code: 'AW-S002',
+      }
+      : {
+        what: `'${written}' is imported, but the app has no server folder`,
+        why: '`#server/` names a module of the server folder, and none is declared, so the import has nowhere to go.',
+        fix: 'Name your server folder in the build options: `server` in the Vite plugin\'s options.',
+        example: { before: "auwla({ serverEntry: 'server.ts' })", after: "auwla({ serverEntry: 'server.ts', server: 'server' })" },
+        code: 'AW-S002',
+      };
+    return { ok: false, error: await importError(explain, host, authoredModule(path), specifier), modules: build.modules };
   }
   return build;
+}
+
+/**
+ * An error at the import of `specifier` in `path`'s authored text, or at the file when it isn't
+ * found there. `specifier` is read from output, which may name a companion (`../db.aw.ts`) or add an
+ * extension; the import as written (`../db`) is found and quoted instead.
+ */
+async function importError(
+  explain: (specifier: string) => Explanation,
+  host: ProjectHost,
+  path: string,
+  specifier: string,
+): Promise<CompileError> {
+  const authored = await host.readFile(path);
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const bare = specifier.replace(/\.[cm]?[jt]sx?$/, '').replace(/\.aw$/, '');
+  const found = authored === undefined
+    ? null
+    : new RegExp(`["'](${escape(specifier)}|${escape(bare)}(?:\\.aw)?(?:\\.[cm]?[jt]sx?)?)["']`).exec(authored);
+  if (authored === undefined || found === null) return new CompileError(explain(specifier), path);
+  return CompileError.at(explain(found[1]!), path, authored, found.index, found[0].length);
 }
 
 /**

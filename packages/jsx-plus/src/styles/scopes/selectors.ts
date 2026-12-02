@@ -5,6 +5,7 @@ import {
 import type { Report } from '../conditions/values';
 import { parseStylesheet } from '../syntax';
 import { scopeSubjects, subjectGate } from './subjects';
+import { CSS_MESSAGES } from '../messages';
 
 const grouping = new Set(['media', 'supports', 'container', 'layer', 'starting-style', 'scope']);
 
@@ -18,13 +19,13 @@ export function scopeSelectors(source: string, attribute: string, report: Report
       braces.push(start);
     } else if (type === T.RightCurlyBracket) {
       if (braces.length === 0) {
-        report('Unexpected } in this local style', start, end);
+        report(CSS_MESSAGES.unexpectedBrace(), start, end);
       }
       braces.pop();
     }
   });
   for (const start of braces) {
-    report('A local style requires a closing }', start, start + 1);
+    report(CSS_MESSAGES.unclosedRule(), start, start + 1);
   }
 
   const tree = parseStylesheet(source, { positions: true, parseValue: false, parseCustomProperty: false });
@@ -38,10 +39,10 @@ export function scopeSelectors(source: string, attribute: string, report: Report
       const parent = parents.at(-1);
       parents.push(node);
       if (node.type === 'Raw' && (parent?.type === 'StyleSheet' || parent?.type === 'Block')) {
-        report('A local style requires a complete native rule', node.loc!.start.offset, node.loc!.end.offset);
+        report(CSS_MESSAGES.incompleteRule(), node.loc!.start.offset, node.loc!.end.offset);
       }
       if (node.type === 'Atrule' && !grouping.has(ident.decode(node.name).toLowerCase())) {
-        report(`@${node.name} requires an explicit <style global> consumer in this CSS profile`,
+        report(CSS_MESSAGES.globalAtRule(node.name),
           node.loc!.start.offset, node.loc!.start.offset + node.name.length + 1);
       }
       if (node.type !== 'Rule') {
@@ -53,7 +54,7 @@ export function scopeSelectors(source: string, attribute: string, report: Report
         }
       }
       if (node.prelude.type !== 'SelectorList') {
-        report('A local style requires a complete native selector', node.loc!.start.offset, node.block.loc!.start.offset);
+        report(CSS_MESSAGES.incompleteSelector(), node.loc!.start.offset, node.block.loc!.start.offset);
         return;
       }
 

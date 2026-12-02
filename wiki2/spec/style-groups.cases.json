@@ -9,13 +9,13 @@
     { "id": "GROUP-006", "source": ".a {@700 {padding:24px;} @300 {padding:12px;} padding:16px;}", "css": ".a {@media (min-width:700px) {padding:24px;} @media (min-width:300px) {padding:12px;} & {padding:16px;} }" },
     { "id": "GROUP-007", "source": ".a {@supports (display:grid) {color:black @.loading:red; @700 {display:grid;}}}", "css": ".a {@supports (display:grid) {color:black; &.loading {color:red;} @media (min-width:700px) {display:grid;}}}" },
     { "id": "GROUP-008", "source": "@0 {} @.5em {.a {color:red;}}", "css": "@media (min-width:0px) {} @media (min-width:.5em) {.a {color:red;}}" },
-    { "id": "GROUP-009", "source": ".a {@-700px {padding:8px;}}", "error": "finite nonnegative" },
-    { "id": "GROUP-010", "source": "@700% {.a {padding:8px;}}", "error": "finite nonnegative" },
-    { "id": "GROUP-011", "source": ".a {@700: {padding:8px;}}", "error": "Expected {" },
-    { "id": "GROUP-012", "source": ".a {@700 {padding:8px;}", "error": "closing }" },
-    { "id": "GROUP-013", "source": "@700 {padding:8px;}", "error": "enclosing qualified style rule" },
-    { "id": "GROUP-014", "source": "@keyframes pulse {from {@700 {opacity:1;}}}", "error": "outside keyframes" },
-    { "id": "GROUP-015", "source": "@font-face {@700 {font-family:example;}}", "error": "outside keyframes" },
-    { "id": "GROUP-016", "source": ".a {@700 {@use(\"./App.auwla\", \"theme\");}}", "error": "stylesheet level" }
+    { "id": "GROUP-009", "source": ".a {@-700px {padding:8px;}}", "error": "isn't a plain number of pixels" },
+    { "id": "GROUP-010", "source": "@700% {.a {padding:8px;}}", "error": "isn't a plain number of pixels" },
+    { "id": "GROUP-011", "source": ".a {@700: {padding:8px;}}", "error": "has no `{` after its width" },
+    { "id": "GROUP-012", "source": ".a {@700 {padding:8px;}", "error": "has no closing `}`" },
+    { "id": "GROUP-013", "source": "@700 {padding:8px;}", "error": "has no selector it applies to" },
+    { "id": "GROUP-014", "source": "@keyframes pulse {from {@700 {opacity:1;}}}", "error": "is inside `@keyframes`, `@font-face`" },
+    { "id": "GROUP-015", "source": "@font-face {@700 {font-family:example;}}", "error": "is inside `@keyframes`, `@font-face`" },
+    { "id": "GROUP-016", "source": ".a {@700 {@use(\"./App.auwla\", \"theme\");}}", "error": "at the top level of the style" }
   ]
 }

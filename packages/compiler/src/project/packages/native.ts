@@ -147,7 +147,7 @@ function describePackage(directory: string, name: string): FoundPackage {
   if (!insideNodeModules(directory) && existsSync(config)) {
     const read = readLibraryConfig(readFileSync(config, 'utf8'), config);
     if (read.source === true) {
-      const entries = publicEntries(directory, read, name);
+      const entries = publicEntries(directory, read, config, name);
       return { directory, kind: 'linked', entries: new Map(entries.map((entry) => [entry.path, entry.file])) };
     }
   }

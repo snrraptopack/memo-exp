@@ -14,13 +14,15 @@ export const COMPILER_DIAGNOSTIC_CODE = 98000;
 export const COMPILER_DIAGNOSTIC_SOURCE = 'auwla';
 
 export interface CompilerDiagnostic {
-  /** What is wrong, without the `auwla:` prefix or the place. */
+  /** What is wrong, why and how to fix it, without the `auwla:` prefix, the place or the quoted line. */
   readonly message: string;
   /** The module the error is in, by its key in the modules given; absent when the error names none. */
   readonly path?: string;
   /** One-based line and column in the authored text, when the error has a place. */
   readonly line?: number;
   readonly column?: number;
+  /** The tag naming the entry in the errors reference (`AW-E001`), when the error is the author's. */
+  readonly code?: string;
 }
 
 /**
@@ -47,6 +49,7 @@ function diagnosticOf(error: unknown): CompilerDiagnostic {
 
   return {
     message: error.reason,
+    code: error.code,
     path: error.path,
     ...(error.line === undefined ? {} : { line: error.line }),
     ...(error.column === undefined ? {} : { column: error.column }),

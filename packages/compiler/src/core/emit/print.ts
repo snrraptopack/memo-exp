@@ -38,7 +38,14 @@ function checked(result: PrintResult, path: string, source: string): PrintResult
   const dropped = result.diagnostics.find((diagnostic) => diagnostic.severity === 'error')
     ?? result.diagnostics[0];
   if (dropped !== undefined) {
-    throw CompileError.at(`TypeScript construct not supported yet: ${dropped.message}`, path, source, dropped.start);
+    throw CompileError.at({
+      what: `This TypeScript has no JavaScript form the compiler can write yet (${dropped.message})`,
+      why: 'Auwla removes types itself, and this construct does something at run time that it doesn\'t convert, '
+        + 'so dropping it would change what the code does.',
+      fix: 'Write the same thing in plain JavaScript with type annotations: an object or functions exported '
+        + 'from a module in place of the construct.',
+      code: 'AW-T003',
+    }, path, source, dropped.start);
   }
   return result;
 }

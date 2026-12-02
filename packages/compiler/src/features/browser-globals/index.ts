@@ -15,7 +15,7 @@
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { unresolvedReferences } from '../../core/syntax';
-import { locate, type CompileWarning } from '../../core/diagnostics';
+import { warningAt as authoredWarning, type CompileWarning, type Explanation } from '../../core/diagnostics';
 import { componentNameNode } from '../../core/emit/component-key';
 import type { Resolved, ResolvedModule } from '../../core/resolve';
 import type { FunctionNode } from '../../core/resolve/functions';
@@ -48,10 +48,15 @@ export function browserGlobalWarnings(resolved: Resolved, components: ReadonlySe
       const key = `${component.start}\0${reference.name}`;
       if (reported.has(key)) continue;
       reported.add(key);
-      warnings.push(warningAt(entry, reference.node.start,
-        `\`${reference.name}\` is read while ${name} renders, and the server has no \`${reference.name}\`: rendering `
-        + 'this page on the server fails, and the browser renders it instead. Read it in an `$effect` or an event '
-        + `handler, or only after \`typeof ${reference.name} !== 'undefined'\`.`));
+      warnings.push(warningAt(entry, reference.node.start, {
+        what: `\`${reference.name}\` is read while ${name} renders`,
+        why: `The server has no \`${reference.name}\`, so rendering this page there fails and the browser renders it instead, `
+          + 'losing the HTML the server would have sent.',
+        fix: `Read it in an \`$effect\` or an event handler, which run only in the browser, or only after checking `
+          + `\`typeof ${reference.name} !== 'undefined'\`.`,
+        example: browserReadExample(reference.name),
+        code: 'AW-W001',
+      }));
     }
   }
   return warnings;
@@ -83,8 +88,24 @@ function guards(parent: Node, child: Node): boolean {
   return false;
 }
 
+/** The warning's before and after, reading `name` the way code usually does. */
+function browserReadExample(name: string): { before: string; after: string } {
+  const members: Record<string, string> = {
+    window: 'window.innerWidth', document: 'document.title', location: 'location.hash',
+    history: 'history.length', screen: 'screen.width', customElements: "customElements.get('x-card')",
+  };
+  const read = members[name]
+    ?? (/^(?:Intersection|Resize|Mutation)Observer$|^Image$/.test(name) ? `new ${name}(…)`
+      : /^[A-Z]/.test(name) ? `target instanceof ${name}`
+      : /Animation|Idle|matchMedia|getComputedStyle|getSelection/.test(name) ? `${name}(…)`
+      : name);
+  return {
+    before: `const value = ${read};`,
+    after: `let value;\n$effect(() => { value = ${read}; });`,
+  };
+}
+
 /** A warning at an offset of the analyzed text, placed in the text the author wrote. */
-function warningAt(entry: ResolvedModule, offset: number, message: string): CompileWarning {
-  const { line, column } = locate(entry.authored, entry.origin.original(offset));
-  return { message, path: entry.path, line, column };
+function warningAt(entry: ResolvedModule, offset: number, explanation: Explanation): CompileWarning {
+  return authoredWarning(explanation, entry.path, entry.authored, entry.origin.original(offset));
 }

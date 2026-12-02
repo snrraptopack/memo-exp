@@ -19,7 +19,7 @@
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { Resolved } from '../../core/resolve';
 import { instanceIdCalls } from '../../core/resolve/ambient';
 import type { FunctionNode } from '../../core/resolve/functions';
@@ -44,8 +44,8 @@ function enclosingFunction(module: Module, node: Node): FunctionNode | null {
 export function checkInstanceIds(resolved: Resolved, components: ReadonlySet<FunctionNode>): void {
   for (const entry of resolved.modules) {
     const module = entry.module;
-    const fail = (message: string, at: number): never => {
-      throw CompileError.at(message, entry.path, module.source, at);
+    const fail = (explanation: Explanation, at: number): never => {
+      throw CompileError.at(explanation, entry.path, module.source, at);
     };
     const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === '$id');
     // A module that assigns `$id` itself has an ordinary function of that name.
@@ -53,27 +53,51 @@ export function checkInstanceIds(resolved: Resolved, components: ReadonlySet<Fun
     for (const reference of references) {
       const call = module.parentOf(reference.node);
       if (call === null || !is.CallExpression(call) || call.callee !== reference.node) {
-        fail('`$id` is used here as a value, but it must be called where an id is declared: `const id = $id();`. '
-          + 'The compiler replaces each call with the id of the component instance, so there is no `$id` function at run time.', reference.node.start);
+        fail({
+          what: '`$id` is used here as a value instead of being called',
+          why: 'The compiler replaces each `$id()` call with the id of the component instance, so there is no `$id` function to pass around.',
+          fix: 'Call it where the id is declared, in the component\'s body.',
+          example: { before: 'const makeId = $id;', after: 'const id = $id();' },
+          code: 'AW-I001',
+        }, reference.node.start);
       }
     }
     for (const call of instanceIdCalls(module)) {
       if (call.arguments.length > 0) {
-        fail('`$id()` takes no arguments: each call already gives a different id. '
-          + 'For several ids, call it once for each: `const email = $id(); const hint = $id();`.', call.start);
+        fail({
+          what: '`$id()` is given an argument',
+          why: 'Each call already gives a different id, so there is nothing for an argument to choose.',
+          fix: 'Remove the argument. For several ids, call `$id()` once for each.',
+          example: { before: "const email = $id('email');", after: 'const email = $id();\nconst hint = $id();' },
+          code: 'AW-I001',
+        }, call.start);
       }
       const declarator = module.parentOf(call);
       if (declarator === null || !is.VariableDeclarator(declarator) || declarator.init !== call) {
-        fail('`$id()` must be the whole initializer of a declaration, as in `const id = $id();`. '
-          + 'Keep the id in a constant, then use it in the markup: `<label for={id}>` and `<input id={id}>`.', call.start);
+        fail({
+          what: '`$id()` is called inside an expression',
+          why: 'The id has to be the same everywhere the component uses it, so it is kept in one constant.',
+          fix: 'Declare it as a constant of its own, then use the constant in the markup.',
+          example: { before: '<input id={`email-${$id()}`} />', after: 'const email = $id();\n<label for={email}>Email</label>\n<input id={email} />' },
+          code: 'AW-I001',
+        }, call.start);
       }
       const owner = enclosingFunction(module, call);
       if (owner === null || !components.has(owner)) {
-        const where = owner === null
-          ? 'at the top of the module, where no component instance exists yet'
-          : 'inside a function that is not a component (an event handler, a `.map` callback or a helper), which can run many times for one instance';
-        fail(`\`$id()\` is called ${where}. It gives an id for one use of a component, so call it directly in the component's body: `
-          + '`function Field() { const id = $id(); return <input id={id} />; }`. A list row that needs its own ids is written as a component.', call.start);
+        fail({
+          what: owner === null
+            ? '`$id()` is called at the top of the module'
+            : '`$id()` is called inside a function that isn\'t a component (an event handler, a `.map` callback or a helper)',
+          why: owner === null
+            ? 'It gives an id for one use of a component, and at the top of the module no component is being used yet.'
+            : 'It gives an id for one use of a component, and that function can run many times for one use.',
+          fix: 'Call it directly in the component\'s body. A list row that needs its own ids is written as a component.',
+          example: {
+            before: 'items.map((item) => { const id = $id(); return <input id={id} />; })',
+            after: 'function Row() { const id = $id(); return <input id={id} />; }\nitems.map((item) => <Row />)',
+          },
+          code: 'AW-I001',
+        }, call.start);
       }
     }
   }

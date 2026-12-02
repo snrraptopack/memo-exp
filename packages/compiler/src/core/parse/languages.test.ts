@@ -18,7 +18,7 @@ const toy: SourceLanguage = {
   toTsx(text, path) {
     const lines = text.split('\n');
     const bad = lines.findIndex((line) => line !== '' && !line.startsWith('> '));
-    if (bad >= 0) throw new CompileError('a toy line starts with "> "', path, bad + 1, 1);
+    if (bad >= 0) throw new CompileError({ what: 'a toy line starts with "> "', why: 'the toy language says so', fix: 'start it with "> "', code: 'TEST' }, path, bad + 1, 1);
 
     // Where each TSX line starts, and where the authored line it came from starts.
     const starts: { readonly tsx: number; readonly authored: number }[] = [];
@@ -104,7 +104,7 @@ describe('source languages', () => {
       '}',
     );
     const compile = () => compileModules({ './App.toy': source }, { languages: [toy] });
-    expect(compile).toThrow('POST action');
+    expect(compile).toThrow('auwla: `$fetch` sends a POST request while the component is being set up (./App.toy:3:19)');
     const error = (() => { try { compile(); } catch (caught) { return caught as CompileError; } })()!;
     // The same program as `.tsx` reports the place in its own text, which here has no markers.
     const tsx = (() => {
@@ -114,6 +114,24 @@ describe('source languages', () => {
     })()!;
     expect([error.line, error.column]).toEqual([tsx.line, tsx.column! + 2]);
     expect(error.reason).toBe(tsx.reason);
+  });
+
+  it('marks the whole range of a moved error, as in TSX', () => {
+    const source = written('export function App() {', '  return <main><p route="/posts?q=1">A</p></main>;', '}');
+    const caught = (modules: Record<string, string>) => {
+      try {
+        compileModules(modules, { languages: [toy] });
+      } catch (error) { return error as CompileError; }
+      throw new Error('expected a compile error');
+    };
+    const error = caught({ './App.toy': source });
+    const tsx = caught({ './App.tsx': source.split('\n').map((line) => line.slice(2)).join('\n') });
+
+    const marks = (frame: string | undefined) => frame?.match(/\^+/)?.[0].length;
+    expect(tsx.length).toBeGreaterThan(1);
+    expect(error.length).toBe(tsx.length);
+    expect(marks(error.frame)).toBe(tsx.length);
+    expect(error.column).toBe(tsx.column! + 2);
   });
 
   it('maps output back to the authored text', () => {

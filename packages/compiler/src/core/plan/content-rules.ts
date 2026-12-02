@@ -33,7 +33,16 @@ export function checkElementContent(resolved: Resolved): void {
       }
       const tag = opening.name.name;
       throw CompileError.at(
-        `<${tag}> sets innerHTML and also has JSX children, and only one can be its content. Use one or the other.`,
+        {
+          what: `<${tag}> sets \`innerHTML\` and also has children`,
+          why: `\`innerHTML\` replaces everything inside <${tag}>, so the children written here would be thrown away.`,
+          fix: `Keep one: the \`innerHTML\` attribute, or the children. To show both, put the HTML in an element of its own.`,
+          example: {
+            before: `<${tag} innerHTML={html}>More</${tag}>`,
+            after: `<${tag}><div innerHTML={html} />More</${tag}>`,
+          },
+          code: 'AW-C001',
+        },
         entry.path,
         module.source,
         child.start,

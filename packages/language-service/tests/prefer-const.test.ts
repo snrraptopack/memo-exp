@@ -28,9 +28,8 @@ describe('prefer const guidance', () => {
     const diagnostic = memoDiagnostics(service, fileName).find(
       (candidate) => candidate.code === diagnosticCodes.compiler,
     )!;
-    expect(String(diagnostic.messageText)).toContain(
-      "route-to references undeclared route '/missing'",
-    );
+    expect(String(diagnostic.messageText)).toStartWith("`route-to` links to '/missing', which no route declares.\nWhy: ");
+    expect(String(diagnostic.messageText)).toEndWith('\n[AW-R011]');
     expect(sourceTextAtDiagnostic(diagnostic)).toBe(
       'route-to="/missing"',
     );
@@ -52,9 +51,8 @@ describe('prefer const guidance', () => {
     const diagnostic = memoDiagnostics(service, fileName).find(
       (candidate) => candidate.code === diagnosticCodes.compiler,
     )!;
-    expect(String(diagnostic.messageText)).toContain(
-      '<div> sets innerHTML and also has JSX children',
-    );
+    expect(String(diagnostic.messageText)).toStartWith('<div> sets `innerHTML` and also has children.\nWhy: ');
+    expect(String(diagnostic.messageText)).toEndWith('\n[AW-C001]');
     expect(sourceTextAtDiagnostic(diagnostic)).toBe('<p>child</p>');
   });
 

@@ -33,7 +33,7 @@
 import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import { applyEditsWithOrigin, TracedText, UNEDITED, type Edit, type TextOrigin } from '../../core/parse/text-edits';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
@@ -98,7 +98,13 @@ class Lowering {
     this.#checkDeclaredSlots(calls);
     for (const attribute of findAll(this.program, 'JSXAttribute')) {
       if (isMarker(attribute) && !this.#consumed.has(attribute)) {
-        throw this.#error('a slot marker belongs on a direct child of a component', attribute);
+        throw this.#error({
+          what: '`slot="…"` is on an element that isn\'t directly inside a component',
+          why: '`slot` says which of a component\'s slots an element fills, so it only means something on an element written directly between the component\'s tags.',
+          fix: 'Move `slot` to the outermost element inside the component\'s tags, or remove it.',
+          example: { before: '<Panel><div><h1 slot="header">Title</h1></div></Panel>', after: '<Panel><h1 slot="header">Title</h1></Panel>' },
+          code: 'AW-L001',
+        }, attribute);
       }
     }
     return applyEditsWithOrigin(this.source, this.#edits);
@@ -184,7 +190,13 @@ class Lowering {
     if (param === undefined) return null;
     if (is.ObjectPattern(param)) return param;
     if (is.AssignmentPattern(param) && is.ObjectPattern(param.left)) return param.left;
-    throw this.#error('a component with slots takes its props as a name or an object pattern', param);
+    throw this.#error({
+      what: 'This component has a <slot>, and its props parameter is neither a name nor a destructured object',
+      why: 'A slot\'s content arrives as a prop, which the compiler adds to the props parameter, and it can only add it to a plain name or a destructuring pattern.',
+      fix: 'Take the props as a name, or destructure them with `{ … }`.',
+      example: { before: 'function Panel([tone])', after: 'function Panel({ tone })' },
+      code: 'AW-L002',
+    }, param);
   }
 
   /** Move a component call's marked children to its `slot:<name>` props. */
@@ -221,7 +233,18 @@ class Lowering {
     if (marked.length === 0) return undefined;
     const names = new Set(marked.map((leaf) => this.#staticAttribute(leaf, 'slot')));
     if (marked.length !== leaves.length || names.size !== 1) {
-      throw this.#error('every element an expression child gives must target the same slot', child);
+      throw this.#error({
+        what: marked.length !== leaves.length
+          ? 'Some elements this `{…}` gives have `slot="…"` and others don\'t'
+          : `The elements this \`{…}\` gives fill different slots (${[...names].map((entry) => `'${entry}'`).join(', ')})`,
+        why: 'A `{…}` between a component\'s tags is moved as one piece into one slot, so everything it can give has to go to the same slot.',
+        fix: 'Give every element in it the same `slot`, or split it into one `{…}` per slot.',
+        example: {
+          before: '{open ? <h1 slot="header">A</h1> : <p>B</p>}',
+          after: '{open ? <h1 slot="header">A</h1> : <p slot="header">B</p>}',
+        },
+        code: 'AW-L003',
+      }, child);
     }
     for (const leaf of marked) this.#consumeMarker(leaf);
     return [...names][0];
@@ -268,7 +291,17 @@ class Lowering {
         }
       }
       for (const [slot, node] of supplied) {
-        if (!declared.has(slot)) throw this.#error(`${name.name} has no slot '${slot}'`, node);
+        if (!declared.has(slot)) {
+          const known = [...declared.keys()].filter((entry) => entry !== DEFAULT);
+          throw this.#error({
+            what: `<${name.name}> has no slot named '${slot}'`,
+            why: `Content for a slot <${name.name}> doesn't show would never appear, so this is likely a misspelling.`,
+            fix: known.length === 0
+              ? `<${name.name}> has no named slots. Remove \`slot\` to give the content as its children, or add \`<slot name="${slot}" />\` to <${name.name}>.`
+              : `Use one of the slots <${name.name}> declares (${known.map((entry) => `'${entry}'`).join(', ')}), or add \`<slot name="${slot}" />\` to it.`,
+            code: 'AW-L004',
+          }, node);
+        }
       }
     }
   }
@@ -306,7 +339,14 @@ class Lowering {
       const name = functionName(fn, parent);
       if ((name !== undefined && /^[A-Z]/.test(name)) || is.ExportDefaultDeclaration(parent)) return fn;
     }
-    throw this.#error('<slot> belongs inside a component', element);
+    throw this.#error({
+      what: '<slot> is outside any component',
+      why: '<slot> marks where a component shows the content it is given, so it only means something in markup a component returns. '
+        + 'A component is a function whose name starts with a capital letter, or a default export.',
+      fix: 'Move the <slot> into the markup of a component.',
+      example: { before: 'function panel() { return <section><slot /></section>; }', after: 'function Panel() { return <section><slot /></section>; }' },
+      code: 'AW-L005',
+    }, element);
   }
 
   /** A static, non-empty string attribute. Any other value of `name` or `slot` is an error. */
@@ -319,7 +359,16 @@ class Lowering {
     if (value !== null && is.Literal(value) && typeof value.value === 'string' && /^[A-Za-z_][\w-]*$/.test(value.value)) {
       return value.value;
     }
-    throw this.#error(`a slot's ${name} must be a static name of letters, digits, '_' or '-'`, attribute);
+    const where = name === 'name' ? '<slot name="…">' : '`slot="…"`';
+    throw this.#error({
+      what: `${where} isn't a plain name`,
+      why: 'Slots are matched when the app is built, so each slot name has to be written out: letters, digits, \'_\' or \'-\', starting with a letter or \'_\'.',
+      fix: 'Write the name as a plain string. To choose content while the app runs, choose it inside the slot instead.',
+      example: name === 'name'
+        ? { before: '<slot name={part} />', after: '<slot name="header" />' }
+        : { before: '<h1 slot={part}>Title</h1>', after: '<h1 slot="header">Title</h1>' },
+      code: 'AW-L006',
+    }, attribute);
   }
 
   #freshName(base: string): string {
@@ -328,8 +377,8 @@ class Lowering {
     return name;
   }
 
-  #error(message: string, node: Node): CompileError {
-    return CompileError.at(message, this.path, this.source, node.start);
+  #error(explanation: Explanation, node: Node): CompileError {
+    return CompileError.at(explanation, this.path, this.source, node.start);
   }
 }
 

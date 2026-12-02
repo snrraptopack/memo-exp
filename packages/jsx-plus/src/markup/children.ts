@@ -7,22 +7,19 @@ import { parse, TokenKind as K, type IfStatement, type Node, type SequenceExpres
 import {
   childExpression, childStatements, closingDelimiter, firstError, hasError, isMarkupOpening, type HostFragment,
 } from '../host';
-import type { Repair } from '../diagnostics';
+import type { Explanation, Repair } from '../diagnostics';
+import { MESSAGES } from '../messages';
 import type { BlockView, ChildView, ExpressionView, ForView, IfView, Range } from '../model';
 import { anchored, assemble, generated, replaceRange, type Piece } from '../source';
 import type { ChildReplacement, Children, MarkupContext } from './context';
 
 /**
- * JPX1005 for a tag written directly after a value, `count<span>` (G-BOUNDARY
- * rule 5). With no space before it, `<` stays a less-than comparison.
+ * What the repair for a tag written directly after a value inserts (`count<span>`, JPX1005,
+ * G-BOUNDARY rule 5; `MESSAGES.siblingSeparator`): the space that makes `<` start a tag.
  */
-export const SIBLING_SEPARATOR =
-  'Put a space before this tag: written directly after a value, "<" reads as a less-than comparison';
-
-/** What the repair for SIBLING_SEPARATOR inserts: the space that makes `<` start a tag. */
 export const SIBLING_SPACE = ' ';
 
-/** The repair for SIBLING_SEPARATOR, before the tag at `at`. */
+/** The repair for a tag written directly after a value, before the tag at `at`. */
 export function separateSibling(at: number): Repair[] {
   return [{ kind: 'insert', at, text: SIBLING_SPACE }];
 }
@@ -57,23 +54,16 @@ export function readChildren(
  * JPX1015: why a statement can't be a child, and the way out (FINALIZE D22, spec revision 11). A
  * `const` may be declared in a `for` or `if` block; anything else that is a statement is refused.
  */
-function childStatementMessage(node: Node, inBlock: boolean): string {
+function childStatementMessage(node: Node, inBlock: boolean): Explanation {
   if (node.type === 'VariableDeclaration') {
     const first = node.declarations[0]?.id;
     const name = first?.type === 'Identifier' ? `\`${node.kind} ${first.name}\`` : `A \`${node.kind}\``;
-    if (!inBlock) {
-      return `${name} can't be declared here: in markup, a value is declared inside a \`for\` or \`if\` block. `
-        + 'Declare it before the `return`';
-    }
-    return `${name} can't be declared in markup: a value declared here is worked out again from what it reads, `
-      + 'so it is a `const`. State goes before the `return`';
+    return inBlock ? MESSAGES.stateInBlock(name) : MESSAGES.declarationOutsideBlock(name);
   }
   if (node.type === 'ReturnStatement' || node.type === 'BreakStatement' || node.type === 'ContinueStatement') {
-    const word = node.type === 'ReturnStatement' ? 'return' : node.type === 'BreakStatement' ? 'break' : 'continue';
-    return `\`${word}\` can't be used in markup: a \`for\` there repeats markup and an \`if\` chooses it. `
-      + 'Filter the list before the `return`, or choose with `if`/`else`';
+    return MESSAGES.jumpInMarkup(node.type === 'ReturnStatement' ? 'return' : node.type === 'BreakStatement' ? 'break' : 'continue');
   }
-  return "This statement can't be a child. A child is markup, quoted text or an expression";
+  return MESSAGES.statementAsChild();
 }
 
 /** `{ const a = …; const b = …; return ` before a block's markup, or nothing when it declares none. */
@@ -211,12 +201,7 @@ class ChildReader {
         break;
       }
     }
-    this.context.error(
-      'JPX1005',
-      'A comma does not separate children. Remove it (a space or a new line is enough), '
-        + 'put it inside quoted text ("a, b"), or wrap a comma expression in (...)',
-      start + comma,
-    );
+    this.context.error(MESSAGES.commaBetweenChildren(), start + comma);
   }
 
   private reportChunkError(
@@ -225,7 +210,7 @@ class ChildReader {
   ): never {
     const offset = start + problem.start;
     if (problem.start >= code.length) {
-      this.context.error('JPX1004', 'Incomplete child expression at its body end', chunkEnd[0], chunkEnd[1]);
+      this.context.error(MESSAGES.incompleteChild(), chunkEnd[0], chunkEnd[1]);
     }
     const tokens = parsed.tokens;
     const token = tokens.at(problem.start);
@@ -240,12 +225,12 @@ class ChildReader {
         const to = tokens.end(token);
         const tag = parse(code.slice(from, to), { lang: 'tsx', sourceType: 'module', tokens: true });
         if (!hasError(tag.diagnostics) && isMarkupOpening(tag.tokens!, 0)) {
-          this.context.error('JPX1005', SIBLING_SEPARATOR, start + from, start + to, separateSibling(start + from));
+          this.context.error(MESSAGES.siblingSeparator(), start + from, start + to, separateSibling(start + from));
         }
         break;
       }
     }
-    this.context.error('JPX1005', problem.message, offset, token < 0 ? offset + 1 : start + tokens.end(token));
+    this.context.error(MESSAGES.childSyntax(problem.message), offset, token < 0 ? offset + 1 : start + tokens.end(token));
   }
 
   /** ASI-separated children of one chunk, parsed as `fragment`, starting at authored offset `start`. */
@@ -291,7 +276,7 @@ class ChildReader {
       } else if (this.isExpressionSpelling(node, base)) {
         child = this.expressionChild(node, base);
       } else {
-        this.context.error('JPX1015', childStatementMessage(node, this.inBlock), base + node.start, base + node.end);
+        this.context.error(childStatementMessage(node, this.inBlock), base + node.start, base + node.end);
       }
       views.push(child.view);
       pieces.push(...child.pieces);
@@ -362,14 +347,14 @@ class ChildReader {
     const start = base + node.start;
     const end = base + node.end;
     if (node.type !== 'BlockStatement') {
-      this.context.error('JPX1006', `${owner} children require a block body`, start, end);
+      this.context.error(MESSAGES.blockBodyRequired(owner === 'Loop' ? 'for' : 'if'), start, end);
     }
     // The body scanner reads every child-level `if`/`else`/`for` block with
     // the child grammar before the surrounding statement is parsed. Reading it
     // here instead would apply statement grammar to children, so refuse.
     const children = this.context.blocks.get(start);
     if (children === undefined) {
-      this.context.error('INTERNAL', `${owner} block was not read by the body scanner`, start, end);
+      this.context.error(MESSAGES.blockNotRead(owner === 'Loop' ? 'for' : 'if'), start, end);
     }
     return {
       view: { kind: 'block', range: [start, end], children: children.views },
@@ -390,7 +375,7 @@ class ChildReader {
     const start = base + node.start;
     if (node.type !== 'ForOfStatement' || node.await || node.left.type !== 'VariableDeclaration'
       || node.left.kind !== 'const' || node.left.declarations.length !== 1) {
-      this.context.error('JPX1010', 'A child loop must be written `for (const item of items) { ... }`', start, start + 'for'.length);
+      this.context.error(MESSAGES.childLoop(), start, start + 'for'.length);
     }
 
     const pattern = node.left.declarations[0]!.id;

@@ -10,6 +10,7 @@
  * stopped; what it answers later is thrown away. Only a timer is added to each request: wrapping the
  * request to abort its signal would cost every request more than the timer does.
  */
+import { warn } from './warning';
 
 /** One minute: a 10 MB body (the default `maxBodySize`) still arrives over a slow connection. */
 export const DEFAULT_REQUEST_TIMEOUT = 60_000;
@@ -28,7 +29,13 @@ export function answerInTime(request: Request, answer: Promise<Response>, timeou
   if (timeout === 0) return answer;
   return new Promise<Response>((resolve, reject) => {
     const timer = setTimeout(() => {
-      console.error(`[auwla] ${request.method} ${new URL(request.url).pathname} took longer than ${timeout} ms; it was answered 504 (serve({ requestTimeout }))`);
+      warn({
+        what: `${request.method} ${new URL(request.url).pathname} took longer than ${timeout} ms, so it was answered 504`,
+        why: 'The server answers a request that hasn\'t started its response within `requestTimeout`, so a stuck handler can\'t hold the connection open.',
+        fix: 'Find what the handler waits on (a query, a fetch without a timeout), or raise the limit for slow work.',
+        example: { before: 'serve({ define })', after: 'serve({ define, requestTimeout: 120_000 })' },
+        code: 'AW-W009',
+      });
       resolve(timedOut());
       // Its answer, when it comes, goes nowhere; a failure was the handler's to report.
       answer.then((response) => response.body?.cancel(), () => {});

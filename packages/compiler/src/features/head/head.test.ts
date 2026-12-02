@@ -136,14 +136,19 @@ it('leaves a module with no <head> as it was', () => {
   expect(compileModules({ './App.tsx': source }, OPTIONS)['./App.tsx']).not.toContain('headValue');
 });
 
-for (const [name, markup, message] of [
-  ['an element that is not a head tag', '<head><div>x</div></head>', '<head> holds title, meta and link tags; <div> belongs in the page. For the page\'s header, write <header>'],
-  ['two titles', '<head><title>A</title><title>B</title></head>', 'a <head> sets one <title>'],
-  ['an attribute', '<head lang="en"><title>A</title></head>', '<head> takes no attributes'],
-  ['text', '<head>hello</head>', '<head> holds title, meta and link tags, not text'],
+for (const [name, markup, what, fix] of [
+  ['an element that is not a head tag', '<head><div>x</div></head>', '<head> holds a <div> (./App.tsx:1:44)',
+    'Fix: Move the <div> into the page\'s markup. If you meant the page\'s header, write <header>.'],
+  ['two titles', '<head><title>A</title><title>B</title></head>', 'This <head> has a second <title> (./App.tsx:1:60)',
+    'Fix: Keep one <title>, and put both parts in it.'],
+  ['an attribute', '<head lang="en"><title>A</title></head>', '<head> has an attribute (./App.tsx:1:44)',
+    'Fix: Remove the attribute. Put attributes on the <title>, <meta> or <link> tags inside instead.'],
+  ['text', '<head>hello</head>', '<head> holds the text "hello" (./App.tsx:1:44)',
+    'Fix: Put the text inside a <title>, or move it into the page\'s markup.'],
 ] as const) {
   it(`stops a <head> with ${name}`, () => {
     const source = `export function App() { return <main>${markup}</main>; }`;
-    expect(() => compileModules({ './App.tsx': source }, OPTIONS)).toThrow(message);
+    expect(() => compileModules({ './App.tsx': source }, OPTIONS)).toThrow(`auwla: ${what}`);
+    expect(() => compileModules({ './App.tsx': source }, OPTIONS)).toThrow(fix);
   });
 }

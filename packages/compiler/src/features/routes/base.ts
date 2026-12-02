@@ -14,7 +14,13 @@ import { CompileError } from '../../core/diagnostics';
 export function routeBase(base: string | undefined, path: string): string | null {
   if (base === undefined) return null;
   if (!base.startsWith('/') || /[?#:*\\]/.test(base) || base.includes('//')) {
-    throw new CompileError(`the base '${base}' must be a path such as '/app/', with no parameters, query or hash`, path);
+    throw new CompileError({
+      what: `The \`base\` option '${base}' isn't a plain path`,
+      why: 'The app is served below `base`, and the router reads each route\'s path after it, so it has to be a fixed path that every URL of the app starts with.',
+      fix: 'Set `base` to a path starting with \'/\', with no parameters (\':id\', \'*\'), query or hash.',
+      example: { before: `base: '${base}'`, after: "base: '/app/'" },
+      code: 'AW-R017',
+    }, path);
   }
   const trimmed = base.replace(/\/+$/, '');
   return trimmed === '' ? null : trimmed;

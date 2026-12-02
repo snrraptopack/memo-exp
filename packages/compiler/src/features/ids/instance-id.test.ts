@@ -115,30 +115,37 @@ describe('$id()', () => {
 
   describe('mistakes', () => {
     it('refuses $id used as a value', () => {
-      expect(failure('export function App() { const make = $id; return <p id={make()} />; }'))
-        .toContain('`$id` is used here as a value');
+      const message = failure('export function App() { const make = $id; return <p id={make()} />; }');
+      expect(message).toStartWith('auwla: `$id` is used here as a value instead of being called (./App.tsx:1:38)');
+      expect(message).toContain('Fix: Call it where the id is declared, in the component\'s body.');
+      expect(message).toContain('[AW-I001]');
     });
 
     it('refuses arguments', () => {
-      expect(failure('export function App() { const id = $id("email"); return <p id={id} />; }'))
-        .toContain('`$id()` takes no arguments');
+      const message = failure('export function App() { const id = $id("email"); return <p id={id} />; }');
+      expect(message).toStartWith('auwla: `$id()` is given an argument (./App.tsx:1:36)');
+      expect(message).toContain('Fix: Remove the argument. For several ids, call `$id()` once for each.');
     });
 
     it('refuses a call inside an expression', () => {
-      expect(failure('export function App() { return <p id={$id()} />; }'))
-        .toContain('must be the whole initializer of a declaration');
+      const message = failure('export function App() { return <p id={$id()} />; }');
+      expect(message).toStartWith('auwla: `$id()` is called inside an expression (./App.tsx:1:39)');
+      expect(message).toContain('Fix: Declare it as a constant of its own, then use the constant in the markup.');
     });
 
     it('refuses a call at the top of a module', () => {
-      expect(failure('const id = $id(); export function App() { return <p id={id} />; }'))
-        .toContain('at the top of the module');
+      const message = failure('const id = $id(); export function App() { return <p id={id} />; }');
+      expect(message).toStartWith('auwla: `$id()` is called at the top of the module (./App.tsx:1:12)');
+      expect(message).toContain('Why: It gives an id for one use of a component, and at the top of the module no component is being used yet.');
     });
 
     it('refuses a call in a function inside the component', () => {
-      expect(failure(`export function App() {
+      const message = failure(`export function App() {
         const items = ['a'];
         return <ul>{items.map((item) => { const id = $id(); return <li id={id}>{item}</li>; })}</ul>;
-      }`)).toContain('inside a function that is not a component');
+      }`);
+      expect(message).toStartWith('auwla: `$id()` is called inside a function that isn\'t a component (an event handler, a `.map` callback or a helper)');
+      expect(message).toContain('Fix: Call it directly in the component\'s body. A list row that needs its own ids is written as a component.');
     });
   });
 });

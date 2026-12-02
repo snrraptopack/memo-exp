@@ -144,7 +144,8 @@ for (const [name, source, tag] of [
     const error = caught as JsxPlusError;
     const at = source.indexOf(tag);
     expect({ code: error.code, range: error.range }).toEqual({ code: 'JPX1005', range: [at, at + tag.length] });
-    expect(error.reason).toContain('Put a space before this tag');
+    expect(error.reason).toStartWith('This tag is written directly after a value, with no space before its `<`.\nWhy: ');
+    expect(error.reason).toContain('\nFix: Put a space before the tag.');
     expect(error.repairs).toEqual([{ kind: 'insert', at, text: ' ' }]);
     // The suggested repair normalizes.
     expect(() => normalize(source.slice(0, at) + ' ' + source.slice(at))).not.toThrow();
@@ -199,6 +200,6 @@ it('still reports a plain mismatched closer as JPX1001', () => {
 it('reads a name after text and a space as a tag, so a missing closer names that tag', () => {
   // Before revision 10 this was the comparison `"a" < b > "x"`.
   expect(() => normalize('<p>"a" <b>"x"</p>')).toThrow(expect.objectContaining({
-    code: 'JPX1001', reason: 'Unexpected </p>; expected </b> to close <b>',
+    code: 'JPX1001', explanation: expect.objectContaining({ what: '`</p>` closes <b>, which has a different name' }),
   }));
 });

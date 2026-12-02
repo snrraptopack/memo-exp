@@ -34,32 +34,32 @@
     {
       "id": "CLASS-007",
       "source": ".card { padding:4px @.:30px; }",
-      "error": "Expected a CSS class name"
+      "error": "has no class name after it"
     },
     {
       "id": "CLASS-008",
       "source": ".card { padding:4px @.loading; }",
-      "error": "Expected :"
+      "error": "has no `:` before its value"
     },
     {
       "id": "CLASS-009",
       "source": ".card { padding:4px @.loading:; }",
-      "error": "requires a CSS value"
+      "error": "has no value after its `:`"
     },
     {
       "id": "CLASS-010",
       "source": "@keyframes pulse { from { opacity:1 @.loading:0.5; } }",
-      "error": "outside keyframes"
+      "error": "aren't in a style rule"
     },
     {
       "id": "CLASS-011",
       "source": "@font-face { font-family:normal @.loading:other; }",
-      "error": "qualified style rule"
+      "error": "aren't in a style rule"
     },
     {
       "id": "CLASS-012",
       "source": ".card { padding:4px@.loading:30px; }",
-      "error": "needs whitespace"
+      "error": "is joined to the value before it"
     }
   ]
 }

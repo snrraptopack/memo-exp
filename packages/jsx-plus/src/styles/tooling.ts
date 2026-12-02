@@ -3,6 +3,7 @@ import { getCSSLanguageService, type CompletionItem, type Range } from 'vscode-c
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { blank, blankRange } from '../masks';
 import { readStyleBlocks, type StyleBlock } from './blocks';
+import { formatReason } from '@auwla/compiler/analysis';
 import { JsxPlusError } from '../diagnostics';
 import { recoverCss } from './recovery';
 import { readConditions } from './conditions/model';
@@ -54,7 +55,7 @@ export function createCssSession(
   const uses = readStyleUses(projected);
   const useProblems: CssUseProblem[] = [...options.useProblems ?? []];
   if (options.useProblems === undefined) {
-    styleChunks(source, uri, blocks, (message, start, end) => useProblems.push({ message, start, end }), { deferExternal: true });
+    styleChunks(source, uri, blocks, (explanation, start, end) => useProblems.push({ message: formatReason(explanation), start, end }), { deferExternal: true });
   }
   let checking = projected;
   for (const header of conditions.headers) {
@@ -129,7 +130,7 @@ export function createCssSession(
     },
     diagnostics() {
       const problems: (CssUseProblem & { readonly code: string })[] = [
-        ...conditions.problems.map((problem) => ({ ...problem, code: 'CSS2001' })),
+        ...conditions.problems.map((problem) => ({ message: formatReason(problem.explanation), start: problem.start, end: problem.end, code: problem.explanation.code })),
         ...useProblems.map((problem) => ({ ...problem, code: 'CSS3001' })),
       ];
       const syntax = problems.map((problem) => ({

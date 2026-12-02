@@ -112,12 +112,25 @@ for (const source of [
 ]) {
   it(`reports an unclosed attribute brace at its \`{\`: ${JSON.stringify(source.slice(0, 40))}`, () => {
     const brace = source.indexOf('{event');
-    expect(() => normalize(source)).toThrow(expect.objectContaining({ code: 'HOST', range: [brace, brace + 1] }));
+    expect(() => normalize(source)).toThrow(expect.objectContaining({ code: 'AW-T001', range: [brace, brace + 1] }));
   });
 }
 
-it('ends a message with a code the author can look up, and no code for one found in the TypeScript around the markup', () => {
-  // `HOST` names nothing in the error reference, so the message stops at the position.
-  expect(() => normalize('<main><input onInput={event => go(event)\n  /></main>')).toThrow(/ \(\.\/App\.auwla:1:22\)$/);
-  expect(() => normalize('<main data-x=a.b></main>')).toThrow(/\(\.\/App\.auwla:1:\d+\) \[JPX1009\]$/);
+it('says what, where with the line quoted, why and how to fix, and ends with a code the author can look up', () => {
+  expect(() => normalize('<main data-x=a.b></main>')).toThrow([
+    'auwla: The attribute value `a.b` isn\'t a single name, and it has no quotes, (…) or {…} around it (./App.auwla:1:14)',
+    '',
+    '  1 | <main data-x=a.b></main>',
+    '    |              ^^^',
+    '',
+    'Why: A value without quotes, (…) or {…} ends at the next space or `>`, so only a single name, such as a variable, can be written that way.',
+    'Fix: Wrap the value in {…} or (…).',
+    '  Before:  value=count + 1',
+    '  After:   value={count + 1}',
+    '',
+    '[JPX1009] docs-next/reference/errors.md#jpx1009',
+  ].join('\n'));
+  // A mistake in the TypeScript around the markup has the compiler's syntax code.
+  expect(() => normalize('<main><input onInput={event => go(event)\n  /></main>'))
+    .toThrow(/^auwla: This `\{` in an attribute value has no matching `\}` \(\.\/App\.auwla:1:22\)\n[^]*\[AW-T001\] docs-next\/reference\/errors\.md#aw-t001$/);
 });

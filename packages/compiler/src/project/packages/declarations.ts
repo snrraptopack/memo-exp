@@ -12,6 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yuku';
+import type { Explanation } from '../../core/diagnostics';
 import { libraryError, type LibraryConfig } from './library-config';
 import type { PackagedEntry } from './package';
 
@@ -19,9 +20,20 @@ export function emitDeclarations(root: string, output: string, stage: string, co
   const compiler = typeScriptCompiler(root);
   const declarations = config.declarations as boolean | { tsconfig: string } | undefined;
   const configFile = typeof declarations === 'object' ? resolve(root, declarations.tsconfig) : join(root, 'tsconfig.json');
-  if (typeof declarations === 'object' && !existsSync(configFile)) libraryError(`declaration tsconfig does not exist: '${configFile}'`);
-  if (entries.some((entry) => entry.file.endsWith('.tsrx'))) {
-    libraryError('TSRX declaration emit is not supported; use declarations: false and provide declarations separately');
+  if (typeof declarations === 'object' && !existsSync(configFile)) {
+    libraryError(declarationMistake(
+      `The tsconfig '${declarations.tsconfig}' named by \`declarations\` doesn't exist`,
+      'The package\'s type declarations are written with that tsconfig\'s settings.',
+      'Correct the path, relative to the package, or write `declarations: true` to use the package\'s `tsconfig.json`.',
+    ), configFile);
+  }
+  const tsrx = entries.find((entry) => entry.file.endsWith('.tsrx'));
+  if (tsrx !== undefined) {
+    libraryError(declarationMistake(
+      `The public import '${tsrx.path}' is a \`.tsrx\` file, which TypeScript can't write declarations for`,
+      'Type declarations are written by TypeScript, which reads only `.ts`, `.tsx`, `.js` and `.jsx` files.',
+      'Set `declarations: false` in the package config and write the declarations by hand, or make the entry a `.ts` file that re-exports it.',
+    ), tsrx.file);
   }
 
   // The JSX globals (`$fetch`, intrinsic elements), so the author needs no second configuration.
@@ -44,7 +56,14 @@ export function emitDeclarations(root: string, output: string, stage: string, co
   }));
 
   const emitted = runCompiler(compiler, root, ['-p', generated]);
-  if (emitted.status !== 0) libraryError(`declaration emit failed:\n${emitted.stdout}${emitted.stderr}`);
+  if (emitted.status !== 0) {
+    libraryError(declarationMistake(
+      'TypeScript couldn\'t write the package\'s type declarations',
+      'Declarations are written only from code TypeScript accepts, so a published package never has broken types.',
+      'Fix the errors TypeScript reports, below (`bun check` in the package shows them too), or set `declarations: false` '
+        + `in the package config.\n\n${`${emitted.stdout}${emitted.stderr}`.trim()}`,
+    ), hasConfig ? configFile : root);
+  }
 
   // tsc does not emit authored `.d.ts` files again. Keep them, so published declarations that
   // import or reference them still find them. The stage's own files are not the author's: the JSX
@@ -66,7 +85,13 @@ export function emitDeclarations(root: string, output: string, stage: string, co
 
   for (const entry of entries) {
     const declaration = join(typesFolder, relative(root, entry.file).replace(/\.(?:tsx?|jsx?)$/, '.d.ts'));
-    if (!existsSync(declaration)) libraryError(`missing declaration for '${entry.file}'`);
+    if (!existsSync(declaration)) {
+      libraryError(declarationMistake(
+        `TypeScript wrote no declaration for the public import '${entry.path}'`,
+        'Each public import gets a declaration file, so an app sees its types, and TypeScript skipped this file.',
+        'Check that the tsconfig doesn\'t exclude the file, and that `allowJs` is set for a `.js` entry.',
+      ), entry.file);
+    }
     const file = join(output, `${entry.output}.d.ts`);
     const target = relativeSpecifier(file, declaration).replace(/\.d\.ts$/, '.js');
     const references = authoredTypes.map((typeFile) => `/// <reference path=${JSON.stringify(relativeSpecifier(file, typeFile))} />\n`).join('');
@@ -80,9 +105,19 @@ export function emitDeclarations(root: string, output: string, stage: string, co
 function typeScriptCompiler(root: string): string {
   const manifest = findUp(root, join('node_modules', 'typescript', 'package.json'));
   if (manifest === undefined) {
-    libraryError('declarations require TypeScript in the library development dependencies; install it or set declarations: false');
+    libraryError(declarationMistake(
+      'The package has no TypeScript installed to write its type declarations',
+      'Declarations are written by the package\'s own TypeScript, so they match the version it is checked with.',
+      'Add `typescript` to the package\'s `devDependencies` and install it, or set `declarations: false` in the package config.',
+      { before: '"devDependencies": {}', after: '"devDependencies": { "typescript": "^5.9.0" }' },
+    ), join(root, 'package.json'));
   }
   return join(dirname(manifest), 'bin', 'tsc');
+}
+
+/** The package's type declarations can't be written (AW-K003). */
+function declarationMistake(what: string, why: string, fix: string, example?: Explanation['example']): Explanation {
+  return { what, why, fix, ...(example === undefined ? {} : { example }), code: 'AW-K003' };
 }
 
 function runCompiler(compiler: string, root: string, args: readonly string[]): { status: number | null; stdout: string; stderr: string } {

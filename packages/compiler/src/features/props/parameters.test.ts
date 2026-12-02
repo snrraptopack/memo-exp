@@ -11,7 +11,19 @@ describe('a component used as a tag takes one props object', () => {
     expect(() => compile(`
       function Row(item, sfx) { return <li>{item.label}{sfx}</li>; }
       export function App() { return <ul><Row item={{ label: 'a' }} sfx="!" /></ul>; }
-    `)).toThrow('<Row> is used as a tag, so it receives one props object and its parameters after the first are always undefined. Write `function Row({ item, sfx })` to take those props.');
+    `)).toThrow([
+      'auwla: <Row> has more than one parameter (./App.tsx:2:26)',
+      '',
+      '  2 | function Row(item, sfx) { return <li>{item.label}{sfx}</li>; }',
+      '    |                    ^',
+      '',
+      'Why: <Row> is used as a tag, so it receives all its props in one object, and every parameter after the first is always undefined.',
+      'Fix: Take every prop from the first parameter, by destructuring it.',
+      '  Before:  function Row(item, sfx)',
+      '  After:   function Row({ item, sfx })',
+      '',
+      '[AW-C002] docs-next/reference/errors.md#aw-c002',
+    ].join('\n'));
   });
 
   it('refuses them for a component imported from another module, at its own declaration', () => {
@@ -20,7 +32,7 @@ describe('a component used as a tag takes one props object', () => {
       export function App() { return <ul><Row item="a" sfx="!" /></ul>; }
     `, {
       './Row.tsx': `export const Row = (item, sfx) => <li>{item}{sfx}</li>;`,
-    })).toThrow(/<Row> is used as a tag[\s\S]*\(\.\/Row\.tsx:1:27\)/);
+    })).toThrow('auwla: <Row> has more than one parameter (./Row.tsx:1:27)');
   });
 
   it('accepts a capitalized function that is only called, with any parameters', () => {
@@ -37,7 +49,19 @@ describe('a component does not show its whole props object as text', () => {
     expect(() => compile(`
       function Count(value) { return <p>{value}</p>; }
       export function App() { return <Count value={1} />; }
-    `)).toThrow('`value` is the whole props object of <Count>, so `{value}` shows "[object Object]". To take the prop named `value`, write `function Count({ value })`.');
+    `)).toThrow([
+      'auwla: `{value}` shows the whole props object of <Count> (./App.tsx:2:42)',
+      '',
+      '  2 | function Count(value) { return <p>{value}</p>; }',
+      '    |                                    ^',
+      '',
+      'Why: `value` is the first parameter, which holds every prop at once, so it shows as "[object Object]".',
+      'Fix: To take the prop named `value`, destructure it from the props.',
+      '  Before:  function Count(value)',
+      '  After:   function Count({ value })',
+      '',
+      '[AW-C003] docs-next/reference/errors.md#aw-c003',
+    ].join('\n'));
   });
 
   it('accepts the props object read by field, destructured, or passed on as an attribute', () => {

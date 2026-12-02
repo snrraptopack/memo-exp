@@ -9,6 +9,7 @@ import { blankRange } from '../masks';
 import { readSubstitution } from '../markup/text';
 import type { Markup, MarkupContext } from '../markup/context';
 import type { AttributeValue } from './value';
+import { MESSAGES } from '../messages';
 
 /** `{3}` or `{2,4}`: a regular-expression count, not a value worth inserting. */
 const BARE_COUNT = /^\s*\d+\s*(,\s*\d*\s*)?$/;
@@ -102,9 +103,6 @@ function templateText(source: string, start: number, end: number): Piece[] {
 function rejectBareCount(context: MarkupContext, open: number, close: number, pieces: readonly Piece[]): void {
   const inside = assemble(pieces).code;
   if (BARE_COUNT.test(inside)) {
-    context.error('JPX1014',
-      `In an attribute string, {${inside.trim()}} inserts a number. For literal braces, as in a pattern, `
-        + `write \\{${inside.trim()}}, or pass the whole value in braces, for example pattern={"\\\\d{3}"}`,
-      open, close + 1);
+    context.error(MESSAGES.bareCount(inside.trim()), open, close + 1);
   }
 }

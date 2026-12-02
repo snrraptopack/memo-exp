@@ -11,7 +11,8 @@ import { dataApi, fetchMethod } from './classify';
 export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModule, components: ReadonlySet<Node>): void {
   const summaries = new Map(graph.functions.map((summary) => [summary.fn, summary]));
 
-  const visit = (root: Node, module: Module, visited: ReadonlySet<Node>, facade?: string): void => {
+  /** `setup` is false for the statements at the top of the entry module, which run when it loads. */
+  const visit = (root: Node, module: Module, visited: ReadonlySet<Node>, setup: boolean, facade?: string): void => {
     walk(root, { enter(node, context) {
       if (is.Function(node)) {
         context.skip();
@@ -32,7 +33,23 @@ export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModul
           const owner = graph.resolved.modules.find((candidate) => candidate.module === module)!;
 
           throw CompileError.at(
-            `\`${name}\` is a ${method} action: call it from an event handler, $effect or deferred callback. To load data, use GET.`,
+            {
+              what: setup
+                ? `\`${name}\` sends a ${method} request while the component is being set up`
+                : `\`${name}\` sends a ${method} request when the module loads`,
+              why: `A ${method} request changes something on the server, and `
+                + (setup
+                  ? 'setup runs whenever the component is shown, on the server and again in the browser, '
+                  : 'the module loads on the server and again in the browser, ')
+                + 'so the change would happen without anyone asking for it.',
+              fix: 'Send it from an event handler, an `$effect` or another callback that runs when something happens. '
+                + 'To load data while rendering, use a GET request.',
+              example: {
+                before: `${name}(…);\nreturn <button>Save</button>;`,
+                after: `return <button onClick={() => ${name}(…)}>Save</button>;`,
+              },
+              code: 'AW-D001',
+            },
             owner.path,
             module.source,
             node.start,
@@ -53,15 +70,15 @@ export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModul
       const name = facade ?? (is.Identifier(node.callee) ? node.callee.name : undefined);
 
       for (const parameter of fn.params) {
-        visit(parameter, summary.module, next, name);
+        visit(parameter, summary.module, next, setup, name);
       }
 
-      visit(fn.body, summary.module, next, name);
+      visit(fn.body, summary.module, next, setup, name);
     } });
   };
 
   for (const statement of entry.module.program.body) {
-    visit(statement, entry.module, new Set());
+    visit(statement, entry.module, new Set(), false);
   }
 
   for (const fn of findAll(entry.module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
@@ -70,9 +87,9 @@ export function validateSourceActions(graph: SemanticGraph, entry: ResolvedModul
     }
 
     for (const parameter of fn.params) {
-      visit(parameter, entry.module, new Set([fn]));
+      visit(parameter, entry.module, new Set([fn]), true);
     }
 
-    visit(fn.body, entry.module, new Set([fn]));
+    visit(fn.body, entry.module, new Set([fn]), true);
   }
 }

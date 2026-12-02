@@ -24,7 +24,7 @@
 import type { Node, Program } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
-import { CompileError } from '../diagnostics';
+import { CompileError, type Explanation } from '../diagnostics';
 import { identifierUses, type IdentifierUse } from '../resolve/identifier-uses';
 import type { Edit } from './text-edits';
 
@@ -268,10 +268,22 @@ class Lowering {
   #rejectInNamespace(statement: Statement): void {
     const isPlainExport = is.ExportNamedDeclaration(statement) && statement.declaration === null;
     if (isPlainExport || is.ExportAllDeclaration(statement)) {
-      throw this.#error('A namespace can only export declarations, not export lists', statement.start);
+      throw this.#error({
+        what: 'This export list is inside a `namespace`',
+        why: 'A namespace exports by marking each declaration, and TypeScript itself refuses `export { … }` there.',
+        fix: 'Put `export` on the declarations inside the namespace.',
+        example: { before: 'namespace Shapes { const square = 4; export { square }; }', after: 'namespace Shapes { export const square = 4; }' },
+        code: 'AW-T004',
+      }, statement.start);
     }
     if (is.ExportDefaultDeclaration(statement) || is.TSExportAssignment(statement)) {
-      throw this.#error('A namespace has no default export', statement.start);
+      throw this.#error({
+        what: 'This default export is inside a `namespace`',
+        why: 'A namespace is an object of named members, so it has no default export, and TypeScript refuses one there.',
+        fix: 'Export a named member, or move the default export to the top level of the module.',
+        example: { before: 'namespace Shapes { export default square; }', after: 'namespace Shapes { export const square = 4; }' },
+        code: 'AW-T004',
+      }, statement.start);
     }
   }
 
@@ -413,7 +425,18 @@ class Lowering {
 
     const reference = node.moduleReference;
     if (is.TSExternalModuleReference(reference)) {
-      if (parent !== null) throw this.#error('A namespace cannot import with require', statement.start);
+      if (parent !== null) {
+        throw this.#error({
+          what: '`import … = require(…)` is inside a `namespace`',
+          why: 'A module is imported once for the whole file, and TypeScript itself allows `require` imports only at its top level.',
+          fix: 'Move the import to the top of the module; the namespace can still use it.',
+          example: {
+            before: "namespace Store { import db = require('./db'); }",
+            after: "import db = require('./db');\nnamespace Store { /* uses db */ }",
+          },
+          code: 'AW-T004',
+        }, statement.start);
+      }
       const raw = this.#source.slice(reference.expression.start, reference.expression.end);
       const edit: Edit = {
         start: statement.start,
@@ -459,8 +482,8 @@ class Lowering {
     this.#removed.push({ start: statement.start, end: statement.end, text: '' });
   }
 
-  #error(message: string, offset: number): CompileError {
-    return CompileError.at(message, this.#path, this.#source, offset);
+  #error(explanation: Explanation, offset: number): CompileError {
+    return CompileError.at(explanation, this.#path, this.#source, offset);
   }
 
   // -------------------------------------------------------------------------

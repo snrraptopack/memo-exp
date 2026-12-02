@@ -1,4 +1,6 @@
 import { tokenize, tokenTypes as T } from 'css-tree';
+import type { Explanation } from '../../diagnostics';
+import { CSS_MESSAGES } from '../messages';
 
 interface Token {
   readonly type: number;
@@ -19,7 +21,7 @@ export type ConditionClause = ClauseRange & (
   | { readonly kind: 'viewport'; readonly minWidth: string }
 );
 
-export type Report = (message: string, start: number, end: number) => void;
+export type Report = (explanation: Explanation, start: number, end: number) => void;
 
 /** CSS tokens keep quoted/commented/URL contents atomic, including escaped identifiers. */
 export function conditionClauses(source: string, report: Report, skipBraces = true): ConditionClause[] {
@@ -56,7 +58,7 @@ export function conditionClauses(source: string, report: Report, skipBraces = tr
     const label = isClass ? 'class' : 'viewport';
     const previous = tokens[index - 1];
     if (previous !== undefined && !trivia(previous)) {
-      report(`A ${label} condition needs whitespace or a comment before @`, token.start, head.end);
+      report(CSS_MESSAGES.conditionSpacing(label), token.start, head.end);
     }
 
     let end = head.end;
@@ -72,7 +74,7 @@ export function conditionClauses(source: string, report: Report, skipBraces = tr
       } else {
         condition = { kind: 'class', name: '' };
         valid = false;
-        report('Expected a CSS class name after @.', token.start, end);
+        report(CSS_MESSAGES.className(), token.start, end);
       }
     } else {
       const threshold = source.slice(head.start, head.end);
@@ -80,7 +82,7 @@ export function conditionClauses(source: string, report: Report, skipBraces = tr
       condition = { kind: 'viewport', minWidth: minWidth ?? '' };
       if (minWidth === undefined) {
         valid = false;
-        report('A viewport threshold must be a finite nonnegative number with no unit, px, em or rem', token.start, end);
+        report(CSS_MESSAGES.viewportWidth(), token.start, end);
       }
     }
 
@@ -91,7 +93,7 @@ export function conditionClauses(source: string, report: Report, skipBraces = tr
     if (colon?.type === T.Colon) {
       end = colon.end;
     } else if (valid) {
-      report(`Expected : after the ${label} condition`, token.start, end);
+      report(CSS_MESSAGES.conditionColon(label), token.start, end);
     }
     if (clauses.length > 0) {
       clauses[clauses.length - 1]!.valueEnd = token.start;

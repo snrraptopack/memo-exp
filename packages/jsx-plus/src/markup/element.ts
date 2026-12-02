@@ -14,7 +14,8 @@ import { JsxPlusError, type Repair } from '../diagnostics';
 import type { ElementView, FragmentView, Range } from '../model';
 import { blank, closeAttributeValue, closeChildString, closeOpeningTag } from '../repairs';
 import { copied, replaceRange } from '../source';
-import { readChildren, separateSibling, SIBLING_SEPARATOR } from './children';
+import { readChildren, separateSibling } from './children';
+import { MESSAGES } from '../messages';
 import { interpolatedText } from './text';
 import type { ChildReplacement, Children, JoinedSibling, Markup, MarkupContext } from './context';
 
@@ -73,7 +74,7 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
   // host lexer never sees extended syntax.
   for (;;) {
     const tokens = childStatements(shadow, context.checking).tokens;
-    if (tokens.kind(0) !== K.LessThan) context.error('HOST', 'Expected an element', start);
+    if (tokens.kind(0) !== K.LessThan) context.error(MESSAGES.notAnElement(), start);
 
     if (tokens.kind(1) === K.GreaterThan) {
       return { name: '', attributes, end: start + tokens.end(1), selfClosing: false };
@@ -91,11 +92,11 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
         // `class=>`: the lexer reads `=>` as one token, so the tag would run on
         // to a later `>`. The value is missing (JPX1009, an empty value).
         const greater = start + tokens.start(index) + 1;
-        context.error('JPX1009', 'Attribute value is missing after `=`; write a value such as `name={value}`', greater, greater + 1);
+        context.error(MESSAGES.missingAttributeValue(), greater, greater + 1);
       }
       if (braces.length === 0 && kind === K.Assign) {
         const equals = start + tokens.start(index);
-        value = identifierAttribute(context.source, equals, (code, message, from, to) => context.error(code, message, from, to))
+        value = identifierAttribute(context.source, equals, (explanation, from, to) => context.error(explanation, from, to))
           ?? interpolatedAttribute(context, equals, (position) => readElement(context, position));
       } else if (braces.length === 0 && kind === K.LeftParen && tokens.kind(index - 1) === K.Assign) {
         value = parenthesizedAttribute({
@@ -103,7 +104,7 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
           checking: context.checking,
           start: start + tokens.start(index),
           element: (position) => readElement(context, position),
-          error: (code, message, from, to, repairs) => context.error(code, message, from, to, repairs),
+          error: (explanation, from, to, repairs) => context.error(explanation, from, to, repairs),
         });
       } else if (braces.length > 0 && isMarkupOpening(tokens, index)) {
         const markup = readElement(context, start + tokens.start(index));
@@ -121,13 +122,13 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
         // `<Badg</section>` while typing: a closing tag is never part of an opening tag, so do
         // not take its `>` as this tag's end (D-RECOVERY). The tag stops before it.
         const next = start + tokens.start(index);
-        context.error('HOST', `Incomplete <${name}> opening tag; add \`>\` or \`/>\``, start, next,
+        context.error(MESSAGES.incompleteOpeningTag(name), start, next,
           closeOpeningTag(context.source, start, next));
       } else if (braces.length === 0 && (kind === K.RightParen || kind === K.RightBrace || kind === K.Semicolon)) {
         // A function/return delimiter cannot be part of a tag name or attribute.
         // Keep it as host code when completing an unfinished `<div` before it.
         const next = start + tokens.start(index);
-        context.error('HOST', `Incomplete <${name}> opening tag; add \`>\` or \`/>\``, start, next,
+        context.error(MESSAGES.incompleteOpeningTag(name), start, next,
           closeOpeningTag(context.source, start, next, context.open));
       }
     }
@@ -139,10 +140,10 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
       const unclosed = braces[0] ?? containers.find(([open, close]) =>
         hasError(childExpression(shadow.slice(open - start + 1, close - start), context.checking).diagnostics))?.[0];
       if (unclosed !== undefined) {
-        context.error('HOST', 'Unclosed `{` in an attribute value', unclosed, unclosed + 1,
+        context.error(MESSAGES.unclosedAttributeBrace(), unclosed, unclosed + 1,
           closeAttributeValue(context.source, unclosed, '}'));
       }
-      context.error('HOST', `Incomplete <${name}> opening tag; add \`>\` or \`/>\``, start, context.source.length,
+      context.error(MESSAGES.incompleteOpeningTag(name), start, context.source.length,
         closeOpeningTag(context.source, start, context.source.length, context.open));
     }
     attributes.push(value);
@@ -225,7 +226,7 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
         if (childLevel && maskQuotedText(start + literal.start)) {
           continue rescan;
         }
-        context.error('JPX1003', 'Unterminated child string or template', start + literal.start, start + literal.start + 1,
+        context.error(MESSAGES.unterminatedChildString(), start + literal.start, start + literal.start + 1,
           closeChildString(source, start + literal.start));
       }
       const previousMarkup = !childLevel || index === 0 ? undefined
@@ -263,18 +264,18 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
       // token if another slash occurs later. The body's delimiter wins at this
       // depth (G-BOUNDARY); strings/comments/regex content have no separate `<`.
       if (kind === K.LessThan && source.startsWith('</', position) && childLevel) {
-        if (stack.length > 0) context.error('JPX1007', 'Unclosed conditional child block', stack[stack.length - 1]!.start);
+        if (stack.length > 0) context.error(MESSAGES.unclosedBlock(), stack[stack.length - 1]!.start);
         const closing = closingTag(source, position);
         if (closing.end === null) {
           // `</fo` while typing: no `>` follows the name. Never search past it,
           // which would take a later tag's `>` and name.
-          context.error('JPX1001', `Incomplete closing tag; write </${name}> to close <${name}>`, position, closing.nameEnd,
+          context.error(MESSAGES.incompleteClosingTag(name), position, closing.nameEnd,
             mismatchRepairs(context, closing.name, [opener, start], [position, closing.nameEnd]));
         }
         const closeEnd = closing.end - 1;
         if (closing.name !== name) {
           reportJoinedSibling(context, comparisons, closing.name, closeEnd + 1);
-          context.error('JPX1001', `Unexpected </${closing.name}>; expected </${name}> to close <${name}>`, position, closeEnd + 1,
+          context.error(MESSAGES.mismatchedClosingTag(closing.name, name), position, closeEnd + 1,
             mismatchRepairs(context, closing.name, [opener, start], [position, closeEnd + 1]));
         }
         noteSameNameSibling(context, comparisons, name, closeEnd + 1);
@@ -316,19 +317,19 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
       if (childLevel && maskQuotedText(start + literal.start)) {
         continue rescan;
       }
-      context.error('JPX1003', 'Unterminated child string or template', start + literal.start, start + literal.start + 1,
+      context.error(MESSAGES.unterminatedChildString(), start + literal.start, start + literal.start + 1,
         closeChildString(source, start + literal.start));
     }
     // While a header `(` is open, the closing tag is not at child level, so the
     // scan runs to the end of input.
     const header = stack.find((delimiter) => delimiter.header);
     if (header !== undefined) {
-      context.error('JPX1011', 'The `if`/`for` header has no closing `)`', header.start, header.start + 1,
+      context.error(MESSAGES.unclosedHeader(), header.start, header.start + 1,
         headerRepairs(tokens, start, header.start));
     }
     const unclosedBlock = stack.find((delimiter) => delimiter.childBlock);
     if (unclosedBlock !== undefined) {
-      context.error('JPX1007', 'Unclosed conditional child block', unclosedBlock.start);
+      context.error(MESSAGES.unclosedBlock(), unclosedBlock.start);
     }
     // A nested opener can be set aside so its children belong to the parent.
     // Dropping the outermost opener would instead turn its children into host
@@ -345,7 +346,7 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
     if (context.open.length > 1) {
       repairs.push(blank([opener, start]));
     }
-    context.error('JPX1002', `Unclosed <${name}>; add </${name}> to close it`, opener, start, repairs);
+    context.error(MESSAGES.unclosedElement(name), opener, start, repairs);
   }
 }
 
@@ -465,7 +466,7 @@ function opensTagAfterValue(source: string, tokens: HostTokens, index: number, b
 function reportJoinedSibling(context: MarkupContext, comparisons: readonly number[], closingName: string, end: number): void {
   const [sibling] = joinedSiblings(context, comparisons, closingName, end);
   if (sibling !== undefined) {
-    context.error('JPX1005', SIBLING_SEPARATOR, sibling.position, sibling.openingEnd, separateSibling(sibling.position));
+    context.error(MESSAGES.siblingSeparator(), sibling.position, sibling.openingEnd, separateSibling(sibling.position));
   }
 }
 

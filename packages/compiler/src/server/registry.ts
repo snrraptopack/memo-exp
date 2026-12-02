@@ -47,7 +47,13 @@ export function serverServices(path: string, authored: string, languages?: reado
       if (!is.MemberExpression(callee) || callee.computed || !is.Identifier(callee.property) || callee.property.name !== 'service') continue;
       const first = call.arguments[0];
       if (!is.Literal(first) || typeof first.value !== 'string') {
-        throw CompileError.at(`exported service '${item.id.name}' needs a literal service name`, path, authored, origin.original(call.start));
+        throw CompileError.at({
+          what: `The service \`${item.id.name}\` isn't given its name as a plain string`,
+          why: 'The name becomes the property of `context.services` that holds the service, which the compiler types when the app is built, so it has to be written out.',
+          fix: 'Pass the name as a string, first.',
+          example: { before: `define.service(name, () => …)`, after: `define.service('${item.id.name}', () => …)` },
+          code: 'AW-S008',
+        }, path, authored, origin.original(call.start));
       }
       services.push({ path, exported: item.id.name, name: first.value });
     }
@@ -61,7 +67,12 @@ export function checkServices(services: readonly ServerService[]): void {
   for (const service of services) {
     const owner = owners.get(service.name);
     if (owner !== undefined) {
-      throw new CompileError(`service '${service.name}' is exported by both '${owner}' and '${service.path}'`, service.path);
+      throw new CompileError({
+        what: `Two services are named '${service.name}': in '${owner}' and in '${service.path}'`,
+        why: 'Each service is reached as `context.services.<name>`, so a second one with the same name would replace the first.',
+        fix: 'Give one of them another name.',
+        code: 'AW-S008',
+      }, service.path);
     }
     owners.set(service.name, service.path);
   }
@@ -102,7 +113,13 @@ export function serverFunctionRegistry(
   modules.forEach((entry, index) => {
     if (!MIDDLEWARE_FILE.test(entry.path)) return;
     if (!entry.module.middlewareExport) {
-      throw new CompileError(`server function middleware '${entry.path}' must export a named 'middleware' array`, entry.path);
+      throw new CompileError({
+        what: `'${entry.path}' doesn't export \`middleware\``,
+        why: 'A `_middleware` file applies its `middleware` export to every server function in its folder and below, so without that export it does nothing.',
+        fix: 'Export an array named `middleware`, or rename the file if it isn\'t meant as middleware.',
+        example: { before: 'export default [requireUser];', after: 'export const middleware = [requireUser];' },
+        code: 'AW-S015',
+      }, entry.path);
     }
     folderMiddleware.set(folderOf(functionsFolder, entry.path), local(index, 'middleware'));
   });

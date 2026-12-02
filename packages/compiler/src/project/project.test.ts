@@ -94,7 +94,14 @@ describe('building', () => {
   it('reports an entry with no file', async () => {
     const { host } = memoryHost({});
     const build = await createProject({ entries: ['./main.tsx'], host }).build();
-    expect(!build.ok && build.error.message).toContain('no file at this entry');
+    expect(!build.ok && build.error.message).toBe([
+      "auwla: The entry file './main.tsx' doesn't exist (./main.tsx)",
+      '',
+      'Why: The build starts from its entry files and follows their imports, so without the entry there is nothing to build.',
+      'Fix: Create the file, or point the entry option at the file your app starts from.',
+      '',
+      '[AW-P001] docs-next/reference/errors.md#aw-p001',
+    ].join('\n'));
   });
 });
 

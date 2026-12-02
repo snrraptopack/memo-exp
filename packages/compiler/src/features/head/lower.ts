@@ -18,7 +18,7 @@
 import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import { applyEditsWithOrigin, UNEDITED, type Edit, type TextOrigin } from '../../core/parse/text-edits';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
@@ -37,7 +37,7 @@ export function lowerHeadWithOrigin(path: string, source: string): { text: strin
   const heads = findAll(program, 'JSXElement').filter(isHead);
   if (heads.length === 0) return { text: source, origin: UNEDITED };
 
-  const error = (message: string, node: Node) => CompileError.at(message, path, source, node.start);
+  const error = (explanation: Explanation, node: Node) => CompileError.at(explanation, path, source, node.start);
   const parents = parentsOf(program);
   const name = freshName(source, '$headValue');
   const edits: Edit[] = [{ start: 0, end: 0, text: `import { headValue as ${name} } from ${JSON.stringify(RUNTIME)};\n` }];
@@ -63,23 +63,54 @@ function isHead(element: JsxElement): boolean {
   return is.JSXIdentifier(name) && name.name === 'head';
 }
 
-function check(head: JsxElement, error: (message: string, node: Node) => CompileError): void {
+function check(head: JsxElement, error: (explanation: Explanation, node: Node) => CompileError): void {
   const attribute = head.openingElement.attributes[0];
-  if (attribute !== undefined) throw error('<head> takes no attributes', attribute);
+  if (attribute !== undefined) {
+    throw error({
+      what: '<head> has an attribute',
+      why: 'A component\'s <head> only adds its tags to the document\'s head, which the page owns, so there is nothing for an attribute to set.',
+      fix: 'Remove the attribute. Put attributes on the <title>, <meta> or <link> tags inside instead.',
+      code: 'AW-H001',
+    }, attribute);
+  }
   let titles = 0;
   for (const child of head.children) {
     if (is.JSXText(child)) {
-      if (child.value.trim() !== '') throw error('<head> holds title, meta and link tags, not text', child);
+      if (child.value.trim() !== '') {
+        throw error({
+          what: `<head> holds the text "${child.value.trim().slice(0, 40)}"`,
+          why: 'The document\'s head isn\'t shown, so text there never reaches the page.',
+          fix: 'Put the text inside a <title>, or move it into the page\'s markup.',
+          example: { before: '<head>Orders</head>', after: '<head><title>Orders</title></head>' },
+          code: 'AW-H002',
+        }, child);
+      }
       continue;
     }
     if (!is.JSXElement(child)) continue;
     const name = child.openingElement.name;
     const tag = is.JSXIdentifier(name) ? name.name : '';
     if (!ALLOWED.has(tag)) {
-      const hint = tag === '' ? '' : `; <${tag}> belongs in the page. For the page's header, write <header>`;
-      throw error(`<head> holds title, meta and link tags${hint}`, child);
+      throw error({
+        what: tag === '' ? '<head> holds an element other than <title>, <meta> or <link>' : `<head> holds a <${tag}>`,
+        why: 'A component\'s <head> adds tags to the document\'s head, which only <title>, <meta> and <link> belong in; '
+          + 'anything else there isn\'t shown.',
+        fix: tag === ''
+          ? 'Move the element into the page\'s markup.'
+          : `Move the <${tag}> into the page's markup. If you meant the page's header, write <header>.`,
+        example: { before: '<head><nav>…</nav></head>', after: '<header><nav>…</nav></header>' },
+        code: 'AW-H002',
+      }, child);
     }
-    if (tag === 'title' && ++titles > 1) throw error('a <head> sets one <title>', child);
+    if (tag === 'title' && ++titles > 1) {
+      throw error({
+        what: 'This <head> has a second <title>',
+        why: 'A document has one title, so the second would replace the first.',
+        fix: 'Keep one <title>, and put both parts in it.',
+        example: { before: '<title>{page.title}</title>\n<title>Desk</title>', after: '<title>{page.title} · Desk</title>' },
+        code: 'AW-H003',
+      }, child);
+    }
   }
 }
 

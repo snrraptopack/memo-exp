@@ -8,7 +8,7 @@
  */
 import { parse, type SourceLang } from 'yuku';
 import { findAll } from '../syntax';
-import { CompileError } from '../diagnostics';
+import { CompileError, syntaxMistake } from '../diagnostics';
 import { authoredError, moduleText, type SourceLanguage, type SourceStylesheet } from './languages';
 import { lowerTypeScript, type LoweredRequireImport } from './lower-typescript';
 import { lowerSlotsWithOrigin } from '../../features/slots/lower';
@@ -47,7 +47,12 @@ export function parseModule(path: string, authored: string, languages?: readonly
 
   const error = diagnostics.find((diagnostic) => diagnostic.severity === 'error');
   if (error !== undefined) {
-    throw CompileError.at(error.message, path, authored, written.origin.original(error.start));
+    const start = written.origin.original(error.start);
+    const language = lang === 'tsx' || lang === 'ts' ? 'TypeScript' : 'JavaScript';
+    throw CompileError.at(
+      syntaxMistake(language, error.message, error.help),
+      path, authored, start, Math.max(1, written.origin.original(error.end) - start),
+    );
   }
 
   const hasJsx = findAll(program, ['JSXElement', 'JSXFragment']).length > 0;

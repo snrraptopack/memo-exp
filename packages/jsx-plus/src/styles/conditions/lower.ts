@@ -2,6 +2,7 @@ import { clone, generate, ident, parse, type CssNode, type ListItem, type Rule, 
 import { readConditions, type ConditionalDeclaration } from './model';
 import type { Report } from './values';
 import { isUnclosedBlock } from '../syntax';
+import { CSS_MESSAGES } from '../messages';
 
 /** Add the class to the selected element, before a pseudo-element, never to an ancestor. */
 function classSelector(prelude: SelectorList, name: string): string {
@@ -32,14 +33,14 @@ function classSelector(prelude: SelectorList, name: string): string {
 export function lowerConditions(source: string, report: Report): string {
   const model = readConditions(source);
   for (const problem of model.problems) {
-    report(problem.message, problem.start, problem.end);
+    report(problem.explanation, problem.start, problem.end);
   }
   if (model.tree === undefined || (model.declarations.size === 0 && model.groups.size === 0) || model.problems.length > 0) {
     return source;
   }
   for (const node of model.affected) {
     if (node.type === 'Block' && (isUnclosedBlock(node) || source[node.loc!.end.offset - 1] !== '}')) {
-      report('A style block containing CSS conditions requires a closing }', node.loc!.start.offset, node.loc!.start.offset + 1);
+      report(CSS_MESSAGES.conditionBlock(), node.loc!.start.offset, node.loc!.start.offset + 1);
       return source;
     }
   }

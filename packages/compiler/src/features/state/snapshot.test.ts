@@ -8,25 +8,45 @@ function compile(source: string): string {
 
 describe('$snapshot is a declaration initializer', () => {
   it('refuses $snapshot inside markup, where nothing keeps the value', () => {
-    expect(() => compile(`export function App() { let n = 0; return <p>{$snapshot(n)}</p>; }`))
-      .toThrow('`$snapshot(value)` must be the whole initializer of a declaration, as in `const saved = $snapshot(value)`');
+    expect(() => compile(`export function App() { let n = 0; return <p>{$snapshot(n)}</p>; }`)).toThrow([
+      'auwla: `$snapshot(…)` is called inside an expression (./App.tsx:1:47)',
+      '',
+      '  1 | export function App() { let n = 0; return <p>{$snapshot(n)}</p>; }',
+      '    |                                               ^',
+      '',
+      'Why: The value it takes once is kept in the constant it initializes; inside a larger expression there is nowhere to keep it.',
+      'Fix: Declare the snapshot as a constant of its own, then use the constant.',
+      '  Before:  send($snapshot(draft));',
+      '  After:',
+      '    const saved = $snapshot(draft);',
+      '    send(saved);',
+      '',
+      '[AW-E002] docs-next/reference/errors.md#aw-e002',
+    ].join('\n'));
   });
 
   it('refuses $snapshot inside a larger initializer', () => {
     expect(() => compile(`export function App() { let n = 0; const x = $snapshot(n) + 1; return <p>{x}</p>; }`))
-      .toThrow('must be the whole initializer of a declaration');
+      .toThrow('auwla: `$snapshot(…)` is called inside an expression (./App.tsx:1:46)');
   });
 
   it('refuses $snapshot as a value', () => {
     expect(() => compile(`export function App() { const take = $snapshot; return <p/>; }`))
-      .toThrow('`$snapshot` must be called directly, as `const saved = $snapshot(value)`: the compiler replaces that call, and there is no `$snapshot` value at run time.');
+      .toThrow('auwla: `$snapshot` is used here as a value instead of being called (./App.tsx:1:38)');
   });
 
   it('refuses $snapshot with no value, two values or a spread', () => {
-    for (const args of ['', 'a, b', '...list']) {
+    const cases = [
+      ['', '`$snapshot()` is called with no value'],
+      ['a, b', '`$snapshot(…)` is called with more than one value'],
+      ['...list', '`$snapshot(…)` is given a spread (`...`) instead of one value'],
+    ] as const;
+    for (const [args, what] of cases) {
       expect(() => compile(`export function App() { const a = 1, b = 2, list = [a]; const x = $snapshot(${args}); return <p>{x}</p>; }`))
-        .toThrow('`$snapshot` takes exactly one value: `const saved = $snapshot(value)`.');
+        .toThrow(`auwla: ${what} (./App.tsx:1:67)`);
     }
+    expect(() => compile(`export function App() { const x = $snapshot(); return <p>{x}</p>; }`))
+      .toThrow('Fix: Pass one value. For several, take a snapshot of each.');
   });
 
   it('reports the error at the call, in authored coordinates', () => {

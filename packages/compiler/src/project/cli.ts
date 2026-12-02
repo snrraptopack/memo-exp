@@ -15,7 +15,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import type { BuildOutput, BunPlugin } from 'bun';
-import { formatWarning } from '../core/diagnostics';
+import { CompileError, formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
 import { deliveryModule, isVercelRuntime, nativeServerRuntime, workerConfig, type ServerRuntime, type VercelRuntime } from '../server/delivery';
 import { auwla, auwlaApplication, VERCEL_ENTRY } from './bun';
@@ -107,7 +107,14 @@ function parsePackage(rest: readonly string[], cwd: string): PackageCommand | st
 /** Runs a command; the exit code. */
 export async function run(command: Command, log: (line: string) => void): Promise<number> {
   if (command.name === 'package') {
-    await packageLibrary({ root: command.root, ...(command.config === undefined ? {} : { config: command.config }), log });
+    try {
+      await packageLibrary({ root: command.root, ...(command.config === undefined ? {} : { config: command.config }), log });
+    } catch (error) {
+      // A package that can't be published says where and how to fix it; a stack would bury that.
+      if (!(error instanceof CompileError)) throw error;
+      log(error.message);
+      return 1;
+    }
     return 0;
   }
   return command.name === 'check' ? check(command, log) : build(command, log);

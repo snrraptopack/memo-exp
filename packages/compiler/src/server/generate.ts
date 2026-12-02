@@ -3,7 +3,7 @@
  * each module becomes in a client build, and the typed declarations of `#server-functions`.
  * The text matches the old compiler's generators, which the tests compare against.
  */
-import { CompileError } from '../core/diagnostics';
+import { CompileError, compilerBug } from '../core/diagnostics';
 import type { ServerFunctionDefinition, ServerFunctionModule } from './functions';
 
 /** A function an HTML form can submit to: its schema reads the fields, or it takes none. */
@@ -80,7 +80,8 @@ function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): 
   }
 
   if (fn.page) {
-    if (fn.generator) throw new CompileError('page() generator results are not supported', fn.path);
+    // `analyzeServerFunctions` refuses a generator returning markup, where it can say where.
+    if (fn.generator) throw new CompileError(compilerBug(`the page generator ${fn.exported} passed analysis`), fn.path);
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{query:{input:JSON.stringify(${parameters})}}` : `{query:{${parameters}}}`
       : `{method:${method}${none ? '' : fn.schemaInput ? `,body:JSON.stringify(${parameters}),headers:{'content-type':'application/json'}` : `,body:{${parameters}}`}}`;
@@ -152,7 +153,12 @@ export function serverFunctionDeclarations(
     for (const fn of module.functions) {
       const owner = owners.get(fn.exported);
       if (owner !== undefined) {
-        throw new CompileError(`[AW-S012] server function name '${fn.exported}' is exported by both '${owner}' and '${module.moduleId}'; the '#server-functions' barrel requires unique exported names`, module.moduleId);
+        throw new CompileError({
+          what: `Two server functions are named \`${fn.exported}\`: in '${owner}' and in '${module.moduleId}'`,
+          why: 'Browser code imports every server function by name from \'#server-functions\', so two with one name would clash there.',
+          fix: 'Rename one of them.',
+          code: 'AW-S012',
+        }, module.moduleId);
       }
       owners.set(fn.exported, module.moduleId);
       const target = `${alias}.${fn.exported}`;

@@ -108,11 +108,17 @@ function checkOneParameter(fn: FunctionNode, entry: ResolvedModule): void {
   const module = entry.module;
   const tag = functionName(module, fn)?.name ?? 'this component';
   const names = fn.params.map(parameterName);
-  const suggestion = names.every((name) => name !== null)
-    ? ` Write \`function ${tag}({ ${names.join(', ')} })\` to take those props.`
-    : ' Take every prop from the first parameter.';
+  const named = names.every((name) => name !== null);
   throw CompileError.at(
-    `<${tag}> is used as a tag, so it receives one props object and its parameters after the first are always undefined.${suggestion}`,
+    {
+      what: `<${tag}> has more than one parameter`,
+      why: `<${tag}> is used as a tag, so it receives all its props in one object, and every parameter after the first is always undefined.`,
+      fix: 'Take every prop from the first parameter, by destructuring it.',
+      example: named
+        ? { before: `function ${tag}(${names.join(', ')})`, after: `function ${tag}({ ${names.join(', ')} })` }
+        : { before: `function ${tag}(item, suffix)`, after: `function ${tag}({ item, suffix })` },
+      code: 'AW-C002',
+    },
     entry.path,
     module.source,
     extra.start,
@@ -144,8 +150,13 @@ function checkPropsNotShown(fn: FunctionNode, entry: ResolvedModule): void {
     }
     const tag = functionName(module, fn)?.name ?? 'this component';
     throw CompileError.at(
-      `\`${name.name}\` is the whole props object of <${tag}>, so \`{${name.name}}\` shows "[object Object]". `
-        + `To take the prop named \`${name.name}\`, write \`function ${tag}({ ${name.name} })\`.`,
+      {
+        what: `\`{${name.name}}\` shows the whole props object of <${tag}>`,
+        why: `\`${name.name}\` is the first parameter, which holds every prop at once, so it shows as "[object Object]".`,
+        fix: `To take the prop named \`${name.name}\`, destructure it from the props.`,
+        example: { before: `function ${tag}(${name.name})`, after: `function ${tag}({ ${name.name} })` },
+        code: 'AW-C003',
+      },
       entry.path,
       module.source,
       reference.node.start,

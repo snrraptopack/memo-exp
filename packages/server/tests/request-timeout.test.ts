@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createDefine, serve } from '../src/index';
 import { DEFAULT_REQUEST_TIMEOUT, resolveRequestTimeout } from '../src/request-timeout';
 
-const quiet = spyOn(console, 'error').mockImplementation(() => {});
+const quiet = spyOn(console, 'warn').mockImplementation(() => {});
 afterEach(() => quiet.mockClear());
 
 function application(requestTimeout?: number) {
@@ -33,7 +33,11 @@ describe('requestTimeout', () => {
     const response = await app.fetch(new Request('http://localhost/never'));
     expect(response.status).toBe(504);
     expect(await response.json()).toEqual({ error: 'request_timeout', message: 'The server took too long to answer. Try again.' });
-    expect(String(quiet.mock.calls[0]?.[0])).toContain('GET /never took longer than 50 ms');
+    const warning = String(quiet.mock.calls[0]?.[0]).split('\n');
+    expect(warning[0]).toBe('auwla: warning: GET /never took longer than 50 ms, so it was answered 504');
+    expect(warning[2]).toStartWith('Why: ');
+    expect(warning[3]).toStartWith('Fix: ');
+    expect(warning.at(-1)).toBe('[AW-W009] docs-next/reference/errors.md#aw-w009');
   });
 
   it('throws away an answer that comes after the limit', async () => {

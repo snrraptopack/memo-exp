@@ -11,7 +11,7 @@ import { BindingFlags, Project, type Binding, type Export } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
-import { CompileError } from '../diagnostics';
+import { CompileError, compilerBug } from '../diagnostics';
 import type { ParsedModule } from '../parse';
 import type { SourceStylesheet } from '../parse/languages';
 import { composeOrigins, type TextOrigin } from '../parse/text-edits';
@@ -110,7 +110,7 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     const error = module.diagnostics.find((diagnostic) => diagnostic.severity === 'error');
     if (error !== undefined) {
       // Parse already checked the authored text, so this is lowered code.
-      throw CompileError.at(`after lowering TypeScript: ${error.message}`, input.path, source, error.start);
+      throw CompileError.at(compilerBug(`lowering TypeScript wrote code that doesn't parse (${error.message})`), input.path, source, error.start);
     }
     // Ambient imports are appended, so they move no offset (`ambient.ts`).
     const origin = composeOrigins(required.origin, input.origin);

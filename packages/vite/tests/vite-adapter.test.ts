@@ -224,7 +224,7 @@ describe('Vite 8 adapter', () => {
       logLevel: 'silent',
       plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'src/server.ts', server: 'server' })],
       build: { write: false, minify: false, rolldownOptions: { input: resolve(root, 'src/main.ts') } },
-    })).rejects.toThrow(/server-only/);
+    })).rejects.toThrow(/Browser code imports '\.\.\/server\/[^']*', which is in the server-only folder/);
   }, 30_000);
 
   it('rejects runtime #server imports from the client graph', async () => {
@@ -263,7 +263,7 @@ describe('Vite 8 adapter', () => {
         minify: false,
         rolldownOptions: { input: resolve(temporarySource, 'main.ts') },
       },
-    })).rejects.toThrow(/'#server\/database' is server-only/);
+    })).rejects.toThrow(/auwla: Browser code imports '#server\/database' \(/);
   }, 30_000);
 
   it('maps a dev module back to its authored file, which the browser finds beside it', async () => {
@@ -444,7 +444,7 @@ describe('Vite 8 adapter', () => {
     });
 
     await expect(server.environments.client.transformRequest('/src/App.tsx'))
-      .rejects.toThrow(/no file at this entry/);
+      .rejects.toThrow(/auwla: The entry file '[^']*missing.ts' doesn't exist/);
   });
 
   it('recompiles edits and emits an HMR update without a page reload', async () => {

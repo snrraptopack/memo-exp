@@ -4,6 +4,7 @@ import { maskMarkup } from '../masks';
 import { closeChildString, closeTextInterpolation } from '../repairs';
 import { assemble, copied, generated, replaceRange, type Piece } from '../source';
 import type { ChildReplacement, Markup, MarkupContext } from './context';
+import { MESSAGES } from '../messages';
 
 export interface Substitution {
   /** The authored offset of the matching `}`. */
@@ -39,7 +40,7 @@ export function readSubstitution(
         // Preserve `${}` in the checking view so TypeScript can offer scope
         // completion at its empty expression. Production parsing stays strict.
         if (index === 0 && !context.checking) {
-          context.error('JPX1013', '`{}` inserts nothing: put a value inside, or write `\\{` for a literal brace', open, open + 1);
+          context.error(MESSAGES.emptyInterpolation(), open, open + 1);
         }
         const pieces = replaceRange(context.source, start, position, nested);
         // A missing closer can make host recovery borrow the component's `}`
@@ -70,8 +71,7 @@ export function readSubstitution(
         closes.pop();
       }
     }
-    context.error('JPX1012', 'This `{` starts an inserted value but has no matching `}`; close it, or write `\\{` for a literal brace',
-      open, open + 1, closeTextInterpolation(context.source, open, quote));
+    context.error(MESSAGES.unclosedInterpolation(), open, open + 1, closeTextInterpolation(context.source, open, quote));
   }
 }
 
@@ -86,9 +86,7 @@ function expectOneExpression(context: MarkupContext, open: number, close: number
   if (context.checking || code.trim() === '' || !hasError(childExpression(code).diagnostics)) {
     return;
   }
-  context.error('JPX1014',
-    '`{...}` in a quoted string inserts one value, and this is not one expression; write `\\{` for a literal brace',
-    open, close + 1);
+  context.error(MESSAGES.notOneExpression(), open, close + 1);
 }
 
 /** Copy host string escapes verbatim; escape only raw backticks for the template. */
@@ -157,7 +155,7 @@ export function interpolatedText(
   }
 
   if (hasSubstitution) {
-    context.error('JPX1003', 'Unterminated child string or template', start, start + 1,
+    context.error(MESSAGES.unterminatedChildString(), start, start + 1,
       closeChildString(source, start));
   }
   return null;

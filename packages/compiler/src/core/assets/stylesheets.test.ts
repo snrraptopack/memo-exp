@@ -15,7 +15,7 @@ const language: SourceLanguage = {
         render(resolve) {
           if (sheet.use === undefined) return sheet.css;
           const dependency = resolve(sheet.use, path);
-          if (dependency === undefined) throw new CompileError('missing style source', path, 1, 1);
+          if (dependency === undefined) throw new CompileError({ what: 'missing style source', why: 'the test sheet names one', fix: 'add it', code: 'TEST' }, path, 1, 1);
           return sheet.css + (JSON.parse(dependency.text) as Sheet).css;
         },
       },

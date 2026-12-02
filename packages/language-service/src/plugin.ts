@@ -170,7 +170,8 @@ function compilerDiagnostic(
     category: typescript.DiagnosticCategory.Error,
     code: diagnosticCodes.compiler,
     source: diagnosticSource,
-    messageText: diagnostic.message,
+    // What, why and how to fix; then the code to look up, as `.auwla` diagnostics end.
+    messageText: diagnostic.code === undefined ? diagnostic.message : `${diagnostic.message}\n[${diagnostic.code}]`,
   };
 }
 

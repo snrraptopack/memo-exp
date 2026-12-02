@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject, fileSystemHost, packageLibrary } from '..';
 import { parseArguments, run } from '../cli';
+import type { CompileError } from '../../core/diagnostics';
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-package-')));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -68,14 +69,36 @@ describe('packaging', () => {
   });
 
   it.each([
-    ['a dependency it does not list', { 'src/index.ts': `export { x } from 'not-listed';` }, /not listed/],
-    ['a file that does not exist', { 'src/index.ts': `export { x } from './missing';` }, /does not exist/],
-    ['an import only this project understands', { 'src/index.ts': `export { x } from '#local';` }, /relative import/],
-    ['compiled output options', { '.lib.config.ts': `export default { entry: './src/index.ts', source: true, minify: false };` }, /compiled output/],
-    ['a config without source: true', { '.lib.config.ts': `export default { entry: './src/index.ts' };` }, /add source: true/],
-  ])('stops at %s', async (_name, files, message) => {
+    ['a dependency it does not list', { 'src/index.ts': `export { x } from 'not-listed';` },
+      "This module imports 'not-listed', but 'not-listed' isn't in the package's dependencies", 'AW-K002'],
+    ['a file that does not exist', { 'src/index.ts': `export { x } from './missing';` },
+      "This module imports './missing', which doesn't exist", 'AW-K002'],
+    ['an import only this project understands', { 'src/index.ts': `export { x } from '#local';` },
+      "This module imports '#local', which only this project understands", 'AW-K002'],
+    ['compiled output options', { '.lib.config.ts': `export default { entry: './src/index.ts', source: true, minify: false };` },
+      'The package config sets `minify`, which only applies to compiled output', 'AW-K001'],
+    ['a config without source: true', { '.lib.config.ts': `export default { entry: './src/index.ts' };` },
+      "The package config doesn't have `source: true`", 'AW-K001'],
+    ['metadata it writes itself', { '.lib.config.ts': `export default { entry: './src/index.ts', source: true, package: { exports: {} } };` },
+      'The package config\'s `package` sets `exports`, which `auwla package` writes itself', 'AW-K001'],
+    ['an output folder outside the package', { '.lib.config.ts': `export default { entry: './src/index.ts', source: true, outDir: '../out' };` },
+      "The package config's `outDir` '../out' isn't a folder of its own inside the package", 'AW-K001'],
+  ])('stops at %s', async (_name, files, what, code) => {
     const author = folder({ ...AUTHOR, ...files });
-    await expect(packageLibrary({ root: author, log: quiet })).rejects.toThrow(message);
+    const error = await packageLibrary({ root: author, log: quiet }).then(() => null, (thrown: CompileError) => thrown);
+    expect(error?.message).toStartWith(`auwla: ${what} (`);
+    expect(error?.message).toContain('\nWhy: ');
+    expect(error?.code).toBe(code);
+  });
+
+  it('quotes the import a published module cannot have', async () => {
+    const author = folder({ ...AUTHOR, 'src/index.ts': `export { x } from './missing';` });
+    await expect(packageLibrary({ root: author, log: quiet })).rejects.toThrow([
+      `auwla: This module imports './missing', which doesn't exist (${join(author, 'src', 'index.ts')}:1:19)`,
+      '',
+      "  1 | export { x } from './missing';",
+      '    |                   ^^^^^^^^^^^',
+    ].join('\n'));
   });
 });
 
@@ -91,5 +114,13 @@ describe('cli.ts package', () => {
     expect(await run(command, (line) => lines.push(line))).toBe(0);
     expect(lines.join('\n')).toContain('packaged kit (2 public entries)');
     expect(existsSync(join(author, 'dist', 'package.json'))).toBe(true);
+  });
+
+  it('prints why a package cannot be published, and fails', async () => {
+    const author = folder({ ...AUTHOR, 'src/index.ts': `export { x } from 'not-listed';` });
+    const lines: string[] = [];
+    expect(await run({ name: 'package', root: author }, (line) => lines.push(line))).toBe(1);
+    expect(lines.join('\n')).toStartWith("auwla: This module imports 'not-listed', but 'not-listed' isn't in the package's dependencies");
+    expect(lines.join('\n')).toEndWith('[AW-K002] docs-next/reference/errors.md#aw-k002');
   });
 });

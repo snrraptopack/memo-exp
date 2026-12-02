@@ -1,4 +1,4 @@
-import { CompileError, inspectMarkup, type MarkupOwnership } from '@auwla/compiler/analysis';
+import { CompileError, inspectMarkup, type Explanation, type MarkupOwnership } from '@auwla/compiler/analysis';
 import type { StyleBlock } from '../blocks';
 import { assemble, insertGenerated, nearestAuthoredOffset, type Piece } from '../../source';
 
@@ -20,7 +20,7 @@ function attributeFor(filename: string, owner: string): string {
 /** Share the compiler's native-element and component-boundary facts, never its emitter. */
 export function markStyles(
   pieces: readonly Piece[], blocks: readonly StyleBlock[], filename: string,
-  report: (message: string, authoredOffset: number) => never,
+  report: (explanation: Explanation, authoredOffset: number) => never,
 ) {
   const local = blocks.filter((block) => !block.global && block.id === undefined);
   const attributes = new Map<StyleBlock, string>();
@@ -37,10 +37,10 @@ export function markStyles(
       throw error;
     }
     // A slot/type lowering error is located in normalized TSX, not in the file
-    // the author sees. Preserve its reason and map that position before reporting.
+    // the author sees. Keep its explanation and map that position before reporting.
     const lines = output.code.split('\n');
     const lineStart = lines.slice(0, error.line - 1).reduce((length, line) => length + line.length + 1, 0);
-    report(error.reason, nearestAuthoredOffset(output.mappings, lineStart + error.column - 1));
+    report(error.explanation, nearestAuthoredOffset(output.mappings, lineStart + error.column - 1));
   }
   const authoredStarts = ownership.functions.map((fn) => nearestAuthoredOffset(output.mappings, fn.range[0]));
   const styled = new Map<number, string>();

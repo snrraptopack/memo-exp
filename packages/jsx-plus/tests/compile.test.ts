@@ -160,7 +160,7 @@ it('reports a compiler error found after parsing at its authored .auwla position
   expect(caught).toBeInstanceOf(CompileError);
   const error = caught as CompileError;
   expect(error.path).toBe('./App.auwla');
-  expect(error.message).toContain('POST action');
+  expect(error.message).toContain('`$fetch` sends a POST request while the component is being set up (./App.auwla:2:');
   expect(error.message).not.toContain('.tsx');
 
   // The same program as its normalized TSX: the compiler reports the error at `$fetch` there.

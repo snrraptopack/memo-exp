@@ -1,6 +1,7 @@
 import { string } from 'css-tree';
 import { CompletionItemKind, type CompletionList } from 'vscode-css-languageservice';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { formatReason } from '@auwla/compiler/analysis';
 import { JsxPlusError } from '../../diagnostics';
 import { readStyleBlocks, type StyleBlock } from '../blocks';
 import { readStyleUses, styleChunks, type StyleUse, type StyleUseProblem } from '../uses';
@@ -146,13 +147,16 @@ export function createCssSourceWorkspace(host: CssSourceHost) {
     const useProblems: CssUseProblem[] = [];
     function report(problem: StyleUseProblem): void {
       const call = modules.get(problem.filename)?.calls.find((item) => item.start === problem.start);
-      const argument = problem.message.startsWith('No named style') ? call?.id
-        : problem.message.startsWith('Cross-file @use cannot resolve') ? call?.path : undefined;
+      // A missing style is marked at its id, a module that can't be found at its path
+      // (`CSS_MESSAGES.missingNamedStyle`, `CSS_MESSAGES.unresolvedUse`).
+      const { what } = problem.explanation;
+      const argument = what.includes(' has no named style ') ? call?.id
+        : what.startsWith('`@use` names ') ? call?.path : undefined;
       const start = argument?.start ?? problem.start;
       const end = argument?.end ?? problem.end;
       const target = call?.path === undefined ? undefined : edges.get(problem.filename)?.get(call.path.value);
       const failure = target?.failure ?? (target?.uri === undefined ? undefined : readFailures.get(target.uri));
-      const message = failure === undefined ? problem.message : `${problem.message}: ${failure}`;
+      const message = formatReason(failure === undefined ? problem.explanation : { ...problem.explanation, what: `${what}: ${failure}` });
       if (problem.filename === uri) {
         useProblems.push({ message, start, end });
         return;

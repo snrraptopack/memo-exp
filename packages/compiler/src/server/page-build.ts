@@ -19,7 +19,7 @@
  */
 import { walk, parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { CompileError, locate } from '../core/diagnostics';
+import { CompileError, codeFrame, locate } from '../core/diagnostics';
 import { stylesheetResolver } from '../core/assets/stylesheets';
 import { languageExtensions, languageOf, moduleText, type SourceLanguage, type SourceStylesheet } from '../core/parse/languages';
 import { importCandidates, isStylesheet, relativeModule } from '../core/resolve/imports';
@@ -64,6 +64,8 @@ export interface PagePackage {
   readonly specifier: string;
   readonly line: number;
   readonly column: number;
+  /** The import's line quoted, for the warning (`application.ts`, `pageWarnings`). */
+  readonly frame?: string | undefined;
 }
 
 export interface PageBuildContext {
@@ -88,7 +90,17 @@ export async function modulePages(context: PageBuildContext, path: string, text:
     ownLanguage ? { text, origin: tsx.origin } : undefined);
   if (extraction === null) {
     if (!hasMarkup) return null;
-    throw new CompileError('JSX in a server function must be returned through the imported page() helper', path);
+    const explanation = {
+      what: 'This server function module has markup that isn\'t inside `page(…)`',
+      why: 'A server function sends data, and markup becomes a page only through `page()`, which renders it on the server and sends the browser just what it needs.',
+      fix: 'Return the markup wrapped in `page(…)`, imported from your `define` module.',
+      example: { before: 'return <Board items={items} />;', after: 'return page(<Board items={items} />);' },
+      code: 'AW-S005',
+    };
+    const jsx = firstJsx(tsx.text);
+    throw jsx === undefined
+      ? new CompileError(explanation, path)
+      : CompileError.at(explanation, path, text, tsx.origin.original(jsx));
   }
 
   // The handler module's own `<style>` blocks style the JSX it wrote, which moved into the page.
@@ -291,7 +303,8 @@ async function reachableSources(context: PageBuildContext, start: string, startT
           set.external = true;
           continue;
         }
-        set.packages.push({ path, specifier, ...parsed.at(statement.start) });
+        const place = parsed.at(statement.start);
+        set.packages.push({ path, specifier, ...place, frame: codeFrame(text, place.line, place.column, 1) });
         if (packageMayChangePage(program, statement)) set.external = true;
         continue;
       }
@@ -453,4 +466,17 @@ function hash(text: string): string {
     b = Math.imul(b ^ code, 0x5bd1e995) >>> 0;
   }
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/** The offset of the first JSX element or fragment in `text`, for an error about markup. */
+function firstJsx(text: string): number | undefined {
+  const { program } = parse(text, { lang: 'tsx', sourceType: 'module' });
+  let found: number | undefined;
+  walk(program, {
+    enter(node, context) {
+      if (found !== undefined) { context.stop(); return; }
+      if (is.JSXElement(node) || is.JSXFragment(node)) found = node.start;
+    },
+  });
+  return found;
 }

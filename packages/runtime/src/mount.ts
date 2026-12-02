@@ -87,8 +87,12 @@ export function mount(
   }
   const hydrate = hydrationRuntimeBridge().hydrate;
   if (hydrate === undefined) {
+    // The shape of every compiler message (`compiler/src/core/diagnostics.ts`).
     console.warn(
-      "auwla: server markup found but the hydration runtime is not installed; add `import '@auwla/runtime/hydrate'` to the client entry to adopt it. Falling back to a fresh client mount.",
+      'auwla: warning: The page has HTML rendered by the server, but the client entry can\'t adopt it\n\n'
+        + 'Why: Adopting server HTML needs the hydration runtime, which this entry doesn\'t import, so the page is rendered again in the browser.\n'
+        + "Fix: Import the hydration runtime in the client entry, before `mount`: `import '@auwla/runtime/hydrate';`\n\n"
+        + '[AW-W004] docs-next/reference/errors.md#aw-w004',
     );
     host.innerHTML = '';
     return createApplication(host, definition);

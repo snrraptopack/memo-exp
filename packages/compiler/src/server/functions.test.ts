@@ -150,39 +150,67 @@ describe('server functions', () => {
     expect(serverFunctionModuleName('./server/functions/a b/c.ts')).toBe('a%20b/c');
     expect(serverFunctionModuleName('server/functions/_middleware.ts')).toBe('_middleware');
     expect(serverFunctionModuleName('./backend/functions/x.ts', 'backend/functions')).toBe('x');
-    expect(() => serverFunctionModuleName('./src/x.ts')).toThrow("is outside 'server/functions/'");
+    expect(() => serverFunctionModuleName('./src/x.ts')).toThrow("auwla: './src/x.ts' is treated as a server function module, but it isn't inside 'server/functions/' (./src/x.ts)");
   });
 
-  const ERRORS: Array<[string, string]> = [
-    ['export const helper = 1;', "export 'helper' must be created by define.function()"],
-    ['export default define.function({ async get() {} });', 'default exports cannot cross the client boundary'],
-    ["export { a } from './a';", 're-export server functions through a local named binding'],
-    ['export const a = define.function({ get() { return 1; } });', "'a' handler must be async"],
-    ['export const a = define.function({ async get() {}, async post() {} });', 'exactly one HTTP method'],
-    ['export const a = define.function({ async fetch() {} });', "unsupported define.function() field 'fetch'"],
-    ['export const a = define.function({ ...base });', 'fields must be explicit'],
-    ['export const a = define.function(options);', 'requires an inline object definition'],
-    ['export const a = define.function({ get: handler });', "'get' requires an inline handler"],
-    ['export const a = define.function({ async get(_c, { id }) {} });', 'parameters must be named identifiers'],
-    ['export const a = define.function({ async get(_c, ids: { id: string }) {} });', "parameter 'ids' must use one string, number, or boolean query type"],
-    ['export const a = define.function({ input: s, async get(_c, a, b) {} });', 'at most one schema-owned input'],
-    ['export const a = define.function({ live: true, async post() {} });', 'live requires an ordinary GET'],
-    ["export const a = define.function({ async get() {}, refresh: '30s' });", 'refresh needs a live GET'],
-    ["export const a = define.function({ async websocket() {}, live: () => ['a'], refresh: '30s' });", 'refresh needs a live GET'],
+  const ERRORS: Array<[string, string, string]> = [
+    ['export const helper = 1;', "This server function module exports `helper`, which isn't made by `define.function()` (server/functions/bad.ts:1:14)", 'AW-S003'],
+    ['export default define.function({ async get() {} });', 'This server function module has a default export (server/functions/bad.ts:1:1)', 'AW-S003'],
+    ["export { a } from './a';", 'This server function module re-exports from another module (server/functions/bad.ts:1:1)', 'AW-S003'],
+    ['export const a = define.function({ get() { return 1; } });', "The `get` handler of `a` isn't `async` (server/functions/bad.ts:1:36)", 'AW-S003'],
+    ['export const a = define.function({ async get() {}, async post() {} });', 'The definition of `a` has a second handler, `post`, after `get` (server/functions/bad.ts:1:52)', 'AW-S011'],
+    ['export const a = define.function({ async fetch() {} });', "The definition of `a` has a field `fetch`, which `define.function()` doesn't know (server/functions/bad.ts:1:36)", 'AW-S011'],
+    ['export const a = define.function({ ...base });', 'The definition of `a` has a spread (`...`) (server/functions/bad.ts:1:36)', 'AW-S011'],
+    ['export const a = define.function(options);', '`define.function()` for `a` is given its definition by name, not written in the call (server/functions/bad.ts:1:34)', 'AW-S011'],
+    ['export const a = define.function({ async get() {} }, 2);', '`define.function()` for `a` is called with 2 arguments (server/functions/bad.ts:1:54)', 'AW-S011'],
+    ['export const a = define.function({ get: handler });', 'The `get` handler of `a` is given by name, not written in the definition (server/functions/bad.ts:1:36)', 'AW-S011'],
+    ['export const a = define.function({ async get(_c, { id }) {} });', 'A parameter of the `get` handler is destructured (server/functions/bad.ts:1:50)', 'AW-S013'],
+    ['export const a = define.function({ async get(_c, ids: { id: string }) {} });', "The `get` parameter `ids` has a type that isn't a string, number or boolean (server/functions/bad.ts:1:50)", 'AW-S013'],
+    ['export const a = define.function({ input: s, async get(_c, a, b) {} });', 'The `get` handler takes more than one argument after its context, and the definition has an `input` schema (server/functions/bad.ts:1:55)', 'AW-S013'],
+    ['export const a = define.function({ live: true, async post() {} });', '`a` has `live` on a POST handler (server/functions/bad.ts:1:36)', 'AW-S011'],
+    ["export const a = define.function({ live: () => ['a'], async get() {}, updates: () => ['b'] });", '`a` has both `live` and `updates` (server/functions/bad.ts:1:71)', 'AW-S011'],
+    ['export const a = define.function({ async websocket() {} });', 'The `websocket` server function `a` has no `live` key (server/functions/bad.ts:1:36)', 'AW-S011'],
+    ["export const a = define.function({ async get() {}, refresh: '30s' });", '`a` has `refresh` without being a live GET (server/functions/bad.ts:1:52)', 'AW-S011'],
+    ["export const a = define.function({ async websocket() {}, live: () => ['a'], refresh: '30s' });", '`a` has `refresh` without being a live GET (server/functions/bad.ts:1:77)', 'AW-S011'],
     ["export const a = define.function({ live: () => ['a'], refresh: (last) => '5s', async get(_c) {} });",
-      "move 'refresh' after 'get'"],
+      '`refresh` is written before `get` in the definition of `a` (server/functions/bad.ts:1:55)', 'AW-S014'],
     ["export const a = define.function({ input: s, live: (c, input) => ['a'], refresh: (last) => '5s', async get(_c, input) {} });",
-      "move 'refresh' after 'get'"],
+      '`refresh` is written before `get` in the definition of `a` (server/functions/bad.ts:1:73)', 'AW-S014'],
     ["export const a = define.function({ live: (c, id) => ['a', id], async get(_c, id: string) {} });",
-      "move 'live' after 'get'"],
+      '`live` is written before `get` in the definition of `a` (server/functions/bad.ts:1:36)', 'AW-S014'],
     ["export const a = define.function({ updates: (c, id) => ['a', id], async post(_c, id: string) {} });",
-      "move 'updates' after 'post'"],
+      '`updates` is written before `post` in the definition of `a` (server/functions/bad.ts:1:36)', 'AW-S014'],
   ];
-  for (const [source, message] of ERRORS) {
-    it(`report ${message}`, () => {
-      expect(() => analyzeServerFunctions('server/functions/bad.ts', source)).toThrow(message);
+  for (const [source, what, code] of ERRORS) {
+    it(`report: ${what}`, () => {
+      let message = '';
+      try {
+        analyzeServerFunctions('server/functions/bad.ts', source);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toStartWith(`auwla: ${what}\n`);
+      expect(message).toContain('\nWhy: ');
+      expect(message).toContain('\nFix: ');
+      expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
     });
   }
+
+  it('report a mistake with the line quoted and a before and after', () => {
+    expect(() => analyzeServerFunctions('server/functions/bad.ts', 'export const a = define.function({ get() { return 1; } });')).toThrow([
+      "auwla: The `get` handler of `a` isn't `async` (server/functions/bad.ts:1:36)",
+      '',
+      '  1 | export const a = define.function({ get() { return 1; } });',
+      '    |                                    ^^^^^^^^^^^^^^^^^^^',
+      '',
+      "Why: The browser waits for a server function's answer over the network, so the handler is written as an `async` function the server can wait on too.",
+      'Fix: Mark the handler `async`.',
+      '  Before:  get(context) { … }',
+      '  After:   async get(context) { … }',
+      '',
+      '[AW-S003] docs-next/reference/errors.md#aw-s003',
+    ].join('\n'));
+  });
 
   // TypeScript types these correctly in any order (packages/server/tests/define.types.ts).
   it('accept live and updates before the handler when their arguments already have types', () => {
@@ -207,6 +235,6 @@ describe('server functions', () => {
   it('report a name two modules export, as the barrel is flat', () => {
     const one = analyzeServerFunctions('server/functions/one.ts', 'export const same = define.function({ async get() {} });');
     const two = analyzeServerFunctions('server/functions/two.ts', 'export const same = define.function({ async get() {} });');
-    expect(() => serverFunctionDeclarations([one, two], (id) => id)).toThrow("'same' is exported by both");
+    expect(() => serverFunctionDeclarations([one, two], (id) => id)).toThrow("auwla: Two server functions are named `same`: in 'server/functions/one.ts' and in 'server/functions/two.ts' (server/functions/two.ts)");
   });
 });

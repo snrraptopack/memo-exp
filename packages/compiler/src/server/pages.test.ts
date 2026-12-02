@@ -100,17 +100,28 @@ describe('server page extraction', () => {
   });
 
   it('rejects other arguments, an escaping page and nested or local component tags', () => {
-    for (const body of [`page('html')`, 'page(<p/>, {})', 'page()']) {
+    const cases: Array<[string, string, string]> = [
+      [`page('html')`, '`page(…)` is given something other than markup', 'AW-S006'],
+      ['page(<p/>, {})', '`page(…)` is called with 2 arguments', 'AW-S006'],
+      ['page()', '`page()` is called with no markup', 'AW-S006'],
+    ];
+    for (const [body, what, code] of cases) {
       expect(() => extract(`import {page} from '@auwla/server';export async function make(){return ${body};}`))
-        .toThrow('requires one JSX element or fragment');
+        .toThrow(`auwla: ${what} (./server/functions/board.tsx:1:72)`);
+      expect(() => extract(`import {page} from '@auwla/server';export async function make(){return ${body};}`))
+        .toThrow(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
     }
     expect(() => extract(`import {page} from '@auwla/server';
-      const other=page;export async function make(){return page(<p/>);}`)).toThrow('cannot escape');
-    expect(() => extract(`import {page} from '@auwla/server';const other=page;`)).toThrow('cannot escape');
+      const other=page;export async function make(){return page(<p/>);}`))
+      .toThrow('auwla: `page` is used here as a value instead of being called (./server/functions/board.tsx:2:19)');
+    expect(() => extract(`import {page} from '@auwla/server';const other=page;`))
+      .toThrow('auwla: `page` is used here as a value instead of being called (./server/functions/board.tsx:1:48)');
     expect(() => extract(`import {page} from '@auwla/server';
-      export async function make(){return page(<div>{page(<p/>)}</div>);}`)).toThrow('nested page()');
+      export async function make(){return page(<div>{page(<p/>)}</div>);}`))
+      .toThrow('auwla: `page(…)` is called inside the markup of another `page(…)` (./server/functions/board.tsx:2:54)');
     expect(() => extract(`import {page} from '@auwla/server';
-      function Local(){return <p/>;}export async function make(){return page(<Local/>);}`)).toThrow('must currently be imported');
+      function Local(){return <p/>;}export async function make(){return page(<Local/>);}`))
+      .toThrow('auwla: The page uses <Local>, which is declared in this server function module (./server/functions/board.tsx:2:79)');
   });
 });
 

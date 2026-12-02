@@ -61,7 +61,7 @@ it('preserves comments, repeated conditions, custom properties and escaped selec
   expect(result).toContain(String.raw`.card.café:\62 efore{--space:8px;}`);
   expect(result.indexOf('--space:8px')).toBeLessThan(result.indexOf('--space:12px'));
   expect(() => normalize(String.raw`<style global>@\6b eyframes fade { from { opacity:1 @.loading:0; } }</style>`))
-    .toThrow('outside keyframes');
+    .toThrow("auwla: These conditions aren't in a style rule (./App.auwla:1:53)");
 });
 
 it('keeps one useful error while a condition header is incomplete', () => {
@@ -75,7 +75,7 @@ it('keeps one useful error while a condition header is incomplete', () => {
 
 it('rejects an unknown priority instead of turning it into !important', () => {
   expect(() => normalize('<style global>.a { padding:4px @.loading:30px !foo; }</style>'))
-    .toThrow('Only a final !important');
+    .toThrow('auwla: This conditional declaration has a `!` that isn\'t a final `!important` (./App.auwla:1:46)');
 });
 
 it('keeps current-source CSS checking available through typed condition prefixes', () => {

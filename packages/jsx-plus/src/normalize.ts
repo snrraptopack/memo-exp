@@ -17,9 +17,10 @@ import { firstError, isMarkupOpening, parseModule } from './host';
 import { maskMarkup } from './masks';
 import type { NormalizedSource } from './model';
 import { assemble, generated, nearestAuthoredOffset, replaceRange } from './source';
-import { JsxPlusError } from './diagnostics';
+import { hostSyntax, JsxPlusError } from './diagnostics';
 import { MarkupContext, type Markup } from './markup/context';
-import { separateSibling, SIBLING_SEPARATOR, SIBLING_SPACE } from './markup/children';
+import { separateSibling, SIBLING_SPACE } from './markup/children';
+import { MESSAGES } from './messages';
 import { readElement } from './markup/element';
 import { readStyleBlocks } from './styles/blocks';
 import { markStyles } from './styles/scopes/markers';
@@ -94,7 +95,7 @@ function reportJoinedSibling(context: MarkupContext, failedAt: number): void {
       reached = error.range[0] - 1;
     }
     if (reached > failedAt) {
-      context.error('JPX1005', SIBLING_SEPARATOR, sibling.position, sibling.openingEnd, separateSibling(sibling.position));
+      context.error(MESSAGES.siblingSeparator(), sibling.position, sibling.openingEnd, separateSibling(sibling.position));
     }
   }
 }
@@ -117,7 +118,7 @@ function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles 
   if (validateHost) {
     const problem = firstError(parseModule(output.code).diagnostics);
     if (problem !== undefined) {
-      context.error('HOST', problem.message, nearestAuthoredOffset(output.mappings, problem.start));
+      context.error(hostSyntax(problem.message, problem.help), nearestAuthoredOffset(output.mappings, problem.start));
     }
   }
 
@@ -126,7 +127,7 @@ function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles 
   if (!validateHost) {
     stylesheet = styles.blocks.map((block) => source.slice(block.bodyStart, block.bodyEnd)).join('\n');
   } else {
-    const marked = markStyles(pieces, styles.blocks, filename, (message, offset) => context.error('HOST', message, offset));
+    const marked = markStyles(pieces, styles.blocks, filename, (explanation, offset) => context.error(explanation, offset));
     output = assemble(marked.pieces);
     const recipe = stylesheetRecipe(source, filename, styles.blocks, marked.attributes);
     if (deferStyles && recipe.dependencies.length > 0) {

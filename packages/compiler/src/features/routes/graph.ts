@@ -11,7 +11,7 @@
  * constants. Only a component rendered in several contexts learns its context at run time, from
  * the hidden prop `route:context` its callers pass (`lower.ts`).
  */
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { FunctionNode } from '../../core/resolve/functions';
 import type { Node } from 'yuku';
 import { pathOf } from '../../core/syntax';
@@ -69,7 +69,14 @@ export function buildRouteGraph(modules: readonly ModuleRoutes[]): RouteGraph {
   /** Instantiate `fn`'s routes in `context`, then the routed components it calls. */
   const expand = (fn: FunctionNode, context: string | undefined, chain: readonly FunctionNode[], at: Located): void => {
     if (chain.includes(fn)) {
-      throw located(`a component that renders routes cannot render itself: ${[...chain, fn].map((entry) => nameOf(entry, templatesOf, callsOf)).join(' → ')}`, at);
+      const cycle = [...chain, fn].map((entry) => nameOf(entry, templatesOf, callsOf)).join(' → ');
+      throw located({
+        what: `A component with routes renders itself: ${cycle}`,
+        why: 'Each route is added to the path of the routes around it, so a component that renders itself '
+          + 'inside its own route would have routes nested without end.',
+        fix: 'Render the component once from outside, or move the repeated part into a component without routes.',
+        code: 'AW-R002',
+      }, at);
     }
     const seen = contexts.get(fn) ?? [];
     if (seen.includes(context)) return;
@@ -143,8 +150,13 @@ function attachPreparations(
       const orphan = own[0]!;
       const name = componentName(orphan.module, component);
       throw CompileError.at(
-        `auwla: $routed in component '${name}' is never prepared because the component is not attached to a route; `
-          + `declare its route region with the route attribute (for example <${name} route="/path" />) or remove the preparation`,
+        {
+          what: `<${name}> calls \`$routed\`, but no route shows <${name}>`,
+          why: '`$routed` runs when its route is visited, before the page shows, so in a component no route shows it would never run.',
+          fix: `Give <${name}> a route where it is used, or remove the \`$routed\` call.`,
+          example: { before: `<${name} />`, after: `<${name} route="/path" />` },
+          code: 'AW-R003',
+        },
         pathOf(orphan.module), orphan.module.source, orphan.call.start,
       );
     }
@@ -160,13 +172,24 @@ function instantiate(template: RouteTemplate, context: string | undefined, paren
   }
 
   if (isCatchAll(parent.fullPattern)) {
-    throw located(`catch-all route '${parent.fullPattern}' cannot have child routes`, template.attribute, template.module);
+    throw located({
+      what: `The route '${template.pattern}' is inside '${parent.fullPattern}', which ends in '*'`,
+      why: '\'*\' matches the whole rest of the path, so no path is left for a route inside it to match.',
+      fix: 'Move the inner route out beside the \'*\' route, or end the outer route in a named part such as \':section\'.',
+      code: 'AW-R004',
+    }, template.attribute, template.module);
   }
   const inherited = new Set(parameterNames(parent.fullPattern));
   const joined = joinPatterns(parent.fullPattern, template.pattern);
   for (const name of parameterNames(template.pattern)) {
     if (inherited.has(name)) {
-      throw located(`route '${joined}' shadows active parameter '${name}' (duplicate route parameter '${name}')`, template.attribute, template.module);
+      throw located({
+        what: `The route '${template.pattern}' uses ':${name}', which the route around it, '${parent.fullPattern}', already uses`,
+        why: `Inside the outer route the full path is '${joined}', and each parameter is one property of the route's params, so the inner ':${name}' would overwrite the outer one.`,
+        fix: 'Give the inner parameter its own name.',
+        example: { before: `route="${template.pattern}"`, after: `route="${template.pattern.replace(`:${name}`, `:${name}2`)}"` },
+        code: 'AW-R001',
+      }, template.attribute, template.module);
     }
   }
   const checked = checkPattern(joined);
@@ -192,8 +215,20 @@ function checkAmbiguity(instances: readonly RouteInstance[], byId: ReadonlyMap<s
     const others = bySignature.get(signature) ?? [];
     for (const other of others) {
       if (!contains(other, instance) && !contains(instance, other)) {
+        const same = other.fullPattern === instance.fullPattern;
         throw located(
-          `ambiguous routes '${other.fullPattern}' and '${instance.fullPattern}' share '${signature}'`,
+          {
+            what: same
+              ? `The route '${instance.fullPattern}' is declared twice`
+              : `The routes '${other.fullPattern}' and '${instance.fullPattern}' match the same paths`,
+            why: same
+              ? 'Every path it matches would have two pages to show, and the router can\'t choose between them.'
+              : `Parameter names don't change what a route matches, so both match '${signature}', and the router can't choose between them.`,
+            fix: same
+              ? 'Keep one of them, or nest one inside the other if it shows part of the same page.'
+              : 'Make the paths differ with a fixed part, such as \'/posts/:id\' and \'/posts/by-tag/:tag\', or keep one route and tell the cases apart in the page.',
+            code: 'AW-R005',
+          },
           instance.template.attribute,
           instance.template.module,
         );
@@ -230,11 +265,11 @@ function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> 
 /** Something with a place in a module, for a message. */
 type Located = RouteTemplate | RouteCall;
 
-function located(message: string, at: Located | Node, module?: Module): CompileError {
+function located(explanation: Explanation, at: Located | Node, module?: Module): CompileError {
   if ('element' in at && 'module' in at) {
-    return CompileError.at(message, pathOf(at.module), at.module.source, at.element.start);
+    return CompileError.at(explanation, pathOf(at.module), at.module.source, at.element.start);
   }
-  return CompileError.at(message, pathOf(module!), module!.source, (at as Node).start);
+  return CompileError.at(explanation, pathOf(module!), module!.source, (at as Node).start, (at as Node).end - (at as Node).start);
 }
 
 function nameOf(

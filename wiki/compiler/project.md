@@ -363,12 +363,17 @@ decides whether it owns a file by whether the build has output for it, never by 
 
 `.lib.config.ts` is read, never run (`project/packages/library-config.ts`): its default export is a
 literal object, optionally through `satisfies`, `as` or a `const`, and anything else is an error
-saying so. The old plugin ran a linked package's config through Vite; reading it needs no
+quoting the part that would have to run. The old plugin ran a linked package's config through Vite; reading it needs no
 TypeScript loader, works the same under every tool, and cannot run a dependency's code.
 `nativePackages(root)` lists the native packages before a build, for a bundler's configuration.
 An error in a linked package's public entries names the package as the app imports it
-(`linked package 'kit': entry './src/missing.ts' must be a source file of the package`), since it
-shows in the app's build, far from the package.
+(``In the linked package 'kit', the `entry` './src/missing.ts' isn't a source file of the package``),
+since it shows in the app's build, far from the package.
+
+Every packaging error is a `CompileError` in the shape of the compiler's other messages
+(`libraryError`), placed at the file the fix goes in: AW-K001 for a `.lib.config.ts` setting (at
+the config), AW-K002 for what the source imports or depends on (at the import, quoted), AW-K003 for
+declarations. The command lines print the message without a stack and exit 1.
 
 Packaging one is the project's too (`packageLibrary`, `project/packages/package.ts`): a native
 package ships source, so no bundler is involved. It copies the files the public entries reach,
@@ -552,6 +557,8 @@ last good one.
 | `project/diagnose.test.ts` | Nothing for a program that compiles; an error's module, place and message; a syntax error |
 | `project/stylesheets.ts` | The stylesheets a program imports, in the order a browser applies them |
 | `project/page.test.ts` | Stylesheet order, a static page written with its links, relative `src`, an interactive page and a CSS module left alone, shells it refuses |
+| `project/setup-errors.ts` | `SETUP_ERRORS`: mistakes in setting up a project (an empty `clientEntry`, `cloudflare()` without a server, a missing runtime), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P006) |
+| `project/setup-errors.test.ts` | Each setup error's first line, why, fix and code |
 | `project/bun.ts` | The Bun plugin |
 | `project/bun.test.ts` | Client: a companion output, a stylesheet, a compile error. Server: a built server rendering its page, a route reading `#server/` code, and a server function |
 | `project/cli.ts` | The command line: `check` and `build`, with or without a server, and `package` |

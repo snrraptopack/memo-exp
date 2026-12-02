@@ -4,7 +4,7 @@ import { serializeAnalysis } from './serialize';
 import type { CompileModulesOptions } from '../options';
 import type { CompilerAnalysis } from './model';
 
-export { CompileError } from '../core/diagnostics';
+export { CompileError, compilerBug, ERRORS_REFERENCE, formatReason, syntaxMistake, type Explanation } from '../core/diagnostics';
 export { inspectMarkup, type MarkupOwnership, type MarkupFunction, type NativeMarkup } from './markup';
 
 export type {

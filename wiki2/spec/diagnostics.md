@@ -19,12 +19,39 @@ type Diagnostic = {
 Ranges are authored UTF-16 `[start, end)` offsets, as in [ast.md](ast.md). Human
 display uses one-based line and column; CRLF is one line break. End-of-input may
 use a zero-width range `[source.length, source.length]` where appropriate.
-Messages should explain the problem and a local repair. Wording is not pinned
-by conformance fixtures; codes/severity/ranges are.
+Codes, severity and ranges are pinned by conformance fixtures; wording is not.
+A fixture's `message` is a substring of the message's first part.
+
+Every message takes the compiler's shape (`wiki/compiler/core.md`, "Messages"):
+an `Explanation` with **what** is wrong, naming the author's markup; **why** it
+isn't allowed, in one sentence; **how to fix** it, with a short before and after
+when the fix is code; and the code, a heading of `docs-next/reference/errors.md`.
+Printed, the place and the authored line follow the first part, marked across
+the diagnostic's range:
+
+```
+auwla: `</div>` closes <p>, which has a different name (./src/Card.auwla:3:5)
+
+  3 |     </div>
+    |     ^^^^^^
+
+Why: A closing tag closes the nearest open element, so its name has to match that element's.
+Fix: Write `</p>` here, or add the missing `<div>` opening tag earlier.
+  Before:  <p>…</div>
+  After:   <p>…</p>
+
+[JPX1001] docs-next/reference/errors.md#jpx1001
+```
+
+An editor shows the what, why and fix, then `[code]` on its own line, and marks
+the range itself. The wording is in `packages/jsx-plus/src/messages.ts` (markup)
+and `packages/jsx-plus/src/styles/messages.ts` (`<style>`).
 
 An implementation maps these through the existing diagnostic path. It does not
-replace all existing compiler diagnostics with new codes. Host parse/type errors
-retain their host diagnostics and are mapped back to authored locations.
+replace all existing compiler diagnostics with new codes. A host parse error in
+the TypeScript around the markup is AW-T001, the code the same mistake has in a
+`.tsx` file, with the host's own words in its first part, mapped back to the
+authored location. A failure inside the reader is AW-B001 (a compiler bug).
 
 ## Core draft codes (D-CODES)
 

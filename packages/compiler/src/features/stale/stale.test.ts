@@ -108,9 +108,10 @@ it('reports a derived value an unseen edit left out of date', async () => {
   await checksDone();
 
   expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toContain('`open` in App (./App.tsx) is out of date.');
-  expect(warnings[0]).toContain('It holds 2 items, but computing it again gives 1 item.');
-  expect(warnings[0]).toContain('Nothing it reads (`rows`) reported a change');
+  expect(warnings[0]).toStartWith('auwla: warning: `open` in App is out of date: it holds 2 items, but computing it again gives 1 item (./App.tsx)\n');
+  expect(warnings[0]).toContain('\nWhy: Nothing it reads (`rows`) reported a change');
+  expect(warnings[0]).toContain('\nFix: Make the edit in compiled code');
+  expect(warnings[0]).toEndWith('[AW-W005] docs-next/reference/errors.md#aw-w005');
   host.remove();
 });
 

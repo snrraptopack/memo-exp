@@ -18,7 +18,7 @@
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { unresolvedReferences } from '../../core/syntax';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { Module, Resolved } from '../../core/resolve';
 import { snapshotCalls } from '../../core/resolve/ambient';
 import { expression } from '../../core/emit/quote';
@@ -38,21 +38,43 @@ export function checkSnapshots(resolved: Resolved): void {
     const references = unresolvedReferences(module).filter((reference) => !reference.inTypePosition && reference.name === NAME);
     if (references.length === 0 || references.some((reference) => reference.isWrite)) continue;
 
-    const fail = (message: string, at: number): never => {
-      throw CompileError.at(message, entry.path, module.source, at);
+    const fail = (explanation: Explanation, at: number): never => {
+      throw CompileError.at(explanation, entry.path, module.source, at);
     };
     for (const reference of references) {
       const call = module.parentOf(reference.node);
       if (call === null || !is.CallExpression(call) || call.callee !== reference.node) {
-        fail('`$snapshot` must be called directly, as `const saved = $snapshot(value)`: the compiler replaces that call, and there is no `$snapshot` value at run time.', reference.node.start);
+        fail({
+          what: '`$snapshot` is used here as a value instead of being called',
+          why: 'The compiler replaces each `$snapshot(…)` call with its own code, so there is no `$snapshot` function to pass around.',
+          fix: 'Call it where the copy is declared.',
+          example: { before: 'const copy = $snapshot;', after: 'const saved = $snapshot(draft);' },
+          code: 'AW-E002',
+        }, reference.node.start);
       }
       const snapshot = call as CallNode;
       if (snapshot.arguments.length !== 1 || is.SpreadElement(snapshot.arguments[0]!)) {
-        fail('`$snapshot` takes exactly one value: `const saved = $snapshot(value)`.', snapshot.start);
+        fail({
+          what: snapshot.arguments.length === 0
+            ? '`$snapshot()` is called with no value'
+            : snapshot.arguments.length === 1
+              ? '`$snapshot(…)` is given a spread (`...`) instead of one value'
+              : '`$snapshot(…)` is called with more than one value',
+          why: 'It keeps a copy of one value as it is now, so it needs exactly that value.',
+          fix: 'Pass one value. For several, take a snapshot of each.',
+          example: { before: 'const saved = $snapshot(name, email);', after: 'const savedName = $snapshot(name);\nconst savedEmail = $snapshot(email);' },
+          code: 'AW-E002',
+        }, snapshot.start);
       }
       const declarator = module.parentOf(snapshot);
       if (declarator === null || !is.VariableDeclarator(declarator) || declarator.init !== snapshot) {
-        fail('`$snapshot(value)` must be the whole initializer of a declaration, as in `const saved = $snapshot(value)`: the value it takes once is kept in that binding.', snapshot.start);
+        fail({
+          what: '`$snapshot(…)` is called inside an expression',
+          why: 'The value it takes once is kept in the constant it initializes; inside a larger expression there is nowhere to keep it.',
+          fix: 'Declare the snapshot as a constant of its own, then use the constant.',
+          example: { before: 'send($snapshot(draft));', after: 'const saved = $snapshot(draft);\nsend(saved);' },
+          code: 'AW-E002',
+        }, snapshot.start);
       }
     }
   }

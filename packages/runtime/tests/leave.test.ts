@@ -150,7 +150,8 @@ it('removes the element and the rest of the range when a leave function throws',
     region.update();
     expect(failing.isConnected).toBe(false);
     expect(after.isConnected).toBe(false);
-    expect(String(logged.mock.calls[0]?.[0])).toContain('`leave` failed');
+    expect(String(logged.mock.calls[0]?.[0])).toStartWith('auwla: The `leave` of this <');
+    expect(String(logged.mock.calls[0]?.[0])).toEndWith('[AW-W003] docs-next/reference/errors.md#aw-w003');
   } finally {
     logged.mockRestore();
   }

@@ -31,7 +31,9 @@ describe('.auwla is built in', () => {
 
   it('reports a JSX+ error at its authored position', () => {
     expect(() => compileModules({ ...FILES, './App.auwla': 'export function App() { return <p>; }' }))
-      .toThrow('./App.auwla:1:32');
+      .toThrow('auwla: <p> is never closed (./App.auwla:1:32)');
+    expect(() => compileModules({ ...FILES, './App.auwla': 'export function App() { return <p>; }' }))
+      .toThrow('[JPX1002] docs-next/reference/errors.md#jpx1002');
   });
 
   it('another language is added before it, and one given for .auwla replaces it', () => {

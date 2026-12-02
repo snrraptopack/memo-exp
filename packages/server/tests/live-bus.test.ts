@@ -194,11 +194,13 @@ describe('bus messages', () => {
   });
 
   it('leaves out a key too long for one message, and says so', () => {
-    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    const logged = spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const messages = liveBusMessages('origin', [{ key: ['a'] }, { key: ['x'.repeat(LIVE_BUS_MESSAGE_LIMIT)] }, { key: ['b'] }]);
       expect(messages.flatMap((message) => (JSON.parse(message) as { keys: unknown[] }).keys)).toEqual([['a'], ['b']]);
-      expect(String(logged.mock.calls[0]?.[0])).toContain('too long');
+      const warning = String(logged.mock.calls[0]?.[0]);
+      expect(warning).toStartWith(`auwla: warning: The live key ["${'x'.repeat(78)}… is over 7,500 bytes, so its change reached only this instance\n\nWhy: `);
+      expect(warning).toEndWith('[AW-W007] docs-next/reference/errors.md#aw-w007');
     } finally {
       logged.mockRestore();
     }

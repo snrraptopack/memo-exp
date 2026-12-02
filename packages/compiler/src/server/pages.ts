@@ -22,7 +22,7 @@
  */
 import { walk, parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { CompileError } from '../core/diagnostics';
+import { CompileError, type Explanation } from '../core/diagnostics';
 import { identifierUses, type IdentifierUse } from '../core/resolve/identifier-uses';
 import { directoryOf, joinPath, relativeModule } from '../core/resolve/imports';
 import type { TextOrigin } from '../core/parse/text-edits';
@@ -108,6 +108,11 @@ export function extractPages(path: string, text: string, modulePath: string, isP
   }
   if (pageDeclarations.size === 0) return null;
 
+  /** An error at an offset of `text`, placed in the text the author wrote. */
+  const error = (explanation: Explanation, offset: number): CompileError => authored === undefined
+    ? CompileError.at(explanation, path, text, offset)
+    : CompileError.at(explanation, path, authored.text, authored.origin.original(offset));
+
   const uses = identifierUses(text, lang);
   const isPageReference = (use: IdentifierUse) => use.isReference && use.declaredAt.some((at) => pageDeclarations.has(at));
 
@@ -125,7 +130,13 @@ export function extractPages(path: string, text: string, modulePath: string, isP
   for (const use of uses) {
     if (!isPageReference(use)) continue;
     if (!calls.some((call) => call.callee.start === use.start)) {
-      throw new CompileError('page must be called directly with JSX; it cannot escape as a value', path);
+      throw error({
+        what: `\`${use.name}\` is used here as a value instead of being called`,
+        why: 'The compiler turns each `page(…)` call into a page rendered on the server, so it has to see the call and the markup in it.',
+        fix: 'Call it where the handler returns its markup.',
+        example: { before: `const render = ${use.name};\nreturn render(<Board />);`, after: `return ${use.name}(<Board />);` },
+        code: 'AW-S006',
+      }, use.start);
     }
   }
   if (calls.length === 0) return null;
@@ -148,10 +159,25 @@ export function extractPages(path: string, text: string, modulePath: string, isP
   for (const call of calls) {
     const input = call.arguments[0];
     if (call.arguments.length !== 1 || input === undefined || (!is.JSXElement(input) && !is.JSXFragment(input))) {
-      throw new CompileError('page() requires one JSX element or fragment', path);
+      throw error({
+        what: call.arguments.length === 1 ? '`page(…)` is given something other than markup'
+          : call.arguments.length === 0 ? '`page()` is called with no markup'
+          : `\`page(…)\` is called with ${call.arguments.length} arguments`,
+        why: 'The compiler renders the markup written in the call as the page, so it needs exactly that markup.',
+        fix: 'Pass one element or fragment, written in the call. To choose between pages, call `page(…)` in each branch.',
+        example: { before: 'return page(open ? <Board /> : <Closed />);', after: 'return open ? page(<Board />) : page(<Closed />);' },
+        code: 'AW-S006',
+      }, call.start);
     }
-    if (calls.some((other) => other !== call && other.start >= input.start && other.end <= input.end)) {
-      throw new CompileError('nested page() results must be separate server-function render boundaries', path);
+    const nested = calls.find((other) => other !== call && other.start >= input.start && other.end <= input.end);
+    if (nested !== undefined) {
+      throw error({
+        what: '`page(…)` is called inside the markup of another `page(…)`',
+        why: 'Each `page(…)` is a separate page the server renders and sends on its own, so one can\'t hold another.',
+        fix: 'Put the inner markup straight into the outer page, or make it a component the page renders.',
+        example: { before: 'page(<Layout>{page(<Board />)}</Layout>)', after: 'page(<Layout><Board /></Layout>)' },
+        code: 'AW-S006',
+      }, nested.start);
     }
 
     const inside = (at: number) => at >= input.start && at < input.end;
@@ -163,13 +189,26 @@ export function extractPages(path: string, text: string, modulePath: string, isP
         if (!is.JSXElement(node)) return;
         const tag = node.openingElement.name;
         if (!is.JSXIdentifier(tag)) {
-          throw new CompileError('page component tags must currently use simple imported names', path);
+          const written = text.slice(tag.start, tag.end);
+          throw error({
+            what: `The page uses the component <${written}>, written with a dot or namespace`,
+            why: 'A page\'s components are loaded on their own in the browser, so the compiler has to find each one\'s import from its tag.',
+            fix: 'Import the component by name and use that name as the tag.',
+            example: { before: `import * as UI from './ui';\npage(<${written} />)`, after: `import { ${written.split(/[.:]/).at(-1)} } from './ui';\npage(<${written.split(/[.:]/).at(-1)} />)` },
+            code: 'AW-S007',
+          }, tag.start);
         }
         if (!/^[A-Z]/.test(tag.name)) return;
         const use = uses.find((candidate) => candidate.start === tag.start);
         const declared = use?.declaredAt.map((at) => imports.get(at)).find((entry) => entry !== undefined);
         if (declared === undefined) {
-          throw new CompileError(`page component '${tag.name}' must currently be imported from a component module`, path);
+          throw error({
+            what: `The page uses <${tag.name}>, which is declared in this server function module`,
+            why: 'A page\'s components are loaded on their own in the browser, and a server function module never goes there, so a component declared in it couldn\'t be loaded.',
+            fix: `Move <${tag.name}> to a component module and import it here.`,
+            example: { before: `function ${tag.name}() { … }\n…\nreturn page(<${tag.name} />);`, after: `import { ${tag.name} } from '../../src/${tag.name}';\n…\nreturn page(<${tag.name} />);` },
+            code: 'AW-S007',
+          }, tag.start);
         }
         for (const into of [componentImports, tags]) {
           let kept = into.get(declared.statement);

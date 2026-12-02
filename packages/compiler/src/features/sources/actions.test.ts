@@ -14,14 +14,14 @@ describe('action execution contracts', () => {
         const saved = $fetch('/save', { method: 'POST' });
         return <p>{saved}</p>;
       }
-    `)).toThrow('POST action');
+    `)).toThrow('`$fetch` sends a POST request while the component is being set up');
   });
 
   it('rejects module actions and follows called local helpers', () => {
     expect(() => compile(`
       import { $fetch } from '@auwla/data';
       const saved = $fetch('/save', { method: 'DELETE' });
-    `)).toThrow('DELETE action');
+    `)).toThrow('`$fetch` sends a DELETE request when the module loads');
 
     expect(() => compile(`
       import { $fetch } from '@auwla/data';
@@ -34,7 +34,7 @@ describe('action execution contracts', () => {
         save();
         return <p />;
       }
-    `)).toThrow('PATCH action');
+    `)).toThrow('`save` sends a PATCH request while the component is being set up');
   });
 
   it('rejects an action inside a body if and a destructuring default', () => {
@@ -47,7 +47,7 @@ describe('action execution contracts', () => {
         }
         return <p />;
       }
-    `)).toThrow('PUT action');
+    `)).toThrow('`$fetch` sends a PUT request while the component is being set up');
 
     expect(() => compile(`
       import { $fetch } from '@auwla/data';
@@ -56,7 +56,7 @@ describe('action execution contracts', () => {
         const { saved = $fetch('/save', { method: 'POST' }) } = props;
         return <p>{saved}</p>;
       }
-    `)).toThrow('POST action');
+    `)).toThrow('`$fetch` sends a POST request while the component is being set up');
   });
 
   it('follows an imported action facade reached from setup', () => {
@@ -71,7 +71,7 @@ describe('action execution contracts', () => {
       './client.ts': `
         import { $fetch } from '@auwla/data';
         export const save = () => $fetch('/save', { method: 'POST' });`,
-    })).toThrow('`save` is a POST action');
+    })).toThrow('auwla: `save` sends a POST request while the component is being set up (./client.ts:3:35)');
   });
 
   it('allows event and effect actions without treating callback creation as invocation', () => {

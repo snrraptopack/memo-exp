@@ -113,7 +113,15 @@ function start(parent: Node, element: Element, value: LeaveValue): void {
 
   const failed = (error: unknown) => {
     finish();
-    console.error('[auwla] An element\'s `leave` failed, so the element was removed without its exit', error);
+    // The shape of every compiler message (`compiler/src/core/diagnostics.ts`).
+    console.error(
+      `auwla: The \`leave\` of this <${element.tagName.toLowerCase()}> failed, so it was removed without its exit\n\n`
+        + 'Why: Its `leave` class or function threw or was rejected, and an element that is going away can\'t wait for it.\n'
+        + 'Fix: Check the error below. A `leave` function returns a promise that settles when the exit is done.\n\n'
+        + '[AW-W003] docs-next/reference/errors.md#aw-w003',
+      element,
+      error,
+    );
   };
   // A throw here would stop the region removing the rest of its range.
   try {

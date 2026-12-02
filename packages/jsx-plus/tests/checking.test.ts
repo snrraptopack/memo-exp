@@ -55,12 +55,18 @@ it('retains both authored errors when only an unfinished template opener can be 
   // file. The damaged child must still have no mapped/editable counterpart.
   expect(result.text).toBe('<p></p>');
   expect(result.mappings).toEqual([[0, 3, 0, 3, 0], [3, 0, 3, 0, 0]]);
-  // Editors place the message themselves, so it carries no file:line:column.
-  expect(result.diagnostics).toEqual([{
-    messageText: 'Unterminated child string or template [JPX1003]', start: 3, length: 1, code: 1003,
-  }, {
-    messageText: 'Unclosed <p>; add </p> to close it [JPX1002]', start: 0, length: 3, code: 1002,
-  }]);
+  // Editors place the message themselves, so it carries no file:line:column or quoted line: it
+  // says what, why and how to fix, and ends with the code to look up.
+  expect(result.diagnostics).toEqual([
+    expect.objectContaining({ start: 3, length: 1, code: 1003 }),
+    expect.objectContaining({ start: 0, length: 3, code: 1002 }),
+  ]);
+  const [string, element] = (result.diagnostics ?? []).map((diagnostic) => diagnostic.messageText as string);
+  expect(string).toStartWith('This quoted text is never closed.\nWhy: ');
+  expect(string).toEndWith('\n[JPX1003]');
+  expect(element).toStartWith('<p> is never closed.\nWhy: ');
+  expect(element).toContain('\nFix: Add `</p>` after its last child');
+  expect(element).toEndWith('\n[JPX1002]');
 });
 
 it('answers initialize before loading the checker', () => {

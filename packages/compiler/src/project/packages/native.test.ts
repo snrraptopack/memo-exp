@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject, fileSystemHost, nativePackages, readLibraryConfig } from '..';
 import { auwla } from '../bun';
+import type { CompileError } from '../../core/diagnostics';
 
 // By its real name, as package files come back (Windows spells the temp folder short).
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-native-')));
@@ -172,7 +173,15 @@ describe('a package linked from the workspace', () => {
     mkdirSync(join(app, 'node_modules'), { recursive: true });
     symlinkSync(join(workspace, 'kit'), join(app, 'node_modules', 'kit'), 'junction');
 
-    expect(() => nativePackages(app)).toThrow("linked package 'kit': entry './src/missing.ts' must be a source file of the package");
+    expect(() => nativePackages(app)).toThrow(
+      "auwla: In the linked package 'kit', the `entry` './src/missing.ts' isn't a source file of the package (",
+    );
+    try {
+      nativePackages(app);
+    } catch (error) {
+      expect((error as CompileError).code).toBe('AW-K001');
+      expect((error as CompileError).path).toBe(join(workspace, 'kit', '.lib.config.ts'));
+    }
   });
 });
 
@@ -184,10 +193,18 @@ describe('reading .lib.config.ts', () => {
       .toEqual({ entry: './a.ts', declarations: { tsconfig: './t.json' } });
   });
 
-  it('refuses what it would have to run, and says it is never run', () => {
-    expect(() => readLibraryConfig(`export default { entry: resolve('./a.ts') };`, 'c.ts')).toThrow('is read, never run');
-    expect(() => readLibraryConfig(`export default { source: true };`, 'c.ts')).toThrow('must specify entry');
-    expect(() => readLibraryConfig(`export const config = {};`, 'c.ts')).toThrow('has no default export');
+  it('refuses what it would have to run, quoting it, and says it is never run', () => {
+    expect(() => readLibraryConfig(`export default { entry: resolve('./a.ts') };`, 'c.ts')).toThrow([
+      'auwla: This part of the package config is worked out when it runs (c.ts:1:25)',
+      '',
+      "  1 | export default { entry: resolve('./a.ts') };",
+      '    |                         ^^^^^^^^^^^^^^^^^',
+      '',
+      'Why: The config is read when a package is built or linked, never run, so it has to be written out as data.',
+    ].join('\n'));
+    expect(() => readLibraryConfig(`export default { source: true };`, 'c.ts')).toThrow('auwla: The package config has no `entry` (c.ts)');
+    expect(() => readLibraryConfig(`export const config = {};`, 'c.ts')).toThrow('auwla: The package config has no default export (c.ts)');
+    expect(() => readLibraryConfig(`export default { entry: './a.ts', source: 'yes' };`, 'c.ts')).toThrow('[AW-K001] docs-next/reference/errors.md#aw-k001');
   });
 });
 

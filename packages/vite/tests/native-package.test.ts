@@ -150,10 +150,10 @@ it('publishes a stylesheet, and keeps its import from being dropped', async () =
 }, 60_000);
 
 it.each([
-  ['a dependency it does not list', { 'src/index.ts': `export { x } from 'not-listed';` }, /not listed/],
-  ['a file that does not exist', { 'src/index.ts': `export { x } from './missing';` }, /does not exist/],
-  ['a file outside the package', { 'src/index.ts': `export { x } from '../../outside';`, '../outside.ts': `export const x = 1;` }, /outside the package/],
-  ['an import only this project understands', { 'src/index.ts': `export { x } from '#local';` }, /relative import/],
+  ['a dependency it does not list', { 'src/index.ts': `export { x } from 'not-listed';` }, /'not-listed' isn't in the package's dependencies/],
+  ['a file that does not exist', { 'src/index.ts': `export { x } from './missing';` }, /'\.\/missing', which doesn't exist/],
+  ['a file outside the package', { 'src/index.ts': `export { x } from '../../outside';`, '../outside.ts': `export const x = 1;` }, /outside the package's own source/],
+  ['an import only this project understands', { 'src/index.ts': `export { x } from '#local';` }, /only this project understands[^]*Import the package's own files by relative path/],
 ])('stops at %s', async (_name, files, message) => {
   await write(author, files);
   await expect(buildLibrary({ root: author })).rejects.toThrow(message);

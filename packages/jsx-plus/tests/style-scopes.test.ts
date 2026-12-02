@@ -226,7 +226,7 @@ it('keeps external ancestor qualifiers equivalent under native nesting and scope
   const implicit = normalize(source.replaceAll('& .title', '.title').replaceAll('& .note', '.note')).stylesheet!
     .replace(/data-aw-s-[\w-]+/g, 'SCOPE');
   expect(implicit).toBe(css.replaceAll('& .title', '.title').replaceAll('& .note', '.note'));
-  expect(() => normalize('<style>.a { & .b {color:red}</style>')).toThrow('A local style requires a closing }');
+  expect(() => normalize('<style>.a { & .b {color:red}</style>')).toThrow('auwla: This `{` in the style has no matching `}` (./App.auwla:1:11)');
 });
 
 it('accepts implicit local nesting without misreading type/pseudo selectors as declarations', () => {
@@ -344,12 +344,12 @@ it('does not emit unused named rules and retains explicit use order', () => {
 });
 
 it('rejects duplicate, missing, cyclic, nested and unresolved style uses at authored locations', () => {
-  expect(() => normalize('<style id="a">.a{}</style>\n<style id="a">.b{}</style>')).toThrow('Duplicate style id');
-  expect(() => normalize('<style>@use("./App.auwla", "missing");</style>')).toThrow('No named style');
+  expect(() => normalize('<style id="a">.a{}</style>\n<style id="a">.b{}</style>')).toThrow('auwla: Two named styles in this module have the id "a" (./App.auwla:2:1)');
+  expect(() => normalize('<style>@use("./App.auwla", "missing");</style>')).toThrow('auwla: ./App.auwla has no named style "missing"');
   expect(() => normalize('<style id="a">@use("./App.auwla", "b");</style><style id="b">@use("./App.auwla", "a");</style>'))
-    .toThrow('Cyclic style use: a -> b -> a');
-  expect(() => normalize('<style>@use("./Other.auwla", "a");</style>')).toThrow('Cross-file @use');
-  expect(() => normalize('<style>.a { @use("./App.auwla", "a"); }</style>')).toThrow('at stylesheet level');
+    .toThrow('auwla: These styles use each other in a circle: a → b → a');
+  expect(() => normalize('<style>@use("./Other.auwla", "a");</style>')).toThrow('auwla: `@use` names "./Other.auwla", which can\'t be found');
+  expect(() => normalize('<style>.a { @use("./App.auwla", "a"); }</style>')).toThrow('at the top level of the style');
   expect(() => normalize('<style>@use("./App.auwla#id");</style>')).toThrow('CSS3001');
   const source = '<style id="base">\n.a { color:red @.loading:; }\n</style>\n<style>@use("./App.auwla", "base");</style>';
   expect(() => normalize(source)).toThrow('./App.auwla:2:16');
@@ -389,7 +389,7 @@ it('maps compiler-owned slot errors through scoped normalization to the authored
     error = problem;
   }
   expect(error).toMatchObject({ filename: './Slots.auwla', line: 4 });
-  expect((error as Error).message).toContain('must be a static name');
+  expect((error as Error).message).toContain('auwla: <slot name="…"> isn\'t a plain name (./Slots.auwla:4:');
   expect((error as Error).message).not.toContain('Markup.tsx');
 });
 
@@ -409,7 +409,7 @@ it('offers CSS assistance in named and component blocks without treating @use as
   }));
   const missing = '<style>\n@use("./App.auwla", "missing");\n</style>';
   expect(createCssSession(missing, 'file:///App.auwla')!.diagnostics()).toEqual([
-    expect.objectContaining({ code: 'CSS3001', message: 'No named style "missing" in ./App.auwla' }),
+    expect.objectContaining({ code: 'CSS3001', message: expect.stringMatching(/^\.\/App\.auwla has no named style "missing"\.\nWhy: /) }),
   ]);
   const unfinished = 'export function App(){\n<style>\n.card { padd';
   const partial = createCssSession(unfinished, 'file:///App.auwla')!;

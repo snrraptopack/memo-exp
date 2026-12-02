@@ -24,7 +24,7 @@
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { pathOf } from '../../core/syntax';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { Module } from '../../core/resolve';
 import type { FunctionNode } from '../../core/resolve/functions';
 import { applyEditsWithOrigin, TracedText, type Edit, type TextOrigin } from '../../core/parse/text-edits';
@@ -273,7 +273,14 @@ class ModuleLowering {
       : undefined;
 
     if (pattern === undefined) {
-      throw this.#error('a component rendered in several route contexts takes its props as a name or an object pattern', param!);
+      throw this.#error({
+        what: 'This component\'s props parameter is neither a name nor a destructured object',
+        why: 'The component is shown under more than one route, so the compiler passes it which route it is under as a prop, '
+          + 'and it can add that prop only to a plain name or a destructuring pattern.',
+        fix: 'Take the props as a name, or destructure them with `{ … }`.',
+        example: { before: 'function Panel([first])', after: 'function Panel(props)' },
+        code: 'AW-R009',
+      }, param!);
     }
     if (pattern === null) {
       const open = this.module.source.indexOf('(', fn.id?.end ?? fn.start);
@@ -296,26 +303,66 @@ class ModuleLowering {
   #link(link: RouteLink): void {
     const { element, attribute } = link;
     const name = element.openingElement.name;
-    const fail = (message: string) => this.#error(message, attribute);
+    const fail = (explanation: Explanation) => this.#error(explanation, attribute);
+    const tag = is.JSXIdentifier(name) ? name.name : this.module.source.slice(name.start, name.end);
 
-    if (!is.JSXIdentifier(name)) throw fail('route-to currently requires a statically named JSX element');
-    if (/^[A-Z]/.test(name.name)) {
-      throw fail('route-to currently targets intrinsic elements; put it on the interactive host rendered by this component');
-    }
-    if (name.name !== 'a') {
-      throw fail('route-to requires an anchor; use <a route-to="/path"> for navigation or call navigate() from an action handler');
+    if (!is.JSXIdentifier(name) || name.name !== 'a') {
+      const component = /^[A-Z]/.test(tag) || !is.JSXIdentifier(name);
+      throw fail({
+        what: `\`route-to\` is on <${tag}>, not on an <a>`,
+        why: component
+          ? '`route-to` becomes the link\'s `href`, which the compiler writes on an <a> it can see; a component decides for itself what it renders.'
+          : '`route-to` becomes the link\'s `href`, and only an <a> follows an `href`, opens in a new tab and is announced as a link.',
+        fix: component
+          ? 'Put `route-to` on the <a> inside the component, or pass the path as a prop and write `<a route-to=…>` there.'
+          : 'Use an <a>, styled as you like. To go somewhere from a button\'s handler, call `navigate()` there.',
+        example: component
+          ? { before: `<${tag} route-to="/settings" />`, after: '<a route-to="/settings">Settings</a>' }
+          : { before: `<${tag} route-to="/settings">Settings</${tag}>`, after: '<a route-to="/settings">Settings</a>' },
+        code: 'AW-R010',
+      });
     }
     if (element.openingElement.attributes.some((entry) => is.JSXSpreadAttribute(entry))) {
-      throw fail('route-to cannot be combined with JSX prop spreads because navigation ownership must be static');
+      throw fail({
+        what: 'An <a> with `route-to` also spreads props (`{...props}`)',
+        why: 'The compiler writes the link\'s `href` from `route-to`, and a spread could replace it with another `href` while the app runs.',
+        fix: 'List the attributes the link needs instead of spreading them.',
+        example: { before: '<a route-to="/home" {...props}>Home</a>', after: '<a route-to="/home" class={props.class}>Home</a>' },
+        code: 'AW-R010',
+      });
     }
-    if (attributeNamed(element, 'href') !== undefined) throw fail('an anchor using route-to must not also declare href');
+    if (attributeNamed(element, 'href') !== undefined) {
+      throw fail({
+        what: 'An <a> has both `route-to` and `href`',
+        why: '`route-to` writes the link\'s `href` itself, so the two would set the same attribute.',
+        fix: 'Keep `route-to` for a page of this app, or `href` for anywhere else.',
+        example: { before: '<a route-to="/about" href="/about">About</a>', after: '<a route-to="/about">About</a>' },
+        code: 'AW-R010',
+      });
+    }
 
     const target = this.#target(attribute);
     const instance = this.known.get(target.path);
-    if (instance === undefined) throw fail(`route-to references undeclared route '${target.path}'`);
+    if (instance === undefined) {
+      throw fail({
+        what: `\`route-to\` links to '${target.path}', which no route declares`,
+        why: '`route-to` checks each link against the app\'s routes when it is built, so a link to a page that doesn\'t exist is caught here.',
+        fix: `Link to a path one of your \`route\` attributes declares, or add a route for '${target.path}'. For a page outside this app, use \`href\`.`,
+        code: 'AW-R011',
+      });
+    }
     const required = parameterNames(instance.fullPattern);
     if (target.options === null && required.length > 0) {
-      throw fail(`route-to '${target.path}' requires params { ${required.join(', ')} }; use the object form`);
+      throw fail({
+        what: `\`route-to\` links to '${target.path}' without its ${required.length === 1 ? 'parameter' : 'parameters'} ${required.map((entry) => `'${entry}'`).join(', ')}`,
+        why: 'A parameter such as \':id\' stands for a value, and a plain string can\'t say which value to put there.',
+        fix: 'Give the path and the values in an object.',
+        example: {
+          before: `route-to="${target.path}"`,
+          after: `route-to={{ path: '${target.path}', params: { ${required.map((entry) => `${entry === '*' ? "'*'" : entry}: …`).join(', ')} } }}`,
+        },
+        code: 'AW-R012',
+      });
     }
 
     // Below a base, the link carries it (`base.ts`).
@@ -345,7 +392,7 @@ class ModuleLowering {
 
   /** A link's destination: a static path, and for the object form its `params`, `query` and `hash`. */
   #target(attribute: JsxAttribute): { path: string; options: Map<string, Node> | null } {
-    const fail = (message: string) => this.#error(message, attribute);
+    const fail = (explanation: Explanation) => this.#error(explanation, attribute);
     const direct = staticString(attribute);
     if (direct !== null) {
       const checked = checkPattern(direct);
@@ -353,36 +400,80 @@ class ModuleLowering {
       return { path: checked.pattern, options: null };
     }
 
+    const checkedWhenBuilt = 'Each `route-to` is checked against the app\'s routes when the app is built, so its path and the names of its params have to be written out.';
     const object = is.JSXExpressionContainer(attribute.value) ? attribute.value.expression : null;
     if (object === null || !is.ObjectExpression(object)) {
-      throw fail('route-to must be a static route string or a statically shaped destination object');
+      throw fail({
+        what: '`route-to` is given a value worked out while the app runs',
+        why: checkedWhenBuilt,
+        fix: 'Write the route as a string, or as an object whose `path` is a string and whose values may vary.',
+        example: { before: 'route-to={`/posts/${post.id}`}', after: "route-to={{ path: '/posts/:id', params: { id: post.id } }}" },
+        code: 'AW-R012',
+      });
     }
-    const entries = staticEntries(object, fail, 'route-to objects must have statically known keys; object spreads are not supported', 'route-to object keys must be static', (key) => `route-to contains duplicate '${key}' fields`);
+    const entries = staticEntries(object, fail, 'the `route-to` object', checkedWhenBuilt);
     for (const key of entries.keys()) {
-      if (!['path', 'params', 'query', 'hash'].includes(key)) throw fail(`route-to does not support '${key}'`);
+      if (!['path', 'params', 'query', 'hash'].includes(key)) {
+        throw fail({
+          what: `The \`route-to\` object has a \`${key}\` field`,
+          why: 'A link\'s destination is made of its `path`, `params`, `query` and `hash`, and nothing else would reach the URL.',
+          fix: `Remove \`${key}\`, or move it into \`query\` if it belongs in the URL.`,
+          example: { before: `{ path: '/search', ${key}: value }`, after: `{ path: '/search', query: { ${key}: value } }` },
+          code: 'AW-R012',
+        });
+      }
     }
 
     const pathNode = entries.get('path');
     if (pathNode === undefined || !is.Literal(pathNode) || typeof pathNode.value !== 'string') {
-      throw fail("route-to requires a static string 'path'");
+      throw fail({
+        what: pathNode === undefined ? 'The `route-to` object has no `path`' : 'The `route-to` object\'s `path` isn\'t a plain string',
+        why: checkedWhenBuilt,
+        fix: 'Give `path` as a string naming one of your routes; put the parts that vary in `params`.',
+        example: { before: '{ path: base + id }', after: "{ path: '/posts/:id', params: { id } }" },
+        code: 'AW-R012',
+      });
     }
     const checked = checkPattern(pathNode.value);
     if ('error' in checked) throw fail(checked.error);
 
     const expected = parameterNames(checked.pattern);
     const params = entries.get('params');
+    const shape = `{ ${expected.map((entry) => `${entry === '*' ? "'*'" : entry}: …`).join(', ')} }`;
     if (expected.length > 0 && params === undefined) {
-      throw fail(`route-to '${checked.pattern}' requires params { ${expected.join(', ')} }`);
+      throw fail({
+        what: `The \`route-to\` object for '${checked.pattern}' has no \`params\``,
+        why: `The route has ${expected.map((entry) => `'${entry}'`).join(', ')}, which stand for values the link has to give.`,
+        fix: 'Add `params` with a value for each.',
+        example: { before: `{ path: '${checked.pattern}' }`, after: `{ path: '${checked.pattern}', params: ${shape} }` },
+        code: 'AW-R012',
+      });
     }
     if (params !== undefined) {
-      if (!is.ObjectExpression(params)) throw fail('route-to params must be an object literal with static keys');
-      const names = [...staticEntries(params, fail, 'route-to params do not support object spreads', 'route-to param names must be static', (key) => `route-to params contain duplicate '${key}'`).keys()];
+      if (!is.ObjectExpression(params)) {
+        throw fail({
+          what: 'The `route-to` object\'s `params` isn\'t written as an object',
+          why: checkedWhenBuilt,
+          fix: 'Write `params` as an object, naming each parameter; the values may vary.',
+          example: { before: 'params: postParams', after: 'params: { id: postParams.id }' },
+          code: 'AW-R012',
+        });
+      }
+      const names = [...staticEntries(params, fail, 'the `params` object of this `route-to`', checkedWhenBuilt).keys()];
       const missing = expected.filter((name) => !names.includes(name));
       const extra = names.filter((name) => !expected.includes(name));
       if (missing.length > 0 || extra.length > 0) {
-        throw fail(`route-to '${checked.pattern}' params mismatch`
-          + (missing.length === 0 ? '' : `; missing ${missing.join(', ')}`)
-          + (extra.length === 0 ? '' : `; unknown ${extra.join(', ')}`));
+        const parts = [
+          ...(missing.length === 0 ? [] : [`are missing ${missing.map((entry) => `'${entry}'`).join(', ')}`]),
+          ...(extra.length === 0 ? [] : [`include ${extra.map((entry) => `'${entry}'`).join(', ')}, which the route doesn't have`]),
+        ];
+        throw fail({
+          what: `The \`params\` for '${checked.pattern}' ${parts.join(' and ')}`,
+          why: 'Each parameter of the route fills one part of the path, so `params` has to name exactly those.',
+          fix: `Give one value for each parameter of '${checked.pattern}'${expected.length === 0 ? ', or remove `params`, since it has none' : ''}.`,
+          example: { before: `params: { ${names.map((entry) => `${entry}: …`).join(', ')} }`, after: expected.length === 0 ? '(no params)' : `params: ${shape}` },
+          code: 'AW-R012',
+        });
       }
     }
 
@@ -483,28 +574,54 @@ class ModuleLowering {
     return name;
   }
 
-  #error(message: string, node: Node): CompileError {
-    return CompileError.at(message, pathOf(this.module), this.module.source, node.start);
+  #error(explanation: Explanation, node: Node): CompileError {
+    return CompileError.at(explanation, pathOf(this.module), this.module.source, node.start);
   }
 }
 
-/** An object literal's entries by static key; spreads, computed keys and duplicates are errors. */
+/**
+ * An object literal's entries by static key; spreads, computed keys and duplicates are errors.
+ * `label` names the object in a message (`the \`route-to\` object`), and `why` says why its keys
+ * must be written out.
+ */
 function staticEntries(
   object: Extract<Node, { type: 'ObjectExpression' }>,
-  fail: (message: string) => CompileError,
-  spread: string,
-  computed: string,
-  duplicate: (key: string) => string,
+  fail: (explanation: Explanation) => CompileError,
+  label: string,
+  why: string,
 ): Map<string, Node> {
+  const capitalized = label[0]!.toUpperCase() + label.slice(1);
   const entries = new Map<string, Node>();
   for (const property of object.properties) {
-    if (is.SpreadElement(property)) throw fail(spread);
-    if (!is.Property(property)) throw fail(computed);
-    const key = !property.computed && is.Identifier(property.key) ? property.key.name
-      : is.Literal(property.key) && typeof property.key.value === 'string' ? property.key.value
+    if (is.SpreadElement(property)) {
+      throw fail({
+        what: `${capitalized} spreads another object (\`...\`)`,
+        why,
+        fix: 'Name each field instead of spreading them.',
+        example: { before: '{ ...destination }', after: '{ path: destination.path, params: destination.params }' },
+        code: 'AW-R012',
+      });
+    }
+    const key = is.Property(property) && !property.computed && is.Identifier(property.key) ? property.key.name
+      : is.Property(property) && is.Literal(property.key) && typeof property.key.value === 'string' ? property.key.value
       : null;
-    if (key === null) throw fail(computed);
-    if (entries.has(key)) throw fail(duplicate(key));
+    if (key === null || !is.Property(property)) {
+      throw fail({
+        what: `${capitalized} has a field whose name is worked out while the app runs (\`[…]\`)`,
+        why,
+        fix: 'Write each field name out.',
+        example: { before: '{ [name]: value }', after: '{ id: value }' },
+        code: 'AW-R012',
+      });
+    }
+    if (entries.has(key)) {
+      throw fail({
+        what: `${capitalized} has \`${key}\` twice`,
+        why: 'The second would replace the first, so one of them does nothing.',
+        fix: `Keep one \`${key}\`.`,
+        code: 'AW-R012',
+      });
+    }
     entries.set(key, property.value);
   }
   return entries;

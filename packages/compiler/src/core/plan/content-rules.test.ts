@@ -10,16 +10,28 @@ describe('innerHTML and JSX children', () => {
   it('refuses both on one element, at the first child', () => {
     expect(() => compile(`
       export function App() { return <div innerHTML="<b>x</b>"><i>y</i></div>; }
-    `)).toThrow(/<div> sets innerHTML and also has JSX children, and only one can be its content\. Use one or the other\. \(\.\/App\.tsx:2:64\)/);
+    `)).toThrow([
+      'auwla: <div> sets `innerHTML` and also has children (./App.tsx:2:64)',
+      '',
+      '  2 | export function App() { return <div innerHTML="<b>x</b>"><i>y</i></div>; }',
+      '    |                                                          ^',
+      '',
+      'Why: `innerHTML` replaces everything inside <div>, so the children written here would be thrown away.',
+      'Fix: Keep one: the `innerHTML` attribute, or the children. To show both, put the HTML in an element of its own.',
+      '  Before:  <div innerHTML={html}>More</div>',
+      '  After:   <div><div innerHTML={html} />More</div>',
+      '',
+      '[AW-C001] docs-next/reference/errors.md#aw-c001',
+    ].join('\n'));
   });
 
   it('refuses a dynamic innerHTML with text or an expression child', () => {
     expect(() => compile(`
       export function App() { let html = '<b>x</b>'; return <section innerHTML={html}>fallback</section>; }
-    `)).toThrow('<section> sets innerHTML');
+    `)).toThrow('auwla: <section> sets `innerHTML` and also has children (./App.tsx:2:87)');
     expect(() => compile(`
       export function App() { let n = 1; return <my-card innerHTML="<b>x</b>">{n}</my-card>; }
-    `)).toThrow('<my-card> sets innerHTML');
+    `)).toThrow('auwla: <my-card> sets `innerHTML` and also has children');
   });
 
   it('accepts innerHTML with only whitespace or comments inside', () => {

@@ -137,8 +137,12 @@ export function authoredError(
 
   const offset = offsetAt(module.analyzed, error.line, error.column);
   if (offset === undefined) return error;
-  const { line, column } = locate(module.authored, module.origin.original(offset));
-  return new CompileError(error.reason, error.path, line, column);
+  // Both ends are moved, so the marked range covers the same authored code; its last character is
+  // mapped rather than the end, which may sit on text the language wrote. One character at least.
+  const start = module.origin.original(offset);
+  const last = module.origin.original(offset + Math.max(1, error.length) - 1);
+  const { line, column } = locate(module.authored, start);
+  return new CompileError(error.explanation, error.path, line, column, module.authored, Math.max(1, last - start + 1));
 }
 
 /** The UTF-16 offset of a one-based line and column, as `locate` counts them. */

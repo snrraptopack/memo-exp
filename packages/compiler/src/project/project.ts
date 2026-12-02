@@ -92,7 +92,16 @@ export function createProject(options: ProjectOptions): Project {
     const modules = new Set(known.keys());
     const missing = entries.find((entry) => !known.has(entry));
     if (missing !== undefined) {
-      return { ok: false, error: new CompileError('the project has no file at this entry', missing), modules: [...modules] };
+      return {
+        ok: false,
+        error: new CompileError({
+          what: `The entry file '${missing}' doesn't exist`,
+          why: 'The build starts from its entry files and follows their imports, so without the entry there is nothing to build.',
+          fix: 'Create the file, or point the entry option at the file your app starts from.',
+          code: 'AW-P001',
+        }, missing),
+        modules: [...modules],
+      };
     }
     const sources = Object.fromEntries([...known].map(([path, module]) => [path, module.text]));
 

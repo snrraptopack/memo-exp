@@ -6,7 +6,7 @@
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, pathOf } from '../../core/syntax';
-import { CompileError } from '../../core/diagnostics';
+import { CompileError, type Explanation } from '../../core/diagnostics';
 import type { Module, ResolvedModule } from '../../core/resolve';
 import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import { checkPattern } from './patterns';
@@ -91,7 +91,13 @@ function collectMarkup(entry: ResolvedModule, components: ReadonlySet<FunctionNo
     } else {
       const status = attributeNamed(element, 'route-status');
       if (status !== undefined) {
-        throw CompileError.at('route-status goes on an element that has a route', pathOf(module), module.source, status.start);
+        throw CompileError.at({
+          what: '`route-status` is on an element without a `route`',
+          why: '`route-status` sets the HTTP status the server answers with when its route is the page shown, so without a route it never applies.',
+          fix: 'Put `route-status` on the element that has the route, usually your not-found page.',
+          example: { before: '<NotFound route-status={404} />', after: '<NotFound route="/*" route-status={404} />' },
+          code: 'AW-R006',
+        }, pathOf(module), module.source, status.start);
       }
     }
 
@@ -121,17 +127,39 @@ function collectTemplate(
   templates: ReadonlyMap<JsxElement, RouteTemplate>,
   occurrences: Map<string, number>,
 ): RouteTemplate {
-  const fail = (message: string, node: Node = attribute) => CompileError.at(message, pathOf(module), module.source, node.start);
+  const fail = (explanation: Explanation, node: Node = attribute) => CompileError.at(explanation, pathOf(module), module.source, node.start, node.end - node.start);
 
   const written = staticString(attribute);
-  if (written === null) throw fail('route must be a static string beginning with /');
+  if (written === null) {
+    throw fail({
+      what: '`route` is given a value worked out while the app runs',
+      why: 'The routes are collected when the app is built, to match URLs and split the code by page, so each one has to be written out.',
+      fix: 'Write the route as a plain string starting with \'/\'. For a part that varies, use a parameter such as \':id\'.',
+      example: { before: 'route={`/posts/${id}`}', after: 'route="/posts/:id"' },
+      code: 'AW-R001',
+    });
+  }
   const checked = checkPattern(written);
   if ('error' in checked) throw fail(checked.error);
 
   const owner = ownerOf(module, element, components);
-  if (owner === null) throw fail('a route belongs inside a component');
+  if (owner === null) {
+    throw fail({
+      what: 'This `route` is outside any component',
+      why: 'A route shows its element when its path is visited, and only a component\'s markup is shown and taken away.',
+      fix: 'Move the markup with the route into a component, and render that component.',
+      example: { before: 'const page = <main route="/about">…</main>;', after: 'function About() { return <main route="/about">…</main>; }' },
+      code: 'AW-R007',
+    });
+  }
   if (attributeNamed(element, 'key') !== undefined) {
-    throw fail('a route element is keyed by its route; move key to an element inside it');
+    throw fail({
+      what: 'An element with a `route` also has a `key`',
+      why: 'The route already identifies the element: it is created when its path is visited and kept while the path matches, so there is nothing for a key to decide.',
+      fix: 'Remove `key`. To start the page afresh for each value, move `key` to an element inside it.',
+      example: { before: '<main route="/posts/:id" key={id}>…</main>', after: '<main route="/posts/:id"><article key={id}>…</article></main>' },
+      code: 'AW-R008',
+    }, attributeNamed(element, 'key')!);
   }
 
   const ancestor = enclosingTemplate(module, element, templates, components);
@@ -154,13 +182,19 @@ function collectTemplate(
 }
 
 /** `route-status={404}`: a number from 200 to 599, written as it is. */
-function routeStatus(element: JsxElement, fail: (message: string, node?: Node) => Error): RouteTemplate['status'] {
+function routeStatus(element: JsxElement, fail: (explanation: Explanation, node?: Node) => Error): RouteTemplate['status'] {
   const attribute = attributeNamed(element, 'route-status');
   if (attribute === undefined) return null;
   const value = is.JSXExpressionContainer(attribute.value) ? attribute.value.expression : null;
   if (value === null || !is.Literal(value) || typeof value.value !== 'number'
     || !Number.isInteger(value.value) || value.value < 200 || value.value > 599) {
-    throw fail('route-status must be a number from 200 to 599, written as it is: route-status={404}', attribute);
+    throw fail({
+      what: '`route-status` isn\'t a number from 200 to 599 written in braces',
+      why: 'It is the HTTP status the server sends with the page, read when the app is built, so it has to be a status code written out.',
+      fix: 'Write the status as a number in braces.',
+      example: { before: 'route-status="404"', after: 'route-status={404}' },
+      code: 'AW-R006',
+    }, attribute);
   }
   return { value: value.value, attribute };
 }

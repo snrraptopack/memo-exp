@@ -125,7 +125,10 @@ describe('a const in a block (G-DECLARE, S-DECLARE)', () => {
     expect(() => normalize(source)).toThrow(expect.objectContaining({
       code: 'JPX1015',
       range: [source.indexOf('let'), source.indexOf('; n')],
-      reason: expect.stringMatching(/^`let n` can't be declared in markup: .* so it is a `const`\. State goes before the `return`$/),
+      explanation: expect.objectContaining({
+        what: '`let n` is declared in markup, where a value is a `const`',
+        fix: 'Use `const` for a value worked out from others. Declare state before the `return`.',
+      }),
     }));
     expect(() => normalize('<ul>for (const t of ts) { var n = t; n }</ul>')).toThrow(expect.objectContaining({ code: 'JPX1015' }));
   });
@@ -133,19 +136,22 @@ describe('a const in a block (G-DECLARE, S-DECLARE)', () => {
   it('refuses a declaration directly in an element body', () => {
     expect(() => normalize('<p>const n = 1; n</p>')).toThrow(expect.objectContaining({
       code: 'JPX1015', range: [3, 14],
-      reason: expect.stringMatching(/^`const n` can't be declared here: .*inside a `for` or `if` block\. Declare it before the `return`$/),
+      explanation: expect.objectContaining({
+        what: '`const n` is declared directly in markup',
+        fix: 'Declare it before the `return`, or inside the `for` or `if` block that uses it.',
+      }),
     }));
   });
 
   it('still refuses return, break and continue', () => {
     expect(() => normalize('<p>if (ready) { return }</p>')).toThrow(expect.objectContaining({
-      code: 'JPX1015', reason: expect.stringMatching(/^`return` can't be used in markup/),
+      code: 'JPX1015', explanation: expect.objectContaining({ what: '`return` is used in markup' }),
     }));
     expect(() => normalize('<ul>for (const task of tasks) { break }</ul>')).toThrow(expect.objectContaining({
-      code: 'JPX1015', reason: expect.stringMatching(/^`break` can't be used in markup/),
+      code: 'JPX1015', explanation: expect.objectContaining({ what: '`break` is used in markup' }),
     }));
     expect(() => normalize('<ul>for (const task of tasks) { const n = 1; continue }</ul>')).toThrow(expect.objectContaining({
-      code: 'JPX1015', reason: expect.stringMatching(/^`continue` can't be used in markup/),
+      code: 'JPX1015', explanation: expect.objectContaining({ what: '`continue` is used in markup' }),
     }));
   });
 });

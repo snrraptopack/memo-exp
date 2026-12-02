@@ -38,7 +38,10 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
     process.on('SIGTERM', terminate);
     child.once('error', error => {
       release();
-      reject(new Error(`auwla: could not launch ${runtime}; install it and make it available on PATH`, { cause: error }));
+      // Imported when needed, as the rest of this command imports the compiler.
+      void import('@auwla/compiler').then(({ SETUP_ERRORS }) => {
+        reject(Object.assign(SETUP_ERRORS.runtimeMissing(runtime), { cause: error }));
+      }, reject);
     });
     child.once('exit', (code, signal) => {
       release();
@@ -164,6 +167,13 @@ async function main(): Promise<void> {
 }
 
 await main().catch((error: unknown) => {
+  // A mistake in the project (a `CompileError`: its setup, or a package to publish) already says
+  // where and how to fix it, and a stack of the tool's own frames would bury that.
+  if (error instanceof Error && error.name === 'CompileError') {
+    console.error(error.message);
+    process.exitCode = 1;
+    return;
+  }
   // A build that fails keeps its whole report; only a mistake in the command is one line.
   if (!(error instanceof UsageError)) throw error;
   console.error(error.message);

@@ -16,6 +16,7 @@
  */
 import { liveKeyText, type LiveHub, type LiveKey } from './live';
 import { after, beforeAnswer } from './application-handler';
+import { warn } from './warning';
 
 /**
  * What the app needs from the service its instances share: send a text message to every instance,
@@ -164,7 +165,12 @@ export class LiveBusConnection {
   async publishRoom(room: string, frame: string): Promise<void> {
     const message = JSON.stringify({ aw: 1, origin: this.origin, room, socket: frame });
     if (new TextEncoder().encode(message).byteLength > LIVE_BUS_MESSAGE_LIMIT) {
-      console.error('[auwla] The WebSocket room broadcast exceeds the shared bus limit of 7,500 bytes');
+      warn({
+        what: `A message sent to the WebSocket room '${room.slice(0, 80)}' is over ${LIVE_BUS_MESSAGE_LIMIT.toLocaleString('en')} bytes, so it reached only this instance`,
+        why: 'Room messages reach people connected to the app\'s other instances through the shared bus, which carries messages up to that size.',
+        fix: 'Send less in one message: an id the client reads the rest by, or the change split into several messages.',
+        code: 'AW-W008',
+      });
       return;
     }
     await Promise.resolve().then(() => this.bus.publish(message)).catch((error: unknown) => {
@@ -238,7 +244,13 @@ export function liveBusMessages(origin: string, changes: readonly LiveBusChange[
     // Two commas: one after the key, one after its stamp.
     const length = encoder.encode(key).length + encoder.encode(stamp).length + 2;
     if (empty + length > LIVE_BUS_MESSAGE_LIMIT) {
-      console.error(`[auwla] The live key ${key.slice(0, 80)}… is too long to send to the app's other instances (over ${LIVE_BUS_MESSAGE_LIMIT} bytes); use a shorter key`);
+      warn({
+        what: `The live key ${key.slice(0, 80)}… is over ${LIVE_BUS_MESSAGE_LIMIT.toLocaleString('en')} bytes, so its change reached only this instance`,
+        why: 'Changes reach live readers on the app\'s other instances through the shared bus, which carries messages up to that size.',
+        fix: 'Use a short key that names the data, such as an id, rather than the data itself.',
+        example: { before: 'live: (context, filter) => [JSON.stringify(filter)]', after: 'live: (context, filter) => [`orders:${filter.status}`]' },
+        code: 'AW-W007',
+      });
       continue;
     }
     if (size + length > LIVE_BUS_MESSAGE_LIMIT) flush();

@@ -3,6 +3,7 @@ import { createServer as createHttpServer, type IncomingMessage, type Server } f
 import { createServer as createPortProbe } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { toWebRequest, sendNodeResponse } from '@auwla/adapters/node';
+import { SETUP_ERRORS } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 import { developmentCookies } from './dev-cookies';
 import {
@@ -72,7 +73,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     configResolved(config) {
       const plugin = config.plugins.find(plugin => plugin.name === 'auwla');
       const api = plugin?.api as FullstackPluginApi | undefined;
-      if (!api?.serverEntry) throw new Error('auwla: native development requires auwla({ clientEntry, serverEntry })');
+      if (!api?.serverEntry) throw SETUP_ERRORS.developmentWithoutServer();
       api.nativeDevelopment = true;
       api.invalidateBackend = () => { revision++; };
       api.serverBuildFailed = (error) => { buildFailure = error; };

@@ -1,4 +1,5 @@
-import type { Repair } from '../diagnostics';
+import type { Explanation, Repair } from '../diagnostics';
+import { MESSAGES } from '../messages';
 import { childStatements, closingDelimiter, isMarkupOpening, unterminatedLiteral } from '../host';
 import { maskAttributeValue, maskMarkup } from '../masks';
 import { closeAttributeValue, closeChildString } from '../repairs';
@@ -13,11 +14,11 @@ interface AttributeReader {
   readonly start: number;
   /** Read nested markup that starts at an authored offset. */
   element(start: number): Replacement;
-  error(code: string, message: string, start: number, end?: number, repairs?: readonly Repair[]): never;
+  error(explanation: Explanation, start: number, end?: number, repairs?: readonly Repair[]): never;
 }
 
 function unmatchedParenthesis(reader: AttributeReader): never {
-  return reader.error('JPX1008', "Attribute expression requires a matching ')'", reader.start, reader.start + 1,
+  return reader.error(MESSAGES.unmatchedAttributeParen(), reader.start, reader.start + 1,
     closeAttributeValue(reader.source, reader.start, ')'));
 }
 
@@ -72,7 +73,7 @@ export function parenthesizedAttribute(reader: AttributeReader): AttributeValue 
     const literal = unterminatedLiteral(result, shadow);
     if (literal !== undefined) {
       const quote = start + literal.start;
-      reader.error('JPX1003', 'Unterminated string or template in attribute expression', quote, quote + 1,
+      reader.error(MESSAGES.unterminatedAttributeString(), quote, quote + 1,
         closeChildString(source, quote));
     }
     unmatchedParenthesis(reader);

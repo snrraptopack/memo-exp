@@ -62,7 +62,7 @@ renders on the server, submits a form and shows a live read, built and in develo
   Found and fixed on the way: instance ids came from one counter for the whole process, so the
   server gave a component a different id on every request and the browser another; each owner now
   numbers its own children per runtime (`childId`, `runtime/src/components.ts`).
-- [ ] **N7. Every compile error and warning explains itself to a person** (was P23). A code alone
+- [x] **N7. Every compile error and warning explains itself to a person** (was P23). A code alone
   (`AW-S003`) tells nobody anything. Each message says, in plain words:
   - **what** is wrong, naming the author's own code ("`count` is written inside `total`, which is a
     derived value"), not the compiler's internals;
@@ -73,6 +73,9 @@ renders on the server, submits a form and shows a live read, built and in develo
   message can be searched. Go through every error and warning the compiler and `.auwla` raise (some
   have codes, most don't), rewrite each to this shape, and test each message's text. Development
   warnings in the browser follow the same shape.
+  Done 2026-12-02: one `Explanation` shape for the compiler, `.auwla`, packaging, setup, browser and
+  server warnings; the reference is `docs-next/reference/errors.md`, one heading per code
+  (`wiki/compiler/core.md`, "Messages").
 
 ---
 

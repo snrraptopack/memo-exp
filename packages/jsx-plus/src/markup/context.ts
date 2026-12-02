@@ -1,4 +1,4 @@
-import { JsxPlusError, type Repair } from '../diagnostics';
+import { JsxPlusError, type Explanation, type Repair } from '../diagnostics';
 import type { ChildView, ElementView, FragmentView } from '../model';
 import type { Piece, Replacement } from '../source';
 
@@ -56,7 +56,7 @@ export class MarkupContext {
    * Throw an authored diagnostic. `end` is clamped to the source length.
    * `repairs` are editor-recovery guesses, best first (`Repair`).
    */
-  error(code: string, message: string, start: number, end = start + 1, repairs: readonly Repair[] = []): never {
-    throw new JsxPlusError(code, message, this.filename, [start, Math.min(end, this.source.length)], this.source, repairs);
+  error(explanation: Explanation, start: number, end = start + 1, repairs: readonly Repair[] = []): never {
+    throw new JsxPlusError(explanation, this.filename, [start, Math.min(end, this.source.length)], this.source, repairs);
   }
 }

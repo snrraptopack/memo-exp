@@ -116,7 +116,7 @@ it('keeps direct missing-source and missing-ID diagnostics on the exact authored
   const missing = use.replace('"look"', '"absent"');
   const missingStart = missing.indexOf('absent');
   expect((await workspace.session(missing, root, 1))!.diagnostics()).toEqual([
-    expect.objectContaining({ code: 'CSS3001', message: expect.stringContaining('No named style "absent"'),
+    expect.objectContaining({ code: 'CSS3001', message: expect.stringContaining('has no named style "absent"'),
       range: { start: { line: 0, character: missingStart }, end: { line: 0, character: missingStart + 6 } } }),
   ]);
 });
@@ -130,14 +130,14 @@ it('reports transitive problems and cycles with a related location in the defini
   const problems = (await workspace.session(use, root))!.diagnostics();
   expect(problems).toHaveLength(1);
   expect(problems[0]).toMatchObject({
-    code: 'CSS3001', message: expect.stringContaining('Imported style: No named style'),
+    code: 'CSS3001', message: expect.stringMatching(/^Imported style: .* has no named style /),
     relatedInformation: [{ location: { uri: theme, range: { start: { line: 1, character: 27 }, end: { line: 1, character: 33 } } } }],
   });
   files.set(theme, definition.replace('absent', 'palette'));
   files.set(palette, '<style id="palette">@use("./Theme.auwla", "look");</style>');
   workspace.invalidate(palette);
   const cycle = (await workspace.session(use, root))!.diagnostics();
-  expect(cycle[0]).toMatchObject({ message: expect.stringContaining('Cyclic style use'), relatedInformation: [{ location: { uri: palette } }] });
+  expect(cycle[0]).toMatchObject({ message: expect.stringContaining('These styles use each other in a circle: '), relatedInformation: [{ location: { uri: palette } }] });
 });
 
 it('uses the shared validation for duplicate/malformed foreign declarations and never executes source JS', async () => {
@@ -148,7 +148,7 @@ it('uses the shared validation for duplicate/malformed foreign declarations and 
   files.set(theme, '<style id="look">.card {color:navy;}</style><style id="look">.other {color:teal;}</style>');
   workspace.invalidate(theme);
   expect((await workspace.session(use, root))!.diagnostics()[0]).toMatchObject({
-    message: expect.stringContaining('Duplicate style id'), relatedInformation: [{ location: { uri: theme } }],
+    message: expect.stringContaining('Two named styles in this module have the id '), relatedInformation: [{ location: { uri: theme } }],
   });
   files.set(theme, '<style scoped>.card {color:navy;}</style>');
   workspace.invalidate(theme);
@@ -189,7 +189,7 @@ it('refreshes cached consumers and ID suggestions after source edits, creation, 
   expect(workspace.invalidate(theme)).toEqual([root]);
   expect(snapshot.isCurrent()).toBe(false);
   const missing = (await workspace.session(use, root, 1))!;
-  expect(missing.diagnostics()[0]!.message).toContain('cannot resolve');
+  expect(missing.diagnostics()[0]!.message).toContain('`@use` names "./Theme.auwla", which can\'t be found');
   files.set(theme, '<style id="look">.card {color:teal;}</style><style id="new-look">.card {color:blue;}</style>');
   expect(workspace.invalidate(theme)).toEqual([root]);
   expect((await workspace.session(use, root, 1))!.diagnostics()).toEqual([]);

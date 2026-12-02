@@ -1,0 +1,84 @@
+/**
+ * Mistakes in how a project is set up: the options given to the build tools, and how they are run.
+ * Each is a `CompileError` in the shape of every compiler message (`core/diagnostics.ts`), placed at
+ * the config file the fix goes in. The tools (Vite, Bun, the command line) throw these, so the
+ * wording lives here once, as the compiler's other messages do (`wiki/rules.md`, rule 17).
+ */
+import { CompileError } from '../core/diagnostics';
+
+const VITE_CONFIG = 'vite.config.ts';
+
+export const SETUP_ERRORS = {
+  /** `auwla({ clientEntry: '' })` (AW-P002). */
+  emptyClientEntry: (): CompileError => new CompileError({
+    what: 'The `clientEntry` option of `auwla()` is empty',
+    why: 'The browser build starts from the client entry and follows its imports, so it needs that file\'s path.',
+    fix: 'Set `clientEntry` to the file that mounts your app, relative to the project.',
+    example: { before: "auwla({ clientEntry: '' })", after: "auwla({ clientEntry: 'src/main.tsx' })" },
+    code: 'AW-P002',
+  }, VITE_CONFIG),
+
+  /** `cloudflare()` without a Cloudflare `auwla()` (AW-P003). */
+  cloudflareWithoutServer: (): CompileError => new CompileError({
+    what: '`cloudflare()` is used without `auwla({ serverEntry, runtime: \'cloudflare\' })`',
+    why: '`cloudflare()` runs the app\'s server in a Worker, so it needs the server entry, and `auwla()` has to build for Cloudflare.',
+    fix: 'Give `auwla()` a `serverEntry` and `runtime: \'cloudflare\'`, next to `cloudflare()`.',
+    example: {
+      before: "plugins: [auwla({ clientEntry: 'src/main.tsx' }), cloudflare()]",
+      after: "plugins: [auwla({ clientEntry: 'src/main.tsx', serverEntry: 'server.ts', runtime: 'cloudflare' }), cloudflare()]",
+    },
+    code: 'AW-P003',
+  }, VITE_CONFIG),
+
+  /** The development launcher for an app without a server (AW-P003). */
+  developmentWithoutServer: (): CompileError => new CompileError({
+    what: 'The development server is started for an app whose `auwla()` has no `serverEntry`',
+    why: 'This launcher runs the app\'s own server next to the browser build, and without a server entry there is no server to run.',
+    fix: 'Add `serverEntry` to `auwla()`, or run `vite` directly for an app with no server.',
+    example: { before: "auwla({ clientEntry: 'src/main.tsx' })", after: "auwla({ clientEntry: 'src/main.tsx', serverEntry: 'server.ts' })" },
+    code: 'AW-P003',
+  }, VITE_CONFIG),
+
+  /** `auwla types` in a project whose Vite config has no `auwla()` (AW-P003). */
+  typesWithoutPlugin: (): CompileError => new CompileError({
+    what: '`auwla types` found no `auwla()` plugin in the Vite config',
+    why: 'The types are generated from the app the plugin builds, so the command reads its options from the plugin.',
+    fix: 'Add `auwla()` to the `plugins` of the Vite config, or run the command in the folder that has it.',
+    example: { before: 'plugins: []', after: "plugins: [auwla({ clientEntry: 'src/main.tsx' })]" },
+    code: 'AW-P003',
+  }, VITE_CONFIG),
+
+  /** A Bun server build of an app with no `server` option (AW-P003). */
+  serverBuildWithoutServer: (): CompileError => new CompileError({
+    what: 'A server build is asked of an app with no `server` option',
+    why: 'The server build compiles the app\'s server entry and server functions, which the `server` option names.',
+    fix: 'Pass `server` to the Bun plugin, or build only the browser code.',
+    example: { before: "auwla({ target: 'server' })", after: "auwla({ target: 'server', server: { entry: 'server.ts' } })" },
+    code: 'AW-P003',
+  }, 'the Bun build options'),
+
+  /** A Wrangler config with `no_nodejs_compat` (AW-P004). */
+  cloudflareWithoutNode: (): CompileError => new CompileError({
+    what: 'The Worker\'s config turns off Node compatibility (`no_nodejs_compat`)',
+    why: 'The server keeps each request\'s context with `AsyncLocalStorage`, which a Worker has only with Node compatibility.',
+    fix: 'Remove `no_nodejs_compat` from the Worker\'s `compatibility_flags`.',
+    example: { before: 'compatibility_flags: ["no_nodejs_compat"]', after: 'compatibility_flags: []' },
+    code: 'AW-P004',
+  }, 'the Wrangler config'),
+
+  /** The runtime the app runs on isn't installed (AW-P005). */
+  runtimeMissing: (runtime: string): CompileError => new CompileError({
+    what: `The runtime '${runtime}' the app runs on can't be started`,
+    why: `The development server runs the app's server with ${runtime}, and it wasn't found on this machine.`,
+    fix: `Install ${runtime} and make sure your terminal finds it (\`${runtime} --version\`), or set \`runtime\` in \`auwla()\` to one you have.`,
+    code: 'AW-P005',
+  }, VITE_CONFIG),
+
+  /** The server entry imported without the development launcher (AW-P006). */
+  serverEntryWithoutLauncher: (): CompileError => new CompileError({
+    what: 'The server entry is loaded without the development server',
+    why: 'In development the server entry gets its pages from the running development server, so it can\'t be started on its own.',
+    fix: 'Start development with `auwla dev`, which starts both. To run the server alone, build the app first and run the build.',
+    code: 'AW-P006',
+  }, 'the server entry'),
+} as const;

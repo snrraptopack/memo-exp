@@ -19,7 +19,11 @@ describe('diagnostics', () => {
     expect(diagnostic!.line).toBe(1);
     expect(diagnostic!.column).toBeGreaterThan(0);
     expect(diagnostic!.message).not.toStartWith('auwla:');
-    expect(diagnostic!.message).toContain('<Row>');
+    expect(diagnostic!.message).toStartWith('<Row> has more than one parameter.\nWhy: ');
+    expect(diagnostic!.message).toContain('\nFix: ');
+    // The editor shows the place and the code itself, so the message has neither.
+    expect(diagnostic!.message).not.toContain('./Row.tsx');
+    expect(diagnostic!.code).toBe('AW-C002');
   });
 
   it('report a syntax error at its place', () => {

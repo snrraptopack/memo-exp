@@ -61,7 +61,8 @@ it('reports a count-only attribute substitution, which a regex pattern would los
   let caught: unknown;
   try { normalize(source); } catch (error) { caught = error; }
   expect(caught).toMatchObject({ code: 'JPX1014', range: [source.indexOf('{'), source.indexOf('}') + 1] });
-  expect((caught as JsxPlusError).reason).toContain(String.raw`write \{2,4}`);
+  expect((caught as JsxPlusError).reason).toStartWith('`{2,4}` in this attribute string inserts the number 2,4.');
+  expect((caught as JsxPlusError).reason).toContain(String.raw`Fix: For literal braces write ` + '`' + String.raw`\{2,4}` + '`');
 });
 
 for (const [name, source] of [

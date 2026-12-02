@@ -76,7 +76,7 @@ it('reports missing sources, IDs, duplicate definitions and cycles in the author
     .toThrow('./Panel.auwla:2:');
   expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, {
     languages: [auwlaSource], assetSources: assets({ './styles/Frames.auwla': '<style id="other">.a{}</style>' }),
-  })).toThrow('No named style "card-frame"');
+  })).toThrow('auwla: ./styles/Frames.auwla has no named style "card-frame" (./Panel.auwla:2:10)');
   expect(() => compileModulesDetailed({ './Panel.auwla': consumer }, {
     languages: [auwlaSource], assetSources: assets({ './styles/Frames.auwla': '<style id="card-frame">.a{}</style>\n<style id="card-frame">.b{}</style>' }),
   })).toThrow('./styles/Frames.auwla:2:1');

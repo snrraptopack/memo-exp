@@ -5,7 +5,7 @@
  * host entry modules themselves are the compiler's (`server/delivery.ts`, `wiki/rules.md`, rule 17).
  */
 import type { ViteDevServer } from 'vite';
-import type { ServerRuntime } from '@auwla/compiler';
+import { SETUP_ERRORS, type ServerRuntime } from '@auwla/compiler';
 import MagicString from 'magic-string';
 import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
@@ -72,7 +72,7 @@ export function configureDevelopmentDelivery(server: ViteDevServer): void {
 export function developmentIntegrationModule(server: ViteDevServer, runtime: FullstackPluginApi['runtime'] = 'bun', assetsBinding = 'ASSETS'): string {
   const address = server.httpServer?.address();
   if (runtime !== 'cloudflare' && (!address || typeof address === 'string')) {
-    throw new Error('auwla: start the native development launcher before loading the server entry');
+    throw SETUP_ERRORS.serverEntryWithoutLauncher();
   }
   const bound = typeof address === 'object' ? address : undefined;
   const host = !bound || bound.address === '::' || bound.address === '0.0.0.0' ? '127.0.0.1' : bound.address;

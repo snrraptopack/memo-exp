@@ -84,8 +84,16 @@ describe('what a program with routes compiles to', () => {
   it('refuses a base a route cannot be read below', () => {
     const source = 'export function App() { return <main route="/"><a route-to="/">Home</a></main>; }';
     for (const base of ['./', 'https://cdn.example/app/', '/:tenant/', '/app?x']) {
-      expect(() => compileModules({ './App.tsx': source }, { base })).toThrow(/must be a path such as '\/app\/'/);
+      expect(() => compileModules({ './App.tsx': source }, { base }))
+        .toThrow(`auwla: The \`base\` option '${base}' isn't a plain path (./App.tsx)`);
     }
+    expect(() => compileModules({ './App.tsx': source }, { base: './' })).toThrow([
+      'Fix: Set `base` to a path starting with \'/\', with no parameters (\':id\', \'*\'), query or hash.',
+      '  Before:  base: \'./\'',
+      '  After:   base: \'/app/\'',
+      '',
+      '[AW-R017] docs-next/reference/errors.md#aw-r017',
+    ].join('\n'));
   });
 
   it('turns route-to into an href, and leaves no route attributes', () => {
@@ -106,62 +114,87 @@ describe('what a program with routes compiles to', () => {
 });
 
 describe('route mistakes are compile errors', () => {
+  /** The message's first line (what, at its place), a Why and a Fix, and its code at the end. */
+  const expectExplained = (run: () => unknown, what: string, code: string) => {
+    let message = '';
+    try {
+      run();
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toStartWith(`auwla: ${what}\n`);
+    expect(message).toContain('\nWhy: ');
+    expect(message).toContain('\nFix: ');
+    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+  };
+
+  it('says what, where, why and how to fix in full', () => {
+    expect(() => compile('export function App() { return <main route="about" />; }')).toThrow([
+      'auwla: The route \'about\' doesn\'t start with \'/\' (./App.tsx:1:38)',
+      '',
+      '  1 | export function App() { return <main route="about" />; }',
+      '    |                                      ^^^^^^^^^^^^^',
+      '',
+    ].join('\n'));
+  });
+
   it.each([
-    ['a dynamic pattern', 'export function App() { let p = "/"; return <main route={p} />; }', /static string beginning with \//],
-    ['a pattern without a leading slash', 'export function App() { return <main route="about" />; }', /must begin with '\/'/],
-    ['a query in a pattern', 'export function App() { return <main route="/a?b" />; }', /query or hash/],
-    ['a wildcard that is not last', 'export function App() { return <main route="/*/a" />; }', /wildcard must be terminal/],
-    ['a parameter twice', 'export function App() { return <main route="/:id/:id" />; }', /duplicate route parameter 'id'/],
-    ['a route outside a component', 'const view = <main route="/" />;', /inside a component/],
-    ['a keyed route element', 'export function App() { return <main route="/" key="k" />; }', /keyed by its route/],
-    ['two siblings with one pattern', 'export function App() { return <main><p route="/" /><p route="/" /></main>; }', /ambiguous routes/],
-    ['patterns that differ only by a parameter name', 'export function App() { return <main><p route="/a/:x" /><p route="/a/:y" /></main>; }', /ambiguous routes/],
-    ['a child of a catch-all', 'export function App() { return <main route="/*"><p route="/a" /></main>; }', /catch-all route '\/\*' cannot have child routes/],
-    ['a child reusing a parameter', 'export function App() { return <main route="/:id"><p route="/:id" /></main>; }', /duplicate route parameter 'id'/],
-    ['a link to no route', 'export function App() { return <main route="/"><a route-to="/missing" /></main>; }', /undeclared route '\/missing'/],
-    ['a string link to a route with params', 'export function App() { return <main route="/:id"><a route-to="/:id" /></main>; }', /requires params \{ id \}; use the object form/],
-    ['a link without its params', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id" }} /></main>; }', /requires params \{ id \}/],
-    ['a link with the wrong params', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id", params: { wrong: 1 } }} /></main>; }', /missing id; unknown wrong/],
-    ['a link with a parameter twice', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id", params: { id: 1, id: 2 } }} /></main>; }', /duplicate 'id'/],
-    ['a catch-all link without its rest', 'export function App() { return <main route="/*"><a route-to={{ path: "/*", params: {} }} /></main>; }', /missing \*/],
-    ['a link with an unknown field', 'export function App() { return <main route="/"><a route-to={{ path: "/", replace: true }} /></main>; }', /does not support 'replace'/],
-    ['a link with a dynamic path', 'export function App() { let p = "/"; return <main route="/"><a route-to={{ path: p }} /></main>; }', /static string 'path'/],
-    ['a link on a button', 'export function App() { return <main route="/"><button route-to="/" /></main>; }', /route-to requires an anchor/],
-    ['a link on a component', 'function Link() { return <a />; } export function App() { return <main route="/"><Link route-to="/" /></main>; }', /intrinsic elements/],
-    ['a link with an href', 'export function App() { return <main route="/"><a href="/" route-to="/" /></main>; }', /must not also declare href/],
-    ['a link with a spread', 'export function App() { const p = {}; return <main route="/"><a {...p} route-to="/" /></main>; }', /JSX prop spreads/],
-    ['a route-status without a route', 'export function App() { return <main route="/"><p route-status={404} /></main>; }', /route-status goes on an element that has a route/],
-    ['a route-status as a string', 'export function App() { return <main route="/*" route-status="404" />; }', /route-status must be a number from 200 to 599/],
-    ['a dynamic route-status', 'export function App() { const s = 404; return <main route="/*" route-status={s} />; }', /route-status must be a number/],
-    ['a route-status out of range', 'export function App() { return <main route="/*" route-status={99} />; }', /route-status must be a number/],
-  ])('%s', (_name, source, message) => {
-    expect(() => compile(source)).toThrow(message);
+    ['a dynamic pattern', 'export function App() { let p = "/"; return <main route={p} />; }', '`route` is given a value worked out while the app runs (./App.tsx:1:51)', 'AW-R001'],
+    ['a pattern without a leading slash', 'export function App() { return <main route="about" />; }', 'The route \'about\' doesn\'t start with \'/\' (./App.tsx:1:38)', 'AW-R001'],
+    ['a query in a pattern', 'export function App() { return <main route="/a?b" />; }', 'The route \'/a?b\' has a query or hash (./App.tsx:1:38)', 'AW-R001'],
+    ['a wildcard that is not last', 'export function App() { return <main route="/*/a" />; }', 'The route \'/*/a\' has a \'*\' before its end (./App.tsx:1:38)', 'AW-R001'],
+    ['a parameter twice', 'export function App() { return <main route="/:id/:id" />; }', 'The route \'/:id/:id\' uses the parameter \':id\' twice (./App.tsx:1:38)', 'AW-R001'],
+    ['a route outside a component', 'const view = <main route="/" />;', 'This `route` is outside any component (./App.tsx:1:20)', 'AW-R007'],
+    ['a keyed route element', 'export function App() { return <main route="/" key="k" />; }', 'An element with a `route` also has a `key` (./App.tsx:1:48)', 'AW-R008'],
+    ['two siblings with one pattern', 'export function App() { return <main><p route="/" /><p route="/" /></main>; }', 'The route \'/\' is declared twice (./App.tsx:1:56)', 'AW-R005'],
+    ['patterns that differ only by a parameter name', 'export function App() { return <main><p route="/a/:x" /><p route="/a/:y" /></main>; }', 'The routes \'/a/:x\' and \'/a/:y\' match the same paths (./App.tsx:1:60)', 'AW-R005'],
+    ['a child of a catch-all', 'export function App() { return <main route="/*"><p route="/a" /></main>; }', 'The route \'/a\' is inside \'/*\', which ends in \'*\' (./App.tsx:1:52)', 'AW-R004'],
+    ['a child reusing a parameter', 'export function App() { return <main route="/:id"><p route="/:id" /></main>; }', 'The route \'/:id\' uses \':id\', which the route around it, \'/:id\', already uses (./App.tsx:1:54)', 'AW-R001'],
+    ['a link to no route', 'export function App() { return <main route="/"><a route-to="/missing" /></main>; }', '`route-to` links to \'/missing\', which no route declares (./App.tsx:1:51)', 'AW-R011'],
+    ['a string link to a route with params', 'export function App() { return <main route="/:id"><a route-to="/:id" /></main>; }', '`route-to` links to \'/:id\' without its parameter \'id\' (./App.tsx:1:54)', 'AW-R012'],
+    ['a link without its params', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id" }} /></main>; }', 'The `route-to` object for \'/:id\' has no `params` (./App.tsx:1:54)', 'AW-R012'],
+    ['a link with the wrong params', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id", params: { wrong: 1 } }} /></main>; }', 'The `params` for \'/:id\' are missing \'id\' and include \'wrong\', which the route doesn\'t have (./App.tsx:1:54)', 'AW-R012'],
+    ['a link with a parameter twice', 'export function App() { return <main route="/:id"><a route-to={{ path: "/:id", params: { id: 1, id: 2 } }} /></main>; }', 'The `params` object of this `route-to` has `id` twice (./App.tsx:1:54)', 'AW-R012'],
+    ['a catch-all link without its rest', 'export function App() { return <main route="/*"><a route-to={{ path: "/*", params: {} }} /></main>; }', 'The `params` for \'/*\' are missing \'*\' (./App.tsx:1:52)', 'AW-R012'],
+    ['a link with an unknown field', 'export function App() { return <main route="/"><a route-to={{ path: "/", replace: true }} /></main>; }', 'The `route-to` object has a `replace` field (./App.tsx:1:51)', 'AW-R012'],
+    ['a link with a dynamic path', 'export function App() { let p = "/"; return <main route="/"><a route-to={{ path: p }} /></main>; }', 'The `route-to` object\'s `path` isn\'t a plain string (./App.tsx:1:64)', 'AW-R012'],
+    ['a link on a button', 'export function App() { return <main route="/"><button route-to="/" /></main>; }', '`route-to` is on <button>, not on an <a> (./App.tsx:1:56)', 'AW-R010'],
+    ['a link on a component', 'function Link() { return <a />; } export function App() { return <main route="/"><Link route-to="/" /></main>; }', '`route-to` is on <Link>, not on an <a> (./App.tsx:1:88)', 'AW-R010'],
+    ['a link with an href', 'export function App() { return <main route="/"><a href="/" route-to="/" /></main>; }', 'An <a> has both `route-to` and `href` (./App.tsx:1:60)', 'AW-R010'],
+    ['a link with a spread', 'export function App() { const p = {}; return <main route="/"><a {...p} route-to="/" /></main>; }', 'An <a> with `route-to` also spreads props (`{...props}`) (./App.tsx:1:72)', 'AW-R010'],
+    ['a route-status without a route', 'export function App() { return <main route="/"><p route-status={404} /></main>; }', '`route-status` is on an element without a `route` (./App.tsx:1:51)', 'AW-R006'],
+    ['a route-status as a string', 'export function App() { return <main route="/*" route-status="404" />; }', '`route-status` isn\'t a number from 200 to 599 written in braces (./App.tsx:1:49)', 'AW-R006'],
+    ['a dynamic route-status', 'export function App() { const s = 404; return <main route="/*" route-status={s} />; }', '`route-status` isn\'t a number from 200 to 599 written in braces (./App.tsx:1:64)', 'AW-R006'],
+    ['a route-status out of range', 'export function App() { return <main route="/*" route-status={99} />; }', '`route-status` isn\'t a number from 200 to 599 written in braces (./App.tsx:1:49)', 'AW-R006'],
+  ])('%s', (_name, source, what, code) => {
+    expectExplained(() => compile(source), what, code);
   });
 
   it('a parameter a component\'s route context already declares', () => {
-    expect(() => compile(
+    expectExplained(() => compile(
       `import { Detail } from './Detail'; export function App() { return <Detail route="/:id" />; }`,
       { './Detail.tsx': `export function Detail() { return <p route="/:id">Detail</p>; }` },
-    )).toThrow("duplicate route parameter 'id'");
+    ), 'The route \'/:id\' uses \':id\', which the route around it, \'/:id\', already uses (./Detail.tsx:1:38)', 'AW-R001');
   });
 
   it('a route below a component called at a catch-all', () => {
-    expect(() => compile(
+    expectExplained(() => compile(
       `import { Detail } from './Detail'; export function App() { return <Detail route="/*" />; }`,
       { './Detail.tsx': `export function Detail() { return <p route="/">Detail</p>; }` },
-    )).toThrow(/catch-all route .* cannot have child routes/);
+    ), 'The route \'/\' is inside \'/*\', which ends in \'*\' (./Detail.tsx:1:38)', 'AW-R004');
   });
 
   it('a component that renders routes and itself', () => {
-    expect(() => compile(`
+    expectExplained(() => compile(`
       function Tree() { return <ul><li route="/leaf">leaf</li><Tree /></ul>; }
-      export function App() { return <Tree />; }`)).toThrow(/cannot render itself/);
+      export function App() { return <Tree />; }`), 'A component with routes renders itself: App → Tree → Tree (./App.tsx:2:63)', 'AW-R002');
   });
 
   it('a component in several contexts whose props are an array pattern', () => {
-    expect(() => compile(`
+    expectExplained(() => compile(`
       function Tabs([first]) { return <b route="/x">{first}</b>; }
-      export function App() { return <main><i route="/a"><Tabs /></i><i route="/b"><Tabs /></i></main>; }`)).toThrow(/name or an object pattern/);
+      export function App() { return <main><i route="/a"><Tabs /></i><i route="/b"><Tabs /></i></main>; }`),
+    'This component\'s props parameter is neither a name nor a destructured object (./App.tsx:2:21)', 'AW-R009');
   });
 });
 
@@ -215,24 +248,41 @@ describe('$routed preparations', () => {
   });
 
   it.each([
-    ['at module scope', `const page = $routed(({ params }) => params.id); export function App() { return <p route="/">{page}</p>; }`, /declared directly in a component/],
-    ['inside a nested callback', routedApp('const run = () => $routed(() => 1); const page = { title: "" };'), /declared directly in a component/],
-    ['assigned to a let', routedApp('let page = $routed(({ params }) => params.id);'), /component-local const binding/],
-    ['with a callback by name', routedApp('const load = () => 1; const page = $routed(load);'), /inline preparation callback/],
-    ['with a context rest', routedApp('const page = $routed(({ params, ...rest }) => params.id);'), /does not support a rest binding/],
-    ['with two context objects', routedApp('const page = $routed((a, b) => 1);'), /one destructured context object/],
+    ['at module scope', `const page = $routed(({ params }) => params.id); export function App() { return <p route="/">{page}</p>; }`,
+      '`$routed` is called at the top of the module (./App.tsx:1:14)', 'AW-R013'],
+    ['inside a nested callback', routedApp('const run = () => $routed(() => 1); const page = { title: "" };'),
+      '`$routed` is called inside a function that isn\'t a component (./App.tsx:1:44)', 'AW-R013'],
+    ['assigned to a let', routedApp('let page = $routed(({ params }) => params.id);'),
+      '`$routed(…)` isn\'t the whole value of a `const` (./App.tsx:1:37)', 'AW-R013'],
+    ['with a callback by name', routedApp('const load = () => 1; const page = $routed(load);'),
+      '`$routed` is given a function by name, not written inline (./App.tsx:1:69)', 'AW-R013'],
+    ['with a context rest', routedApp('const page = $routed(({ params, ...rest }) => params.id);'),
+      'The `$routed` preparation collects its context fields with `...` (./App.tsx:1:58)', 'AW-R014'],
+    ['with two context objects', routedApp('const page = $routed((a, b) => 1);'),
+      'The `$routed` preparation has more than one parameter (./App.tsx:1:47)', 'AW-R014'],
     ['capturing the instance', `export function Page(props) { const page = $routed(({ params }) => props.tenant + params.id); return <p>{page}</p>; }
-      function App() { return <Page route="/:id" />; }`, /cannot capture component-instance binding 'props'/],
+      function App() { return <Page route="/:id" />; }`,
+    'The `$routed` preparation reads `props`, which is declared in the component (./App.tsx:1:68)', 'AW-R015'],
     ['in a component no route shows', `export function Page() { const page = $routed(() => ({ title: 'x' })); return <p>{page.title}</p>; }
-      export function App() { return <main route="/"><Page /></main>; }`, /\$routed in component 'Page' is never prepared/],
-  ])('$routed %s is an error', (_name, source, message) => {
-    expect(() => compile(source)).toThrow(message);
+      export function App() { return <main route="/"><Page /></main>; }`,
+    '<Page> calls `$routed`, but no route shows <Page> (./App.tsx:1:39)', 'AW-R003'],
+  ])('$routed %s is an error', (_name, source, what, code) => {
+    let message = '';
+    try {
+      compile(source);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toStartWith(`auwla: ${what}\n`);
+    expect(message).toContain('\nWhy: ');
+    expect(message).toContain('\nFix: ');
+    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
   });
 
   it('a preparation no route runs, in an application that mounts', () => {
     expect(() => compileModules({
       './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
       './App.tsx': `export function App() { const page = $routed(({ services }) => services.reports.load()); return <main>{page.title}</main>; }`,
-    })).toThrow(/\$routed in component 'App' is never prepared/);
+    })).toThrow('auwla: <App> calls `$routed`, but no route shows <App> (./App.tsx:1:38)');
   });
 });

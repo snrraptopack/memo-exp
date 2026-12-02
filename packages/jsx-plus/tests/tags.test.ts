@@ -54,13 +54,14 @@ it('leaves balanced tags, host operators, literals, comments, styles and self-cl
 
 it('names the missing or mismatched tag and retains authored diagnostic ranges', () => {
   for (const [source, code, message, anchor] of [
-    ['export const view = <section>', 'JPX1002', 'Unclosed <section>; add </section> to close it', '<section>'],
-    ['export const view = <>', 'JPX1002', 'Unclosed <>; add </> to close it', '<>'],
-    ['export const view = <div></span>', 'JPX1001', 'Unexpected </span>; expected </div> to close <div>', '</span>'],
-    ['export const view = <div></di', 'JPX1001', 'Incomplete closing tag; write </div> to close <div>', '</di'],
+    ['export const view = <section>', 'JPX1002', '<section> is never closed', '<section>'],
+    ['export const view = <>', 'JPX1002', '<> is never closed', '<>'],
+    ['export const view = <div></span>', 'JPX1001', '`</span>` closes <div>, which has a different name', '</span>'],
+    ['export const view = <div></di', 'JPX1001', 'This closing tag has no `>`; <div> is still open', '</di'],
   ] as const) {
     expect(() => normalize(source, { filename: 'tags.auwla' })).toThrow(expect.objectContaining({
-      code, reason: message, range: [source.indexOf(anchor), source.indexOf(anchor) + anchor.length],
+      code, explanation: expect.objectContaining({ what: message }),
+      range: [source.indexOf(anchor), source.indexOf(anchor) + anchor.length],
     }));
   }
 });

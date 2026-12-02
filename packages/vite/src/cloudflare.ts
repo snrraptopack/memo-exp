@@ -2,7 +2,7 @@ import { cloudflare as workerRuntime, type PluginConfig } from '@cloudflare/vite
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { liveHostConfig } from '@auwla/compiler';
+import { liveHostConfig, SETUP_ERRORS } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 
 /** Configure the official Worker host while Auwla owns frontend delivery. */
@@ -26,7 +26,7 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
       const plugin = config.plugins.find(plugin => plugin.name === 'auwla');
       const api = plugin?.api as FullstackPluginApi | undefined;
       if (!api?.serverEntry || api.runtime !== 'cloudflare') {
-        throw new Error("auwla: cloudflare() requires auwla({ clientEntry, serverEntry, runtime: 'cloudflare' })");
+        throw SETUP_ERRORS.cloudflareWithoutServer();
       }
       api.nativeDevelopment = true;
       api.cloudflareAssetsBinding = binding;
@@ -60,7 +60,7 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
       const flags = [...(customized.compatibility_flags ?? []), ...(config.compatibility_flags ?? [])];
       binding = customized.assets?.binding ?? config.assets?.binding ?? 'ASSETS';
       if (flags.includes('no_nodejs_compat')) {
-        throw new Error('auwla: Worker request context requires Node compatibility for AsyncLocalStorage');
+        throw SETUP_ERRORS.cloudflareWithoutNode();
       }
       // The live host, which keeps every live reader in one place across isolates, unless the app's
       // config already declares it (`liveHostConfig`). Merged arrays join, so only what's missing.

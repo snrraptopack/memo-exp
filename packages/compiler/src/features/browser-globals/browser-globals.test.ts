@@ -17,7 +17,9 @@ describe('warns', () => {
     const found = warnings('export function App() {\n  const width = window.innerWidth;\n  return <p>{width}</p>;\n}');
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ path: './App.tsx', line: 2, column: 17 });
-    expect(found[0]!.message).toContain('`window` is read while App renders, and the server has no `window`');
+    expect(found[0]!.message).toStartWith('`window` is read while App renders.\nWhy: The server has no `window`');
+    expect(found[0]!.explanation.code).toBe('AW-W001');
+    expect(found[0]!.frame).toBe('  2 | const width = window.innerWidth;\n    |               ^');
     expect(found[0]!.message).toContain('Read it in an `$effect` or an event handler');
     expect(found[0]!.message).toContain("`typeof window !== 'undefined'`");
   });

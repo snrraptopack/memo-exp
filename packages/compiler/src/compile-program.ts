@@ -9,7 +9,7 @@
  */
 import type { Node } from 'yuku';
 import { findAll } from './core/syntax';
-import { CompileError, type CompileWarning } from './core/diagnostics';
+import { CompileError, compilerBug, type CompileWarning } from './core/diagnostics';
 import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
@@ -136,7 +136,7 @@ function compileAnalyzed(
     // JSX runtime happens to resolve, or fail to load.
     const leftover = findAll(tree, ['JSXElement', 'JSXFragment'])[0];
     if (leftover !== undefined) {
-      throw CompileError.at('the compiler left JSX in its output (a compiler bug)', module.path, module.module.source, leftover.start);
+      throw CompileError.at(compilerBug('this JSX was left uncompiled'), module.path, module.module.source, leftover.start);
     }
     const output = { module, tree: tree as Extract<Node, { type: 'Program' }> };
     // Last of the module's own code: a server render's state includes a captured default's.

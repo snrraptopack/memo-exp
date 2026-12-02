@@ -10,7 +10,7 @@
  */
 import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { CompileError } from '../core/diagnostics';
+import { CompileError, syntaxMistake, type Explanation } from '../core/diagnostics';
 import { languageExtensions, moduleText, type SourceLanguage } from '../core/parse/languages';
 
 export type ServerFunctionMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WEBSOCKET';
@@ -46,7 +46,6 @@ export interface ServerFunctionModule {
 }
 
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'websocket']);
-const HANDLER_REQUIRED = 'define.function() requires exactly one HTTP method or websocket handler';
 
 /**
  * The endpoint name of a module: its path inside the functions folder, without the extension,
@@ -60,7 +59,12 @@ export function serverFunctionModuleName(moduleId: string, functionsRoot = 'serv
   const rooted = `/${clean.replace(/^\.\//, '').replace(/^\/+/, '')}`;
   const index = rooted.lastIndexOf(marker);
   if (index === -1) {
-    throw new CompileError(`server function module '${moduleId}' is outside '${root}/'`, moduleId);
+    throw new CompileError({
+      what: `'${moduleId}' is treated as a server function module, but it isn't inside '${root}/'`,
+      why: 'Each server function\'s URL is made from its module\'s path inside the functions folder, so a module outside it has no URL.',
+      fix: `Move the module into '${root}/', or set the functions folder option to the folder that holds it.`,
+      code: 'AW-S009',
+    }, moduleId);
   }
   const inside = rooted.slice(index + marker.length);
   const language = extensions.find((extension) => inside.endsWith(extension));
@@ -82,12 +86,17 @@ export function analyzeServerFunctions(
 ): ServerFunctionModule {
   const { text: source, lang, origin } = moduleText(moduleId, authored, languages);
   const { program, diagnostics } = parse(source, { lang, sourceType: 'module' });
-  const at = (message: string, offset: number) => CompileError.at(message, moduleId, authored, origin.original(offset));
+  const at = (explanation: Explanation, offset: number, end = offset + 1) => {
+    const start = origin.original(offset);
+    return CompileError.at(explanation, moduleId, authored, start, origin.original(end) - start);
+  };
   const syntax = diagnostics.find((diagnostic) => diagnostic.severity === 'error');
-  if (syntax !== undefined) throw at(syntax.message, syntax.start);
+  if (syntax !== undefined) {
+    throw at(syntaxMistake('TypeScript', syntax.message, syntax.help), syntax.start, syntax.end);
+  }
 
-  const fail = (message: string, node: Node): never => {
-    throw at(message, node.start);
+  const fail = (explanation: Explanation, node: Node): never => {
+    throw at(explanation, node.start, node.end);
   };
   const moduleName = serverFunctionModuleName(moduleId, functionsRoot, languageExtensions(languages));
   const bindings = definedFunctions(program.body as Node[], fail);
@@ -101,18 +110,53 @@ export function analyzeServerFunctions(
     }
     const binding = bindings.get(exported.local);
     if (binding === undefined) {
-      fail(`[AW-S003] Server function module export '${exported.exported}' must be created by define.function() with one get, post, put, patch, delete, or websocket handler; only defined functions and 'middleware' may cross the client boundary`, exported.at);
+      fail({
+        what: `This server function module exports \`${exported.exported}\`, which isn't made by \`define.function()\``,
+        why: 'Browser code imports this module\'s exports as calls to the server, so each export has to be a server function; '
+          + 'anything else would be sent to the browser as it is, or not work there.',
+        fix: `Make \`${exported.exported}\` a server function, or move it to a module outside the functions folder and import it from there.`,
+        example: {
+          before: `export async function ${exported.exported}(id: string) { … }`,
+          after: `export const ${exported.exported} = define.function({\n  async get(context, id: string) { … },\n});`,
+        },
+        code: 'AW-S003',
+      }, exported.at);
     }
     if (binding!.method !== 'WEBSOCKET' && !binding!.handler.async) {
-      fail(`[AW-S003] Server function '${exported.exported}' handler must be async before it can cross the client boundary`, exported.at);
+      const verb = binding!.method.toLowerCase();
+      fail({
+        what: `The \`${verb}\` handler of \`${exported.exported}\` isn't \`async\``,
+        why: 'The browser waits for a server function\'s answer over the network, so the handler is written as an `async` function the server can wait on too.',
+        fix: `Mark the handler \`async\`.`,
+        example: { before: `${verb}(context) { … }`, after: `async ${verb}(context) { … }` },
+        code: 'AW-S003',
+      }, binding!.handlerField);
     }
     if (moduleName === '') {
-      fail('server/functions root cannot contain endpoints; place functions in a named module', exported.at);
+      fail({
+        what: `\`${exported.exported}\` is in the index module at the root of the functions folder`,
+        why: 'Each server function\'s URL is made from its module\'s path inside the folder, and the root module has no name to put in it.',
+        fix: 'Move it to a named module, such as `orders.ts` in the functions folder.',
+        code: 'AW-S003',
+      }, exported.at);
     }
     const { handler, method, schemaInput, live } = binding!;
     const page = containsJsx(handler);
     if (method === 'WEBSOCKET' && page) {
-      fail('websocket handlers return a connection session, not JSX', handler);
+      fail({
+        what: `The \`websocket\` handler of \`${exported.exported}\` returns markup`,
+        why: 'A websocket handler returns the session that answers each message, not a page.',
+        fix: 'Return the session object, and render markup from a `get` server function with `page()`.',
+        code: 'AW-S011',
+      }, handler);
+    }
+    if (page && handler.generator) {
+      fail({
+        what: `The handler of \`${exported.exported}\` is a generator (\`function*\`) that returns markup`,
+        why: '`page()` renders one page and sends it, so it can\'t follow a series of results.',
+        fix: 'Use an ordinary `async` handler that returns `page(…)`. For updates while someone reads it, make it a live GET.',
+        code: 'AW-S010',
+      }, handler);
     }
     functions.push({
       exported: exported.exported,
@@ -139,7 +183,7 @@ export function analyzeServerFunctions(
 // Definitions
 
 type Handler = Extract<Node, { type: 'FunctionExpression' | 'ArrowFunctionExpression' }>;
-type Fail = (message: string, node: Node) => never;
+type Fail = (explanation: Explanation, node: Node) => never;
 
 interface DefinedFunction {
   readonly local: string;
@@ -147,6 +191,8 @@ interface DefinedFunction {
   readonly schemaInput: boolean;
   readonly live: boolean;
   readonly handler: Handler;
+  /** The handler's field in the definition, to point a message at it. */
+  readonly handlerField: Node;
 }
 
 /** `const name = define.function({ … })` at the top of the module, by local name. */
@@ -157,26 +203,43 @@ function definedFunctions(body: readonly Node[], fail: Fail): Map<string, Define
     if (!is.VariableDeclaration(declaration)) continue;
     for (const item of declaration.declarations) {
       if (!is.Identifier(item.id) || item.init == null) continue;
-      const defined = definedFunction(item.id.name, statement, item.init, fail);
+      const defined = definedFunction(item.id.name, item.init, fail);
       if (defined !== null) functions.set(item.id.name, defined);
     }
   }
   return functions;
 }
 
-function definedFunction(local: string, statement: Node, init: Node, fail: Fail): DefinedFunction | null {
+function definedFunction(local: string, init: Node, fail: Fail): DefinedFunction | null {
   const call = unwrapType(init);
   if (!is.CallExpression(call)) return null;
   const callee = unwrapType(call.callee);
   if (!is.MemberExpression(callee) || callee.computed || propertyName(callee.property) !== 'function') return null;
+  const why = 'The compiler reads each server function\'s definition when the app is built, to give it a URL and an HTTP method, '
+    + 'so the definition has to be one object written in the call.';
+  const example = { before: 'define.function(definition)', after: 'define.function({\n  async get(context, id: string) { … },\n})' };
   if (call.arguments.length !== 1 || is.SpreadElement(call.arguments[0])) {
-    fail('define.function() requires exactly one object definition', statement);
+    fail({
+      what: `\`define.function()\` for \`${local}\` is called with ${call.arguments.length === 1 ? 'a spread' : `${call.arguments.length} arguments`}`,
+      why, fix: 'Pass one object, written in the call.', example, code: 'AW-S011',
+    }, call.arguments[1] ?? call.arguments[0] ?? call);
   }
   const definition = unwrapType(call.arguments[0]!);
-  if (!is.ObjectExpression(definition)) fail('define.function() requires an inline object definition', statement);
+  if (!is.ObjectExpression(definition)) {
+    fail({
+      what: `\`define.function()\` for \`${local}\` is given its definition by name, not written in the call`,
+      why, fix: 'Write the object in the call.', example, code: 'AW-S011',
+    }, definition);
+  }
 
+  // Each field is kept to point a message at it.
+  type Field = Extract<Node, { type: 'Property' }>;
   let method: ServerFunctionMethod | null = null;
   let handler: Handler | null = null;
+  let handlerField: Field | null = null;
+  let liveField: Field | null = null;
+  let updatesField: Field | null = null;
+  let refreshField: Field | null = null;
   let schemaInput = false;
   let live = false;
   let updates = false;
@@ -185,7 +248,12 @@ function definedFunction(local: string, statement: Node, init: Node, fail: Fail)
   let untypedResultBeforeHandler: Extract<Node, { type: 'Property' }> | null = null;
   for (const property of (definition as Extract<Node, { type: 'ObjectExpression' }>).properties) {
     if (!is.Property(property) || property.computed) {
-      fail('define.function() fields must be explicit; spreads and computed keys hide HTTP method ownership', property);
+      fail({
+        what: `The definition of \`${local}\` has a ${is.Property(property) ? 'field whose name is worked out while the app runs (`[…]`)' : 'spread (`...`)'}`,
+        why, fix: 'Write each field out: one handler (`get`, `post`, `put`, `patch`, `delete` or `websocket`), and any of `input`, `middleware`, `live`, `updates` and `refresh`.',
+        example: { before: 'define.function({ ...shared, async get() { … } })', after: 'define.function({ middleware: shared.middleware, async get() { … } })' },
+        code: 'AW-S011',
+      }, property);
     }
     const field = property as Extract<Node, { type: 'Property' }>;
     const name = propertyName(field.key);
@@ -196,59 +264,127 @@ function definedFunction(local: string, statement: Node, init: Node, fail: Fail)
     if (name === 'middleware') continue;
     if (name === 'refresh') {
       refresh = true;
+      refreshField = field;
       if (method === null && takesUntypedResult(field.value)) untypedResultBeforeHandler = field;
       continue;
     }
     if (name === 'live' || name === 'updates') {
-      if (name === 'live') live = true;
-      else updates = true;
+      if (name === 'live') {
+        live = true;
+        liveField = field;
+      } else {
+        updates = true;
+        updatesField = field;
+      }
       if (method === null && untypedKeyBeforeHandler === null && takesUntypedArguments(field.value)) {
         untypedKeyBeforeHandler = field;
       }
       continue;
     }
-    if (name === null || !METHODS.has(name)) fail(`unsupported define.function() field '${name ?? 'unknown'}'`, field);
-    if (method !== null) fail(HANDLER_REQUIRED, field);
+    if (name === null || !METHODS.has(name)) {
+      fail({
+        what: `The definition of \`${local}\` has a field \`${name ?? '?'}\`, which \`define.function()\` doesn't know`,
+        why: 'A definition holds one handler named after its HTTP method, and the options `input`, `middleware`, `live`, `updates` and `refresh`; '
+          + 'any other field would be ignored.',
+        fix: name !== null && METHODS.has(name.toLowerCase())
+          ? `Write the method in lowercase: \`${name.toLowerCase()}\`.`
+          : 'Remove it, or rename it to one of those. Helpers the handler uses go outside the definition.',
+        code: 'AW-S011',
+      }, field);
+    }
+    if (method !== null) {
+      fail({
+        what: `The definition of \`${local}\` has a second handler, \`${name}\`, after \`${method.toLowerCase()}\``,
+        why: 'Each server function answers one HTTP method at its URL, so it has exactly one handler.',
+        fix: 'Split it into one server function per method.',
+        example: {
+          before: `export const ${local} = define.function({ async get() { … }, async post() { … } });`,
+          after: `export const ${local} = define.function({ async get() { … } });\nexport const save${local[0]!.toUpperCase()}${local.slice(1)} = define.function({ async post() { … } });`,
+        },
+        code: 'AW-S011',
+      }, field);
+    }
     method = name!.toUpperCase() as ServerFunctionMethod;
     const value = unwrapType(field.value);
     if (!is.FunctionExpression(value) && !is.ArrowFunctionExpression(value)) {
-      fail(`define.function() '${name}' requires an inline handler`, field);
+      fail({
+        what: `The \`${name}\` handler of \`${local}\` is given by name, not written in the definition`,
+        why: 'The compiler reads the handler\'s parameters when the app is built, to decide how its arguments travel in the request.',
+        fix: 'Write the handler in the definition; it may call your function.',
+        example: { before: `${name}: handle${local[0]!.toUpperCase()}${local.slice(1)},`, after: `async ${name}(context, id: string) { return handle(context, id); },` },
+        code: 'AW-S011',
+      }, field);
     }
     handler = value as Handler;
+    handlerField = field;
   }
-  if (method === null || handler === null) {
-    return fail(HANDLER_REQUIRED, statement);
+  if (method === null || handler === null || handlerField === null) {
+    return fail({
+      what: `The definition of \`${local}\` has no handler`,
+      why: 'A server function needs a handler named after the HTTP method it answers.',
+      fix: 'Add one handler: `get` to read, `post`, `put`, `patch` or `delete` to change, or `websocket` for a connection.',
+      example: { before: `define.function({ input: schema })`, after: 'define.function({ input: schema, async post(context, input) { … } })' },
+      code: 'AW-S011',
+    }, definition);
   }
   // An `input` schema gives the arguments their types wherever it is written.
   if (untypedKeyBeforeHandler !== null && !schemaInput && typedLate(handler)) {
     const key = propertyName(untypedKeyBeforeHandler.key);
     const verb = method.toLowerCase();
-    fail(
-      `move '${key}' after '${verb}': TypeScript types the definition from top to bottom, so a '${key}' ` +
-        `written first can't see the argument types '${verb}' declares and gets them as unknown`,
-      untypedKeyBeforeHandler,
-    );
+    fail({
+      what: `\`${key}\` is written before \`${verb}\` in the definition of \`${local}\``,
+      why: `TypeScript types the definition from top to bottom, so a \`${key}\` written first can't see the argument types \`${verb}\` declares, and gets them as \`unknown\`.`,
+      fix: `Move \`${key}\` after \`${verb}\`.`,
+      example: { before: `${key}: (context, id) => …,\nasync ${verb}(context, id: string) { … },`, after: `async ${verb}(context, id: string) { … },\n${key}: (context, id) => …,` },
+      code: 'AW-S014',
+    }, untypedKeyBeforeHandler);
   }
   // A refresh callback reads the handler's result, which no `input` schema provides.
   if (untypedResultBeforeHandler !== null && typedLate(handler)) {
     const verb = method.toLowerCase();
-    fail(
-      `move 'refresh' after '${verb}': TypeScript types the definition from top to bottom, so a 'refresh' ` +
-        `written first can't see the result '${verb}' returns and gets it as unknown`,
-      untypedResultBeforeHandler,
-    );
+    fail({
+      what: `\`refresh\` is written before \`${verb}\` in the definition of \`${local}\``,
+      why: `TypeScript types the definition from top to bottom, so a \`refresh\` written first can't see the result \`${verb}\` returns, and gets it as \`unknown\`.`,
+      fix: `Move \`refresh\` after \`${verb}\`.`,
+      code: 'AW-S014',
+    }, untypedResultBeforeHandler);
   }
   if (method === 'WEBSOCKET') {
     if (!live || updates || handler.generator) {
-      fail('websocket requires a live room key and does not accept updates or a generator', statement);
+      fail({
+        what: !live
+          ? `The \`websocket\` server function \`${local}\` has no \`live\` key`
+          : updates ? `The \`websocket\` server function \`${local}\` has \`updates\`` : `The \`websocket\` handler of \`${local}\` is a generator`,
+        why: 'A websocket connects each person to a room, and its `live` key names the room; it sends messages itself, so it has no `updates` and isn\'t a generator.',
+        fix: !live ? 'Add `live` with the room\'s key.' : updates ? 'Remove `updates`; send to the room from the handler.' : 'Use an ordinary function that returns the session.',
+        example: { before: 'define.function({ websocket(context, room: string) { … } })', after: 'define.function({\n  live: (context, room) => [`room:${room}`],\n  websocket(context, room: string) { … },\n})' },
+        code: 'AW-S011',
+      }, (live ? updatesField : null) ?? handlerField);
     }
   } else if ((live && (method !== 'GET' || updates || handler.generator)) || (updates && method === 'GET')) {
-    fail('live requires an ordinary GET; updates belongs to mutations', statement);
+    const reason = live && method !== 'GET'
+      ? { what: `\`${local}\` has \`live\` on a ${method} handler`, fix: 'Use `live` on a `get` that reads the data, and `updates` on this one to name the live keys it changes.' }
+      : live && updates
+        ? { what: `\`${local}\` has both \`live\` and \`updates\``, fix: 'Keep `live` on this read, and move `updates` to the server function that changes the data.' }
+        : live
+          ? { what: `\`${local}\` has \`live\` on a generator handler`, fix: 'Use an ordinary `async get` that returns the current data; `live` sends it again when it changes.' }
+          : { what: `\`${local}\` has \`updates\` on a GET handler`, fix: 'Use `live` on this read, and `updates` on the `post`, `put`, `patch` or `delete` that changes the data.' };
+    fail({
+      what: reason.what,
+      why: '`live` marks a read that is sent again when its data changes, and `updates` marks a change, naming the live keys it changes; a read can\'t change data, and a change has nothing to keep sending.',
+      fix: reason.fix,
+      code: 'AW-S011',
+    }, (live && method !== 'GET' ? liveField : live && updates ? updatesField : live ? handlerField : updatesField) ?? handlerField);
   }
   if (refresh && (!live || method === 'WEBSOCKET')) {
-    fail('refresh needs a live GET: it keeps a live read fresh while someone reads it', statement);
+    fail({
+      what: `\`${local}\` has \`refresh\` without being a live GET`,
+      why: '`refresh` keeps a live read fresh while someone reads it, so it only means something next to `live` on a `get`.',
+      fix: method === 'GET' ? 'Add `live` to this `get`, or remove `refresh`.' : 'Remove `refresh`.',
+      code: 'AW-S011',
+    }, refreshField ?? handlerField);
   }
-  return { local, method, schemaInput, live, handler };
+  return { local, method, schemaInput, live, handler, handlerField };
 }
 
 /**
@@ -288,15 +424,24 @@ function exportedLocals(body: readonly Node[], fail: Fail): Array<{ exported: st
   const exports: Array<{ exported: string; local: string; at: Node }> = [];
   for (const statement of body) {
     if (is.ExportDefaultDeclaration(statement)) {
-      fail('[AW-S003] server/functions modules use named exports; default exports cannot cross the client boundary', statement);
+      fail({
+        what: 'This server function module has a default export',
+        why: 'Each server function\'s URL ends in its exported name, and a default export has none.',
+        fix: 'Export each server function by name.',
+        example: { before: 'export default define.function({ … });', after: 'export const getOrders = define.function({ … });' },
+        code: 'AW-S003',
+      }, statement);
     }
-    if (is.ExportAllDeclaration(statement)) {
-      fail('[AW-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
-    }
+    const reexport = {
+      what: 'This server function module re-exports from another module',
+      why: 'A server function\'s URL and middleware come from the module that defines it, so it is exported from there; '
+        + 're-exporting would give it a second URL the compiler can\'t see.',
+      fix: 'Import the function where it is needed from \'#server-functions\', which exposes every module\'s functions.',
+      code: 'AW-S003',
+    };
+    if (is.ExportAllDeclaration(statement)) fail(reexport, statement);
     if (!is.ExportNamedDeclaration(statement) || statement.exportKind === 'type') continue;
-    if (statement.source != null) {
-      fail('[AW-S003] re-export server functions through a local named binding so their endpoint and middleware ownership stay explicit', statement);
-    }
+    if (statement.source != null) fail(reexport, statement);
     const declaration = statement.declaration;
     if (is.FunctionDeclaration(declaration) && declaration.id != null) {
       exports.push({ exported: declaration.id.name, local: declaration.id.name, at: declaration.id });
@@ -319,8 +464,15 @@ function exportedLocals(body: readonly Node[], fail: Fail): Array<{ exported: st
 // Parameters: the HTTP contract. A GET's go in the query, so each needs one scalar type.
 
 function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInput: boolean, fail: Fail): ServerFunctionParameter[] {
+  const verb = method.toLowerCase();
   if (schemaInput && handler.params.length > 2) {
-    fail('[AW-S013] a server function with input validation receives at most one schema-owned input after its injected request argument', handler);
+    fail({
+      what: `The \`${verb}\` handler takes more than one argument after its context, and the definition has an \`input\` schema`,
+      why: 'With `input`, the caller sends one value, which the schema checks, so the handler receives the context and that value.',
+      fix: 'Take the context and one input; put several values in the schema as fields of an object.',
+      example: { before: `async ${verb}(context, name, email) { … }`, after: `async ${verb}(context, { name, email }) { … }` },
+      code: 'AW-S013',
+    }, handler);
   }
   if (schemaInput) return [{ name: 'input', optional: false }];
 
@@ -328,7 +480,13 @@ function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInpu
     const defaulted = is.AssignmentPattern(written);
     const parameter = defaulted ? written.left : written;
     if (!is.Identifier(parameter)) {
-      fail('[AW-S013] server function parameters must be named identifiers so the HTTP query/body contract is stable', written);
+      fail({
+        what: `A parameter of the \`${verb}\` handler is destructured`,
+        why: 'Each argument travels in the request under its parameter\'s name, so every parameter after the context needs a name.',
+        fix: 'Name the parameter, and destructure it inside the handler, or describe its fields with an `input` schema.',
+        example: { before: `async ${verb}(context, { id, title }) { … }`, after: `async ${verb}(context, draft: Draft) {\n  const { id, title } = draft;` },
+        code: 'AW-S013',
+      }, written);
     }
     const name = (parameter as Extract<Node, { type: 'Identifier' }>).name;
     const optional = defaulted || (parameter as { optional?: boolean }).optional === true;
@@ -339,7 +497,13 @@ function parametersOf(handler: Handler, method: ServerFunctionMethod, schemaInpu
       ? (defaulted ? defaultKind(written.right) : null) ?? 'string'
       : queryKindOf(annotation);
     if (queryKind === null) {
-      fail(`[AW-S003] GET server function parameter '${name}' must use one string, number, or boolean query type; received '${annotation?.type ?? 'unknown'}'`, parameter);
+      fail({
+        what: `The \`get\` parameter \`${name}\` has a type that isn't a string, number or boolean`,
+        why: 'A GET request carries its arguments in the URL, which holds only text, so each one has to be a string, a number or a boolean the server can read back.',
+        fix: 'Pass simple values, or use `post` to send objects and arrays in the request body.',
+        example: { before: `async get(context, ${name}: Filter) { … }`, after: `async post(context, ${name}: Filter) { … }` },
+        code: 'AW-S013',
+      }, parameter);
     }
     return { name, optional, queryKind: queryKind! };
   });

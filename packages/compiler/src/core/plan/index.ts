@@ -404,7 +404,7 @@ function planComponent(
   type Markup = Extract<Node, { type: 'JSXElement' | 'JSXFragment' }>;
   const body = fn.body;
   if (body === null) {
-    return unsupported(context, fn, 'a component without a body', 6);
+    return unsupported(context, fn, 'a component without a body');
   }
   const noDeferred = new Map<Statement, number>();
 

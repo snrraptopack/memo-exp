@@ -15,6 +15,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LiveBus } from './live-bus';
+import { warn } from './warning';
 
 /** The one live host of an app: every isolate reaches the same object by this name. */
 export const LIVE_HOST_NAME = 'application';
@@ -69,7 +70,12 @@ export function cloudflareBus(env: unknown, binding: string): LiveBus | undefine
   if (namespaceOf(env, binding) === undefined) {
     if (!warnedMissing) {
       warnedMissing = true;
-      console.warn(`[auwla] The Durable Object binding '${binding}' is missing, so a live reader only hears of changes made in its own Worker isolate. Deploy with the wrangler.json the build writes, which declares it.`);
+      warn({
+        what: `The Worker has no Durable Object binding '${binding}'`,
+        why: 'Live readers hear of changes made on the app\'s other Worker isolates through that binding, so without it each one hears only of changes made in its own.',
+        fix: 'Deploy with the wrangler.json the build writes, which declares the binding, or add it to your own Wrangler config.',
+        code: 'AW-W006',
+      });
     }
     return undefined;
   }

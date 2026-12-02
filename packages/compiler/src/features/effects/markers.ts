@@ -33,8 +33,18 @@ export function checkLifecycleMarkers(resolved: Resolved): void {
       if (parent !== null && is.CallExpression(parent) && parent.callee === reference.node) {
         continue;
       }
+      const name = reference.name;
       throw CompileError.at(
-        `\`${reference.name}\` must be called directly, as \`${reference.name}(() => …)\`: the compiler replaces that call, and there is no \`${reference.name}\` value at run time.`,
+        {
+          what: `\`${name}\` is used here as a value instead of being called`,
+          why: `The compiler replaces each \`${name}(…)\` call with its own code, so there is no \`${name}\` function to `
+            + 'pass around or call later.',
+          fix: `Call \`${name}\` directly where the ${name === '$effect' ? 'effect is' : 'cleanup is'} declared, with a function.`,
+          example: name === '$effect'
+            ? { before: 'const run = $effect;\nrun(() => save(draft));', after: '$effect(() => save(draft));' }
+            : { before: 'const stop = $cleanup;\nstop(() => timer.stop());', after: '$cleanup(() => timer.stop());' },
+          code: 'AW-E001',
+        },
         entry.path,
         module.source,
         reference.node.start,

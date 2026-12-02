@@ -49,26 +49,39 @@ describe('the props a slot component reads its content from', () => {
 });
 
 describe('slot mistakes are compile errors', () => {
+  const DIFFERENT = 'The elements this `{…}` gives fill different slots (\'a\', \'b\') (./App.tsx:1:38)';
+  const MIXED = 'Some elements this `{…}` gives have `slot="…"` and others don\'t (./App.tsx:1:38)';
+
   it.each([
-    ['a dynamic slot name', 'function Panel() { return <div><slot name={which} /></div>; }', /static name/],
-    ['an empty slot name', 'function Panel() { return <div><slot name="" /></div>; }', /static name/],
-    ['a dynamic marker', 'function App() { return <Panel><b slot={which}>x</b></Panel>; }', /static name/],
-    ['a marker inside a wrapper', 'function App() { return <Panel><div><b slot="top">x</b></div></Panel>; }', /direct child/],
-    ['a marker outside any call', 'function App() { return <div><b slot="top">x</b></div>; }', /direct child/],
-    ['elements targeting different slots', 'function App(){ let c; return <Panel>{c ? <b slot="a"/> : <i slot="b"/>}</Panel>; }', /same slot/],
-    ['marked and unmarked elements together', 'function App(){ let c; return <Panel>{c ? <b slot="a"/> : <i/>}</Panel>; }', /same slot/],
-    ['if/else branches targeting different slots', 'function App(){ let c; return <Panel>{(c)?<><b slot="a"/></>:<><i slot="b"/></>}</Panel>; }', /same slot/],
-    ['a branch with unmarked text beside its marked element', 'function App(){ let c; return <Panel>{(c)?<><b slot="a"/>loose</>:null}</Panel>; }', /same slot/],
-    ['a slot outside a component', 'const view = <div><slot /></div>;', /inside a component/],
-    ['an array pattern for props', 'function Panel([first]) { return <div><slot /></div>; }', /name or an object pattern/],
-  ])('%s', (_name, source, message) => {
-    expect(() => compile(source)).toThrow(message);
+    ['a dynamic slot name', 'function Panel() { return <div><slot name={which} /></div>; }', '<slot name="…"> isn\'t a plain name (./App.tsx:1:38)', 'AW-L006'],
+    ['an empty slot name', 'function Panel() { return <div><slot name="" /></div>; }', '<slot name="…"> isn\'t a plain name (./App.tsx:1:38)', 'AW-L006'],
+    ['a dynamic marker', 'function App() { return <Panel><b slot={which}>x</b></Panel>; }', '`slot="…"` isn\'t a plain name (./App.tsx:1:35)', 'AW-L006'],
+    ['a marker inside a wrapper', 'function App() { return <Panel><div><b slot="top">x</b></div></Panel>; }', '`slot="…"` is on an element that isn\'t directly inside a component (./App.tsx:1:40)', 'AW-L001'],
+    ['a marker outside any call', 'function App() { return <div><b slot="top">x</b></div>; }', '`slot="…"` is on an element that isn\'t directly inside a component (./App.tsx:1:33)', 'AW-L001'],
+    ['elements targeting different slots', 'function App(){ let c; return <Panel>{c ? <b slot="a"/> : <i slot="b"/>}</Panel>; }', DIFFERENT, 'AW-L003'],
+    ['marked and unmarked elements together', 'function App(){ let c; return <Panel>{c ? <b slot="a"/> : <i/>}</Panel>; }', MIXED, 'AW-L003'],
+    ['if/else branches targeting different slots', 'function App(){ let c; return <Panel>{(c)?<><b slot="a"/></>:<><i slot="b"/></>}</Panel>; }', DIFFERENT, 'AW-L003'],
+    ['a branch with unmarked text beside its marked element', 'function App(){ let c; return <Panel>{(c)?<><b slot="a"/>loose</>:null}</Panel>; }', MIXED, 'AW-L003'],
+    ['a slot outside a component', 'const view = <div><slot /></div>;', '<slot> is outside any component (./App.tsx:1:19)', 'AW-L005'],
+    ['an array pattern for props', 'function Panel([first]) { return <div><slot /></div>; }', 'This component has a <slot>, and its props parameter is neither a name nor a destructured object (./App.tsx:1:16)', 'AW-L002'],
+  ])('%s', (_name, source, what, code) => {
+    let message = '';
+    try {
+      compile(source);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toStartWith(`auwla: ${what}\n`);
+    expect(message).toContain('\nWhy: ');
+    expect(message).toContain('\nFix: ');
+    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
   });
 
   it('content for a slot a component of the module does not show', () => {
     expect(() => compile(`
       function Panel() { return <section><slot name="title" /></section>; }
-      export function App() { return <Panel><b slot="titel">x</b></Panel>; }`)).toThrow(/Panel has no slot 'titel'/);
+      export function App() { return <Panel><b slot="titel">x</b></Panel>; }`))
+      .toThrow('auwla: <Panel> has no slot named \'titel\' (./App.tsx:3:45)');
   });
 
   it('not when the component can pass its props on', () => {

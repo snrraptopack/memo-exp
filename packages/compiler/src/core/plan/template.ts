@@ -9,7 +9,7 @@
 import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
-import { CompileError } from '../diagnostics';
+import { CompileError, compilerBug } from '../diagnostics';
 import {
   PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
   escapeText, eventName, intrinsicTag, jsxAttributeName, parsesAsWritten, unwrap,
@@ -49,10 +49,12 @@ export function buildTemplate(root: JsxRoot, context: TemplateContext, ancestors
   return { template: { nodes, roots, namespace, markup }, sites: builder.sites };
 }
 
-/** Phases that compile what this slice does not (`wiki/compiler/plan.md`). */
-export function unsupported(context: TemplateContext, node: Node, what: string, phase: number): never {
-  const message = `the compiler compiles ${what} from Phase ${phase} of wiki/compiler/plan.md`;
-  throw CompileError.at(message, context.path, context.source, node.start);
+/**
+ * Code an earlier stage should have lowered before planning reached it (a component tag, a spread
+ * attribute): reaching it here is the compiler's mistake.
+ */
+export function unsupported(context: TemplateContext, node: Node, what: string): never {
+  throw CompileError.at(compilerBug(`${what} reached the template stage uncompiled`), context.path, context.source, node.start);
 }
 
 export function containsJsx(node: Node): boolean {
@@ -172,7 +174,7 @@ class TemplateBuilder {
   private element(element: JsxElement, ancestors: readonly string[], parentNamespace: Namespace): number {
     this.context.claimMarkup?.(element);
     const tag = intrinsicTag(element);
-    if (tag === null) return unsupported(this.context, element, 'components', 6);
+    if (tag === null) return unsupported(this.context, element, 'a component tag');
     if (!parsesAsWritten(tag, ancestors)) this.parsable = false;
     if (VOID_ELEMENTS.has(tag) && element.children.length > 0) this.parsable = false;
 
@@ -197,7 +199,7 @@ class TemplateBuilder {
   }
 
   private attribute(attribute: Node, attributes: StaticAttribute[], sites: UnplacedSite[], namespace: Namespace): void {
-    if (is.JSXSpreadAttribute(attribute)) unsupported(this.context, attribute, 'spread attributes', 6);
+    if (is.JSXSpreadAttribute(attribute)) unsupported(this.context, attribute, 'a spread attribute');
     if (!is.JSXAttribute(attribute)) return;
 
     const name = jsxAttributeName(attribute);

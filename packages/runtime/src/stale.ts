@@ -207,13 +207,19 @@ function sameEntries(left: readonly unknown[], right: readonly unknown[], seen: 
 function report(component: string, check: StaleCheck, held: unknown, fresh: unknown): void {
   const [file, name] = splitComponent(component);
   const inputs = check.inputs.length === 0 ? '' : ` (${check.inputs.map((input) => `\`${input}\``).join(', ')})`;
+  // The shape of every compiler message (`compiler/src/core/diagnostics.ts`): what, where, why,
+  // how to fix, and the code in the errors reference.
   const lines = [
-    `[auwla] \`${check.name}\` in ${name} (${file}) is out of date.`,
-    `It holds ${describe(held)}, but computing it again gives ${describe(fresh)}.`,
-    `Nothing it reads${inputs} reported a change, so it didn't update.`,
-    'Something edited that data where the compiler couldn\'t see it: in a file it doesn\'t compile, '
-      + 'inside a library, or through a value it can\'t follow. Make the edit in compiled code, '
-      + 'or assign a new value instead of editing it in place.',
+    `auwla: warning: \`${check.name}\` in ${name} is out of date: it holds ${describe(held)}, `
+      + `but computing it again gives ${describe(fresh)} (${file})`,
+    '',
+    `Why: Nothing it reads${inputs} reported a change, so it didn't update. Something edited that data where `
+      + 'the compiler couldn\'t see it: in a file it doesn\'t compile, inside a library, or through a value it can\'t follow.',
+    'Fix: Make the edit in compiled code, or assign a new value instead of editing it in place.',
+    '  Before:  rows.push(row);',
+    '  After:   rows = [...rows, row];',
+    '',
+    '[AW-W005] docs-next/reference/errors.md#aw-w005',
   ];
   try {
     console.warn(lines.join('\n'), { holds: held, computedAgain: fresh });

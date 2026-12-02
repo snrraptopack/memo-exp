@@ -1,6 +1,22 @@
 // The analysis entry, which the editor's checking already loads; the same class as the root entry's.
-import { CompileError } from '@auwla/compiler/analysis';
+import { CompileError, syntaxMistake, type Explanation } from '@auwla/compiler/analysis';
 import type { Range } from './model';
+
+export type { Explanation } from '@auwla/compiler/analysis';
+
+/**
+ * A message before its code is chosen: what is wrong, why, and how to fix it (`Explanation`). The
+ * CSS helpers write these, and the stage that reports them gives the code (`CSS2001`, `CSS3002`).
+ */
+export type Problem = Omit<Explanation, 'code'>;
+
+/**
+ * A mistake in the TypeScript around the markup, in the parser's words. The compiler's syntax code
+ * (`AW-T001`), since it is the same mistake there.
+ */
+export function hostSyntax(message: string, help?: string | null): Explanation {
+  return syntaxMistake('.auwla', message, help);
+}
 
 /**
  * A reporter's guess at how to let the rest of the file read, for editor
@@ -13,9 +29,9 @@ export type Repair =
   | { readonly kind: 'insert'; readonly at: number; readonly text: string };
 
 /**
- * An error at an authored source range. `message` is for terminals and logs
- * and includes `(file:line:column) [code]`; editors, which show the position
- * themselves, use `reason` and `code`.
+ * An error at an authored source range, laid out as every compiler error is: what, the place with
+ * the line quoted and the range marked, why, how to fix it, and the code (`CompileError`). Editors,
+ * which show the place themselves, use `reason` and `code`.
  *
  * `repairs`: the reporter's guesses, best first, such as an unclosed element's
  * opening tag or a missing `)`. Builds ignore them.
@@ -24,23 +40,13 @@ export class JsxPlusError extends CompileError {
   declare readonly line: number;
   declare readonly column: number;
 
-  // `reason` is kept by `CompileError`, which is given it alone.
-  constructor(readonly code: string, reason: string, readonly filename: string,
+  constructor(explanation: Explanation, readonly filename: string,
     readonly range: Range, source: string, readonly repairs: readonly Repair[] = []) {
     // A compiler error, so the compiler reports it as the author's wherever it compiles `.auwla`
     // (`language.ts`), at the same path, line and column.
-    super(reason, filename, ...positionOf(source, range[0]));
-    this.message = `${reason} (${filename}:${this.line}:${this.column})${codeSuffix(code)}`;
+    super(explanation, filename, ...positionOf(source, range[0]), source, Math.max(1, range[1] - range[0]));
     this.name = 'JsxPlusError';
   }
-}
-
-/**
- * ` [JPX1009]`: a code the author can look up in the error reference. `HOST`, the code of an error
- * found in the TypeScript around the markup, names nothing to look up, so it is left out.
- */
-export function codeSuffix(code: string): string {
-  return code === 'HOST' ? '' : ` [${code}]`;
 }
 
 /** One-based line and UTF-16 column of an offset, counting `\r\n`, `\r` and `\n` as line ends. */

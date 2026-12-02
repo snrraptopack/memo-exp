@@ -6,6 +6,7 @@ import { JsxPlusError } from '../diagnostics';
 import { MarkupContext } from '../markup/context';
 import { readElement } from '../markup/element';
 import { stylePlacement } from './placement';
+import { CSS_MESSAGES } from './messages';
 
 export interface StyleBlock {
   readonly start: number;
@@ -113,27 +114,23 @@ export function readStyleBlocks(source: string, filename: string, checking = fal
     }
 
     if (placement.kind === 'nested') {
-      throw new JsxPlusError('CSS1003', 'Declare static styles at module level or directly in a component body',
-        filename, [start, start + 6], source);
+      throw new JsxPlusError(CSS_MESSAGES.nestedStyle(), filename, [start, start + 6], source);
     }
 
     const opening = /^<style(?:\s+(global)|\s+id\s*=\s*(?:"([^"]*)"|'([^']*)'))?\s*>/.exec(source.slice(start));
     if (opening === null) {
-      throw new JsxPlusError('CSS1001', 'Use <style>, <style global> or a module-level <style id="name">',
-        filename, [start, start + 6], source);
+      throw new JsxPlusError(CSS_MESSAGES.styleTag(), filename, [start, start + 6], source);
     }
 
     const id = opening[2] ?? opening[3];
     if (id !== undefined && (id.trim() === '' || placement.kind !== 'module')) {
-      throw new JsxPlusError('CSS1001', 'A named style requires a nonempty id and a module-level declaration',
-        filename, [start, start + opening[0].length], source);
+      throw new JsxPlusError(CSS_MESSAGES.namedStyle(id, id.trim() === ''), filename, [start, start + opening[0].length], source);
     }
 
     const bodyStart = start + opening[0].length;
     const closing = closingTag(source, bodyStart);
     if (closing === undefined && !checking) {
-      throw new JsxPlusError('CSS1002', 'Missing </style> for this CSS block',
-        filename, [start, bodyStart], source);
+      throw new JsxPlusError(CSS_MESSAGES.unclosedStyle(), filename, [start, bodyStart], source);
     }
 
     const bodyEnd = closing?.[0] ?? source.length;

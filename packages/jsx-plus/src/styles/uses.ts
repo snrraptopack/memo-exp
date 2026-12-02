@@ -2,7 +2,8 @@ import { ident, walk, type CssNode } from 'css-tree';
 import type { StyleBlock } from './blocks';
 import type { Report } from './conditions/values';
 import type { SourceAssetResolver } from '@auwla/compiler';
-import { JsxPlusError } from '../diagnostics';
+import { JsxPlusError, type Explanation } from '../diagnostics';
+import { CSS_MESSAGES } from './messages';
 import { readStyleBlocks } from './blocks';
 import { parseStylesheet } from './syntax';
 
@@ -14,7 +15,7 @@ export interface StyleUse {
 }
 
 export interface StyleUseProblem {
-  readonly message: string;
+  readonly explanation: Explanation;
   readonly filename: string;
   readonly source: string;
   readonly start: number;
@@ -25,7 +26,7 @@ export interface StyleUseProblem {
 /** Shared directive syntax for production and equal-width editor projections. */
 export function readStyleUses(source: string) {
   const uses: StyleUse[] = [];
-  const problems: { message: string; start: number; end: number }[] = [];
+  const problems: { explanation: Explanation; start: number; end: number }[] = [];
   const tree = parseStylesheet(source, { positions: true, parseValue: false, parseCustomProperty: false });
   let depth = 0;
 
@@ -43,7 +44,7 @@ export function readStyleUses(source: string) {
           || path?.type !== 'String' || comma?.type !== 'Operator' || comma.value !== ','
           || id?.type !== 'String' || path.value === '' || id.value.trim() === ''
           || source[end - 1] !== ';') {
-          problems.push({ message: 'Use @use("./Module.auwla", "style-id"); at stylesheet level', start, end });
+          problems.push({ explanation: CSS_MESSAGES.useForm(), start, end });
         } else {
           uses.push({ start, end, path: path.value, id: id.value });
         }
@@ -123,15 +124,15 @@ export function styleChunks(
   const owners = new Map<StyleBlock, string>();
   let consumer: { readonly start: number; readonly end: number } | undefined;
 
-  function problem(module: StyleModule, message: string, start: number, end: number): void {
+  function problem(module: StyleModule, explanation: Explanation, start: number, end: number): void {
     if (options.onProblem !== undefined) {
-      options.onProblem({ message, start, end, filename: module.filename, source: module.source, consumer });
+      options.onProblem({ explanation, start, end, filename: module.filename, source: module.source, consumer });
       return;
     }
     if (module.filename === filename) {
-      report(message, start, end);
+      report(explanation, start, end);
     } else {
-      throw new JsxPlusError('CSS3001', message, module.filename, [start, end], module.source);
+      throw new JsxPlusError(explanation, module.filename, [start, end], module.source);
     }
   }
 
@@ -145,13 +146,13 @@ export function styleChunks(
       owners.set(block, path);
       if (block.id !== undefined) {
         if (named.has(block.id)) {
-          problem(module, `Duplicate style id "${block.id}"`, block.start, block.bodyStart);
+          problem(module, CSS_MESSAGES.duplicateId(block.id), block.start, block.bodyStart);
         }
         named.set(block.id, block);
       }
       const model = readStyleUses(text.slice(block.bodyStart, block.bodyEnd));
       for (const entry of model.problems) {
-        problem(module, entry.message, block.bodyStart + entry.start, block.bodyStart + entry.end);
+        problem(module, entry.explanation, block.bodyStart + entry.start, block.bodyStart + entry.end);
       }
       directives.set(block, model.uses);
     }
@@ -187,7 +188,7 @@ export function styleChunks(
           const defer = typeof options.deferExternal === 'function'
             ? options.deferExternal(use.path, module.filename) : options.deferExternal;
           if (!defer) {
-            problem(module, `Cross-file @use cannot resolve style source "${use.path}"`, start, end);
+            problem(module, CSS_MESSAGES.unresolvedUse(use.path), start, end);
           }
           position = end;
           consumer = previousConsumer;
@@ -204,7 +205,7 @@ export function styleChunks(
               throw error;
             }
             options.onProblem({
-              message: error.reason, filename: found.path, source: found.text,
+              explanation: error.explanation, filename: found.path, source: found.text,
               start: error.range[0], end: error.range[1], consumer,
             });
             position = end;
@@ -215,13 +216,13 @@ export function styleChunks(
       }
       const definition = target.named.get(use.id);
       if (definition === undefined) {
-        problem(module, `No named style "${use.id}" in ${use.path}`, start, end);
+        problem(module, CSS_MESSAGES.missingNamedStyle(use.id, use.path), start, end);
       } else if (stack.includes(definition)) {
         const cycle = [...stack, definition];
         const crossFile = cycle.some((entry) => owners.get(entry) !== module.filename);
         const labels = cycle.map((entry) => crossFile
           ? `${owners.get(entry)} (${entry.id ?? '<consumer>'})` : entry.id ?? '<consumer>');
-        problem(module, `Cyclic style use: ${labels.join(' -> ')}`, start, end);
+        problem(module, CSS_MESSAGES.cyclicUse(labels.join(' → ')), start, end);
       } else {
         chunks.push(...expand(target, definition, [...stack, definition]));
       }

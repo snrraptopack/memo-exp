@@ -187,9 +187,20 @@ describe('namespace', () => {
   });
 
   it('refuses what has no meaning inside a namespace, as tsc does', () => {
-    expect(() => parseModule('./m.ts', 'namespace A { const x = 1; export { x }; }')).toThrow('export declarations');
-    expect(() => parseModule('./m.ts', 'namespace A { export default 1; }')).toThrow('no default export');
-    expect(() => parseModule('./m.ts', "namespace A { import x = require('y'); export const k = x; }")).toThrow('require');
+    expect(() => parseModule('./m.ts', 'namespace A { const x = 1; export { x }; }'))
+      .toThrow('auwla: This export list is inside a `namespace` (./m.ts:1:28)');
+    expect(() => parseModule('./m.ts', 'namespace A { const x = 1; export { x }; }')).toThrow('[AW-T004]');
+    for (const source of ['namespace A { export default 1; }', "namespace A { import x = require('y'); export const k = x; }"]) {
+      let message = '';
+      try {
+        parseModule('./m.ts', source);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toStartWith('auwla: ');
+      expect(message).toContain('inside a `namespace`');
+      expect(message).toEndWith('[AW-T004] docs-next/reference/errors.md#aw-t004');
+    }
   });
 });
 

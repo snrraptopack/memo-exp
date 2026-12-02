@@ -146,7 +146,8 @@ After that, such a module is an ordinary `.tsx` module that keeps its own path (
 - The Bun plugin loads them like `.tsx` modules; the Vite plugin does the same (`packages/vite`).
 - Stages after parsing locate errors in the text they read. For a language module,
   `authoredError` moves such an error back to the authored text, at the frontend and pipeline
-  boundaries and around lowering. Other modules keep their errors as they were.
+  boundaries and around lowering. It moves both ends of the marked range (`CompileError.length`),
+  so the quoted line marks the same code as in `.tsx`. Other modules keep their errors as they were.
 
 Not yet: `.auwla` server functions (`server/`) still recognize only JavaScript and TypeScript
 files. A collected language module is translated twice, once to read its imports and once to
@@ -422,7 +423,40 @@ to none.
 | `print.ts` | Prints JavaScript through yuku's `print`, erasing TypeScript; with `sourceMaps`, also its map, printed as the module's file (`toolchain.md`, "Limits") |
 | `source-map.ts` | Moves the printer's map from the analyzed text to the authored text (`project.md`, "Source maps") |
 | `source-map.test.ts` | Maps read with `@jridgewell/trace-mapping` point at authored names through TypeScript, slots, routes and `require` |
-| `core/diagnostics.ts` | `CompileError`: a reported error with its place in the authored module (framework API contracts only, `sources.md`; valid JavaScript is never an error) |
+| `core/diagnostics.ts` | `CompileError`: a reported error with its place in the authored module (framework API contracts only, `sources.md`; valid JavaScript is never an error). Every message is an `Explanation` (see "Messages" below); `syntaxMistake` (AW-T001) and `compilerBug` (AW-B001) are the shared ones |
+
+### Messages
+
+Every error and warning the compiler, `.auwla`, the build tools and the runtime raise says four
+things (FINALIZE N7), from one `Explanation { what, why, fix, example?, code }`:
+
+```
+auwla: <what, naming the author's code> (path:line:column)
+
+  N | the authored line
+    |     ^^^^ the spot, as long as the node
+
+Why: <one sentence>
+Fix: <what to do>
+  Before:  <code>
+  After:   <code>
+
+[CODE] docs-next/reference/errors.md#code
+```
+
+- `what` names the author's code, never the compiler's: "`$snapshot(…)` is called inside an
+  expression", not "invalid snapshot". It has no final period in the first line, since the place
+  follows; `reason` (what an editor shows, with the code after it) adds one.
+- The marker spans the node the message is about (`CompileError.at(…, length)`), not one character.
+- The code is a heading of `docs-next/reference/errors.md`, which has one entry per code with a
+  short why and a before and after. A new code gets its entry in the same change.
+  `ERRORS_REFERENCE` is a path in the repository until the docs site has a domain.
+- Families: `AW-C` components, `AW-E`/`AW-I` markers, `AW-D` server data, `AW-H` head, `AW-L` slots,
+  `AW-R` routes, `AW-S` server, `AW-K` packaging, `AW-P` setup, `AW-T` syntax, `AW-W` warnings
+  (W003–W005 the browser's, W006–W009 the server's), `AW-B` compiler bugs; `.auwla` keeps `JPX` and
+  `CSS` (`wiki2/spec/diagnostics.md`). A retired code (AW-S004) is never reused.
+- Tests check each message's text: the first line in full for most, and the whole frame for one per
+  feature.
 
 `copy.ts` retains authored origins in external weak maps while composing feature
 rewrites. Later local rewrites can reach callbacks already copied into a shared

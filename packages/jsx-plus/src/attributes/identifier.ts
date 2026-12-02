@@ -2,11 +2,13 @@ import { childExpression, hasError } from '../host';
 import { blankRange } from '../masks';
 import { copied, generated } from '../source';
 import type { AttributeValue } from './value';
+import type { Explanation } from '../diagnostics';
+import { MESSAGES } from '../messages';
 
 /** Characters that start a value some other reader owns: strings, `{...}`, `(...)`, markup, `/>`. */
 const OTHER_VALUE_STARTS = ['"', "'", '{', '(', '<', '/'];
 
-type ReportError = (code: string, message: string, start: number, end: number) => never;
+type ReportError = (explanation: Explanation, start: number, end: number) => never;
 
 /**
  * Read an undelimited `name=value` starting at the `=` at `equals`.
@@ -41,7 +43,7 @@ export function identifierAttribute(source: string, equals: number, error: Repor
 
   const parsed = childExpression(source.slice(start, end));
   if (parsed.expression?.type !== 'Identifier' || hasError(parsed.diagnostics)) {
-    error('JPX1009', 'An undelimited attribute value must be one identifier; wrap other expressions in (...) or {...}', start, end);
+    error(MESSAGES.undelimitedValue(source.slice(start, end)), start, end);
   }
 
   return {

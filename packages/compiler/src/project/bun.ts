@@ -27,6 +27,7 @@ import { fileSystemHost, normalizeProjectPath, projectPath, type ProjectHost } f
 import { hostEntryModule, isVercelRuntime } from '../server/delivery';
 import type { ProjectBuild } from './project';
 import { initialPage } from './page';
+import { SETUP_ERRORS } from './setup-errors';
 
 export interface BunPluginOptions extends CompileModulesOptions {
   /** The browser's entry, relative to `root`. */
@@ -157,7 +158,7 @@ function programPlugin(context: ProgramPluginContext): BunPlugin {
       const compiled = async (): Promise<ProjectBuild> => {
         const result = await context.build();
         const program = target === 'server' ? result.server : result.client;
-        if (program === undefined) throw new Error('auwla: a server build needs the server option');
+        if (program === undefined) throw SETUP_ERRORS.serverBuildWithoutServer();
         // Every module loaded asks for the build; its warnings are printed once.
         if (program.ok && program.warnings !== undefined && !warned.has(program)) {
           warned.add(program);

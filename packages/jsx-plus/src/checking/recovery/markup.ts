@@ -131,7 +131,7 @@ class Patch {
       return { ...repair, at: this.authored(repair.at) };
     });
     const range: Range = [this.authored(error.range[0]), this.authored(error.range[1])];
-    return new JsxPlusError(error.code, error.reason, error.filename, range, source, repairs);
+    return new JsxPlusError(error.explanation, error.filename, range, source, repairs);
   }
 }
 

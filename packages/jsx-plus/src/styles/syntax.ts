@@ -4,13 +4,15 @@ import {
   type Atrule, type Block, type CssLocation, type CssNode, type Declaration, type List, type Rule,
 } from 'css-tree';
 import { viewportWidth } from './conditions/values';
+import type { Explanation } from '../diagnostics';
+import { CSS_MESSAGES } from './messages';
 
 export interface ViewportGroup {
   readonly start: number;
   readonly thresholdEnd: number;
   readonly headerEnd: number;
   readonly minWidth: string | undefined;
-  readonly problem: string | undefined;
+  readonly problem: Explanation | undefined;
 }
 
 // Metadata lives as long as its AST, without adding a competing CSS node schema.
@@ -147,12 +149,12 @@ function numericGroup(parser: BlockParser): Atrule | undefined {
   parser.next();
   parser.skipSC();
 
-  let problem: string | undefined;
+  let problem: Explanation | undefined;
   if (minWidth === undefined) {
-    problem = 'A viewport threshold must be a finite nonnegative number with no unit, px, em or rem';
+    problem = CSS_MESSAGES.viewportWidth();
   }
   if (parser.tokenType !== T.LeftCurlyBracket) {
-    problem ??= 'Expected { after the viewport group threshold';
+    problem ??= CSS_MESSAGES.groupBrace();
     while (!parser.eof && parser.tokenType !== T.LeftCurlyBracket
       && parser.tokenType !== T.RightCurlyBracket && parser.tokenType !== T.Semicolon) {
       parser.next();
