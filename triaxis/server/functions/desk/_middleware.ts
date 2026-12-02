@@ -1,3 +1,3 @@
-import { requireStaff } from '../../auth/guards';
+import { requireStaff } from '#server/auth/guards';
 
 export const middleware = [requireStaff];

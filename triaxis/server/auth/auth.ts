@@ -3,12 +3,14 @@ import { admin } from 'better-auth/plugins/admin';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
 import { after } from '@auwla/server';
-import { triaxisDatabase } from '../database/sqlite';
-import { sendEmail } from '../email/resend';
-import { passwordResetEmail, verificationEmail } from '../email/templates';
-import { verifyRecoveredEmail } from './accounts';
-import { passwordResetLink } from './recovery-links';
-import { verificationLink } from './verification-links';
+
+import { triaxisDatabase } from '#server/database/sqlite';
+import { sendEmail } from '#server/email/resend';
+import { passwordResetEmail, verificationEmail } from '#server/email/templates';
+import { verifyRecoveredEmail } from '#server/auth/accounts';
+import { passwordResetLink } from '#server/auth/recovery-links';
+import { verificationLink } from '#server/auth/verification-links';
+
 import type { StaffMember, StaffRole } from '../../src/desk/analysis';
 
 // Staff roles for Better Auth's admin plugin. Admins keep the plugin's account management;

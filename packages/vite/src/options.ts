@@ -2,7 +2,7 @@
  * The Vite plugin's options. Everything else an app needs is the compiler's, the same under
  * every tool (`wiki/rules.md`, rule 17).
  */
-import type { SourceLanguage } from '@auwla/compiler';
+import type { ServerRuntime, SourceLanguage } from '@auwla/compiler';
 
 export interface AuwlaViteOptions {
   /** The browser's entry: the module that mounts the app (`src/main.ts`, or an `.auwla` with `mount`). */
@@ -16,7 +16,7 @@ export interface AuwlaViteOptions {
    */
   server?: string;
   /** Where the built server runs, and the CLI's dev target. Default `bun`. */
-  runtime?: 'bun' | 'node' | 'cloudflare';
+  runtime?: ServerRuntime;
   /**
    * Authoring syntaxes beyond the built-in `.auwla` that become TSX before compiling
    * (`compiler/src/core/parse/languages.ts`). Their files are compiled, imported,

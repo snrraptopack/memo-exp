@@ -1,0 +1,4 @@
+.auwla/
+.env*
+.vercel/
+dist/

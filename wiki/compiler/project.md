@@ -121,11 +121,6 @@ gives it to the client build only), the compiler's output works with any dev ser
   (`main.ts`, which calls `mount()` and defines no component) never does, so an edit reaching it
   reloads the page. A component file holding its own top-level `mount(...)` does accept its edits
   ("Mount in a component's file", below).
-- **Document prose** uses a source-language hot update. The compiler emits text
-  markers only in development and compares the document modules with the marked
-  paragraph strings removed. For a matching signature, `acceptProse()` patches
-  those paragraphs and keeps their siblings and embedded components mounted.
-  A change to the signature invalidates the boundary and uses ordinary HMR.
 - **Module effects:** a dev server calls `dispose` only on the accepting module, so a module evaluated
   again on the way would start its module-scope effects twice. Before the top-level statement that
   makes its effect scope, the module calls `moduleEvaluating(path)`, which stops the previous
@@ -314,7 +309,9 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   is the compiler's `packageLibrary`.
 - **Native packages** are found and resolved by the project (`fileSystemHost`, "Native packages"
   below); the plugin only keeps them out of prebundling and SSR externals, allows a linked
-  package's folder, watches its files, and writes its type files (`writeLinkedTypes`).
+  package's folder, watches its files, and writes its type files (`writeLinkedTypes`). A virtual
+  companion in a linked package watches the authored files in its compiler source map. This keeps
+  Vite's import analysis from trying to resolve the companion as a file on disk.
 
 - Cloudflare is a build target of the application (`server.md`, "Delivery and runtimes"):
   `cli.ts build --runtime cloudflare` builds a Worker without Vite; with Vite, `cloudflare()`
@@ -407,6 +404,14 @@ the same way and none drifts. A plugin keeps only what is its tool's:
 | Devtools | The diagnostics compiled code reports | Serving the inspector |
 
 ## Bun
+
+For Vercel, the compiler CLI takes `--runtime vercel-bun` or `--runtime vercel-node`
+alongside `--server`. A direct `Bun.build` sets that value in `server.runtime`
+and bundles `VERCEL_ENTRY` from `project/bun.ts` with the corresponding `target`
+and `naming: { entry: VERCEL_HANDLER }`. Pass the runtime and the browser and server
+build directories to `writeVercelOutput` (`project/vercel.ts`), which writes
+`.vercel/output`. Vite uses the same target names in `vite.config.ts` and calls
+the same writer after bundling.
 
 `auwla({ client, server?, target?, delivery?, root?, ...options })` (`project/bun.ts`) is a
 Bun plugin over an application (`server.md`), for `Bun.build` and for Bun's runtime (`Bun.plugin`):

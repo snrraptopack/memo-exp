@@ -1,10 +1,14 @@
-import { retryField } from './live-reconnect';
+import { LIVE_RECONNECT_COMMENT, retryField } from './live-reconnect';
 
 /** Bounded fetch-SSE framing. Callbacks may enqueue independent subscription work. */
 export class StreamProtocolError extends Error {}
 export class LivePatchBaselineError extends Error {}
 /** What the connection says besides its frames: that it's alive, and how long to wait before reconnecting. */
-export interface StreamHints { heard?(): void; retry?(milliseconds:number): void }
+export interface StreamHints {
+  heard?(): void;
+  retry?(milliseconds: number): void;
+  reconnect?(): void;
+}
 export async function readStreamFrames(response:Response,signal:AbortSignal,
   receive:(event:string,data:Record<string,unknown>,bytes:number)=>void|Promise<void>,
   hints:StreamHints={},
@@ -34,7 +38,14 @@ export async function readStreamFrames(response:Response,signal:AbortSignal,
           event='';data=[];size=0;
         }else if(line.startsWith('event:'))event=line.slice(6).trimStart();
         else if(line.startsWith('data:'))data.push(line.slice(5).replace(/^ /,''));
-        else{const retry=retryField(line);if(retry!==undefined)hints.retry?.(retry);}
+        else if (line === LIVE_RECONNECT_COMMENT) {
+          hints.reconnect?.();
+        } else {
+          const retry = retryField(line);
+          if (retry !== undefined) {
+            hints.retry?.(retry);
+          }
+        }
       }
       if(size+encoder.encode(buffer).byteLength>1_048_576)throw new StreamProtocolError('Streaming frame exceeds 1 MiB');
     }

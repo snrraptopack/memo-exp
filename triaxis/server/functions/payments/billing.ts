@@ -1,8 +1,8 @@
-import { memberOf, requireMember } from '../../auth/guards';
-import { define } from '../../define';
-import { nextAccessCheck } from '../../members/feed';
-import { readBilling } from '../../payments/billing';
-import { memberBillingKey } from '../../payments/live';
+import { memberOf, requireMember } from '#server/auth/guards';
+import { define } from '#server/define';
+import { nextAccessCheck } from '#server/members/feed';
+import { readBilling } from '#server/payments/billing';
+import { memberBillingKey } from '#server/payments/live';
 
 export const middleware = [requireMember];
 

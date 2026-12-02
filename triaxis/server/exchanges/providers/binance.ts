@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
-import type { ExchangeCredentials } from '../credentials';
-import { demoAccount, type ConnectionCheck } from './response';
+import type { ExchangeCredentials } from '#server/exchanges/credentials';
+import { demoAccount, type ConnectionCheck } from '#server/exchanges/providers/response';
 
 export async function checkBinanceDemo(credentials: ExchangeCredentials): Promise<ConnectionCheck> {
   const query = new URLSearchParams({ timestamp: String(Date.now()) });

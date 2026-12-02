@@ -1,7 +1,7 @@
-import { memberOf, requireMember } from '../../auth/guards';
-import { define } from '../../define';
+import { memberOf, requireMember } from '#server/auth/guards';
+import { define } from '#server/define';
 import { demoConnectionsFor, linkDemoExchange, unlinkDemoExchange } from '../../exchanges/connections';
-import { getMember } from '../../members/access';
+import { getMember } from '#server/members/access';
 
 export const middleware = [requireMember];
 

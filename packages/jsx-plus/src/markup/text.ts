@@ -17,7 +17,7 @@ export interface Substitution {
  * expressions. `quote` is the enclosing string's quote, for the repair.
  */
 export function readSubstitution(
-  context: MarkupContext, open: number, quote: string, element: (start: number) => Markup, allowComment = false,
+  context: MarkupContext, open: number, quote: string, element: (start: number) => Markup,
 ): Substitution {
   const start = open + 1;
   const nested: Markup[] = [];
@@ -39,9 +39,6 @@ export function readSubstitution(
         // Preserve `${}` in the checking view so TypeScript can offer scope
         // completion at its empty expression. Production parsing stays strict.
         if (index === 0 && !context.checking) {
-          if (allowComment && parsed.comments.some((comment) => comment.end <= position - start)) {
-            return { close: position, pieces: [] };
-          }
           context.error('JPX1013', '`{}` inserts nothing: put a value inside, or write `\\{` for a literal brace', open, open + 1);
         }
         const pieces = replaceRange(context.source, start, position, nested);

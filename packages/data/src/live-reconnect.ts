@@ -13,6 +13,9 @@ export function reconnectDelay(failures: number, retry = 0): number {
   return Math.max(longest / 2 + Math.random() * (longest / 2), retry);
 }
 
+/** A host ending a healthy stream before its invocation expires. Older clients ignore this comment. */
+export const LIVE_RECONNECT_COMMENT = ': aw-reconnect';
+
 /** What `retry: 5000` asks for, in milliseconds, or undefined. An hour at most. */
 export function retryField(line: string): number | undefined {
   if (!line.startsWith('retry:')) return undefined;

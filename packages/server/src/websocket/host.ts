@@ -37,7 +37,7 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       if (prepared === undefined) return;
 
       context.prepared = undefined;
-      context.connection = context.rooms.open(prepared, peer);
+      context.connection = context.rooms.open(prepared, peer, prepared.bus);
     },
     message(peer, message) {
       const { connection, rooms } = socketContext(peer);

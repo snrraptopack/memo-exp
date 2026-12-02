@@ -24,7 +24,7 @@ export interface ServerDrain {
 }
 
 /** A live read's stream: one read's own (`x-aw-stream: live`) or the shared one (`x-aw-multiplex`). */
-function isLiveStream(request: Request, response: Response): boolean {
+export function isLiveStream(request: Request, response: Response): boolean {
   return (response.headers.get('content-type') ?? '').includes('text/event-stream')
     && (response.headers.get('x-aw-multiplex') === '1' || request.headers.get('x-aw-stream') === 'live');
 }

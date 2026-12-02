@@ -1,5 +1,5 @@
-import { finishPasswordReset, sendPasswordReset } from '../../auth/recovery';
-import { define } from '../../define';
+import { finishPasswordReset, sendPasswordReset } from '#server/auth/recovery';
+import { define } from '#server/define';
 
 export const requestPasswordResetLink = define.function({
   async post({ request }, email: string, next: string) {

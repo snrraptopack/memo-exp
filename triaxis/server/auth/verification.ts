@@ -1,8 +1,8 @@
 import { json } from '@auwla/server';
-import { emailConfigured } from '../email/resend';
-import { authConfigured, getAuth } from './auth';
-import { authRequest, refuse } from './request';
-import { verificationDestination } from './verification-links';
+import { emailConfigured } from '#server/email/resend';
+import { authConfigured, getAuth } from '#server/auth/auth';
+import { authRequest, refuse } from '#server/auth/request';
+import { verificationDestination } from '#server/auth/verification-links';
 
 export async function resendVerification(request: Request, email: string, destination: string) {
   if (!authConfigured() || !emailConfigured()) {

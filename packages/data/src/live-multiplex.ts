@@ -402,6 +402,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             slot.delivery.state(true);
           }
           let failure: unknown;
+          let rotate = false;
           try {
             const response = await environment.fetch()(this.origin + endpoint, {
               method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
@@ -423,10 +424,13 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             }
             this.connectionDiagnostic('connected');
             const silence = watchSilence(response, controller);
+            let planned = false;
             await readStreamFrames(response, controller.signal, (event, frame, size) => this.receive(event, frame, size, generation, controller.signal), {
               heard: silence.heard,
               retry: (milliseconds) => { this.retryAfter = milliseconds; },
+              reconnect: () => { planned = true; },
             }).finally(silence.stop);
+            rotate = planned && this.token !== undefined;
             failure = new Error('Live connection disconnected');
           } catch (error) {
             failure = this.reconnectReason ?? error;
@@ -438,7 +442,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             this.token = undefined;
           }
           if (!this.slots.size || this.lifetime.signal.aborted) return;
-          if (this.renewing) {
+          if (this.renewing || rotate) {
             this.renewing = false;
             failures = 0;
             continue;

@@ -1,7 +1,7 @@
-import { memberOf, requireMember } from '../../auth/guards';
-import { define } from '../../define';
-import { nextAccessCheck, readFeed } from '../../members/feed';
-import { memberFeedKey } from '../../members/live';
+import { memberOf, requireMember } from '#server/auth/guards';
+import { define } from '#server/define';
+import { nextAccessCheck, readFeed } from '#server/members/feed';
+import { memberFeedKey } from '#server/members/live';
 
 export const middleware = [requireMember];
 

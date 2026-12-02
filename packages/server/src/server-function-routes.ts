@@ -109,9 +109,10 @@ export function createServerFunctionRoutes<
           }
 
           // Endpoints can have different message types even when using the same key.
-          const key = liveHub(context.services).key(definition.live(context, ...args));
+          const hub = liveHub(context.services);
+          const key = hub.key(definition.live(context, ...args));
           const access = liveAccessOf(context);
-          capture.prepared = { room: JSON.stringify([definition.id, key]), session, ...(access === undefined ? {} : { access }) };
+          capture.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
           return new Response(null, { status: 204 });
         },
       };

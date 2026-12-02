@@ -1,0 +1,137 @@
+import { currentInstance } from '#server-functions';
+import { LiveNotes } from './LiveNotes.auwla';
+import { RoomMessages } from './RoomMessages.auwla';
+
+function Board({ room }: { room: string }) {
+  return (
+    <section class="board" aria-label="Shared board">
+      <LiveNotes room=room />
+      <RoomMessages room=room />
+    </section>
+  );
+}
+
+export function App() {
+  const instance = currentInstance();
+
+  return (
+    <main class="shell">
+      <header class="intro">
+        <div>
+          <h1>"Sync board"</h1>
+          <p>"Open the same room in two tabs. Notes arrive through live data and room messages arrive over a WebSocket."</p>
+        </div>
+        <p class="instance" data-http-instance>"HTTP instance "<strong>instance</strong></p>
+      </header>
+
+      <nav aria-label="Rooms">
+        <a route-to="/">"Lobby"</a>
+        <a route-to="/studio">"Studio"</a>
+      </nav>
+
+      <Board route="/" room="lobby" />
+      <Board route="/studio" room="studio" />
+      <p route="/*" route-status={404}>"This board does not exist."</p>
+    </main>
+  );
+}
+
+<style global>
+  :root {
+    font-family: system-ui, sans-serif;
+    color: #192039;
+    background: #f4f5fa;
+    line-height: 1.55;
+    --border: #dcdfee;
+    --muted: #505b78;
+    --accent: #3046ad;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  h1, h2, p { margin: 0; }
+  button, input { font: inherit; }
+
+  .shell {
+    width: min(68rem, 100% - 2rem);
+    margin: clamp(2rem, 6vw, 5rem) auto;
+  }
+
+  .intro {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  h1 {
+    font-size: clamp(2.6rem, 7vw, 4.5rem);
+    line-height: 1.05;
+    letter-spacing: -.065em;
+    margin-bottom: .7rem;
+  }
+
+  .intro p { color: var(--muted); max-width: 42ch; }
+
+  .instance {
+    border: 1px solid var(--border);
+    border-radius: .5rem;
+    padding: .45rem .75rem;
+    font-size: .875rem;
+  }
+
+  nav {
+    display: flex;
+    gap: .5rem;
+    margin: 2rem 0 1rem;
+  }
+
+  nav a {
+    color: var(--accent);
+    padding: .4rem .9rem;
+    border-radius: .45rem;
+    font-weight: 650;
+  }
+
+  nav a[aria-current="page"] { background: #e5e9fa; text-decoration: none; }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(25rem, 100%), 1fr));
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .panel {
+    border: 1px solid var(--border);
+    background: #fff;
+    border-radius: .8rem;
+    padding: clamp(1rem, 3vw, 1.65rem);
+  }
+
+  .panel h2 { font-size: 1.36rem; letter-spacing: -.035em; }
+  .panel-status { color: var(--muted); font-size: .9rem; margin: .25rem 0 1rem; }
+  .panel form { display: grid; gap: .55rem; margin-top: 1.2rem; }
+  .panel label { font-weight: 600; }
+
+  .panel input {
+    width: 100%;
+    padding: .55rem .7rem;
+    border: 1px solid #adb5cd;
+    border-radius: .4rem;
+  }
+
+  .panel button {
+    justify-self: start;
+    cursor: pointer;
+    border: 0;
+    border-radius: .4rem;
+    padding: .55rem .85rem;
+    color: #fff;
+    background: var(--accent);
+  }
+
+  .panel button:disabled { cursor: default; opacity: .65; }
+  .panel [role="alert"] { color: #a22641; }
+</style>

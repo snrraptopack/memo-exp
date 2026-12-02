@@ -1,94 +1,294 @@
-# Finalize
+﻿# Finalize: what is left before Auwla goes public
 
-Work not yet done, from the compiler to JSX+, kept in one place while the `.auwla.md`
-documents feature is under way, so none of it is forgotten. Started 2026-11-16.
+The one list of open work. Cleaned up 2026-11-28: every open item says what is wrong, what to build
+and who it waits on. Finished work is a one-line log at the end, with its commits. Background for an
+item is in its wiki page (`wiki/compiler/`, `wiki2/`), not here.
 
-Each item says where its details live. Tick an item when it is done, naming the commit,
-and remove it once the owning wiki records it as done.
+- **Build:** an agent can do it now. Ticked only with a test and a commit, named on the line.
+- **Yours:** waits on your decision or your machine. My recommendation is on the line.
+- **DRAFT:** an API not yet proven. Before it is built it is written out in a real screen beside the
+  simplest thing that already works; if what exists reads better, it is dropped.
 
-## Compiler
+**Gate 1, people can try it:** the packed full-stack starter, installed outside this repository,
+renders on the server, submits a form and shows a live read, built and in development.
+**Gate 2, production:** parts 3 and 4.
 
-- [ ] **Incremental updates.** Every hot update recompiles the whole program: about 410 ms for
-  Common Ground after the 2026-11-16 speedups (was about 480 ms), and saves made during a build now
-  share one more build. Reusing unchanged modules' output needs cross-module fact dependencies
-  tracked first (imports and importers both). [project.md, "Hot replacement"](wiki/compiler/project.md)
-- [ ] **Exit first** (the user, 2026-11-17): delete `packages/compiler` and the old Vite plugin,
-  rename compiler-next to `packages/compiler`, drop the old-only runtime and tool code, update `docs/` (props, `$snapshot`,
-  the old error messages, no conditional attributes). Seven steps, 1–2 done.
-  [compiler plan](wiki/compiler/plan.md), Phase 10 "Exit"
-- [ ] **Acceptance**, after the exit: the Vite suite read again on the one plugin (first run
-  2026-11-16 in [testing.md](wiki/compiler/testing.md), "Acceptance"), the package tests and the
-  Conduit flows (dependencies installed; the flow now finds Edge). Still missing from it:
-  `.memoized/server-config.d.ts` (service and request-state types) in the compiler.
-- [ ] **Benchmarks** on the user's VM; every number at least matches `d6e678b`.
-- [ ] **Bundle trimming the old compiler did** (`bun run bench:size:audit`, "Trimming targets"):
-  client-only counters and lists still bundle the optional hydration recovery
-  (`hydration-error`), and fixed fetched pages the optional request replay.
-- [ ] Follow-ups noted along the way: lazy css-tree loading; rule A for deferred statements;
-  progressive interactive server pages (islands); plain `.css` imports in server pages; `miniflare`
-  is only a transitive dependency; the `$routed` repro needs the user's source.
-- [ ] **Recompute code for statements that cannot change.** `const [a, setA] = state(1)` becomes a
-  body statement with a re-run branch in `_update` (the `_recompute`/`_propagate` loop and
-  `([a, setA] = state(1))`), though `state(1)` reads nothing that changes: about 60 dead lines in
-  the 2026-11-16 `state()` stress test. Leave the branch out when the statement reads nothing
-  reactive; only with output and behaviour unchanged elsewhere.
-- [ ] **Decision: state made from a prop.** `const [a, setA] = state(props.start)` runs again when
-  `start` changes, so the state starts over ("body statements run again", 2026-11-15). React's
-  `useState` would keep it. The user decides which this pattern means.
-- [ ] Decisions waiting on the user: running authored code at build time for static pages;
-  uncompiled code editing data outside compiled calls; adoption detaching nodes (iframes reload).
-  [open-issues.md](wiki/open-issues.md)
+---
 
-## `.auwla` (JSX+)
+# Part 1. Next to build
 
-- [ ] **`@` events** for every event, with basic modifiers inline and the rest (`.log`, `.if`,
-  `.debounce`, …) in a separate package; `.log` always prints. Spec first. [DX-53](wiki2/decisions.md)
-- [ ] **Class shorthand** `<div.card.active>`, merged with `class`; `<Card.featured>` passes
-  `class`. Spec first. [DX-53](wiki2/decisions.md)
-- [ ] **Open question**: `{a}` as shorthand for `a={a}`.
-- [ ] **Declarations in a `for`/`if` child block** (`for (const s of sections) { const current = …;
-  <a …/> }`). Outside the core profile ([grammar.md](wiki2/spec/grammar.md), G-FOR; deferred in
-  [semantics.md](wiki2/spec/semantics.md)), and a porting app hit it at once (2026-11-23). Decide
-  what such a `const` means (a per-iteration derived value that updates like a component's?), spec
-  it with fixtures, no IIFE. Until then the diagnostic is poor: generic `HOST` "outside the initial
-  JSX+ core profile" (`markup/children.ts`); it should name the rule and the fixes (compute before
-  the loop, or move the row into a component).
-- [ ] Remaining wiki2 slices: event expressions (P5-EVENT), bindings (P6-BIND), a full app through
-  edit/build/SSR/adoption/disposal (P7-APP), server functions and SSR in `.auwla` (P4-MODULES),
-  broader recovery and flow (P2-HARDEN, P4-FLOW). [wiki2 plan](wiki2/plan.md)
-- [ ] **Reconcile the DX-34 compiler changes** made on this branch with `compiler-rewrite`.
-  [wiki2 status](wiki2/status.md)
+- [x] **N1. A page whose render throws answers 500 in `resolve` mode** (was D8). **Done `7f1dddeb`:** 500 with the document (empty outlet), so the browser still renders the page; checked in Edge. Today the head is
+  sent after route preparation, before the render, so a crash leaves an empty page with status 200,
+  which a crawler indexes. In `resolve` mode (the default) the page waits for all its data anyway:
+  send nothing until the render ends, and on a throw answer 500 through `serve({ onError })` or the
+  plain 500, as `delivery: 'buffer'` already does. `stream` and `shell` keep sending early; there a
+  crash after the first byte keeps 200 and the browser renders the page (as React streaming does).
+  Start at `renderPage` in `packages/server/src/application-handler.ts`. Tests: a throw in `resolve`
+  answers 500 and calls `onError`; a normal page's HTML is unchanged; `stream` is unchanged.
+- [x] **N2. Type the data passed to `error()`** (was D5). **Done `701ebfa4`:** `form.errors[i].data`
+  and `.status`, typed from the function, in the browser and without JavaScript. `error({ message, invalidFields: ['email'] },
+  { status: 409 })` already fails the call and lands in `form.errors`, but in the browser its extra
+  fields are untyped. The generated client should type each error with the bodies the function can
+  pass to `error()`, so `form.errors[0].data.invalidFields` checks. No new API. (Returning
+  `{ ok: false }` was the old proposal; it answers 200 and `form.errors` never sees it.)
+- [x] **N3. `miniflare` as a dev dependency.** Two compiler tests import it (`project/cli.test.ts`,
+  `server/websocket.app.test.ts`) and no `package.json` declares it. **Done `7593cd3a`.**
+- [x] **N4. Say which TypeScript each editor feature needs** (was D25). **Done `36bf9b52`:** limits page table, plugin README, mixed-project test on 7 beta. `.tsx` and `.auwla` are both
+  supported. `@auwla/language-service` is a TypeScript editor plugin that underlines Auwla's compile
+  errors in `.tsx` files as you type; it uses TypeScript 6's plugin API, and TypeScript 7 has none.
+  `.auwla` checking needs TypeScript 7 beta (your decision). So a `.tsx`-only project on TypeScript
+  5.7â€“6 gets the plugin, and a project with `.auwla` files gets `.auwla` checking but not the plugin's
+  `.tsx` underlines (the build and Vite's overlay still report them). Keep the plugin; port it when
+  TypeScript 7 has a plugin API. Build: put this on the limits page and in the plugin's README, and
+  test both setups (a `.tsx` project on TypeScript 6 with the plugin; a mixed project on 7 beta).
+- [x] **N5. Accessibility of what the framework generates** (was P16, P21). The author's markup and
+  behaviour stay theirs: the framework doesn't decide where focus goes or how a field shows an error.
+  Ours:
+  - [x] client navigation announces the new page's title, focus staying on the followed link
+    (`31871344`, checked in Edge);
+  - [x] `route-to` links get `aria-current="page"` on the current page (already built: the compiler's
+    `currentPage`), and links to a page being loaded get `aria-busy` (already built: `waiting.ts`);
+  - [x] the docs' form example renders `form.errors` with `aria-invalid` (`docs-next/data.md`, with N2);
+  - [x] a `Group`'s pending UI is the author's own component, with no element of ours around it, so
+    it stays theirs: the docs' examples use `role="status"`, and say why;
+  - [x] checked, nothing to change: the native-form fallback adds only `type="hidden"` inputs; the
+    default "Not Found" and "Internal Server Error" answers are plain text; the dev overlay is Vite's
+    own component, given our message.
+- [x] **N6. Ids unique to the component instance: `$id()`** (was P22, `f23f73e3`). `const id = $id();` in a
+  component's body gives each use of the component its own id, the same on the server and in the
+  browser (`features/ids/instance-id.ts`, `runtime/src/instance-id.ts`; wiki: components.md,
+  "Instance ids"). Opt-in, by the user's decision (2026-11-29): an automatic rewrite of referenced
+  ids was built first and reverted, since it silently broke code and CSS selecting the id by name.
+  Found and fixed on the way: instance ids came from one counter for the whole process, so the
+  server gave a component a different id on every request and the browser another; each owner now
+  numbers its own children per runtime (`childId`, `runtime/src/components.ts`).
+- [ ] **N7. Every compile error and warning explains itself to a person** (was P23). A code alone
+  (`AW-S003`) tells nobody anything. Each message says, in plain words:
+  - **what** is wrong, naming the author's own code ("`count` is written inside `total`, which is a
+    derived value"), not the compiler's internals;
+  - **where**: file, line and column, with the line quoted and the spot marked;
+  - **why** it isn't allowed, in one sentence;
+  - **how to fix it**, with a short before and after when the fix is code.
+  The code stays as a short tag at the end, linking to a docs entry with a longer example, so the
+  message can be searched. Go through every error and warning the compiler and `.auwla` raise (some
+  have codes, most don't), rewrite each to this shape, and test each message's text. Development
+  warnings in the browser follow the same shape.
 
-## `.auwla.md` documents
+---
 
-- [ ] Decisions: the micromark dependencies, the prose brace rule, metadata, the comment form.
-  [wiki3 decisions](wiki3/decisions.md#open)
-- [ ] Slices 1–7: spec settled, parser and emitter, elements and values, built-in language,
-  headings and code highlighting, editor, the docs site. [wiki3 plan](wiki3/plan.md)
-- [ ] Delete the root `mdx-research.md` draft once the user no longer needs it.
+# Part 2. Yours
 
-## Router and runtime
+### Decisions (my recommendation in bold)
+- [ ] **D6. Carry `Date`, `Map`, `Set`, `BigInt` and `URL` as themselves** through server functions.
+  Today a result is JSON: the types say `string` for a `Date`, and in development a `Map` or `Set`
+  fails with a message. **Later, after gate 1;** it must not slow plain JSON or break live patches.
+- [ ] **D14. Refetch when a tab regains focus.** **No:** live reads push changes, and reconnecting on
+  wake is built (L3).
+- [ ] **D15. What gate 1 promises for live data.** **One server process, nothing to configure,**
+  said on the limits page. Two replicas, PM2 cluster mode or autoscaling are several processes.
+- [ ] **D18. Which hosts.** **Gate 1:** static hosting; Node and Bun on one process; Cloudflare
+  Workers with live data as a preview until L6. The command line gets `--runtime node`. **Gate 2:** a
+  `vercel` target (P7).
+- [ ] **D19. Two-way binding, `bind=`.** DRAFT spec in `wiki2/spec/`. **Write the screens first.**
+- [ ] **D21. `{a}` as shorthand for `a={a}`.** **No for now;** `a=a` is short.
+- [ ] **D23. State made from a prop follows the prop.** `const [count, setCount] = state(props.start)`:
+  when the parent changes `start`, the count resets to it, like any derived value (React would keep
+  the old count). **Keep it, and document `$snapshot(props.start)` for using only the first value.**
+- [ ] **D27â€“D30. Compiler behaviours that already work this way,** listed in `open-issues.md`: code run
+  at build time to find static pages; uncompiled code editing data outside a call the compiler sees
+  (`rows = rows` is the fix); an iframe reloading when the browser takes over server HTML; three
+  reference differences. **Accept and document each.**
+- [ ] **D33â€“D34. Bytes.** The router split cost 0.4 KB; sending no code for static components would
+  save about 2.2 of Triaxis's 61 KB, since most bytes are the shared runtime. **Decide after P9.**
+- [ ] **D35. Release:** license (**MIT**), the `@auwla` npm scope, and publishing from a clean
+  repository without Triaxis and its history.
+- [ ] **D36. What we promise.** **`0.x` until gate 2,** a changelog per release, breaking changes in
+  minor versions with a note; Node 24.11+, Bun 1.4.3+, Vite 8, the last two versions of each browser.
+- [ ] **D37. CI on every push:** build, types and package tests on Linux, macOS and Windows; slow suites
+  nightly. Needs your GitHub sign-in.
 
-- [ ] **Scroll restoration** not reproduced: back restores in Edge with and without the Navigation
-  API, after hot updates and typing. Needs the user's browser and how they go back (button, mouse
-  side button, touchpad swipe, Alt+←). A sideways wheel no longer cancels a restore (`00d80372`).
-- [ ] **Base path on the server**: client routing, links and server-rendered routes work below
-  Vite's `base` (2026-11-16); server function endpoints (`/_fn/…`) and the server's own mounting
-  below a base do not yet. [routes.md, "Base path"](wiki/compiler/routes.md)
+### Your machine or your hands
+- [ ] **G1.1** pnpm installs, and Linux and macOS (through CI, D37). Windows with npm and Bun works.
+- [ ] **G1.2** The packed gate test on Linux and macOS (`packed.yml`, once you allow a push).
+- [ ] **G1.4** Try the editor extension's release file in VS Code itself, in a project outside the repo.
+- [ ] **G1.15** The browser tests once in Firefox and WebKit: allow the browser installs.
+- [ ] **G1.16** Your VM benchmark matching `d6e678b`. No speed claim without it.
+- [ ] **G1.18** Commit `docs-next`, then deploy it as the site; every sample compiles in a test.
+- [ ] **Repository settings:** Discussions and private vulnerability reporting, and a contact in the
+  code of conduct (`[INSERT CONTACT METHOD]`).
+- [ ] **P28** Two old reports: scroll restoration (which browser, how you went back) and the
+  `$routed` repro's source. Closed if they don't come back.
 
-## Tooling, editor, CI
+---
 
-- [ ] **Editor after parser changes**: VS Code's TypeScript server keeps the `.auwla` mapper it
-  started, so it must be restarted after a JSX+ change. Consider restarting the mapper when JSX+
-  changes, or documenting it.
-- [ ] Editor extension: desktop activation, inferred projects and standalone distribution
-  (P3-EDITOR); auto-import and broader edit fidelity (P3-EDITING). [wiki2 plan](wiki2/plan.md)
-- [ ] **CI without `gh`**: the work machine cannot install `gh`. Trigger runs with `curl` and a
-  token (the user chooses which), or put the workflow file on `main` (only if the user asks).
-- [ ] CI on GitHub Actions once the suite reaches thousands of cases.
-- [ ] **Devtools rewrite.** The old `packages/devtools` inspector was removed (2026-11-23) to be
-  rewritten. The runtime and data diagnostics still emit to the `memoized-dom:diagnostics:v1` hook.
-- [ ] **Runtime trace diagnostics** (waits for the devtools rewrite): the compiler's development output does
-  not call the runtime's trace hooks (`runtime/src/diagnostics.ts`), which the old compiler did.
-  `packages/vite/tests/cli.test.ts` skips its trace test until the project emits them.
-- [ ] **The auwla rename** across all packages, at once (`memo-dom:`, `mmd_*`, `memoized-dom/*`).
+# Part 3. Gate 2: production
+
+### Hosts
+- [ ] **P7** `vercel-bun` and `vercel-node` build the CDN assets and Function. The docs site verified
+  the Bun cloud build and SSR. Local artifact tests cover `waitUntil`, live stream rotation, and
+  native socket upgrades. A live app deployed on each target still needs testing, including a read
+  and mutation on different instances with a real bus.
+- [ ] **P29** WebSocket rooms on several processes. On Bun and Node a room lives in one process. Say
+  which hosts share rooms, test a balancer that routes by URL, and change the docs' chat example so
+  what must not be lost is saved and shown with a live read. With L7, rooms can go through the bus.
+
+### Size and speed
+- [ ] **P8** Incremental builds. A hot update still compiles the whole program: `2f6abfa0` made it
+  faster (Common Ground's warm compile 351 â†’ 278 ms) but not incremental. Recompile only the changed
+  module and what depends on it, with output identical to a full build.
+- [ ] **P9** Measure what each route loads, then cut what every page shares (48 KB on Triaxis on
+  2026-11-20: runtime 21, router 14, data 12.7; live client +0.76 since). Decides D33 and D34.
+- [ ] **P10** Statements whose inputs never change still get update code; emit none for them.
+  `css-tree` loads with `.auwla` style support even for a file without styles; load it only when one
+  has them.
+- [ ] **P11** A build report of what each route and component ships, and a budget that fails the build
+  when it grows.
+
+### Proof
+- [ ] **P12** 24 hours of a real app on a built server under load: memory flat, no timers or
+  subscriptions left, 1,000 live tabs, a deploy in the middle.
+- [ ] **P13** Fault tests: the database goes away, slow responses, a killed process, half-open sockets,
+  two tabs, sleep and wake, Back and Forward during all of it.
+- [ ] **P14** A testing package for app authors: render a component or visit a route, with server
+  functions answered in the test. Only an internal `runtime/testing` exists.
+- [ ] **P15** An outside security review, and a hostile-input run over server function arguments,
+  forms, the live session and WebSockets.
+- [ ] **P17** Three apps by other people in production for a month, with their bugs fixed.
+- [ ] **P18** A deeper review of `runtime/mutation.ts`, `runtime/kernel.ts` and the dense server-page
+  files.
+
+### Tooling and language
+- [ ] **P24** Devtools rewrite, with the runtime's trace calls back in development output
+  (`cli.test.ts` skips that test).
+- [ ] **P25** A formatter for `.auwla`, and the editor items P3-EDITING, P2-HARDEN and P4-FLOW
+  (`wiki2/status.md`).
+- [ ] **P26** JSX+: P5-EVENT and P6-BIND (after D19); streaming and live server functions written in
+  `.auwla`; the DX-34 compiler changes reconciled with `compiler-rewrite`; the type mapper restarted
+  when JSX+ changes. P4-MODULES and P7-APP look done (Triaxis has 56 `.auwla` files with server
+  functions and SSR): check and close them.
+- [ ] **P27** An interactive server page ships only its live parts (`wiki/compiler/server.md`, option
+  (b)); decided with D34.
+
+---
+
+# Part 4. Live data on several processes
+
+Live updates are a signal in one process's memory. With two processes behind a load balancer, a
+change on one never reaches a tab connected to the other, and the shared session's control requests
+answer 409 on the wrong process. The plan, nothing external first:
+
+- [x] **L5. Your own change always shows** (`155ff394`), when the tab's stream is on another instance: the bus
+  carries the mutation's stamp, the receiving instance's stamps say which other instances' changes
+  a read includes (`covers`), and the page confirms against them (at most 3 s if a message is lost).
+- [x] **L8. Any instance can answer a live read** (`155ff394`). A session control reaching an instance without the
+  session answers 409 `x-aw-session: unknown`, apart from "out of order"; the browser then moves its
+  reads to streams of their own, once. Open: the six-connection limit on HTTP/1 with many direct
+  streams.
+- [x] **L7. Other people's changes at once: a bus** (`155ff394`). `serve({ define, bus })`, any `{ publish,
+  subscribe }`; `redisBus` and `postgresBus` with the app's own client (no new dependency),
+  `memoryBus` for tests. Messages split under 7,500 bytes. Tested with two instances in one process
+  and the real client behind an alternating balancer. **Not yet tried with a real Redis or Postgres
+  server**, nor two real processes (L10).
+- [ ] **L9. End a stream before the host does.** Vercel's adapter closes Auwla live streams five
+  seconds before the invocation deadline. Both client transports reconnect at once after the
+  planned close. Verified locally. Verify the deadline and reconnect on a deployed Function.
+- [x] **L6. Cloudflare** (`155ff394`): every live request goes to one Durable Object (`AuwlaLiveHost`), and the bus
+  is Durable Object RPC, automatic in the generated Worker; tested in workerd with the built Worker as
+  two workers, so the change and the reader are in different isolates.
+- [ ] **L10. Tests:** two processes behind a random balancer, one killed every few seconds; a host
+  that cuts streams at 10 s.
+- [ ] **L11. Docs:** one table of hosts: what works live on each, and what to set.
+
+---
+
+# Part 5. Ideas, not yet accepted
+
+Each needs a real screen before it is built (DRAFT). Ticking one means "write it out", not "build it".
+
+**Worth doing**
+- [ ] **I1** Prepare a page when its link is hovered or focused; `data-prefetch="none"` turns it off.
+- [ ] **I2** Rate limiting as middleware, keyed by account for sign-in. Needs a shared store for several
+  processes.
+- [ ] **I3** A signed session cookie with several secrets for rotation, in `utils`.
+- [ ] **I4** Environment variables checked by a schema at startup, failing with their names.
+- [ ] **I5** A form that must not run twice (payments): the same submission gets the first answer.
+- [ ] **I6** Deploy skew: a call to a server function that no longer exists reloads the page once.
+- [ ] **I7** Whole-site static output from the routes, with a 404 file. The docs site needs it.
+- [ ] **I8** Form field helpers (name, `aria-invalid`, posted value, errors while typing). Weigh sending a
+  schema to the browser. After D19.
+- [ ] **I9** Server results cached between requests, dropped by key, under the live sharing rule.
+- [ ] **I10** One call for many rows (batching). After gate 2.
+- [ ] **I11** View transitions on navigation, nothing shipped when off.
+- [ ] **I12** In `stream` mode, crawlers get finished HTML (`resolve`, the default, already does).
+
+**Later**
+- [ ] **I15** A value for everything below a component (theme, tabs, menus), for component libraries.
+- [ ] **I16** Leaving animations: a removed row stays until its animation ends.
+- [ ] **I17** Hide and keep: a tab's markup and state stay while another shows.
+- [ ] **I18** Streamed parts shown in order or together.
+- [ ] **I19** Long lists that render only what is in view.
+- [ ] **I20** A click before the code has loaded waits for it instead of being lost. Costs bytes on every
+  page: measure.
+- [ ] **I21** Third-party scripts that wait for idle, view or first interaction.
+- [ ] **I22** Accessible unstyled parts (dialog, menu, combobox). After I15.
+- [ ] **I23** From `dx.md`: hotkeys, gestures, observers, custom events, conditional classes; from
+  `dxcss.md`: property shorthands; from DX-30: backend `.auwla` files.
+
+**Not for us:** `$signal`/`$memo`/`#if`/`<script>` sections (rule 1, plain JavaScript); resuming instead
+of taking over HTML; `'use server'` inside components (`server/` keeps the boundary visible); portals
+(`<dialog>` and `popover` do it natively); Nitro (`app.fetch` is standard); naming the queries a
+mutation refreshes (`live` and `updates` already do it); web components (never part of the plan; `<slot>`
+is ours, 2026-11-11).
+
+---
+
+# Part 6. Clean up, last
+
+- [ ] **X1** Delete `framework-gaps-plan.md`, `package-audit.md`, `head-and-navigation-plan.md`,
+  `static-parts-plan.md`.
+- [ ] **X2** Delete `dx.md` and `dxcss.md` after moving what wiki2 links to.
+- [ ] **X3** Delete the old `docs/`; `docs-next/` becomes `docs/`.
+- [ ] **X4** Archive `wiki/status.md` and keep one page of current state.
+- [ ] **X5** Close `open-issues.md` once D27â€“D30 are decided.
+- [ ] **X6** Package READMEs and descriptions that still describe the prototype.
+- [ ] **X7** Old-compiler wording in comments, tests and file names (`next-plugin.test.ts`, â€¦).
+- [ ] **X8** One-off bench reports, test output folders, and examples nobody maintains.
+- [ ] **X9** `AGENTS.md` and `rules.md` for people outside: keep the engineering rules, drop the machine
+  and account notes.
+- [ ] **X10** This file, when every box is ticked.
+
+---
+
+# Done
+
+**Security and server:** D1 refuse changes from other websites `499f699b` Â· D2 no shared caching of a
+user's pages `04aaa295` Â· D3 body limits `bef4dc16` Â· D4 safe cookies `0dd34ebb` Â· D9 address and
+proxy `5fd2762a` Â· G1.8 security page and CSP `90b4932d` Â· G1.22 live reads end with the session
+`bd080494` Â· G1.23 `reloadData()` after switching accounts `4b60d0ae` Â· P1 clean stop on SIGTERM
+`8f7eb653` `853e8df9` Â· P2 static files `77b1cea8` Â· P3 time and size limits `05767337` Â· P4 `after()`
+`3b74fec4` Â· P5 request id and `onTrace` `2da05f3c` Â· P6 serving below a base path `b4bdec11`.
+
+**Data and live:** D6 gate 1, honest types and dev errors `60df8483` `eaef202d` Â· D7 page status,
+`error()` from `$routed` `dffcc7b5` and `route-status` `347f71e6` Â· D10 live reads recover `8b03294b` Â·
+D11 why a live read failed `f65a8204` Â· D12 a check refreshing related keys `60e09ffd` Â· D13 shared
+reads after a change `17ba16ef` `16e13f6d` `a2ad8d8a` Â· D16 client heartbeat, jitter, `retry` `5629fe58`
+Â· L1â€“L4 `8b03294b` `bdbeffd0` `5629fe58` `8ad9544b` Â· G1.24 WebSockets keep reconnecting `d54a8522`.
+
+**Language and compiler:** D22 `const` in `for`/`if` bodies `56e8b69a`, its fast path `af5e90de` Â· D24
+failed server renders shown in development `40e4050b`, browser globals warned at build `0f763d85`,
+server-page fixes `93e85802` `9f5ed830` Â· D31 closed: `html` binding, `fail()`, GET object params,
+nested middleware and `$define` exist as `innerHTML`, `error()`, an `input` schema, `_middleware.ts`
+and `createDefine` Â· D32 settled: each request gets its own copy of module state.
+
+**Gate 1:** G1.1 Windows with npm and Bun `05ad391a` `84836113` `a9aa7003` `02ceb399` Â· G1.2 packed gate
+test on Windows `74683d2c` `b1c5a355` `0fb4cfd4` Â· G1.3 `npm create auwla` `cc01ba15` Â· G1.4 editor
+extension in tests `75287d2f` Â· G1.5 `.auwla` checking from the command line `b199a74a` Â· G1.6 the rename
+`9a191068` Â· G1.11 a missing chunk after a deploy reloads `de9d99d7` Â· G1.12 dev overlays and messages Â·
+G1.14 the examples type-check `a94f73f4` `739e4062` `67d98c24` Â· G1.17 and G1.26 limits page Â· G1.19
+README `4a69a86f` Â· G1.20 `llms.txt` Â· G1.21 contributing, code of conduct, issue templates `65b8b550` Â·
+G1.25 dates and languages `df741a33` Â· G1.27 docs for jobs, health checks, assets, hot updates
+`e1d43d84`.
+
+**Dropped:** G1.9 `SECURITY.md` (your call) Â· P30 web components (never planned) Â· "Rule A for
+deferred statements" (no source says what it was) Â· D20 events and class shorthand stays with DX-53, on
+hold by you.

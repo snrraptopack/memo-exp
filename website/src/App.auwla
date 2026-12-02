@@ -1,3 +1,4 @@
+import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { Home } from './Home.auwla';
 import { Docs } from './Docs.auwla';
@@ -5,6 +6,16 @@ import { DocSearch } from './DocSearch.auwla';
 
 function page(location: TransitionLocation) {
   return location.pathname;
+}
+
+function previewScroll({ type, url, transition }: ScrollContext): ScrollDecision {
+  if (!transition || url.hash || (type !== 'push' && type !== 'pop')) {
+    return 'default';
+  }
+
+  // Start the incoming capture at the top, then restore its saved offset after the animation.
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  return { behavior: 'smooth', timing: 'after-transition', delay: 250 };
 }
 
 export function App() {
@@ -26,15 +37,17 @@ export function App() {
         </div>
       </header>
 
-      <Transition id="content" name="site-page" change={page}>
-        <Home route="/" />
-        <Docs route="/docs" />
-        <main class="wide missing" route="/*" route-status={404}>
-          <head><title>"Page not found · Auwla"</title></head>
-          <h1>"Page not found"</h1>
-          <a route-to="/">"Back to Auwla"</a>
-        </main>
-      </Transition>
+      <ScrollRestoration policy={previewScroll}>
+        <Transition id="content" name="site-page" change={page}>
+          <Home route="/" />
+          <Docs route="/docs" />
+          <main class="wide missing" route="/*" route-status={404}>
+            <head><title>"Page not found · Auwla"</title></head>
+            <h1>"Page not found"</h1>
+            <a route-to="/">"Back to Auwla"</a>
+          </main>
+        </Transition>
+      </ScrollRestoration>
 
       <footer class="site-footer">
         <div class="wide footer-inner">

@@ -397,6 +397,17 @@ deployment target is the compiler's, not a bundler plugin's (`../decisions.md`, 
 
 - `bun`: the client sits beside the server in `./client/`, read from disk
   (`@auwla/adapters/bun`).
+- `vercel-bun` and `vercel-node`: `hostEntryModule` generates a Function handler around the same
+  `app.fetch`. The project writes Vercel's Build Output API layout with `writeVercelOutput` and
+  sets the function's runtime to `bun1.4.x` or `nodejs24.x`.
+  The static files are matched first and the Function receives the original request for SSR and
+  server functions. The client shell stays inside the server bundle.
+  `@auwla/adapters/vercel` passes Vercel's `waitUntil` to the request context, including upgrades.
+  The Function has a 300-second duration and closes direct and multiplexed live streams five seconds
+  before the runtime deadline. The browser reads again immediately after the `: aw-reconnect`
+  comment. A backend with sockets uses `Bun.serve` or an exported Node HTTP server with the existing
+  upgrade handlers. Rooms are per instance, and live invalidations cross instances via `serve`'s
+  shared bus. The CLI tests exercise the generated output and both native upgrades locally.
 - `cloudflare`: a Worker has no disk. The client is uploaded as the Worker's static assets and read
   through its assets binding, `env.ASSETS` from `cloudflare:workers`
   (`@auwla/adapters/cloudflare`). `workerConfig` writes the `wrangler.json` that says so: the

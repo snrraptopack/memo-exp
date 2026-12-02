@@ -12,7 +12,29 @@
  * The CLI and the Vite plugin both write theirs with it (`wiki/rules.md`, rule 17).
  */
 
-export type ServerRuntime = 'bun' | 'node' | 'cloudflare';
+type NativeServerRuntime = 'bun' | 'node' | 'cloudflare';
+
+export type VercelRuntime = 'vercel-node' | 'vercel-bun';
+export type ServerRuntime = NativeServerRuntime | VercelRuntime;
+
+/** Seconds for the exported Vercel Function and its live stream deadline. */
+export const VERCEL_MAX_DURATION = 300;
+
+export function isVercelRuntime(runtime: ServerRuntime): runtime is VercelRuntime {
+  return runtime === 'vercel-node' || runtime === 'vercel-bun';
+}
+
+export function nativeServerRuntime(runtime: VercelRuntime): 'bun' | 'node';
+export function nativeServerRuntime(runtime: ServerRuntime): NativeServerRuntime;
+export function nativeServerRuntime(runtime: ServerRuntime): NativeServerRuntime {
+  if (runtime === 'vercel-node') {
+    return 'node';
+  }
+  if (runtime === 'vercel-bun') {
+    return 'bun';
+  }
+  return runtime;
+}
 
 export interface DeliveryOptions {
   readonly runtime: ServerRuntime;
@@ -59,7 +81,7 @@ export default {
 `;
   }
   const root = JSON.stringify(options.clientRoot ?? './client/');
-  return `import { createAssetHandler } from '@auwla/adapters/${options.runtime}';
+  return `import { createAssetHandler } from '@auwla/adapters/${nativeServerRuntime(options.runtime)}';
 const page = ${page};
 export default {
   document: () => page,
@@ -92,9 +114,18 @@ function serverBase(base: string | undefined): string {
  *   itself, on every address unless the entry says `hostname`; imported, it only gives the backend. A failed request answers 500, through the
  *   promise's rejection handler (`wiki/rules.md`, rule 5: generated code has no `try`). Its
  *   connections are kept alive longer than a load balancer's (`NODE_LIMITS_DOC`).
+ * - `vercel-node` and `vercel-bun` export an HTTP handler or a native server for upgrades.
+ *   Vercel serves the static files from the build output and proxies requests to the Function.
  */
-export function hostEntryModule(runtime: 'bun' | 'node', entry: string): string {
+export function hostEntryModule(runtime: Exclude<ServerRuntime, 'cloudflare'>, entry: string): string {
   const source = JSON.stringify(entry);
+  if (isVercelRuntime(runtime)) {
+    const host = runtime === 'vercel-bun' ? 'vercelBun' : 'vercelNode';
+    return `import backend from ${source};
+import { ${host} } from '@auwla/adapters/vercel';
+export default ${host}(backend, ${VERCEL_MAX_DURATION});
+`;
+  }
   if (runtime === 'bun') {
     return `import backend from ${source};
 import * as entry from ${source};
@@ -244,6 +275,30 @@ export const SOCKET_HOST = 'MemoizedWebSocketHost';
 export const LIVE_BINDING = 'AUWLA_LIVE';
 export const LIVE_HOST = 'AuwlaLiveHost';
 
+interface DurableObjectsConfig {
+  readonly durable_objects?: { readonly bindings?: readonly { readonly name?: string; readonly class_name?: string }[] };
+  readonly migrations?: readonly { readonly new_sqlite_classes?: readonly string[]; readonly new_classes?: readonly string[] }[];
+}
+
+/**
+ * What a Worker app's Wrangler config needs added for the live host, given the config it has: its
+ * binding and its migration, each only when missing. The CLI's `workerConfig` and the Vite
+ * `cloudflare()` plugin, which merges into the app's own `wrangler.jsonc`, both use it, so an app
+ * built either way runs its live readers in one place (`@auwla/server/live-cloudflare`).
+ */
+export function liveHostConfig(config: DurableObjectsConfig): {
+  durable_objects?: { bindings: { name: string; class_name: string }[] };
+  migrations?: { tag: string; new_sqlite_classes: string[] }[];
+} {
+  const bound = (config.durable_objects?.bindings ?? []).some((binding) => binding.name === LIVE_BINDING);
+  const migrated = (config.migrations ?? []).some((migration) =>
+    [...migration.new_sqlite_classes ?? [], ...migration.new_classes ?? []].includes(LIVE_HOST));
+  return {
+    ...(bound ? {} : { durable_objects: { bindings: [{ name: LIVE_BINDING, class_name: LIVE_HOST }] } }),
+    ...(migrated ? {} : { migrations: [{ tag: 'auwla-live-v1', new_sqlite_classes: [LIVE_HOST] }] }),
+  };
+}
+
 /**
  * `wrangler.json` for a built Worker: `wrangler deploy --config dist/wrangler.json`. The Worker runs
  * first for every request, so it renders pages and answers server functions; the assets binding
@@ -261,12 +316,12 @@ export function workerConfig(options: WorkerConfigOptions): Record<string, unkno
     compatibility_flags: ['nodejs_compat'],
     durable_objects: {
       bindings: [
-        { name: LIVE_BINDING, class_name: LIVE_HOST },
+        ...liveHostConfig({}).durable_objects!.bindings,
         ...(options.webSockets ? [{ name: SOCKET_BINDING, class_name: SOCKET_HOST }] : []),
       ],
     },
     migrations: [
-      { tag: 'auwla-live-v1', new_sqlite_classes: [LIVE_HOST] },
+      ...liveHostConfig({}).migrations!,
       ...(options.webSockets ? [{ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] }] : []),
     ],
     assets: {

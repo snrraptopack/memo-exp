@@ -3,7 +3,11 @@
 ## Declare a service
 
 A service is something your server functions share, like a database connection.
-Put each one in `server/services/`:
+Put it in `server/services/` and explicitly export the `define.service()`
+declaration from the file where you define it. Use a named export such as
+`export const database = define.service(...)`. The compiler uses that export to
+type `context.services`, and the name you pass to `define.service()` becomes
+the property name.
 
 ```ts
 // server/services/database.ts

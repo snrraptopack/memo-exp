@@ -1,5 +1,5 @@
-import { confirmVerification, resendVerification } from '../../auth/verification';
-import { define } from '../../define';
+import { confirmVerification, resendVerification } from '#server/auth/verification';
+import { define } from '#server/define';
 
 export const verifyEmailAddress = define.function({
   async post({ request }, token: string, destination: string) {

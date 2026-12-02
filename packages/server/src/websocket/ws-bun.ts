@@ -23,6 +23,8 @@ interface Application {
 
 interface DispatchOptions {
   platform?: unknown;
+  nativeSocketServer?: NativeServer;
+  nativeSocketRequest?: Request;
 }
 
 interface BunSocketApplication {
@@ -88,7 +90,7 @@ const websocket: Bun.WebSocketHandler<BunSocketData> = {
     const prepared = data.prepared!;
     data.prepared = undefined;
     data.owner.sockets.add(socket);
-    data.connection = data.owner.rooms.open(prepared, socket);
+    data.connection = data.owner.rooms.open(prepared, socket, prepared.bus);
   },
   message(socket, message) {
     const { owner, connection } = socket.data;
@@ -123,7 +125,8 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
   async function fetch(request: Request, options?: NativeServer | DispatchOptions): Promise<Response | undefined> {
     const dispatchOptions = isNativeServer(options) ? { platform: options } : options;
     const platform = dispatchOptions?.platform;
-    if (!matchesSocket(request, paths) || !isNativeServer(platform)) {
+    const listener = dispatchOptions?.nativeSocketServer ?? (isNativeServer(platform) ? platform : undefined);
+    if (!matchesSocket(request, paths) || listener === undefined) {
       return dispatch(request, dispatchOptions);
     }
 
@@ -132,9 +135,10 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
     try {
       const upgrade = await prepareSocket(request, incoming => dispatch(incoming, dispatchOptions));
       prepared = upgrade.prepared;
-      if (openingGeneration === generation && platform.upgrade(request, {
+      // The native listener must upgrade its own Request, even if the app saw a proxy-normalized URL.
+      if (openingGeneration === generation && listener.upgrade(dispatchOptions?.nativeSocketRequest ?? request, {
         headers: upgrade.headers,
-        data: { owner, listener: platform, prepared } satisfies BunSocketData,
+        data: { owner, listener, prepared } satisfies BunSocketData,
       })) {
         return undefined;
       }

@@ -6,6 +6,7 @@
  *
  * - On Workers, through the request's `executionCtx.waitUntil`, without which a Worker may stop as
  *   soon as its response is sent.
+ * - On Vercel, the generated host supplies Vercel's `waitUntil` through the same execution context.
  * - On Bun and Node, the process runs on anyway; the work is kept in a set that the built host's
  *   shutdown waits for (`@auwla/adapters` `createServerDrain`), so a deploy doesn't cut it off.
  *   The set is found under `Symbol.for('auwla.after-work')`, the contract between the two packages.

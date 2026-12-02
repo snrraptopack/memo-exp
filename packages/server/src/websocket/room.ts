@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import type { LiveBusConnection } from '../live-bus';
 import { isSocketReply, type ServerSocketSession } from './definition';
 import type { PreparedSocket } from './upgrade';
 
@@ -22,6 +23,8 @@ export interface RoomDelivery<Peer extends SocketPeer> {
 interface Room<Peer extends SocketPeer> {
   readonly key: string;
   readonly delivery: RoomDelivery<Peer>;
+  relay?: ReturnType<LiveBusConnection['listenRoom']>;
+  readonly bus?: LiveBusConnection;
   tail: Promise<void>;
   jobs: number;
   members: number;
@@ -77,7 +80,7 @@ function perPeerDelivery<Peer extends SocketPeer>(): RoomDelivery<Peer> {
   };
 }
 
-function deliverResult<Peer extends SocketPeer>(connection: Connection<Peer>, id: number, result: unknown): void {
+function deliverResult<Peer extends SocketPeer>(connection: Connection<Peer>, id: number, result: unknown): Promise<void> | undefined {
   const { room, peer } = connection;
   const privateReply = isSocketReply(result);
   const value = privateReply ? result.value : result;
@@ -88,16 +91,22 @@ function deliverResult<Peer extends SocketPeer>(connection: Connection<Peer>, id
   const body = field.length > 0 ? `,${field}` : '';
   const reply = sizedFrame(`{"type":"result","id":${id}${body}}`);
 
-  if (!privateReply && value !== undefined && room.members > 0) {
-    room.delivery.publish(`{"type":"message"${body}}`);
+  let sent: Promise<void> | undefined;
+  if (!privateReply && value !== undefined) {
+    sent = broadcast(room, `{"type":"message"${body}}`);
   }
-  if (connection.state === 'open') room.delivery.send(peer, reply);
+  if (connection.state === 'open') {
+    room.delivery.send(peer, reply);
+  }
+  return sent;
 }
 
-function broadcast<Peer extends SocketPeer>(room: Room<Peer>, value: unknown): void {
-  if (value !== undefined && room.members > 0) {
-    room.delivery.publish(encode({ type: 'message', value }));
+function broadcast<Peer extends SocketPeer>(room: Room<Peer>, frame: string): Promise<void> | undefined {
+  if (room.members > 0) {
+    room.delivery.publish(frame);
   }
+  // The last local peer may have left while its handler was writing. Peers on other hosts still need the event.
+  return room.bus?.publishRoom(room.key, frame);
 }
 
 function incoming(text: string): { id: number; value: unknown } | undefined {
@@ -123,6 +132,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
   function releaseRoom(room: Room<Peer>): void {
     if (room.jobs === 0 && room.members === 0 && rooms.get(room.key) === room) {
       rooms.delete(room.key);
+      room.relay?.stop();
     }
   }
 
@@ -138,10 +148,19 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     }
   }
 
-  function open({ room: key, session, access }: PreparedSocket, peer: Peer): Connection<Peer> {
+  function open({ room: key, session, access }: PreparedSocket, peer: Peer, bus?: LiveBusConnection): Connection<Peer> {
     let room = rooms.get(key);
     if (room === undefined) {
-      room = { key, delivery: delivery(), tail: Promise.resolve(), jobs: 0, members: 0 };
+      const opened: Room<Peer> = { key, delivery: delivery(), bus, tail: Promise.resolve(), jobs: 0, members: 0 };
+      opened.relay = bus?.listenRoom(key, (frame) => {
+        // Hold remote frames behind any initial read already in the queue. Only local results go back to the bus.
+        void enqueue(opened, async () => {
+          if (opened.members > 0) {
+            opened.delivery.publish(frame);
+          }
+        }).catch(error => console.error('[auwla] WebSocket room delivery failed', error));
+      });
+      room = opened;
       rooms.set(key, room);
     }
 
@@ -149,6 +168,13 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
     void enqueue(room, async () => {
       if (connection.state !== 'opening') return;
 
+      if (room.relay !== undefined && !await room.relay.ready) {
+        peer.close(1013, 'WebSocket room bus unavailable');
+        return;
+      }
+      if (connection.state !== 'opening') {
+        return;
+      }
       const initial = session.initial;
       const value = await (typeof initial === 'function' ? initial() : initial);
       if (connection.state !== 'opening') return;
@@ -196,7 +222,7 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
       }
 
       const result = await connection.session.message(frame.value);
-      deliverResult(connection, frame.id, result);
+      await deliverResult(connection, frame.id, result);
     }).catch(error => {
       console.error('[auwla] WebSocket message failed', error);
       if (connection.state === 'open') {
@@ -224,7 +250,9 @@ export function createSocketRooms<Peer extends SocketPeer = SocketPeer>(
 
     void enqueue(room, async () => {
       const value = await session.close?.();
-      if (!isSocketReply(value)) broadcast(room, value);
+      if (value !== undefined && !isSocketReply(value) && (room.members > 0 || room.bus !== undefined)) {
+        await broadcast(room, encode({ type: 'message', value }));
+      }
     }).catch(error => console.error('[auwla] WebSocket close handler failed', error));
   }
 

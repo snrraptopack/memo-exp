@@ -5,8 +5,8 @@
 //
 // The password is asked for, so it stays out of the shell history. Analysts change their own
 // analyses; admins can change any. Run `auth:setup` once first to create the auth tables.
-import { accountByEmail } from './accounts';
-import { getAuth, isStaffRole } from './auth';
+import { accountByEmail } from '#server/auth/accounts';
+import { getAuth, isStaffRole } from '#server/auth/auth';
 
 const [name, rawEmail, rawRole = 'analyst'] = process.argv.slice(2);
 const email = rawEmail?.trim().toLowerCase();

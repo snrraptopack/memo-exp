@@ -10,7 +10,8 @@
  * found after parsing is moved back to it too (`authoredError`).
  *
  * A language is plain code: it reads no files and needs no particular runtime. `.auwla`
- * and `.auwla.md` are built in (`built-in.ts`). The `languages` option adds other languages.
+ * (`packages/jsx-plus`) is built in, as JSX is: every entry point reads it with no option
+ * (`built-in.ts`). The `languages` option adds other languages.
  */
 import type { SourceLang } from 'yuku';
 import { CompileError, locate } from '../diagnostics';
@@ -32,13 +33,6 @@ export interface SourceStylesheetRecipe {
   render(resolve: SourceAssetResolver): string;
 }
 
-/** Static prose sites a development build can update without remounting the document. */
-export interface SourceHotText {
-  readonly key: string;
-  readonly signature: string;
-  readonly paragraphs: readonly string[];
-}
-
 export interface SourceLanguage {
   /** The extensions the language owns, with their dot: `['.auwla']`. */
   readonly extensions: readonly string[];
@@ -46,12 +40,11 @@ export interface SourceLanguage {
    * The module as TSX, and where each offset of that TSX was in `text`. An authored error is
    * thrown as a `CompileError` located in `text`.
    */
-  toTsx(text: string, path: string, hot?: boolean): {
+  toTsx(text: string, path: string): {
     readonly code: string;
     readonly origin: TextOrigin;
     /** Static CSS or a pure source-linking recipe. The compiler owns reading and delivery. */
     readonly stylesheet?: string | SourceStylesheetRecipe;
-    readonly hotText?: SourceHotText;
   };
 }
 
@@ -61,8 +54,8 @@ export interface SourceStylesheet {
 }
 
 /**
- * The languages a compile reads: the given ones, then each built-in whose extensions none of
- * them owns. A language given for a built-in extension replaces that built-in.
+ * The languages a compile reads: the given ones, then each built-in one (`.auwla`, `built-in.ts`)
+ * whose extensions none of them owns. A language given for `.auwla` replaces the built-in one.
  */
 function readLanguages(given: readonly SourceLanguage[] | undefined): readonly SourceLanguage[] {
   if (given === undefined || given.length === 0) return BUILT_IN_LANGUAGES;
@@ -83,7 +76,7 @@ export function languageOf(path: string, languages: readonly SourceLanguage[] | 
   return readLanguages(languages).find((language) => language.extensions.some((extension) => path.endsWith(extension)));
 }
 
-/** Every extension the languages own, the given ones first, then the built-in ones. */
+/** Every extension the languages own, the given ones first, then the built-in ones (`.auwla`). */
 export function languageExtensions(languages: readonly SourceLanguage[] | undefined): readonly string[] {
   return readLanguages(languages).flatMap((language) => language.extensions);
 }
@@ -102,14 +95,12 @@ export function moduleText(
   path: string,
   authored: string,
   languages: readonly SourceLanguage[] | undefined,
-  hot?: boolean,
-): { readonly text: string; readonly lang: SourceLang; readonly origin: TextOrigin; readonly stylesheet?: SourceStylesheet; readonly hotText?: SourceHotText } {
+): { readonly text: string; readonly lang: SourceLang; readonly origin: TextOrigin; readonly stylesheet?: SourceStylesheet } {
   const language = languageOf(path, languages);
   if (language === undefined) return { text: authored, lang: langFromPath(path), origin: UNEDITED };
-  const written = hot === true ? language.toTsx(authored, path, true) : language.toTsx(authored, path);
-  const { code, origin, stylesheet, hotText } = written;
+  const { code, origin, stylesheet } = language.toTsx(authored, path);
   if (stylesheet === undefined) {
-    return { text: code, lang: 'tsx', origin, ...(hotText === undefined ? {} : { hotText }) };
+    return { text: code, lang: 'tsx', origin };
   }
 
   // A companion in the same directory keeps authored CSS URLs relative to their module.
@@ -117,7 +108,7 @@ export function moduleText(
   const asset = `${path}.css`;
   const basename = asset.slice(asset.lastIndexOf('/') + 1);
   const text = `${code}\nimport ${JSON.stringify(`./${basename}`)};\n`;
-  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet }, ...(hotText === undefined ? {} : { hotText }) };
+  return { text, lang: 'tsx', origin, stylesheet: { path: asset, code: stylesheet } };
 }
 
 /** What `authoredError` needs of a module: the text the analyzer read, and the way back. */

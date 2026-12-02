@@ -5,6 +5,7 @@
  * host entry modules themselves are the compiler's (`server/delivery.ts`, `wiki/rules.md`, rule 17).
  */
 import type { ViteDevServer } from 'vite';
+import type { ServerRuntime } from '@auwla/compiler';
 import MagicString from 'magic-string';
 import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
@@ -20,7 +21,7 @@ export const clientRootPlaceholder = '__AUWLA_CLIENT_ROOT__';
 
 export interface FullstackPluginApi {
   readonly serverEntry?: string;
-  readonly runtime: 'bun' | 'node' | 'cloudflare';
+  readonly runtime: ServerRuntime;
   nativeDevelopment: boolean;
   /** Retire native server modules before a compiler-owned full reload. */
   invalidateBackend?: () => void;

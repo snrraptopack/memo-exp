@@ -2,13 +2,10 @@
 
 Last updated: 2026-12-01.
 
-The `.auwla.md` mapper checks authored TypeScript spans, and Markdown reference
-links and footnotes share a document scope. Plain prose edits can keep embedded
-components mounted. The docs site pilots the format in State and derived values.
-
-The compiler project recognizes `.auwla.md` through `@auwla/documents`. The
-source language feeds the same pipeline on Node, Bun, and browser workers.
-See [documents status](../wiki3/status.md) for the supported draft profile.
+The compiler project supports `vercel-bun` and `vercel-node`. The Vite and Bun
+build paths share the Function handler generator and the Build Output API writer.
+The website selects `vercel-bun` in `vite.config.ts`. See
+[deployment targets](compiler/server.md#delivery-and-runtimes).
 
 The compiler's general type check keeps the Cloudflare `Element` augmentation
 in the separate Worker JSX project. Source tracking and derivation share form

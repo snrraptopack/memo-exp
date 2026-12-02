@@ -1,28 +1,30 @@
 /**
- * The compiler's built-in source languages. The project and every adapter use the same languages
- * for collection, import resolution, and compilation (`wiki/compiler/core.md`, "Source languages").
+ * The languages the compiler reads without being told: `.auwla` (JSX+, `packages/jsx-plus`), part
+ * of the framework as JSX is (`wiki/compiler/core.md`, "Source languages"). The user, 2026-11-16:
+ * "the compiler already knows auwla". Every entry point and tool reads `.auwla` with no import and
+ * no option, because the two functions that find a module's language include it
+ * (`languageOf`, `languageExtensions`).
  *
- * Each frontend loads on its first file. JSX+ uses the compiler's analysis entry, which must
- * finish initializing before JSX+ and documents extend its diagnostic class.
+ * JSX+ is loaded the first time a `.auwla` module is read, not when the compiler loads: JSX+ itself
+ * uses the compiler's `analysis` entry (its errors extend `CompileError`), so importing it from
+ * here at load time would be a cycle that can reach `CompileError` before it exists. By the first
+ * `.auwla` module, the compiler has finished loading. An app with no `.auwla` file never loads it.
  */
 import { createRequire } from 'node:module';
 import type { SourceLanguage } from './languages';
 
-const load = createRequire(import.meta.url);
+let loaded: SourceLanguage | undefined;
 
-function lazyLanguage(extension: string, packageName: string, exportName: string): SourceLanguage {
-  let language: SourceLanguage | undefined;
-
-  return {
-    extensions: [extension],
-    toTsx(text, path, hot) {
-      language ??= (load(packageName) as Record<string, SourceLanguage>)[exportName]!;
-      return language.toTsx(text, path, hot);
-    },
-  };
+/** JSX+'s language, loaded once. Bun reads its sources; Node its built files (`package.json`). */
+function jsxPlus(): SourceLanguage {
+  loaded ??= (createRequire(import.meta.url)('@auwla/jsx-plus/language') as { auwlaSource: SourceLanguage }).auwlaSource;
+  return loaded;
 }
 
-export const BUILT_IN_LANGUAGES: readonly SourceLanguage[] = [
-  lazyLanguage('.auwla', '@auwla/jsx-plus/language', 'auwlaSource'),
-  lazyLanguage('.auwla.md', '@auwla/documents', 'documentsSource'),
-];
+/** `.auwla`, standing in for JSX+'s language until a module needs it. */
+const AUWLA: SourceLanguage = {
+  extensions: ['.auwla'],
+  toTsx: (text, path) => jsxPlus().toTsx(text, path),
+};
+
+export const BUILT_IN_LANGUAGES: readonly SourceLanguage[] = [AUWLA];

@@ -1,5 +1,0 @@
-import Guide from './Guide.auwla.md';
-
-export function App() {
-  return <main><Guide /></main>;
-}

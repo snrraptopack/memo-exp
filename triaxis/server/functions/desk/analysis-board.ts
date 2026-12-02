@@ -1,8 +1,8 @@
-import { getAnalyst } from '../../auth/auth';
-import { staffOf } from '../../auth/guards';
-import { define } from '../../define';
-import { listAnalysisDrafts, listAuthors, listPublishedAnalyses } from '../../desk/analyses';
-import { analystDraftsKey, deskAnalysesKey } from '../../desk/live';
+import { getAnalyst } from '#server/auth/auth';
+import { staffOf } from '#server/auth/guards';
+import { define } from '#server/define';
+import { listAnalysisDrafts, listAuthors, listPublishedAnalyses } from '#server/desk/analyses';
+import { analystDraftsKey, deskAnalysesKey } from '#server/desk/live';
 
 export const watchDeskAnalyses = define.function({
   async get({ request }) {

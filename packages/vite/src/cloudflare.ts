@@ -2,6 +2,7 @@ import { cloudflare as workerRuntime, type PluginConfig } from '@cloudflare/vite
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { liveHostConfig } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 
 /** Configure the official Worker host while Auwla owns frontend delivery. */
@@ -61,8 +62,18 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
       if (flags.includes('no_nodejs_compat')) {
         throw new Error('auwla: Worker request context requires Node compatibility for AsyncLocalStorage');
       }
+      // The live host, which keeps every live reader in one place across isolates, unless the app's
+      // config already declares it (`liveHostConfig`). Merged arrays join, so only what's missing.
+      const live = liveHostConfig({
+        durable_objects: { bindings: [...config.durable_objects?.bindings ?? [], ...customized.durable_objects?.bindings ?? []] },
+        migrations: [...config.migrations ?? [], ...customized.migrations ?? []],
+      });
       return {
         ...customized,
+        ...(live.durable_objects === undefined ? {} : {
+          durable_objects: { ...customized.durable_objects, bindings: [...customized.durable_objects?.bindings ?? [], ...live.durable_objects.bindings] },
+        }),
+        ...(live.migrations === undefined ? {} : { migrations: [...customized.migrations ?? [], ...live.migrations] }),
         ...((customized.main ?? config.main) === undefined ? { main: entry } : {}),
         ...(flags.includes('nodejs_compat') ? {} : { compatibility_flags: [...(customized.compatibility_flags ?? []), 'nodejs_compat'] }),
         assets: { ...customized.assets, binding, run_worker_first: true, html_handling: 'none', not_found_handling: 'none' },

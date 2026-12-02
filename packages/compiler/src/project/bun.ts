@@ -24,6 +24,7 @@ import type { CompileModulesOptions } from '../options';
 import type { SourceMap } from '../core/emit/source-map';
 import { createApplication, type Application, type ApplicationBuild, type ServerOptions } from '../server/application';
 import { fileSystemHost, normalizeProjectPath, projectPath, type ProjectHost } from './host';
+import { hostEntryModule, isVercelRuntime } from '../server/delivery';
 import type { ProjectBuild } from './project';
 import { initialPage } from './page';
 
@@ -45,6 +46,8 @@ export interface BunPluginOptions extends CompileModulesOptions {
 }
 
 const DELIVERY = './.auwla/delivery.ts';
+// Bun opens an entry's parent before running resolution hooks, so keep the virtual entry at root.
+export const VERCEL_ENTRY = './.auwla-vercel-entry.ts';
 const SOURCE = /\.[cm]?[jt]sx?$/;
 /** Program builds whose warnings were printed. */
 const warned = new WeakSet<ProjectBuild>();
@@ -166,6 +169,25 @@ function programPlugin(context: ProgramPluginContext): BunPlugin {
       // Runtime plugins (`Bun.plugin`) have no build to start; they build once.
       if (context.rebuildOnStart) {
         build.onStart?.(context.reset);
+      }
+
+      const runtime = server?.runtime;
+      if (target === 'server' && server !== undefined && runtime !== undefined && isVercelRuntime(runtime)) {
+        const entry = resolve(root, VERCEL_ENTRY);
+        const backend = resolve(root, server.entry).replaceAll('\\', '/');
+        const filter = /\.auwla-vercel-entry\.ts$/;
+        build.onResolve({ filter }, (args) => {
+          if (args.kind === 'entry-point-build' && resolve(root, args.path) === entry) {
+            return { path: entry };
+          }
+          return undefined;
+        });
+        build.onLoad({ filter }, (args) => {
+          if (args.path === entry) {
+            return { loader: 'js', contents: hostEntryModule(runtime, backend) };
+          }
+          return undefined;
+        });
       }
 
       // A relative import of a module that exists only in the build.
