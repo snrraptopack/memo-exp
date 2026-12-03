@@ -7,7 +7,7 @@ import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
 import { ThemeToggle } from './ThemeToggle.auwla';
 
-const REPOSITORY = 'https://github.com/amiheretheophilus/auwla';
+const REPOSITORY = 'https://github.com/snrraptopack/memo-exp';
 
 function page(location: TransitionLocation) {
   return location.pathname;

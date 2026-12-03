@@ -3,7 +3,7 @@
  * hot updates and errors, and a full-stack build serving its page and a server function.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -74,6 +74,53 @@ describe('the Vite plugin', () => {
     expect(bundle).not.toContain('jsx');
     expect(bundle).not.toContain('acceptComponents');
   });
+
+  it('reports what the first page and each route load, and fails a build over its budget', async () => {
+    write('report/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('report/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('report/src/App.tsx', `import { Profile } from './Profile';\nexport function App() { return <main><p route="/">Home</p><Profile route="/profile" /></main>; }\n`);
+    write('report/src/Profile.tsx', `import './profile.css';\nexport function Profile() { return <h2 class="profile">ProfileMarker</h2>; }\n`);
+    write('report/src/profile.css', '.profile { color: rebeccapurple; }\n');
+    const app = join(root, 'report');
+    const config = (budget: { route: string }) => ({
+      root: app, configFile: false as const, logLevel: 'silent' as const,
+      plugins: [auwla({ clientEntry: 'src/main.ts', budget })],
+    });
+    await build(config({ route: '200 kB' }));
+
+    const report = JSON.parse(readFileSync(join(app, '.auwla', 'build-report.json'), 'utf8'));
+    const files = readdirSync(join(app, 'dist', 'assets'));
+    const profileChunk = files.find((file) => file.endsWith('.js') && readFileSync(join(app, 'dist', 'assets', file), 'utf8').includes('ProfileMarker'))!;
+    const profileCss = files.find((file) => file.endsWith('.css'))!;
+    expect(report.initial.files).not.toContain(`assets/${profileChunk}`);
+    expect(report.initial.js.gzip).toBeGreaterThan(0);
+    const [home, profile] = report.routes;
+    expect(home).toMatchObject({ pattern: '/', adds: { files: [] } });
+    expect(profile.pattern).toBe('/profile');
+    expect(profile.adds.files).toEqual([`assets/${profileChunk}`, `assets/${profileCss}`].sort());
+    // Vite names the app's modules; the compiler shares the chunk's minified size out among them.
+    expect(report.emitted.modules.find((module: { path: string }) => module.path === './src/Profile.tsx').shipped).toBeGreaterThan(0);
+    expect(report.packages.map((entry: { name: string }) => entry.name)).toContain('@auwla/runtime');
+
+    await expect(build(config({ route: '1 kB' }))).rejects.toThrow(/budget allows: \/ loads .*\[AW-P007\]/s);
+  }, 60_000);
+
+  it("counts a CDN-served page's scripts, and what it awaits while it starts, in the first page", async () => {
+    write('cdn/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('cdn/src/main.ts', `const { table } = await import('./table');\nconsole.log(table.length);\n`);
+    write('cdn/src/table.ts', `export const table = ${JSON.stringify(Array.from({ length: 400 }, (_, index) => `TableMarker-${index}`))};\n`);
+    const app = join(root, 'cdn');
+    await build({
+      root: app, configFile: false, logLevel: 'silent', base: 'https://cdn.example.com/app/',
+      plugins: [auwla({ clientEntry: 'src/main.ts' })],
+    });
+
+    const report = JSON.parse(readFileSync(join(app, '.auwla', 'build-report.json'), 'utf8'));
+    const files = readdirSync(join(app, 'dist', 'assets'));
+    const tableChunk = files.find((file) => readFileSync(join(app, 'dist', 'assets', file), 'utf8').includes('TableMarker-399'))!;
+    expect(report.initial.files).toContain(`assets/${tableChunk}`);
+    expect(report.initial.js.bytes).toBeGreaterThan(statSync(join(app, 'dist', 'assets', tableChunk)).size);
+  }, 60_000);
 
   it('builds a page that cannot change as HTML, with its stylesheets and no script', async () => {
     write('static/index.html', '<!doctype html><html><head><title>static</title></head><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');

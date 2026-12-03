@@ -14,7 +14,9 @@
  *   ending in `return <element>` (`rowShape`), and its parameters are plain
  *   identifiers the row can assign on each update;
  * - the root's `key`, if any, is its first attribute, so evaluating it before
- *   the row keeps the authored order.
+ *   the row keeps the authored order;
+ * - no site shows a value that may convert itself with the program's own `toString`
+ *   (`core/resolve/conversions.ts`), which a row would run outside any computation.
  *
  * The element is a host element with one root, or a call of a leaf component
  * (`leafComponent`): one whose instance does nothing but show its props, so its
@@ -56,6 +58,9 @@ function rowList(site: Site, general: ModulePlan, values: ReadonlyMap<Node, Rend
     if (value.template.roots.length !== 1) return null;
     if (value.template.nodes[value.template.roots[0]!]!.kind !== 'element') return null;
     if (value.keyIndex !== null && value.keyIndex !== 0) return null;
+    // A row writes its text with no computation to collect what an object's own `toString` reads:
+    // the general path converts each capture inside the site's (`core/resolve/conversions.ts`).
+    if (value.convertingSites !== undefined) return null;
     rows = {
       call, callback, key: value.keyIndex === null ? null : value.sites[0]!.expression,
       routes: [], declarations, row: { kind: 'element', value },
@@ -205,6 +210,8 @@ function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: M
     && plan.replayMutations.length === 0 && plan.takeovers.length === 0 && plan.readonlyBindings.length === 0
     && plan.mutationRoots.length === 0 && plan.state.every((state) => state.kind === 'Prop');
   if (!idle || plan.template.roots.length !== 1) return null;
+  // A row writes its text with no computation to collect what an object's own `toString` reads.
+  if (plan.convertingSites !== undefined) return null;
   if (plan.template.nodes[plan.template.roots[0]!]!.kind !== 'element') return null;
   if (plan.sites.some((site) => (site.kind === 'attribute' || site.kind === 'property') && site.name === 'ref')) return null;
   return fn;

@@ -13,10 +13,10 @@ import type { Module, Resolved } from '../../core/resolve';
 import { findAll, pathOf } from '../../core/syntax';
 import type { CompileModulesOptions } from '../../options';
 import { programComponents } from '../../core/graph/classify';
-import { collectRoutes, mayHaveRoutes } from './collect';
-import { buildRouteGraph } from './graph';
+import { collectRoutes, mayHaveRoutes, type RouteTemplate } from './collect';
+import { buildRouteGraph, type RouteGraph, type RouteInstance } from './graph';
 import { lowerRouteModules } from './lower';
-import { planRouteSplits, type PrintedRouteSplit } from './split';
+import { planRouteSplits, type PrintedRouteSplit, type RouteSplit } from './split';
 
 export { splitRouteImports, type PrintedRouteSplit } from './split';
 
@@ -37,6 +37,13 @@ export interface RoutedProgram {
    * "Route types").
    */
   readonly patterns: readonly string[];
+  /**
+   * The split components (`components`' keys) each full pattern loads before it shows: its own
+   * route element's and those of the routes around it. Every pattern is listed, with none when
+   * its page loads nothing more. The build report sums each route's chunks from it
+   * (`project/report.ts`).
+   */
+  readonly loads: ReadonlyMap<string, readonly string[]>;
 }
 
 function importsScrollRestoration(module: Module): boolean {
@@ -91,5 +98,27 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
   });
   const splitComponents = new Map(splits.map((split) => [split.key, pathOf(split.target)]));
   const patterns = [...new Set(graph.instances.map((instance) => instance.fullPattern))].sort();
-  return { parsed: modules, splits: lowered.splits, components: splitComponents, patterns };
+  return { parsed: modules, splits: lowered.splits, components: splitComponents, patterns, loads: routeLoads(graph, splits) };
+}
+
+/**
+ * What each full pattern loads: the split components of its route and of every route around it,
+ * since a nested route shows inside its parent's page (`RoutedProgram.loads`).
+ */
+function routeLoads(graph: RouteGraph, splits: readonly RouteSplit[]): Map<string, readonly string[]> {
+  const keysOf = new Map<RouteTemplate, string[]>();
+  for (const split of splits) {
+    for (const template of split.templates) keysOf.set(template, [...keysOf.get(template) ?? [], split.key]);
+  }
+  const byId = new Map(graph.instances.map((instance) => [instance.id, instance]));
+
+  const loads = new Map<string, Set<string>>();
+  for (const instance of graph.instances) {
+    const keys = loads.get(instance.fullPattern) ?? new Set<string>();
+    for (let at: RouteInstance | undefined = instance; at !== undefined; at = at.parentId === undefined ? undefined : byId.get(at.parentId)) {
+      for (const key of keysOf.get(at.template) ?? []) keys.add(key);
+    }
+    loads.set(instance.fullPattern, keys);
+  }
+  return new Map([...loads].sort(([a], [b]) => a.localeCompare(b)).map(([pattern, keys]) => [pattern, [...keys].sort()]));
 }

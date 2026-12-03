@@ -141,11 +141,24 @@ renders on the server, submits a form and shows a live read, built and in develo
   module and what depends on it, with output identical to a full build.
 - [ ] **P9** Measure what each route loads, then cut what every page shares (48 KB on Triaxis on
   2026-11-20: runtime 21, router 14, data 12.7; live client +0.76 since). Decides D33 and D34.
-- [ ] **P10** Statements whose inputs never change still get update code; emit none for them.
+  Measured 2026-12-03 by the build report (P11): Triaxis's first page 65.7 kB gzipped (211 kB
+  minified), runtime 35%, data 30%, router 24%, app 10%; routes add 15–51 kB. Cutting is left.
+- [x] **P10** Statements whose inputs never change still get update code; emit none for them.
   `css-tree` loads with `.auwla` style support even for a file without styles; load it only when one
-  has them.
-- [ ] **P11** A build report of what each route and component ships, and a budget that fails the build
-  when it grows.
+  has them. Done 2026-12-02: a declaration proven to reach no read that changes runs once, with no
+  computation or replay (`features/derived/fixed.ts`; `const [a, setA] = pair(1)` 2705 → 2343
+  chars); CSS Tree loads with the first file that has a `<style>` (`jsx-plus/src/styles/load.ts`,
+  85 ms in Bun and 250 ms in Node saved otherwise).
+- [x] **P11** A build report of what each route and component ships, and a budget that fails the build
+  when it grows. Done 2026-12-03: `project/report.ts`, printed and written to
+  `.auwla/build-report.json` by Vite and the command line; `budget` / `--budget-*` fail with AW-P007.
+- [ ] **P18** Emit less code per component. The report shows app code at 1.7× (Triaxis) to 4.4×
+  (Conduit) what was written, minified. Of the emitted code: source readiness 23–27%, stored-markup
+  programs 14–17%, per-site computations and slots 17–18%, component setup 7–9%. Done: programs
+  of one shape share a factory (minified −2%, gzipped flat). Next, by gzipped size: readiness only
+  where a source can reach (an outside package that can't make one shouldn't set the unknown-code
+  flag); preparation reads only under a prepared region; a setup-free path for components with no
+  state; per-site helpers, timed on the VM first.
 
 ### Proof
 - [ ] **P12** 24 hours of a real app on a built server under load: memory flat, no timers or

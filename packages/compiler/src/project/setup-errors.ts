@@ -81,4 +81,22 @@ export const SETUP_ERRORS = {
     fix: 'Start development with `auwla dev`, which starts both. To run the server alone, build the app first and run the build.',
     code: 'AW-P006',
   }, 'the server entry'),
+
+  /** The build loads more JavaScript than its budget allows (AW-P007, `report.ts`). */
+  overBudget: (over: readonly string[], where: string): CompileError => new CompileError({
+    what: `The build loads more JavaScript than its budget allows: ${over.join('; ')}`,
+    why: 'The budget is what a visitor may download before a page works, gzipped. The build stops so a change that grows it is noticed.',
+    fix: 'See what grew in the build report (.auwla/build-report.json): a new package, or a large module the first page now imports. Load it with the route that needs it, or raise the budget if the growth is wanted.',
+    example: { before: "budget: { initial: '40 kB' }", after: "budget: { initial: '45 kB' }" },
+    code: 'AW-P007',
+  }, where),
+
+  /** A budget size that isn't a size (AW-P007). */
+  unreadableBudget: (name: string, size: string, where: string): CompileError => new CompileError({
+    what: `The budget's ${name} size '${size}' can't be read`,
+    why: 'A budget size is a number of bytes, or a number with a unit: B, kB, KiB, MB or MiB.',
+    fix: `Write ${name} as bytes or with a unit.`,
+    example: { before: "budget: { initial: '40k' }", after: "budget: { initial: '40 kB' }" },
+    code: 'AW-P007',
+  }, where),
 } as const;

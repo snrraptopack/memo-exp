@@ -62,6 +62,37 @@ export function createKeyedRenderValue(program: RenderProgram, values: readonly 
   return createRenderValue(program, values, values[keyIndex]);
 }
 
+/**
+ * What a text site shows, every value the slot below would turn into text already turned
+ * (`compiler/src/core/resolve/conversions.ts`). The slot writes after the site's computation ends,
+ * and converting an object there would run its own `toString` unseen: `{box}` with
+ * `box = { toString: () => String(count) }` would never show another `count`. Converting it here,
+ * inside the computation, shows the same text and reports what the conversion read.
+ *
+ * It mirrors the slot's `show`: markup, a presentation and a server page are kept; an array is
+ * shown item by item, so it becomes a copy of its items, each read once and converted; anything
+ * else becomes `String(value)`, once. An array inside itself is left to the slot as it is.
+ */
+export function convertShown(value: unknown): unknown {
+  return convertShownIn(value, null);
+}
+
+function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
+  if (typeof value !== 'function' && (typeof value !== 'object' || value === null)) return value;
+  if (Array.isArray(value)) {
+    if (open?.has(value) === true) return value;
+    (open ??= new Set()).add(value);
+    // Each item is read once, here, and the slot shows the copy: an index getter or a proxy's trap
+    // runs inside the computation, and the slot never reads the array again.
+    const shown: unknown[] = [];
+    const length = value.length;
+    for (let index = 0; index < length; index++) shown.push(convertShownIn(value[index], open));
+    open.delete(value);
+    return shown;
+  }
+  return captures.has(value) || presentations.has(value) || isRenderablePage(value) ? value : String(value);
+}
+
 function capturedOf(value: unknown): CapturedRender | undefined {
   return value !== null && typeof value === 'object' ? captures.get(value) : undefined;
 }

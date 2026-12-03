@@ -12,15 +12,20 @@
  * `<out>/client` and the server to `<out>/server.js`, which serves the built page and its files:
  * `bun dist/server.js` with a server entry that default-exports its application.
  */
-import { existsSync, rmSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { basename, dirname, relative, resolve } from 'node:path';
 import type { BuildOutput, BunPlugin } from 'bun';
 import { CompileError, formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
 import { deliveryModule, isVercelRuntime, nativeServerRuntime, workerConfig, type ServerRuntime, type VercelRuntime } from '../server/delivery';
 import { auwla, auwlaApplication, VERCEL_ENTRY } from './bun';
-import { fileSystemHost, normalizeProjectPath } from './host';
+import { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 import { packageLibrary } from './packages/package';
+import type { CompiledProject } from './project';
+import {
+  BUILD_REPORT_FILE, buildReport, checkBudget, formatReport, pageFiles, parseSize, readBundleFile,
+  type BuildBudget, type BundleFile,
+} from './report';
 import { VERCEL_HANDLER, writeVercelOutput } from './vercel';
 
 type Command = ApplicationCommand | PackageCommand;
@@ -34,6 +39,8 @@ interface ApplicationCommand {
   readonly root: string;
   readonly out: string;
   readonly minify: boolean;
+  /** `--budget-initial`, `--budget-route`: what the browser build may load (`report.ts`). */
+  readonly budget: BuildBudget;
 }
 
 /** `package`: a native package's source, published from its `.lib.config.ts` (`packages/package.ts`). */
@@ -45,7 +52,7 @@ interface PackageCommand {
 
 const USAGE = `usage:
   cli.ts check <client entry> [--root <folder>] [--server <entry> [--server-folder <folder>]]
-  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--server <entry> [--server-folder <folder>] [--runtime bun|cloudflare|vercel-node|vercel-bun]]
+  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--budget-initial <size>] [--budget-route <size>] [--server <entry> [--server-folder <folder>] [--runtime bun|cloudflare|vercel-node|vercel-bun]]
   cli.ts package [--root <folder>] [--config <file>]`;
 
 /** The command the arguments describe, or a message saying what is wrong with them. */
@@ -60,11 +67,16 @@ export function parseArguments(args: readonly string[], cwd: string): Command | 
   let serverEntry: string | undefined;
   let serverFolder: string | undefined;
   let runtime: string | undefined;
+  const budget: { initial?: string; route?: string } = {};
   for (let index = 0; index < rest.length; index++) {
     const flag = rest[index];
     const value = rest[index + 1];
     if (flag === '--minify') {
       minify = true;
+    } else if (value !== undefined && (flag === '--budget-initial' || flag === '--budget-route')) {
+      index++;
+      if (parseSize(value) === null) return `${flag} is a size: bytes, or a number with B, kB, KiB, MB or MiB\n${USAGE}`;
+      budget[flag === '--budget-initial' ? 'initial' : 'route'] = value;
     } else if (value !== undefined && (flag === '--root' || flag === '--out' || flag === '--server' || flag === '--server-folder' || flag === '--runtime')) {
       index++;
       if (flag === '--root') root = resolve(cwd, value);
@@ -87,7 +99,7 @@ export function parseArguments(args: readonly string[], cwd: string): Command | 
   };
   return {
     name, client: normalizeProjectPath(client), ...(server === undefined ? {} : { server }),
-    runtime: (runtime ?? 'bun') as ServerRuntime, root, out: resolve(root, out), minify,
+    runtime: (runtime ?? 'bun') as ServerRuntime, root, out: resolve(root, out), minify, budget,
   };
 }
 
@@ -148,6 +160,8 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
   // The runtime shapes the server's wrapper: a Worker calls it as `fetch(request, env, ctx)`.
   const shared = { client: command.client, ...(server === undefined ? {} : { server: { ...server, runtime: command.runtime } }), root };
 
+  // One application, so the build report reads the program this build bundled.
+  const browser = auwlaApplication(shared);
   const client = await Bun.build({
     entrypoints: [entry],
     outdir: clientOut,
@@ -156,11 +170,13 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
     splitting: true,
     sourcemap: 'linked',
     minify: command.minify,
-    plugins: [auwla({ ...shared, target: 'client' })],
+    plugins: [browser.plugin('client')],
     throw: false,
   });
   if (!report(client, log)) return 1;
   await dropEmptyScripts(client);
+  const program = (await browser.build()).client;
+  if (program.ok && !(await reportClient(command, client, clientOut, program, log))) return 1;
   if (server === undefined) return 0;
 
   const document = await documentOf(client, clientOut);
@@ -290,6 +306,50 @@ async function dropEmptyScripts(client: BuildOutput): Promise<void> {
     rmSync(file, { force: true });
     rmSync(`${file}.map`, { force: true });
   }
+}
+
+/**
+ * The build report of the browser build (`report.ts`): printed, written to
+ * `.auwla/build-report.json`, and checked against the budget. False when over it. Bun says
+ * neither what a script imports nor which modules it holds, so both are read from the script and
+ * its source map. Run after `dropEmptyScripts`, which leaves a static page with no script.
+ */
+async function reportClient(
+  command: ApplicationCommand,
+  client: BuildOutput,
+  clientOut: string,
+  program: CompiledProject,
+  log: (line: string) => void,
+): Promise<boolean> {
+  const idOf = (source: string): string => {
+    const file = resolve(clientOut, source);
+    const path = projectPath(command.root, file);
+    return program.output[path] !== undefined ? path : file;
+  };
+  const files: BundleFile[] = [];
+  for (const output of client.outputs) {
+    if (output.kind === 'sourcemap' || !existsSync(output.path)) continue;
+    const name = relative(clientOut, output.path).replaceAll('\\', '/');
+    const text = output.path.endsWith('.js') || output.path.endsWith('.css') || output.path.endsWith('.html');
+    const contents = text ? await Bun.file(output.path).text() : new Uint8Array(await output.arrayBuffer());
+    const map = existsSync(`${output.path}.map`) ? await Bun.file(`${output.path}.map`).text() : undefined;
+    files.push(typeof contents === 'string' ? readBundleFile(name, contents, map, idOf) : { file: name, contents });
+  }
+  const page = files.find((file) => file.file.endsWith('.html'));
+  const initial = page !== undefined
+    ? pageFiles(String(page.contents))
+    : client.outputs.filter((output) => output.kind === 'entry-point').map((output) => relative(clientOut, output.path).replaceAll('\\', '/'));
+
+  const built = buildReport({ files, initial, project: program });
+  for (const line of formatReport(built)) log(line);
+  const file = resolve(command.root, BUILD_REPORT_FILE);
+  mkdirSync(dirname(file), { recursive: true });
+  await Bun.write(file, `${JSON.stringify(built, null, 2)}\n`);
+
+  const over = checkBudget(built, command.budget, 'the command line');
+  if (over === null) return true;
+  log(over.message);
+  return false;
 }
 
 function report(result: BuildOutput, log: (line: string) => void): boolean {

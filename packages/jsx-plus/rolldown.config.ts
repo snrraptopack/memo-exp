@@ -21,12 +21,17 @@ export default defineConfig({
     index: './src/index.ts',
     language: './src/language.ts',
     mapper: './src/mapper/server.ts',
+    // Required on first use by `src/styles/load.ts`, through the package's `./stylesheet` export:
+    // an entry of its own, sharing the chunks of the others, so CSS Tree loads only with styles.
+    stylesheet: './src/styles/stylesheet.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },
   // Only bare specifiers (dependencies) are external. Resolved ids arrive as absolute paths, which
-  // on Windows look like "C:/..." rather than "/...", so `isAbsolute()` decides, not a leading slash.
-  external: (id) => !id.startsWith('.') && !isAbsolute(id),
+  // on Windows look like "C:/..." rather than "/...", so `isAbsolute()` decides, not a leading
+  // slash. `#auwla-stylesheet` is the package's own import (`package.json`), bundled as its Node
+  // version, `src/styles/load.ts`.
+  external: (id) => id !== '#auwla-stylesheet' && !id.startsWith('.') && !isAbsolute(id),
   output: {
     dir: './dist',
     format: 'esm',

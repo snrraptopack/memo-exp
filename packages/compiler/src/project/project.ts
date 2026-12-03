@@ -40,6 +40,13 @@ export interface CompiledProject {
   readonly routeComponents?: Readonly<Record<string, string>>;
   /** Every full route pattern the program renders, for `.auwla/routes.d.ts` (`CompiledModules`). */
   readonly routes?: readonly string[];
+  /** The `routeComponents` keys each pattern loads, for the build report (`CompiledModules`). */
+  readonly routeLoads?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Each compiled module's authored length, in characters, by project path: what the build report
+   * compares the emitted code with (`report.ts`).
+   */
+  readonly authoredLengths: Readonly<Record<string, number>>;
   /** Reached JS modules and source-only stylesheet dependencies (for watching). */
   readonly modules: readonly string[];
   /** The stylesheets the program imports, in the order a browser applies them (`stylesheets.ts`). */
@@ -128,6 +135,7 @@ export function createProject(options: ProjectOptions): Project {
     return {
       ok: true,
       ...compiled,
+      authoredLengths: Object.fromEntries(Object.keys(compiled.output).map((path) => [path, sources[path]?.length ?? 0])),
       modules: [...modules],
       stylesheets: stylesheetsOf(entries, known),
       ...(routeStylesheets === undefined ? {} : { routeStylesheets }),

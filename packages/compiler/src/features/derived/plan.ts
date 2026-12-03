@@ -10,6 +10,7 @@ import { cannotReplay, nestedVarStatement } from './computations';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { literalFields } from './literal-fields';
 import { effectFree } from '../../optimize/effects';
+import { fixedDeclaration } from './fixed';
 
 export function planMemos(
   graph: SemanticGraph, queries: InputQueries, components: ReadonlySet<Node | null>, plain: PlainFunctionValues,
@@ -99,6 +100,11 @@ export function planMemos(
           addBuilder(statement as Statement, target);
         }
       }
+    }
+    // A declaration that can never change, and that nothing later builds, runs once as written:
+    // no computation around it and no branch running it again (`fixed.ts`).
+    if (builders.size === 0 && possibleBuilders.size === 0 && fixedDeclaration(module, declarator)) {
+      continue;
     }
     const inputs = new Set<BindingNode>();
     const roots: Node[] = [declarator.id, ...builders];

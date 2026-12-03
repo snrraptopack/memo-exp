@@ -6,7 +6,7 @@ import { Icon } from './Icon.auwla';
 
 type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
-const REPOSITORY_FILES = 'https://github.com/amiheretheophilus/auwla/blob/main/';
+const REPOSITORY_FILES = 'https://github.com/snrraptopack/memo-exp/blob/main/';
 
 function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) {
   return (

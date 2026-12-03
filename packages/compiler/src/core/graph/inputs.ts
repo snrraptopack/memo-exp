@@ -13,6 +13,7 @@ import { declaringRunner, isParameter, namespaceExport, namespaceModule } from '
 import { instanceIdCalls, snapshotCalls } from '../resolve/ambient';
 import { isNamed } from '../syntax';
 import { isEditRoot } from '../resolve/edit-roots';
+import { convertedOperands } from '../resolve/conversions';
 import { functionValue } from '../resolve/functions';
 import type { CallNode, FunctionNode, FunctionSummary } from '../resolve/functions';
 import type { PropertyReads } from '../resolve/members';
@@ -44,6 +45,14 @@ export class InputQueries {
   constructor(summaries: ReadonlyMap<FunctionNode, FunctionSummary>, properties: PropertyReads) {
     this.#summaries = summaries;
     this.#properties = properties;
+  }
+
+  /**
+   * Whether converting `value` to text may run the program's code (`conversions.ts`): a text or
+   * attribute site showing it converts it, as a template does.
+   */
+  conversionMayRunCode(module: Module, value: Node): boolean {
+    return this.#properties.conversionMayRunCode(module, value);
   }
 
   /** The summary of a function value, when the compiler can see its body. */
@@ -92,6 +101,11 @@ export class InputQueries {
           if (is.CallExpression(node) && instanceIdCalls(module).includes(node)) {
             ctx.skip();
             return;
+          }
+
+          // `${box}`, `'' + box`: converting an object can call its own `toString` (`conversions.ts`).
+          if (convertedOperands(module, node).some((operand) => this.#properties.conversionMayRunCode(module, operand))) {
+            opaque = true;
           }
 
           if (is.Identifier(node) || is.JSXIdentifier(node)) {

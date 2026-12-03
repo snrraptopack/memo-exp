@@ -25,9 +25,10 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  createApplication, declarationFiles, deliveryModule, formatWarning, hostEntryModule, importCandidates, initialPage, isSourcePath, isVercelRuntime, languageExtensions,
-  nativePackages, normalizeProjectPath, projectPath, SETUP_ERRORS, standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
-  type Application, type ApplicationBuild, type ApplicationUpdate, type CompileError, type DeliveryOptions, type ProjectBuild,
+  BUILD_REPORT_FILE, buildReport, checkBudget, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
+  initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, SETUP_ERRORS,
+  standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
+  type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
 import type { AuwlaViteOptions } from './options';
@@ -53,6 +54,9 @@ const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router'];
 const FRAMEWORK_SERVER_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/server'];
 
 type Side = 'client' | 'server';
+
+/** Where a budget error says the budget was written. */
+const VITE_CONFIG_FILE = 'vite.config.ts';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
   if (options.clientEntry.trim() === '') throw SETUP_ERRORS.emptyClientEntry();
@@ -471,6 +475,49 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         if (hrefs.length > 0) styles[key] = hrefs;
       }
       clientRouteStyles = styles;
+    },
+
+    /**
+     * The build report of the browser build (`@auwla/compiler`, `project/report.ts`): printed,
+     * written to `.auwla/build-report.json`, and checked against `budget`. After writing, when the
+     * bundle holds the page too. Vite says what each chunk imports and holds; the compiler does
+     * the rest, as for every tool.
+     */
+    async writeBundle(_options, bundle) {
+      if (this.environment.name !== 'client' || config?.command !== 'build') return;
+      const build = await built();
+      const program = build.client;
+      if (!program.ok) return;
+
+      const idOf = (id: string): string => {
+        if (id.startsWith('\0')) return id;
+        const path = pathOf(id);
+        return program.output[path] !== undefined ? path : longPath(cleanId(id));
+      };
+      const files: BundleFile[] = Object.values(bundle).map((output) => output.type === 'asset'
+        ? { file: output.fileName, contents: output.source }
+        : {
+          file: output.fileName,
+          contents: output.code,
+          imports: output.imports,
+          dynamicImports: output.dynamicImports,
+          css: [...(output as BundleChunk).viteMetadata?.importedCss ?? []],
+          modules: Object.entries(output.modules).map(([id, module]) => ({ id: idOf(id), bytes: module.renderedLength })),
+        });
+      const page = Object.values(bundle).find((output) => output.type === 'asset' && output.fileName.endsWith('.html'));
+      const initial = page?.type === 'asset'
+        // `base` may be a CDN's full address: the page names the build's files under it.
+        ? pageFiles(String(page.source), config.base)
+        : Object.values(bundle).filter((output) => output.type === 'chunk' && output.isEntry).map((output) => output.fileName);
+
+      const report = buildReport({ files, initial, project: program });
+      for (const line of formatReport(report)) config.logger.info(line);
+      const file = resolve(config.root, BUILD_REPORT_FILE);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `${JSON.stringify(report, null, 2)}\n`);
+
+      const over = options.budget === undefined ? null : checkBudget(report, options.budget, VITE_CONFIG_FILE);
+      if (over !== null) this.error(over.message);
     },
 
     renderChunk(code, chunk) {

@@ -8,6 +8,13 @@ export { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 export type { ProjectHost } from './host';
 export { isSourcePath } from './collect';
 export { initialPage } from './page';
+/** What a build ships, by route, package and module, and its budget (`wiki/compiler/project.md`, "Build report"). */
+export {
+  BUILD_REPORT_FILE, buildReport, checkBudget, formatReport, formatSize, pageFiles, parseSize, readBundleFile,
+} from './report';
+export type {
+  BuildBudget, BuildReport, BundleFile, EmittedModule, Load, ModuleBytes, ModuleShare, PackageShare, ReportInput, RouteReport, Size,
+} from './report';
 export { VERCEL_HANDLER, writeVercelOutput, type VercelOutputOptions } from './vercel';
 export { COMPILER_DIAGNOSTIC_CODE, COMPILER_DIAGNOSTIC_SOURCE, diagnoseModules } from './diagnose';
 export type { CompilerDiagnostic } from './diagnose';

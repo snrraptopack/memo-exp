@@ -410,6 +410,8 @@ to none.
 | `sites.ts` | Emits mount values and per-site version checks; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
 | `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop |
 | `render-value.ts` | Separates a stored JSX program's mount/update/disposal from the native expression that captures its inputs |
+| `program-shapes.ts` | Programs of one shape in a module share one factory given their templates, written after the templates (`output.md`, "Shared program shapes") |
+| `program-shapes.test.ts` | One factory per shape, programs running different code kept apart, and a shared shape mounting and updating each program in the DOM |
 | `render-value.test.ts` | Reference comparisons for one stored template consumed in HTML and SVG, updates/remounting, fragment text roots, custom tags and foreignObject boundaries |
 | `core/emit/row-list.test.ts` | Reference comparison for custom compiled rows consumed in both namespaces through edits, reordering and clearing |
 | `packages/runtime/src/render-value.ts` | Keeps program metadata in a WeakMap and gives each consuming slot its own anchored DOM range |

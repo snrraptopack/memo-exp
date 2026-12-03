@@ -10,7 +10,7 @@ import type { Names } from './names';
 import { expression as buildExpression, statement, stringLiteral } from './quote';
 import { emitSelection, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes } from './template';
-import { siteValue } from './render-value';
+import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 
 export interface SitesEmit {
@@ -18,7 +18,7 @@ export interface SitesEmit {
   readonly update: readonly Statement[];
   readonly dispose: readonly Statement[];
 }
-export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites'>;
+export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites' | 'convertingSites'>;
 
 export interface SitesContext {
   names: Names;
@@ -158,6 +158,15 @@ export function emitSites(
       });
     }
 
+    // An object converting itself with the program's code is converted now, while the site's
+    // computation collects what its `toString` reads (`core/resolve/conversions.ts`).
+    // A text site shows arrays and markup as well (`convertShown`); an attribute or property
+    // always writes text (`convertToText`).
+    const converts = (node: Node) => context.values === undefined && plan.convertingSites?.has(node as Expression) === true;
+    if (rowList === null && converts(site.expression)) {
+      expression = buildExpression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: expression });
+    }
+
     const routed = rowList !== null && site.kind === 'text' && site.rows!.routes.length > 0;
     const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
     const computation = needsCollector ? names.fresh('_siteComputation') : null;
@@ -205,7 +214,13 @@ export function emitSites(
     const parts = site.kind === 'text' && site.parts !== undefined
       ? site.parts.map((part) => typeof part === 'string'
         ? { text: stringLiteral(part), value: null, source: null }
-        : { text: null, value: names.fresh('_part'), source: copy(part, replacements) })
+        : {
+          text: null,
+          value: names.fresh('_part'),
+          source: converts(part)
+            ? buildExpression('$$runtime.convertShown($$value)', { runtime, value: copy(part, replacements) })
+            : copy(part, replacements),
+        })
       : null;
     const dynamicParts = parts?.filter((part) => part.value !== null) ?? [];
 

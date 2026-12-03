@@ -109,7 +109,7 @@ function planModule(
     const targets = computations.flatMap((group) => group.computations.flatMap((memo) => memo.targets));
     const local = [...new Set([...(state.get(fn) ?? []), ...targets])];
     const component = planComponent(fn, context, graph, queries, entry, effects.groups);
-    const { siteInputs, dynamicSites } = planSiteInputs(component.sites, fn, graph, queries, entry);
+    const { siteInputs, dynamicSites, convertingSites } = planSiteInputs(component.sites, fn, graph, queries, entry);
     const ownedRefs = refs.filter((ref) => local.includes(ref.binding));
     const writes = [...planWrites(local), ...refWrites(ownedRefs)];
     const mutations = mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(fn) ?? []);
@@ -203,6 +203,7 @@ function planModule(
       }, module, graph, queries),
       trackedReads,
       dynamicSites: sourceFlow === undefined ? dynamicSites : new Set(allSites(component.sites).map((site) => site.expression)),
+      ...(convertingSites.size === 0 ? {} : { convertingSites }),
       mutationRoots,
     };
     const sources = planSources(planned);
@@ -239,7 +240,11 @@ function planModule(
         }
       }
     }
-    values.push({ node: jsx, ...value, keyIndex });
+    // Shown later, when the value is mounted; converted now, where its captures are evaluated.
+    const convertingSites = new Set(value.sites.filter((site) => {
+      return showsAsText(site) && queries.conversionMayRunCode(module, site.expression);
+    }).map((site) => site.expression));
+    values.push({ node: jsx, ...value, keyIndex, ...(convertingSites.size === 0 ? {} : { convertingSites }) });
   }
   const sharedOwners: SharedOwnerPlan[] = [];
   const shared = moduleBindings;
@@ -347,8 +352,15 @@ function planSiteInputs(
 ) {
   const siteInputs = new Map<Expression, readonly BindingNode[]>();
   const dynamicSites = new Set<Expression>();
+  const convertingSites = new Set<Expression>();
 
   for (const site of allSites(sites)) {
+    // Showing an object as text calls its own `toString`, which may read anything: the site
+    // collects its reads, and converts the value while collecting (`conversions.ts`).
+    if (showsAsText(site) && queries.conversionMayRunCode(entry.module, site.expression)) {
+      dynamicSites.add(site.expression);
+      convertingSites.add(site.expression);
+    }
     const inputs = new Set<BindingNode>();
     // Branch text and attributes have their own guards. Including them here
     // would repeat a selector even when only the selected branch's text changed.
@@ -386,7 +398,19 @@ function planSiteInputs(
     }
     siteInputs.set(site.expression, [...inputs]);
   }
-  return { siteInputs, dynamicSites };
+  return { siteInputs, dynamicSites, convertingSites };
+}
+
+/**
+ * A site that writes its value as text: a child shown as text (not a list of rows), an attribute
+ * (not `class`, `style` or `action`, which take objects of their own), and the `value` and
+ * `innerHTML` properties. `checked`, `selected` and `muted` take a boolean and convert nothing.
+ */
+function showsAsText(site: Site): boolean {
+  if (site.kind === 'text') return site.listStrategy !== 'rows';
+  if (site.kind === 'attribute') return site.name !== 'class' && site.name !== 'style' && site.name !== 'action';
+  if (site.kind === 'property') return site.name === 'value' || site.name === 'innerHTML';
+  return false;
 }
 
 /**

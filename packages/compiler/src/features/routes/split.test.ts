@@ -53,6 +53,22 @@ describe('a component imported only for its routes loads with them', () => {
     expect(routeComponents).toEqual({ './Profile.tsx#Profile': './Profile.tsx' });
   });
 
+  it('reports what each route loads, for the build report: a nested route its parent\'s component too', () => {
+    const modules = {
+      ...PAGE,
+      './Settings.tsx': 'export function Settings() { return <section><p route="/">Overview</p><p route="/account">Account</p></section>; }',
+    };
+    const nested = `import { Profile } from './Profile';\nimport { Settings } from './Settings';
+      export function App() { return <main><p route="/">Home</p><Profile route="/profile" /><Settings route="/settings" /></main>; }`;
+    const { routeLoads } = compileModulesDetailed({ ...modules, './App.tsx': nested }, CLIENT);
+    expect(routeLoads).toEqual({
+      '/': [],
+      '/profile': ['./Profile.tsx#Profile'],
+      '/settings': ['./Settings.tsx#Settings'],
+      '/settings/account': ['./Settings.tsx#Settings'],
+    });
+  });
+
   it('keeps it when no environment is given', () => {
     expect(importsStatically(compile(app, PAGE, {})['./App.tsx']!)).toBe(true);
   });

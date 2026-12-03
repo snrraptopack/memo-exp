@@ -7,6 +7,9 @@ function compile(source: string, modules: Record<string, string> = {}): string {
   return compileModules({ ...modules, './App.tsx': source })['./App.tsx']!;
 }
 
+/** `shout` declared as written, not waiting for a source. */
+const UNWRAPPED_SHOUT = /\b(?:let|const) shout = 'hi'\.toUpperCase\(\);/;
+
 describe('readiness reach', () => {
   it('leaves values that can never hold a source native', () => {
     const output = compile(`
@@ -296,8 +299,9 @@ describe('readiness reach', () => {
 
     const closed = compileModules(files('<Panel busy={items.length}><p>child</p></Panel>'), options)['./App.tsx']!;
     const selfClosed = compileModules(files('<Panel busy={items.length} children={<p>child</p>} />'), options)['./App.tsx']!;
-    expect(selfClosed).toContain(`let shout = 'hi'.toUpperCase();`);
-    expect(closed).toContain(`let shout = 'hi'.toUpperCase();`);
+    // Not waiting: the call as written. (It never changes either, so it stays a `const`: `fixed.ts`.)
+    expect(selfClosed).toMatch(UNWRAPPED_SHOUT);
+    expect(closed).toMatch(UNWRAPPED_SHOUT);
   });
 
   it('runs a form action on submit, never from unknown code inside a render', () => {
@@ -319,11 +323,12 @@ describe('readiness reach', () => {
     const action = `async (fields) => { const saved = await save(fields.get('name')); return saved; }`;
 
     for (const form of [`$forms(${action})`, `$forms({ action: ${action} })`]) {
-      expect(compileModules(files(form), options)['./App.tsx']!).toContain(`let shout = 'hi'.toUpperCase();`);
+      expect(compileModules(files(form), options)['./App.tsx']!).toMatch(UNWRAPPED_SHOUT);
     }
     // Handed to code outside the graph, the same action still counts.
     const handed = compileModules(files(`record(${action})`), options)['./App.tsx']!;
-    expect(handed).not.toContain(`let shout = 'hi'.toUpperCase();`);
+    expect(handed).not.toMatch(UNWRAPPED_SHOUT);
+    expect(handed).toContain(`shout = _data.whenSourceInputs(`);
   });
 
   it("hands a request whole to the runtime's own functions, and to the functions they return", () => {

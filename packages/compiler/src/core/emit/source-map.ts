@@ -86,7 +86,8 @@ type Segment = number[];
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const DIGITS = new Map([...BASE64].map((character, index) => [character, index]));
 
-function decodeMappings(mappings: string): Segment[][] {
+/** Also read by the build report, to tell which module each byte of a bundle came from (`project/report.ts`). */
+export function decodeMappings(mappings: string): Segment[][] {
   const fields = [0, 0, 0, 0, 0];
   return mappings.split(';').map((line) => {
     fields[0] = 0;

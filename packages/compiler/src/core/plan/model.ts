@@ -306,6 +306,13 @@ export interface ComponentPlan {
    */
   readonly keyedComparisons?: ReadonlyMap<Node, BindingNode>;
   readonly dynamicSites: ReadonlySet<Expression>;
+  /**
+   * Optional: sites, of `dynamicSites`, whose value may be an object converting itself with the
+   * program's code (`core/resolve/conversions.ts`). The value is converted inside the site's
+   * computation (`conversionOf`, `core/emit/render-value.ts`), so what its `toString` reads is
+   * collected.
+   */
+  readonly convertingSites?: ReadonlySet<Expression>;
   readonly mutationRoots: readonly BindingNode[];
 }
 
@@ -543,6 +550,11 @@ export interface RenderValuePlan {
   readonly sites: readonly Site[];
   /** Capture index of the root's final `key` attribute, or null without one. */
   readonly keyIndex: number | null;
+  /**
+   * Optional: sites whose captured value may be an object converting itself with the program's
+   * code (`core/resolve/conversions.ts`), converted when captured, where it is evaluated.
+   */
+  readonly convertingSites?: ReadonlySet<Node>;
 }
 
 export interface SharedReadPlan {

@@ -49,6 +49,19 @@ replay, dirty flags propagate across active edges until settled, so an accumulat
 resets before a later-declared input recomputes. A taken binding stops propagation
 from its former inputs; sites still read only their direct input versions.
 
+A declaration that calls code the compiler can't see is run inside a computation, so compiled
+code it reaches can report a read, and is replayed when one changes. `features/derived/fixed.ts`
+leaves out declarations that can reach no such read and that nothing later builds:
+`const [a, setA] = pair(1)` with `pair` the program's own function, `new Intl.NumberFormat('en')`,
+`JSON.parse('[]')`, `[1, 2].map((n) => n * 2)`. They run once, as written. The proof follows the
+program's own functions (across modules) and the callbacks given to calls; it reads only locals,
+built-in globals, and functions or literal constants nothing reassigns; it reads no member but a
+built-in method; it allows no getter, function value or implicitly called key (`toString`,
+`toJSON`) in an object made there. Taking a value apart needs it to be an array or plain object
+made there, directly or by every `return` of the program's function. Anything else keeps its
+computation: a helper reading module state, a callback reading it, a package call, a member of a
+module object.
+
 `features/derived/dom.ts` emits those checks before replay and saves input versions
 after the computations finish. Each memo output has its own version. `const` memo
 storage is writable by the compiler; authored assignments still throw TypeError
@@ -268,6 +281,9 @@ value every time (`features/derived/dom.ts`, `keepsValue`).
   (`const sizes = ['s', 'm']`). The rule is in `core/resolve/members.ts`. A pattern reads
   properties too: `const { value } = box` is opaque as `box.value` is, and an array pattern
   runs the value's iterator. So is a function taking one as a parameter, whose value is unknown.
+- **Opaque conversions.** Converting an object (`${box}`, `'' + box`, `{box}` shown as text)
+  may call its own `toString`, so it is opaque when the program defines such a method and the
+  value may be an object ("Conversions" below).
 - **Reassigned later** means `x = …`, `x += …`, `x++` or `for (x of …)` in code that
   runs after the body: a handler, an effect, a callback ref, a timer or promise
   callback, or a function called from one of them. The executed write stops the
@@ -541,6 +557,55 @@ const changed = name !== original;     // follows `name`, compared against its f
   `prepareSnapshots`). Cases: `tests/cases/state-and-derived.test.ts`, "Snapshots", from the old
   compiler's `tests/snapshot-intrinsic.test.ts`.
 
+### Conversions
+
+JavaScript turns an object into a string or a number by calling its own `Symbol.toPrimitive`,
+`valueOf` or `toString`. That method is the program's code, and what it reads is read by the
+conversion, not by the expression around it (`core/resolve/conversions.ts`, added 2026-12-02):
+
+```js
+const box = { toString: () => String(total) };
+const label = `${box}`;   // reads total, through box's toString
+<p title={box}>{box}</p>  // so does each site
+```
+
+- **Where a value is converted** (`convertedOperands`): a template's parts (not a tagged
+  template's), the operands of `+ - * / % ** < > <= >= == != & | ^ << >> >>>`, unary `+ - ~`,
+  `x++`, a compound assignment other than `&&= ||= ??=`, a computed key, and `{value}` shown as
+  text: a child, or an attribute of a lowercase element other than class, style, action, an event
+  and the framework's own attributes. A component's attributes are props, passed as they are.
+- **Which values may run code** (`conversionCheck`): none at all, unless some module defines
+  `toString` or `valueOf` (a method, property, assignment, or the name as a string, as
+  `Object.defineProperty` takes it) or a `[Symbol.toPrimitive]` key. So the usual program pays
+  nothing. Even then, a value proven primitive runs none: a literal, a template, an operator's
+  result, a primitive global's call (`String(x)`), a host value and its members (unless the
+  program writes that global), markup, plain literal data without such a key, and a binding whose
+  initializer and every write are primitive.
+- **A converting expression is opaque**: the declaration gets a computation and its replay, and
+  the method reports its reads when called inside it (the escaping-function tracking above). A
+  function whose body converts such a value is opaque too (`core/resolve/functions.ts`).
+- **A converting site converts inside its own computation**, so the computation sees the reads.
+  The plan lists those sites as `convertingSites`, which `core/emit/sites.ts` and
+  `core/emit/render-value.ts` wrap (`conversionOf`); the row-list optimisation leaves them on
+  the general path (`optimize/row-lists.ts`). The runtime converts as the site would have, once:
+  - an attribute, `value` or `innerHTML` always writes `String(value)`, so `convertToText`
+    (`packages/runtime/src/setters.ts`) calls it there. The host does the rest: an array's own
+    `toString`, an array holding itself, a `toString` getter read once;
+  - a text site's slot shows markup, presentations and server pages as they are, and an array item
+    by item, and stringifies anything else. `convertShown` (`packages/runtime/src/render-value.ts`)
+    mirrors that: it keeps those, and calls `String` on the rest. An array becomes a copy of its
+    items, each read once and converted, so the slot never reads the array again: an index getter
+    or a proxy's trap runs once, inside the computation. An array inside itself is left to the slot.
+  - Found by review 2026-12-02: a first version converted only objects whose method was not the
+    host's, and recursed into arrays at every site. A circular `title` array overflowed the
+    stack, a `toString` getter ran twice, and an array's own `toString` was skipped. A second
+    review (2026-12-03) found `{items}` still read an index getter twice: once in the copy, then
+    again in the slot when the array came back unchanged.
+- Found 2026-12-02 when a fixed-declaration test (`features/derived/fixed.test.ts`, "an object
+  converted by its own toString") showed the compiler never tracked a conversion: before it,
+  `${{ toString: () => n }}` showed its first value forever. Cases:
+  `tests/cases/state-and-derived.conversions.test.ts`.
+
 ## Inputs and outputs
 
 - In: `Resolved` (initializer references, write sites and where they run,
@@ -562,6 +627,13 @@ The graph classification is built (`core/graph/classify.ts`, described in
 | `features/derived/watched.ts` | body statements that build nothing, run again when what they read changes |
 | `features/derived/dom.ts` | source-ordered, version-guarded replay and writable memo storage |
 | `features/derived/literal-fields.ts` | which object literals update field by field, used by the plan and the reference |
+| `features/derived/fixed.ts` | declarations that can never change: run once, with no computation or replay |
+| `features/derived/fixed.test.ts` | which declarations lose tracking and which keep it (module state, callbacks, getters, packages); both run in the DOM |
+| `core/resolve/conversions.ts` | where a value is converted, and whether converting it may run the program's own `toString`, `valueOf` or `Symbol.toPrimitive` |
+| `core/resolve/conversions.test.ts` | the usual program and primitives gain nothing; which sites convert, inside their computation |
+| `packages/runtime/src/setters.ts`, `convertToText` | an attribute or property value turned into its text inside the site's computation |
+| `packages/runtime/src/render-value.ts`, `convertShown` | a text site's value converted as its slot would show it, inside the site's computation |
+| `packages/runtime/tests/convert-shown.test.ts` | both: markup kept, arrays item by item or as `String`, cycles, getters read once, reads collected |
 | `features/derived/takeover.ts` | local takeover flags and native store targets, checked against runtime execution ownership |
 | `core/plan/plain-functions.ts` | what can change in a plain function: which values are computed again, and which need no reader |
 | `features/state/shared-plan.ts` | native module/factory storage owners and live reader exports |
@@ -653,9 +725,10 @@ a method replays from its initializer when a builder input changes`).
 Case files for this page: `tests/cases/state-and-derived.test.ts` (general),
 `state-and-derived.callbacks.test.ts` (takeover and unknown callers),
 `state-and-derived.memos.test.ts` (memo chains and builders),
-`state-and-derived.shared.test.ts` (module and factory shared owners) and
+`state-and-derived.shared.test.ts` (module and factory shared owners),
 `state-and-derived.tracking.test.ts` (hidden reads reported by escaping
-functions). Before 2026-10-27 the last four were `callbacks`, `memos`,
+functions) and `state-and-derived.conversions.test.ts` (reads made by an
+object's own conversion, "Conversions"). Before 2026-10-27 the last four were `callbacks`, `memos`,
 `shared-state` and `tracking`, outside the one-file-per-page rule.
 
 **Verified takeover slice:** twelve selected `tests/cases/state-and-derived.callbacks.test.ts`

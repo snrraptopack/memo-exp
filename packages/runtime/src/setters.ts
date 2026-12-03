@@ -115,3 +115,17 @@ export function setClassAttribute(node: Element, value: unknown): void {
 export function textValue(value: unknown): string {
   return value == null || typeof value === 'boolean' ? '' : String(value);
 }
+
+/**
+ * What an attribute, `value` or `innerHTML` site writes, an object already turned into its text
+ * (`compiler/src/core/resolve/conversions.ts`). A site writes its value after its computation
+ * ends, and converting it there would run the object's own `toString` unseen: `title={box}` with
+ * `box = { toString: () => String(count) }` would never show another `count`. Such a site always
+ * writes `String(value)` for an object, so converting it here, inside the computation, writes the
+ * same text, once, and reports what the conversion read. `String` does all of it as the host
+ * does: an array's own `toString`, an array that holds itself, a `toString` getter read once.
+ * Text sites show arrays and markup too, and use `convertShown` (`render-value.ts`).
+ */
+export function convertToText(value: unknown): unknown {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function' ? String(value) : value;
+}

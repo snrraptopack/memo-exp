@@ -281,6 +281,30 @@ uses the component template emitter and its separate HTML/SVG prototype caches.
 Values remain ordinary lexical variables; this adds no signals or generic virtual
 tree reconciliation. Array children are lists (Phase 5's general rule).
 
+### Shared program shapes
+
+Programs that differ only in their template and their own local names run the same code: every
+`<b>{text}</b>` mounts the same way. The build report (`project.md`, "Build report") found 205 in
+Triaxis with 61 shapes, the repeats 71 of their 148 kB. In each module, programs of one shape are
+written once, as a factory given the templates (`core/emit/program-shapes.ts`, 2026-12-03):
+
+```js
+function _renderProgramOf(_template12) { return { mount(_values, _owner) { … } }; }
+const _renderProgram = _renderProgramOf(_template);
+const _renderProgram2 = _renderProgramOf(_template2);
+```
+
+- A shape is the program's code with each name it declares numbered by first appearance and each
+  template by the order it clones them. A name it reads from the module (`_MD`) stays, so only
+  programs running the same code share one.
+- The calls read the templates, so every program now follows the templates (`dom.ts`); before,
+  programs came first and read their template only when mounting.
+- Mounting and updating do the same work; each method is one function for its shape, which the
+  engine compiles once.
+- Measured on Conduit: app code 108.7 → 106.4 kB minified, gzipped unchanged (gzip already
+  shares the repeats). So it saves parsing and compiling in the browser, not download. What is
+  sent shrinks only by emitting less work (FINALIZE P18).
+
 ## Phase 6 design (2026-10-24)
 
 Follows from rules already approved; nothing here needs a new semantic choice.

@@ -51,6 +51,12 @@ export interface ModuleArtifacts {
    */
   readonly routes?: readonly string[];
   /**
+   * The `routeComponents` keys each pattern of `routes` loads before it shows, with the routes
+   * around it (`features/routes/index.ts`). The build report sums a route's chunks from it
+   * (`project/report.ts`). Present with `routes`.
+   */
+  readonly routeLoads?: Readonly<Record<string, readonly string[]>>;
+  /**
    * What compiles but will likely fail at run time, for a tool to print. Present when there is any.
    * Today: browser globals a component reads while it renders, in a server's build
    * (`features/browser-globals`).
@@ -76,7 +82,7 @@ export function compileModules(
 
 /** Finish the artifacts shared by the browser and the build-tool entry points. */
 export function moduleArtifacts(
-  { output, maps, resolved, routeComponents, routePatterns, warnings }: ReturnType<typeof compileProgram>,
+  { output, maps, resolved, routeComponents, routePatterns, routeLoads, warnings }: ReturnType<typeof compileProgram>,
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
 ): ModuleArtifacts {
@@ -93,7 +99,7 @@ export function moduleArtifacts(
     ...(Object.keys(css).length === 0 ? {} : { css }),
     ...(maps === undefined ? {} : { maps }),
     ...(routeComponents.size === 0 ? {} : { routeComponents: Object.fromEntries(routeComponents) }),
-    ...(routePatterns.length === 0 ? {} : { routes: routePatterns }),
+    ...(routePatterns.length === 0 ? {} : { routes: routePatterns, routeLoads: Object.fromEntries(routeLoads) }),
     ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
@@ -103,14 +109,15 @@ export function compileProgram(
   options: CompileModulesOptions,
 ): {
   output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved;
-  routeComponents: ReadonlyMap<string, string>; routePatterns: readonly string[]; warnings: readonly CompileWarning[];
+  routeComponents: ReadonlyMap<string, string>; routePatterns: readonly string[];
+  routeLoads: ReadonlyMap<string, readonly string[]>; warnings: readonly CompileWarning[];
 } {
   const frontend = analyzeFrontend(modules, options);
   try {
-    const { routeComponents, routePatterns } = frontend;
+    const { routeComponents, routePatterns, routeLoads } = frontend;
     // The server's build renders the components, so only it warns about what a server lacks.
     const warnings = options.routedEnvironment === 'server' ? browserGlobalWarnings(frontend.resolved, frontend.graph.components) : [];
-    return { ...compileAnalyzed(frontend, options), routeComponents, routePatterns, warnings };
+    return { ...compileAnalyzed(frontend, options), routeComponents, routePatterns, routeLoads, warnings };
   } catch (error) {
     // Planning and emission locate errors in the analyzed text; a language module's author wrote other text.
     const texts = frontend.resolved.modules.map((module) => ({

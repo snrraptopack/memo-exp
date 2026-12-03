@@ -249,6 +249,9 @@ await $prepareInitialRouteModules();
   once.
 - The loader's specifier is relative to the module that holds the table, with its extension, so it
   names one module wherever the import was written.
+- `compileModulesDetailed` reports `routeLoads`: the split components each full pattern loads
+  before it shows, those of the routes around it included (`/settings/account` loads `Settings`).
+  The build report adds up each route's chunks from it (`project.md`, "Build report").
 
 Writing the cases found two router bugs, both fixed (`packages/router`):
 

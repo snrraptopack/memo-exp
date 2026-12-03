@@ -33,6 +33,9 @@ describe('the command line', () => {
     expect(parseArguments(['build'], root)).toContain('usage');
     expect(parseArguments(['build', 'src/App.tsx', '--wat'], root)).toContain('unknown or incomplete option: --wat');
     expect(parseArguments(['build', 'src/App.tsx', '--server-folder', 'server'], root)).toContain('--server-folder needs --server');
+    expect(parseArguments(['build', 'src/App.tsx', '--budget-initial', '40 kB', '--budget-route', '60000'], root))
+      .toMatchObject({ budget: { initial: '40 kB', route: '60000' } });
+    expect(parseArguments(['build', 'src/App.tsx', '--budget-initial', '40k'], root)).toContain('--budget-initial is a size');
   });
 
   it('checks an application, reporting the first error with its module', async () => {
@@ -81,13 +84,16 @@ describe('the command line', () => {
     const app = join(root, 'static');
     const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
     if (typeof command === 'string') throw new Error(command);
-    expect(await run(command, () => {})).toBe(0);
+    const lines: string[] = [];
+    expect(await run(command, (line) => lines.push(line))).toBe(0);
 
     const page = await Bun.file(join(app, 'dist', 'index.html')).text();
     expect(page).toContain('<div id="root"><main><h1>Static</h1></main></div>');
     expect(page).not.toContain('<script');
     expect(page).toMatch(/<link rel="stylesheet"[^>]*href="[^"]+\.css"/);
     expect(readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js'))).toEqual([]);
+    // The report counts what the page loads: its stylesheet, and no script.
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}first page {2}0 B in 0 scripts, CSS \d+ B$/));
   });
 
   it('builds a component imported only for its route as a chunk of its own', async () => {
@@ -97,7 +103,8 @@ describe('the command line', () => {
     const app = join(root, 'lazy');
     const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
     if (typeof command === 'string') throw new Error(command);
-    expect(await run(command, () => {})).toBe(0);
+    const lines: string[] = [];
+    expect(await run(command, (line) => lines.push(line))).toBe(0);
 
     const scripts = readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js'));
     const texts = await Promise.all(scripts.map((name) => Bun.file(join(app, 'dist', name)).text()));
@@ -106,6 +113,26 @@ describe('the command line', () => {
     expect(scripts.length).toBeGreaterThan(1);
     expect(entry).not.toContain('ProfilePageMarker');
     expect(texts.some((text) => text.includes('ProfilePageMarker'))).toBe(true);
+
+    // The report: the home page loads nothing more, the profile its chunk, read from Bun's output.
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}\/ {9}[\d.]+ kB \(nothing more\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}\/profile {2}[\d.]+ kB \(\+\d+ B\)$/));
+    const report = JSON.parse(readFileSync(join(app, '.auwla', 'build-report.json'), 'utf8'));
+    // `main.js` with the chunk it shares with the route's, not the route's own.
+    const profileChunk = scripts.find((_name, index) => texts[index]!.includes('ProfilePageMarker'))!;
+    expect(report.initial.files).toContain('main.js');
+    expect(report.initial.files).not.toContain(profileChunk);
+    expect(report.routes.find((route: { pattern: string }) => route.pattern === '/profile').adds.files).toEqual([profileChunk]);
+    expect(report.packages.map((entry: { name: string }) => entry.name)).toContain('@auwla/runtime');
+    expect(report.emitted.modules.find((module: { path: string }) => module.path === './src/pages/Profile.tsx').shipped).toBeGreaterThan(0);
+
+    // Over its budget, the build fails after its report.
+    const strict = parseArguments(['build', 'src/main.ts', '--out', 'dist', '--budget-route', '1 kB'], app);
+    if (typeof strict === 'string') throw new Error(strict);
+    lines.length = 0;
+    expect(await run(strict, (line) => lines.push(line))).toBe(1);
+    expect(lines.join('\n')).toContain('The build loads more JavaScript than its budget allows: / loads');
+    expect(lines.join('\n')).toContain('[AW-P007]');
   });
 
   it('builds a server that serves its page, its files and its server functions', async () => {

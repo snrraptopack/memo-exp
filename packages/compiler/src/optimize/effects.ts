@@ -151,7 +151,7 @@ const ownFunctions = new WeakMap<Node, boolean>();
 const ownFunctionsWritingNames = new WeakMap<Node, boolean>();
 
 /** The function a plain call names, if the program declares it and never reassigns it. */
-function ownFunctionOf(module: Module, call: Extract<Node, { type: 'CallExpression' }>): { module: Module; fn: Node } | null {
+export function ownFunctionOf(module: Module, call: Extract<Node, { type: 'CallExpression' }>): { module: Module; fn: Node } | null {
   if (!is.Identifier(call.callee)) return null;
 
   const binding = module.referenceOf(call.callee)?.binding ?? null;

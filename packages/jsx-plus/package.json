@@ -25,6 +25,11 @@
       "import": "./dist/language.js",
       "default": "./dist/language.js"
     },
+    "./stylesheet": {
+      "bun": "./src/styles/stylesheet.ts",
+      "types": "./src/styles/stylesheet.ts",
+      "default": "./dist/stylesheet.js"
+    },
     "./checking": "./src/checking/project.ts",
     "./checking/facts": "./src/checking/facts.ts",
     "./editor": "./src/editor/registration.ts",
@@ -35,6 +40,12 @@
     "./styles/sources": "./src/styles/sources/workspace.ts",
     "./types": "./src/editor/types.d.ts",
     "./package.json": "./package.json"
+  },
+  "imports": {
+    "#auwla-stylesheet": {
+      "browser": "./src/styles/load-browser.ts",
+      "default": "./src/styles/load.ts"
+    }
   },
   "typescript": {
     "contentMapper": {

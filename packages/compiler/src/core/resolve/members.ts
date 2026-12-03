@@ -19,6 +19,7 @@ import type { Module } from '../syntax';
 import { isWrittenGlobal } from './globals';
 import type { Resolved } from '.';
 import { importedBinding, namespaceModule } from './exports';
+import { conversionCheck } from './conversions';
 
 export interface PropertyReads {
   /** True when reading `member` may run code that reads other values. */
@@ -28,6 +29,11 @@ export interface PropertyReads {
    * does, and an array pattern runs the value's iterator.
    */
   patternMayRunCode(module: Module, pattern: Node): boolean;
+  /**
+   * The same for converting a value to a string or number, which calls its own `toString`,
+   * `valueOf` or `Symbol.toPrimitive` (`conversions.ts`). `value` is the converted expression.
+   */
+  conversionMayRunCode(module: Module, value: Node): boolean;
 }
 
 export function propertyReads(resolved: Resolved): PropertyReads {
@@ -62,6 +68,7 @@ export function propertyReads(resolved: Resolved): PropertyReads {
 
   return {
     mayRunCode,
+    conversionMayRunCode: conversionCheck(resolved, isPlainData),
     patternMayRunCode(module, pattern) {
       const parent = module.parentOf(pattern);
 

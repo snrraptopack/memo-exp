@@ -24,7 +24,7 @@ import { MESSAGES } from './messages';
 import { readElement } from './markup/element';
 import { readStyleBlocks } from './styles/blocks';
 import { markStyles } from './styles/scopes/markers';
-import { stylesheetRecipe } from './styles/stylesheet';
+import { stylesheetRecipe } from '#auwla-stylesheet';
 
 /** Find each top-level element in host code, read it, mask it and look again. */
 function readRoots(context: MarkupContext, host: string): Markup[] {
@@ -126,7 +126,8 @@ function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles 
   let styleRecipe: NormalizedSource['styleRecipe'];
   if (!validateHost) {
     stylesheet = styles.blocks.map((block) => source.slice(block.bodyStart, block.bodyEnd)).join('\n');
-  } else {
+  } else if (styles.blocks.length > 0) {
+    // Only a file with styles loads the CSS parser (`styles/load.ts`).
     const marked = markStyles(pieces, styles.blocks, filename, (explanation, offset) => context.error(explanation, offset));
     output = assemble(marked.pieces);
     const recipe = stylesheetRecipe(source, filename, styles.blocks, marked.attributes);

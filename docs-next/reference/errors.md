@@ -861,6 +861,25 @@ In development the server entry gets its pages from the development server.
 Start development with `auwla dev`. To run the server alone, build the app
 first.
 
+### AW-P007
+
+**The build loads more JavaScript than its budget allows.**
+
+The budget is how much JavaScript, gzipped, a visitor downloads before a page
+works. The message names what is over. Open `.auwla/build-report.json` to see
+which package or module grew, then load it with the route that needs it.
+
+```ts
+// Not like this: a chart package imported where every page loads it
+import { Chart } from 'chart-kit';
+
+// Like this: imported by the page that shows it, which loads with its route
+<Reports route="/reports" />
+```
+
+If the growth is wanted, raise the budget. A size is bytes, or a number with
+`B`, `kB`, `KiB`, `MB` or `MiB`: `budget: { initial: '70 kB' }`.
+
 ## Syntax and TypeScript
 
 ### AW-T001

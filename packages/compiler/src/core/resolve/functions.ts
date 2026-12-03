@@ -7,6 +7,7 @@ import { declaringRunner, isParameter, runnerOf } from '.';
 import type { PropertyReads } from './members';
 import { insideSnapshot } from './ambient';
 import { isEditRoot } from './edit-roots';
+import { convertedOperands } from './conversions';
 
 export type FunctionNode = Extract<Node, {
   type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression';
@@ -44,6 +45,8 @@ const BODY_TYPES = [
   'CallExpression', 'NewExpression', 'ThisExpression',
   'AssignmentExpression', 'UpdateExpression', 'UnaryExpression',
   'MemberExpression', 'ObjectPattern', 'ArrayPattern', 'AwaitExpression', 'YieldExpression', 'TaggedTemplateExpression',
+  // Conversions only (`conversions.ts`), with the update, unary, assignment and member nodes above.
+  'TemplateLiteral', 'BinaryExpression', 'JSXExpressionContainer',
 ] as const;
 
 /** Follow immutable aliases and linked imports; changed function values remain opaque. */
@@ -157,6 +160,12 @@ export function summarizeFunctions(
 }
 
 function addBodyNode(summary: SummaryDraft, module: Module, node: Node, properties: PropertyReads): void {
+  // `${box}`: converting an object can call its own `toString`, which reads what it reads.
+  if (convertedOperands(module, node).some((operand) => properties.conversionMayRunCode(module, operand))) {
+    summary.opaque = true;
+  }
+  if (is.TemplateLiteral(node) || is.BinaryExpression(node) || is.JSXExpressionContainer(node)) return;
+
   if (is.CallExpression(node)) {
     summary.calls.push(node);
     if (receiverRoot(node.callee)) summary.receiverWrites.push(node);

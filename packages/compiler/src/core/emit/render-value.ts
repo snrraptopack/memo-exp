@@ -62,7 +62,13 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
 
   // Captures stay at the authored expression, outside the hoisted program.
   // Moving them into mount would change lexical access and evaluation order.
-  const captured = b.ArrayExpression({ elements: plan.sites.map((site) => siteValue(site)) });
+  // An object converting itself with the program's code is converted as it is captured, so the
+  // computation evaluating this markup collects what its `toString` reads (`conversions.ts`).
+  const captured = b.ArrayExpression({ elements: plan.sites.map((site) => {
+    return plan.convertingSites?.has(site.expression) === true
+      ? expression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: siteValue(site) })
+      : siteValue(site);
+  }) });
   const value = plan.keyIndex === null
     ? expression('$$runtime.createRenderValue($$program, $$values)', { runtime, program, values: captured })
     : expression('$$runtime.createKeyedRenderValue($$program, $$values, $$index)', {
@@ -80,6 +86,15 @@ export function siteValue(site: Site): Expression {
     return expression('[...$$items]', { items: site.expression });
   }
   return site.expression;
+}
+
+/**
+ * The runtime conversion for a site whose value may convert itself with the program's code
+ * (`core/resolve/conversions.ts`): a text site shows arrays and markup too, and converts what
+ * its slot would turn into text; an attribute or property always writes the value's text.
+ */
+export function conversionOf(site: Site): 'convertShown' | 'convertToText' {
+  return site.kind === 'text' ? 'convertShown' : 'convertToText';
 }
 
 function renderEntry(

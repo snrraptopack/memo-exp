@@ -22,6 +22,7 @@ import { emitMutations } from '../../features/handlers/mutations';
 import { emitShared } from './shared';
 import { emitAwaitBoundaries, plainCopy } from './await';
 import { emitRenderValue } from './render-value';
+import { shareProgramShapes } from './program-shapes';
 import { RowComponents } from './row-list';
 import { emitComponentCall } from '../../features/components/dom';
 import { componentKey } from './component-key';
@@ -186,9 +187,12 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
     replacements.set(call, sourceFlow.suspendValue(call, sourceFlow.elementValue(call, value)));
   }
   hoisted.push(...shared.imports);
+  // Stored markup's programs, written after the templates they clone: programs of one shape are
+  // made by one factory, whose call reads its templates (`program-shapes.ts`).
+  const programs: Statement[] = [];
   for (const value of plan.values) {
     const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined);
-    hoisted.push(emitted.declaration);
+    programs.push(emitted.declaration);
     replacements.set(value.node, emitted.replacement);
   }
 
@@ -235,7 +239,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  hoisted.push(...rowComponents.declarations, ...names.hoisted);
+  hoisted.push(...rowComponents.declarations, ...names.hoisted, ...shareProgramShapes(programs, names));
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {

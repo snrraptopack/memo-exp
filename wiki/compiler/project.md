@@ -482,6 +482,65 @@ bun packages/compiler/src/project/cli.ts package [--root packages/kit] [--config
   delivery module serves the built page as the document (or a generated page with the
   `<!--ssr-outlet-->` marker when there is no `index.html`) and the client's files through
   `@auwla/adapters/bun`. `bun dist/server.js` runs it, as in `docs/09-ssr.md`.
+- `--budget-initial <size>` and `--budget-route <size>` fail the build when it loads more
+  ("Build report").
+
+## Build report
+
+Every browser build prints what it ships and writes it to `.auwla/build-report.json`
+(`project/report.ts`, FINALIZE P9 and P11, 2026-12-03). A budget fails the build when it grows:
+
+```ts
+auwla({ clientEntry: 'src/main.ts', budget: { initial: '70 kB', route: '120 kB', routes: { '/desk': '130 kB' } } })
+```
+
+```
+auwla: build report (JavaScript gzipped)
+  first page  65.7 kB in 3 scripts, CSS 0.7 kB
+  /desk       117.1 kB (+51.4 kB)
+  first page by package: @auwla/runtime 35%, @auwla/data 30%, @auwla/router 24%, app 10%
+  app code: 417.0 kB minified from 250.9 kB written (1.7×); largest:
+    ./src/desk/draft/AnalysisEditor.auwla 51.2 kB from 18.0 kB (2.8×)
+```
+
+- **What the first page loads:** the scripts and stylesheets the built page names (`pageFiles`:
+  `<script src>`, `<link rel="stylesheet" | "modulepreload">`), with every file they import
+  statically, the stylesheets those bring, and what they import while they start. With no page,
+  the bundler's entries. A static page that ships as HTML loads no script, and says so.
+  - Addresses under the build's `base` are its files, a CDN's full address included
+    (`base: 'https://cdn.example.com/app/'`). Any other full address is a third party's.
+  - **Imports while starting** (`runsAtStartup`): an `import()` outside every function, or in a
+    function called on the spot or handed to a call the module awaits. That is how Vite writes a
+    top-level `await import()` (`await __vitePreload(() => import(…))`). A route's
+    `moduleLoader: () => import(…)` or a listener runs later, so its chunk is the route's. A
+    minifier may write the address as a template with nothing in it (`` import(`./a.js`) ``).
+- **What each route adds:** the compiler knows which split route components (`routes.md`, "Lazy
+  route chunks") each full pattern loads before it shows, its own and those of the routes around
+  it (`routeLoads`, `features/routes/index.ts`). The report finds each component's chunk, adds what
+  it imports, and leaves out what the first page loaded.
+- **Sizes** are each file gzipped on its own, as a server sends them, then added up.
+- **By package and module:** each chunk's real size shared out among its modules, in the
+  proportions the bundler reports (Vite counts them before minifying), named by their nearest
+  `package.json`. The first page's JavaScript by package is what every page shares (P9).
+- **What the compiler emitted:** each authored module beside its compiled output and its shipped
+  (minified) bytes. A companion (`App.aw.tsx`, `App.aw.auwla`) counts with its module.
+- **The budget** is gzipped JavaScript: `initial` for the first page, `route` for any route with
+  the first page's, `routes` per pattern. Sizes are bytes or `kB` (1,000), `KiB` (1,024), `MB`,
+  `MiB`. Over it, or with a size that can't be read, the build fails with AW-P007, naming what is
+  over (three routes, then how many more).
+
+Each tool only hands over what its bundler wrote (`BundleFile`). Vite's `writeBundle` (client
+build) gives each chunk's imports, stylesheets and modules (`renderedLength`). Bun's outputs say
+neither, so `readBundleFile` reads a script's imports with the parser and its modules from its
+linked source map: each mapped segment's characters to its source, the rest to the bundler.
+
+**Measured 2026-12-03** (minified, then gzipped):
+
+| App | First page | Of which framework | App code shipped / written |
+| --- | --- | --- | --- |
+| Triaxis (`.auwla`, Vite) | 211 kB / 65.7 kB | runtime 35%, data 30%, router 24% | 417 kB / 251 kB (1.7×) |
+| Conduit (TSX, CLI) | 114.5 kB gzipped | runtime 24%, data 22%, router 15% | 108.7 kB / 24.2 kB (4.5×) |
+| Router example (TSX, CLI) | 78.7 kB gzipped | runtime 27%, router 19%, data 18% | 3.7× emitted |
 
 ## Diagnostics
 
@@ -557,12 +616,14 @@ last good one.
 | `project/diagnose.test.ts` | Nothing for a program that compiles; an error's module, place and message; a syntax error |
 | `project/stylesheets.ts` | The stylesheets a program imports, in the order a browser applies them |
 | `project/page.test.ts` | Stylesheet order, a static page written with its links, relative `src`, an interactive page and a CSS module left alone, shells it refuses |
-| `project/setup-errors.ts` | `SETUP_ERRORS`: mistakes in setting up a project (an empty `clientEntry`, `cloudflare()` without a server, a missing runtime), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P006) |
+| `project/setup-errors.ts` | `SETUP_ERRORS`: mistakes in setting up a project (an empty `clientEntry`, `cloudflare()` without a server, a missing runtime, a build over its budget), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P007) |
+| `project/report.ts` | The build report: what the first page and each route load, by package and module, what the compiler emitted, the budget; `readBundleFile` reads Bun's outputs |
+| `project/report.test.ts` | Loads, route additions, package shares at the minified size, companions, the printed lines, budgets and sizes, a page's files, a script's imports and source-map modules |
 | `project/setup-errors.test.ts` | Each setup error's first line, why, fix and code |
 | `project/bun.ts` | The Bun plugin |
 | `project/bun.test.ts` | Client: a companion output, a stylesheet, a compile error. Server: a built server rendering its page, a route reading `#server/` code, and a server function |
 | `project/cli.ts` | The command line: `check` and `build`, with or without a server, and `package` |
-| `project/cli.test.ts` | Arguments, checking, a client build, a server build serving its page, its script (which hydrates) and a server function, and the same as a Cloudflare Worker run in workerd |
+| `project/cli.test.ts` | Arguments, checking, a client build, a static page's report, a lazy route's report and a budget failing the build, a server build serving its page, its script (which hydrates) and a server function, and the same as a Cloudflare Worker run in workerd |
 | `packages/vite/src/plugin.ts` | The Vite plugin over an application: loading, resolving generated modules, hot updates, errors, delivery, declarations |
 | `packages/vite/src/host.ts` | The project host Vite gives: files from disk, native packages by the project's rule, aliases resolved by Vite |
 | `packages/vite/src/fullstack.ts` | The Vite half of delivery: the dev page and files from Vite's server, and pointing server chunks at the client folder |
