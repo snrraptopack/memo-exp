@@ -12,12 +12,13 @@ import {
   unregisterSubtree,
   type Entity,
   type PreparationDependency,
+  type PreparationSite,
   type RenderPreparationOwner,
 } from './kernel';
 
 export interface RenderPreparation extends RenderPreparationOwner {
   run<T>(render: () => T): T;
-  collect<T>(owner: string, render: () => T, site?: string): T;
+  collect<T>(owner: string, render: () => T, site?: PreparationSite): T;
   readonly readiness: 'pending' | 'ready' | 'error';
   readonly errors: readonly unknown[];
   subscribe(listener: () => void): () => void;
@@ -36,8 +37,8 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
   const entities = new Map<string, Entity>();
   const refs = new Set<() => void>();
   const children = new Set<RenderPreparation>();
-  type ReadScope = { owner: string; site: string; keys: Set<object> };
-  const reads = new Map<string, Map<string, ReadScope>>();
+  type ReadScope = { owner: string; site: PreparationSite; keys: Set<object> };
+  const reads = new Map<string, Map<PreparationSite, ReadScope>>();
   const dependencies = new Map<object, {
     resource: PreparationDependency;
     consumers: Set<ReadScope>;
@@ -170,7 +171,7 @@ export function createRenderPreparation(onRenderError?: (error: unknown) => void
         finally { rendering--; runtime.state.preparation = previous; notify(); }
       });
     },
-    collect<T>(owner: string, render: () => T, site = 'render'): T {
+    collect<T>(owner: string, render: () => T, site: PreparationSite = 'render'): T {
       return preparation.run(() => {
         if (status === 'active') return render();
         if (!entities.has(owner)) {

@@ -1,5 +1,6 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
 import type { Entity } from './kernel';
+import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
 import { reconcileList, type RowOperations } from './list-values';
@@ -214,6 +215,36 @@ const keyIdentities = new WeakMap<CapturedRender, string>();
  */
 export function createValueSlot(text: Text, owner: RenderOwner): ValueSlot {
   return createSlot(text, owner, false);
+}
+
+/**
+ * A conditional's branch that shows a value, not markup: the `null` of an `if` without `else`, or
+ * the text of `cond ? <b /> : text` (`compiler/src/core/emit/sites.ts`, `emitBranch`). Every
+ * such branch is this one, so it ships once here instead of once per site. `read` gives the
+ * value now; each build of the branch makes its own slot. The owner's parts come one by one, and
+ * the owner is made only when the branch is built, as the copy each site had did: a branch that
+ * never shows costs no object.
+ */
+export function valueBranch(
+  document: Document,
+  id: string,
+  batch: RenderOwner['batch'],
+  entity: RenderOwner['entity'],
+  namespace: RenderOwner['namespace'],
+  read: () => unknown,
+): CondBranchFactory {
+  return () => {
+    const text = document.createTextNode('');
+    const fragment = document.createDocumentFragment();
+    fragment.appendChild(text);
+    const slot = createValueSlot(text, { id, batch, entity, namespace });
+    slot.write(read());
+    return {
+      nodes: [fragment],
+      update() { slot.write(read()); },
+      dispose() { slot.dispose(); },
+    };
+  };
 }
 
 /** Same child semantics, with a retained private index for array rows. */

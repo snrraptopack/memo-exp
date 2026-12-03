@@ -125,8 +125,8 @@ it('says what, where with the line quoted, why and how to fix, and ends with a c
     '',
     'Why: A value without quotes, (…) or {…} ends at the next space or `>`, so only a single name, such as a variable, can be written that way.',
     'Fix: Wrap the value in {…} or (…).',
-    '  Before:  value=count + 1',
-    '  After:   value={count + 1}',
+    '  Not like this: value=count + 1',
+    '  Like this:     value={count + 1}',
     '',
     '[JPX1009] docs-next/reference/errors.md#jpx1009',
   ].join('\n'));

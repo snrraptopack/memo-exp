@@ -205,8 +205,8 @@ describe('server functions', () => {
       '',
       "Why: The browser waits for a server function's answer over the network, so the handler is written as an `async` function the server can wait on too.",
       'Fix: Mark the handler `async`.',
-      '  Before:  get(context) { … }',
-      '  After:   async get(context) { … }',
+      '  Not like this: get(context) { … }',
+      '  Like this:     async get(context) { … }',
       '',
       '[AW-S003] docs-next/reference/errors.md#aw-s003',
     ].join('\n'));

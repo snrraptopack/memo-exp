@@ -19,8 +19,8 @@ describe('a component used as a tag takes one props object', () => {
       '',
       'Why: <Row> is used as a tag, so it receives all its props in one object, and every parameter after the first is always undefined.',
       'Fix: Take every prop from the first parameter, by destructuring it.',
-      '  Before:  function Row(item, sfx)',
-      '  After:   function Row({ item, sfx })',
+      '  Not like this: function Row(item, sfx)',
+      '  Like this:     function Row({ item, sfx })',
       '',
       '[AW-C002] docs-next/reference/errors.md#aw-c002',
     ].join('\n'));
@@ -57,8 +57,8 @@ describe('a component does not show its whole props object as text', () => {
       '',
       'Why: `value` is the first parameter, which holds every prop at once, so it shows as "[object Object]".',
       'Fix: To take the prop named `value`, destructure it from the props.',
-      '  Before:  function Count(value)',
-      '  After:   function Count({ value })',
+      '  Not like this: function Count(value)',
+      '  Like this:     function Count({ value })',
       '',
       '[AW-C003] docs-next/reference/errors.md#aw-c003',
     ].join('\n'));

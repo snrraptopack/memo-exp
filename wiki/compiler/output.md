@@ -303,7 +303,21 @@ const _renderProgram2 = _renderProgramOf(_template2);
   engine compiles once.
 - Measured on Conduit: app code 108.7 → 106.4 kB minified, gzipped unchanged (gzip already
   shares the repeats). So it saves parsing and compiling in the browser, not download. What is
-  sent shrinks only by emitting less work (FINALIZE P18).
+  sent shrinks only by emitting less work (FINALIZE P19).
+
+### Preparation read keys
+
+A site a source can reach reads under its component's preparation, so a route being prepared knows
+what each site waits for (`readPreparationScope(owner, site, read)`, released with
+`releasePreparationRead` when the site leaves). The site is a number, counted per module
+(`Names.key`, 2026-12-03): `0`, `1`, …, the same for the site's read, update and release.
+
+- Before, it was the site's place in the source, `"3702:3718:text"`. No minifier shortens a
+  string, so every such site shipped one. Numbering them saved 8.8k characters and 2.2 kB gzipped
+  of Triaxis's emitted code (1%).
+- The data package names its own reads with strings (`content`, `effect:…`), so they can't meet a
+  compiler's number under one owner (`PreparationSite`, `runtime/src/kernel.ts`).
+- Test: `features/sources/plan.test.ts`, "a site's preparation read".
 
 ## Phase 6 design (2026-10-24)
 

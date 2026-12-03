@@ -215,9 +215,11 @@ function report(component: string, check: StaleCheck, held: unknown, fresh: unkn
     '',
     `Why: Nothing it reads${inputs} reported a change, so it didn't update. Something edited that data where `
       + 'the compiler couldn\'t see it: in a file it doesn\'t compile, inside a library, or through a value it can\'t follow.',
-    'Fix: Make the edit in compiled code, or assign a new value instead of editing it in place.',
-    '  Before:  rows.push(row);',
-    '  After:   rows = [...rows, row];',
+    // Editing in place is how Auwla code changes data (`docs-next/best-practices.md`): the example
+    // moves the edit into compiled code, it doesn't trade `push` for a copy.
+    'Fix: Make the edit in compiled code, such as the component itself, where the compiler sees it.',
+    '  Not like this: addRow(rows, row); // a library function that pushes into `rows`',
+    '  Like this:     rows.push(row);',
     '',
     '[AW-W005] docs-next/reference/errors.md#aw-w005',
   ];

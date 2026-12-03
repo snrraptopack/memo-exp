@@ -134,7 +134,10 @@ export function emitSites(
       expression = selection?.expression ?? copy(siteValue(site), replacements);
       if (selection !== null && context.select !== undefined) expression = context.select(site, expression);
       if (context.source !== undefined && site.kind !== 'event' && site.kind !== 'key') {
-        const readSite = stringLiteral(`${site.expression.start}:${site.expression.end}:${site.kind}`);
+        // Numbered per module (`Names.key`): only the runtime's preparation reads it, and a number
+        // ships shorter than the site's place in the source.
+        const siteKey = names.key(`${site.expression.start}:${site.expression.end}:${site.kind}`);
+        const readSite = b.Literal({ value: siteKey, raw: String(siteKey) });
 
         expression = buildExpression('$$runtime.readPreparationScope($$owner, $$site, () => $$value)', {
           runtime,
@@ -454,41 +457,28 @@ function guardedStatements(test: Expression, body: Statement[]): Statement {
   });
 }
 
-function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan, context: SitesContext) {
+function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan, context: SitesContext): Expression {
   const { names, runtime, document } = context;
-  let body: Statement[];
-  let roots: string[];
-  let update: readonly Statement[];
-  let dispose: readonly Statement[] = [];
   if (branch.template === null) {
-    const text = names.fresh('_branchText');
-    const fragment = names.fresh('_branchRoot');
-    const slot = names.fresh('_branchValue');
-    roots = [fragment];
-    body = [
-      statement('const $$text = $$document.createTextNode("");', { text, document }),
-      statement('const $$fragment = $$document.createDocumentFragment();', { fragment, document }),
-      statement('$$fragment.appendChild($$text);', { fragment, text }),
-      statement('const $$slot = $$runtime.createValueSlot($$text, { id: $$id, batch: $$batch, entity: $$entity, namespace: $$namespace });', {
-        slot, runtime, text, id: context.id, batch: context.batch ?? buildExpression('null'),
-        entity: context.batch === null ? buildExpression('void 0') : context.entity,
-        namespace: context.namespace ?? buildExpression('void 0'),
-      }),
-      statement('$$slot.write($$selected.value);', { slot, selected }),
-    ];
-    update = [statement('$$slot.write($$selected.value);', { slot, selected })];
-    dispose = [statement('$$slot.dispose();', { slot })];
-  } else {
-    const slots = emitNodes(branch.template, branch.sites, { names, runtime, document, namespace: context.namespace });
-    const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref });
-    roots = branch.template.roots.map(slots.root);
-    body = [
-      ...slots.statements,
-      ...sites.mount,
-    ];
-    update = sites.update;
-    dispose = sites.dispose;
+    // A branch showing the selector's value, as a value slot does: the `null` of an `if` without
+    // `else`, or the text of `cond ? <b /> : text`. The runtime has the one such branch
+    // (`valueBranch`), so a site ships a call, not a copy of it. The owner's parts go one by one:
+    // the runtime makes the owner only when the branch is built.
+    return buildExpression('$$runtime.valueBranch($$document, $$id, $$batch, $$entity, $$namespace, () => $$selected.value)', {
+      runtime, document, selected, id: context.id, batch: context.batch ?? buildExpression('null'),
+      entity: context.batch === null ? buildExpression('void 0') : context.entity,
+      namespace: context.namespace ?? buildExpression('void 0'),
+    });
   }
+  const slots = emitNodes(branch.template, branch.sites, { names, runtime, document, namespace: context.namespace });
+  const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref });
+  const roots = branch.template.roots.map(slots.root);
+  const body: Statement[] = [
+    ...slots.statements,
+    ...sites.mount,
+  ];
+  const update = sites.update;
+  const dispose = sites.dispose;
   const entry = buildExpression('({ nodes: $$nodes, update() {}, dispose() {} })', {
     nodes: b.ArrayExpression({ elements: roots.map((root) => b.Identifier({ name: root })) }),
   });

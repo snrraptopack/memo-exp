@@ -89,8 +89,8 @@ describe('what a program with routes compiles to', () => {
     }
     expect(() => compileModules({ './App.tsx': source }, { base: './' })).toThrow([
       'Fix: Set `base` to a path starting with \'/\', with no parameters (\':id\', \'*\'), query or hash.',
-      '  Before:  base: \'./\'',
-      '  After:   base: \'/app/\'',
+      '  Not like this: base: \'./\'',
+      '  Like this:     base: \'/app/\'',
       '',
       '[AW-R017] docs-next/reference/errors.md#aw-r017',
     ].join('\n'));

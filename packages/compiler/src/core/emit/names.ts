@@ -44,4 +44,17 @@ export class Names {
   }
 
   reserve(name: string): void { this.#taken.add(name); }
+
+  readonly #keys = new Map<string, number>();
+
+  /**
+   * A short number for `text`, the same each time it is asked and different for every other text
+   * of the module: `0`, `1`, … in the order first asked. A site's preparation read
+   * (`core/emit/sites.ts`) is named by it instead of its place in the source (`"3702:3718:text"`).
+   */
+  key(text: string): number {
+    let key = this.#keys.get(text);
+    if (key === undefined) this.#keys.set(text, key = this.#keys.size);
+    return key;
+  }
 }

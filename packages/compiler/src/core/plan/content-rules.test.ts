@@ -18,8 +18,8 @@ describe('innerHTML and JSX children', () => {
       '',
       'Why: `innerHTML` replaces everything inside <div>, so the children written here would be thrown away.',
       'Fix: Keep one: the `innerHTML` attribute, or the children. To show both, put the HTML in an element of its own.',
-      '  Before:  <div innerHTML={html}>More</div>',
-      '  After:   <div><div innerHTML={html} />More</div>',
+      '  Not like this: <div innerHTML={html}>More</div>',
+      '  Like this:     <div><div innerHTML={html} />More</div>',
       '',
       '[AW-C001] docs-next/reference/errors.md#aw-c001',
     ].join('\n'));

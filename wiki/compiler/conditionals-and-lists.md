@@ -165,6 +165,14 @@ scope, and a folded tail that never updated.
   end. Nested arrays are nested lists. Markup a conditional cannot template (a
   call or a list) is a value branch. A component used for its value
   (`items.map(Row)`) fails with Phase 6 until components return markup.
+- **A value branch is one runtime function** (`valueBranch(document, id, batch, entity,
+  namespace, read)`, `runtime/src/render-value.ts`, 2026-12-03). It holds the `null` of an `if`
+  without `else` and the text of `cond ? <b /> : text`. Each build makes a text node in a fragment
+  and a value slot, and writes `read()` into it at mount and on each update. The owner's parts come
+  one by one and the owner object is made only when the branch is built, so a branch that never
+  shows allocates none (found by review: a first version took the owner made up front). Before, every such site emitted
+  its own copy, 56 in Triaxis: 21k characters and 3.2 kB gzipped of its emitted code (1.5%).
+  Tests: `runtime/tests/value-branch.test.ts`, and every conditional case.
 - **Fast paths** live in `optimize/` and keep list performance (`../rules.md`,
   rule 6):
   - retained private row matching (built; `optimize.md`), also used for nested

@@ -440,8 +440,8 @@ auwla: <what, naming the author's code> (path:line:column)
 
 Why: <one sentence>
 Fix: <what to do>
-  Before:  <code>
-  After:   <code>
+  Not like this: <code>
+  Like this:     <code>
 
 [CODE] docs-next/reference/errors.md#code
 ```
@@ -451,7 +451,8 @@ Fix: <what to do>
   follows; `reason` (what an editor shows, with the code after it) adds one.
 - The marker spans the node the message is about (`CompileError.at(…, length)`), not one character.
 - The code is a heading of `docs-next/reference/errors.md`, which has one entry per code with a
-  short why and a before and after. A new code gets its entry in the same change.
+  short why and a `// Not like this` / `// Like this` pair. A new code gets its entry in the same
+  change. The message's example uses the same labels (2026-12-03; it said `Before:` / `After:`).
   `ERRORS_REFERENCE` is a path in the repository until the docs site has a domain.
 - Families: `AW-C` components, `AW-E`/`AW-I` markers, `AW-D` server data, `AW-H` head, `AW-L` slots,
   `AW-R` routes, `AW-S` server, `AW-K` packaging, `AW-P` setup, `AW-T` syntax, `AW-W` warnings

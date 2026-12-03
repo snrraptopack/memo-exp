@@ -22,10 +22,10 @@ describe('a compile error', () => {
       '',
       'Why: The compiler replaces each `$effect(…)` call with its own code, so there is no `$effect` function to pass around or call later.',
       'Fix: Call `$effect` directly where the effect is declared, with a function.',
-      '  Before:',
+      '  Not like this:',
       '    const run = $effect;',
       '    run(() => save(draft));',
-      '  After:   $effect(() => save(draft));',
+      '  Like this:     $effect(() => save(draft));',
       '',
       '[AW-E001] docs-next/reference/errors.md#aw-e001',
     ].join('\n'));
@@ -37,10 +37,10 @@ describe('a compile error', () => {
       '`$effect` is used here as a value instead of being called.',
       'Why: The compiler replaces each `$effect(…)` call with its own code, so there is no `$effect` function to pass around or call later.',
       'Fix: Call `$effect` directly where the effect is declared, with a function.',
-      '  Before:',
+      '  Not like this:',
       '    const run = $effect;',
       '    run(() => save(draft));',
-      '  After:   $effect(() => save(draft));',
+      '  Like this:     $effect(() => save(draft));',
     ].join('\n'));
     expect(error.code).toBe('AW-E001');
     expect(error.frame).toBe('  2 | const run = $effect;\n    |             ^');

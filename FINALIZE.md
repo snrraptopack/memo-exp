@@ -152,13 +152,15 @@ renders on the server, submits a form and shows a live read, built and in develo
 - [x] **P11** A build report of what each route and component ships, and a budget that fails the build
   when it grows. Done 2026-12-03: `project/report.ts`, printed and written to
   `.auwla/build-report.json` by Vite and the command line; `budget` / `--budget-*` fail with AW-P007.
-- [ ] **P18** Emit less code per component. The report shows app code at 1.7× (Triaxis) to 4.4×
+- [ ] **P19** Emit less code per component. The report shows app code at 1.7× (Triaxis) to 4.4×
   (Conduit) what was written, minified. Of the emitted code: source readiness 23–27%, stored-markup
   programs 14–17%, per-site computations and slots 17–18%, component setup 7–9%. Done: programs
-  of one shape share a factory (minified −2%, gzipped flat). Next, by gzipped size: readiness only
-  where a source can reach (an outside package that can't make one shouldn't set the unknown-code
-  flag); preparation reads only under a prepared region; a setup-free path for components with no
-  state; per-site helpers, timed on the VM first.
+  of one shape share a factory (minified −2%, gzipped flat); preparation reads are named by a
+  number per module, not their place in the source (Triaxis emitted −1% gzipped); a conditional's
+  value branch is one runtime function, not a copy per site (−1.5% gzipped). Measured and
+  left: outside packages setting the unknown-code flag cost Conduit 0.2% gzipped (its readiness is
+  real); a source-flow component's sites that read nothing changing are 20 of Triaxis's 226. Next:
+  a setup-free path for components with no state; per-site helpers, timed on the VM first.
 
 ### Proof
 - [ ] **P12** 24 hours of a real app on a built server under load: memory flat, no timers or

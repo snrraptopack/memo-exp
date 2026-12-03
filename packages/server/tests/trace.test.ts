@@ -62,7 +62,8 @@ describe('onTrace', () => {
     expect(events[0]!.requestId).toBe(events[1]!.requestId);
     for (const event of events) {
       expect(event.startTime).toBeGreaterThanOrEqual(before - 1);
-      expect(event.startTime).toBeLessThanOrEqual(Date.now());
+      // `startTime` keeps the fraction of a millisecond that `Date.now()` drops.
+      expect(event.startTime).toBeLessThanOrEqual(Date.now() + 1);
       expect(event.durationMs).toBeGreaterThanOrEqual(0);
     }
   });

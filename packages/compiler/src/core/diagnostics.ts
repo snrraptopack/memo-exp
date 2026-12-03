@@ -11,8 +11,8 @@
  *
  *   Why: the compiler replaces each `$effect(...)` call, so there is no `$effect` to hold.
  *   Fix: call it where the effect is declared.
- *     Before:  const run = $effect;
- *     After:   $effect(() => { … });
+ *     Not like this: const run = $effect;
+ *     Like this:     $effect(() => { … });
  *
  *   [AW-E001] docs-next/reference/errors.md#aw-e001
  */
@@ -28,7 +28,7 @@ export interface Explanation {
   readonly why: string;
   /** How to fix it. */
   readonly fix: string;
-  /** A short before and after, when the fix is code. */
+  /** Code like the author's, and the same code written so it works, when the fix is code. */
   readonly example?: { readonly before: string; readonly after: string };
   /** A short tag such as `AW-E001`: a heading in the errors reference, so the message can be searched. */
   readonly code: string;
@@ -184,14 +184,17 @@ function formatMessage(
   return parts.join('\n\n');
 }
 
-/** `Before:` and `After:`, each on its own line, a code of several lines indented under its label. */
+/**
+ * `Not like this:` and `Like this:`, each on its own line, a code of several lines indented under
+ * its label: the same pair the errors reference's examples use (`docs-next/reference/errors.md`).
+ */
 function exampleLines(example: { readonly before: string; readonly after: string }): string[] {
-  return [labelled('Before', example.before), labelled('After', example.after)];
+  return [labelled('Not like this', example.before), labelled('Like this', example.after)];
 }
 
 function labelled(label: string, code: string): string {
   const lines = code.split('\n');
-  if (lines.length === 1) return `  ${`${label}:`.padEnd(8)} ${code}`;
+  if (lines.length === 1) return `  ${`${label}:`.padEnd(14)} ${code}`;
   return [`  ${label}:`, ...lines.map((line) => `    ${line}`)].join('\n');
 }
 

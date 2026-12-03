@@ -6,6 +6,7 @@ import { classifyGraph } from '../../core/graph/classify';
 import { planModules } from '../../core/plan';
 import { emitDom } from '../../core/emit/dom';
 import { variableDeclaration } from '../../core/graph/inputs';
+import { compileModules } from '../../pipeline';
 
 function fixture(source: string) {
   const parsed = parseModule('./App.tsx', source);
@@ -102,5 +103,25 @@ describe('component source planning', () => {
 
     expect(JSON.stringify(input.resolved.modules[0]!.module.program)).toBe(input.before);
     expect(findAll(emitted, ['TryStatement', 'CatchClause'])).toHaveLength(0);
+  });
+});
+
+describe("a site's preparation read", () => {
+  it('is named by a number per module, the same for its read, its update and its release', () => {
+    const code = compileModules({ './App.tsx': `
+      import { $fetch } from '@auwla/data';
+      export function Card() {
+        const user = $fetch('/user');
+        return <section><h1>{user.name}</h1>{user.admin ? <b>admin</b> : null}<p title={user.bio}>x</p></section>;
+      }
+      export function App() { const other = $fetch('/other'); return <main><Card />{other.title}</main>; }` })['./App.tsx']!;
+    const keys = (call: string) => [...code.matchAll(new RegExp(`${call}\\((_id\\d*), (\\w+|"[^"]*")`, 'g'))].map((match) => `${match[1]} ${match[2]}`);
+    const read = new Set(keys('readPreparationScope'));
+    // No place in the source (`"236:313:text"`) ships any more.
+    expect([...read].every((key) => /^_id\d* \d+$/.test(key))).toBe(true);
+    // Five sites, each its own number across the module, whichever component holds it.
+    expect(new Set([...read].map((key) => key.split(' ')[1])).size).toBe(read.size);
+    expect(read.size).toBe(5);
+    expect(new Set(keys('releasePreparationRead'))).toEqual(read);
   });
 });

@@ -12,8 +12,8 @@ auwla: <div> sets `innerHTML` and also has children (./src/Card.tsx:4:27)
 
 Why: `innerHTML` replaces everything inside <div>, so the children written here would be thrown away.
 Fix: Keep one: the `innerHTML` attribute, or the children. To show both, put the HTML in an element of its own.
-  Before:  <div innerHTML={html}>More</div>
-  After:   <div><div innerHTML={html} />More</div>
+  Not like this: <div innerHTML={html}>More</div>
+  Like this:     <div><div innerHTML={html} />More</div>
 
 [AW-C001] docs-next/reference/errors.md#aw-c001
 ```
@@ -21,8 +21,8 @@ Fix: Keep one: the `innerHTML` attribute, or the children. To show both, put the
 - The first line says what is wrong and where: the file, line and column.
 - The quoted line marks the spot.
 - **Why** says in one sentence why it isn't allowed.
-- **Fix** says what to do. When the fix is code, `Before:` is code like yours
-  and `After:` is the same code written so it works.
+- **Fix** says what to do. When the fix is code, `Not like this:` is code like
+  yours and `Like this:` is the same code written so it works.
 - The code at the end is the heading of its entry on this page.
 
 The examples on this page are the same pair: the code under `// Not like this`
@@ -963,14 +963,14 @@ import '@auwla/runtime/hydrate';
 
 Something edited the data it reads where the compiler couldn't see: in a file
 it doesn't compile, inside a library, or through a value it can't follow. Make
-the edit in compiled code, or assign a new value.
+the edit in compiled code, such as the component itself.
 
 ```ts
-// Not like this
-rows.push(row);
+// Not like this: a library function pushes into `rows`
+addRow(rows, row);
 
 // Like this
-rows = [...rows, row];
+rows.push(row);
 ```
 
 ### AW-W006

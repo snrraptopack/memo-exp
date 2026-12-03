@@ -55,9 +55,15 @@ export interface RenderPreparationOwner {
   deferRef(activate: () => void): () => void;
   /** @internal Only explicit render-read scopes participate in readiness. */
   consume(dependency: PreparationDependency): void;
-  collect<T>(owner: string, render: () => T, site?: string): T;
-  releaseRead(owner: string, site: string): void;
+  collect<T>(owner: string, render: () => T, site?: PreparationSite): T;
+  releaseRead(owner: string, site: PreparationSite): void;
 }
+
+/**
+ * @internal One read of an owner during preparation. The compiler numbers a module's sites
+ * (`0`, `1`, …); the data package names its own (`content`, `effect:…`), so the two never meet.
+ */
+export type PreparationSite = string | number;
 
 /** @internal Resource adapter; the kernel never imports a data implementation. */
 export interface PreparationDependency {

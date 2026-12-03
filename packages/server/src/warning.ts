@@ -12,7 +12,7 @@ export interface ServerAdvice {
   readonly why: string;
   /** How to fix it. */
   readonly fix: string;
-  /** A short before and after, when the fix is code. */
+  /** Code like the app's, and the same code written so it works, when the fix is code. */
   readonly example?: { readonly before: string; readonly after: string };
   /** The heading in the errors reference, such as `AW-W006`. */
   readonly code: string;
@@ -22,7 +22,7 @@ export interface ServerAdvice {
 export function formatAdvice(advice: ServerAdvice): string {
   const lines = [`auwla: warning: ${advice.what}`, '', `Why: ${advice.why}`, `Fix: ${advice.fix}`];
   if (advice.example !== undefined) {
-    lines.push(`  Before:  ${advice.example.before}`, `  After:   ${advice.example.after}`);
+    lines.push(`  Not like this: ${advice.example.before}`, `  Like this:     ${advice.example.after}`);
   }
   lines.push('', `[${advice.code}] docs-next/reference/errors.md#${advice.code.toLowerCase()}`);
   return lines.join('\n');

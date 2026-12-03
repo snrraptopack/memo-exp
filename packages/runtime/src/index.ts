@@ -109,7 +109,7 @@ export { createCondRegion } from './cond';
 export { setLeave, LEAVE_LIMIT, type LeaveValue } from './leave';
 export {
   createRenderValue, createKeyedRenderValue, createPresentationValue, createValueSlot, createIndexedValueSlot, renderNamespace,
-  childSlot, disposeSlot, fuseText, disposeFused, convertShown,
+  childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch,
 } from './render-value';
 export {
   componentValue, componentSetup, createCompiledValue, createComponentValue, createPropsCell,

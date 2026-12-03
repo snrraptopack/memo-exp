@@ -394,7 +394,9 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', runtime: 'bun' })] })).buildApp();
     const warnings = warned.filter(message => message.startsWith('auwla: warning:'));
     expect(warnings).toEqual([expect.stringContaining('`document` is read while App renders')]);
-    expect(warnings[0]).toEndWith('(./src/App.tsx:2:21)');
+    // The first line names the place; the code frame, why and how to fix follow it.
+    expect(warnings[0]!.split('\n')[0]).toEndWith('(./src/App.tsx:2:21)');
+    expect(warnings[0]).toContain('[AW-W001]');
   }, 60_000);
 
   it.each(['hono', 'serve'])('builds a movable %s backend with production SSR and assets without user installation', async kind => {
