@@ -60,14 +60,14 @@ The entries below are grouped by the letter after `AW-`:
 `innerHTML` replaces everything inside the element, so the children would be
 thrown away. Keep one of them. To show both, give the HTML its own element.
 
-```tsx
+```auwla
 // Not like this
-<div innerHTML={html}><p>More</p></div>
+<div innerHTML=html><p>"More"</p></div>
 
 // Like this
 <div>
-  <div innerHTML={html} />
-  <p>More</p>
+  <div innerHTML=html />
+  <p>"More"</p>
 </div>
 ```
 
@@ -144,14 +144,14 @@ This covers `$id` used as a value, given an argument, called inside an
 expression, or called outside a component. Each call gives the component
 instance one id, kept in a constant so every use agrees.
 
-```tsx
+```auwla
 // Not like this
 <input id={`email-${$id()}`} />
 
 // Like this
 const email = $id();
-<label for={email}>Email</label>
-<input id={email} />
+<label for=email>"Email"</label>
+<input id=email />
 ```
 
 A list row that needs its own ids is written as a component.
@@ -290,12 +290,12 @@ Slots are matched when the app is built, so each name is a plain string of
 letters, digits, `_` or `-`. To choose content while the app runs, choose it
 inside the slot.
 
-```tsx
+```auwla
 // Not like this
-<h1 slot={part}>Title</h1>
+<h1 slot=part>"Title"</h1>
 
 // Like this
-<h1 slot="header">Title</h1>
+<h1 slot="header">"Title"</h1>
 ```
 
 ## Routes and links
@@ -402,12 +402,12 @@ markup is shown and taken away. Move the markup into a component.
 The route already decides when the element is created and kept. To start the
 page afresh for each value, put `key` on an element inside it.
 
-```tsx
+```auwla
 // Not like this
-<main route="/posts/:id" key={id}>…</main>
+<main route="/posts/:id" key=id>"…"</main>
 
 // Like this
-<main route="/posts/:id"><article key={id}>…</article></main>
+<main route="/posts/:id"><article key=id>"…"</article></main>
 ```
 
 ### AW-R009
@@ -592,12 +592,12 @@ export const getOrders = define.function({
 
 Markup becomes a page only through `page()`, which renders it on the server.
 
-```tsx
+```auwla
 // Not like this
-return <Board items={items} />;
+return <Board items=items />;
 
 // Like this
-return page(<Board items={items} />);
+return page(<Board items=items />);
 ```
 
 ### AW-S006

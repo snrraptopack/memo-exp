@@ -13,10 +13,10 @@ Auwla attaches a normal `addEventListener` listener to the element. Your functio
 receives the browser's own event object, so everything you know about DOM events
 applies.
 
-Pass the handler with the JSX attribute syntax `onClick={handleClick}`.
-In `.auwla`, `onClick=handleClick` is shorthand for the same thing.
+In `.auwla`, write `onClick=handleClick` when the handler is a single name.
+It's shorthand for `onClick={handleClick}`, the form you use in standard `.tsx`.
 
-```tsx
+```auwla
 export function ClickTracker() {
   let lastButton = 'none';
 
@@ -27,8 +27,8 @@ export function ClickTracker() {
 
   return (
     <section>
-      <button data-name="Red" onClick={handleClick}>"Red"</button>
-      <button data-name="Blue" onClick={handleClick}>"Blue"</button>
+      <button data-name="Red" onClick=handleClick>"Red"</button>
+      <button data-name="Blue" onClick=handleClick>"Blue"</button>
       <p>"Last clicked: {lastButton}"</p>
     </section>
   );
@@ -50,7 +50,7 @@ The `.auwla` shorthand for an expression uses parentheses, as in
 Show a value with `value` (or `checked` for checkboxes), and update your variable
 when the input changes:
 
-```tsx
+```auwla
 export function Signup() {
   let email = '';
   let plan = 'free';
@@ -75,15 +75,15 @@ export function Signup() {
 
   return (
     <form>
-      <input type="email" value={email} onInput={updateEmail} />
+      <input type="email" value=email onInput=updateEmail />
 
-      <select value={plan} onChange={updatePlan}>
+      <select value=plan onChange=updatePlan>
         <option value="free">"Free"</option>
         <option value="pro">"Pro"</option>
       </select>
 
       <label>
-        <input type="checkbox" checked={agreed} onChange={updateAgreed} />
+        <input type="checkbox" checked=agreed onChange=updateAgreed />
         "I agree to the terms"
       </label>
 
@@ -105,7 +105,7 @@ Setting the variable from code updates the input too. `email = ''` clears the bo
 Call `event.preventDefault()` to stop the browser from reloading the page, then
 read the fields however you like. `FormData` saves you from tracking every input:
 
-```tsx
+```auwla
 export function NewNote() {
   const notes: string[] = [];
 
@@ -124,14 +124,14 @@ export function NewNote() {
 
   return (
     <section>
-      <form onSubmit={addNote}>
+      <form onSubmit=addNote>
         <input name="note" placeholder="Write a note" />
         <button type="submit">"Add"</button>
       </form>
 
       <ul>
         for (const [index, note] of notes.entries()) {
-          <li key={index}>note</li>
+          <li key=index>note</li>
         }
       </ul>
     </section>
@@ -144,7 +144,7 @@ state, see `$forms` in [Data](./data.md).
 
 ## Keyboard
 
-```tsx
+```auwla
 export function Search() {
   let query = '';
   let searched = '';
@@ -166,7 +166,7 @@ export function Search() {
 
   return (
     <section>
-      <input value={query} onInput={updateQuery} onKeyDown={handleKey} />
+      <input value=query onInput=updateQuery onKeyDown=handleKey />
       <p>"Results for: {searched}"</p>
     </section>
   );

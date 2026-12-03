@@ -1,15 +1,14 @@
 # How it works
 
-Auwla compiles a component into setup code and instructions for updating the
-places where its values appear. Follow one change from an event through the
-calculations it affects to the text the browser updates.
+A component runs when it first appears. Change a value it shows, and Auwla
+updates that part of the page. You can see this with a button and a console log.
 
-## From a write to a DOM update
+## What changes when you click
 
 In this `.auwla` component, the quantity and unit price feed the total shown
 in the paragraph.
 
-```tsx
+```auwla
 export function OrderTotal() {
   console.log('OrderTotal setup');
 
@@ -27,67 +26,71 @@ export function OrderTotal() {
     <section>
       <h2>"Your order"</h2>
       <p>label</p>
-      <button onClick={addTwo}>"Add two"</button>
+      <button onClick=addTwo>"Add two"</button>
     </section>
   );
 }
 ```
 
-1. When the component appears, setup creates its state and builds the DOM.
-   The compiler can prepare the fixed markup, including the heading, ahead of
-   time. It connects the paragraph's text to `label`.
-2. The handler writes `quantity` twice in the same synchronous stretch. Each
-   write marks the affected work. The browser can apply their result together.
-3. `total` reads `quantity`, and `label` reads `total`, so the calculation moves
-   through that chain. With quantity now at `3`, the text binding gets `Total: 30`.
-4. The generated update writes the paragraph's text. The heading and button
-   keep their DOM nodes, and the setup log stays at one line for this mount.
+The page starts at `Total: 10`. Click **Add two**, and it goes straight to
+`Total: 30`. Auwla batches the two writes in the click handler. When the
+handler finishes, `quantity` is `3`, so `total` becomes `30` and `label`
+follows it. The heading and button stay in place, and `OrderTotal setup`
+still appears only once in the console.
 
-You can declare a mutable array with `const` or a derived value with `let`.
-The compiler follows reads and writes. See
-[State and derived values](./state-and-derived.md) for assignments, objects,
-and ordinary function calls in the calculation.
+Both `const` and `let` work with reactivity. For example, a `const` array can
+change when you call `push`, and a `let` can hold a value computed from another
+variable. See [State and derived values](./state-and-derived.md).
 
-## How a calculation is selected
+## What gets calculated again
 
-Each calculation has inputs. An initializer like `const result = search(query)`
-can run again when its inputs change. A calculation that uses the result then
-gets the updated value. The resulting change can reach text, an attribute, a
-branch, or another component's prop.
+In `const result = search(query)`, changing `query` runs `search` again. A
+list that shows `result` then shows the new matches. Typing into a separate
+input that the search never reads leaves those matches alone.
 
-The unit of work can be a statement or a group of statements. For example, a
-loop that builds a total can reset the accumulator and run again when a row
-changes. An unrelated input can update another binding without restarting that
-loop. See [the order example](./state-and-derived.md#statements-in-the-body-run-again).
+A `for` loop can do the same thing. If it adds up the rows in an order, changing
+a row's price makes the loop add them up again and the page shows the new total.
+See [the order example](./state-and-derived.md#statements-in-the-body-run-again).
 
-If a later handler assigns a derived `let`, that write becomes the source of
-its value. For the editable-copy pattern, see
+You can also give a derived `let` a value of your own. If a handler assigns a
+nickname to a display name that was computed from a first name, the page keeps
+showing the nickname when the first name changes. See
 [Changing a derived value](./state-and-derived.md#changing-a-derived-value).
 
 ## When the page updates
 
-Writes in one synchronous stretch are batched. At an `await`, Auwla lets the
-updates before the pause through. Changes after the promise resolves form a
-new stretch.
+A save button can show that work is underway while the request is pending.
+Here, `saveDraft` is a function the parent passes in.
 
-```ts
-async function save() {
-  status = 'Saving…';
-  await saveDraft();
-  status = 'Saved';
+```auwla
+export function SaveButton({ saveDraft }: { saveDraft: () => Promise<void> }) {
+  let status = 'Ready';
+
+  async function save() {
+    status = 'Saving…';
+    await saveDraft();
+    status = 'Saved';
+  }
+
+  return (
+    <section>
+      <button onClick=save>"Save draft"</button>
+      <p role="status">status</p>
+    </section>
+  );
 }
 ```
 
-`Saving…` reaches the DOM while the request is pending. `Saved` reaches it
-after the request succeeds. An [effect](./effects.md) is useful when something
-outside the rendered page, such as `localStorage` or a library, needs to
-follow a value as well.
+Click **Save draft** and the page shows `Saving…` while the request is pending.
+Auwla applies the first update when the handler pauses at `await`. When the
+request succeeds, the page shows `Saved`. If you also need to write to storage
+or update a chart library when a value changes, use an [effect](./effects.md).
 
 ## How a list keeps its rows
 
 In this example each row owns an input. Edit one input, then reverse the list.
 
-```tsx
+```auwla
 export function TaskList() {
   const tasks = [
     { id: 1, title: 'Write the guide' },
@@ -100,7 +103,7 @@ export function TaskList() {
 
   return (
     <section>
-      <button onClick={reverse}>"Reverse"</button>
+      <button onClick=reverse>"Reverse"</button>
       <ul>
         for (const task of tasks) {
           <li key={task.id}>
@@ -120,10 +123,10 @@ cleanup. See [Conditionals and lists](./conditionals-and-lists.md#lists).
 
 ## What waits for loaded data
 
-A ready value can feed both markup and another read. If the second read needs
-the first result, it starts after that input becomes available.
+The comments URL needs the article's slug. Auwla starts the comments request
+once the article arrives and provides that slug.
 
-```tsx
+```auwla
 export function Article() {
   const article = $fetch<{ title: string; slug: string }>('/api/article');
   const comments = $fetch<{ id: number }[]>(`/api/comments/${article.slug}`);
@@ -137,18 +140,18 @@ export function Article() {
 }
 ```
 
-The title can appear once the article is ready. The comment count waits for
-its own response. `Group` supplies the feedback for these waits, and `suspend`
-can wait for both values before revealing a section. See [Data](./data.md).
+The title can appear as soon as the article arrives. The comment count appears
+when the second request finishes. Use `Group pending` to show a loading message,
+or add `suspend` to show the title and count together. See [Data](./data.md).
 
-During [server rendering](./server-rendering.md), the server can settle these
-reads and send the HTML with their results. The browser can reuse the rendered
-nodes and the data that arrived with them.
+With [server rendering](./server-rendering.md), the server can send the page
+with the title and count already filled in. The browser can reuse that HTML
+and the data that arrived with it.
 
 ## Opaque code
 
-The compiler can follow calls and data it can see. When an external function
-can read or change an object, Auwla uses a conservative update path so the UI
-can reflect possible changes. That can do more work than a calculation with
-known inputs. For libraries that ship source for Auwla to compile, see
+When you pass a task to an external library that can change it, Auwla may have
+to check several values that read the task. With `task.done = true` in your
+own code, it can see exactly which field changed. For libraries that ship
+source for Auwla to compile, see
 [Publishing packages](./packages.md).

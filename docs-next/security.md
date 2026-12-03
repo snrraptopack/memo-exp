@@ -44,7 +44,7 @@ Input the schema refuses answers 400 and never reaches the function.
 
 ## What stays your job
 
-**HTML you insert yourself.** `innerHTML={html}` puts `html` into the page as HTML.
+**HTML you insert yourself.** `innerHTML=html` puts `html` into the page as HTML.
 Use it only with HTML you made or cleaned yourself, never with what a user typed.
 
 **Links and sources from user data.** Auwla doesn't check URLs. A

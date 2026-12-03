@@ -91,16 +91,16 @@ $forms(serverFunction): ServerFormSource<Result>
 `FormError` is `{ kind: 'parse', message, path? }` for schema problems, or
 `{ kind: 'submit', message, cause? }` when the action failed.
 
-A `ServerFormSource` can be bound as `<form action={form}>` and also exposes
+A `ServerFormSource` can be bound as `<form action=form>` and also exposes
 `values`, a read-only record of submitted text. Its SSR payload carries
 the fields the component reads.
 See [server-function forms](../server-functions.md#forms).
 
 ## `Group`
 
-```tsx
-<Group pending={Component} error={Component} suspend>
-  …
+```auwla
+<Group pending=Component error=Component suspend>
+  <Content />
 </Group>
 ```
 

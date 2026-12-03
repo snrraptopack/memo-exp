@@ -175,7 +175,7 @@ Pass a function to `ref` to set something up when the element is connected.
 The callback receives the element. Return a cleanup function to undo the setup
 when that element goes away or the ref is replaced.
 
-```tsx
+```auwla
 export function MeasuredPanel() {
   let open = true;
   let width = 0;
@@ -198,9 +198,9 @@ export function MeasuredPanel() {
 
   return (
     <section>
-      <button onClick={toggle}>"Toggle panel"</button>
+      <button onClick=toggle>"Toggle panel"</button>
       if (open) {
-        <div ref={observePanel}>"Panel width: {width}px"</div>
+        <div ref=observePanel>"Panel width: {width}px"</div>
       }
     </section>
   );
@@ -216,13 +216,13 @@ cleanup belong to that element itself.
 
 A component can take `ref` as a prop and put it on one of its elements:
 
-```tsx
+```auwla
 // TextField.auwla
 export function TextField({ label, ref }) {
   return (
     <label>
       <span>label</span>
-      <input ref={ref} />
+      <input ref=ref />
     </label>
   );
 }

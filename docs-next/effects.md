@@ -36,7 +36,7 @@ logs the new count. Auwla works out the dependencies from the code.
 
 Another common use is saving to storage:
 
-```tsx
+```auwla
 export function Notes() {
   let text = '';
 
@@ -53,7 +53,7 @@ export function Notes() {
     text = area.value;
   }
 
-  return <textarea value={text} onInput=updateText />;
+  return <textarea value=text onInput=updateText />;
 }
 ```
 
@@ -187,7 +187,7 @@ too. It belongs to the component that ran the helper.
 An effect runs again when something it **reads** changes. Changing a value isn't
 reading it, so an effect that counts doesn't trigger itself:
 
-```tsx
+```auwla
 export function SearchBox() {
   let query = '';
   let searches = 0;
@@ -205,7 +205,7 @@ export function SearchBox() {
 
   return (
     <section>
-      <input value={query} onInput=updateQuery />
+      <input value=query onInput=updateQuery />
       <p>"Searched {searches} times"</p>
     </section>
   );
@@ -246,12 +246,12 @@ $effect(() => {
 });
 ```
 
-```tsx
+```auwla
 // ThemeButton.auwla
 import { settings, toggleTheme } from './settings';
 
 export function ThemeButton() {
-  return <button onClick={toggleTheme}>"Theme: {settings.theme}"</button>;
+  return <button onClick=toggleTheme>"Theme: {settings.theme}"</button>;
 }
 ```
 

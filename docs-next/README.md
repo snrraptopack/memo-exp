@@ -6,7 +6,7 @@ the page updates when the values it reads change.
 You can write components in standard `.tsx` or in `.auwla`. We prefer `.auwla`
 and use it in these guides:
 
-```tsx
+```auwla
 export function Counter() {
   let count = 0;
   const doubled = count * 2;
@@ -120,8 +120,8 @@ components and helpers when you need to share them across apps.
 
 ### Further reading
 
-Follow a JavaScript write through the generated DOM update, review the current
-limits, or look up familiar patterns when moving from Next.js.
+See how a click changes what the page shows, review the current limits, or look
+up familiar patterns when moving from Next.js.
 
 - [How it works](./how-it-works.md)
 - [What Auwla doesn't do yet](./limits.md)

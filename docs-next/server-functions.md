@@ -136,11 +136,11 @@ export const createNote = define.function({
 });
 ```
 
-Use `<form action={createNote}>` for a native submission. For a form that
+Use `<form action=createNote>` for a native submission. For a form that
 submits in place once JavaScript loads, pass `createNote` directly to `$forms`
 and use its result as the action.
 
-```tsx
+```auwla
 import { createNote } from '#server-functions';
 
 export function NoteForm() {
@@ -149,10 +149,10 @@ export function NoteForm() {
     failure.kind === 'submit' && failure.data?.field === 'text');
 
   return (
-    <form action={form}>
+    <form action=form>
       <label>
         "Note"
-        <input name="text" value={form.values.text ?? ''} aria-invalid={refusedText} required />
+        <input name="text" value={form.values.text ?? ''} aria-invalid=refusedText required />
       </label>
       <button type="submit" disabled={form.pending}>
         form.pending ? "Saving…" : "Save note"
@@ -200,14 +200,14 @@ export const uploadPhoto = define.function({
 });
 ```
 
-```tsx
+```auwla
 import { uploadPhoto } from '#server-functions';
 
 export function PhotoForm() {
   const form = $forms(uploadPhoto);
 
   return (
-    <form action={form} enctype="multipart/form-data">
+    <form action=form enctype="multipart/form-data">
       <input name="caption" aria-label="Caption" />
       <input name="photo" aria-label="Photo" type="file" accept="image/*" required />
       <button type="submit" disabled={form.pending}>"Upload"</button>

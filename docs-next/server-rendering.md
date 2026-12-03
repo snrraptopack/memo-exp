@@ -54,7 +54,7 @@ each request. Those request-time pages wait for their data before answering.
 ## Forms before JavaScript loads
 
 A form rendered by `app.ssr()` can submit as soon as its HTML arrives. Both
-`action={createNote}` and `action={$forms(createNote)}` run the same server
+`action=createNote` and `action={$forms(createNote)}` run the same server
 function, including its middleware and input validation. See the full
 [`$forms(createNote)` example](./server-functions.md#forms).
 

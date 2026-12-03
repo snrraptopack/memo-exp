@@ -143,7 +143,7 @@ You can chain several: `color: black @.loading:gray @.error:red;`.
 
 Here the button changes a class on the card. The stylesheet sets both sizes.
 
-```tsx
+```auwla
 export function ProfileCard() {
   let expanded = false;
 
@@ -153,7 +153,7 @@ export function ProfileCard() {
 
   return (
     <section class={expanded ? 'profile-card expanded' : 'profile-card'}>
-      <button onClick={toggle} aria-expanded={expanded}>"Toggle details"</button>
+      <button onClick=toggle aria-expanded=expanded>"Toggle details"</button>
       if (expanded) {
         <p>"Email and preferences"</p>
       }

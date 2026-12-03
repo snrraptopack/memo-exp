@@ -364,7 +364,7 @@ export function UserCard({ url }: { url: string }) {
 `$fetch` with a method other than `GET` returns a promise. `await` it in your
 handler:
 
-```tsx
+```auwla
 type Todo = { id: number; title: string };
 
 export function Todos() {
@@ -390,7 +390,7 @@ export function Todos() {
           <li key={todo.id}>todo.title</li>
         }
       </ul>
-      <button onClick=add disabled={saving}>saving ? "Saving…" : "Add todo"</button>
+      <button onClick=add disabled=saving>saving ? "Saving…" : "Add todo"</button>
     </section>
   );
 }
@@ -485,7 +485,7 @@ response to confirm the change or runs the rollback if the request fails.
 Here a `GET` returns `{ likes }` for the current post. The `POST` returns the
 same shape with the saved count. The button shows the updated count immediately.
 
-```tsx
+```auwla
 import { Group } from '@auwla/data';
 import { optimistic } from '@auwla/utils';
 
@@ -524,7 +524,7 @@ export function LikeButton({ postId }: { postId: number }) {
   return (
     <Group pending={() => <p role="status">"Loading likes…"</p>}>
       <div suspend>
-        <button onClick={handleClick} disabled={saving}>"Like ({post.likes})"</button>
+        <button onClick=handleClick disabled=saving>"Like ({post.likes})"</button>
         if (failure) {
           <p role="alert">failure</p>
         }

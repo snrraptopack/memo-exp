@@ -106,7 +106,7 @@ An initializer can call a function. In `const matches = search(query)`, a
 change to `query` runs `search(query)` again. `search` can call other functions
 too.
 
-```tsx
+```auwla
 const cities = ['Accra', 'Kumasi', 'Cape Coast', 'Tamale'];
 
 function normalize(text: string) {
@@ -129,10 +129,10 @@ export function CitySearch() {
   return (
     <section>
       <label for="city-query">"City"</label>
-      <input id="city-query" value={query} onInput={updateQuery} />
+      <input id="city-query" value=query onInput=updateQuery />
       <ul>
         for (const city of matches) {
-          <li key={city}>city</li>
+          <li key=city>city</li>
         }
       </ul>
     </section>
@@ -220,7 +220,7 @@ A derived value follows its inputs until a handler, timer or callback assigns it
 From then on, it keeps what was assigned. This makes the common "editable copy"
 pattern work with no extra code:
 
-```tsx
+```auwla
 export function NameField({ saved }) {
   let draft = saved;
 
@@ -231,7 +231,7 @@ export function NameField({ saved }) {
 
   return (
     <label>
-      <input value={draft} onInput=updateDraft />
+      <input value=draft onInput=updateDraft />
       <span>"Draft: {draft}"</span>
     </label>
   );
@@ -244,7 +244,7 @@ even if the parent later passes a different `saved`.
 If you want the field to reset when the parent passes a new value, write to the
 prop itself instead of a copy:
 
-```tsx
+```auwla
 export function NameField({ name }) {
   function updateName(event: InputEvent) {
     const input = event.currentTarget as HTMLInputElement;
@@ -253,7 +253,7 @@ export function NameField({ name }) {
 
   return (
     <label>
-      <input value={name} onInput=updateName />
+      <input value=name onInput=updateName />
       <span>"Name: {name}"</span>
     </label>
   );
@@ -267,7 +267,7 @@ A prop you assign keeps your value only until the parent passes a different one.
 Change them in place. Methods like `push`, `splice`, `sort`, `Map.set` and
 `Set.add` all update the page:
 
-```tsx
+```auwla
 export function Votes() {
   const votes = new Map([
     ['Jollof', 0],
@@ -284,7 +284,7 @@ export function Votes() {
     <section>
       <ul>
         for (const [dish, count] of votes) {
-          <li key={dish}>"{dish}: {count}"</li>
+          <li key=dish>"{dish}: {count}"</li>
         }
       </ul>
       <p>"{voters.size} people voted"</p>
@@ -335,7 +335,7 @@ Sometimes you need what a value was at the start, for an undo button or a
 "you have unsaved changes" check. `$snapshot` reads a value once and never
 follows it:
 
-```tsx
+```auwla
 export function EditTitle() {
   let title = 'Quarterly report';
   const original = $snapshot(title);
@@ -352,7 +352,7 @@ export function EditTitle() {
 
   return (
     <section>
-      <input value={title} onInput=updateTitle />
+      <input value=title onInput=updateTitle />
       if (changed) {
         <button onClick=undo>"Undo changes"</button>
       }

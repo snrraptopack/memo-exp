@@ -9,7 +9,7 @@ views move, fade, and overlap.
 Wrap your route content in `<Transition>` and give it a `change` function.
 Mounting the wrapper makes it available to the router.
 
-```tsx
+```auwla
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { Home, About } from './pages.auwla';
 
@@ -24,7 +24,7 @@ export function App() {
         <a route-to="/">"Home"</a>
         <a route-to="/about">"About"</a>
       </nav>
-      <Transition name="page" change={page}>
+      <Transition name="page" change=page>
         <Home route="/" />
         <About route="/about" />
       </Transition>
@@ -85,7 +85,7 @@ prefer reduced motion see the normal route update.
 Wrap the part of the layout that changes. Have its `change` function return
 `undefined` outside the URLs it covers.
 
-```tsx
+```auwla
 function docsPage(location: TransitionLocation) {
   const path = location.pathname;
   if (path === '/docs' || path.startsWith('/docs/')) {
@@ -93,7 +93,7 @@ function docsPage(location: TransitionLocation) {
   }
 }
 
-<Transition name="docs-article" change={docsPage}>
+<Transition name="docs-article" change=docsPage>
   <DocArticle />
 </Transition>
 ```
@@ -109,7 +109,7 @@ Choose the names you want to capture with `names`, or leave it out to capture
 all mounted `<Transition>` regions. The example captures a notice when it
 appears or leaves.
 
-```tsx
+```auwla
 import { createTransition, Transition } from '@auwla/runtime/transition';
 
 export function SaveNotice() {
@@ -124,7 +124,7 @@ export function SaveNotice() {
 
   return (
     <section>
-      <button onClick={toggle}>"Toggle notice"</button>
+      <button onClick=toggle>"Toggle notice"</button>
       if (shown) {
         <Transition name="saved-notice">
           <p>"Saved"</p>

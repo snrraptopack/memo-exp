@@ -50,7 +50,7 @@ If you want to put two values on one line where JavaScript might join them, put 
 
 ## Attributes
 
-```tsx
+```auwla
 export function Card() {
   let size = 'large';
   let selected = false;
@@ -63,16 +63,16 @@ export function Card() {
     <article
       class="card {size}"
       aria-selected=(selected ? 'true' : 'false')
-      data-size={size}
+      data-size=size
     >
-      <button onClick={toggle}>"Select"</button>
+      <button onClick=toggle>"Select"</button>
     </article>
   );
 }
 ```
 
-Use JSX braces for attribute expressions. `.auwla` also supports shorthand
-for names and other expressions.
+In `.auwla`, use a bare name for a single variable or function. Use JSX braces
+or parentheses for a longer expression. In standard `.tsx`, use JSX braces.
 
 | Form | Example | Use it for |
 | --- | --- | --- |
@@ -182,13 +182,13 @@ The loop works with anything you can iterate: arrays, `Set`, `Map`,
 
 `.map()` still works if you prefer it:
 
-```tsx
+```auwla
 export function Tags() {
   const tags = new Set(['news', 'sport']);
 
   return (
     <ul>
-      [...tags].map(tag => <li key={tag}>tag</li>)
+      [...tags].map(tag => <li key=tag>tag</li>)
     </ul>
   );
 }

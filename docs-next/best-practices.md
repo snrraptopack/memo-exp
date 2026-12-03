@@ -7,6 +7,39 @@ Most of these come from one idea: Auwla is not React. Variables are state, objec
 can be changed in place, and computed values stay up to date on their own. Code
 that works around those things still runs, but it's longer than it needs to be.
 
+## Rules for your `AGENTS.md`
+
+Copy this block into an Auwla app's `AGENTS.md`.
+
+```markdown
+## Writing Auwla code
+
+1. Use ordinary `let` and `const`. Update objects and arrays in place when
+   changing their contents.
+2. Declare derived values as calculations. Use `$effect` for work outside the
+   rendered page, such as storage or a chart library.
+3. In `.auwla`, quote literal text, write child values bare, and use bare names
+   for single-name attributes such as `onClick=save`.
+4. Use `if` and `for` directly in `.auwla` markup. Give list rows stable keys
+   from the data.
+5. Keep reusable calculations, validation and parsing in `.ts` modules. Put
+   `<style>` blocks after the component code.
+6. Use `$fetch` for HTTP reads and `Group` for loading and error states. Use
+   `$forms` when a submission needs pending state or validation errors.
+7. Use `route-to` for internal route links and `navigate()` from code. Use
+   `href` for external URLs and same-page anchors.
+8. Prefer `define.function` in `server/functions/` for calls from the app. Put
+   reusable helpers in `server/helpers/`. Use custom routes for URLs that other
+   systems call.
+9. Use middleware for shared access checks. Put shared resources in
+   `server/services/` and explicitly export each `define.service` from its file.
+10. Use matching `live` and `updates` keys to keep reads up to date across
+    browsers. Use the live read's `refresh` when the server needs to check for
+    outside changes.
+```
+
+The sections below explain the rules with examples.
+
 ## State
 
 ### Use plain variables
@@ -168,8 +201,9 @@ See [Writing `.auwla` files](./auwla-files.md).
 <form onSubmit={save.submit}>
 ```
 
-A single name is written bare. Anything else, including `save.submit`, goes in
-`(...)` or `{...}`. See [Attributes](./auwla-files.md#attributes).
+In `.auwla`, write a single name bare and put expressions such as `save.submit`
+in `(...)` or `{...}`. Use JSX braces for names in standard `.tsx`.
+See [Attributes](./auwla-files.md#attributes).
 
 ### Give list rows a `key`
 
@@ -184,9 +218,9 @@ the list is reordered. See [Lists](./conditionals-and-lists.md#lists).
 
 ### Use `if` and `for` in markup
 
-```tsx
+```auwla
 // Don't
-<div>{loading ? <Spinner /> : error ? <Failed /> : <List items={items} />}</div>
+<div>{loading ? <Spinner /> : error ? <Failed /> : <List items=items />}</div>
 
 // Do
 <div>
@@ -195,7 +229,7 @@ the list is reordered. See [Lists](./conditionals-and-lists.md#lists).
   } else if (error) {
     <Failed />
   } else {
-    <List items={items} />
+    <List items=items />
   }
 </div>
 ```

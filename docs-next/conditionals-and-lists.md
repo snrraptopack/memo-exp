@@ -149,7 +149,7 @@ of rebuilding them.
 
 A row keeps its state when the list is reordered, because the key goes with it:
 
-```tsx
+```auwla
 type Song = { id: number; title: string };
 
 function SongRow({ song }: { song: Song }) {
@@ -185,7 +185,7 @@ export function Playlist() {
     <section>
       <ul>
         for (const song of songs) {
-          <SongRow key={song.id} song={song} />
+          <SongRow key={song.id} song=song />
         }
       </ul>
       <button onClick=shuffle>"Shuffle"</button>
@@ -266,7 +266,7 @@ A `key` also works outside lists. When the key changes, the component is
 removed and a new one is built in its place. Use it to reset a component when
 what it shows changes:
 
-```tsx
+```auwla
 function Composer({ contact }: { contact: string }) {
   let draft = '';
 
@@ -277,7 +277,7 @@ function Composer({ contact }: { contact: string }) {
 
   return (
     <div>
-      <input value={draft} onInput=updateDraft />
+      <input value=draft onInput=updateDraft />
       <p>"To {contact}: {draft}"</p>
     </div>
   );
@@ -293,7 +293,7 @@ export function Messages() {
   return (
     <section>
       <button onClick=switchToKofi>"Message Kofi"</button>
-      <Composer key={contact} contact={contact} />
+      <Composer key=contact contact=contact />
     </section>
   );
 }

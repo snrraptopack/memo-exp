@@ -414,7 +414,7 @@ the page. The Docs menu uses it to close a native `<details>` after the new
 article is ready. The pathname check leaves it open when a reader follows a
 heading link or changes a query on the same page.
 
-```tsx
+```auwla
 import { subscribeNavigation } from '@auwla/router';
 
 export function DocsMenu() {
@@ -430,7 +430,7 @@ export function DocsMenu() {
   });
 
   return (
-    <details ref={menu}>
+    <details ref=menu>
       <summary>"Documentation"</summary>
       <slot />
     </details>
@@ -534,7 +534,7 @@ A policy can be a function of `type`, the destination `url`, and whether a
 view `transition` started. This page group scrolls smoothly to the top after
 a link's animation and otherwise uses the usual restoration.
 
-```tsx
+```auwla
 import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
 
 function restoreScroll({ type, transition }: ScrollContext): ScrollDecision {
@@ -545,7 +545,7 @@ function restoreScroll({ type, transition }: ScrollContext): ScrollDecision {
   return 'default';
 }
 
-<ScrollRestoration policy={restoreScroll}>
+<ScrollRestoration policy=restoreScroll>
   <AppPages />
 </ScrollRestoration>
 ```
@@ -566,7 +566,7 @@ This policy puts the incoming page at the top for its transition, waits another
 250 ms, then scrolls to the position Auwla saved when you left. It uses the
 usual behavior for explicit heading links and visits without a transition.
 
-```tsx
+```auwla
 function restoreFromTop({ type, url, transition }: ScrollContext): ScrollDecision {
   if (!transition || url.hash || (type !== 'push' && type !== 'pop')) {
     return 'default';
@@ -576,7 +576,7 @@ function restoreFromTop({ type, url, transition }: ScrollContext): ScrollDecisio
   return { behavior: 'smooth', timing: 'after-transition', delay: 250 };
 }
 
-<ScrollRestoration policy={restoreFromTop}>
+<ScrollRestoration policy=restoreFromTop>
   <AppPages />
 </ScrollRestoration>
 ```

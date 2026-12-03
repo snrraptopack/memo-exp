@@ -88,7 +88,7 @@ snapshot. This component renders snapshots and broadcasts through one
 `onMessage` handler. Pass `send` to `$forms` so the form reads the fields,
 tracks the pending acknowledgement, and shows submission errors.
 
-```tsx
+```auwla
 // src/Chat.auwla
 import { joinChat } from '#server-functions';
 
@@ -128,7 +128,7 @@ export function Chat() {
       <p>"Connection: {connection.status}"</p>
       <ul>
         for (const [index, line] of lines.entries()) {
-          <li key={index}>line</li>
+          <li key=index>line</li>
         }
       </ul>
       <form ref=formElement onSubmit={form.submit}>

@@ -28,7 +28,7 @@ export function Receipt({ orderId, total }: ReceiptProps) {
 }
 ```
 
-```tsx
+```auwla
 // server/functions/orders.auwla
 import { page } from '@auwla/server';
 import { define } from '../define';
@@ -38,7 +38,7 @@ export const getReceipt = define.function({
   async get({ services }, orderId: string) {
     const order = await services.database.order(orderId);
 
-    return page(<Receipt orderId={orderId} total={order.total} />);
+    return page(<Receipt orderId=orderId total={order.total} />);
   },
 });
 ```

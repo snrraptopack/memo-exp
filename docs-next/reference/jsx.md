@@ -9,7 +9,7 @@ normal DOM attribute or property.
 | --- | --- | --- | --- |
 | `key` | Rows in a loop, or any element | Identifies a row in a list. Outside a list, a changing key rebuilds the element | [Lists](../conditionals-and-lists.md) |
 | `ref` | Elements, components that pass it on | Receives the element | [Refs](../refs.md) |
-| `leave` | The root element of a branch or a row | Animates the element before it's removed: a class it gets while leaving (`leave="closing"`), or a function returning a promise (`leave={fadeOut}`) | [Conditionals and lists](../conditionals-and-lists.md#animating-an-element-as-it-leaves) |
+| `leave` | The root element of a branch or a row | Animates the element before it's removed: a class it gets while leaving (`leave="closing"`), or a function returning a promise (`leave=fadeOut`) | [Conditionals and lists](../conditionals-and-lists.md#animating-an-element-as-it-leaves) |
 | `slot="name"` | Children of a component | Sends this child to the component's `<slot name="name">` | [Components](../components.md#named-slots) |
 | `suspend` | Elements and components inside a `Group` | Waits for all the data inside before showing | [Data](../data.md#what-shows-while-data-loads) |
 | `route="/path"` | Elements and components | Shows only at that path | [Routing](../routing.md) |

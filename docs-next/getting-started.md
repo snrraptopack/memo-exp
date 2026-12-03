@@ -133,7 +133,7 @@ export default defineConfig({
 
 ### `src/App.auwla`
 
-```tsx
+```auwla
 export function App() {
   let name = '';
 
@@ -146,7 +146,7 @@ export function App() {
     <main>
       <label>
         "Your name"
-        <input value={name} onInput=updateName />
+        <input value=name onInput=updateName />
       </label>
 
       if (name === '') {

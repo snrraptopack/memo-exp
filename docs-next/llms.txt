@@ -9,6 +9,8 @@ Important for code generation:
 - Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
 - Server functions are `define.function({ get | post, live, updates })` in `server/functions/`, imported in components from `#server-functions`. Return `error(body, { status })` for an expected failure.
 
+For an Auwla app, copy the ten [rules for your AGENTS.md](best-practices.md#rules-for-your-agentsmd) into the project's `AGENTS.md`.
+
 ## Docs
 
 - [Getting started](getting-started.md): create a project with `npm create auwla`, or set one up by hand.

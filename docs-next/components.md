@@ -70,7 +70,7 @@ export function QuantityPicker({ value, onChange }: QuantityPickerProps) {
 }
 ```
 
-```tsx
+```auwla
 // Shop.auwla
 import { QuantityPicker } from './QuantityPicker.auwla';
 
@@ -84,7 +84,7 @@ export function Shop() {
 
   return (
     <section>
-      <QuantityPicker value={quantity} onChange=setQuantity />
+      <QuantityPicker value=quantity onChange=setQuantity />
       <p>"Total: GH₵ {quantity * price}"</p>
     </section>
   );
@@ -266,7 +266,7 @@ export function Toolbar() {
 A component can use itself, which is handy for trees. Each copy keeps its own
 state:
 
-```tsx
+```auwla
 type Node = {
   name: string;
   children: Node[];
@@ -285,7 +285,7 @@ export function Tree({ node }: { node: Node }) {
       if (open && node.children.length > 0) {
         <ul>
           for (const child of node.children) {
-            <Tree key={child.name} node={child} />
+            <Tree key={child.name} node=child />
           }
         </ul>
       }

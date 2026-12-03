@@ -59,7 +59,7 @@ The page calls `getNotes()` once and renders its value. The form calls
 `addNote(text)` when you submit. This is the starter's `src/App.auwla` flow
 with the styling left in the starter.
 
-```tsx
+```auwla
 // src/App.auwla
 import { addNote, getNotes } from '#server-functions';
 
@@ -81,7 +81,7 @@ export function App() {
     <main>
       <h1>"Notes"</h1>
       <form onSubmit={form.submit}>
-        <input aria-label="New note" maxlength={200} value={text} onInput={updateText} />
+        <input aria-label="New note" maxlength={200} value=text onInput=updateText />
         <button type="submit" disabled={form.pending}>"Add"</button>
       </form>
 
@@ -297,7 +297,7 @@ npm install @auwla/utils
 The app uses the same `getNotes` and `addNote` functions. The service assigns
 positive IDs, so the browser can use a negative ID for each temporary row.
 
-```tsx
+```auwla
 // src/App.auwla
 import { Group } from '@auwla/data';
 import { optimistic } from '@auwla/utils';
@@ -358,9 +358,9 @@ export function App() {
     <Group pending={() => <p role="status">"Loading notes…"</p>}>
       <main suspend>
         <h1>"Notes"</h1>
-        <form onSubmit={submit}>
+        <form onSubmit=submit>
           <input name="note" aria-label="New note" required />
-          <button type="submit" disabled={saving}>"Add note"</button>
+          <button type="submit" disabled=saving>"Add note"</button>
         </form>
         if (failure) {
           <p role="alert">failure</p>
