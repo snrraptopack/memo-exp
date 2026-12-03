@@ -199,8 +199,12 @@ export function buildReport(input: ReportInput): BuildReport {
   };
 }
 
-/** `./App.aw.tsx` → `./App.tsx`, `./App.aw.auwla` → `./App.auwla`: the module a companion belongs to. */
-const COMPANION = /\.aw(\.[^./]+)$/;
+/**
+ * `./App.aw.tsx` → `./App.tsx`, `./App.aw.auwla` → `./App.auwla`: the module a companion belongs
+ * to. A route module (`./Pages.aw-Board.tsx`, `features/routes/route-modules.ts`) counts with the
+ * module it copies too.
+ */
+const COMPANION = /\.aw(?:-[\w$]+)?(\.[^./]+)$/;
 
 /** Each authored module's output and shipped bytes, its companion's added in. */
 function emittedModules(project: ReportInput['project'], shipped: readonly ModuleShare[]): EmittedModule[] {

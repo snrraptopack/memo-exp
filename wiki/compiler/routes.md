@@ -57,6 +57,8 @@ route region gets the same tracking, adoption and delivery as any conditional:
 | `features/routes/routes.test.ts` | Output shape and every compile error, routes and `$routed` |
 | `features/routes/routed.dom.test.ts` | Sources made inside a preparation are settled before it caches or returns them |
 | `features/routes/split.ts` | Lazy route chunks: which imports load with their routes (`planRouteSplits`), and the printed importer's swap (`splitRouteImports`) |
+| `features/routes/route-modules.ts` | Route modules: a module of several route pages printed once per page (`planRouteModules`, `routeModuleTrees`); what several pages share goes to one shared copy, and an unused import stays when its module does something as it loads |
+| `features/routes/load-effects.ts`, `load-effects.test.ts` | What modules do as they load (`loadEffects`): which imports a route module's copy may leave out, and the modules and stylesheets it imports in their place (`droppableImports`) |
 | `features/routes/split.test.ts` | Which imports split and which stay, and the loader each table entry gets |
 | `optimize/route-regions.ts`, `route-regions.test.ts` | A component's region, `{$routeRegion(id) && <X key=…/>}`, shown as one value slot instead of a conditional: `routeRegion` gives an id or null, so the falsy branch writes nothing and the selector never waits. About 65 lines per route became about 15 (2026-11-20). An element's region keeps its conditional, whose branch clones a template. Per navigation it does no more work: one computation instead of two, no region anchors. A region reads `routeRegion(id)` twice (to choose, and as the key); `router/src/region-identity.ts` works each identity out once per matches array, so the second read is a map lookup; a query or hash change keeps the published matches array (`runtime.ts`, `sameMatchesAndTable`), so no region works it out again. The component's props are the site's `whileShown` inputs: an unmatched region skips their changes, as the conditional's selector did (before that, a prop change in an app with 11 routes re-ran all 11, 1.26x slower in `bench/navigation`). Timed against the same build without the pass (`optimize: { skip: ['route-regions'] }`) by `bench/navigation`: faster to mount and navigate, equal elsewhere |
 | `tests/cases/routes.test.ts` | Behaviour compared with the reference's own lowering (`tests/reference/routes.ts`) |
@@ -282,6 +284,162 @@ The harness's delivered run now renders from a server build (`routedEnvironment:
 application's server does, and prepares the request's route before rendering
 (`tests/harness/run.ts`). It had loaded the browser's build twice, which shared one router, so its
 "server" render read the browser copy's lazy component.
+
+## Route modules
+
+A bundler splits chunks at modules, never inside one. So a module exporting several route pages
+loaded all of them with any one: Triaxis's `DeskRoutes.auwla` holds `/desk`, `/desk/drafts`,
+`/desk/analyses/:id` and `/desk/payments`, and opening `/desk` downloaded the analysis editor.
+In a production browser build such a module is printed once more per page
+(`features/routes/route-modules.ts`, 2026-12-03), each copy with its page and only what it uses:
+
+```text
+./src/desk/DeskRoutes.aw-AnalystDesk.auwla     AnalystDesk, AnalysesBoard's import, the shared helpers
+./src/desk/DeskRoutes.aw-PaymentsPage.auwla    PaymentsPage, PaymentsBoard's import, …
+moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) =>
+  $registerRouteComponent("./src/desk/DeskRoutes.auwla#AnalystDesk", m["AnalystDesk"]))
+```
+
+- **The key stays the module's own.** The server renders the module as written and names its
+  pages by the same key, so its stylesheet links (`routeComponents`, now the copy's path) and
+  the page's takeover agree. A page's stylesheets are those its copy imports
+  (`project/stylesheets.ts`, `withRouteModules`): the copy is read from its output, its
+  specifiers resolved as in the module the key names, and that module counts as loading only as
+  its copies (review 2026-12-03: `routeStylesheets` had come out empty).
+- **The module's own lazy routes are split first** (`compile-program.ts`, review 2026-12-03). A
+  page that shows a nested lazy route reads it through the router (`split.ts`). Split after
+  copying, the copy had already dropped the router's reader as unread and then called it, so
+  `/edit/nested` threw; the other pages' copies kept the nested route's module as a bare import
+  and ran it early.
+- **Only where copying changes nothing a program sees** (`planRouteModules`): the build is a
+  browser's and not a dev build (hot replacement swaps modules by path); two or more of the
+  module's exports are split pages; nothing but their route loaders imports it; and its top level
+  only declares. That means imports, functions, types, `const` holding a primitive or a function,
+  and its stylesheet. A module-level `let`, an object, a call, or any statement that runs on load
+  would run once per copy, so such a module stays whole. So does one that assigns a top-level
+  name anywhere (`common = other` in a page, review 2026-12-03). The shared copy's names reach
+  the pages as read-only imports, and a page holding its own would change only its own, where
+  the module had one binding every page saw change. A module that names the global `eval` at all
+  stays whole too: `eval(…)`, `(eval)(…)` and `(eval as typeof eval)(…)` are direct calls whose
+  code can read any of the module's names, and a copy keeps only those it sees read (review
+  2026-12-03).
+- **What a copy keeps** (`routeModuleTrees`, on the compiled module after linking): its export, and
+  every top-level declaration it reaches. A statement that only does something stays when every
+  declaration it names stays: `defineComponent(Page, …)` goes with its page. A routed
+  preparation's registration names none, so every copy keeps every one; registering twice stores
+  the same definition. One with no names (a stylesheet) stays. Each tree is printed from its own
+  copy: printing changes nodes in place, and a specifier resolved for one copy was already
+  relative for the next, which then skipped the `#server-functions` rewrite.
+- **One function, one object** (review, 2026-12-03). Every page used to hold its own copy of a
+  helper both used. A registry or cache keyed by the function then saw two objects where the
+  module gave one. Now a function or class that two pages reach goes, with what it reaches, to
+  the module's shared copy, `DeskRoutes.aw-0shared.auwla`. That copy exports what the pages
+  read, and they import it. The name starts with a digit, so no export can take it. A page that
+  another page renders is shared the same way, and its own copy re-exports it. Without shared
+  functions there is no shared copy. If a shared page is a default export, a copy can't import
+  it back by name, so each page's module re-exports the page from the whole module.
+- **What loads first** (review, 2026-12-03). A copy used to drop an in-program import its page
+  reads nothing from. If `./Init` registered something as it loaded, `/board` then rendered
+  before it ran. Now a copy drops such an import only when the module only declares, and imports
+  in its place what loading it did, in the order it ran (`load-effects.ts`): each module beneath
+  it that does something and each stylesheet, passing through the modules that only
+  declare. A module's imports run depth first, in the order it names them, before its own top
+  level, so leaving out top levels that do nothing leaves what runs, and its order, as it was.
+  - A module only declares when computing its values runs no code: literals; its own names and
+    imports; objects and arrays of such values; functions; `&&`, `||`, `?:`, `===`; `undefined`,
+    `NaN` and `Infinity`.
+  - No call counts, not even of a built-in (review 2026-12-03). A program or a polyfill may
+    replace `Intl.DateTimeFormat` while it runs, so the compiler's own proves nothing, and the
+    bundler keeps `new Intl.*(…)`, `Object.freeze(…)` and `Math.PI * 2` as effects too (checked
+    with rolldown). An earlier rule ran the built-in in the compiler, which ran whatever the
+    build's host had put there.
+  - A property read may run a getter, a spread an iterator or getters, and `+`, `` `${x}` `` or
+    `-x` an object's `valueOf` or `toString`. None counts, except on literals (review 2026-12-03:
+    `const flag = config.flag` ran a getter on load). Nor does a destructuring declaration
+    (`const { flag } = config`, `const [a] = list`).
+  - No name may be read before it holds a value: `const a = b; const b = 1;` throws (`readyBefore`),
+    and so may an import on an import cycle, whose module may not have run yet. The modules of a
+    cycle are passed through only together, when each only declares and none reads an import as it
+    loads; otherwise the copy imports the one it reached, which runs the cycle as it did (review
+    2026-12-03: a two-module cycle threw a `ReferenceError` before, and loaded once split).
+  - Stylesheets come along (review 2026-12-03): opening `/board` first showed black text, and red
+    after visiting `/edit`, because the copy left out a module whose only effect was `form.css`.
+    Each page now links the global stylesheets of every module its copy leaves out.
+  - A class only declares when `extends` names a class declared above and nothing is decorated:
+    `class Tool extends Base {}` reads `Base.prototype`, which ran a proxy's getter on load when
+    `Base` was imported (review 2026-12-03).
+  - A copy moves an import when the compiler resolved its module or the project host confirmed
+    its stylesheet path. The project asks the host about the stylesheet from its original
+    importer and verifies the file (`project/collect.ts`). The copy uses the resolved path, which
+    can differ from the authored specifier. If the host leaves the stylesheet unresolved or
+    returns a virtual module, the copy imports the original module so the bundler sees the
+    original importer. A stylesheet extension alone cannot establish where an import points.
+    `#server-functions` and the aliases `resolveImport` maps to program modules still use the
+    resolved module path.
+  - Each import keeps its attributes. A JSON module the compiler doesn't resolve stays with its
+    module, which keeps its `with { type: 'json' }`: moved without it, it failed with
+    `ERR_IMPORT_ATTRIBUTE_MISSING` (review 2026-12-03).
+  - `using` and `await using` dispose of their value as the module finishes loading, so they
+    count as doing something (review 2026-12-03). A module with `import defer` or `import source`
+    does too, since a bare import in its place would run the module now; a copy reading nothing
+    of such an import drops it.
+  - An import whose names nothing reads as a value is the build's to decide: TypeScript erases
+    it, unless `verbatimModuleSyntax` keeps it, and the compiler doesn't know which (review
+    2026-12-03: split, a page ran an initializer the unsplit build erased, and under
+    `verbatimModuleSyntax` dropped one it ran). A copy keeps such an import of its module as
+    written, so the build makes the same choice, and passes through a module holding one only
+    when what it imports does nothing either way (`buildDecides`). Checked in production builds
+    under both settings (`packages/vite/tests/next-plugin.test.ts`). Its cost falls only on an
+    unread import of a module that does something, which linters flag.
+  - An `@auwla/…` import is left out only when its package declares it free of side effects
+    (`"sideEffects"`, which the bundler follows too): `@auwla/runtime/hydrate` installs the
+    hydration runtime, and a split route skipped it when the rule was the `@auwla/` prefix (review
+    2026-12-03). `load-effects.test.ts` checks `frameworkQuiet` against every package's exports.
+  - A path is written from the copy, however far up it lies: a workspace's sibling package's
+    `../business/src/global.css` was printed as written, one folder short, and the build failed
+    (review 2026-12-03, `specifierFrom`).
+  - A pure barrel adds nothing, by its contract.
+
+  Measured on Triaxis (2026-12-03): `/desk`, `/desk/drafts` and `/desk/payments` grew from 86, 83
+  and 81 kB to 113–115 kB. `AnalysesBoard` and `AnalysisEditor` make an `Intl.DateTimeFormat` at
+  their top level, so every desk page loads both, which the module unsplit did too. Other routes
+  are within 1 kB.
+
+  A re-export a page keeps (`export { Board } from './Board'`) stays among the imports, where it
+  was: printed after them, `./Init` named below it ran first (review 2026-12-03). A nameless
+  import of a module an earlier nameless import already loads goes (`addImports`): the
+  compiler's own import of a module (`_read_format`) and the author's would each go bare. An
+  import with names doesn't count, since the build may erase it: after `import { unused } from
+  './Init'`, dropping `import './Init'` lost the initializer (review 2026-12-03).
+
+  Any other unused import stays without names, where it was, and so does a re-export a page
+  doesn't keep: `export { marker } from './Init'` ran `./Init` with the module whatever a page
+  used (`reexportedModule`, review 2026-12-03). A package's import follows the same rule: a copy
+  keeps the names it reads, or none, and the package still loads first. An earlier rule kept an
+  import it guessed was a package's whole, from the specifier, so an alias (`~/Table`) loaded the
+  other pages' components in every copy (review 2026-12-03). An import the module never read as
+  a value is dropped, since a TypeScript build drops it anyway. For the same reason a copy that
+  reads only a type of an import (`(): Shape`) keeps it without names: `import { Shape } from
+  './Init'` alone would be erased with the types, and `./Init` would no longer run first
+  (`valueNames`, found in review 2026-12-03). On Triaxis the shared copies are 0.4–0.7 kB.
+- **Measured on Triaxis** (gzipped JavaScript a visitor downloads, first page included):
+
+  | Route | Before | After |
+  | --- | --- | --- |
+  | `/desk` | 116.2 kB | 85.2 kB |
+  | `/desk/drafts` | 116.2 kB | 82.4 kB |
+  | `/desk/payments` | 116.2 kB | 81.2 kB |
+  | `/desk/analyses/:id` | 116.2 kB | 106.7 kB |
+  | `/pricing` | 113.2 kB | 84.2 kB |
+  | `/sign-in` | 113.2 kB | 89.5 kB |
+
+  The first page grew 0.6 kB: the table's loaders name more chunks, each with its own preload list.
+- Tests: `route-modules.test.ts` (the copies); `load-effects.test.ts` (which modules do nothing
+  as they load); `tests/cases/routes.lazy.test.ts` ("pages of one module each load
+  their own copy of it", server-rendered and taken over too; "… keep what loads first and one
+  object per function", which runs the copies); `server/application.test.ts` (each copy imports its
+  own facades); a Vite build's chunks and stylesheet
+  links (`packages/vite/tests/next-plugin.test.ts`); the command line's report (`cli.test.ts`).
 
 ## Base path
 

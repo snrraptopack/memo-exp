@@ -56,6 +56,15 @@ export interface CompileModulesOptions {
    * Return `false` for a module outside the compiled set, or `undefined` to use the default.
    */
   readonly resolveImport?: (specifier: string, importer: string) => string | false | undefined;
+  /** The confirmed project path of a stylesheet, when the host can name it from another module. */
+  readonly resolveStylesheet?: (specifier: string, importer: string) => string | undefined;
+  /**
+   * Modules of `export { … } from '…'` only, whose modules set up as they load only what their
+   * own exports use, such as an application's `#server-functions` (`server/application.ts`). An
+   * import from one is printed as imports from the modules it re-exports, so a bundler loads only
+   * what the importer names (`link/specifiers.ts`). Default: none.
+   */
+  readonly pureBarrels?: readonly string[];
   /**
    * Also give each module's source map, back to the text the caller gave
    * (`compileModulesDetailed`, `createProject`). Default false: printing a map costs time.

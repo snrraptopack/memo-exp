@@ -38,6 +38,11 @@ export interface RouteSplit {
   readonly key: string;
   /** The route elements that show it; each one's table entries load it. */
   readonly templates: readonly RouteTemplate[];
+  /**
+   * The module its loader imports, when the target is printed once per route page
+   * (`route-modules.ts`). Without it, the loader imports the target.
+   */
+  readonly loadPath?: string;
 }
 
 /** What the printed importer needs: `local` becomes `reader(key)`, and its import goes. */

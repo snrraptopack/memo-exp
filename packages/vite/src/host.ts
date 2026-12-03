@@ -4,8 +4,8 @@
  * aliases, `@/lib/x`) resolved by Vite.
  */
 import { isAbsolute, join, relative } from 'node:path';
-import { fileSystemHost, isSourcePath, projectPath, type ProjectHost, type SourceLanguage } from '@auwla/compiler';
-import { longPath } from './paths';
+import { fileSystemHost, isSourcePath, isStylesheetPath, projectPath, type ProjectHost, type SourceLanguage } from '@auwla/compiler';
+import { longPath, normalizeFile } from './paths';
 
 /** Vite's resolution of `specifier` from the file `importer`: an id, or null when it finds none. */
 export type ViteResolver = (specifier: string, importer: string) => Promise<string | null>;
@@ -25,6 +25,21 @@ export function viteHost(
   return {
     ...files,
     async resolve(specifier, importer) {
+      if (isStylesheetPath(specifier) && !isSourcePath(specifier, languages)) {
+        const resolve = resolver();
+        if (resolve === null) {
+          return false;
+        }
+        const id = await resolve(specifier, normalizeFile(join(root, importer)));
+        if (id === null || !isAbsolute(id) || /[?#\0]/.test(id)) {
+          return false;
+        }
+        if (!isStylesheetPath(id)) {
+          return compiledPath(root, id, languages, cacheDir);
+        }
+        const file = longPath(id);
+        return isAbsolute(relative(root, file)) ? false : projectPath(root, file);
+      }
       // A relative import follows the compiler's rule, which also finds generated modules.
       if (specifier.startsWith('.')) return undefined;
       // A native package resolves by the project's own rule, as under every other tool.

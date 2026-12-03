@@ -26,9 +26,11 @@ import { emitNamespaceReads, markNamespaceReads } from './link/open-namespaces';
 import { emitCapturedValues } from './link/captured-dom';
 import { withRequestOwnedState } from './features/state/request-dom';
 import { lowerFetchImport, markExplicitFetches } from './features/sources/delivery';
-import { resolveSpecifiers } from './link/specifiers';
+import { barrelExports, resolveSpecifiers, type BarrelExport, type Barrels } from './link/specifiers';
 import { addHotRuntime, hotModule, type HotModule } from './features/hot';
-import { splitRouteImports } from './features/routes';
+import { reexportTree, routeModuleTrees, splitRouteImports, type RouteModule } from './features/routes';
+import { copy } from './core/emit/copy';
+import { relativeModule } from './core/resolve/imports';
 import { stylesheetResolver } from './core/assets/stylesheets';
 
 const NO_COMPONENTS: HotModule = { definesComponents: false, accepts: false };
@@ -128,7 +130,7 @@ export function compileProgram(
 }
 
 function compileAnalyzed(
-  { resolved, graph, routeSplits }: ReturnType<typeof analyzeFrontend>,
+  { resolved, graph, routeSplits, routeModules }: ReturnType<typeof analyzeFrontend>,
   options: CompileModulesOptions,
 ): { output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved } {
   const general = planCapturedValues(planModules(graph, graph.queries, graph.components), resolved);
@@ -154,17 +156,32 @@ function compileAnalyzed(
     emitNamespaceReads(plans, emitted, resolved, options);
   }
 
-  const linked = linkModuleNamespaces(plans, emitted, options);
+  const linked = new Map(linkModuleNamespaces(plans, emitted, options));
+  // A module printed once per route page has its own lazy routes split first, so each copy keeps
+  // what its page reads after the split: the router's reader where a page shows a nested lazy
+  // route, and no import of that route's module where a page doesn't (`route-modules.ts`).
+  const splitFirst = new Set<string>();
+  for (const { source } of routeModules.values()) {
+    const splits = routeSplits.get(source);
+    const printed = linked.get(source);
+    if (splits === undefined || printed === undefined || splitFirst.has(source)) continue;
+    splitRouteImports(printed.tree, splits);
+    splitFirst.add(source);
+  }
+  const routeModuleSources = printRouteModules(linked, routeModules);
   const output: Record<string, string> = {};
   const maps: Record<string, SourceMap> | undefined = options.sourceMaps === true ? {} : undefined;
   const known = new Set(plans.map((plan) => plan.module.path));
+  const barrels = pureBarrels(linked, known, options);
   const hot = options.hot === true ? new Map(plans.map((plan) => [plan.module.path, hotModule(plan)])) : null;
   for (const [path, emitted] of linked) {
     lowerFetchImport(emitted.tree, emitted.module.module, options);
     markExplicitFetches(emitted.tree);
     const module = emitted.module;
-    resolveSpecifiers(emitted.tree, module.path, known, options);
-    const splits = routeSplits.get(path);
+    resolveSpecifiers(emitted.tree, module.path, known, options, barrels);
+    // A route module's copy drops the imports its source drops, unless they went before copying.
+    const source = routeModuleSources.get(path) ?? path;
+    const splits = splitFirst.has(source) ? undefined : routeSplits.get(source);
     if (splits !== undefined) {
       splitRouteImports(emitted.tree, splits);
     }
@@ -184,4 +201,54 @@ function compileAnalyzed(
   }
 
   return { output, ...(maps === undefined ? {} : { maps }), resolved };
+}
+
+/**
+ * A module of several route pages is printed once more per page, each copy with its page and what
+ * it uses, and once more for what several pages share (`features/routes/route-modules.ts`).
+ * Copied before printing changes the tree. When it can't be split, each page's module re-exports
+ * the page from the module, which then loads whole. Gives each printed path's source module.
+ */
+function printRouteModules(
+  linked: Map<string, EmittedModule>,
+  routeModules: ReadonlyMap<string, RouteModule>,
+): ReadonlyMap<string, string> {
+  const sources = new Map<string, string>();
+  const bySource = new Map<string, [string, RouteModule][]>();
+  for (const entry of routeModules) bySource.set(entry[1].source, [...bySource.get(entry[1].source) ?? [], entry]);
+
+  for (const [source, pages] of bySource) {
+    const printed = linked.get(source);
+    if (printed === undefined) continue;
+    const { sharedPath, droppable } = pages[0]![1];
+    const trees = routeModuleTrees(printed.tree, pages.map(([, page]) => page.exportName), relativeModule(source, sharedPath, true), droppable);
+    // The trees share the module's nodes, and printing changes nodes in place (a specifier
+    // resolved for one would be resolved already for the next): each is printed from its own copy.
+    for (const [path, { exportName }] of pages) {
+      const page = trees?.pages.get(exportName);
+      const tree = page === undefined ? reexportTree(printed.tree, exportName, relativeModule(path, source, true)) : copy(page);
+      linked.set(path, { module: printed.module, tree });
+      sources.set(path, source);
+    }
+    if (trees?.shared != null) {
+      linked.set(sharedPath, { module: printed.module, tree: copy(trees.shared) });
+      sources.set(sharedPath, source);
+    }
+  }
+  return sources;
+}
+
+/** Each pure barrel's names (`options.pureBarrels`), read before any tree is printed. */
+function pureBarrels(
+  linked: ReadonlyMap<string, { readonly tree: Extract<Node, { type: 'Program' }> }>,
+  known: ReadonlySet<string>,
+  options: CompileModulesOptions,
+): Barrels {
+  const barrels = new Map<string, ReadonlyMap<string, BarrelExport>>();
+  for (const path of options.pureBarrels ?? []) {
+    const tree = linked.get(path)?.tree;
+    const names = tree === undefined ? null : barrelExports(tree, path, known);
+    if (names !== null) barrels.set(path, names);
+  }
+  return barrels;
 }

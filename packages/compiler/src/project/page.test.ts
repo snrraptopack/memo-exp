@@ -46,6 +46,42 @@ describe('the build-time page', () => {
     expect(build.stylesheets).toEqual(['./src/base.css', './src/home.css', './src/detail.css']);
   });
 
+  it("lists each page's stylesheets when one module holds several route pages, printed once per page", async () => {
+    const build = await built({
+      './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './src/App.tsx': `import { Board, Editor } from './Pages';\nexport function App() { return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>; }\n`,
+      './src/Pages.tsx': `import './pages.css';\nimport { Table } from './Table';\nimport { Form } from './Form';\n`
+        + `export function Board() { return <section><Table /></section>; }\nexport function Editor() { return <section><Form /></section>; }\n`,
+      './src/Table.tsx': `import './table.css';\nexport function Table() { return <table>Rows</table>; }\n`,
+      './src/Form.tsx': `import './form.css';\nexport function Form() { return <form>Fields</form>; }\n`,
+    }, 'client');
+    expect(build.routeComponents).toEqual({ './src/Pages.tsx#Board': './src/Pages.aw-Board.tsx', './src/Pages.tsx#Editor': './src/Pages.aw-Editor.tsx' });
+    // A copy leaving `./Form` out still imports `form.css`: a global stylesheet styled every page
+    // of the module, and a page must look the same whichever route a visitor opened first.
+    expect(build.routeStylesheets).toEqual({
+      './src/Pages.tsx#Board': ['./src/pages.css', './src/table.css', './src/form.css'],
+      './src/Pages.tsx#Editor': ['./src/pages.css', './src/table.css', './src/form.css'],
+    });
+  });
+
+  it("finds a page's stylesheets through an import by alias, which its copy prints as a relative one", async () => {
+    const files = {
+      './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './src/App.tsx': `import { Board, Editor } from './Pages';\nexport function App() { return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>; }\n`,
+      './src/Pages.tsx': `import { Table } from '~/Table';\nimport { Form } from '~/Form';\n`
+        + `export function Board() { return <section><Table /></section>; }\nexport function Editor() { return <section><Form /></section>; }\n`,
+      './src/Table.tsx': `import './table.css';\nexport function Table() { return <table>Rows</table>; }\n`,
+      './src/Form.tsx': `import './form.css';\nexport function Form() { return <form>Fields</form>; }\n`,
+    };
+    const host = { ...memoryHost(files), resolve: (specifier: string) => specifier.startsWith('~/') ? `./src/${specifier.slice(2)}.tsx` : undefined };
+    const build = await createProject({ entries: ['./src/main.ts'], host, routedEnvironment: 'client' }).build();
+    if (!build.ok) throw build.error;
+    expect(build.routeStylesheets).toEqual({
+      './src/Pages.tsx#Board': ['./src/table.css', './src/form.css'],
+      './src/Pages.tsx#Editor': ['./src/table.css', './src/form.css'],
+    });
+  });
+
   it('writes a page that cannot change into its HTML, with no script and its stylesheets linked', async () => {
     const build = await built(STATIC_APP);
     expect(build.initialRender.kind).toBe('html');

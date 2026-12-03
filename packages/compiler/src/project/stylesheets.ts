@@ -7,7 +7,7 @@
  * still needs that CSS, so it gets a `<link>` for each, in the same order (`page.ts`).
  */
 import { importCandidates, isStylesheet } from '../core/resolve/imports';
-import type { CollectedModule } from './collect';
+import { importSpecifiers, type CollectedModule } from './collect';
 
 /** Whether a project path names a stylesheet. */
 export function isStylesheetPath(path: string): boolean {
@@ -36,8 +36,8 @@ export function stylesheetsOf(
         visit(target);
         continue;
       }
-      // A relative import of a stylesheet: the first candidate is the specifier itself.
-      const stylesheet = importCandidates(specifier, path)?.[0];
+      // Generated paths and hosts without asset resolution can still name CSS relative to the module.
+      const stylesheet = module.stylesheets?.get(specifier) ?? importCandidates(specifier, path)?.[0];
       if (stylesheet !== undefined && isStylesheetPath(stylesheet) && !seen.has(stylesheet)) {
         seen.add(stylesheet);
         stylesheets.push(stylesheet);
@@ -58,12 +58,16 @@ export function stylesheetsOf(
  */
 export function routeStylesheetsOf(
   entries: readonly string[],
-  modules: ReadonlyMap<string, CollectedModule>,
+  collected: ReadonlyMap<string, CollectedModule>,
   routeComponents: Readonly<Record<string, string>> | undefined,
+  output: Readonly<Record<string, string>> = {},
 ): Record<string, string[]> | undefined {
   if (routeComponents === undefined) return undefined;
+  const modules = withRouteModules(collected, routeComponents, output);
   const lazy = new Set(Object.values(routeComponents));
-  const eager = new Set(stylesheetsOf(entries, modules, lazy));
+  // The program as written imports a module of route pages, which loads only as its pages' copies.
+  const sources = Object.keys(routeComponents).map((key) => key.slice(0, key.lastIndexOf('#')));
+  const eager = new Set(stylesheetsOf(entries, modules, new Set([...lazy, ...sources])));
 
   const byComponent: Record<string, string[]> = {};
   for (const [key, module] of Object.entries(routeComponents)) {
@@ -73,4 +77,47 @@ export function routeStylesheetsOf(
     if (own.length > 0) byComponent[key] = own;
   }
   return Object.keys(byComponent).length === 0 ? undefined : byComponent;
+}
+
+/**
+ * The modules with the compiler's route modules among them (`features/routes/route-modules.ts`):
+ * a page's copy of its module (`./Pages.aw-Board.tsx`) and the module its pages share are no
+ * authored file, so each is read from its output, which imports a subset of what its source does,
+ * by the same specifiers, or the shared module beside it. The source is the module the route
+ * component's key names (`./Pages.tsx#Board`). Each page brings only the styles its copy imports.
+ */
+function withRouteModules(
+  collected: ReadonlyMap<string, CollectedModule>,
+  routeComponents: Readonly<Record<string, string>>,
+  output: Readonly<Record<string, string>>,
+): ReadonlyMap<string, CollectedModule> {
+  let modules: Map<string, CollectedModule> | null = null;
+  const add = (path: string, source: CollectedModule): void => {
+    const text = output[path];
+    if (modules?.has(path) || collected.has(path) || text === undefined) return;
+    modules ??= new Map(collected);
+    const imports = new Map<string, string | false>();
+    const generated: string[] = [];
+    for (const specifier of importSpecifiers(path, text)) {
+      const authored = source.imports.get(specifier);
+      if (authored !== undefined) {
+        imports.set(specifier, authored);
+        continue;
+      }
+      // Printed relative to the copy, which sits beside its source: an alias (`~/Table`) as
+      // `./Table.tsx` (review 2026-12-03), or the shared module, which is generated too.
+      const candidates = importCandidates(specifier, path) ?? [];
+      const module = candidates.find((candidate) => collected.has(candidate));
+      const beside = module === undefined ? candidates.find((candidate) => candidate in output) : undefined;
+      imports.set(specifier, module ?? beside ?? false);
+      if (beside !== undefined) generated.push(beside);
+    }
+    modules.set(path, { path, text, imports, ...(source.stylesheets === undefined ? {} : { stylesheets: source.stylesheets }) });
+    for (const next of generated) add(next, source);
+  };
+  for (const [key, path] of Object.entries(routeComponents)) {
+    const source = collected.get(key.slice(0, key.lastIndexOf('#')));
+    if (source !== undefined) add(path, source);
+  }
+  return modules ?? collected;
 }

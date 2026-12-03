@@ -24,7 +24,8 @@ behaves('lazy routes: a page loads when a link first chooses its route', {
         <a id="back" route-to="/">home</a>
       </main>;
     }`,
-  steps: [{ click: '#go' }, { click: '#back' }, { click: '#go' }],
+  // A route's first page waits for its module, which a busy machine may load slowly.
+  steps: [{ click: '#go', until: '#title' }, { click: '#back' }, { click: '#go' }],
   check(container, observation) {
     expect(text(container, '#home')).toBe(['Home', null, 'Home', null][observation]!);
     expect(text(container, '#title')).toBe([null, 'Profile', null, 'Profile'][observation]!);
@@ -103,14 +104,14 @@ behaves('lazy routes: a lazy page with routes of its own loads its lazy pages to
         </section>;
       }`,
     './profile.tsx': `export function Profile() { return <p id="page">Profile</p>; }`,
-    './billing.tsx': `export function Billing() { return <p id="page">Billing</p>; }`,
+    './billing.tsx': `export function Billing() { return <p id="page" class="billing">Billing</p>; }`,
   },
   source: `
     import { Settings } from './settings';
     export function App() {
       return <main><Settings route="/settings" /><p id="page" route="/">Home</p></main>;
     }`,
-  steps: [{ click: '#billing' }],
+  steps: [{ click: '#billing', until: '.billing' }],
   check(container, observation) {
     expect(text(container, '#page')).toBe(['Profile', 'Billing'][observation]!);
     expect(text(container, 'h2')).toBe('Settings');
@@ -160,5 +161,111 @@ behaves('lazy routes: the first route\'s lazy page is loaded and prepared before
   check(container, observation) {
     expect(text(container, '#title')).toBe(['Story 7', null][observation]!);
     expect(text(container, '#home')).toBe([null, 'Home'][observation]!);
+  },
+});
+
+// A module of several route pages loads each from its own copy (`features/routes/route-modules.ts`).
+// Each copy keeps the helper both pages use, its prepared data and its stylesheet-free markup.
+behaves('lazy routes: pages of one module each load their own copy of it', {
+  url: '/board/3',
+  modules: {
+    './table.tsx': `export function Table() { return <table id="table"><tbody><tr><td>row</td></tr></tbody></table>; }`,
+    './form.tsx': `export function Form() { return <form id="form"><input /></form>; }`,
+    './pages.tsx': `
+      import { Table } from './table';
+      import { Form } from './form';
+      const SITE = 'Desk';
+      function heading(text) { return SITE + ': ' + text; }
+      export function Board() {
+        const board = $routed(({ params }) => ({ id: params.id }));
+        return <section><h1 id="title">{heading('Board ' + board.id)}</h1><Table /></section>;
+      }
+      export function Editor() {
+        let saved = 0;
+        return <section><h1 id="title">{heading('Editor')}</h1><Form /><button id="save" onClick={() => saved++}>{saved}</button></section>;
+      }`,
+  },
+  source: `
+    import { Board, Editor } from './pages';
+    export function App() {
+      return <main>
+        <p id="home" route="/">Home</p>
+        <Board route="/board/:id" />
+        <Editor route="/edit" />
+        <a id="edit" route-to="/edit">edit</a>
+        <a id="board" route-to={{ path: '/board/:id', params: { id: 4 } }}>board</a>
+      </main>;
+    }`,
+  steps: [{ click: '#edit', until: '#form' }, { click: '#save' }, { click: '#board' }],
+  check(container, observation) {
+    expect(text(container, '#title')).toBe(['Desk: Board 3', 'Desk: Editor', 'Desk: Editor', 'Desk: Board 4'][observation]!);
+    expect(container.querySelector('#table') !== null).toBe([true, false, false, true][observation]!);
+    expect(container.querySelector('#form') !== null).toBe([false, true, true, false][observation]!);
+    expect(text(container, '#save')).toBe([null, '0', '1', null][observation]!);
+  },
+});
+
+// Each page's copy behaves as the module did: a module it loaded runs before either page, though
+// only one reads it, and a function both pages use is one object (`route-modules.ts`).
+behaves('lazy routes: pages of one module keep what loads first and one object per function', {
+  url: '/board',
+  modules: {
+    './init.tsx': `
+      globalThis.__awRouteModuleInit = 'ran';
+      export function started() { return 'started'; }`,
+    './registry.tsx': `
+      export const seen = new Set();
+      export function register(fn) { seen.add(fn); return seen.size; }`,
+    './pages.tsx': `
+      import { started } from './init';
+      import { register } from './registry';
+      function shared() { return 'shared'; }
+      export function Board() {
+        return <section><p id="init">{String(globalThis.__awRouteModuleInit)}</p><p id="count">{register(shared)}</p></section>;
+      }
+      export function Editor() {
+        return <section id="editor"><p id="init">{started()}</p><p id="count">{register(shared)}</p></section>;
+      }`,
+  },
+  source: `
+    import { Board, Editor } from './pages';
+    export function App() {
+      return <main>
+        <Board route="/board" />
+        <Editor route="/edit" />
+        <a id="edit" route-to="/edit">edit</a>
+      </main>;
+    }`,
+  steps: [{ click: '#edit', until: '#editor' }],
+  check(container, observation) {
+    expect(text(container, '#init')).toBe(['ran', 'started'][observation]!);
+    // Both pages registered the same function.
+    expect(text(container, '#count')).toBe('1');
+  },
+});
+
+behaves('lazy routes: a page printed on its own shows its nested lazy route', {
+  url: '/board',
+  modules: {
+    './child.tsx': `export function Child() { return <p id="child">child</p>; }`,
+    './pages.tsx': `
+      import { Child } from './child';
+      export function Board() { return <section id="board">board</section>; }
+      export function Editor() { return <section id="editor">editor<Child route="/nested" /></section>; }`,
+  },
+  source: `
+    import { Board, Editor } from './pages';
+    export function App() {
+      return <main>
+        <Board route="/board" />
+        <Editor route="/edit" />
+        <a id="edit" route-to="/edit">edit</a>
+        <a id="nested" route-to="/edit/nested">nested</a>
+      </main>;
+    }`,
+  // The editor's copy of './pages' reads the child through the router, which loads it with its route.
+  steps: [{ click: '#edit', until: '#editor' }, { click: '#nested', until: '#child' }],
+  check(container, observation) {
+    if (observation === 2) expect(text(container, '#child')).toBe('child');
   },
 });

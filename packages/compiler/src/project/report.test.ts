@@ -73,6 +73,18 @@ describe('the build report', () => {
     expect(report.emitted).toMatchObject({ authored: 300, emitted: 1210, shipped: 400 });
   });
 
+  it("counts a route module's copies with the module they copy", () => {
+    const copies = buildReport({
+      files: [{ file: 'board.js', contents: code(100), modules: [{ id: './src/Pages.aw-Board.tsx', bytes: 100 }] }],
+      initial: [],
+      project: {
+        output: { './src/Pages.tsx': code(300), './src/Pages.aw-Board.tsx': code(120), './src/Pages.aw-Editor.tsx': code(150) },
+        authoredLengths: { './src/Pages.tsx': 90 },
+      },
+    });
+    expect(copies.emitted.modules).toEqual([{ path: './src/Pages.tsx', authored: 90, emitted: 570, shipped: 100 }]);
+  });
+
   it('prints the loads, the packages and the largest modules', () => {
     const lines = formatReport(report);
     expect(lines[0]).toBe('auwla: build report (JavaScript gzipped)');

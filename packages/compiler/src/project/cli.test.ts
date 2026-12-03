@@ -135,6 +135,31 @@ describe('the command line', () => {
     expect(lines.join('\n')).toContain('[AW-P007]');
   });
 
+  it('gives each route page of one module a chunk of its own, and reports each', async () => {
+    write('pages/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('pages/src/App.tsx', `import { Board, Editor } from './Pages';\nexport function App() { return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>; }\n`);
+    write('pages/src/Pages.tsx', [
+      `import { Table } from './Table';`,
+      `import { Form } from './Form';`,
+      `export function Board() { return <section><Table /></section>; }`,
+      `export function Editor() { return <section><Form /></section>; }`,
+    ].join('\n'));
+    write('pages/src/Table.tsx', `export function Table() { return <table>TableMarker</table>; }\n`);
+    write('pages/src/Form.tsx', `export function Form() { return <form>FormMarker</form>; }\n`);
+    const app = join(root, 'pages');
+    const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
+    if (typeof command === 'string') throw new Error(command);
+    expect(await run(command, () => {})).toBe(0);
+
+    const report = JSON.parse(readFileSync(join(app, '.auwla', 'build-report.json'), 'utf8'));
+    const holds = (pattern: string, marker: string) => report.routes.find((route: { pattern: string }) => route.pattern === pattern).adds.files
+      .some((file: string) => readFileSync(join(app, 'dist', file), 'utf8').includes(marker));
+    expect(holds('/board', 'TableMarker')).toBe(true);
+    expect(holds('/board', 'FormMarker')).toBe(false);
+    expect(holds('/edit', 'FormMarker')).toBe(true);
+    expect(holds('/edit', 'TableMarker')).toBe(false);
+  });
+
   it('builds a server that serves its page, its files and its server functions', async () => {
     write('full/index.html', '<!doctype html><html><head><title>full</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
     write('full/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);

@@ -223,6 +223,14 @@ for, and a `#server/` import is an error asking for the folder. Server functions
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.
+- **The barrel** is a pure barrel (`CompileModulesOptions.pureBarrels`, `link/specifiers.ts`):
+  `import { getUser, getPost } from '#server-functions'` is printed as one import per facade
+  defining those names. A bundler places whole modules in chunks by the modules that import them.
+  Through the barrel, every page importing one function counted as importing every facade, so all
+  of them, and the live transport a live function's facade imports, went into a chunk every page
+  loaded. On Triaxis (2026-12-03) that was 6 kB gzipped on each public route. A facade sets up
+  only what its own functions use (the server base path, idempotently), so skipping the others
+  changes nothing. A namespace, default or type import keeps the barrel.
 - **Generated modules** are virtual files of the host's views, so they are compiled, mapped and
   updated like any module. Resolved imports are printed as relative paths
   (`link/specifiers.ts`), so a tool loads the output without knowing these rules.

@@ -11,7 +11,7 @@ import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import { CompileError } from '../core/diagnostics';
 import { languageExtensions, languageOf, moduleText, type SourceLanguage, type SourceStylesheet } from '../core/parse/languages';
-import { importCandidates } from '../core/resolve/imports';
+import { importCandidates, isStylesheet } from '../core/resolve/imports';
 import type { ProjectHost } from './host';
 
 /** One module the project reached, with where each of its imports points. */
@@ -20,6 +20,8 @@ export interface CollectedModule {
   readonly text: string;
   /** Specifier → project path, or `false` for a module the project does not compile. */
   readonly imports: ReadonlyMap<string, string | false>;
+  /** Stylesheet imports the host resolved to a file. They are not compiled as modules. */
+  readonly stylesheets?: ReadonlyMap<string, string>;
   /** Reuse language metadata obtained while reading imports, without another normalization. */
   readonly stylesheet?: SourceStylesheet;
 }
@@ -88,14 +90,35 @@ async function readModule(path: string, host: ProjectHost, languages: readonly S
   if (text === undefined) return undefined;
 
   const imports = new Map<string, string | false>();
+  const stylesheets = new Map<string, string>();
   const read = readImports(path, text, languages);
   for (const specifier of read.specifiers) {
-    if (!imports.has(specifier)) {
+    if (imports.has(specifier)) {
+      continue;
+    }
+    if (isStylesheet(specifier) && !isSourcePath(specifier, languages)) {
+      const resolved = await host.resolve?.(specifier, path);
+      if (typeof resolved === 'string' && isSourcePath(resolved, languages)) {
+        imports.set(specifier, resolved);
+        continue;
+      }
+
+      imports.set(specifier, false);
+      const stylesheet = resolved === undefined ? importCandidates(specifier, path)?.[0] : resolved;
+      // A real file can be named from another module. Virtual assets stay with their importer.
+      if (typeof stylesheet === 'string' && isStylesheet(stylesheet) && await host.readFile(stylesheet) !== undefined) {
+        stylesheets.set(specifier, stylesheet);
+      }
+    } else {
       imports.set(specifier, await resolveSpecifier(specifier, path, host, languages));
     }
   }
 
-  return { path, text, imports, ...(read.stylesheet === undefined ? {} : { stylesheet: read.stylesheet }) };
+  return {
+    path, text, imports,
+    ...(stylesheets.size === 0 ? {} : { stylesheets }),
+    ...(read.stylesheet === undefined ? {} : { stylesheet: read.stylesheet }),
+  };
 }
 
 /** Where `specifier` in `importer` points: the host's answer first, then the compiler's rule. */

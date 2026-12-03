@@ -542,7 +542,8 @@ class ModuleLowering {
     } else if (split !== undefined) {
       const key = JSON.stringify(split.key);
       // From this module, which holds the table, with the extension, so it names one module.
-      const specifier = JSON.stringify(relativeModule(pathOf(this.module), pathOf(split.target), true));
+      // A module of several route pages loads its page's own copy (`route-modules.ts`).
+      const specifier = JSON.stringify(relativeModule(pathOf(this.module), split.loadPath ?? pathOf(split.target), true));
       const register = this.#import('registerRouteComponent');
       fields.push(`componentKey: ${key}`);
       fields.push(`moduleLoader: () => import(${specifier}).then((m) => ${register}(${key}, m[${JSON.stringify(split.exportName)}]))`);

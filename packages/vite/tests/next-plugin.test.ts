@@ -105,6 +105,32 @@ describe('the Vite plugin', () => {
     await expect(build(config({ route: '1 kB' }))).rejects.toThrow(/budget allows: \/ loads .*\[AW-P007\]/s);
   }, 60_000);
 
+  it('gives each route page of one module a chunk of its own', async () => {
+    write('pages/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('pages/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('pages/src/App.tsx', `import { Board, Editor } from './Pages';\nexport function App() { return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>; }\n`);
+    write('pages/src/Pages.tsx', [
+      `import { Table } from './Table';`,
+      `import { Form } from './Form';`,
+      `export function Board() { return <section><Table /></section>; }`,
+      `export function Editor() { return <section><Form /></section>; }`,
+    ].join('\n'));
+    write('pages/src/Table.tsx', `export function Table() { return <table>TableMarker</table>; }\n`);
+    write('pages/src/Form.tsx', `export function Form() { return <form>FormMarker</form>; }\n`);
+    const app = join(root, 'pages');
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const report = JSON.parse(readFileSync(join(app, '.auwla', 'build-report.json'), 'utf8'));
+    const holding = (marker: string) => (route: { adds: { files: string[] } }) => route.adds.files
+      .some((file) => readFileSync(join(app, 'dist', file), 'utf8').includes(marker));
+    const board = report.routes.find((route: { pattern: string }) => route.pattern === '/board');
+    const editor = report.routes.find((route: { pattern: string }) => route.pattern === '/edit');
+    expect(holding('TableMarker')(board)).toBe(true);
+    expect(holding('FormMarker')(board)).toBe(false);
+    expect(holding('FormMarker')(editor)).toBe(true);
+    expect(holding('TableMarker')(editor)).toBe(false);
+  }, 60_000);
+
   it("counts a CDN-served page's scripts, and what it awaits while it starts, in the first page", async () => {
     write('cdn/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
     write('cdn/src/main.ts', `const { table } = await import('./table');\nconsole.log(table.length);\n`);
@@ -370,6 +396,178 @@ export function App() {
     const home = await (await host.fetch(new Request('http://localhost/'))).text();
     expect(home).toContain('Home');
     expect(home).not.toContain(own!);
+  }, 60_000);
+
+  it("links every stylesheet a module's page loaded when two route pages share it, but only its own page's code", async () => {
+    write('shared-pages/index.html', '<!doctype html><html><head><title>pages</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('shared-pages/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('shared-pages/src/App.tsx', `import { Profile, Settings } from './Pages';
+export function App() {
+  return <main><p route="/">Home</p><Profile route="/profile" /><Settings route="/settings" /></main>;
+}
+`);
+    // One module, two pages, each showing a component with a stylesheet of its own. Each route's
+    // copy of the module (`route-modules.ts`) brings only its page's code, but both stylesheets: a
+    // global stylesheet styled both pages, whichever route a visitor opened first.
+    write('shared-pages/src/Pages.tsx', `import { Card } from './Card';\nimport { Form } from './Form';
+export function Profile() { return <section><Card /></section>; }
+export function Settings() { return <section><Form /></section>; }
+`);
+    write('shared-pages/src/Card.tsx', `import './card.css';\nexport function Card() { return <h2 class="card">Card</h2>; }\n`);
+    write('shared-pages/src/card.css', '.card { color: rebeccapurple; }\n');
+    write('shared-pages/src/Form.tsx', `import './form.css';\nexport function Form() { return <form class="form">Form</form>; }\n`);
+    write('shared-pages/src/form.css', '.form { color: teal; }\n');
+    write('shared-pages/server.ts', `import { serve } from '@auwla/server';\nimport { App } from './src/App';\nimport { define } from '#server/define';\nconst app = serve({ define });\napp.ssr(App);\nexport default app;\n`);
+    write('shared-pages/server/define.ts', `import { createDefine } from '@auwla/server';\nexport const define = createDefine();\n`);
+    const app = join(root, 'shared-pages');
+    await (await createBuilder({
+      root: app, configFile: false, logLevel: 'silent',
+      plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })],
+    })).buildApp();
+    const { default: host } = await import(pathToFileURL(join(app, 'dist', 'server.js')).href);
+
+    const assets = join(app, 'dist', 'client', 'assets');
+    const linkedStyles = async (path: string) => {
+      const page = await (await host.fetch(new Request(`http://localhost${path}`))).text();
+      const head = page.slice(0, page.indexOf('</head>'));
+      return [...head.matchAll(/<link rel="stylesheet" href="\/assets\/([^"]+\.css)">/g)]
+        .map((match) => readFileSync(join(assets, match[1]!), 'utf8')).join('\n');
+    };
+    for (const path of ['/profile', '/settings']) {
+      const styles = await linkedStyles(path);
+      expect(styles).toContain('.card');
+      expect(styles).toContain('.form');
+    }
+    // The profile's copy leaves the settings form's code out: neither holds nor imports it.
+    const scripts = readdirSync(assets).filter((file) => file.endsWith('.js'));
+    const profileChunk = scripts.find((file) => file.startsWith('Pages.aw-Profile'))!;
+    const formChunk = scripts.find((file) => readFileSync(join(assets, file), 'utf8').includes('./src/Form.tsx#Form'))!;
+    expect(profileChunk).toBeDefined();
+    expect(formChunk).toBeDefined();
+    expect(formChunk).not.toBe(profileChunk);
+    expect(readFileSync(join(assets, profileChunk), 'utf8')).not.toContain(formChunk);
+  }, 60_000);
+
+  it.each(['file', 'virtual'] as const)('uses the %s stylesheet resolved from its original importer when a route is split', async (kind) => {
+    const folder = `route-css-resolver-${kind}`;
+    const app = join(root, folder);
+    const themeId = '\0route-theme:';
+    const themeFile = (file: string) => join(app, 'src', 'parts', file).replaceAll('\\', '/');
+    write(`${folder}/index.html`, '<!doctype html><div id="root"></div><script type="module" src="/src/main.ts"></script>');
+    write(`${folder}/src/main.ts`, `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);`);
+    write(`${folder}/src/App.tsx`, `import { Profile, Settings } from './Pages';
+export function App() {
+  return <main><p route="/">Home</p><Profile route="/profile" /><Settings route="/settings" /></main>;
+}`);
+    write(`${folder}/src/Pages.tsx`, `import { Form } from './parts/Form';
+export function Profile() { return <section>Profile</section>; }
+export function Settings() { return <section><Form /></section>; }
+`);
+    write(`${folder}/src/parts/Form.tsx`, `import './theme.css';\nexport function Form() { return <form>Settings</form>; }`);
+    write(`${folder}/src/parts/form-theme.css`, ':root { --form-theme: teal; }');
+    write(`${folder}/src/parts/other-theme.css`, ':root { --other-theme: red; }');
+    await build({
+      root: app, configFile: false, logLevel: 'silent', build: { manifest: true },
+      plugins: [
+        auwla({ clientEntry: 'src/main.ts' }),
+        {
+          name: 'importer-theme',
+          resolveId(specifier, importer) {
+            if (!specifier.endsWith('/theme.css')) {
+              return;
+            }
+            const file = importer?.endsWith('/Form.tsx') ? 'form-theme.css' : 'other-theme.css';
+            return kind === 'file' ? themeFile(file) : themeId + file;
+          },
+          load(id) {
+            if (id.startsWith(themeId)) {
+              return readFileSync(themeFile(id.slice(themeId.length)), 'utf8');
+            }
+          },
+        },
+      ],
+    });
+
+    const dist = join(app, 'dist');
+    const manifest = JSON.parse(readFileSync(join(dist, '.vite', 'manifest.json'), 'utf8')) as Record<string, { css?: string[]; imports?: string[] }>;
+    function linkedCss(key: string, seen = new Set<string>()): string[] {
+      if (seen.has(key)) {
+        return [];
+      }
+      seen.add(key);
+      const chunk = manifest[key]!;
+      const imported = chunk.imports?.flatMap((path) => linkedCss(path, seen)) ?? [];
+      return [...(chunk.css ?? []), ...imported];
+    }
+    for (const page of ['Profile', 'Settings']) {
+      const styles = linkedCss(`src/Pages.aw-${page}.tsx`).map((path) => readFileSync(join(dist, path), 'utf8')).join('\n');
+      expect(styles).toContain('--form-theme');
+      expect(styles).not.toContain('--other-theme');
+    }
+  }, 60_000);
+
+  it.each([
+    ['erase', {}, false],
+    ['keep under `verbatimModuleSyntax`', { verbatimModuleSyntax: true }, true],
+  ])('splits route pages that %s an import nothing reads, as the module unsplit would', async (_name, compilerOptions, runs) => {
+    // Unsplit, TypeScript erases `./Init`'s import, which nothing reads, unless
+    // `verbatimModuleSyntax` keeps it: each page's copy must leave the build the same choice.
+    const folder = `unread-import-${runs ? 'kept' : 'erased'}`;
+    write(`${folder}/index.html`, '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write(`${folder}/tsconfig.json`, JSON.stringify({ compilerOptions: { jsx: 'preserve', ...compilerOptions } }));
+    write(`${folder}/src/main.ts`, `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write(`${folder}/src/App.tsx`, `import { Profile, Settings } from './Pages';
+export function App() {
+  return <main><p route="/">Home</p><Profile route="/profile" /><Settings route="/settings" /></main>;
+}
+`);
+    // The module's own import of `./Init`, and `./Form`'s of `./Prepare`, which the profile's copy
+    // leaves out with the form. `./Again` is imported with a name nothing reads, then without
+    // names, so it runs whatever the settings.
+    write(`${folder}/src/Pages.tsx`, `import { started } from './Init';
+import { Form } from './Form';
+import { Badge } from './Badge';
+import { unused } from './Again';
+import './Again';
+export function Profile() { return <section>Profile</section>; }
+export function Settings() { return <section><Form /><Badge /></section>; }
+`);
+    write(`${folder}/src/Init.tsx`, `(globalThis as { marks?: string[] }).marks = ['init-ran'];\nexport const started = true;\n`);
+    write(`${folder}/src/Again.tsx`, `(globalThis as { marks?: string[] }).marks?.push('again-ran');\nexport const unused = true;\n`);
+    write(`${folder}/src/Form.tsx`, `import { ready } from './Prepare';\nexport function Form() { return <form>Form</form>; }\n`);
+    write(`${folder}/src/Prepare.tsx`, `(globalThis as { marks?: string[] }).marks?.push('prepare-ran');\nexport const ready = true;\n`);
+    // A resolver answering by the importing file: from `Badge.tsx`, `./review-relative` is the badge's.
+    write(`${folder}/src/Badge.tsx`, `import './review-relative';\nexport function Badge() { return <b>Badge</b>; }\n`);
+    const byImporter = {
+      name: 'review-relative',
+      resolveId(id: string, importer?: string) {
+        return id === './review-relative' ? `\0review-${importer?.endsWith('Badge.tsx') ? 'form' : 'other'}` : null;
+      },
+      load(id: string) {
+        return id.startsWith('\0review-') ? `globalThis.marks?.push('${id.slice(1)}-ran');\n` : null;
+      },
+    };
+    const app = join(root, folder);
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [byImporter, auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const scripts = readdirSync(assets).filter((file) => file.endsWith('.js'));
+    // A chunk's code with the code of every chunk it imports.
+    const loaded = (file: string, seen = new Set<string>()): string => {
+      if (seen.has(file)) return '';
+      seen.add(file);
+      const code = readFileSync(join(assets, file), 'utf8');
+      const imported = [...code.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)].map((match) => match[1]!);
+      return code + imported.map((name) => loaded(name, seen)).join('\n');
+    };
+    for (const page of ['Pages.aw-Profile', 'Pages.aw-Settings']) {
+      const chunk = scripts.find((file) => file.startsWith(page));
+      expect(chunk).toBeDefined();
+      const code = loaded(chunk!);
+      // Each runs before each page exactly when it ran before either unsplit.
+      expect([page, code.includes('init-ran'), code.includes('prepare-ran')]).toEqual([page, runs, runs]);
+      expect([page, code.includes('again-ran'), code.includes('review-form-ran'), code.includes('review-other-ran')]).toEqual([page, true, true, false]);
+    }
   }, 60_000);
 
   it('links only the matched route\'s styles in a page rendered in development, as after a build', async () => {

@@ -254,6 +254,9 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
   build (`./.auwla/…`, companion outputs).
 - **Aliases** (`@/label`) are resolved by Vite (`host.ts`): a resolved file under the root that
   is source is compiled; a package or a virtual module is left to Vite.
+- **Stylesheet imports** are resolved by Vite from the authored importer. The project records
+  a resolved stylesheet file separately from JavaScript modules, so route copies can use its
+  path. Virtual or unresolved stylesheets keep their original importer.
 - **Paths:** a Windows short name in an id (`C:\Users\THEOPH~1\…`) is spelled out before the id is
   compared with the root, which Vite gives by its real name (`paths.ts`, `longPath`); otherwise an
   entry given that way left the app's modules uncompiled. Needs Vite 8.3.8 or later, the peer range.

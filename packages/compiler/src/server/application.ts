@@ -263,6 +263,8 @@ export function createApplication(options: ApplicationOptions): Application {
     host: view('client'),
     routedEnvironment: 'client',
     dataDelivery: serverEntry === undefined ? 'client' : 'universal',
+    // A route loads the facades it imports, not every one (`link/specifiers.ts`).
+    pureBarrels: [GENERATED.barrel],
   });
   const serverProject = serverEntry === undefined ? null : createProject({
     ...compile,
@@ -270,6 +272,7 @@ export function createApplication(options: ApplicationOptions): Application {
     host: view('server'),
     routedEnvironment: 'server',
     dataDelivery: 'universal',
+    pureBarrels: [GENERATED.barrel],
     // Backend code, compiled as plain code (`options.ts`, `serverOnly`): the server folder, the
     // entry, and the generated routes and `serve()` wrapper. Not the facades: components call them.
     serverOnly: [...(root === null ? [] : [root]), serverEntry, GENERATED.registry, GENERATED.server, GENERATED.durableObjects],

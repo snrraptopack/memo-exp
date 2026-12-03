@@ -17,8 +17,10 @@ import { collectRoutes, mayHaveRoutes, type RouteTemplate } from './collect';
 import { buildRouteGraph, type RouteGraph, type RouteInstance } from './graph';
 import { lowerRouteModules } from './lower';
 import { planRouteSplits, type PrintedRouteSplit, type RouteSplit } from './split';
+import { planRouteModules, type RouteModule } from './route-modules';
 
 export { splitRouteImports, type PrintedRouteSplit } from './split';
+export { reexportTree, routeModuleTrees, type RouteModule, type RouteModuleTrees } from './route-modules';
 
 /** The program with its routes lowered, and the imports its printed modules split (`split.ts`). */
 export interface RoutedProgram {
@@ -26,11 +28,13 @@ export interface RoutedProgram {
   /** By the importer's path. */
   readonly splits: ReadonlyMap<string, readonly PrintedRouteSplit[]>;
   /**
-   * Each split component's key (`./Profile.tsx#Profile`) and the module that holds it. A tool maps
-   * the module to the styles its chunk loads, for the server to link (`wiki/compiler/routes.md`,
-   * "A lazy route's styles").
+   * Each split component's key (`./Profile.tsx#Profile`) and the module its route loads: the one
+   * that holds it, or its route module. A tool maps the module to the styles its chunk loads, for
+   * the server to link (`wiki/compiler/routes.md`, "A lazy route's styles").
    */
   readonly components: ReadonlyMap<string, string>;
+  /** The route modules to print, by path (`route-modules.ts`). */
+  readonly modules: ReadonlyMap<string, RouteModule>;
   /**
    * Every full pattern the program routes (`/profile/:name`), sorted and once each. A tool writes
    * them as `.auwla/routes.d.ts`, which types `route-to` and `navigate` (`wiki/compiler/routes.md`,
@@ -82,7 +86,8 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
 
   const graph = buildRouteGraph(collected);
   const links = collected.flatMap((entry) => entry.links);
-  const splits = planRouteSplits(graph, resolved.modules, options);
+  const routeModules = planRouteModules(planRouteSplits(graph, resolved.modules, options), resolved.modules, options);
+  const splits = routeModules.splits;
   const modulesForLowering = resolved.modules.map((entry) => entry.module);
   const scrollScopes = modulesForLowering.some(importsScrollRestoration);
   const lowered = lowerRouteModules(graph, links, modulesForLowering, splits, options, scrollScopes);
@@ -96,9 +101,12 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
     // leads back to the authored text through that analysis.
     return { ...input, source: text.text, origin: composeOrigins(text.origin, entry.origin), requireImports: [] };
   });
-  const splitComponents = new Map(splits.map((split) => [split.key, pathOf(split.target)]));
+  const splitComponents = new Map(splits.map((split) => [split.key, split.loadPath ?? pathOf(split.target)]));
   const patterns = [...new Set(graph.instances.map((instance) => instance.fullPattern))].sort();
-  return { parsed: modules, splits: lowered.splits, components: splitComponents, patterns, loads: routeLoads(graph, splits) };
+  return {
+    parsed: modules, splits: lowered.splits, components: splitComponents, modules: routeModules.modules,
+    patterns, loads: routeLoads(graph, splits),
+  };
 }
 
 /**

@@ -124,6 +124,8 @@ export function createProject(options: ProjectOptions): Project {
         assetSources: { ...options.assetSources, ...Object.fromEntries(styles.sources) },
         resolveImport: (specifier, importer) => styles.imports.get(importer)?.get(specifier)
           ?? resolveJavaScript(specifier, importer),
+        resolveStylesheet: (specifier, importer) => known.get(importer)?.stylesheets?.get(specifier)
+          ?? options.resolveStylesheet?.(specifier, importer),
       });
     } catch (error) {
       if (error instanceof CompileError) return { ok: false, error, modules: [...modules] };
@@ -131,7 +133,7 @@ export function createProject(options: ProjectOptions): Project {
     }
 
     previous = { ...compiled.output, ...compiled.css };
-    const routeStylesheets = routeStylesheetsOf(entries, known, compiled.routeComponents);
+    const routeStylesheets = routeStylesheetsOf(entries, known, compiled.routeComponents, compiled.output);
     return {
       ok: true,
       ...compiled,

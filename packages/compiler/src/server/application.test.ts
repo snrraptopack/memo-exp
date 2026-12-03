@@ -76,6 +76,62 @@ describe('applications', () => {
     expect(build.client.output['./src/main.ts']).toContain('@auwla/runtime/hydrate');
   });
 
+  it('import each server function from its own facade, so a page loads only the facades it names', async () => {
+    // Through the barrel, a bundler counts every facade as imported by every page that imports
+    // one function, and puts them all in one shared chunk.
+    const files = {
+      ...FILES,
+      './src/App.tsx': `
+import { getUser, getPost as post, saveUser } from '#server-functions';
+export function App() {
+  const user = getUser('1');
+  return <main><p>{user.name} {post('2').title}</p><button onClick={() => saveUser('Lin')}>save</button></main>;
+}
+`,
+      './server/functions/posts.ts': `export const getPost = define.function({ async get({}, id: string) { return { title: id }; } });`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    for (const side of [build.client, build.server]) {
+      expect(side?.ok).toBe(true);
+      if (!side?.ok) continue;
+      const app = side.output['./src/App.tsx']!;
+      expect(app).toContain('import { getUser, saveUser } from "../.auwla/functions/users.ts";');
+      expect(app).toContain('import { getPost as post } from "../.auwla/functions/posts.ts";');
+      expect(app).not.toContain('server-functions');
+    }
+
+    // Each page of a route module imports from its facade too: the copies are printed apart.
+    const routed = await createApplication({
+      client: './src/main.ts', server: SERVER, host: memoryHost({
+        ...files,
+        './src/App.tsx': `
+import { Board, Editor } from './Pages';
+export function App() { return <main><Board route="/board" /><Editor route="/edit" /></main>; }
+`,
+        './src/Pages.tsx': `
+import { getUser, getPost } from '#server-functions';
+export function Board() { return <p>{getUser('1').name}</p>; }
+export function Editor() { return <p>{getPost('2').title}</p>; }
+`,
+      }),
+    }).build();
+    expect(routed.client.ok).toBe(true);
+    if (routed.client.ok) {
+      expect(routed.client.output['./src/Pages.aw-Board.tsx']).toContain('import { getUser } from "../.auwla/functions/users.ts";');
+      expect(routed.client.output['./src/Pages.aw-Editor.tsx']).toContain('import { getPost } from "../.auwla/functions/posts.ts";');
+    }
+
+    // A namespace names every function, so it keeps the barrel.
+    files['./src/App.tsx'] = `
+import * as functions from '#server-functions';
+export function App() {
+  return <main><p>{functions.getUser('1').name}</p></main>;
+}
+`;
+    const namespace = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(namespace.client.ok && namespace.client.output['./src/App.tsx']).toContain('import * as functions from "../.auwla/server-functions.ts";');
+  });
+
   it("compile a component without data the same way in the browser and in the server's program", async () => {
     // The server entry's `@auwla/server` becomes a generated module, and its `app.ssr(App)`
     // once counted as unknown code running a component that waits. Every call anywhere could then
