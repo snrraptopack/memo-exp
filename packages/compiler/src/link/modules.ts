@@ -15,6 +15,8 @@ export interface EmittedModule {
   readonly module: ResolvedModule;
   readonly tree: Program;
   readonly privateExports?: ReadonlySet<string>;
+  /** A public facade's: the path its module's code is printed at (`./App.aw.tsx`). */
+  readonly implementation?: string;
 }
 
 interface ModuleBoundary {
@@ -140,7 +142,7 @@ export function linkModuleNamespaces(
       const facade = b.Program({
         body: [exports, ...stars], sourceType: 'module', hashbang: tree.hashbang,
       });
-      output.set(path, { module: plan.module, tree: facade });
+      output.set(path, { module: plan.module, tree: facade, implementation: boundary.implementation });
     }
   }
 

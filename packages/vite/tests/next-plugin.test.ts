@@ -570,6 +570,45 @@ export function Settings() { return <section><Form /><Badge /></section>; }
     }
   }, 60_000);
 
+  it("makes what a component makes as it loads on a route that doesn't show it, without its code", async () => {
+    // `Price` makes a formatter at its top level. The board doesn't show it, but the module made
+    // the formatter before either page rendered: the board's copy loads the component's load twin.
+    const folder = 'load-twin';
+    write(`${folder}/index.html`, '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write(`${folder}/src/main.ts`, `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write(`${folder}/src/App.tsx`, `import { Board, Editor } from './Pages';
+export function App() {
+  return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>;
+}
+`);
+    write(`${folder}/src/Pages.tsx`, `import { Price } from './Price';
+export function Board() { return <section>Board</section>; }
+export function Editor() { return <section><Price value={2} /></section>; }
+`);
+    write(`${folder}/src/Price.tsx`, `const money = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });
+export function Price(props: { value: number }) { return <b>PriceMarker {money.format(props.value)}</b>; }
+`);
+    const app = join(root, folder);
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const scripts = readdirSync(assets).filter((file) => file.endsWith('.js'));
+    const loaded = (file: string, seen = new Set<string>()): string => {
+      if (seen.has(file)) return '';
+      seen.add(file);
+      const code = readFileSync(join(assets, file), 'utf8');
+      const imported = [...code.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)].map((match) => match[1]!);
+      return code + imported.map((name) => loaded(name, seen)).join('\n');
+    };
+    const board = loaded(scripts.find((file) => file.startsWith('Pages.aw-Board'))!);
+    const editor = loaded(scripts.find((file) => file.startsWith('Pages.aw-Editor'))!);
+    expect([board.includes('Intl.NumberFormat'), board.includes('PriceMarker')]).toEqual([true, false]);
+    expect([editor.includes('Intl.NumberFormat'), editor.includes('PriceMarker')]).toEqual([true, true]);
+    // Printed once, in a chunk both pages load, so it runs once whichever page opens first.
+    const all = scripts.map((file) => readFileSync(join(assets, file), 'utf8')).join('\n');
+    expect(all.match(/Intl\.NumberFormat/g)).toHaveLength(1);
+  }, 60_000);
+
   it('links only the matched route\'s styles in a page rendered in development, as after a build', async () => {
     write('dev-styled/index.html', '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
     write('dev-styled/src/main.ts', `import './base.css';\nimport { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);

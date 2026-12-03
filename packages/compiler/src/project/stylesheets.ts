@@ -85,7 +85,12 @@ export function routeStylesheetsOf(
  * authored file, so each is read from its output, which imports a subset of what its source does,
  * by the same specifiers, or the shared module beside it. The source is the module the route
  * component's key names (`./Pages.tsx#Board`). Each page brings only the styles its copy imports.
+ * A module's load twin (`./ui/Price.aw-0load.tsx`, `features/routes/load-twin.ts`) is read the
+ * same way, against its own module (`./ui/Price.tsx`), which may lie in another folder.
  */
+/** A module the compiler printed beside its source: `./Pages.aw-0shared.tsx` → `./Pages.tsx`. */
+const GENERATED = /\.aw-[\w$]+(\.[^./]+)$/;
+
 function withRouteModules(
   collected: ReadonlyMap<string, CollectedModule>,
   routeComponents: Readonly<Record<string, string>>,
@@ -113,7 +118,7 @@ function withRouteModules(
       if (beside !== undefined) generated.push(beside);
     }
     modules.set(path, { path, text, imports, ...(source.stylesheets === undefined ? {} : { stylesheets: source.stylesheets }) });
-    for (const next of generated) add(next, source);
+    for (const next of generated) add(next, collected.get(next.replace(GENERATED, '$1')) ?? source);
   };
   for (const [key, path] of Object.entries(routeComponents)) {
     const source = collected.get(key.slice(0, key.lastIndexOf('#')));

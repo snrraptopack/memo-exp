@@ -64,6 +64,28 @@ describe('the build-time page', () => {
     });
   });
 
+  it("lists a page's stylesheets when its copy imports a component's load twin in the component's place", async () => {
+    const build = await built({
+      './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './pages/App';\nmount('root', App);\n`,
+      './src/pages/App.tsx': `import { Board, Editor } from './Pages';\nexport function App() { return <main><p route="/">Home</p><Board route="/board" /><Editor route="/edit" /></main>; }\n`,
+      './src/pages/Pages.tsx': `import { Table } from '../ui/Table';\nimport { Price } from '../ui/Price';\n`
+        + `export function Board() { return <section><Table /></section>; }\nexport function Editor() { return <section><Price /></section>; }\n`,
+      './src/ui/Table.tsx': `import './table.css';\nexport function Table() { return <table>Rows</table>; }\n`,
+      './src/ui/Price.tsx': `import './price.css';\nconst money = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });\n`
+        + `export function Price() { return <b>{money.format(1)}</b>; }\n`,
+      // A copy moves a stylesheet only by a path the project confirmed.
+      './src/ui/table.css': 'table { color: gray; }',
+      './src/ui/price.css': 'b { color: green; }',
+    }, 'client');
+    expect(build.output['./src/pages/Pages.aw-Board.tsx']).toContain('import "../ui/Price.aw-0load.tsx";');
+    expect(build.output['./src/ui/Price.aw-0load.tsx']).toContain('new Intl.NumberFormat(');
+    // The board makes the formatter without the component, and looks the same as the module did.
+    expect(build.routeStylesheets).toEqual({
+      './src/pages/Pages.tsx#Board': ['./src/ui/table.css', './src/ui/price.css'],
+      './src/pages/Pages.tsx#Editor': ['./src/ui/table.css', './src/ui/price.css'],
+    });
+  });
+
   it("finds a page's stylesheets through an import by alias, which its copy prints as a relative one", async () => {
     const files = {
       './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,

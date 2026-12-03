@@ -165,14 +165,110 @@ describe('a module of several route pages', () => {
     }
   });
 
-  it('still loads first, once, a module making a built-in, which the program may have replaced', () => {
-    // The compiler reads `format` through an import of its own too; a page reading neither imports the module once.
+  it('still makes first, once, what a module makes as it loads, from its load twin alone', () => {
+    // The program may have replaced the built-in, so making it still counts. The compiler reads
+    // `format` through an import of its own too; a page reading neither imports the twin once.
     const pages = `import { format } from './format';\n${PAGES}`.replace("heading('Editor')", "heading('Editor' + format.format(0))");
     const { output } = compileModulesDetailed({
       './App.tsx': APP, './Pages.tsx': pages, ...PARTS,
       './format.tsx': "export const format = new Intl.NumberFormat('en-GB', { style: 'decimal' });",
     }, CLIENT);
-    expect(output['./Pages.aw-Board.tsx']!.match(/import ['"]\.\/format['"];/g)).toHaveLength(1);
+    const board = output['./Pages.aw-Board.tsx']!;
+    expect(board.match(/import ['"]\.\/format\.aw-0load\.tsx['"];/g)).toHaveLength(1);
+    expect(board).not.toMatch(/['"]\.\/format['"]/);
+    expect(output['./format.aw-0load.tsx']).toBe("const format = new Intl.NumberFormat('en-GB', { style: 'decimal' });\nexport { format };");
+    // The module reads it back, and still exports it, after its other imports.
+    const format = output['./format.tsx']!;
+    expect(format).not.toContain('new Intl');
+    expect(format).toContain('export { format };');
+    expect(format.endsWith('import "./format.aw-0load.tsx";\nimport { format } from "./format.aw-0load.tsx";')).toBe(true);
+  });
+
+  it("leaves out a component a page doesn't show, importing its load twin for what it makes as it loads", () => {
+    // A formatter at a component's top level made every page of the module download the component.
+    const pages = PAGES.replace("import { EditorForm } from './EditorForm';", "import { EditorForm } from './EditorForm';\nimport { Price } from './Price';")
+      .replace('<EditorForm /></section>', '<EditorForm /><Price value={1} /></section>');
+    const { output } = compileModulesDetailed({
+      './App.tsx': APP, './Pages.tsx': pages, ...PARTS,
+      './Price.tsx': "import './price.css';\nconst money = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' });\nexport function Price(props: { value: number }) { return <b>PriceMarker{money.format(props.value)}</b>; }",
+    }, { ...CLIENT, resolveStylesheet: (specifier, importer) => specifier === './price.css' && importer === './Price.tsx' ? './price.css' : undefined });
+    const board = output['./Pages.aw-Board.tsx']!;
+    expect(board).not.toContain('Price"');
+    expect(board).not.toMatch(/['"]\.\/Price['"]/);
+    // What loading the component did, where it was imported: its stylesheet, then its formatter.
+    expect(board).toMatch(/import \{ BoardTable \} from '\.\/BoardTable';\nimport ['"]\.\/price\.css['"];\nimport ['"]\.\/Price\.aw-0load\.tsx['"];\n/);
+    const twin = output['./Price.aw-0load.tsx']!;
+    expect(twin.startsWith("const money = new Intl.NumberFormat('en-GB', ")).toBe(true);
+    expect(twin.endsWith('\nexport { money };')).toBe(true);
+    expect(twin).not.toContain('PriceMarker');
+    expect(output['./Price.tsx']).toContain('PriceMarker');
+    expect(output['./Price.tsx']).toContain('import { money } from "./Price.aw-0load.tsx";');
+  });
+
+  it('splits the code of a component printed behind a facade, which only re-exports it', () => {
+    // A namespace import anywhere puts a module with exports only the compiler reads behind a
+    // public facade (`link/modules.ts`): the twin found only the facade's re-export to split.
+    const pages = PAGES.replace("import { EditorForm } from './EditorForm';", "import { EditorForm } from './EditorForm';\nimport { Price } from './Price';")
+      .replace('<EditorForm /></section>', '<EditorForm /><Price value="2024-01-01" /></section>');
+    const { output } = compileModulesDetailed({
+      './App.tsx': `import * as tools from './tools';\n${APP}\nexport const named = tools;`, './Pages.tsx': pages, ...PARTS,
+      './tools.tsx': 'export const tool = 1;',
+      './Price.tsx': "const published = new Intl.DateTimeFormat('en-GB');\nfunction format(value: string) { return published.format(new Date(value)); }\n"
+        + 'export function Price(props: { value: string }) { return <b>PriceMarker{format(props.value)}</b>; }',
+    }, CLIENT);
+    expect(output['./Price.tsx']).toBe('export { Price } from "./Price.aw.tsx";');
+    expect(output['./Pages.aw-Board.tsx']).toMatch(/import ['"]\.\/Price\.aw-0load\.tsx['"];/);
+    expect(output['./Price.aw-0load.tsx']).toContain("const published = new Intl.DateTimeFormat('en-GB');");
+    expect(output['./Price.aw.tsx']).toContain('import { published } from "./Price.aw-0load.tsx";');
+    expect(output['./Price.aw.tsx']).not.toContain('new Intl');
+  });
+
+  it("leaves out a `.auwla` component with its own styles, importing the stylesheet the compiler made for it", () => {
+    // The stylesheet of a `<style>` block is the compiler's output, never a file a host could
+    // confirm: every styled component stayed in every page's copy.
+    const pages = PAGES.replace("import { EditorForm } from './EditorForm';", "import { EditorForm } from './EditorForm';\nimport { Field } from './Field.auwla';")
+      .replace('<EditorForm /></section>', '<EditorForm /><Field /></section>');
+    const field = "<style>\n  .field { color: green; }\n</style>\n\nexport function Field() { return <b class=\"field\">\"FieldMarker\"</b>; }\n";
+    const { output } = compileModulesDetailed({ './App.tsx': APP, './Pages.tsx': pages, ...PARTS, './Field.auwla': field }, CLIENT);
+    const board = output['./Pages.aw-Board.tsx']!;
+    expect(board).not.toMatch(/['"]\.\/Field\.auwla['"]/);
+    expect(board).toMatch(/import ['"]\.\/Field\.auwla\.css['"];/);
+    // With a formatter too, the board imports its twin after the stylesheet, where the component ran it.
+    const formatted = field.replace('export function', "const money = new Intl.NumberFormat('en-GB');\nexport function").replace('FieldMarker', 'FieldMarker {money.format(1)}');
+    const twin = compileModulesDetailed({ './App.tsx': APP, './Pages.tsx': pages, ...PARTS, './Field.auwla': formatted }, CLIENT).output;
+    expect(twin['./Pages.aw-Board.tsx']).toMatch(/import ['"]\.\/Field\.auwla\.css['"];\nimport ['"]\.\/Field\.aw-0load\.auwla['"];/);
+    expect(twin['./Field.aw-0load.auwla']).toContain("new Intl.NumberFormat('en-GB')");
+    // The first `.auwla` module a process compiles loads its language, which takes seconds beside other tests.
+  }, 30_000);
+
+  it('loads the whole module from its twin when compiling changed what the twin would hold', () => {
+    // `format` reads `LOCALE`, which the compiler tracks as module state: the declaration it
+    // prints reads the module's readers, which the twin can't hold apart from the module.
+    const pages = `import { format } from './format';\n${PAGES}`.replace("heading('Editor')", "heading('Editor' + format.format(0))");
+    const { output } = compileModulesDetailed({
+      './App.tsx': APP, './Pages.tsx': pages, ...PARTS,
+      './format.tsx': "const LOCALE = 'en-GB';\nexport const format = new Intl.NumberFormat(LOCALE, { style: 'decimal' });",
+    }, CLIENT);
+    expect(output['./Pages.aw-Board.tsx']).toMatch(/import ['"]\.\/format\.aw-0load\.tsx['"];/);
+    expect(output['./format.aw-0load.tsx']).toBe('import "./format.tsx";');
+    expect(output['./format.tsx']).toContain('new Intl.NumberFormat(');
+    expect(output['./format.tsx']).not.toContain('aw-0load');
+  });
+
+  it('loads the whole module from its twin when its top level runs inside the frame of its state', () => {
+    // A component making a data group has its module's top level run in a frame
+    // (`_sharedScope.enter()`), whose source computations the twin would run outside.
+    const pages = PAGES.replace("import { EditorForm } from './EditorForm';", "import { EditorForm } from './EditorForm';\nimport { Price } from './Price';")
+      .replace('<EditorForm /></section>', '<EditorForm /><Price /></section>');
+    const { output } = compileModulesDetailed({
+      './App.tsx': APP, './Pages.tsx': pages, ...PARTS,
+      './Price.tsx': "import { Group } from '@auwla/data';\nconst money = new Intl.NumberFormat('en-GB');\n"
+        + 'export function Price() { const group = new Group(); return <b>{money.format(1)}{String(group)}</b>; }',
+    }, CLIENT);
+    const price = output['./Price.aw.tsx'] ?? output['./Price.tsx']!;
+    expect(price.indexOf('_sharedScope.enter()')).toBeGreaterThan(-1);
+    expect(price.indexOf("const money = new Intl.NumberFormat('en-GB');")).toBeGreaterThan(price.indexOf('_sharedScope.enter()'));
+    expect(output['./Price.aw-0load.tsx']).toBe('import "./Price.tsx";');
   });
 
   it('leaves out a module that only declares, importing its stylesheets in its place', () => {

@@ -28,7 +28,7 @@ import { withRequestOwnedState } from './features/state/request-dom';
 import { lowerFetchImport, markExplicitFetches } from './features/sources/delivery';
 import { barrelExports, resolveSpecifiers, type BarrelExport, type Barrels } from './link/specifiers';
 import { addHotRuntime, hotModule, type HotModule } from './features/hot';
-import { reexportTree, routeModuleTrees, splitRouteImports, type RouteModule } from './features/routes';
+import { loadTwinTrees, reexportTree, routeModuleTrees, splitRouteImports, wholeTwin, type LoadTwin, type RouteModule } from './features/routes';
 import { copy } from './core/emit/copy';
 import { relativeModule } from './core/resolve/imports';
 import { stylesheetResolver } from './core/assets/stylesheets';
@@ -130,7 +130,7 @@ export function compileProgram(
 }
 
 function compileAnalyzed(
-  { resolved, graph, routeSplits, routeModules }: ReturnType<typeof analyzeFrontend>,
+  { resolved, graph, routeSplits, routeModules, loadTwins }: ReturnType<typeof analyzeFrontend>,
   options: CompileModulesOptions,
 ): { output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved } {
   const general = planCapturedValues(planModules(graph, graph.queries, graph.components), resolved);
@@ -169,6 +169,7 @@ function compileAnalyzed(
     splitFirst.add(source);
   }
   const routeModuleSources = printRouteModules(linked, routeModules);
+  printLoadTwins(linked, loadTwins);
   const output: Record<string, string> = {};
   const maps: Record<string, SourceMap> | undefined = options.sourceMaps === true ? {} : undefined;
   const known = new Set(plans.map((plan) => plan.module.path));
@@ -236,6 +237,25 @@ function printRouteModules(
     }
   }
   return sources;
+}
+
+/**
+ * A module route copies load only for what it does as it loads is printed in two: its load twin,
+ * with the declarations that do something, and the module, importing them back
+ * (`features/routes/load-twin.ts`). When compiling changed what allowed that, the twin loads the
+ * whole module, as the copies did before.
+ */
+function printLoadTwins(linked: Map<string, EmittedModule>, twins: ReadonlyMap<string, LoadTwin>): void {
+  for (const [path, { source, names, after }] of twins) {
+    // A module with exports only the compiler reads prints its code beside its public facade
+    // (`link/modules.ts`), which only re-exports: the twin splits the code.
+    const code = linked.get(source)?.implementation ?? source;
+    const printed = linked.get(code);
+    if (printed === undefined) continue;
+    const trees = after === null ? null : loadTwinTrees(printed.tree, names, relativeModule(code, path, true), after);
+    if (trees !== null) linked.set(code, { module: printed.module, tree: trees.module });
+    linked.set(path, { module: printed.module, tree: trees?.twin ?? wholeTwin(printed.tree, relativeModule(path, source, true)) });
+  }
 }
 
 /** Each pure barrel's names (`options.pureBarrels`), read before any tree is printed. */

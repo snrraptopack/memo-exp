@@ -3,7 +3,7 @@ import { parseModule } from '../core/parse';
 import { authoredError } from '../core/parse/languages';
 import { resolve } from '../core/resolve';
 import { classifyGraph } from '../core/graph/classify';
-import { lowerRoutes, type PrintedRouteSplit, type RouteModule } from '../features/routes';
+import { lowerRoutes, type LoadTwin, type PrintedRouteSplit, type RouteModule } from '../features/routes';
 import type { CompileModulesOptions } from '../options';
 
 const NO_SPLITS: ReadonlyMap<string, readonly PrintedRouteSplit[]> = new Map();
@@ -32,7 +32,9 @@ export function analyzeFrontend(
     const routeLoads: ReadonlyMap<string, readonly string[]> = routed?.loads ?? new Map();
     // A module of several route pages, printed once per page (`features/routes/route-modules.ts`).
     const routeModules: ReadonlyMap<string, RouteModule> = routed?.modules ?? new Map();
-    return { resolved, graph, routeSplits, routeComponents, routePatterns, routeLoads, routeModules };
+    // A module their copies load only for what it does as it loads, printed in two (`features/routes/load-twin.ts`).
+    const loadTwins: ReadonlyMap<string, LoadTwin> = routed?.twins ?? new Map();
+    return { resolved, graph, routeSplits, routeComponents, routePatterns, routeLoads, routeModules, loadTwins };
   } catch (error) {
     // A module a source language wrote reports its errors where the author wrote them.
     const texts = parsed.map((module) => ({ path: module.path, analyzed: module.source, authored: module.authored, origin: module.origin }));

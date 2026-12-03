@@ -347,7 +347,10 @@ moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) =>
   level, so leaving out top levels that do nothing leaves what runs, and its order, as it was.
   - A module only declares when computing its values runs no code: literals; its own names and
     imports; objects and arrays of such values; functions; `&&`, `||`, `?:`, `===`; `undefined`,
-    `NaN` and `Infinity`.
+    `NaN` and `Infinity`. A regular expression is an object: making one runs nothing, but
+    converting it (`` `${/x/}` ``, `/x/ + ''`, or as a computed key, `{ [/x/]: 1 }`,
+    `class { [/x/]() {} }`) runs `RegExp.prototype`'s, which a program may replace (review
+    2026-12-03). A computed key counts only when it is such a value (`quietKey`).
   - No call counts, not even of a built-in (review 2026-12-03). A program or a polyfill may
     replace `Intl.DateTimeFormat` while it runs, so the compiler's own proves nothing, and the
     bundler keeps `new Intl.*(…)`, `Object.freeze(…)` and `Math.PI * 2` as effects too (checked
@@ -399,11 +402,40 @@ moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) =>
     `../business/src/global.css` was printed as written, one folder short, and the build failed
     (review 2026-12-03, `specifierFrom`).
   - A pure barrel adds nothing, by its contract.
-
-  Measured on Triaxis (2026-12-03): `/desk`, `/desk/drafts` and `/desk/payments` grew from 86, 83
-  and 81 kB to 113–115 kB. `AnalysesBoard` and `AnalysisEditor` make an `Intl.DateTimeFormat` at
-  their top level, so every desk page loads both, which the module unsplit did too. Other routes
-  are within 1 kB.
+  - A component's own `<style>` (`.auwla`) moves with it (review 2026-12-03). Compiling turns it
+    into an import of `./X.auwla.css` appended to the component, a file no host can confirm, since
+    the compiler writes it. That made every styled `.auwla` component count as doing something,
+    and each page loaded every styled component of its module. A copy now takes the module's own
+    stylesheet path from the program (`ownStylesheets`) before asking the host.
+  - **Load twins** (`load-twin.ts`, 2026-12-03). A component that makes a formatter at its top
+    level (`const date = new Intl.DateTimeFormat(…)`) does something as it loads, so every page of
+    its module downloaded the whole component for that one call. Such a module is printed in two:
+    `X.aw-0load.tsx` holds the declarations that do something and what they read, and the module
+    imports it after all its other imports, once bare and once by name. A copy that reads nothing
+    of the module imports the effects of the module's imports and then the twin, so the work runs
+    once, in the same order, and the page downloads none of the component.
+    - `twinNames` (`load-effects.ts`) decides which modules can be: not on a cycle; no global
+      `eval`; the moved statements are `const`, `let`, functions or classes, render nothing, read
+      no import, `import.meta`, `import()` or top-level `await`, and nothing else assigns their
+      names; every statement left behind only declares.
+    - Compiling may rewrite a declaration after that decision, so `loadTwinTrees` checks the
+      compiled tree again. A declaration may read the framework's imports that only declare
+      (`_data.whenSourceInputs(…)`); the twin imports those too. A declaration inside the frame the
+      compiler opens for a module's state (`_sharedScope.enter()`) or a computation (`.begin()`)
+      ran with what the frame tracks, so it stays. When the check fails the twin is
+      `import "./X.tsx"`, which loads the whole module as a copy did before; the bundler merges it
+      away.
+    - The twin imports first what loading the module's imports did, without stylesheets
+      (`LoadTwin.after`): the modules beneath them that do something, and their twins. The
+      module's top level ran once its imports had finished. A twin importing nothing sat beside
+      them in the copy, and ran while one waited on a top-level `await` (review 2026-12-03:
+      `setup started → formatter → setup finished`; `tests/cases/routes.lazy.test.ts`, "… waits
+      for what its module waited for"). A component's imports usually only declare, so a twin
+      usually imports nothing.
+    - Behind a namespace boundary the module's code is printed at its implementation, not its
+      facade (`EmittedModule.implementation`, `link/modules.ts`); the twin splits that.
+    - A twin's specifier keeps its extension, and its stylesheets are collected under its source
+      (`project/stylesheets.ts`).
 
   A re-export a page keeps (`export { Board } from './Board'`) stays among the imports, where it
   was: printed after them, `./Init` named below it ran first (review 2026-12-03). A nameless
@@ -435,7 +467,9 @@ moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) =>
 
   The first page grew 0.6 kB: the table's loaders name more chunks, each with its own preload list.
 - Tests: `route-modules.test.ts` (the copies); `load-effects.test.ts` (which modules do nothing
-  as they load); `tests/cases/routes.lazy.test.ts` ("pages of one module each load
+  as they load, and which get a load twin); `load-twin.test.ts` (the compiled module printed in
+  two, or left whole); `project/page.test.ts` (a route's stylesheets through a twin);
+  `tests/cases/routes.lazy.test.ts` ("pages of one module each load
   their own copy of it", server-rendered and taken over too; "… keep what loads first and one
   object per function", which runs the copies); `server/application.test.ts` (each copy imports its
   own facades); a Vite build's chunks and stylesheet

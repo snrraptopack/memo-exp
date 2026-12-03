@@ -34,11 +34,17 @@
  * - the framework: an `@auwla/…` entry only declares when its package says so (`frameworkQuiet`);
  * - an import whose names nothing reads as a value, which the build erases or keeps by its
  *   settings: the module passes only when what it imports does nothing either way (`buildDecides`).
+ *
+ * A module that does something only through declarations reading nothing else of it
+ * (`const date = new Intl.DateTimeFormat(…)` in a component) has a load twin (`twinNames`,
+ * `load-twin.ts`): a module beside it holding those declarations, which the module imports back.
+ * A copy imports the twin in its place, after what the module's own imports did, so the work
+ * still runs once, in its order, and the page downloads none of the component.
  */
-import { BindingFlags, type Binding, type ImportAttribute, type Node } from 'yuku';
+import { BindingFlags, walk, type Binding, type ImportAttribute, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module, ResolvedModule } from '../../core/resolve';
-import { directoryOf, relativeModule } from '../../core/resolve/imports';
+import { directoryOf, joinPath, relativeModule } from '../../core/resolve/imports';
 import type { CompileModulesOptions } from '../../options';
 
 /**
@@ -55,6 +61,24 @@ export interface LoadedInstead {
 
 export interface LoadEffects {
   droppableImports(target: Module): DroppableImports;
+  /** The load twins the copies import (`droppableImports`), by path. */
+  twins(): ReadonlyMap<string, LoadTwin>;
+}
+
+/**
+ * A module's load twin (`load-twin.ts`): the module it splits, the names it takes, and what it
+ * imports first (`after`), as specifiers from the twin.
+ *
+ * `after` is what loading the module's imports did, without its stylesheets: the modules beneath
+ * them that do something, and their twins. The module's top level ran once its imports had
+ * finished; a twin importing none of them would sit beside them, and run while one waits on a
+ * top-level `await` (review 2026-12-03: `setup started → formatter → setup finished`). Null when
+ * the twin can't name one of them, and the twin loads the whole module.
+ */
+export interface LoadTwin {
+  readonly source: string;
+  readonly names: readonly string[];
+  readonly after: readonly LoadedInstead[] | null;
 }
 
 /**
@@ -65,9 +89,16 @@ export interface LoadEffects {
  * On an import cycle, the module a program imports first runs last, so another may read its names
  * before they hold values: `const pages = [Board]` then throws. The modules of a cycle are passed
  * through only together, when each only declares and none reads an import as it loads; otherwise
- * a copy imports the one it reached, which runs the cycle as it did.
+ * a copy imports the one it reached, which runs the cycle as it did. A module of a cycle has no
+ * load twin either.
+ *
+ * `twinPath` names a module's load twin, from the module's path.
  */
-export function loadEffects(modules: readonly ResolvedModule[], options: CompileModulesOptions): LoadEffects {
+export function loadEffects(
+  modules: readonly ResolvedModule[],
+  options: CompileModulesOptions,
+  twinPath: (path: string) => string,
+): LoadEffects {
   const paths = new Map(modules.map((entry) => [entry.module, entry.path]));
   const barrels = new Set(options.pureBarrels ?? []);
   const pure = new Set(modules.filter((entry) => barrels.has(entry.path)).map((entry) => entry.module));
@@ -80,21 +111,28 @@ export function loadEffects(modules: readonly ResolvedModule[], options: Compile
     else if (quietTopLevel(module, reads)) readsImports.set(module, reads.imports);
   }
   const passable = new Set<Module>();
+  // The names each module's load twin takes, of those that don't pass.
+  const twinnable = new Map<Module, readonly string[]>();
   for (const group of loadingGroups([...paths.keys()], new Set(paths.keys()))) {
     const cycle = group.length > 1 || loadsItself(group[0]!);
     const passes = cycle ? group.every((module) => readsImports.get(module) === false) : readsImports.has(group[0]!);
-    if (passes) for (const module of group) passable.add(module);
+    if (passes) {
+      for (const module of group) passable.add(module);
+    } else if (!cycle) {
+      const names = twinNames(group[0]!);
+      if (names !== null) twinnable.set(group[0]!, names);
+    }
   }
 
   /**
-   * Whether a copy may pass through `module`: it only declares, and each import it names is a file
-   * the copy can name from elsewhere. That is a module the compiler resolved or a stylesheet the
-   * project host confirmed. The bundler can resolve other imports by the importing file's name.
-   * The copy preserves that lookup by importing the original module.
+   * Whether a copy may pass through `module` (`passes`): it only declares, and its imports can
+   * move (`movable`), each a file the copy can name from elsewhere. That is a module the compiler
+   * resolved or a stylesheet the project host confirmed. The bundler can resolve other imports by
+   * the importing file's name. The copy preserves that lookup by importing the original module.
    *
    * An import whose names the module reads nothing of as a value is the build's to erase or keep
-   * (`buildDecides`): the module passes only when loading what it imports does nothing either
-   * way (`inert`). Otherwise the copy imports the module, and the build decides as it did.
+   * (`buildDecides`): its imports move only when loading what it imports does nothing either way
+   * (`inert`). Otherwise the copy imports the module, and the build decides as it did.
    */
   const decidedBy = new Map<Module, ReadonlySet<Node>>();
   const decides = (module: Module, record: { readonly node: Node }): boolean => {
@@ -102,24 +140,34 @@ export function loadEffects(modules: readonly ResolvedModule[], options: Compile
     if (nodes === undefined) decidedBy.set(module, nodes = buildDecides(module));
     return nodes.has(record.node);
   };
+  // The stylesheet a module's `<style>` block becomes, which the compiler prints itself: no host
+  // can confirm it as a file (review 2026-12-03: every styled `.auwla` component stayed in every
+  // page's copy).
+  const ownStylesheets = new Map(modules.flatMap((entry) => entry.stylesheet === undefined ? [] : [[entry.module, entry.stylesheet.path] as const]));
   const stylesheet = (module: Module, specifier: string): string | undefined => {
-    return options.resolveStylesheet?.(specifier, paths.get(module)!);
+    const path = paths.get(module)!;
+    const own = ownStylesheets.get(module);
+    if (own !== undefined && joinPath(directoryOf(path), specifier) === own) return own;
+    return options.resolveStylesheet?.(specifier, path);
   };
-  const passing = new Map<Module, boolean>();
-  const passes = (module: Module): boolean => {
-    const known = passing.get(module);
+  const moving = new Map<Module, boolean>();
+  const movable = (module: Module): boolean => {
+    const known = moving.get(module);
     if (known !== undefined) return known;
     // Asked again before it is known, on a cycle of such imports: the copy imports the module.
-    passing.set(module, false);
-    const result = passable.has(module) && staticRecords(module).every((record) => {
+    moving.set(module, false);
+    const result = staticRecords(module).every((record) => {
       const specifier = record.specifier!;
       if (decides(module, record)) return inert(record);
       if (record.resolvedFile == null) return frameworkQuiet(specifier) || stylesheet(module, specifier) !== undefined;
       return paths.has(record.resolvedFile as Module);
     });
-    passing.set(module, result);
+    moving.set(module, result);
     return result;
   };
+  const passes = (module: Module): boolean => passable.has(module) && movable(module);
+  /** Whether a copy may import `module`'s load twin in its place, after what its imports did. */
+  const hasTwin = (module: Module): boolean => twinnable.has(module) && movable(module);
 
   /** Whether loading what `record` imports does nothing a program can see. */
   const inert = (record: Module['imports'][number] | Module['exports'][number]): boolean => {
@@ -132,8 +180,9 @@ export function loadEffects(modules: readonly ResolvedModule[], options: Compile
   };
 
   /**
-   * What loading `module`, which passes, does, in order: the modules beneath it that do something,
-   * and its stylesheets, each with its import's attributes.
+   * What loading `module`, which passes or has a load twin, does, in order: the modules beneath it
+   * that do something, and its stylesheets, each with its import's attributes; then its twin, which
+   * the module imports after everything else.
    */
   const effects = (module: Module, visited: Set<Module>, found: Effect[]): void => {
     if (visited.has(module) || pure.has(module)) return;
@@ -144,10 +193,39 @@ export function loadEffects(modules: readonly ResolvedModule[], options: Compile
       if (frameworkQuiet(specifier) || decides(module, record)) continue;
       const loaded = record.resolvedFile as Module | null;
       const attributes = attributesOf(module, record.node);
-      if (loaded == null) found.push({ path: stylesheet(module, specifier)!, attributes });
-      else if (passes(loaded)) effects(loaded, visited, found);
+      if (loaded == null) found.push({ path: stylesheet(module, specifier)!, attributes, stylesheet: true });
+      else if (passes(loaded) || hasTwin(loaded)) effects(loaded, visited, found);
       else found.push({ path: paths.get(loaded)!, attributes });
     }
+    if (hasTwin(module)) found.push({ twin: module });
+  };
+
+  const twinPaths = new Map<Module, string>();
+  const twinPathOf = (module: Module): string => {
+    let path = twinPaths.get(module);
+    if (path === undefined) twinPaths.set(module, path = twinPath(paths.get(module)!));
+    return path;
+  };
+  const used = new Map<string, LoadTwin>();
+  const specifierOf = (from: string, effect: Effect): string | null =>
+    'twin' in effect ? specifierFrom(from, twinPathOf(effect.twin), true) : specifierFrom(from, effect.path);
+
+  /** `module`'s twin, importing first what loading the module's imports did (`LoadTwin.after`). */
+  const twinOf = (module: Module): LoadTwin => {
+    const found: Effect[] = [];
+    effects(module, new Set(), found);
+    // Its own twin comes last.
+    found.pop();
+    const from = twinPathOf(module);
+    const after: LoadedInstead[] = [];
+    for (const effect of found) {
+      // A stylesheet changes nothing the twin's declarations read, and doesn't wait.
+      if ('path' in effect && effect.stylesheet === true) continue;
+      const specifier = specifierOf(from, effect);
+      if (specifier === null) return { source: paths.get(module)!, names: twinnable.get(module)!, after: null };
+      if (!after.some((entry) => entry.specifier === specifier)) after.push({ specifier, attributes: 'twin' in effect ? [] : effect.attributes });
+    }
+    return { source: paths.get(module)!, names: twinnable.get(module)!, after };
   };
 
   return {
@@ -157,28 +235,37 @@ export function loadEffects(modules: readonly ResolvedModule[], options: Compile
       if (from === undefined) return droppable;
       for (const record of [...target.imports, ...target.exports]) {
         const loaded = record.resolvedFile as Module | null | undefined;
-        if (record.specifier == null || loaded == null || droppable.has(record.specifier) || !passes(loaded)) continue;
+        if (record.specifier == null || loaded == null || droppable.has(record.specifier)) continue;
+        if (!passes(loaded) && !hasTwin(loaded)) continue;
         const found: Effect[] = [];
         effects(loaded, new Set(), found);
         const instead: LoadedInstead[] = [];
         let named = true;
-        for (const { path, attributes } of found) {
-          const specifier = specifierFrom(from, path);
+        for (const effect of found) {
+          // A twin exists only in the output, named with its extension as the shared copy is.
+          const specifier = specifierOf(from, effect);
           if (specifier === null) named = false;
-          else if (!instead.some((entry) => entry.specifier === specifier)) instead.push({ specifier, attributes });
+          else if (!instead.some((entry) => entry.specifier === specifier)) instead.push({ specifier, attributes: 'twin' in effect ? [] : effect.attributes });
         }
-        if (named) droppable.set(record.specifier, instead);
+        if (!named) continue;
+        droppable.set(record.specifier, instead);
+        for (const effect of found) {
+          if ('twin' in effect && !used.has(twinPathOf(effect.twin))) used.set(twinPathOf(effect.twin), twinOf(effect.twin));
+        }
       }
       return droppable;
     },
+    twins: () => used,
   };
 }
 
-/** A module or stylesheet loading does, by its path from the program's root, with its import's attributes. */
-interface Effect {
-  readonly path: string;
-  readonly attributes: readonly ImportAttribute[];
-}
+/**
+ * A module or stylesheet loading does, by its path from the program's root, with its import's
+ * attributes; or a module's load twin, which is JavaScript the compiler prints, with none.
+ */
+type Effect =
+  | { readonly path: string; readonly attributes: readonly ImportAttribute[]; readonly stylesheet?: true }
+  | { readonly twin: Module };
 
 /** The attributes (`with { type: 'json' }`) of the import or re-export statement holding `node`. */
 function attributesOf(module: Module, node: Node): readonly ImportAttribute[] {
@@ -240,7 +327,7 @@ function buildDecides(module: Module): ReadonlySet<Node> {
  * `from` lies outside the root and `path` inside it, which the root's own name, unknown here,
  * would have to spell.
  */
-function specifierFrom(from: string, path: string): string | null {
+function specifierFrom(from: string, path: string, preserveExtension = false): string | null {
   const directory = directoryOf(from).replace(/^\.\//, '').split('/').filter((part) => part !== '' && part !== '.');
   const target = path.replace(/^\.\//, '').split('/');
   while (directory.length > 0 && directory[0] === target[0]) {
@@ -248,7 +335,7 @@ function specifierFrom(from: string, path: string): string | null {
     target.shift();
   }
   if (directory.includes('..')) return null;
-  return relativeModule(from, path);
+  return relativeModule(from, path, preserveExtension);
 }
 
 /**
@@ -259,6 +346,11 @@ function specifierFrom(from: string, path: string): string | null {
  * `reads` whether a value reads an import.
  */
 function quietTopLevel(module: Module, reads: { imports: boolean }): boolean {
+  return module.program.body.every(quietStatement(module, reads));
+}
+
+/** Whether one of the module's top-level statements only declares (`quietTopLevel`). */
+function quietStatement(module: Module, reads: { imports: boolean }): (statement: Node) => boolean {
   const quiet = (node: Node | null | undefined): boolean => node == null || quietValue(module, node, reads);
   const declares = (statement: Node): boolean => {
     switch (statement.type) {
@@ -297,7 +389,116 @@ function quietTopLevel(module: Module, reads: { imports: boolean }): boolean {
         return false;
     }
   };
-  return module.program.body.every(declares);
+  return declares;
+}
+
+/**
+ * The names a module's load twin takes (`load-twin.ts`), or null when it can have none. The twin
+ * holds the declarations that do something as the module loads (`const date = new
+ * Intl.DateTimeFormat(…)`, a class with a decorator), with every declaration of the module they
+ * read. The module imports them back after its other imports, so they still run after those and
+ * before the rest of it, which only declares:
+ *
+ * - every other statement only declares (`quietStatement`), so running the twin's ahead of them
+ *   changes nothing a program sees: none reads a twin's name before it holds a value
+ *   (`readyBefore`), and none of the twin's reads one of theirs;
+ * - the twin's declarations read no import, which the twin would load, and no `var`, which a
+ *   statement above reads as `undefined`, where the twin would already have set it;
+ * - nothing else assigns the twin's names: the module reads them back as imports, which no one
+ *   can assign;
+ * - none renders, reads `import.meta` or imports (both depend on the module's path), or waits at
+ *   the top level; and the module names no global `eval`, whose code can read any name.
+ */
+function twinNames(module: Module): string[] | null {
+  if (module.references.some((reference) => reference.binding == null && reference.name === 'eval')) return null;
+  const quiet = quietStatement(module, { imports: false });
+  const moved = new Set<Node>();
+  const pending: Node[] = [];
+  for (const statement of module.program.body) {
+    if (quiet(statement)) continue;
+    if (!twinDeclaration(statement)) return null;
+    moved.add(statement);
+    pending.push(statement);
+  }
+  while (pending.length > 0) {
+    const read = twinReads(module, pending.pop()!);
+    if (read === null) return null;
+    for (const binding of read) {
+      const declaring = statementOf(module, binding.declarations[0]!);
+      if (declaring === undefined || !twinDeclaration(declaring)) return null;
+      if (moved.has(declaring)) continue;
+      moved.add(declaring);
+      pending.push(declaring);
+    }
+  }
+
+  const inside = (node: Node): boolean => [...moved].some((statement) => statement.start <= node.start && node.end <= statement.end);
+  const names: string[] = [];
+  for (const binding of module.rootScope.bindings) {
+    const declaration = binding.declarations[0];
+    if (declaration === undefined || !inside(declaration)) continue;
+    if (binding.references.some((reference) => reference.isWrite && !inside(reference.node))) return null;
+    names.push(binding.name);
+  }
+  return names;
+}
+
+/** A declaration a load twin can hold: `const`, `let`, a function or a class, exported or not. */
+function twinDeclaration(statement: Node): boolean {
+  switch (statement.type) {
+    case 'VariableDeclaration': {
+      const kind = (statement as Extract<Node, { type: 'VariableDeclaration' }>).kind;
+      return kind === 'const' || kind === 'let';
+    }
+    case 'FunctionDeclaration':
+    case 'ClassDeclaration':
+      return (statement as { id?: Node | null }).id != null;
+    case 'ExportNamedDeclaration': {
+      const declaration = (statement as Extract<Node, { type: 'ExportNamedDeclaration' }>).declaration;
+      return declaration != null && twinDeclaration(declaration);
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * The module's own top-level names `statement` reads as values, its imports included, which no
+ * twin can hold (`twinDeclaration`); or null when a load twin can't hold the statement itself
+ * (`twinNames`): it renders, reads `import.meta`, imports, or waits at the top level.
+ */
+function twinReads(module: Module, statement: Node): Set<Binding> | null {
+  const read = new Set<Binding>();
+  let holdable = true;
+  const visit = (root: Node, inFunction: boolean): void => walk(root, {
+    enter(node, context) {
+      if (!holdable) return context.skip();
+      switch (node.type) {
+        case 'JSXElement':
+        case 'JSXFragment':
+        case 'MetaProperty':
+        case 'ImportExpression':
+          holdable = false;
+          return;
+        case 'AwaitExpression':
+          if (!inFunction) holdable = false;
+          return;
+        case 'FunctionDeclaration':
+        case 'FunctionExpression':
+        case 'ArrowFunctionExpression':
+          // `await` inside waits for the function, not for the module, a declaration's included.
+          if (inFunction) return;
+          visit(node, true);
+          return context.skip();
+      }
+      if (!is.Identifier(node)) return;
+      const reference = module.referenceOf(node);
+      const binding = reference === null || reference.inTypePosition ? null : reference.binding;
+      if (binding != null && binding.scope === module.rootScope) read.add(binding);
+    },
+  });
+  visit(statement, false);
+  return holdable ? read : null;
 }
 
 /**
@@ -333,7 +534,7 @@ function quietValue(module: Module, node: Node, reads: { imports: boolean }): bo
       return (node as { properties: readonly Node[] }).properties.every((property) => {
         if (property.type === 'SpreadElement') return false;
         const { key, value, computed } = property as { key: Node; value: Node; computed: boolean };
-        return (!computed || is.Literal(key)) && quiet(value);
+        return (!computed || quietKey(module, key)) && quiet(value);
       });
     case 'UnaryExpression': {
       const { operator, argument } = node as { operator: string; argument: Node };
@@ -365,13 +566,22 @@ function quietValue(module: Module, node: Node, reads: { imports: boolean }): bo
       return body.body.every((member) => {
         if (member.type === 'StaticBlock' || decorated(member)) return false;
         const { static: isStatic, computed, key, value } = member as { static?: boolean; computed?: boolean; key?: Node; value?: Node | null };
-        if (computed === true && !(key != null && is.Literal(key))) return false;
+        if (computed === true && !(key != null && quietKey(module, key))) return false;
         return isStatic !== true || member.type === 'MethodDefinition' || value == null || quiet(value);
       });
     }
     default:
       return false;
   }
+}
+
+/**
+ * Whether a computed key (`{ ['a']: 1 }`, `class { [1]() {} }`) runs no code: the key is converted
+ * to a property key, which runs an object's `Symbol.toPrimitive` or `toString`. A regular
+ * expression is an object (review 2026-12-03: `{ [/hello/]: 'yes' }` ran a program's conversion).
+ */
+function quietKey(module: Module, key: Node): boolean {
+  return primitiveValue(module, key);
 }
 
 /**
@@ -415,13 +625,15 @@ function readyBefore(module: Module, binding: Binding, node: Node): boolean {
 
 /**
  * A value built from literals and `CONSTANT_GLOBALS`, so converting or comparing it runs no code.
- * No BigInt: an operator on one can throw (`1n + 1`, `+1n`, `1n / 0n`).
+ * No BigInt: an operator on one can throw (`1n + 1`, `+1n`, `1n / 0n`). No regular expression: it
+ * is an object, which converting runs `RegExp.prototype`'s `Symbol.toPrimitive` or `toString`, a
+ * program's to replace (`` `${/x/}` ``, `/x/ + ''`; review 2026-12-03).
  */
 function primitiveValue(module: Module, node: Node): boolean {
   const primitive = (part: Node) => primitiveValue(module, part);
   switch (node.type) {
     case 'Literal':
-      return (node as { bigint?: string | null }).bigint == null;
+      return (node as { bigint?: string | null }).bigint == null && (node as { regex?: unknown }).regex == null;
     case 'Identifier':
       return CONSTANT_GLOBALS.has((node as { name: string }).name) && module.referenceOf(node)?.binding == null;
     case 'TemplateLiteral':

@@ -244,6 +244,48 @@ behaves('lazy routes: pages of one module keep what loads first and one object p
   },
 });
 
+// A page that doesn't show `Price` loads only what `Price` makes as it loads, from its load twin,
+// which still waits for a module the component's module waited for at its top level (review
+// 2026-12-03: beside `./setup` in the copy, the formatter was made while `./setup` waited).
+behaves('lazy routes: what a component makes as it loads waits for what its module waited for', {
+  url: '/board',
+  modules: {
+    // \`./setup\` installs a polyfill once it has waited, which records the formatter it makes and
+    // steps aside. Set through \`Reflect\`: a global the program assigns is an input, and \`money\`,
+    // made from it, would be the module's state, which stays with the module
+    // (\`core/resolve/globals.ts\`).
+    './setup.tsx': `
+      Reflect.set(globalThis, '__awLoadOrder', ['setup started']);
+      await Promise.resolve();
+      const Native = Intl.NumberFormat;
+      Reflect.set(Intl, 'NumberFormat', function (...args) {
+        Reflect.set(Intl, 'NumberFormat', Native);
+        globalThis.__awLoadOrder.push('formatter');
+        return new Native(...args);
+      });
+      globalThis.__awLoadOrder.push('setup finished');`,
+    './price.tsx': `
+      import './setup';
+      const money = new Intl.NumberFormat('en-GB');
+      export function Price() { return <b id="price">{money.format(2)}</b>; }`,
+    './pages.tsx': `
+      import { Price } from './price';
+      export function Board() { return <p id="order">{globalThis.__awLoadOrder.join(', ')}</p>; }
+      export function Editor() { return <section id="editor"><Price /></section>; }`,
+  },
+  source: `
+    import { Board, Editor } from './pages';
+    export function App() {
+      return <main>
+        <Board route="/board" />
+        <Editor route="/edit" />
+      </main>;
+    }`,
+  check(container) {
+    expect(text(container, '#order')).toBe('setup started, setup finished, formatter');
+  },
+});
+
 behaves('lazy routes: a page printed on its own shows its nested lazy route', {
   url: '/board',
   modules: {

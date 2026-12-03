@@ -35,7 +35,7 @@ import type { Module, ResolvedModule } from '../../core/resolve';
 import { stringLiteral } from '../../core/emit/quote';
 import { pathOf } from '../../core/syntax';
 import type { CompileModulesOptions } from '../../options';
-import { frameworkQuiet, loadEffects, type DroppableImports, type LoadEffects } from './load-effects';
+import { frameworkQuiet, loadEffects, type DroppableImports, type LoadEffects, type LoadTwin } from './load-effects';
 import type { RouteSplit } from './split';
 
 type Program = Extract<Node, { type: 'Program' }>;
@@ -56,16 +56,17 @@ export interface RouteModule {
 
 /**
  * The splits with their `loadPath`, where a module's route pages each get their own module, and
- * those modules by path. A module a dev build compiles stays whole: hot replacement swaps modules
- * by path, and the dev server needs no chunks.
+ * those modules by path, with the load twins their copies import (`load-twin.ts`). A module a dev
+ * build compiles stays whole: hot replacement swaps modules by path, and the dev server needs no
+ * chunks.
  */
 export function planRouteModules(
   splits: readonly RouteSplit[],
   modules: readonly ResolvedModule[],
   options: CompileModulesOptions,
-): { readonly splits: RouteSplit[]; readonly modules: ReadonlyMap<string, RouteModule> } {
+): { readonly splits: RouteSplit[]; readonly modules: ReadonlyMap<string, RouteModule>; readonly twins: ReadonlyMap<string, LoadTwin> } {
   const printed = new Map<string, RouteModule>();
-  if (options.routedEnvironment !== 'client' || options.hot === true) return { splits: [...splits], modules: printed };
+  if (options.routedEnvironment !== 'client' || options.hot === true) return { splits: [...splits], modules: printed, twins: new Map() };
 
   const byTarget = new Map<string, RouteSplit[]>();
   for (const split of splits) {
@@ -81,7 +82,8 @@ export function planRouteModules(
     if (exportNames.size < 2) continue;
     const target = targetSplits[0]!.target;
     if (!onlyLoadedByRoutes(target, targetSplits, modules) || !separable(target)) continue;
-    effects ??= loadEffects(modules, options);
+    // `0load` starts with a digit too, and a module with a twin has no copies: it does something as it loads.
+    effects ??= loadEffects(modules, options, (source) => routeModulePath(source, '0load', occupied));
     const droppable = effects.droppableImports(target);
     // `0shared` starts with a digit, so no export is ever named it.
     const sharedPath = routeModulePath(path, '0shared', occupied);
@@ -99,6 +101,7 @@ export function planRouteModules(
       return loadPath === undefined ? split : { ...split, loadPath };
     }),
     modules: printed,
+    twins: effects?.twins() ?? new Map(),
   };
 }
 
@@ -569,7 +572,7 @@ function exportedName(node: Node): string {
 }
 
 /** The top-level names `statement` declares. */
-function declaredNames(statement: Statement | Node): string[] {
+export function declaredNames(statement: Statement | Node): string[] {
   switch (statement.type) {
     case 'ImportDeclaration':
       return (statement as Extract<Node, { type: 'ImportDeclaration' }>).specifiers.map((specifier) => specifier.local.name);
@@ -615,7 +618,7 @@ function bindingNames(pattern: Node): string[] {
  * The top-level names `statement` reads. An inner binding of the same name counts too: keeping
  * more than needed is safe, keeping less is not.
  */
-function referencedNames(statement: Statement, known: ReadonlySet<string>): Set<string> {
+export function referencedNames(statement: Statement, known: ReadonlySet<string>): Set<string> {
   const names = new Set<string>();
   walk(statement, {
     enter(node) {
@@ -629,7 +632,7 @@ function referencedNames(statement: Statement, known: ReadonlySet<string>): Set<
  * Where a type hangs off a value: an annotation, type arguments and parameters, `implements`,
  * and declarations of types alone. A name read beneath one is erased with it.
  */
-const TYPE_ROOTS = new Set([
+export const TYPE_ROOTS: ReadonlySet<string> = new Set([
   'TSTypeAnnotation', 'TSTypeParameterInstantiation', 'TSTypeParameterDeclaration', 'TSClassImplements',
   'TSTypeAliasDeclaration', 'TSInterfaceDeclaration', 'TSDeclareFunction', 'TSIndexSignature',
 ]);

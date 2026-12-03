@@ -18,9 +18,11 @@ import { buildRouteGraph, type RouteGraph, type RouteInstance } from './graph';
 import { lowerRouteModules } from './lower';
 import { planRouteSplits, type PrintedRouteSplit, type RouteSplit } from './split';
 import { planRouteModules, type RouteModule } from './route-modules';
+import type { LoadTwin } from './load-twin';
 
 export { splitRouteImports, type PrintedRouteSplit } from './split';
 export { reexportTree, routeModuleTrees, type RouteModule, type RouteModuleTrees } from './route-modules';
+export { loadTwinTrees, wholeTwin, type LoadTwin } from './load-twin';
 
 /** The program with its routes lowered, and the imports its printed modules split (`split.ts`). */
 export interface RoutedProgram {
@@ -35,6 +37,8 @@ export interface RoutedProgram {
   readonly components: ReadonlyMap<string, string>;
   /** The route modules to print, by path (`route-modules.ts`). */
   readonly modules: ReadonlyMap<string, RouteModule>;
+  /** The load twins their copies import, by path (`load-twin.ts`). */
+  readonly twins: ReadonlyMap<string, LoadTwin>;
   /**
    * Every full pattern the program routes (`/profile/:name`), sorted and once each. A tool writes
    * them as `.auwla/routes.d.ts`, which types `route-to` and `navigate` (`wiki/compiler/routes.md`,
@@ -105,7 +109,7 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
   const patterns = [...new Set(graph.instances.map((instance) => instance.fullPattern))].sort();
   return {
     parsed: modules, splits: lowered.splits, components: splitComponents, modules: routeModules.modules,
-    patterns, loads: routeLoads(graph, splits),
+    twins: routeModules.twins, patterns, loads: routeLoads(graph, splits),
   };
 }
 

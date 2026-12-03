@@ -11,31 +11,54 @@ import { resolve } from '../../core/resolve';
 import type { CompileModulesOptions } from '../../options';
 import { frameworkQuiet, loadEffects } from './load-effects';
 
+/** A module's load twin, as `planRouteModules` names it: `./m.tsx` → `./m.aw-0load.tsx`. */
+const twinPath = (path: string) => path.replace(/(\.[^./]+)$/, '.aw-0load$1');
+
 /**
  * `target`'s droppable imports, by specifier, each with what a copy imports in its place, marked
  * ` with …` when that import has attributes.
  */
 function droppable(modules: Record<string, string>, target: string, options: CompileModulesOptions = {}): Record<string, readonly string[]> {
+  return droppableAndTwins(modules, target, options).droppable;
+}
+
+/** `droppable`, with the names of each load twin the copy imports, by path. */
+function droppableAndTwins(modules: Record<string, string>, target: string, options: CompileModulesOptions = {}) {
   const resolved = resolve(Object.entries(modules).map(([path, source]) => parseModule(path, source)), options).modules;
-  const found = loadEffects(resolved, options).droppableImports(resolved.find((entry) => entry.path === target)!.module);
-  return Object.fromEntries([...found].map(([specifier, instead]) => [specifier, instead.map((entry) => entry.attributes.length === 0
+  const effects = loadEffects(resolved, options, twinPath);
+  const found = effects.droppableImports(resolved.find((entry) => entry.path === target)!.module);
+  const droppable: Record<string, readonly string[]> = Object.fromEntries([...found].map(([specifier, instead]) => [specifier, instead.map((entry) => entry.attributes.length === 0
     ? entry.specifier
     : `${entry.specifier} with ${entry.attributes.map((attribute) => `${(attribute.key as { name?: string }).name}: ${attribute.value.value}`).join(', ')}`)]));
+  const twins = Object.fromEntries([...effects.twins()].map(([path, twin]) => [path, twin.names]));
+  return { droppable, twins };
+}
+
+/** What each load twin a copy of `target` imports imports first (`LoadTwin.after`), by path. */
+function twinsAfter(modules: Record<string, string>, target: string, options: CompileModulesOptions = {}) {
+  const resolved = resolve(Object.entries(modules).map(([path, source]) => parseModule(path, source)), options).modules;
+  const effects = loadEffects(resolved, options, twinPath);
+  effects.droppableImports(resolved.find((entry) => entry.path === target)!.module);
+  return Object.fromEntries([...effects.twins()].map(([path, twin]) => [path, twin.after?.map((entry) => entry.specifier) ?? null]));
 }
 
 /** Whether a copy may pass through `./m.tsx`, holding `source` and importing `config` from `./config.tsx`. */
 function quiet(source: string): boolean {
-  return './m' in droppable({
+  const instead = droppable({
     './config.tsx': 'export const config = { flag: 1, list: [] };',
     './m.tsx': `import { config } from './config';\n${source}`,
     './t.tsx': "import './m';",
-  }, './t.tsx');
+  }, './t.tsx')['./m'];
+  // A copy importing its load twin in its place still runs what it does.
+  return instead !== undefined && !instead.includes('./m.aw-0load.tsx');
 }
 
 describe('a module that only declares', () => {
   it.each([
     ['declares functions, types and literal constants', "export function f() { return config.flag; }\nexport type T = string;\nexport const TITLE = 'Desk';"],
     ['computes with literals', "export const limit = 2 * 3 + 1;\nexport const label = `${2 * 3} items`;\nexport const none = undefined ?? NaN;"],
+    ['holds a regular expression, which making runs no code of the program', 'export const pattern = /x/g;'],
+    ['keys an object or a class member by a literal', "export const flags = { ['a' + 1]: 1 };\nexport class Flags { [2]() {} static ['b'] = 1; }"],
     ['holds objects and lists of its own', "export const empty = { title: '', tags: [] as string[] } as const;\nexport const list = [config, 1];"],
     ['reads its own names once they hold their values', "const TITLE = 'Desk';\nexport const titles = [TITLE, early];\nfunction early() { return 1; }"],
     ['declares a class with quiet static fields', 'export class Store { static size = 0; read() { return config.flag; } }'],
@@ -61,6 +84,12 @@ describe('a module that does something as it loads', () => {
     ['spreads an object, which runs its getters', 'export const copied = { ...config };'],
     ['turns an object into text', 'export const label = `${config}`;'],
     ['turns an object into a number', 'export const count = +config;'],
+    // A regular expression is an object: converting it runs `RegExp.prototype`'s, which a program
+    // may replace (review 2026-12-03).
+    ['turns a regular expression into text', 'export const pattern = `${/x/}`;'],
+    ['adds to a regular expression', "export const pattern = /x/ + '';"],
+    ['keys an object by a regular expression', "export const flags = { [/hello/]: 'yes' };"],
+    ['keys a class member by a regular expression', 'export class Flags { [/hello/]() {} }'],
     ['destructures an object, which runs its getters', 'export const { flag } = config;'],
     ['destructures a list, which runs its iterator', 'export const [first] = config;'],
     // A program or a polyfill may replace a built-in while it runs: the compiler's own proves
@@ -103,14 +132,15 @@ describe('a module that does something as it loads', () => {
 // single-quoted `from '…'` in this folder as an import of this file.
 describe('what a copy imports in place of a module it leaves out', () => {
   it('is each module beneath it that does something, in the order they ran, and not the modules that only declare', () => {
-    // `./Editor` only declares; `./format` makes a formatter. The page still makes it, without the editor.
+    // `./Editor` only declares; `./format` makes a formatter, which its load twin holds. The page
+    // still makes it, without the editor; `./init` runs a statement, which no twin can hold.
     expect(droppable({
       './src/Pages.tsx': "import { Editor } from './desk/Editor';\nexport const read = () => Editor;",
       './src/desk/Editor.tsx': 'import { format } from "../format";\nimport { Field } from "./Field";\nexport function Editor() { return [format, Field]; }',
       './src/desk/Field.tsx': 'import { start } from "../init";\nexport function Field() { return start; }',
       './src/format.tsx': "export const format = new Intl.NumberFormat('en-GB');",
       './src/init.tsx': "console.log('init');\nexport function start() {}",
-    }, './src/Pages.tsx')).toEqual({ './desk/Editor': ['./format', './init'] });
+    }, './src/Pages.tsx')).toEqual({ './desk/Editor': ['./format.aw-0load.tsx', './init'] });
   });
 
   it('is each resolved stylesheet it loads, in order, by its path', () => {
@@ -216,6 +246,82 @@ describe('what a copy imports in place of a module it leaves out', () => {
     // Not a pure barrel, `./barrel` logs as it loads: it runs in `./m`'s place.
     expect(droppable(modules, './t.tsx')).toEqual({ './m': ['./barrel'] });
     expect(droppable(modules, './t.tsx', { pureBarrels: ['./barrel.tsx'] })).toEqual({ './m': [], './barrel': [] });
+  });
+});
+
+describe("a module's load twin", () => {
+  /** What a copy of `./t.tsx` imports for `./m.tsx`, holding `source`, and the names each twin takes. */
+  const split = (source: string, modules: Record<string, string> = {}, options: CompileModulesOptions = {}) => droppableAndTwins({
+    './t.tsx': "import { run } from './m';",
+    './m.tsx': source,
+    './config.tsx': "export const config = { locale: 'en-GB' };",
+    ...modules,
+  }, './t.tsx', options);
+
+  it("holds what the module makes as it loads, which a copy imports in the module's place", () => {
+    expect(split("const date = new Intl.DateTimeFormat('en-GB');\nexport function run() { return date.format(0); }")).toEqual({
+      droppable: { './m': ['./m.aw-0load.tsx'] },
+      twins: { './m.aw-0load.tsx': ['date'] },
+    });
+  });
+
+  it('takes every declaration of the module what it makes reads', () => {
+    const source = "const LOCALE = 'en-GB';\nfunction make() { return new Intl.DateTimeFormat(LOCALE); }\nexport const date = make();\nexport function run() { return date; }";
+    expect(split(source).twins).toEqual({ './m.aw-0load.tsx': ['LOCALE', 'make', 'date'] });
+    // A function waiting inside waits for itself, not for the module.
+    expect(split("async function load() { return await fetch('/rates'); }\nconst rates = load();\nexport function run() { return rates; }").twins)
+      .toEqual({ './m.aw-0load.tsx': ['load', 'rates'] });
+  });
+
+  it("comes after what the module's imports did, where the module ran it", () => {
+    expect(split("import './init';\nimport { label } from './label';\nconst date = new Intl.DateTimeFormat();\nexport function run() { return [label, date]; }", {
+      './init.tsx': "console.log('init');",
+      './label.tsx': "import './label.css';\nexport const label = 'Date';",
+    }, { resolveStylesheet: (specifier) => specifier === './label.css' ? './label.css' : undefined }).droppable)
+      .toEqual({ './m': ['./init', './label.css', './m.aw-0load.tsx'] });
+  });
+
+  it("imports first what the module's imports did, so it waits for one waiting at its top level, as the module did", () => {
+    // Beside `./setup` in the copy, the twin ran while `./setup` waited (review 2026-12-03).
+    const modules = {
+      './t.tsx': "import { run } from './ui/m';",
+      './setup.tsx': "console.log('setup started');\nawait 0;\nconsole.log('setup finished');",
+      './ui/m.tsx': "import '../setup';\nimport { label } from './label';\nimport { Price } from './price';\n"
+        + "const date = new Intl.DateTimeFormat();\nexport function run() { return [label, date, Price]; }",
+      './ui/label.tsx': "import './label.css';\nexport const label = 'Date';",
+      './ui/price.tsx': 'const money = new Intl.NumberFormat();\nexport function Price() { return money; }',
+    };
+    const options = { resolveStylesheet: (specifier: string) => specifier === './label.css' ? './ui/label.css' : undefined };
+    expect(droppable(modules, './t.tsx', options)).toEqual({ './ui/m': ['./setup', './ui/label.css', './ui/price.aw-0load.tsx', './ui/m.aw-0load.tsx'] });
+    // Not its stylesheets, which wait for nothing; a twin beneath it, which waits for its own.
+    expect(twinsAfter(modules, './t.tsx', options)).toEqual({
+      './ui/price.aw-0load.tsx': [],
+      './ui/m.aw-0load.tsx': ['../setup', './price.aw-0load.tsx'],
+    });
+  });
+
+  it.each([
+    ['runs a statement', "console.log('m');\nexport function run() {}"],
+    ['reads an import as it loads, which the twin would load', "import { config } from './config';\nexport const date = new Intl.DateTimeFormat(config.locale);\nexport function run() {}"],
+    ['calls a function reading an import', "import { config } from './config';\nfunction make() { return new Intl.DateTimeFormat(config.locale); }\nexport const date = make();\nexport function run() {}"],
+    ['declares with `var`, which a statement above reads as `undefined`', 'var date = new Intl.DateTimeFormat();\nexport function run() { return date; }'],
+    ['assigns the value elsewhere, which an import of it could not', "let date = new Intl.DateTimeFormat();\nexport function run() { date = new Intl.DateTimeFormat('fr'); }"],
+    ['renders', 'const icon = <i>icon</i>;\nexport function run() { return icon; }'],
+    ['reads its own path', "const icon = new URL('./icon.png', import.meta.url);\nexport function run() { return icon; }"],
+    ['imports from its own path', "const later = import('./config');\nexport function run() { return later; }"],
+    ['waits at the top level', 'const rates = await fetch("/rates");\nexport function run() { return rates; }'],
+    ['names `eval`, whose code may read any name', "const date = new Intl.DateTimeFormat();\nexport function run() { return eval('date'); }"],
+    ['disposes of a value as it finishes loading', 'using handle = { [Symbol.dispose]() {} };\nexport function run() {}'],
+  ])('is none when the module %s', (_, source) => {
+    expect(split(source)).toEqual({ droppable: {}, twins: {} });
+  });
+
+  it('is none on an import cycle, which runs the module that a program imports first last', () => {
+    expect(split("import { other } from './other';\nconst date = new Intl.DateTimeFormat();\nexport function run() { return [date, other]; }", {
+      './other.tsx': "import { run } from './m';\nexport function other() { return run; }",
+    })).toEqual({ droppable: {}, twins: {} });
+    expect(split("import { run as again } from './m';\nconst date = new Intl.DateTimeFormat();\nexport function run() { return [date, again]; }"))
+      .toEqual({ droppable: {}, twins: {} });
   });
 });
 
