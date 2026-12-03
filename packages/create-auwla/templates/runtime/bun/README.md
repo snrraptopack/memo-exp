@@ -7,11 +7,12 @@ A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose serve
 | `npm run dev` | Starts the development server on Bun; edits update the page in place. |
 | `npm run check` | Checks types, `.auwla` files included. |
 | `npm run build` | Builds the app into `dist/`. |
-| `npm run start` | Runs the built server on port 3000, or on `PORT`. |
+| `npm run preview` | Runs the build locally through `auwla start`. |
+| `npm run start` | Runs `dist/server.js` on Bun with production dependencies. |
 
 To deploy, copy `dist/`, `package.json` and your lockfile (`bun.lock`) to a machine with Bun,
 install the dependencies at the versions you tested (`bun install --production --frozen-lockfile`),
-and run `bun dist/server.js`. It serves the pages, the server functions and the browser's files.
+and run `npm run start`. It serves the pages, the server functions and the browser's files.
 
 ## Files
 

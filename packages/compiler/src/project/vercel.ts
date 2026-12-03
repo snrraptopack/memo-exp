@@ -53,7 +53,7 @@ export async function writeVercelOutput(options: VercelOutputOptions): Promise<s
       { src: '/.*', dest: '/ssr' },
     ],
   });
-  // This copy can serve the original build’s client files on disk.
+  // The handler in the server build can serve the client directory. The deployed copy relies on Vercel's static assets.
   await writeBuiltServer(root, runtime, join(serverDirectory, VERCEL_HANDLER));
 
   return output;

@@ -54,29 +54,66 @@ export async function readBuiltServer(root: string, expected?: ServerRuntime): P
 export async function startBuiltServer(root: string, build: BuiltServer, port?: number): Promise<number> {
   const runtime = nativeServerRuntime(build.runtime);
   const node = process.versions.bun ? 'node' : process.execPath;
-  const env = { ...process.env, ...(port === undefined ? {} : { PORT: String(port) }) };
   if (runtime === 'cloudflare') {
     const require = createRequire(resolve(root, 'package.json'));
     const executable = await Promise.resolve().then(() => require.resolve('wrangler/bin/wrangler.js')).catch(error => {
       throw Object.assign(SETUP_ERRORS.wranglerRequired(), { cause: error });
     });
     return runServer(node, [executable, 'dev', '--local', '--config', build.entry, '--ip', '127.0.0.1',
-      '--port', env.PORT ?? '3000'], root, env);
+      '--port', String(port ?? process.env.PORT ?? 3000)], root, false);
   }
-  return runServer(runtime === 'bun' ? 'bun' : node, [build.entry, '--auwla-start'], root, env);
+  const args = [build.entry, '--auwla-start'];
+  if (port !== undefined) {
+    args.push(`--auwla-port=${port}`);
+  }
+  return runStartChild(runtime === 'bun' ? 'bun' : node, args, root);
 }
 
-function runServer(executable: string, args: string[], root: string, env: NodeJS.ProcessEnv): Promise<number> {
+/** Hand off a start command or its built server, keeping the parent's lifetime tied to the child. */
+export function runStartChild(executable: string, args: string[], root: string): Promise<number> {
+  return runServer(executable, args, root, true);
+}
+
+function runServer(executable: string, args: string[], root: string, managed: boolean): Promise<number> {
   return new Promise((done, reject) => {
-    const child = spawn(executable, args, { cwd: root, env, stdio: 'inherit', windowsHide: true });
-    const interrupt = () => child.kill('SIGINT');
-    const terminate = () => child.kill('SIGTERM');
+    const child = spawn(executable, args, {
+      cwd: root, stdio: managed ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit', windowsHide: true,
+    });
+    const closeChild = () => {
+      // Closing IPC asks an Auwla host to drain on Windows too, where sending a signal kills it.
+      if (child.connected) {
+        child.disconnect();
+      }
+    };
+    const interrupt = () => {
+      if (managed) {
+        closeChild();
+      } else if (process.platform !== 'win32' && !process.stdin.isTTY) {
+        child.kill('SIGINT');
+      }
+    };
+    const terminate = () => {
+      if (managed) {
+        closeChild();
+      } else {
+        child.kill('SIGTERM');
+      }
+    };
     const release = () => {
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', terminate);
+      if (managed) {
+        process.off('disconnect', closeChild);
+      }
     };
-    process.once('SIGINT', interrupt);
-    process.once('SIGTERM', terminate);
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
+    if (managed && process.send !== undefined) {
+      process.on('disconnect', closeChild);
+      if (!process.connected) {
+        closeChild();
+      }
+    }
     child.once('error', (error) => {
       release();
       reject(Object.assign(SETUP_ERRORS.runtimeMissing(executable), { cause: error }));

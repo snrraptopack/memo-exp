@@ -122,9 +122,12 @@ export function hostEntryModule(runtime: Exclude<ServerRuntime, 'cloudflare'>, e
   if (isVercelRuntime(runtime)) {
     const host = runtime === 'vercel-bun' ? 'vercelBun' : 'vercelNode';
     return `import backend from ${source};
+import * as entry from ${source};
 import { ${host} } from '@auwla/adapters/vercel';
-const local = import.meta.main && process.argv.includes('--auwla-start')
-  ? { port: Number(process.env.PORT ?? backend.port ?? 3000), runtime: ${JSON.stringify(runtime)} }
+${LAUNCH_OPTIONS}
+const local = launch
+  ? { port: Number(launchPort ?? backend.port ?? process.env.PORT ?? 3000), runtime: ${JSON.stringify(runtime)},
+      dispose: () => Reflect.get(entry, 'dispose')?.() }
   : undefined;
 const handler = ${host}(backend, ${VERCEL_MAX_DURATION}, local);
 // The local listener is already running. Only the Vercel launcher needs the exported handler.
@@ -134,15 +137,15 @@ export default local === undefined ? handler : undefined;
   if (runtime === 'bun') {
     return `import backend from ${source};
 import * as entry from ${source};
-import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT } from '@auwla/adapters/bun';
+import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/bun';
 export * from ${source};
 const host = { idleTimeout: 120 };
 for (const key of ['port', 'hostname', 'websocket', 'error', 'idleTimeout', 'maxRequestBodySize', 'tls', 'reusePort', 'ipv6Only']) {
   if (backend[key] !== undefined) host[key] = backend[key];
 }
-const launch = import.meta.main && process.argv.includes('--auwla-start');
-if (launch && process.env.PORT !== undefined) {
-  host.port = Number(process.env.PORT);
+${LAUNCH_OPTIONS}
+if (launchPort !== undefined) {
+  host.port = launchPort;
 }
 const drain = createServerDrain();
 let server;
@@ -164,9 +167,7 @@ if (launch) {
   console.log('Auwla (bun): ' + server.url.href);
 }
 if (import.meta.main) {
-  const stop = () => shutdown().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+  stopWithProcess(shutdown);
 }
 export default launch ? undefined : host;
 `;
@@ -176,8 +177,9 @@ import * as entry from ${source};
 export * from ${source};
 export default backend;
 import { createServer } from 'node:http';
-import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT } from '@auwla/adapters/node';
+import { toWebRequest, sendNodeResponse, createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess } from '@auwla/adapters/node';
 if (import.meta.main) {
+  ${LAUNCH_OPTIONS}
   const drain = createServerDrain();
   ${NODE_LIMITS_DOC}
   const options = { keepAliveTimeout: 65000, headersTimeout: 66000 };
@@ -211,29 +213,28 @@ if (import.meta.main) {
   }
   // Without a hostname, Node listens on every address of the machine, IPv4 and IPv6, as Bun does:
   // a container or a proxy on another machine reaches it.
-  const explicitPort = process.argv.includes('--auwla-start') ? process.env.PORT : undefined;
-  const port = Number(explicitPort ?? backend.port ?? process.env.PORT ?? 3000);
+  const port = Number(launchPort ?? backend.port ?? process.env.PORT ?? 3000);
   const listening = () => {
     console.log('Auwla (node): http://' + (backend.hostname ?? '127.0.0.1') + ':' + listener.address().port);
   };
   if (backend.hostname === undefined) listener.listen(port, listening);
   else listener.listen(port, backend.hostname, listening);
   ${SHUTDOWN_DOC}
-  const stop = () => {
+  stopWithProcess(async () => {
     listener.close();
     listener.closeIdleConnections();
-    drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT)
-      .then(() => {
-        listener.closeAllConnections();
-        return Reflect.get(entry, 'dispose')?.();
-      })
-      .then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
-  };
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+    await drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT);
+    listener.closeAllConnections();
+    await Reflect.get(entry, 'dispose')?.();
+  });
 }
 `;
 }
+
+/** Carry `--port` separately from the application's existing `PORT` fallback. */
+const LAUNCH_OPTIONS = `const launch = import.meta.main && process.argv.includes('--auwla-start');
+const portArgument = launch ? process.argv.find((arg) => arg.startsWith('--auwla-port=')) : undefined;
+const launchPort = portArgument === undefined ? undefined : Number(portArgument.slice('--auwla-port='.length));`;
 
 /**
  * The comment above the Node host's connection limits (FINALIZE P3). The rest are Node's own:

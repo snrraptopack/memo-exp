@@ -8,7 +8,7 @@ Worker.
 | `npm run dev` | Runs the app in workerd, Cloudflare's runtime, with local bindings; edits update the page in place. |
 | `npm run check` | Checks types, `.auwla` files included. |
 | `npm run build` | Builds the Worker and its static files into `dist/`. |
-| `npm run start` | Runs the built Worker locally. |
+| `npm run preview` | Runs the built Worker locally through `auwla start`. |
 | `npm run deploy` | Builds and deploys to your Cloudflare account. |
 | `npm run cf-typegen` | Writes the types of the bindings in `wrangler.jsonc` and `.dev.vars`. Run it after changing either. |
 

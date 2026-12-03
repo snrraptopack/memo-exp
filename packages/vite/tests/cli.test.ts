@@ -66,9 +66,9 @@ async function project(runtime: 'bun' | 'node' | 'cloudflare' | 'vercel-bun' | '
   return fixture;
 }
 
-function launch(caller: 'bun' | 'node', root: string, args: string[] = []): { output: () => string; errors: () => string } {
+function launch(caller: 'bun' | 'node', root: string, args: string[] = [], managed = false): { output: () => string; errors: () => string } {
   child = spawn(caller, [cli, ...args], {
-    cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    cwd: root, stdio: managed ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'], windowsHide: true,
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
   });
   let output = '', errors = '';
@@ -107,7 +107,8 @@ describe('consistent CLI launcher', () => {
       if (runtime === 'cloudflare' || runtime.startsWith('vercel-')) {
         await writeFile(join(root, 'dist/server.js'), `throw new Error('Stale standalone entry was started');`);
       }
-      const log = launch('node', root, ['start', '--port', '0']);
+      // The Bun caller hands config loading off to Node and must still carry the shutdown through.
+      const log = launch(runtime === 'vercel-bun' ? 'bun' : 'node', root, ['start', '--port', '0'], true);
       let address = '';
       await waitFor(() => {
         const match = log.output().match(/Auwla \(.+?\): (http[^\s]+)/);
@@ -123,6 +124,10 @@ describe('consistent CLI launcher', () => {
       const asset = await fetch(new URL(script!, address));
       expect(asset.headers.get('content-type')).toContain('javascript');
       expect((await fetch(new URL('/api/native', address))).status).toBe(200);
+
+      const stopped = new Promise<number | null>(done => child!.once('exit', done));
+      child!.disconnect();
+      expect(await stopped, log.errors()).toBe(0);
     }, 90_000,
   );
 

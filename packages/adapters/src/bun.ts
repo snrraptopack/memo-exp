@@ -30,4 +30,4 @@ export function createAssetHandler(root: URL, options: AssetOptions) {
   };
 }
 
-export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, type ServerDrain } from './graceful';
+export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess, type ServerDrain } from './graceful';

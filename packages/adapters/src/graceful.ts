@@ -158,3 +158,26 @@ async function afterWorkDone(timeout: number): Promise<boolean> {
 
 /** How long a server waits for running requests on `SIGTERM`, unless its entry sets `shutdownTimeout`: inside Docker's 10 seconds. */
 export const DEFAULT_SHUTDOWN_TIMEOUT = 8_000;
+
+/** A terminal can signal the host at the same time its launcher closes IPC. Drain only once. */
+export function stopWithProcess(shutdown: () => Promise<unknown>): void {
+  let stopping = false;
+  const stop = () => {
+    if (stopping) {
+      return;
+    }
+    stopping = true;
+    void shutdown().then(() => process.exit(0), (error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    });
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  if (process.send !== undefined) {
+    process.on('disconnect', stop);
+    if (!process.connected) {
+      stop();
+    }
+  }
+}

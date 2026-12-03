@@ -20,11 +20,16 @@ async function applicationPlugin(options: PluginOption[]): Promise<FullstackPlug
 }
 
 /** Transfer execution without changing the user's arguments or working directory. */
-async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script = process.argv[1]!): Promise<void> {
+async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script = process.argv[1]!, start = false): Promise<void> {
   const executable = runtime === 'node' && !process.versions.bun ? process.execPath : runtime;
+  const args = process.argv.slice(2);
+  if (runtimeChild && !args.includes('--runtime-child')) args.push('--runtime-child');
+  if (start) {
+    const { runStartChild } = await import('@auwla/compiler');
+    process.exitCode = await runStartChild(executable, [script, ...args], process.cwd());
+    return;
+  }
   await new Promise<void>((done, reject) => {
-    const args = process.argv.slice(2);
-    if (runtimeChild && !args.includes('--runtime-child')) args.push('--runtime-child');
     const child = spawn(executable, [script, ...args], {
       stdio: 'inherit', windowsHide: true,
     });
@@ -91,20 +96,20 @@ function canonical(path: string): string {
 }
 
 async function main(): Promise<void> {
+  const { values, positionals } = readArguments();
+  const command = positionals[0] ?? 'dev';
   // Node keeps a script's path as it was given, so run by another spelling, this command starts
   // again from its own: one process more, only then.
   const script = process.argv[1];
   if (script !== undefined && existsSync(script) && canonical(script) !== resolve(script)) {
     process.chdir(canonical(process.cwd()));
-    await launchHost(process.versions.bun ? 'bun' : 'node', false, canonical(script));
+    await launchHost(process.versions.bun ? 'bun' : 'node', false, canonical(script), command === 'start');
     return;
   }
-  const { values, positionals } = readArguments();
   // Before anything reads a path; a Bun handoff inherits the corrected working directory.
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  const command = positionals[0] ?? 'dev';
   if (!['dev', 'build', 'start', 'types', 'package'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
@@ -113,7 +118,7 @@ async function main(): Promise<void> {
   }
   // Read configuration under Node so Worker tooling never has to initialize in Bun.
   if (process.versions.bun && !values['runtime-child']) {
-    await launchHost('node', false);
+    await launchHost('node', false, script, command === 'start');
     return;
   }
   if (command === 'package') {
@@ -190,8 +195,14 @@ function closeOnSignal(server: { close(): Promise<void> }): void {
     await server.close();
     process.exit(0);
   };
-  process.once('SIGINT', close);
-  process.once('SIGTERM', close);
+  process.on('SIGINT', close);
+  process.on('SIGTERM', close);
+  if (process.send !== undefined) {
+    process.on('disconnect', close);
+    if (!process.connected) {
+      void close();
+    }
+  }
 }
 
 await main().catch((error: unknown) => {

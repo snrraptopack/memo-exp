@@ -111,6 +111,6 @@ export const SETUP_ERRORS = {
     what: '`auwla start` could not find Wrangler',
     why: 'A built Cloudflare Worker needs the local Workers runtime to run.',
     fix: 'Install `wrangler` in the project and run `auwla start` again.',
-    code: 'AW-P008',
+    code: 'AW-P009',
   }, 'package.json'),
 } as const;

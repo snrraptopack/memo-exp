@@ -191,4 +191,4 @@ export function createNodeHandler(
   };
 }
 
-export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, type ServerDrain } from './graceful';
+export { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, stopWithProcess, type ServerDrain } from './graceful';

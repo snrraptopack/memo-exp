@@ -448,8 +448,9 @@ body ends and keeps each live stream (`text/event-stream` with `x-aw-multiplex` 
 answers requests on kept-alive connections 503 with `connection: close`, waits for the running ones
 up to `shutdownTimeout` (8 s, inside Docker's 10), closes what is left, calls the entry's exported
 `dispose` and exits. The Bun host also carries the sequence as `Symbol.for('auwla.shutdown')`,
-which `delivery.test.ts` drives, since Windows can't signal a child process; the Node test raises
-`SIGTERM` inside the process.
+which `delivery.test.ts` drives. `stopWithProcess` owns the signal handlers and starts the drain
+once. Under `auwla start`, a closed IPC connection also requests a drain, including on Windows.
+The local Vercel listeners use the same shutdown sequence.
 
 **Work after the response** (FINALIZE P4, 2026-11-27). `after(work)` from `@auwla/server`
 (`application-handler.ts`, `after.ts`) queues work on the request's active context, which

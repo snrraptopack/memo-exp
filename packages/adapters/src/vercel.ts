@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { getDeadline, waitUntil } from '@vercel/functions';
-import { isLiveStream } from './graceful';
+import { createServerDrain, DEFAULT_SHUTDOWN_TIMEOUT, isLiveStream, stopWithProcess } from './graceful';
 import { sendNodeResponse, toWebRequest } from './node';
 
 interface Backend {
   installIntegration?: unknown;
+  shutdownTimeout?: number;
   fetch(request: Request, options?: unknown): Response | undefined | Promise<Response | undefined>;
 }
 
@@ -21,6 +22,7 @@ interface BunBackend<Data> extends Backend {
 interface LocalHost {
   readonly port: number;
   readonly runtime: 'vercel-bun' | 'vercel-node';
+  readonly dispose: () => unknown;
 }
 
 const executionCtx = { waitUntil };
@@ -103,11 +105,13 @@ export function endVercelLiveAt(request: Request, response: Response, deadline: 
 
 export function vercelNode(backend: NodeBackend, maxDuration: number, local?: LocalHost) {
   const context = local === undefined ? executionCtx : localExecutionCtx;
+  const drain = local === undefined ? undefined : createServerDrain();
   async function handler(incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
     const deadline = liveDeadline(maxDuration);
     const request = toWebRequest(incoming, proxy);
     const platform = { incoming, outgoing, executionCtx: context };
-    const response = await backend.fetch(request, backend.installIntegration ? { platform } : platform);
+    const fetch = () => backend.fetch(request, backend.installIntegration ? { platform } : platform);
+    const response = await (drain === undefined ? fetch() : drain.track(request, fetch));
     const result = response === undefined
       ? new Response('Not Found', { status: 404 })
       : endVercelLiveAt(request, response, deadline);
@@ -138,6 +142,15 @@ export function vercelNode(backend: NodeBackend, maxDuration: number, local?: Lo
         .catch(() => socket.destroy());
     });
   }
+  if (drain !== undefined && local !== undefined) {
+    stopWithProcess(async () => {
+      server.close();
+      server.closeIdleConnections();
+      await drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT);
+      server.closeAllConnections();
+      await local.dispose();
+    });
+  }
   // The Vercel launcher captures the listening server so it can send it upgrade requests.
   return server.listen(local?.port ?? 0, hostname, () => {
     const address = server.address();
@@ -153,6 +166,7 @@ export function vercelBun<Data>(backend: BunBackend<Data>, maxDuration: number, 
   }
 
   const context = local === undefined ? executionCtx : localExecutionCtx;
+  const drain = local === undefined ? undefined : createServerDrain();
   const host = Bun.serve<Data>({
     port: local?.port ?? 0,
     hostname,
@@ -165,13 +179,20 @@ export function vercelBun<Data>(backend: BunBackend<Data>, maxDuration: number, 
       const options = backend.installIntegration
         ? { platform, nativeSocketServer: server, nativeSocketRequest: incoming }
         : server;
-      const response = await backend.fetch(request, options);
+      const fetch = () => backend.fetch(request, options);
+      const response = await (drain === undefined ? fetch() : drain.track(request, fetch));
       if (response !== undefined) {
         return endVercelLiveAt(request, response, deadline);
       }
     },
   });
-  if (local !== undefined) {
+  if (drain !== undefined && local !== undefined) {
+    stopWithProcess(async () => {
+      void host.stop(false);
+      await drain.drain(backend.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT);
+      await host.stop(true);
+      await local.dispose();
+    });
     logLocalHost(local, host.port!);
   }
   return host;

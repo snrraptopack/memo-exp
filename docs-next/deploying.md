@@ -45,6 +45,7 @@ the server entry recorded by the build for the configured runtime. It runs
 the Vercel Function locally with the built browser assets, and previews the
 built Cloudflare Worker in workerd. Set the port with `auwla start --port 3080`.
 Run the build again after changing the target or updating the app.
+Full-stack starters also provide `npm run preview` for this local workflow.
 
 ### Bun and Node
 
@@ -59,7 +60,8 @@ dist/
 └── client/       the browser's files, served by server.js
 ```
 
-You can run the server entry directly on the host you built for:
+When you deploy to a Bun or Node host, run the built entry with production
+dependencies. In a starter, `npm start` runs the corresponding command:
 
 ```bash
 bun dist/server.js

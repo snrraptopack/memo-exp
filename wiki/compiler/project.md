@@ -494,12 +494,19 @@ in `.auwla/start.json` through `project/start.ts`. `auwla start`
 checks the record against the project configuration, so an old `dist/server.js`
 from a standalone build can't intercept a Vercel or Cloudflare start. The
 standalone compiler command reads the same record even when `--out` is custom.
+The serialized entry is relative to the project. The launcher resolves it before
+starting the child.
 
 Bun and Node run their native built entries. The Vercel entry accepts the
 compiler launcher's local mode, binds to loopback, and serves the original
 client output alongside the Function. Vite's Cloudflare preview runs the built
 Worker in workerd. The standalone compiler starts the same built Worker using
 the project's Wrangler executable.
+
+An explicit `--port` travels as a launcher argument, ahead of the server's
+configured port and the existing `PORT` fallback. To stop a managed host, the
+launcher closes its IPC connection and waits for the child to drain. The host
+handles the same shutdown once when it also receives a terminal signal.
 
 ## Build report
 
@@ -640,6 +647,7 @@ last good one.
 | `project/bun.test.ts` | Client: a companion output, a stylesheet, a compile error. Server: a built server rendering its page, a route reading `#server/` code, and a server function |
 | `project/cli.ts` | The command line: `check`, `build`, `start`, and `package` |
 | `project/start.ts` | Records the successful server build and launches it with the appropriate local host |
+| `project/start.test.ts` | Standalone start arguments, build selection, port precedence and graceful shutdown |
 | `project/cli.test.ts` | Arguments, checking, a client build, a static page's report, a lazy route's report and a budget failing the build, a server build serving its page, its script (which hydrates) and a server function, and the same as a Cloudflare Worker run in workerd |
 | `packages/vite/src/plugin.ts` | The Vite plugin over an application: loading, resolving generated modules, hot updates, errors, delivery, declarations |
 | `packages/vite/src/host.ts` | The project host Vite gives: files from disk, native packages by the project's rule, aliases resolved by Vite |

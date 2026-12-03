@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "preview": "vite preview",
+    "start": "auwla start",
     "deploy": "auwla build && wrangler deploy --config dist/ssr/wrangler.json",
     "cf-typegen": "wrangler types"
   },

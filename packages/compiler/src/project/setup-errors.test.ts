@@ -12,6 +12,9 @@ describe('setup errors', () => {
     [SETUP_ERRORS.cloudflareWithoutNode(), "The Worker's config turns off Node compatibility (`no_nodejs_compat`) (the Wrangler config)", 'AW-P004'],
     [SETUP_ERRORS.runtimeMissing('bun'), "The runtime 'bun' the app runs on can't be started (vite.config.ts)", 'AW-P005'],
     [SETUP_ERRORS.serverEntryWithoutLauncher(), 'The server entry is loaded without the development server (the server entry)', 'AW-P006'],
+    [SETUP_ERRORS.buildRequired(), '`auwla start` could not find a server build (.auwla/start.json)', 'AW-P008'],
+    [SETUP_ERRORS.buildRequired('node', 'bun'), "`auwla start` could not find a 'node' server build (.auwla/start.json)", 'AW-P008'],
+    [SETUP_ERRORS.wranglerRequired(), '`auwla start` could not find Wrangler (package.json)', 'AW-P009'],
   ])('%#: say what, where, why and how to fix', (error, first, code) => {
     const lines = error.message.split('\n');
     expect(lines[0]).toBe(`auwla: ${first}`);

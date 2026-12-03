@@ -882,11 +882,15 @@ If the growth is wanted, raise the budget. A size is bytes, or a number with
 
 ### AW-P008
 
-**`auwla start` needs a build for the configured runtime or a local Worker host.**
+**`auwla start` needs a build for the configured runtime.**
 
 Run `auwla build` before `auwla start`, and rebuild after switching the runtime.
-When starting a Cloudflare build with the standalone compiler, install
-`wrangler` in the project so it can run the Worker locally.
+
+### AW-P009
+
+**The standalone compiler needs Wrangler to start a built Cloudflare Worker.**
+
+Install `wrangler` in the project and run `auwla start` again.
 
 ## Syntax and TypeScript
 

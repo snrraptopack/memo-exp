@@ -16,7 +16,7 @@ export type {
   BuildBudget, BuildReport, BundleFile, EmittedModule, Load, ModuleBytes, ModuleShare, PackageShare, ReportInput, RouteReport, Size,
 } from './report';
 export { VERCEL_HANDLER, writeVercelOutput, type VercelOutputOptions } from './vercel';
-export { clearBuiltServer, readBuiltServer, startBuiltServer, writeBuiltServer, type BuiltServer } from './start';
+export { clearBuiltServer, readBuiltServer, runStartChild, startBuiltServer, writeBuiltServer, type BuiltServer } from './start';
 export { COMPILER_DIAGNOSTIC_CODE, COMPILER_DIAGNOSTIC_SOURCE, diagnoseModules } from './diagnose';
 export type { CompilerDiagnostic } from './diagnose';
 export { isStylesheetPath } from './stylesheets';
