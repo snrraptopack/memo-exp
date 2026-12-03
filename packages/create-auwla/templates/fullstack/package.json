@@ -1,5 +1,6 @@
 {
   "scripts": {
+    "start": "auwla start",
     "check": "auwla types && tsc --runExternalCode"
   },
   "dependencies": {

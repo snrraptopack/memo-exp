@@ -1,6 +1,7 @@
 import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { VERCEL_MAX_DURATION, type VercelRuntime } from '../server/delivery';
+import { writeBuiltServer } from './start';
 
 export interface VercelOutputOptions {
   readonly root: string;
@@ -52,6 +53,8 @@ export async function writeVercelOutput(options: VercelOutputOptions): Promise<s
       { src: '/.*', dest: '/ssr' },
     ],
   });
+  // This copy can serve the original build’s client files on disk.
+  await writeBuiltServer(root, runtime, join(serverDirectory, VERCEL_HANDLER));
 
   return output;
 }

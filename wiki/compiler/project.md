@@ -468,7 +468,8 @@ same adapters. There is no language-specific build wrapper.
 
 ```
 bun packages/compiler/src/project/cli.ts check src/main.ts [--server server.ts --server-folder server]
-bun packages/compiler/src/project/cli.ts build src/main.ts --out dist [--minify] [--root .] [--server … --server-folder … [--runtime bun|cloudflare]]
+bun packages/compiler/src/project/cli.ts build src/main.ts --out dist [--minify] [--root .] [--server … --server-folder … [--runtime bun|node|cloudflare|vercel-bun|vercel-node]]
+bun packages/compiler/src/project/cli.ts start [--root .] [--port 3080]
 bun packages/compiler/src/project/cli.ts package [--root packages/kit] [--config .lib.config.ts]
 ```
 
@@ -484,6 +485,21 @@ bun packages/compiler/src/project/cli.ts package [--root packages/kit] [--config
   `@auwla/adapters/bun`. `bun dist/server.js` runs it, as in `docs/09-ssr.md`.
 - `--budget-initial <size>` and `--budget-route <size>` fail the build when it loads more
   ("Build report").
+
+## Starting a built server
+
+Before replacing any output files, the build removes the previous record. Once
+all server artifacts exist, it records the runtime and project-relative entry
+in `.auwla/start.json` through `project/start.ts`. `auwla start`
+checks the record against the project configuration, so an old `dist/server.js`
+from a standalone build can't intercept a Vercel or Cloudflare start. The
+standalone compiler command reads the same record even when `--out` is custom.
+
+Bun and Node run their native built entries. The Vercel entry accepts the
+compiler launcher's local mode, binds to loopback, and serves the original
+client output alongside the Function. Vite's Cloudflare preview runs the built
+Worker in workerd. The standalone compiler starts the same built Worker using
+the project's Wrangler executable.
 
 ## Build report
 
@@ -622,7 +638,8 @@ last good one.
 | `project/setup-errors.test.ts` | Each setup error's first line, why, fix and code |
 | `project/bun.ts` | The Bun plugin |
 | `project/bun.test.ts` | Client: a companion output, a stylesheet, a compile error. Server: a built server rendering its page, a route reading `#server/` code, and a server function |
-| `project/cli.ts` | The command line: `check` and `build`, with or without a server, and `package` |
+| `project/cli.ts` | The command line: `check`, `build`, `start`, and `package` |
+| `project/start.ts` | Records the successful server build and launches it with the appropriate local host |
 | `project/cli.test.ts` | Arguments, checking, a client build, a static page's report, a lazy route's report and a budget failing the build, a server build serving its page, its script (which hydrates) and a server function, and the same as a Cloudflare Worker run in workerd |
 | `packages/vite/src/plugin.ts` | The Vite plugin over an application: loading, resolving generated modules, hot updates, errors, delivery, declarations |
 | `packages/vite/src/host.ts` | The project host Vite gives: files from disk, native packages by the project's rule, aliases resolved by Vite |

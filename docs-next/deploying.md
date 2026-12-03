@@ -33,6 +33,19 @@ auwla({
 The default is `'bun'`. `runtime` also sets what `auwla dev` runs on, so
 you develop on the same runtime you deploy to.
 
+### Run the build locally
+
+```bash
+auwla build
+auwla start
+```
+
+Use the same commands for Bun, Node, Vercel and Cloudflare. `auwla start` uses
+the server entry recorded by the build for the configured runtime. It runs
+the Vercel Function locally with the built browser assets, and previews the
+built Cloudflare Worker in workerd. Set the port with `auwla start --port 3080`.
+Run the build again after changing the target or updating the app.
+
 ### Bun and Node
 
 ```bash
@@ -46,7 +59,7 @@ dist/
 └── client/       the browser's files, served by server.js
 ```
 
-Start it with the runtime you built for:
+You can run the server entry directly on the host you built for:
 
 ```bash
 bun dist/server.js

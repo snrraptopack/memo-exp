@@ -880,6 +880,14 @@ import { Chart } from 'chart-kit';
 If the growth is wanted, raise the budget. A size is bytes, or a number with
 `B`, `kB`, `KiB`, `MB` or `MiB`: `budget: { initial: '70 kB' }`.
 
+### AW-P008
+
+**`auwla start` needs a build for the configured runtime or a local Worker host.**
+
+Run `auwla build` before `auwla start`, and rebuild after switching the runtime.
+When starting a Cloudflare build with the standalone compiler, install
+`wrangler` in the project so it can run the Worker locally.
+
 ## Syntax and TypeScript
 
 ### AW-T001

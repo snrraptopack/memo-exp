@@ -69,7 +69,7 @@ export const SETUP_ERRORS = {
   /** The runtime the app runs on isn't installed (AW-P005). */
   runtimeMissing: (runtime: string): CompileError => new CompileError({
     what: `The runtime '${runtime}' the app runs on can't be started`,
-    why: `The development server runs the app's server with ${runtime}, and it wasn't found on this machine.`,
+    why: `Auwla runs the app's server with ${runtime}, and it wasn't found on this machine.`,
     fix: `Install ${runtime} and make sure your terminal finds it (\`${runtime} --version\`), or set \`runtime\` in \`auwla()\` to one you have.`,
     code: 'AW-P005',
   }, VITE_CONFIG),
@@ -99,4 +99,18 @@ export const SETUP_ERRORS = {
     example: { before: "budget: { initial: '40k' }", after: "budget: { initial: '40 kB' }" },
     code: 'AW-P007',
   }, where),
+
+  buildRequired: (runtime?: string, built?: string): CompileError => new CompileError({
+    what: runtime === undefined ? '`auwla start` could not find a server build' : `\`auwla start\` could not find a '${runtime}' server build`,
+    why: built === undefined ? 'Start needs the server entry recorded by a successful build.' : `The last build targeted '${built}', which has a different server entry.`,
+    fix: 'Run `auwla build` with the current project configuration, then run `auwla start`.',
+    code: 'AW-P008',
+  }, '.auwla/start.json'),
+
+  wranglerRequired: (): CompileError => new CompileError({
+    what: '`auwla start` could not find Wrangler',
+    why: 'A built Cloudflare Worker needs the local Workers runtime to run.',
+    fix: 'Install `wrangler` in the project and run `auwla start` again.',
+    code: 'AW-P008',
+  }, 'package.json'),
 } as const;

@@ -32,7 +32,7 @@ afterEach(async () => {
   fixture = undefined;
 });
 
-async function project(runtime: 'bun' | 'node' | 'cloudflare' | 'browser'): Promise<string> {
+async function project(runtime: 'bun' | 'node' | 'cloudflare' | 'vercel-bun' | 'vercel-node' | 'browser'): Promise<string> {
   const parent = join(import.meta.dirname, 'fixtures/out');
   await mkdir(parent, { recursive: true });
   fixture = await mkdtemp(join(parent, 'cli-'));
@@ -95,6 +95,55 @@ function shortPath(path: string): string {
 }
 
 describe('consistent CLI launcher', () => {
+  it.each(['bun', 'node', 'vercel-bun', 'vercel-node', 'cloudflare'] as const)(
+    'starts the built %s application and serves its own HTML, assets and endpoints', async (runtime) => {
+      const root = await project(runtime);
+      await writeFile(join(root, 'src/App.tsx'), `export function App() {
+        let count = 0;
+        return <button onClick={() => count++}>Fresh build {count}</button>;
+      }`);
+      const built = spawnSync('node', [cli, 'build'], { cwd: root, encoding: 'utf8', windowsHide: true });
+      expect(built.status, built.stdout + built.stderr).toBe(0);
+      if (runtime === 'cloudflare' || runtime.startsWith('vercel-')) {
+        await writeFile(join(root, 'dist/server.js'), `throw new Error('Stale standalone entry was started');`);
+      }
+      const log = launch('node', root, ['start', '--port', '0']);
+      let address = '';
+      await waitFor(() => {
+        const match = log.output().match(/Auwla \(.+?\): (http[^\s]+)/);
+        expect(match, log.output() + log.errors()).not.toBeNull();
+        address = match![1]!;
+      }, 60_000);
+      const page = await fetch(address);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('Fresh build');
+      const script = /<script[^>]+src="([^"]+)"/.exec(html)?.[1];
+      expect(script).toBeDefined();
+      const asset = await fetch(new URL(script!, address));
+      expect(asset.headers.get('content-type')).toContain('javascript');
+      expect((await fetch(new URL('/api/native', address))).status).toBe(200);
+    }, 90_000,
+  );
+
+  it('reports a missing build instead of starting an old standalone entry', async () => {
+    const root = await project('vercel-bun');
+    await mkdir(join(root, 'dist'));
+    await writeFile(join(root, 'dist/server.js'), `throw new Error('Stale standalone entry was started');`);
+    const result = spawnSync('node', [cli, 'start'], { cwd: root, encoding: 'utf8', windowsHide: true });
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain('[AW-P008]');
+    expect(result.stderr).not.toContain('Stale standalone entry was started');
+
+    await mkdir(join(root, '.auwla'), { recursive: true });
+    await writeFile(join(root, '.auwla/start.json'), JSON.stringify({ runtime: 'bun', entry: 'dist/server.js' }));
+    const different = spawnSync('node', [cli, 'start'], { cwd: root, encoding: 'utf8', windowsHide: true });
+    expect(different.status, different.stdout + different.stderr).toBe(1);
+    expect(different.stderr).toContain('[AW-P008]');
+    expect(different.stderr).toContain("The last build targeted 'bun'");
+    expect(different.stderr).not.toContain('Stale standalone entry was started');
+  });
+
   it('installs the auwla command before the workspace builds the CLI', async () => {
     const parent = join(import.meta.dirname, 'fixtures/out');
     await mkdir(parent, { recursive: true });

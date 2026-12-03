@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "auwla dev",
     "build": "auwla build",
+    "start": "auwla start",
     "check": "auwla types && tsc --runExternalCode"
   },
   "dependencies": {

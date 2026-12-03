@@ -51,7 +51,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|types|package] [--config path] [--root path] [--port number]';
+const USAGE = 'Usage: auwla [dev|build|start|types|package] [--config path] [--root path] [--port number]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
   const command = positionals[0] ?? 'dev';
-  if (!['dev', 'build', 'types', 'package'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'types', 'package'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
   if (values.port !== undefined && (!Number.isInteger(Number(values.port)) || Number(values.port) < 0 || Number(values.port) > 65535)) {
@@ -133,9 +133,33 @@ async function main(): Promise<void> {
     console.log('Auwla: project types generated');
     return;
   }
-  const { createBuilder, createServer, loadConfigFromFile } = await import('vite');
+  const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');
   if (command === 'build') {
     await (await createBuilder(config)).buildApp();
+    return;
+  }
+  if (command === 'start') {
+    const settings = await loadConfigFromFile({ command: 'build', mode: 'production' }, values.config, values.root);
+    const api = await applicationPlugin(settings?.config.plugins ?? []);
+    const root = canonical(values.root ?? settings?.config.root ?? process.cwd());
+    const port = values.port === undefined ? undefined : Number(values.port);
+    if (api?.serverEntry) {
+      const { readBuiltServer, startBuiltServer } = await import('@auwla/compiler');
+      const build = await readBuiltServer(root, api.runtime);
+      if (build.runtime !== 'cloudflare') {
+        process.exitCode = await startBuiltServer(root, build, port);
+        return;
+      }
+    }
+    // The Cloudflare plugin previews the built Worker under workerd. Vite also serves client-only builds.
+    const server = await preview({ ...config, ...(port === undefined ? {} : { preview: { port, strictPort: true } }) });
+    const origin = server.resolvedUrls?.local[0];
+    if (!origin) {
+      await server.close();
+      throw new Error('auwla: missing preview address');
+    }
+    console.log(`Auwla (${api?.serverEntry ? 'cloudflare' : 'browser'}): ${origin}`);
+    closeOnSignal(server);
     return;
   }
   const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, values.config, values.root);
@@ -155,6 +179,10 @@ async function main(): Promise<void> {
   const origin = 'origin' in server ? server.origin : server.resolvedUrls?.local[0];
   if (!origin) { await server.close(); throw new Error('auwla: missing development address'); }
   console.log(`Auwla (${'runtime' in server ? server.runtime : 'browser'}): ${origin}`);
+  closeOnSignal(server);
+}
+
+function closeOnSignal(server: { close(): Promise<void> }): void {
   let closing = false;
   const close = async () => {
     if (closing) return;

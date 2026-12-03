@@ -22,7 +22,7 @@ The plugin is also exported by name: `import { auwla } from '@auwla/vite'`.
 | `clientEntry` | `string` | | Required. The module that starts the app in the browser: a `.ts` file that calls `mount`, or an `.auwla` file that ends with `mount` |
 | `serverEntry` | `string` | | The server's entry, such as `server.ts`. Leave it out for an app without a server |
 | `server` | `string` | | The server-only folder, such as `server`. `#server/*` imports resolve into it, and server functions live in its `functions` folder |
-| `runtime` | `'bun' \| 'node' \| 'cloudflare'` | `'bun'` | Where the built server runs, and what `auwla dev` runs on |
+| `runtime` | `'bun' \| 'node' \| 'cloudflare' \| 'vercel-bun' \| 'vercel-node'` | `'bun'` | Where the built server runs and which build `auwla start` serves |
 | `languages` | `SourceLanguage[]` | | Extra source languages besides `.auwla`, which is built in |
 | `runtimePath` | `string` | `'@auwla/runtime'` | Where compiled code imports the runtime from |
 | `budget` | `{ initial?, route?, routes? }` | | The most JavaScript, gzipped, the first page or a route may load. A build that loads more fails. See [Build report](#build-report) |
@@ -88,6 +88,7 @@ While you develop and build, the plugin writes type files into `.auwla/`:
 | `server-functions.d.ts` | The types of `#server-functions` |
 | `server-config.d.ts` | The types of `state`, `platform` and `services` |
 | `build-report.json` | What the last build ships ([Build report](#build-report)) |
+| `start.json` | The runtime and server entry that `auwla start` reads after a successful server build |
 
 Include `.auwla/**/*.d.ts` in `tsconfig.json`, and add `.auwla` to
 `.gitignore`.

@@ -2,7 +2,7 @@ import { cloudflare as workerRuntime, type PluginConfig } from '@cloudflare/vite
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { liveHostConfig, SETUP_ERRORS } from '@auwla/compiler';
+import { liveHostConfig, SETUP_ERRORS, writeBuiltServer } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 
 /** Configure the official Worker host while Auwla owns frontend delivery. */
@@ -45,6 +45,7 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
           await mkdir(dirname(target), { recursive: true });
           await copyFile(join(workerDirectory, asset), target);
         }
+        await writeBuiltServer(root, 'cloudflare', join(workerDirectory, 'wrangler.json'));
       },
     },
   };

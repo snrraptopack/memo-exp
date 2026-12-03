@@ -78,6 +78,7 @@ describe('createProject', () => {
     expect(await readFile(join(directory, '.gitignore'), 'utf8')).toContain('.dev.vars');
     expect(await readFile(join(directory, 'wrangler.jsonc'), 'utf8')).toContain('"name": "worker"');
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    expect(manifest.scripts.start).toBe('auwla start');
     expect(manifest.scripts.deploy).toBe('auwla build && wrangler deploy --config dist/ssr/wrangler.json');
     expect(manifest.dependencies).toEqual({ '@auwla/data': '^0.0.5', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3' });
     expect(Object.keys(manifest.devDependencies)).toEqual(['@auwla/jsx-plus', '@auwla/vite', '@cloudflare/vite-plugin', 'typescript', 'vite', 'wrangler']);

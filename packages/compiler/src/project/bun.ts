@@ -48,6 +48,7 @@ export interface BunPluginOptions extends CompileModulesOptions {
 
 const DELIVERY = './.auwla/delivery.ts';
 // Bun opens an entry's parent before running resolution hooks, so keep the virtual entry at root.
+export const HOST_ENTRY = './.auwla-host-entry.ts';
 export const VERCEL_ENTRY = './.auwla-vercel-entry.ts';
 const SOURCE = /\.[cm]?[jt]sx?$/;
 /** Program builds whose warnings were printed. */
@@ -173,18 +174,22 @@ function programPlugin(context: ProgramPluginContext): BunPlugin {
       }
 
       const runtime = server?.runtime;
-      if (target === 'server' && server !== undefined && runtime !== undefined && isVercelRuntime(runtime)) {
-        const entry = resolve(root, VERCEL_ENTRY);
+      if (target === 'server' && server !== undefined && runtime !== undefined && runtime !== 'cloudflare') {
+        const entries = new Set([resolve(root, HOST_ENTRY)]);
+        if (isVercelRuntime(runtime)) {
+          entries.add(resolve(root, VERCEL_ENTRY));
+        }
         const backend = resolve(root, server.entry).replaceAll('\\', '/');
-        const filter = /\.auwla-vercel-entry\.ts$/;
+        const filter = /\.auwla-(?:host|vercel)-entry\.ts$/;
         build.onResolve({ filter }, (args) => {
-          if (args.kind === 'entry-point-build' && resolve(root, args.path) === entry) {
+          const entry = resolve(root, args.path);
+          if (args.kind === 'entry-point-build' && entries.has(entry)) {
             return { path: entry };
           }
           return undefined;
         });
         build.onLoad({ filter }, (args) => {
-          if (args.path === entry) {
+          if (entries.has(args.path)) {
             return { loader: 'js', contents: hostEntryModule(runtime, backend) };
           }
           return undefined;

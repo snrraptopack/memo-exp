@@ -4,13 +4,13 @@
  *
  *   bun packages/compiler/src/project/cli.ts check src/main.ts [--server server.ts --server-folder server]
  *   bun packages/compiler/src/project/cli.ts build src/main.ts --out dist [--minify] [--server … --server-folder …]
+ *   bun packages/compiler/src/project/cli.ts start [--root folder] [--port number]
  *   bun packages/compiler/src/project/cli.ts package [--root packages/kit]
  *
  * `package` publishes a native package's source from its `.lib.config.ts` (`packages/package.ts`).
  * `check` compiles the application and reports the first error. `build` bundles it with `Bun.build`
  * and the plugin (`bun.ts`), with source maps beside each file. With a server, the client goes to
- * `<out>/client` and the server to `<out>/server.js`, which serves the built page and its files:
- * `bun dist/server.js` with a server entry that default-exports its application.
+ * `<out>/client`. `start` runs the built server for the selected runtime.
  */
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -18,7 +18,7 @@ import type { BuildOutput, BunPlugin } from 'bun';
 import { CompileError, formatWarning } from '../core/diagnostics';
 import { createApplication, type ServerOptions } from '../server/application';
 import { deliveryModule, isVercelRuntime, nativeServerRuntime, workerConfig, type ServerRuntime, type VercelRuntime } from '../server/delivery';
-import { auwla, auwlaApplication, VERCEL_ENTRY } from './bun';
+import { auwla, auwlaApplication, HOST_ENTRY } from './bun';
 import { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 import { packageLibrary } from './packages/package';
 import type { CompiledProject } from './project';
@@ -27,8 +27,15 @@ import {
   type BuildBudget, type BundleFile,
 } from './report';
 import { VERCEL_HANDLER, writeVercelOutput } from './vercel';
+import { clearBuiltServer, readBuiltServer, startBuiltServer, writeBuiltServer } from './start';
 
-type Command = ApplicationCommand | PackageCommand;
+type Command = ApplicationCommand | PackageCommand | StartCommand;
+
+interface StartCommand {
+  readonly name: 'start';
+  readonly root: string;
+  readonly port?: number;
+}
 
 interface ApplicationCommand {
   readonly name: 'check' | 'build';
@@ -52,12 +59,16 @@ interface PackageCommand {
 
 const USAGE = `usage:
   cli.ts check <client entry> [--root <folder>] [--server <entry> [--server-folder <folder>]]
-  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--budget-initial <size>] [--budget-route <size>] [--server <entry> [--server-folder <folder>] [--runtime bun|cloudflare|vercel-node|vercel-bun]]
+  cli.ts build <client entry> [--root <folder>] [--out <folder>] [--minify] [--budget-initial <size>] [--budget-route <size>] [--server <entry> [--server-folder <folder>] [--runtime bun|node|cloudflare|vercel-node|vercel-bun]]
+  cli.ts start [--root <folder>] [--port <number>]
   cli.ts package [--root <folder>] [--config <file>]`;
 
 /** The command the arguments describe, or a message saying what is wrong with them. */
 export function parseArguments(args: readonly string[], cwd: string): Command | string {
   if (args[0] === 'package') return parsePackage(args.slice(1), cwd);
+  if (args[0] === 'start') {
+    return parseStart(args.slice(1), cwd);
+  }
   const [name, client, ...rest] = args;
   if ((name !== 'check' && name !== 'build') || client === undefined || client.startsWith('--')) return USAGE;
 
@@ -90,8 +101,8 @@ export function parseArguments(args: readonly string[], cwd: string): Command | 
   }
   if (serverFolder !== undefined && serverEntry === undefined) return `--server-folder needs --server\n${USAGE}`;
   if (runtime !== undefined && serverEntry === undefined) return `--runtime needs --server\n${USAGE}`;
-  if (runtime !== undefined && runtime !== 'bun' && runtime !== 'cloudflare' && runtime !== 'vercel-node' && runtime !== 'vercel-bun') {
-    return `--runtime is bun, cloudflare, vercel-node or vercel-bun\n${USAGE}`;
+  if (runtime !== undefined && runtime !== 'bun' && runtime !== 'node' && runtime !== 'cloudflare' && runtime !== 'vercel-node' && runtime !== 'vercel-bun') {
+    return `--runtime is bun, node, cloudflare, vercel-node or vercel-bun\n${USAGE}`;
   }
   const server = serverEntry === undefined ? undefined : {
     entry: normalizeProjectPath(serverEntry),
@@ -101,6 +112,27 @@ export function parseArguments(args: readonly string[], cwd: string): Command | 
     name, client: normalizeProjectPath(client), ...(server === undefined ? {} : { server }),
     runtime: (runtime ?? 'bun') as ServerRuntime, root, out: resolve(root, out), minify, budget,
   };
+}
+
+function parseStart(args: readonly string[], cwd: string): StartCommand | string {
+  let root = cwd;
+  let port: number | undefined;
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index];
+    const value = args[index + 1];
+    if (value === undefined || (flag !== '--root' && flag !== '--port')) {
+      return `unknown or incomplete option: ${flag}\n${USAGE}`;
+    }
+    if (flag === '--root') {
+      root = resolve(cwd, value);
+    } else {
+      port = Number(value);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        return '--port must be an integer between 0 and 65535';
+      }
+    }
+  }
+  return { name: 'start', root, ...(port === undefined ? {} : { port }) };
 }
 
 function parsePackage(rest: readonly string[], cwd: string): PackageCommand | string {
@@ -118,6 +150,15 @@ function parsePackage(rest: readonly string[], cwd: string): PackageCommand | st
 
 /** Runs a command; the exit code. */
 export async function run(command: Command, log: (line: string) => void): Promise<number> {
+  if (command.name === 'start') {
+    return readBuiltServer(command.root).then(build => startBuiltServer(command.root, build, command.port)).catch(error => {
+      if (!(error instanceof CompileError)) {
+        throw error;
+      }
+      log(error.message);
+      return 1;
+    });
+  }
   if (command.name === 'package') {
     try {
       await packageLibrary({ root: command.root, ...(command.config === undefined ? {} : { config: command.config }), log });
@@ -153,6 +194,7 @@ async function check(command: ApplicationCommand, log: (line: string) => void): 
 
 async function build(command: ApplicationCommand, log: (line: string) => void): Promise<number> {
   const { root, server } = command;
+  await clearBuiltServer(root);
   const clientOut = server === undefined ? command.out : resolve(command.out, 'client');
   const page = resolve(root, 'index.html');
   // The page, when there is one, so Bun writes it with the bundled script and styles in it.
@@ -198,15 +240,20 @@ async function build(command: ApplicationCommand, log: (line: string) => void): 
     return buildVercel(command, command.runtime, clientOut, plugins, log);
   }
   const backend = await Bun.build({
-    entrypoints: [resolve(root, server.entry)],
+    entrypoints: [resolve(root, HOST_ENTRY)],
     outdir: command.out,
-    target: 'bun',
+    naming: { entry: 'server.js' },
+    target: command.runtime,
     sourcemap: 'linked',
     minify: command.minify,
     plugins,
     throw: false,
   });
-  return report(backend, log) ? 0 : 1;
+  if (!report(backend, log)) {
+    return 1;
+  }
+  await writeBuiltServer(root, command.runtime, resolve(command.out, 'server.js'));
+  return 0;
 }
 
 async function buildVercel(
@@ -219,7 +266,7 @@ async function buildVercel(
   const serverDirectory = resolve(command.out, 'vercel');
   rmSync(serverDirectory, { recursive: true, force: true });
   const server = await Bun.build({
-    entrypoints: [resolve(command.root, VERCEL_ENTRY)],
+    entrypoints: [resolve(command.root, HOST_ENTRY)],
     outdir: serverDirectory,
     naming: { entry: VERCEL_HANDLER },
     target: nativeServerRuntime(runtime),
@@ -266,6 +313,7 @@ async function buildWorker(
   const config = workerConfig({ name: basename(command.root), main: './worker.js', assets: './client', webSockets });
   const file = resolve(command.out, 'wrangler.json');
   await Bun.write(file, `${JSON.stringify(config, null, 2)}\n`);
+  await writeBuiltServer(command.root, 'cloudflare', file);
   log(`wrote ${file}`);
   return 0;
 }

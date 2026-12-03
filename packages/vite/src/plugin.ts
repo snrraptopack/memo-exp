@@ -25,9 +25,9 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  BUILD_REPORT_FILE, buildReport, checkBudget, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
+  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
   initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, SETUP_ERRORS,
-  standaloneDeliveryModule, VERCEL_HANDLER, writeLinkedTypes, writeVercelOutput,
+  standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeLinkedTypes, writeVercelOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
@@ -310,6 +310,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     async buildApp(builder) {
       const client = builder.environments.client;
       if (client === undefined) throw new Error('auwla: missing client build environment');
+      await clearBuiltServer(client.config.root);
       await builder.build(client);
       if (serverEntry === undefined) return;
       const ssr = builder.environments.ssr;
@@ -338,6 +339,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
           base: client.config.base,
         });
         ssr.config.logger.info(`auwla: wrote ${output}`);
+      } else if (runtime !== 'cloudflare') {
+        await writeBuiltServer(ssr.config.root, runtime, join(serverDirectory, 'server.js'));
       }
     },
 

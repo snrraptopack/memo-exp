@@ -123,7 +123,12 @@ export function hostEntryModule(runtime: Exclude<ServerRuntime, 'cloudflare'>, e
     const host = runtime === 'vercel-bun' ? 'vercelBun' : 'vercelNode';
     return `import backend from ${source};
 import { ${host} } from '@auwla/adapters/vercel';
-export default ${host}(backend, ${VERCEL_MAX_DURATION});
+const local = import.meta.main && process.argv.includes('--auwla-start')
+  ? { port: Number(process.env.PORT ?? backend.port ?? 3000), runtime: ${JSON.stringify(runtime)} }
+  : undefined;
+const handler = ${host}(backend, ${VERCEL_MAX_DURATION}, local);
+// The local listener is already running. Only the Vercel launcher needs the exported handler.
+export default local === undefined ? handler : undefined;
 `;
   }
   if (runtime === 'bun') {
@@ -134,6 +139,10 @@ export * from ${source};
 const host = { idleTimeout: 120 };
 for (const key of ['port', 'hostname', 'websocket', 'error', 'idleTimeout', 'maxRequestBodySize', 'tls', 'reusePort', 'ipv6Only']) {
   if (backend[key] !== undefined) host[key] = backend[key];
+}
+const launch = import.meta.main && process.argv.includes('--auwla-start');
+if (launch && process.env.PORT !== undefined) {
+  host.port = Number(process.env.PORT);
 }
 const drain = createServerDrain();
 let server;
@@ -150,12 +159,16 @@ const shutdown = async () => {
   await Reflect.get(entry, 'dispose')?.();
 };
 Object.defineProperty(host, Symbol.for('auwla.shutdown'), { value: shutdown });
+if (launch) {
+  server = Bun.serve(host);
+  console.log('Auwla (bun): ' + server.url.href);
+}
 if (import.meta.main) {
   const stop = () => shutdown().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
 }
-export default host;
+export default launch ? undefined : host;
 `;
   }
   return `import backend from ${source};
@@ -198,7 +211,8 @@ if (import.meta.main) {
   }
   // Without a hostname, Node listens on every address of the machine, IPv4 and IPv6, as Bun does:
   // a container or a proxy on another machine reaches it.
-  const port = Number(backend.port ?? process.env.PORT ?? 3000);
+  const explicitPort = process.argv.includes('--auwla-start') ? process.env.PORT : undefined;
+  const port = Number(explicitPort ?? backend.port ?? process.env.PORT ?? 3000);
   const listening = () => {
     console.log('Auwla (node): http://' + (backend.hostname ?? '127.0.0.1') + ':' + listener.address().port);
   };

@@ -18,7 +18,18 @@ interface BunBackend<Data> extends Backend {
   websocket?: Bun.WebSocketHandler<Data>;
 }
 
+interface LocalHost {
+  readonly port: number;
+  readonly runtime: 'vercel-bun' | 'vercel-node';
+}
+
 const executionCtx = { waitUntil };
+const localExecutionCtx = {
+  waitUntil(work: Promise<unknown>) {
+    void work.catch((error: unknown) => console.error(error));
+  },
+};
+const hostname = '127.0.0.1';
 const proxy = { trustProxy: true };
 const reconnect = new TextEncoder().encode(': aw-reconnect\n\n');
 
@@ -90,11 +101,12 @@ export function endVercelLiveAt(request: Request, response: Response, deadline: 
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
-export function vercelNode(backend: NodeBackend, maxDuration: number) {
+export function vercelNode(backend: NodeBackend, maxDuration: number, local?: LocalHost) {
+  const context = local === undefined ? executionCtx : localExecutionCtx;
   async function handler(incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
     const deadline = liveDeadline(maxDuration);
     const request = toWebRequest(incoming, proxy);
-    const platform = { incoming, outgoing, executionCtx };
+    const platform = { incoming, outgoing, executionCtx: context };
     const response = await backend.fetch(request, backend.installIntegration ? { platform } : platform);
     const result = response === undefined
       ? new Response('Not Found', { status: 404 })
@@ -102,7 +114,8 @@ export function vercelNode(backend: NodeBackend, maxDuration: number) {
     await sendNodeResponse(result, outgoing);
   }
 
-  if (backend.handleUpgrade === undefined) {
+  const upgrade = backend.handleUpgrade;
+  if (upgrade === undefined && local === undefined) {
     return handler;
   }
 
@@ -117,29 +130,37 @@ export function vercelNode(backend: NodeBackend, maxDuration: number) {
       outgoing.end('Internal Server Error');
     });
   });
-  server.on('upgrade', (incoming, socket, head) => {
-    const platform = { incoming, socket, executionCtx };
-    void Promise.resolve()
-      .then(() => backend.handleUpgrade!(toWebRequest(incoming, proxy), incoming, socket, head, platform))
-      .catch(() => socket.destroy());
-  });
+  if (upgrade !== undefined) {
+    server.on('upgrade', (incoming, socket, head) => {
+      const platform = { incoming, socket, executionCtx: context };
+      void Promise.resolve()
+        .then(() => upgrade.call(backend, toWebRequest(incoming, proxy), incoming, socket, head, platform))
+        .catch(() => socket.destroy());
+    });
+  }
   // The Vercel launcher captures the listening server so it can send it upgrade requests.
-  return server.listen(0, '127.0.0.1');
+  return server.listen(local?.port ?? 0, hostname, () => {
+    const address = server.address();
+    if (local !== undefined && address !== null && typeof address !== 'string') {
+      logLocalHost(local, address.port);
+    }
+  });
 }
 
-export function vercelBun<Data>(backend: BunBackend<Data>, maxDuration: number) {
+export function vercelBun<Data>(backend: BunBackend<Data>, maxDuration: number, local?: LocalHost) {
   if (backend.websocket === undefined) {
-    return vercelNode(backend, maxDuration);
+    return vercelNode(backend, maxDuration, local);
   }
 
-  return Bun.serve<Data>({
-    port: 0,
-    hostname: '127.0.0.1',
+  const context = local === undefined ? executionCtx : localExecutionCtx;
+  const host = Bun.serve<Data>({
+    port: local?.port ?? 0,
+    hostname,
     idleTimeout: backend.idleTimeout ?? 120,
     websocket: backend.websocket,
     async fetch(incoming, server) {
       const deadline = liveDeadline(maxDuration);
-      const platform = { server, executionCtx };
+      const platform = { server, executionCtx: context };
       const request = backend.installIntegration ? vercelRequest(incoming) : incoming;
       const options = backend.installIntegration
         ? { platform, nativeSocketServer: server, nativeSocketRequest: incoming }
@@ -150,6 +171,14 @@ export function vercelBun<Data>(backend: BunBackend<Data>, maxDuration: number) 
       }
     },
   });
+  if (local !== undefined) {
+    logLocalHost(local, host.port!);
+  }
+  return host;
+}
+
+function logLocalHost(local: LocalHost, port: number): void {
+  console.log(`Auwla (${local.runtime}): http://${hostname}:${port}`);
 }
 
 /** Vercel terminates TLS before the native Bun listener sees the request. */

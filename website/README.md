@@ -10,6 +10,16 @@ bun run --cwd website dev
 
 Open <http://127.0.0.1:3080> for the homepage and documentation.
 
+To serve the production build locally, run both commands from `website/`:
+
+```powershell
+bun run build
+bun run start
+```
+
+`bun run start --port 3080` selects a port. The start command uses the Vercel
+build from the same configuration used for deployment.
+
 The `/docs` section renders Markdown directly from `../docs-next/`. The overview
 comes from `README.md`, and each guide and reference has its own URL. Edit the
 Markdown there to update the content. The guide index in `docs-next/README.md`
