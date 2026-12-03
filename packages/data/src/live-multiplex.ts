@@ -6,6 +6,7 @@
  * without it, falls back to its own direct stream (`direct`).
  */
 import { getActiveEnvironment } from '@auwla/runtime';
+import { missingFunction, reloadForMissingFunction } from './deploy-skew';
 import { RequestError, canHeal, liveFrameError, toRequestError } from './errors';
 import { abortable } from './request';
 import { liveStamp } from './live-protocol';
@@ -273,6 +274,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           // A session belongs to the credentials that opened it; after sign-in
           // or sign-out the server refuses it. Reopen as the current reader.
           if (response.status === 403) throw new SessionExpired('Live session credentials changed');
+          if (missingFunction(response)) await reloadForMissingFunction();
           if (response.status !== 204) throw new RequestError('Live subscription control rejected', { kind: 'http', status: response.status });
           this.revision++;
           for (const id of unsubscribe) this.remote.delete(id);
@@ -416,6 +418,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             }
             if (!response.ok) {
               await response.body?.cancel();
+              // A read of a live function the server no longer has (`deploy-skew.ts`).
+              if (missingFunction(response)) await reloadForMissingFunction();
               throw new RequestError('Live session rejected', { kind: 'http', status: response.status });
             }
             if (response.headers.get('x-aw-multiplex') !== '1') {

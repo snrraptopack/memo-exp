@@ -20,6 +20,12 @@ export default defineConfig({
   output: {
     dir: './dist',
     format: 'esm',
+    // One file per source module, as the runtime and router ship. An application's bundler
+    // places whole modules in chunks, so a single shared chunk here would put the live
+    // transport (`streaming.ts`, `live-multiplex.ts`) on every first page, even when only a
+    // lazy route reads a live source.
+    preserveModules: true,
+    preserveModulesRoot: './src',
     minify: true,
     entryFileNames: '[name].js',
     chunkFileNames: 'chunks/[name]-[hash].js',

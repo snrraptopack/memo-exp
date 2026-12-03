@@ -170,6 +170,21 @@ export function emitSites(
       expression = buildExpression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: expression });
     }
 
+    if (isRouteSlot(site, plan, context, versions) && lastSiteByKey.get(siteKey(site)) === site) {
+      // A route region whose component reads nothing but the router (`TextSite.routeRegion`): the
+      // runtime's `routeSlot` holds its computation, slot and update, once for every route.
+      const region = names.fresh('_route');
+      const owner = slotOwner();
+      const eager = context.source !== undefined || context.sourceValues === true;
+      mount.push(statement('const $$region = $$runtime.routeSlot($$node, $$owner, $$eager, () => $$expression);', {
+        region, runtime, node, owner, eager: b.Literal({ value: eager, raw: String(eager) }), expression,
+      }));
+      update.push(statement('$$region.update();', { region }));
+      dispose.push(statement('$$region.dispose();', { region }));
+      group = null;
+      continue;
+    }
+
     const routed = rowList !== null && site.kind === 'text' && site.rows!.routes.length > 0;
     const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
     const computation = needsCollector ? names.fresh('_siteComputation') : null;
@@ -420,6 +435,19 @@ export function emitSites(
     }
   }
   return { mount, update, dispose };
+}
+
+/**
+ * A route region (`optimize/route-regions.ts`) the runtime's `routeSlot` can show: evaluated with
+ * its collector, by a component that commits writes, as one whole value with no row list, and
+ * reading no version. A region whose component takes props that change keeps the general path.
+ */
+function isRouteSlot(site: Site, plan: SitesPlan, context: SitesContext, versions: SitesContext['versions']): boolean {
+  if (site.kind !== 'text' || site.routeRegion !== true) return false;
+  if (site.listStrategy !== undefined || site.parts !== undefined || site.guardDisposal === true) return false;
+  if (context.values !== undefined || context.rows === true || context.batch === null) return false;
+  if (!plan.dynamicSites.has(site.expression)) return false;
+  return !(plan.siteInputs.get(site.expression) ?? []).some((binding) => versions.has(binding));
 }
 
 /** What nested slots and lists need from the component that owns them. */

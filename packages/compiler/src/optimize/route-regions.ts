@@ -12,6 +12,9 @@
  * Proof conditions: the selection is `left && …` whose left is a call of `routeRegion` imported
  * from the router, and the branch it picks shows one value site, a component element. Anything
  * else keeps the general path.
+ *
+ * The site is marked `routeRegion`. When it reads no version (no prop that changes), the emitter
+ * writes it as one call of the runtime's `routeSlot` (`core/emit/sites.ts`, `isRouteSlot`).
  */
 import { walk, type Binding, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
@@ -79,6 +82,7 @@ function routeRegion(
   return {
     region: {
       kind: 'text', node: site.node, expression: site.expression, reactive: site.reactive, primitive: false,
+      routeRegion: true,
       ...(whileShown.length === 0 ? {} : { whileShown }),
     },
     inner: inner.expression,

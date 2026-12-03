@@ -345,6 +345,41 @@ describe('server HTTP router', () => {
     })).toThrow("reserved server-function namespace '/_fn/*'");
   });
 
+  it('answers a call to a server function it no longer has with a marked 404, never the page (FINALIZE I6)', async () => {
+    const pages: string[] = [];
+    const router = createServerRouter({
+      routes: createServerFunctionRoutes([{ id: 'notes/list', method: 'GET', path: '/_fn/notes/list', parameters: [], handler: () => [] }]),
+      fallback: (context) => { pages.push(context.url.pathname); return 'page'; },
+    });
+    for (const path of ['/_fn/notes/renamed', '/_fn/gone/list']) {
+      const response = await router.fetch(new Request(`https://app.test${path}`, { method: 'POST' }));
+      expect(response.status).toBe(404);
+      expect(response.headers.get('x-aw-function')).toBe('missing');
+      expect(await json(response)).toEqual({ message: `auwla: this server has no server function at ${path}. The page that called it was built for another version of the server.` });
+    }
+    // The function there with another method is the function's own answer, and a page is a page.
+    const wrongMethod = await router.fetch(new Request('https://app.test/_fn/notes/list', { method: 'POST' }));
+    expect([wrongMethod.status, wrongMethod.headers.get('x-aw-function')]).toEqual([405, null]);
+    expect(await (await router.fetch(new Request('https://app.test/about'))).text()).toBe('page');
+    expect(pages).toEqual(['/about']);
+  });
+
+  it('answers a missing server function with the marked 404 even beside a catch-all route', async () => {
+    const router = createServerRouter({
+      routes: [
+        ...createServerFunctionRoutes([{ id: 'notes/list', method: 'GET', path: '/_fn/notes/list', parameters: [], handler: () => [] }]),
+        { method: 'GET', path: '/*', handler: () => 'catch-all' },
+        { method: 'PUT', path: '/:section/*', handler: () => 'catch-all' },
+      ],
+    });
+    for (const method of ['GET', 'POST', 'PUT']) {
+      const response = await router.fetch(new Request('https://app.test/_fn/old', { method }));
+      expect([method, response.status, response.headers.get('x-aw-function')]).toEqual([method, 404, 'missing']);
+    }
+    expect(await json(await router.fetch(new Request('https://app.test/_fn/notes/list')))).toEqual([]);
+    expect(await (await router.fetch(new Request('https://app.test/about'))).text()).toBe('catch-all');
+  });
+
   it('dispatches static and parameterized routes by method', async () => {
     const router = createServerRouter({
       routes: [

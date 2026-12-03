@@ -27,6 +27,7 @@ import {
 import { BodyTooLargeError } from './request-body';
 import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
+import { isServerFunctionPath, missingFunctionResponse } from './missing-function';
 import { socketUpgrade } from './websocket/upgrade';
 
 export { installServerPageFetch } from './handler-results';
@@ -409,7 +410,7 @@ export function createServerRouter<
     >;
     if(internal.__awLive===true)livePaths.add(path);
     if (
-      (path === '/_fn' || path.startsWith('/_fn/')) &&
+      isServerFunctionPath(path) &&
       internal[SERVER_FUNCTION_ROUTE_KEY] !== true
     ) {
       throw new TypeError(
@@ -497,9 +498,12 @@ export function createServerRouter<
       return { route: staticRoute, params: EMPTY_PARAMS };
     }
     const dynamic = dynamicMatchers.get(method)?.match(pathname) ?? null;
-    return dynamic === null
-      ? null
-      : { route: routesById.get(dynamic.id)!, params: dynamic.params };
+    if (dynamic === null) return null;
+    const route = routesById.get(dynamic.id)!;
+    // `/_fn/` is the server functions' alone: a pattern such as `/*` never answers a call to one
+    // this server no longer has, which must get `missingFunctionResponse` to reload its page.
+    if (route.functionId === undefined && isServerFunctionPath(pathname)) return null;
+    return { route, params: dynamic.params };
   }
 
   function select(
@@ -658,6 +662,9 @@ export function createServerRouter<
         status: 405,
         headers: { allow: allowed.join(', ') },
       });
+    } else if (isServerFunctionPath(pathname)) {
+      // Never a page or an asset: a page older than this server called a function it no longer has.
+      terminal = async () => missingFunctionResponse(pathname);
     } else if (options.fallback !== undefined) {
       terminal = async value => normalizeHandlerResult(await options.fallback!(value));
     } else {

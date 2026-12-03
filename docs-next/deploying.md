@@ -182,6 +182,14 @@ PM2's cluster mode or replicas on a container platform, each process holds its o
 readers, so give `serve` a bus, such as your Postgres database, to carry changes between
 them. See [Several server instances](./server-instances.md).
 
+### Tabs opened before a deploy
+
+A tab keeps the code it loaded. When a deploy renames or removes a server function that
+tab calls, the server answers that it has no such function, and the tab reloads once to
+load the new code. Nothing shows an error while it reloads. If the function is still
+missing straight after that reload, the call fails like any other 404 instead of
+reloading again.
+
 ### Vercel
 
 Set the server runtime to `'vercel-bun'` for Bun 1.4 or `'vercel-node'` for

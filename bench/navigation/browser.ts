@@ -30,6 +30,7 @@ type Component = Parameters<typeof mount>[1];
 export const SCENARIOS: readonly Scenario[] = [
   { name: 'mount and unmount the app on a page', operations: 400 },
   { name: 'navigate between ten pages', operations: 2_000 },
+  { name: 'navigate between ten pages without props', operations: 2_000 },
   { name: 'change a path parameter', operations: 2_000 },
   { name: 'update a prop of the page on screen', operations: 5_000 },
   { name: 'change only the query', operations: 2_000 },
@@ -88,6 +89,12 @@ export function install(App: Component): void {
     },
     'navigate between ten pages'(index, checked) {
       const page = `p${index % 10}`;
+      go(`/${page}`);
+      if (checked) check(page, page);
+    },
+    // Each page's region is one `routeSlot`; its count stays the 0 `prepare` starts with.
+    'navigate between ten pages without props'(index, checked) {
+      const page = `s${index % 10}`;
       go(`/${page}`);
       if (checked) check(page, page);
     },

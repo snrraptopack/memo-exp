@@ -1,3 +1,4 @@
+import { missingFunction, reloadForMissingFunction } from './deploy-skew';
 import { isAbortError, RequestError } from './errors';
 import { validateValue } from './schema';
 import { responseDecoder } from './response-decoder';
@@ -197,6 +198,14 @@ export async function decodeResponse(
   response: Response,
   schema: StandardSchemaV1 | undefined,
 ): Promise<unknown> {
+  // A call to a server function the server no longer has: this page is older than the server.
+  if (!response.ok && missingFunction(response)) {
+    const reloading = reloadForMissingFunction();
+    if (reloading !== null) {
+      await response.body?.cancel();
+      return reloading;
+    }
+  }
   let data: unknown;
   try {
     if (response.status === 204 || response.status === 205) {

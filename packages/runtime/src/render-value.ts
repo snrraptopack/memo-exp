@@ -10,6 +10,7 @@ import { buildInScope, reserveCreationScope, type CreationScope } from './adopti
 import { mountPage, type MountedPage } from './content-region';
 import { isRenderablePage } from './page-content';
 import { nextStaying, removeNode } from './leave';
+import { createComputation } from './computation';
 
 export interface RenderOwner {
   readonly id: string;
@@ -244,6 +245,44 @@ export function valueBranch(
       update() { slot.write(read()); },
       dispose() { slot.dispose(); },
     };
+  };
+}
+
+/**
+ * A route region showing a component, `<Page route="/p" />` (`compiler/src/optimize/route-regions.ts`):
+ * a value site whose only input is what `read` collects, the router's match. Every such region
+ * is this one, so its computation, slot and update ship once here, not once per route
+ * (`compiler/src/core/emit/sites.ts`, `isRouteSlot`). It runs what the general site runs, in the
+ * same order: collect the first value, write it, and on update read again only when the
+ * collected inputs changed, writing only a different value. `eager`: a source view's slot exists
+ * from the first write; otherwise the first object makes it, as `childSlot` does.
+ */
+export function routeSlot(text: Text, owner: RenderOwner, eager: boolean, read: () => unknown): { update(): void; dispose(): void } {
+  const computation = createComputation(owner.batch!.mark, owner.entity);
+  computation.begin();
+  let value = read();
+  computation.end();
+  let slot: ValueSlot | null = null;
+  const write = (next: unknown) => {
+    if (eager) (slot ??= createValueSlot(text, owner)).write(next);
+    else (slot = childSlot(slot, text, next, owner, false))?.write(next);
+  };
+  write(value);
+  return {
+    update() {
+      if (!computation.changed()) return;
+      computation.begin();
+      const next = read();
+      computation.end();
+      if (next !== value) {
+        write(next);
+        value = next;
+      }
+    },
+    dispose() {
+      computation.dispose();
+      slot = disposeSlot(slot);
+    },
   };
 }
 

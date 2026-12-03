@@ -19,6 +19,9 @@ navigation is a loss.
 ## Setup
 
 - `app.tsx`: ten component routes, a route with a parameter, and state the app passes to every page.
+  Ten more routes take no props, as most pages do. In `optimized` each is one `routeSlot` call
+  (`route-regions.ts`). They were added on 2026-12-03, so results from before that date time a
+  smaller app.
 - `build.ts` compiles it three ways, each bundled into its own page (each installs the same route
   table, so they cannot share one):
   - `optimized`: every pass, as an app is built;
@@ -42,6 +45,7 @@ console error or warning fails the run.
 |---|---:|
 | Mount and unmount the app on a page | 400 |
 | Navigate between ten pages | 2,000 |
+| Navigate between ten pages without props | 2,000 |
 | Change a path parameter (`/posts/1` to `/posts/2`) | 2,000 |
 | Update a prop of the page on screen | 5,000 |
 | Change only the query | 2,000 |

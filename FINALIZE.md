@@ -142,7 +142,18 @@ renders on the server, submits a form and shows a live read, built and in develo
 - [ ] **P9** Measure what each route loads, then cut what every page shares (48 KB on Triaxis on
   2026-11-20: runtime 21, router 14, data 12.7; live client +0.76 since). Decides D33 and D34.
   Measured 2026-12-03 by the build report (P11): Triaxis's first page 65.7 kB gzipped (211 kB
-  minified), runtime 35%, data 30%, router 24%, app 10%; routes add 15–51 kB. Cutting is left.
+  minified), runtime 35%, data 30%, router 24%, app 10%; routes add 15–51 kB. Done 2026-12-03: a
+  module of several route pages is printed once per page (`route-modules.ts`): `/desk` 116.2 →
+  85.2 kB, `/pricing` 113.2 → 84.2, `/sign-in` 113.2 → 89.5. Review fixes: a function several
+  pages use is one object, in the module's shared copy, and a module that does something as it
+  loads still loads first (`routes.md`, "Route modules"). Done 2026-12-03: the live transport
+  loads only with pages that read a live source. `@auwla/data` ships a file per module, and an
+  import from `#server-functions` is printed as imports from the facades it names
+  (`link/specifiers.ts`). First page 66.1 → 60.6 kB; public routes −6 kB each (`/sign-in` 89.5 →
+  83.6); live routes +0.5–1.2 kB gzipped for the same minified bytes in more files. Done
+  2026-12-03: a route region with no props that change is one runtime `routeSlot` call
+  (`core/emit/sites.ts`, `isRouteSlot`). First page 60.6 → 59.9 kB. `bench/navigation` gained a
+  scenario for it ("without props"), checked locally; timing it is the VM's.
 - [x] **P10** Statements whose inputs never change still get update code; emit none for them.
   `css-tree` loads with `.auwla` style support even for a file without styles; load it only when one
   has them. Done 2026-12-02: a declaration proven to reach no read that changes runs once, with no
@@ -235,7 +246,10 @@ Each needs a real screen before it is built (DRAFT). Ticking one means "write it
 - [ ] **I3** A signed session cookie with several secrets for rotation, in `utils`.
 - [ ] **I4** Environment variables checked by a schema at startup, failing with their names.
 - [ ] **I5** A form that must not run twice (payments): the same submission gets the first answer.
-- [ ] **I6** Deploy skew: a call to a server function that no longer exists reloads the page once.
+- [x] **I6** Deploy skew: a call to a server function that no longer exists reloads the page once.
+  Done 2026-12-03: the router answers an unmatched `/_fn/` path with a marked 404 (it rendered the
+  app's page before), the live session marks its refusal, and the browser reloads once per 30 s
+  (`wiki/compiler/server.md`, "A page older than the server").
 - [ ] **I7** Whole-site static output from the routes, with a 404 file. The docs site needs it.
 - [ ] **I8** Form field helpers (name, `aria-invalid`, posted value, errors while typing). Weigh sending a
   schema to the browser. After D19.

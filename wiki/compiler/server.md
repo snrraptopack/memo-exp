@@ -518,6 +518,29 @@ nothing for three of them closes the connection and reconnects, and checks as so
 shown again, which is when a laptop that slept finds its connection gone. About 760 bytes gzip.
 Tests: `packages/data/tests/live-reconnect.test.ts`.
 
+## A page older than the server (FINALIZE I6, 2026-12-03)
+
+A tab opened before a deploy keeps the code it loaded, and may call a server function the new server
+no longer has (renamed, moved, removed). `/_fn/` is reserved for server functions, so the router
+answers a call there that matches no route with 404, a JSON `message` and `x-aw-function: missing`,
+before the page fallback, which used to render the app's page for it
+(`packages/server/src/missing-function.ts`, `http-router.ts`). An author's pattern never matches
+there: beside `app.get('/*', …)`, a call to `/_fn/old` got the catch-all's 200 and the page never
+reloaded (review 2026-12-03). A wrong method on a function that exists is still 405. The live session refuses a subscription to a `/_fn/` path that isn't a live
+function with 400 and the same header (`live-session.ts`); a cross-origin or non-function URL gets
+400 without it.
+
+The browser reloads once on that header (`packages/data/src/deploy-skew.ts`): `decodeResponse` asks
+first, which every call and every stream's failed answer reaches, and the shared live connection
+asks when its opening or a later control is refused. The call stays pending while the page goes, so
+nothing shows its failure first. The reload's time is kept in `sessionStorage`; within 30 s of it
+the call fails as any 404 does, since the server never had that function and reloading would loop.
+No `sessionStorage`, or a browser whose `sessionStorage` getter throws because it blocks
+storage, no reload: the call fails with the server's 404 (review 2026-12-03). A server render never reloads (one build). A WebSocket server
+function can't read its refused upgrade's headers and a native form post navigates to the answer,
+so neither reloads. About 200 bytes gzip. Tests: `packages/data/tests/deploy-skew.test.ts` (calls
+to the real router), `packages/server/tests/http-router.test.ts`, `live-multiplex.test.ts`.
+
 ## Access checked again (FINALIZE G1.22, 2026-11-27)
 
 Middleware ran once, when a live read or a WebSocket opened, so a stream kept sending data after

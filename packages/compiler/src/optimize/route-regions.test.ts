@@ -32,6 +32,23 @@ it("shows a component's route region as one value slot, and leaves an element's"
   expect(optimized).toMatch(/\$routeRegion\("[^"]*About[^"]*"\) && /);
 });
 
+it("is one runtime call when its component reads nothing but the router, and a site when its props change", () => {
+  const optimized = compile(true);
+  expect(optimized.split('routeSlot(').length - 1).toBe(1);
+  expect(optimized).toMatch(/const (_route\w*) = _MD\.routeSlot\(.*\n[^]*\1\.dispose\(\);[^]*\1\.update\(\);/);
+
+  const props = compileModules({
+    './App.tsx': `
+      function About(props) { return <p>{props.name}</p>; }
+      export function App() {
+        let name = 'Ada';
+        return <main><button onClick={() => { name = 'Lin'; }}>rename</button><About route="/about" name={name} /></main>;
+      }`,
+  }, {})['./App.tsx']!;
+  expect(props).not.toContain('routeSlot(');
+  expect(props).toMatch(/\$routeRegion\("[^"]*About[^"]*"\) && /);
+});
+
 it('can be left out alone, which the navigation benchmark times it against', () => {
   expect(conditionals(compile({ skip: ['route-regions'] }))).toBe(2);
   expect(() => compile({ skip: ['route-region'] })).toThrow('optimize.skip names no pass: route-region');

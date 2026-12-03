@@ -10,6 +10,7 @@ import { createLiveSubscription, liveErrorFields, liveQueryRejection, type LiveS
 import { encodeLiveFrame, LivePatchEncoder } from './live-patch';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { fromAnotherOrigin } from './request-origin';
+import { isServerFunctionPath, MISSING_FUNCTION_HEADERS } from './missing-function';
 
 export const LIVE_SESSION_PATH = '/_aw/live';
 
@@ -416,8 +417,15 @@ export function createLiveSessions(
         } catch {
           return new Response('Invalid live URL', { status: 400 });
         }
-        if (url.origin !== new URL(request.url).origin || url.hash || url.username || url.password || !eligible(url.pathname)) {
+        if (url.origin !== new URL(request.url).origin || url.hash || url.username || url.password) {
           return new Response('Unknown live function', { status: 400 });
+        }
+        if (!eligible(url.pathname)) {
+          // A page older than this server, reading a live function it no longer has: it reloads once.
+          return new Response('Unknown live function', {
+            status: 400,
+            headers: isServerFunctionPath(url.pathname) ? MISSING_FUNCTION_HEADERS : {},
+          });
         }
       }
 

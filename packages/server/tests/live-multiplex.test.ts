@@ -139,6 +139,16 @@ describe('multiplexed live server transport',()=>{
     }finally{await reader.cancel();}
   });
 
+  it('marks a read of a server function it no longer has, so a page older than the server reloads (FINALIZE I6)', async () => {
+    const { router } = fixture();
+    const subscribe = (url: string) => router.fetch(request({ revision: 1, subscribe: [{ ...descriptor('one'), url }], unsubscribe: [] }));
+    const missing = await subscribe('/_fn/renamed');
+    expect(missing.status).toBe(400);
+    expect(missing.headers.get('x-aw-function')).toBe('missing');
+    // Not a server function address: refused without the mark, which would reload the page.
+    for (const url of ['/', 'https://evil.test/_fn/notes']) expect((await subscribe(url)).headers.get('x-aw-function')).toBeNull();
+  });
+
   it('rejects cross-origin controls, arbitrary URLs, non-live functions, reused IDs and oversized input',async()=>{
     const {router,calls}=fixture();
     const initial={revision:1,subscribe:[descriptor('one')],unsubscribe:[]};

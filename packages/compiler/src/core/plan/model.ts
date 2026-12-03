@@ -83,6 +83,12 @@ export interface TextSite extends SiteBase {
    * it then; the left side's own inputs are not here and always count.
    */
   readonly whileShown?: readonly BindingNode[];
+  /**
+   * Optional (`optimize/route-regions.ts`): a route region showing a component. When what it
+   * shows reads nothing but the router, through its collector, it is one runtime call
+   * (`routeSlot`) instead of a computation, a slot and an update block per route.
+   */
+  readonly routeRegion?: boolean;
 }
 
 /**
