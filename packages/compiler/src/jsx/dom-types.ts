@@ -152,6 +152,7 @@ type HTMLAttributes<T> = Common<T> &
     contentEditable?: boolean | 'true' | 'false' | 'inherit' | 'plaintext-only';
     contenteditable?: boolean | 'true' | 'false' | 'inherit' | 'plaintext-only';
     'http-equiv'?: T extends HTMLMetaElement ? string : never;
+    property?: T extends HTMLMetaElement ? string : never;
     'accept-charset'?: T extends HTMLFormElement ? string : never;
     popovertarget?: T extends HTMLButtonElement | HTMLInputElement ? string : never;
   };

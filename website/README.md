@@ -27,6 +27,11 @@ sets the sidebar and reading order. The server applies Auwla's editor grammar
 to JSX+ examples. Auwla server functions supply the sidebar and pages, and
 `$routed` retains their results in the browser's route state.
 
+`src/PageHead.auwla` sets the canonical URL and share tags for the homepage
+and each guide. The preview images are 1200 × 630 screenshots of the site in
+`public/social-home.png` and `public/social-docs.png`. Update `SITE_ORIGIN`
+there if the public domain changes.
+
 ```powershell
 bun run --cwd website check
 ```

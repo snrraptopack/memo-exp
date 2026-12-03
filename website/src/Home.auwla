@@ -1,6 +1,7 @@
 import { getHomeSamples } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
+import { PageHead } from './PageHead.auwla';
 
 const INSTALL = 'npm create auwla@latest';
 
@@ -86,7 +87,11 @@ export function Home() {
 
   return (
     <main class="home">
-      <head><title>"Auwla · Reactive web apps with JavaScript"</title></head>
+      <PageHead
+        title="Auwla · Reactive web apps with JavaScript"
+        description="Build reactive web apps with ordinary JavaScript, typed server functions, and live data. Read the guides and API reference."
+        path="/"
+      />
 
       <section class="hero">
         <div class="hero-field" aria-hidden="true" />

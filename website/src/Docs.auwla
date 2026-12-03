@@ -3,6 +3,7 @@ import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { getDocsNavigation, getDocsPage } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
+import { PageHead } from './PageHead.auwla';
 
 type DocGroup = ReturnType<typeof getDocsNavigation>[number];
 
@@ -174,7 +175,12 @@ function DocPage() {
   return (
     <div class="docs-page">
       if ('html' in document) {
-        <head><title>document.title + ' · Auwla Docs'</title></head>
+        <PageHead
+          title={document.path === '/docs' ? 'Auwla Docs' : document.title + ' · Auwla Docs'}
+          description={document.description}
+          path={document.path}
+          docs
+        />
 
         <Transition class="docs-article" name="docs-article" change={articlePage}>
           <p class="docs-eyebrow">

@@ -11,7 +11,7 @@ All three values here come from the `article` prop. If the component gets a
 different article, the browser title, description, and canonical link update
 with the headline.
 
-```tsx
+```auwla
 type Article = { title: string; summary: string; url: string };
 
 export function ArticlePage({ article }: { article: Article }) {
@@ -20,7 +20,6 @@ export function ArticlePage({ article }: { article: Article }) {
       <head>
         <title>"{article.title} · Field Notes"</title>
         <meta name="description" content={article.summary} />
-        <meta property="og:title" content={article.title} />
         <link rel="canonical" href={article.url} />
       </head>
       <h1>article.title</h1>
@@ -33,12 +32,72 @@ export function ArticlePage({ article }: { article: Article }) {
 A routed page can take these values from its loader too. See
 [loading data before a page shows](./routing.md#loading-data-before-a-page-shows).
 
+## Share a page on social media
+
+When someone shares a link, the preview can show a title, short description,
+and image. Put Open Graph tags in the page's `<head>` to supply those values.
+Set `twitter:card` to request a large image card on X. [Open Graph protocol](https://ogp.me/)
+
+```auwla
+// ArticlePreview.auwla
+type Article = {
+  title: string;
+  summary: string;
+  slug: string;
+  cover: string;
+  coverAlt: string;
+};
+
+const site = 'https://example.com';
+
+export function ArticlePreview({ article }: { article: Article }) {
+  const url = new URL('/articles/' + article.slug, site).href;
+  const image = new URL(article.cover, site).href;
+
+  return (
+    <article>
+      <head>
+        <title>"{article.title} · Field Notes"</title>
+        <meta name="description" content={article.summary} />
+        <link rel="canonical" href=url />
+        <meta property="og:type" content="article" />
+        <meta property="og:site_name" content="Field Notes" />
+        <meta property="og:title" content={article.title} />
+        <meta property="og:description" content={article.summary} />
+        <meta property="og:url" content=url />
+        <meta property="og:image" content=image />
+        <meta property="og:image:alt" content={article.coverAlt} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={article.title} />
+        <meta name="twitter:description" content={article.summary} />
+        <meta name="twitter:image" content=image />
+        <meta name="twitter:image:alt" content={article.coverAlt} />
+      </head>
+      <h1>article.title</h1>
+      <p>article.summary</p>
+    </article>
+  );
+}
+```
+
+Use your public site address for `site`. For a cover at
+`public/sharing/field-notes.png`, pass `/sharing/field-notes.png` as `cover`.
+The crawler needs a full HTTPS URL it can fetch without signing in. A
+1200 × 630 PNG or JPEG is a good starting point. Give the image a short alt
+description and keep the important text away from the edges so it survives crops.
+[Images and site files](./assets.md)
+
+Link previews use the initial HTML. Server-render the page or put the tags
+in the generated HTML at build time. For a browser-only app with one shared
+preview, put the tags in `index.html`. Open the deployed page's source to check
+the tags, and open `og:image` directly to check that the image is public.
+
 ## Set defaults that pages can override
 
 Give the document its site-wide defaults in `index.html`. A layout can set its
 own defaults for the pages it contains.
 
-```tsx
+```auwla
 export function NotesLayout() {
   return (
     <section>

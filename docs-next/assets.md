@@ -89,33 +89,7 @@ Without a server, write the sitemap into `public/` before you build.
 
 ## Link previews
 
-Chat apps and social sites show a preview of a shared link from the page's meta tags.
-Set them in the page's `<head>`, like its title (see
-[Head management](./head-management.md)):
-
-```tsx
-import cover from './cover.png';
-
-function PostPage() {
-  const post = $routed(async ({ params }) => {
-    return await loadPost(params.slug);
-  });
-
-  return (
-    <article>
-      <head>
-        <title>"{post.title} · Blog"</title>
-        <meta property="og:title" content={post.title} />
-        <meta property="og:description" content={post.summary} />
-        <meta property="og:image" content="https://example.com{cover}" />
-        <meta name="twitter:card" content="summary_large_image" />
-      </head>
-      <h1>post.title</h1>
-    </article>
-  );
-}
-```
-
-Previews need a server: link previewers read the HTML your server sends and don't
-run the page's code. `og:image` must be a full URL, so add your site's address in front
-of the imported path.
+Put a shared preview image in `public/` so chat apps and social sites can
+fetch it by URL. If you import an image from source instead, turn its built
+path into a full URL with `new URL(cover, siteOrigin).href`. Add that URL
+to the page's preview tags. [Head management](./head-management.md#share-a-page-on-social-media)

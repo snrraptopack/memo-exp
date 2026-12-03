@@ -92,6 +92,19 @@ function inlineText(token: MarkdownToken | undefined) {
   }).join('') ?? '';
 }
 
+function pageDescription(tokens: readonly MarkdownToken[]) {
+  const firstParagraph = tokens.findIndex(token => token.type === 'paragraph_open' && token.level === 0);
+  const text = firstParagraph < 0 ? '' : inlineText(tokens[firstParagraph + 1]).replace(/\s+/g, ' ').trim();
+  if (text === '') {
+    return 'Read the Auwla guides and API reference.';
+  }
+  if (text.length <= 160) {
+    return text;
+  }
+  const cut = text.lastIndexOf(' ', 159);
+  return text.slice(0, cut > 0 ? cut : 159) + '…';
+}
+
 function docsPath(file: string): LocalPath {
   if (file === 'README.md') {
     return '/docs';
@@ -303,7 +316,9 @@ export async function getDocument(pathname: string) {
     : navigation.find(group => group.pages.some(page => page.path === path))?.title;
 
   return {
+    path,
     title: document.title,
+    description: pageDescription(document.tokens),
     section: section ?? 'Documentation',
     source: `docs-next/${document.file}`,
     minutes: document.minutes,
