@@ -49,6 +49,32 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
   (`data-aw-*`, `x-aw-*`, `/_aw/live`, `aw_*`), since it is sent with every page. Generated
   files go in `.auwla/`, and companion outputs are named `App.aw.tsx`.
 
+## Reviewing changes
+
+- Start with the behavior callers rely on. Read the diff, the relevant spec or
+  tests, and the normal entry point. Trace the value or lifecycle from the
+  caller through the changed decision to what the caller can observe.
+- For an optimization, identify what the compiler skips, moves, or reuses.
+  Ask what must be true for that to preserve behavior. For example, a
+  comparison returns a boolean, but a getter or coercion hook may already have
+  kept the object. Keep the conservative path where the required fact is
+  unproven.
+- Build the smallest self-contained case that challenges that assumption. Pick
+  inputs and ordering that distinguish correct behavior from the suspected
+  bug. For request isolation, append to an initially empty list twice in one
+  render and once in a fresh render. The counts should be `[1, 2, 1]`. For
+  lifecycle changes, check what remains after failure, recovery, and teardown.
+- Run the same case against the baseline and the patch through the path users
+  exercise. Check the observable result. Use emitted code to explain a
+  discrepancy, and a real production build when bundler behavior is in
+  question. Compare against JavaScript semantics or the documented contract
+  when the baseline may already be wrong.
+- Run the relevant existing checks within the user's limits. Report confirmed
+  findings first, with the file, trigger, expected result, and actual result.
+  Say which checks ran and what remains unverified. When fixing a regression,
+  put the smallest reproduction in the owning feature's tests and verify it
+  fails before the fix and passes after.
+
 ## How to work
 
 - Edit files with your editor tools (Read, Edit, Write). Do not edit files with Node,
