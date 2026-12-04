@@ -79,6 +79,55 @@ describe('client builds', () => {
     expect(texts.some((text) => text.includes('UnusedExportMarker'))).toBe(false);
   });
 
+  it('show lazy pages side by side through one call, a row each', async () => {
+    // As the command line and Vite check (`core/emit/route-runs.ts`): a row, which minifying
+    // keeps, pairs each route's region with its page's key.
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('run/src/main.tsx', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) write(`run/src/${name}.tsx`, `export function ${name}() { return <h1>${name}Marker</h1>; }\n`);
+    write('run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" />`).join('')}</main>; }\n`);
+    const app = join(root, 'run');
+    const result = await Bun.build({
+      entrypoints: [join(app, 'src/main.tsx')],
+      plugins: [auwla({ client: './src/main.tsx', root: app })],
+      external: ['@auwla/*'],
+      splitting: true,
+      minify: true,
+    });
+
+    expect(result.success).toBe(true);
+    const texts = await Promise.all(result.outputs.filter((output) => output.path.endsWith('.js')).map((output) => output.text()));
+    expect(texts.some((text) => /\[(["'`])[^"'`]*#route:App\/Page1:%2Fpage1\1,\s*(["'`])[^"'`]*#Page1\2\]/.test(text))).toBe(true);
+    // Each page still loads with its route.
+    expect(texts.filter((text) => text.includes('Page1Marker'))).toHaveLength(1);
+    expect(texts.some((text) => text.includes('Page1Marker') && text.includes('Page2Marker'))).toBe(false);
+  });
+
+  it('keep the imports of pages side by side', async () => {
+    // As the command line and Vite check. Review 2026-12-04: rows held these literals
+    // (`import(_row[2])`), which a bundler cannot follow (compiler `core/emit/route-runs.ts`).
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('imports-run/src/main.tsx', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) {
+      write(`imports-run/src/${name}.tsx`, `export function ${name}(props) { return <button onClick={props.load}>${name}</button>; }\n`);
+      write(`imports-run/src/data-${name}.ts`, `export const data = '${name}DataMarker';\n`);
+    }
+    write('imports-run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" load={() => import('./data-${name}')} />`).join('')}</main>; }\n`);
+    const app = join(root, 'imports-run');
+    const result = await Bun.build({
+      entrypoints: [join(app, 'src/main.tsx')],
+      plugins: [auwla({ client: './src/main.tsx', root: app })],
+      external: ['@auwla/*'],
+      splitting: true,
+    });
+
+    expect(result.success).toBe(true);
+    const text = (await Promise.all(result.outputs.filter((output) => output.path.endsWith('.js')).map((output) => output.text()))).join('\n');
+    for (const name of names) expect(text).toContain(`${name}DataMarker`);
+  });
+
   it('report a compile error with its module', async () => {
     write('src/Broken.tsx', 'export function Broken() { return <p>{</p>; }');
     write('src/broken-main.tsx', `import { Broken } from './Broken'; console.log(Broken);`);

@@ -5,31 +5,45 @@ import { findAll } from '../syntax';
 
 /**
  * Each view declares what it might need up front: its document, its owner's id
- * and batch. A minifier cannot drop `const d = env().document`, since the call may
- * have effects. The caller names locals it knows are safe to skip.
+ * and batch, the nodes its sites write. A minifier cannot drop
+ * `const d = env().document` or `const t = c.nextSibling`, since a call or a
+ * property read may have effects. The caller names locals it knows are safe to
+ * skip.
+ *
+ * A candidate read only by another candidate that goes, goes too: navigation is
+ * a chain (`const _text2 = _text.nextSibling`), so the declarations are visited
+ * last to first, and one counts as read only by what is kept. A candidate's
+ * initializer reads only candidates declared before it, as every caller's do.
  */
 export function withoutUnusedLocals(body: readonly Statement[], candidates: readonly string[]): Statement[] {
-  const used = new Set<string>();
-  const declaring = new Map<Statement, string>();
-
-  for (const entry of body) {
+  const candidate = new Set(candidates);
+  const declared = (entry: Statement): string | null => {
     const name = is.VariableDeclaration(entry) && entry.declarations.length === 1 && is.Identifier(entry.declarations[0]!.id)
       ? entry.declarations[0]!.id.name
       : null;
+    return name !== null && candidate.has(name) ? name : null;
+  };
+  const reads = (entry: Statement): string[] => findAll(entry, 'Identifier')
+    .filter((identifier) => identifier !== (is.VariableDeclaration(entry) ? entry.declarations[0]?.id : null) && candidate.has(identifier.name))
+    .map((identifier) => identifier.name);
 
-    if (name !== null && candidates.includes(name)) {
-      declaring.set(entry, name);
-    }
-
-    for (const identifier of findAll(entry, 'Identifier')) {
-      if (identifier !== (is.VariableDeclaration(entry) ? entry.declarations[0]?.id : null) && candidates.includes(identifier.name)) {
-        used.add(identifier.name);
-      }
-    }
+  // What the rest of the body reads, wherever it is: a function declared above can read a local
+  // declared below it.
+  const used = new Set<string>();
+  for (const entry of body) {
+    if (declared(entry) === null) for (const name of reads(entry)) used.add(name);
   }
 
-  return body.filter((entry) => {
-    const name = declaring.get(entry);
-    return name === undefined || used.has(name);
-  });
+  const dropped = new Set<Statement>();
+  for (let index = body.length - 1; index >= 0; index--) {
+    const entry = body[index]!;
+    const name = declared(entry);
+    if (name === null) continue;
+    if (!used.has(name)) {
+      dropped.add(entry);
+      continue;
+    }
+    for (const read of reads(entry)) used.add(read);
+  }
+  return body.filter((entry) => !dropped.has(entry));
 }

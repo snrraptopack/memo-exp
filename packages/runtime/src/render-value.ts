@@ -286,6 +286,33 @@ export function routeSlot(text: Text, owner: RenderOwner, eager: boolean, read: 
   };
 }
 
+/**
+ * A run of route regions side by side (`compiler/src/core/emit/route-runs.ts`): a `routeSlot`
+ * for each row, whose placeholder is the next sibling of the one before. Every placeholder is
+ * reached before any slot writes, since a value expands beside its text. The rows are read,
+ * updated and disposed in order, as one slot after another would be, and `release` runs before
+ * its slot's disposal, as a region's own disposal did.
+ */
+export function routeSlots<Row>(
+  first: Text,
+  owner: RenderOwner,
+  eager: boolean,
+  rows: readonly Row[],
+  read: (row: Row, index: number) => unknown,
+  release?: (row: Row, index: number) => void,
+): { update(): void; dispose(): void } {
+  let text = first;
+  const texts = rows.map(() => [text, text = text.nextSibling as Text][0]!);
+  const slots = texts.map((at, index) => routeSlot(at, owner, eager, () => read(rows[index]!, index)));
+  return {
+    update: () => slots.forEach((slot) => slot.update()),
+    dispose: () => slots.forEach((slot, index) => {
+      release?.(rows[index]!, index);
+      slot.dispose();
+    }),
+  };
+}
+
 /** Same child semantics, with a retained private index for array rows. */
 export function createIndexedValueSlot(text: Text, owner: RenderOwner): ValueSlot {
   return createSlot(text, owner, true);

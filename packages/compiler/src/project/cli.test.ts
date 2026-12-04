@@ -179,6 +179,46 @@ describe('the command line', () => {
     expect(texts.some((text) => text.includes('UnusedExportMarker'))).toBe(false);
   });
 
+  it('shows lazy pages side by side through one call, a row each', async () => {
+    // As the Bun plugin and Vite check (`core/emit/route-runs.ts`): a row, which minifying keeps,
+    // pairs each route's region with its page's key.
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('run/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) write(`run/src/${name}.tsx`, `export function ${name}() { return <h1>${name}Marker</h1>; }\n`);
+    write('run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" />`).join('')}</main>; }\n`);
+    const app = join(root, 'run');
+    const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
+    if (typeof command === 'string') throw new Error(command);
+    expect(await run(command, () => {})).toBe(0);
+
+    const texts = readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js')).map((name) => readFileSync(join(app, 'dist', name), 'utf8'));
+    expect(texts.some((text) => /\[(["'`])[^"'`]*#route:App\/Page1:%2Fpage1\1,\s*(["'`])[^"'`]*#Page1\2\]/.test(text))).toBe(true);
+    // Each page still loads with its route.
+    expect(texts.filter((text) => text.includes('Page1Marker'))).toHaveLength(1);
+    expect(texts.some((text) => text.includes('Page1Marker') && text.includes('Page2Marker'))).toBe(false);
+  });
+
+  it('keeps the imports of pages side by side', async () => {
+    // As the Bun plugin and Vite check. Review 2026-12-04: rows held these literals
+    // (`import(_row[2])`), which a bundler cannot follow (`core/emit/route-runs.ts`).
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('imports-run/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) {
+      write(`imports-run/src/${name}.tsx`, `export function ${name}(props) { return <button onClick={props.load}>${name}</button>; }\n`);
+      write(`imports-run/src/data-${name}.ts`, `export const data = '${name}DataMarker';\n`);
+    }
+    write('imports-run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" load={() => import('./data-${name}')} />`).join('')}</main>; }\n`);
+    const app = join(root, 'imports-run');
+    const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
+    if (typeof command === 'string') throw new Error(command);
+    expect(await run(command, () => {})).toBe(0);
+
+    const text = readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js')).map((name) => readFileSync(join(app, 'dist', name), 'utf8')).join('\n');
+    for (const name of names) expect(text).toContain(`${name}DataMarker`);
+  });
+
   it('builds a server that serves its page, its files and its server functions', async () => {
     write('full/index.html', '<!doctype html><html><head><title>full</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
     write('full/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);

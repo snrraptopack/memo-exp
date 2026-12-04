@@ -408,7 +408,9 @@ to none.
 | `shared.ts` | Composes native shared-owner versions, memo/takeover emission and cross-module readers before replacing component functions |
 | `await.ts` | Adds write boundaries around native await operands and resumption, preserving suspension and rejection |
 | `sites.ts` | Emits mount values and per-site version checks; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
-| `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop |
+| `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop; a navigation chain read only by what goes, goes too |
+| `route-runs.ts`, `route-runs.test.ts` | Route regions side by side shown with one runtime call, a row of literals each (`routes.md`, "Routes side by side") |
+| `template.test.ts` | A component returns the clone of several roots, and keeps the fragment of a lone root value |
 | `render-value.ts` | Separates a stored JSX program's mount/update/disposal from the native expression that captures its inputs |
 | `program-shapes.ts` | Programs of one shape in a module share one factory given their templates, written after the templates (`output.md`, "Shared program shapes") |
 | `program-shapes.test.ts` | One factory per shape, programs running different code kept apart, and a shared shape mounting and updating each program in the DOM |
@@ -482,9 +484,15 @@ calls once per document and namespace, and each mount clones it
 (`cloneTemplate`) and reaches every node it needs through `firstChild` and
 `nextSibling`. No markup is parsed, so adjacent text slots stay separate, and
 tables, raw-text elements, parser-sensitive nesting and SVG need no special
-case. Several roots arrive in a `DocumentFragment`. A root that is itself a
-text or region site is moved into its own fragment after navigation: its value
-can expand beyond its anchor, and the caller inserts that whole range. A server
+case. Several roots arrive in a `DocumentFragment`. A component returns that
+clone as it is (`whole`): each root's value expands beside its anchor inside it,
+and the caller takes the fragment's children, so nothing is moved and no other
+fragment is made (2026-12-04; Triaxis's `App` of 17 routes lost 286 B gzipped,
+`template.test.ts` and the case "several roots: values at the roots grow and
+shrink in place"). Where roots go out one by one, as a branch's or stored
+markup's `nodes`, or where a text or region site is the only root, that root is
+moved into its own fragment after navigation: its value can expand beyond its
+anchor, and the caller inserts that whole range. A server
 document builds and clones the same way. The compiler emits no hydration yet
 (Phase 10), so `cloneTemplate` refuses a hydrating environment instead of
 creating new nodes.

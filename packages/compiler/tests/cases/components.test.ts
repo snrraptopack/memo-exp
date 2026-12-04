@@ -454,6 +454,30 @@ behaves('complex JSX: nested arrays preserve falsy children adjacent numbers and
   check(container, observation) { expect(container.querySelector('section')?.textContent).toBe(['001xend', '012xend', '012end'][observation]); },
 });
 
+behaves('several roots: values at the roots grow and shrink in place', {
+  // A component returns the clone of its roots (`core/emit/template.ts`, `whole`): each value
+  // expands beside its own text, between the other roots, and a nested one does too.
+  source: `
+    function Inner({ count }) { return <>{count > 1 && <i>deep</i>}<u>{count}</u></>; }
+    function Roots({ items, more, count }) {
+      return <>{items.map((item) => <b>{item}</b>)}<p>mid</p>{more && <><em>a</em><em>b</em></>}<Inner count={count} />{count}</>;
+    }
+    export function App() {
+      let items = ['x']; let more = false; let count = 1;
+      return <main><section><Roots items={items} more={more} count={count} /></section>
+        <button id="items" onClick={() => items.push('y')}>items</button>
+        <button id="more" onClick={() => { more = !more; }}>more</button>
+        <button id="count" onClick={() => count++}>count</button>
+        <button id="clear" onClick={() => { items = []; }}>clear</button></main>;
+    }`,
+  steps: [{ click: '#items' }, { click: '#more' }, { click: '#count' }, { click: '#more' }, { click: '#clear' }],
+  check(container, observation) {
+    expect(container.querySelector('section')?.textContent).toBe([
+      'xmid11', 'xymid11', 'xymidab11', 'xymidabdeep22', 'xymiddeep22', 'middeep22',
+    ][observation]);
+  },
+});
+
 behaves('complex JSX: dynamic component tags keep class-derived props current', {
   source: `
     class Counter { constructor() { this.value = 1; } add() { this.value++; } }

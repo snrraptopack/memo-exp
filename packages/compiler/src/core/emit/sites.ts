@@ -12,6 +12,7 @@ import { emitSelection, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
+import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -53,6 +54,13 @@ export interface SitesContext {
   select?(site: Site, value: Expression): Expression;
   readonly source?: { readonly data: string; readonly policy: Expression };
   readonly sourceValues?: boolean;
+  /**
+   * Whether template node `next` is the sibling right after `previous`. Given, route slots side
+   * by side share one call (`route-runs.ts`).
+   */
+  follows?(previous: number, next: number): boolean;
+  /** The module's lazy route components, by local name, read from the router once printed. */
+  readonly routeReads?: RouteReads;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -89,7 +97,49 @@ export function emitSites(
     lastSiteByKey.set(siteKey(site), site);
   }
 
+  // Route slots side by side wait here, to share one call when they fold (`route-runs.ts`).
+  let run: PendingRouteSlot[] = [];
+  let runEnd = -1;
+  const flushRun = (): void => {
+    if (run.length === 0) return;
+    const owner = slotOwner();
+    const eagerly = context.source !== undefined || context.sourceValues === true;
+    const eager = b.Literal({ value: eagerly, raw: String(eagerly) });
+    const folded = run.length < SHORTEST_RUN ? null : foldRouteRun(run, context.routeReads);
+    if (folded === null) {
+      for (const slot of run) {
+        const region = names.fresh('_route');
+        mount.push(statement('const $$region = $$runtime.routeSlot($$node, $$owner, $$eager, () => $$expression);', {
+          region, runtime, node: context.ref(slot.node), owner, eager, expression: slot.expression,
+        }));
+        update.push(statement('$$region.update();', { region }));
+        dispose.push(...slot.dispose, statement('$$region.dispose();', { region }));
+      }
+    } else {
+      const region = names.fresh('_routes');
+      const row = names.fresh('_row');
+      const index = names.fresh('_index');
+      const release = folded.release(row, index);
+      const values = { region, runtime, node: context.ref(run[0]!.node), owner, eager, rows: folded.rows, read: rowFunction(row, index, folded.read(row, index)) };
+      mount.push(release === null
+        ? statement('const $$region = $$runtime.routeSlots($$node, $$owner, $$eager, $$rows, $$read);', values)
+        : statement('const $$region = $$runtime.routeSlots($$node, $$owner, $$eager, $$rows, $$read, $$release);', {
+          ...values, release: rowFunction(row, index, release),
+        }));
+      update.push(statement('$$region.update();', { region }));
+      dispose.push(statement('$$region.dispose();', { region }));
+    }
+    run = [];
+  };
+
   for (const [siteIndex, site] of plan.sites.entries()) {
+    // A route region (`TextSite.routeRegion`) whose component reads nothing but the router: the
+    // runtime's `routeSlot` holds its computation, slot and update, once for every route.
+    const routeSlot = isRouteSlot(site, plan, context, versions) && lastSiteByKey.get(siteKey(site)) === site;
+    const joins = routeSlot && run.length > 0 && runEnd === siteIndex - 1
+      && context.follows?.(run[run.length - 1]!.node, site.node) === true;
+    if (!joins) flushRun();
+    const ownDisposal = dispose.length;
     if (site.kind === 'key' && context.values !== undefined) {
       // Captured keys already ran at creation; row matching consumes the final
       // root key. A DOM program has no attribute or child to update for them.
@@ -170,17 +220,10 @@ export function emitSites(
       expression = buildExpression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: expression });
     }
 
-    if (isRouteSlot(site, plan, context, versions) && lastSiteByKey.get(siteKey(site)) === site) {
-      // A route region whose component reads nothing but the router (`TextSite.routeRegion`): the
-      // runtime's `routeSlot` holds its computation, slot and update, once for every route.
-      const region = names.fresh('_route');
-      const owner = slotOwner();
-      const eager = context.source !== undefined || context.sourceValues === true;
-      mount.push(statement('const $$region = $$runtime.routeSlot($$node, $$owner, $$eager, () => $$expression);', {
-        region, runtime, node, owner, eager: b.Literal({ value: eager, raw: String(eager) }), expression,
-      }));
-      update.push(statement('$$region.update();', { region }));
-      dispose.push(statement('$$region.dispose();', { region }));
+    if (routeSlot) {
+      // Emitted with the run it ends up in, its own disposal (a preparation read's release) too.
+      run.push({ node: site.node, expression, dispose: dispose.splice(ownDisposal) });
+      runEnd = siteIndex;
       group = null;
       continue;
     }
@@ -434,7 +477,22 @@ export function emitSites(
       group = null;
     }
   }
+  flushRun();
   return { mount, update, dispose };
+}
+
+/** `(row, index) => value`, or a block for a run's release statements. */
+function rowFunction(row: string, index: string, body: Expression | readonly Statement[]): Expression {
+  const single = Array.isArray(body) && body.length === 1 && is.ExpressionStatement(body[0]) ? body[0].expression : null;
+  const value = single ?? (Array.isArray(body) ? null : body as Expression);
+  return b.ArrowFunctionExpression({
+    id: null,
+    params: [b.Identifier({ name: row }), b.Identifier({ name: index })],
+    body: value ?? b.BlockStatement({ body: [...body as readonly Statement[]] }),
+    async: false,
+    generator: false,
+    expression: value !== null,
+  });
 }
 
 /**

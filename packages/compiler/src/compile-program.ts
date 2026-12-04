@@ -139,7 +139,9 @@ function compileAnalyzed(
 
   const emitted = new Map<string, EmittedModule>();
   for (const plan of plans) {
-    const tree = emitDom(plan, options);
+    // A lazy route's component is read from the router once printed (`splitRouteImports`); the
+    // emitter knows so, to show a run of such routes with one call (`core/emit/route-runs.ts`).
+    const tree = emitDom(plan, options, routeSplits.get(plan.module.path));
     const module = plan.module;
     // Every JSX node is compiled. One left over would run through whatever
     // JSX runtime happens to resolve, or fail to load.

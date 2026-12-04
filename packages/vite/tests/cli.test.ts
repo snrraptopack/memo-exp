@@ -492,7 +492,7 @@ describe('consistent CLI launcher', () => {
       const log = launch(caller, root, [...args]);
       await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(2), 30_000);
       expect(log.errors()).toContain(said);
-      expect(log.errors()).toContain('Usage: auwla [dev|build|types|package]');
+      expect(log.errors()).toContain('Usage: auwla [dev|build|start|types|package]');
       expect(log.errors()).not.toMatch(/\n\s+at /);
     }
   }, 90_000);

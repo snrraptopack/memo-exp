@@ -150,6 +150,52 @@ describe('the Vite plugin', () => {
     expect(scripts.some((code) => code.includes('UnusedExportMarker'))).toBe(false);
   }, 60_000);
 
+  it('shows lazy pages side by side through one call, a row each', async () => {
+    // As the command line and the Bun plugin check (compiler `core/emit/route-runs.ts`): a row,
+    // which minifying keeps, pairs each route's region with its page's key.
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('run/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('run/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) write(`run/src/${name}.tsx`, `export function ${name}() { return <h1>${name}Marker</h1>; }\n`);
+    write('run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" />`).join('')}</main>; }\n`);
+    const app = join(root, 'run');
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const scripts = readdirSync(assets).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(assets, file), 'utf8'));
+    // A minifier may quote with any of the three.
+    expect(scripts.some((code) => /\[(["'`])[^"'`]*#route:App\/Page1:%2Fpage1\1,\s*(["'`])[^"'`]*#Page1\2\]/.test(code))).toBe(true);
+    // Each page still loads with its route.
+    expect(scripts.filter((code) => code.includes('Page1Marker'))).toHaveLength(1);
+    expect(scripts.some((code) => code.includes('Page1Marker') && code.includes('Page2Marker'))).toBe(false);
+  }, 60_000);
+
+  it('keeps the imports and images of pages side by side', async () => {
+    // Review 2026-12-04: rows held these literals (`import(_row[2])`), which Vite could not follow,
+    // so the data modules and the images went missing (compiler `core/emit/route-runs.ts`).
+    const names = ['Page0', 'Page1', 'Page2', 'Page3', 'Page4'];
+    write('assets-run/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('assets-run/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    for (const name of names) {
+      write(`assets-run/src/${name}.tsx`, `export function ${name}(props) { return <img src={props.image} />; }\n`);
+      write(`assets-run/src/data-${name}.ts`, `export const data = '${name}DataMarker';\n`);
+      write(`assets-run/src/${name}.svg`, `<svg xmlns="http://www.w3.org/2000/svg"><title>${name}SvgMarker</title><rect width="4096" height="4096"/></svg>`);
+    }
+    write('assets-run/src/App.tsx', `${names.map((name) => `import { ${name} } from './${name}';`).join('\n')}
+export function App() { return <main>${names.map((name) => `<${name} route="/${name.toLowerCase()}" load={() => import('./data-${name}')} image={new URL('./${name}.svg', import.meta.url).href} />`).join('')}</main>; }\n`);
+    const app = join(root, 'assets-run');
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const files = readdirSync(assets);
+    const text = files.map((file) => readFileSync(join(assets, file), 'utf8')).join('\n');
+    for (const name of names) {
+      expect(text).toContain(`${name}DataMarker`);
+      expect(text).toContain(`${name}SvgMarker`);
+    }
+  }, 60_000);
+
   it("counts a CDN-served page's scripts, and what it awaits while it starts, in the first page", async () => {
     write('cdn/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
     write('cdn/src/main.ts', `const { table } = await import('./table');\nconsole.log(table.length);\n`);

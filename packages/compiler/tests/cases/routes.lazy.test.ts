@@ -118,6 +118,57 @@ behaves('lazy routes: a lazy page with routes of its own loads its lazy pages to
   },
 });
 
+behaves('lazy routes: pages listed side by side each show in their place', {
+  // Five pages or more side by side show through one call (`core/emit/route-runs.ts`); a page
+  // with a prop keeps its own slot and ends the list, two pages keep a slot each, and what follows
+  // is still found.
+  url: '/',
+  modules: {
+    './pages.tsx': `
+      export function Home() { return <h1>Home</h1>; }
+      export function Docs() { return <><h1 class="docs">Docs</h1><p>two roots</p></>; }
+      export function Blog() { return <h1 class="blog">Blog</h1>; }
+      export function News() { return <h1 class="news">News</h1>; }
+      export function Jobs() { return <h1 class="jobs">Jobs</h1>; }
+      export function Shop() { return <h1 class="shop">Shop</h1>; }
+      export function Help() { return <h1 class="help">Help</h1>; }`,
+    './person.tsx': `export function Person(props) { return <h1 class="person">{props.greeting}</h1>; }`,
+  },
+  source: `
+    import { Home, Docs, Blog, News, Jobs, Shop, Help } from './pages';
+    import { Person } from './person';
+    export function App() {
+      let greeting = 'Hi';
+      return <main>
+        <nav>
+          <a id="docs" route-to="/docs">docs</a><a id="blog" route-to="/blog">blog</a>
+          <a id="news" route-to="/news">news</a><a id="jobs" route-to="/jobs">jobs</a>
+          <a id="person" route-to="/person">person</a><a id="shop" route-to="/shop">shop</a>
+          <a id="help" route-to="/help">help</a><a id="home" route-to="/">home</a>
+          <button id="greet" onClick={() => greeting = 'Hello'}>greet</button>
+        </nav>
+        <section id="pages">
+          <header>top</header>
+          <Home route="/" /><Docs route="/docs" /><Blog route="/blog" /><News route="/news" /><Jobs route="/jobs" />
+          <Person route="/person" greeting={greeting} />
+          <Shop route="/shop" /><Help route="/help" />
+          <footer>end</footer>
+        </section>
+      </main>;
+    }`,
+  steps: [
+    { click: '#docs', until: '.docs' }, { click: '#blog', until: '.blog' }, { click: '#jobs', until: '.jobs' },
+    { click: '#person', until: '.person' }, { click: '#greet' }, { click: '#shop', until: '.shop' },
+    { click: '#help', until: '.help' }, { click: '#news', until: '.news' }, { click: '#home' },
+  ],
+  check(container, observation) {
+    expect(text(container, '#pages')).toBe([
+      'topHomeend', 'topDocstwo rootsend', 'topBlogend', 'topJobsend', 'topHiend', 'topHelloend',
+      'topShopend', 'topHelpend', 'topNewsend', 'topHomeend',
+    ][observation]!);
+  },
+});
+
 behaves('lazy routes: a lazy page\'s preparation runs once its module has loaded', {
   url: '/',
   modules: {

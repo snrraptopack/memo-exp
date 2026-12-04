@@ -14,6 +14,7 @@ import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
 import { emitSites } from './sites';
+import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
 import { emitStaleChecks } from '../../features/stale';
 import { emitTakeovers } from '../../features/derived/takeover';
@@ -39,6 +40,11 @@ import { markProcessWide } from '../../features/state/request-dom';
 import { emitSnapshots } from '../../features/state/snapshot';
 import { emitInstanceIds } from '../../features/ids/instance-id';
 import { snapshotCalls } from '../resolve/ambient';
+
+/** A lazy route's component as the printed module reads it (`features/routes/split.ts`). */
+interface RouteSplitRead extends RouteRead {
+  readonly local: string;
+}
 
 /**
  * Whether code here reads state another module owns. A file of plain helpers can have
@@ -76,7 +82,7 @@ function writeOperations(plan: ModulePlan): Node[] {
 }
 
 /** Preserve module syntax and exports, replacing planned functions on a fresh tree. */
-export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node {
+export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeSplits: readonly RouteSplitRead[] = []): Node {
   const module = plan.module.module;
   const hasRenderWork = plan.components.size > 0 || plan.sharedOwners.length > 0
     || plan.values.length > 0 || plan.calls.length > 0 || plan.componentReferences.size > 0 || plan.effects.calls.length > 0
@@ -103,6 +109,14 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
   }
   const runtime = names.fresh('_MD');
   const data = names.fresh('_data');
+  const routeReads: RouteReads = {
+    pages: new Map(routeSplits.map((split) => [split.local, split])),
+    // The router's `routeRegion`, by the name this module imports it under (`features/routes/lower.ts`).
+    regions: new Set(module.imports.flatMap((entry) => {
+      return entry.specifier === '@auwla/router/internal' && entry.name === 'routeRegion' && entry.local !== null ? [entry.local.name] : [];
+    })),
+    runtime,
+  };
   const runtimePath = JSON.stringify(options.runtimePath ?? DEFAULT_RUNTIME_PATH);
   // A file that only reads imported state needs its readers and nothing of the runtime.
   const hoisted: Statement[] = usesRuntime ? [statement(`import * as $$runtime from ${runtimePath};`, { runtime })] : [];
@@ -215,7 +229,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions): Node 
         blocked: sourceFlow.blockedSteps,
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
-      }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined);
+      }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads);
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });
@@ -299,6 +313,8 @@ function emitComponent(
   },
   /** With stale checks on, where the component is defined (`features/stale`). */
   staleKey?: string,
+  /** The module's lazy route components, by local name (`route-runs.ts`). */
+  routeReads?: RouteReads,
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -461,12 +477,12 @@ function emitComponent(
     ...(batch === null ? [] : [statement('$$batch.beginMount();', { batch })]),
     statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
   );
-  const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace });
+  const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
   body.push(...slots.statements);
 
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
-    ref: slots.ref, once, namespace, rowComponents,
+    ref: slots.ref, follows: slots.follows, routeReads, once, namespace, rowComponents,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });
@@ -532,19 +548,17 @@ function emitComponent(
 
   body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
 
-  const roots = plan.template.roots.map(slots.root);
-  if (roots.length === 1) {
-    body.push(b.ReturnStatement({ argument: b.Identifier({ name: roots[0]! }) }));
+  if (plan.template.roots.length > 0) {
+    body.push(b.ReturnStatement({ argument: b.Identifier({ name: slots.whole() }) }));
   } else {
     const fragment = names.fresh('_fragment');
     body.push(statement('const $$fragment = $$document.createDocumentFragment();', { fragment, document }));
-    for (const root of roots) body.push(statement('$$fragment.appendChild($$root);', { fragment, root }));
     body.push(b.ReturnStatement({ argument: b.Identifier({ name: fragment }) }));
   }
 
   const fn = copy(plan.fn);
   fn.params = [id, parent, props.parameter, namespace, setupOnly].map((name) => b.Identifier({ name }));
-  fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, [document]) });
+  fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, [document, ...slots.navigation]) });
   if (fn.type === 'ArrowFunctionExpression') fn.expression = false;
   return fn;
 }

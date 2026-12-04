@@ -60,7 +60,7 @@ route region gets the same tracking, adoption and delivery as any conditional:
 | `features/routes/route-modules.ts` | Route modules: a module of several route pages printed once per page (`planRouteModules`, `routeModuleTrees`); what several pages share goes to one shared copy, and an unused import stays when its module does something as it loads |
 | `features/routes/load-effects.ts`, `load-effects.test.ts` | What modules do as they load (`loadEffects`): which imports a route module's copy may leave out, and the modules and stylesheets it imports in their place (`droppableImports`) |
 | `features/routes/split.test.ts` | Which imports split and which stay, and the loader each table entry gets |
-| `optimize/route-regions.ts`, `route-regions.test.ts` | A component's region, `{$routeRegion(id) && <X key=…/>}`, shown as one value slot instead of a conditional: `routeRegion` gives an id or null, so the falsy branch writes nothing and the selector never waits. About 65 lines per route became about 15 (2026-11-20). An element's region keeps its conditional, whose branch clones a template. Per navigation it does no more work: one computation instead of two, no region anchors. A region reads `routeRegion(id)` twice (to choose, and as the key); `router/src/region-identity.ts` works each identity out once per matches array, so the second read is a map lookup; a query or hash change keeps the published matches array (`runtime.ts`, `sameMatchesAndTable`), so no region works it out again. The component's props are the site's `whileShown` inputs: an unmatched region skips their changes, as the conditional's selector did (before that, a prop change in an app with 11 routes re-ran all 11, 1.26x slower in `bench/navigation`). Timed against the same build without the pass (`optimize: { skip: ['route-regions'] }`) by `bench/navigation`: faster to mount and navigate, equal elsewhere. A region whose component takes no prop that changes (`<Page route="/p" />`, `TextSite.routeRegion`, `core/emit/sites.ts` `isRouteSlot`) is one runtime call, `routeSlot(text, owner, eager, read)` (`runtime/src/render-value.ts`). The runtime holds its computation, slot, guarded update and disposal, in the order the site ran them. Each route then costs `const r = routeSlot(…)`, `r.update()` and `r.dispose()`. Triaxis's 17 routes: first page −827 B gzipped (2026-12-03). A region with changing props keeps the general site and its `whileShown` |
+| `optimize/route-regions.ts`, `route-regions.test.ts` | A component's region, `{$routeRegion(id) && <X key=…/>}`, shown as one value slot instead of a conditional: `routeRegion` gives an id or null, so the falsy branch writes nothing and the selector never waits. About 65 lines per route became about 15 (2026-11-20). An element's region keeps its conditional, whose branch clones a template. Per navigation it does no more work: one computation instead of two, no region anchors. A region reads `routeRegion(id)` twice (to choose, and as the key); `router/src/region-identity.ts` works each identity out once per matches array, so the second read is a map lookup; a query or hash change keeps the published matches array (`runtime.ts`, `sameMatchesAndTable`), so no region works it out again. The component's props are the site's `whileShown` inputs: an unmatched region skips their changes, as the conditional's selector did (before that, a prop change in an app with 11 routes re-ran all 11, 1.26x slower in `bench/navigation`). Timed against the same build without the pass (`optimize: { skip: ['route-regions'] }`) by `bench/navigation`: faster to mount and navigate, equal elsewhere. A region whose component takes no prop that changes (`<Page route="/p" />`, `TextSite.routeRegion`, `core/emit/sites.ts` `isRouteSlot`) is one runtime call, `routeSlot(text, owner, eager, read)` (`runtime/src/render-value.ts`). The runtime holds its computation, slot, guarded update and disposal, in the order the site ran them. Each route then costs `const r = routeSlot(…)`, `r.update()` and `r.dispose()`; five or more side by side share one call (below, "Routes side by side"). Triaxis's 17 routes: first page −827 B gzipped (2026-12-03). A region with changing props keeps the general site and its `whileShown` |
 | `tests/cases/routes.test.ts` | Behaviour compared with the reference's own lowering (`tests/reference/routes.ts`) |
 | `tests/cases/routes.lazy.test.ts` | Lazy pages loaded on navigation and before mount: props, children, params, module state, nested lazy pages, preparations |
 | `packages/router/src/route-reads.ts` | Reads of `route` fields and regions, published per key on navigation |
@@ -307,6 +307,52 @@ The harness's delivered run now renders from a server build (`routedEnvironment:
 application's server does, and prepares the request's route before rendering
 (`tests/harness/run.ts`). It had loaded the browser's build twice, which shared one router, so its
 "server" render read the browser copy's lazy component.
+
+## Routes side by side
+
+An app lists its pages one after another, `<Home route="/" /><Docs route="/docs" />…`. Each is a
+route slot (`routeSlot`, the `optimize/route-regions.ts` row above), and in a client build each
+lazy page's slot differs from the next only in what it names: the region's id, its preparation
+site, and the page, read from the router by its key. Five or more such slots side by side ship as
+one call (`core/emit/route-runs.ts`):
+
+```js
+_MD.routeSlots(_text, _slotOwner, true, [["./src/App.auwla#route:App/Home:%2F", "./src/Home.auwla#Home"], …],
+  (_row, _index) => _MD.readPreparationScope(_id, _index, () => $routeRegion(_row[0]) && …($readRouteComponent(_row[1]), …)),
+  (_row, _index) => _MD.releasePreparationRead(_id, _index));
+```
+
+- **Which slots join.** Consecutive sites whose placeholders are consecutive siblings (`template.ts`,
+  `follows`). The runtime (`routeSlots`, `runtime/src/render-value.ts`) reaches every placeholder
+  from the first before any slot writes, and reads, updates and disposes the rows in order, a row's
+  release before its slot, as the slots did one after another.
+- **What a row may stand for.** The slots' reads and their own disposal must have one shape. A
+  difference may be a primitive literal given to one of the framework's calls the compiler writes:
+  `routeRegion(id)`, by the name the module imports it under, or the runtime's
+  `readPreparationScope`/`releasePreparationRead`. A row gives it back unchanged. No other literal
+  moves: a bundler reads some where they stand, `import("./data.ts")` or
+  `new URL("./image.svg", import.meta.url)` in a page's props, and five such pages side by side lost
+  their data modules and images in a Vite build when rows held them (review 2026-12-04; each tool's
+  test "keeps the imports of pages side by side"). A list of such forms would miss the next tool's,
+  so the rule names what may move, not what may not. Or it may be a lazy page: the emitter is
+  given the module's splits (`compile-program.ts`, `emitDom`), and reads such a page as
+  `reader(row[k])`, which is what `splitRouteImports` prints there, read at the same moment with
+  the same key. A literal counting 0, 1, 2… is the index. Anything else, such as a local component
+  or a prop that differs, keeps a slot per region.
+- **Why five.** The call costs about 120 B gzipped (the runtime's loop, the rows' brackets) and
+  saves about 26 B per slot. On apps of N lazy pages bundled whole, folding changed what ships by
+  +67, +32, +14, −3 and −36 B for N = 2 to 6 (2026-12-04), so a shorter run keeps its slots and no
+  app grows (`SHORTEST_RUN`).
+- **Navigation.** The placeholders after the first are not named: `locals.ts` drops a navigation
+  variable nothing reads, and one read only by a dropped one, so only what follows the run is still
+  reached.
+
+Triaxis's 17 routes (2026-12-04): its `App`'s render went from 1131 to 612 B gzipped; with a
+component returning its clone (`core.md`), the first page −620 B and every route −574 to −732 B
+against the day's start. Tested in `route-runs.test.ts`, the case "lazy routes: pages listed side by
+side each show in their place", `runtime/tests/route-slot.test.ts`, and through each tool (the
+command line's `cli.test.ts`, the Bun plugin's `bun.test.ts` and Vite's `next-plugin.test.ts`, each
+pinned by turning folding off).
 
 ## Route modules
 

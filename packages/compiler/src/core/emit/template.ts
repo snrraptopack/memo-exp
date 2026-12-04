@@ -15,6 +15,12 @@ export interface TemplateNames {
   readonly document: string;
   /** A component inherits the namespace where its returned roots are consumed. */
   readonly namespace?: string | Expression;
+  /**
+   * The caller takes every root at once (`whole`), as a component returns them. Then the clone
+   * of a template with several roots is already the fragment to return: a root text's value
+   * expands beside its text inside it, and the caller reads the fragment's children.
+   */
+  readonly whole?: boolean;
 }
 
 export interface NodesEmit {
@@ -23,13 +29,24 @@ export interface NodesEmit {
   ref(index: number): string;
   /** A top-level node, or the fragment that carries a root text or region. */
   root(index: number): string;
+  /** With `whole`, the one node that carries every root. */
+  whole(): string;
+  /** Whether node `next` is the sibling right after node `previous`. */
+  follows(previous: number, next: number): boolean;
+  /**
+   * The variables that only navigate (`const _text2 = _text.nextSibling`). Reading a node's
+   * sibling has no effect, so the caller may drop those no code reads (`locals.ts`).
+   */
+  readonly navigation: readonly string[];
 }
 
 /**
  * A template's nodes and its sites' text nodes. Text slots are text nodes in
  * the description, so a text site writes its node directly. A root that is a
  * text or region site is moved into its own fragment: its value can expand
- * into several nodes, and the caller inserts that whole range.
+ * into several nodes, and the caller inserts that whole range. A component
+ * returning several roots (`whole`) returns the clone instead, which already
+ * holds every root and what their values expand into.
  */
 export function emitNodes(template: Template, sites: readonly Site[], context: TemplateNames): NodesEmit {
   const { names, runtime } = context;
@@ -38,7 +55,7 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
   const texts = new Set(sites.filter((site) => site.kind === 'text').map((site) => site.node));
   const slotted = new Set(sites.filter((site) => site.kind === 'text' || site.kind === 'conditional').map((site) => site.node));
   if (template.roots.length === 0) {
-    return { statements: [], ref: missing, root: missing };
+    return { statements: [], ref: missing, root: missing, whole: () => missing(0), follows: () => false, navigation: [] };
   }
 
   const description = b.ArrayExpression({ elements: template.roots.map((root) => describe(template, root, texts)) });
@@ -62,12 +79,17 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
   template.nodes.forEach((node, index) => {
     if (node.kind === 'element') for (const child of node.children) parents.set(child, index);
   });
+  const siblingsOf = (index: number): readonly number[] => {
+    const parent = parents.get(index);
+    return parent === undefined ? template.roots : (template.nodes[parent] as { children: readonly number[] }).children;
+  };
+  const navigation: string[] = [];
   const reached = new Map<number, string>();
   const reach = (index: number): string => {
     const known = reached.get(index);
     if (known !== undefined) return known;
     const parent = parents.get(index);
-    const siblings = parent === undefined ? template.roots : (template.nodes[parent] as { children: readonly number[] }).children;
+    const siblings = siblingsOf(index);
     const position = siblings.indexOf(index);
     let path: string;
     if (parent === undefined && template.roots.length === 1) path = clone;
@@ -79,14 +101,17 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
     }
     const name = names.fresh(used.has(index) ? nodeName(template, index, texts) : '_node');
     output.push(statement(`const ${name} = ${path};`));
+    navigation.push(name);
     reached.set(index, name);
     return name;
   };
   for (const index of [...used].sort((left, right) => left - right)) reach(index);
 
-  // Navigation is complete before any root leaves the cloned fragment.
+  // Navigation is complete before any root leaves the cloned fragment. A caller taking the
+  // whole clone of several roots moves none of them.
+  const together = context.whole === true && template.roots.length > 1;
   const roots = new Map<number, string>();
-  for (const index of template.roots) {
+  for (const index of together ? [] : template.roots) {
     if (!slotted.has(index)) continue;
     const fragment = names.fresh(texts.has(index) ? '_valueRoot' : '_regionRoot');
     roots.set(index, fragment);
@@ -97,6 +122,16 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
     statements: output,
     ref: (index) => reached.get(index)!,
     root: (index) => roots.get(index) ?? reached.get(index)!,
+    whole: () => {
+      const root = template.roots[0]!;
+      return together ? clone : roots.get(root) ?? reached.get(root)!;
+    },
+    follows: (previous, next) => {
+      const siblings = siblingsOf(previous);
+      const position = siblings.indexOf(previous);
+      return position !== -1 && siblings[position + 1] === next;
+    },
+    navigation,
   };
 }
 
