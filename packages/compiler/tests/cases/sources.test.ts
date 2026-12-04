@@ -20,6 +20,22 @@ behaves('module builders: a statement waits for the source it reads', {
   },
 });
 
+behaves('static components: one whose setup runs nothing shows beside a group that waits', {
+  // `Note` only clones its template, with no batch or source frame (`core/emit/dom.ts`, `inert`).
+  // The group's pending view takes the place of what reads the source; `Note` reads nothing.
+  source: `
+    import { $read, Group } from '@auwla/data';
+    function Note() { return <em>static</em>; }
+    export function App() {
+      const user = $read(defer('user'));
+      return <main><Note /><Group pending={() => <i>loading</i>}><Note /><p>{user.name}</p></Group></main>;
+    }`,
+  steps: [{ resolve: 'user', value: { name: 'Ada' } }],
+  check(container, observation) {
+    expect(container.querySelector('main')?.textContent).toBe(['staticstaticloading', 'staticstaticAda'][observation]);
+  },
+});
+
 behaves('source regressions: a reducer predicate leaves an inactive source unread', {
   source: `
     import { $read, Group } from '@auwla/data';

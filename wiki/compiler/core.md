@@ -411,6 +411,7 @@ to none.
 | `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop; a navigation chain read only by what goes, goes too |
 | `route-runs.ts`, `route-runs.test.ts` | Route regions side by side shown with one runtime call, a row of literals each (`routes.md`, "Routes side by side") |
 | `template.test.ts` | A component returns the clone of several roots, and keeps the fragment of a lone root value |
+| `inert.test.ts` | A component whose setup runs nothing only clones its template: no entity, batch or build frame (`output.md`, "The calling convention") |
 | `render-value.ts` | Separates a stored JSX program's mount/update/disposal from the native expression that captures its inputs |
 | `program-shapes.ts` | Programs of one shape in a module share one factory given their templates, written after the templates (`output.md`, "Shared program shapes") |
 | `program-shapes.test.ts` | One factory per shape, programs running different code kept apart, and a shared shape mounting and updating each program in the DOM |

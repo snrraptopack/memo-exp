@@ -6,13 +6,15 @@ import { afterEach, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
   createApplicationRuntime, has, registerEntity, runWithApplicationRuntime,
-  setScheduler, type ApplicationRuntime,
+  setScheduler, unregisterSubtree, type ApplicationRuntime,
 } from '../src/kernel';
 import { cleanup } from '../src/cleanup';
 import { createCompiledValue, defineComponent, type PropsCell } from '../src/components';
 import { createValueSlot } from '../src/render-value';
 import { mount } from '../src/mount';
-import { acceptComponents, moduleEvaluating } from '../src/hot';
+import {
+  acceptComponents, applyHotUpdate, heldInstances, moduleEvaluating, registerHotComponent, type HotComponentFactory,
+} from '../src/hot';
 
 const document = new Window().document as unknown as Document;
 const runtimes: ApplicationRuntime[] = [];
@@ -21,13 +23,15 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 
-function application(run: () => void): void {
+/** Run `run` in a new application, returned so a test can come back into it after waiting. */
+function application(run: () => void): ApplicationRuntime {
   const runtime = createApplicationRuntime(undefined, { document });
   runtimes.push(runtime);
   runWithApplicationRuntime(runtime, () => {
     setScheduler((run) => run());
     run();
   });
+  return runtime;
 }
 
 let nextKey = 0;
@@ -178,4 +182,138 @@ it('stops the module-scope effects of a module evaluated again', () => applicati
   expect(has('aw:effects:./store.ts')).toBe(false);
   // The first evaluation has nothing to stop.
   moduleEvaluating('./other.ts');
+}));
+
+/*
+ * A record leaves with its instance, on each path that saves one: a mount, a replacement and a
+ * failed replacement (`hot.ts`, `ensureDisposable`). Reviews 2026-12-04: a component with nothing
+ * to update registers no entity (compiler `core/emit/dom.ts`, `inert`), and a replacement disposes
+ * the old entity first, so records outlived their instances and kept their nodes.
+ *
+ * These check the records, not a collection: happy-dom holds removed nodes in its own mutation
+ * records for a while, so whether a collection frees them varied with the tests run before.
+ */
+
+/** A parent whose one slot shows `child` or nothing, mounted under `key`. */
+function toggling(child: Function) {
+  const key = freshKey('Parent');
+  const toggle = { show: (_shown: boolean) => {} };
+  function Parent(id: string, parentId: string | null) {
+    const root = document.createElement('main');
+    const text = document.createTextNode('');
+    root.append(text);
+    const entity = { id, parent: parentId, render() {} };
+    registerEntity(entity);
+    const slot = createValueSlot(text, { id, entity, batch: null });
+    toggle.show = (shown) => slot.write(shown ? createCompiledValue(child, {}) : null);
+    toggle.show(true);
+    cleanup(id, () => slot.dispose());
+    return root;
+  }
+  defineComponent(Parent, key);
+  /** The children of the parent the hot runtime holds records of. */
+  const heldChildren = () => heldInstances().filter((id) => id.startsWith(`${key}/`));
+  return { Parent, toggle, heldChildren };
+}
+
+/** A component that only returns an `<i>` showing `text`, registering no entity. */
+function clone(text: string) {
+  return function Static() {
+    const node = document.createElement('i');
+    node.textContent = text;
+    return node;
+  };
+}
+
+function shownText(host: Element): (string | null)[] {
+  return [...host.querySelectorAll('i')].map((node) => node.textContent);
+}
+
+it('forgets an instance with nothing to update once it leaves', () => application(() => {
+  const { Parent, toggle, heldChildren } = toggling(defineComponent(clone('static'), freshKey('Static')));
+  const host = document.createElement('div');
+  mount(host, Parent as never);
+  expect(heldChildren()).toHaveLength(1);
+  for (let round = 0; round < 3; round++) {
+    toggle.show(false);
+    expect(heldChildren()).toHaveLength(0);
+    toggle.show(true);
+    expect(heldChildren()).toHaveLength(1);
+  }
+  toggle.show(false);
+  expect(heldChildren()).toHaveLength(0);
+}));
+
+it('replaces an instance with nothing to update in place, and forgets it once it leaves', () => application(() => {
+  const key = freshKey('Static');
+  const { Parent, toggle, heldChildren } = toggling(defineComponent(clone('first'), key));
+  const host = document.createElement('div');
+  const app = mount(host, Parent as never);
+
+  defineComponent(clone('edited'), key);
+  acceptComponents();
+  expect(shownText(host)).toEqual(['edited']);
+  expect(heldChildren()).toHaveLength(1);
+  // Hidden after the edit: the new instance's record goes with it.
+  toggle.show(false);
+  expect(heldChildren()).toHaveLength(0);
+
+  // Shown again with the newest definition, edited again, then the app unmounted.
+  toggle.show(true);
+  defineComponent(clone('again'), key);
+  acceptComponents();
+  expect(shownText(host)).toEqual(['again']);
+  expect(heldChildren()).toHaveLength(1);
+  app.unmount();
+  expect(heldChildren()).toHaveLength(0);
+}));
+
+it('keeps the last good DOM of an instance with nothing to update after a failed edit, and forgets it once it leaves', () => application(() => {
+  const key = freshKey('Static');
+  const { Parent, toggle, heldChildren } = toggling(defineComponent(clone('good'), key));
+  const host = document.createElement('div');
+  mount(host, Parent as never);
+
+  defineComponent(() => { throw new Error('broken edit'); }, key);
+  expect(() => acceptComponents()).toThrow('broken edit');
+  expect(shownText(host)).toEqual(['good']);
+  expect(heldChildren()).toHaveLength(1);
+  toggle.show(false);
+  expect(heldChildren()).toHaveLength(0);
+}));
+
+it('forgets an instance with an entity of its own once it leaves after a failed edit', () => application(() => {
+  // The replacement disposes the old entity before mounting the edit, so the record saved again
+  // after the failure has none, whatever the component.
+  const key = freshKey('Label');
+  const { Parent, toggle, heldChildren } = toggling(defineComponent(function Label(id: string, parent: string | null) {
+    registerEntity({ id, parent, render() {} });
+    return document.createElement('b');
+  }, key));
+  const host = document.createElement('div');
+  mount(host, Parent as never);
+
+  defineComponent(() => { throw new Error('broken edit'); }, key);
+  expect(() => acceptComponents()).toThrow('broken edit');
+  expect(host.querySelector('b')).not.toBeNull();
+  expect(heldChildren()).toHaveLength(1);
+  toggle.show(false);
+  expect(heldChildren()).toHaveLength(0);
+}));
+
+it('forgets a record of the factory API once its parent goes, after a failed update', () => application(() => {
+  const host = document.createElement('div');
+  registerEntity({ id: 'factory-root', parent: null, render() {} });
+  const Child: HotComponentFactory = (id, parent) => {
+    const node = document.createElement('i');
+    registerHotComponent(Child, id, parent, [node], null);
+    return node;
+  };
+  host.append(Child('factory-root/c0', 'factory-root'));
+
+  expect(() => applyHotUpdate([[Child, () => { throw new Error('broken edit'); }, false]], 'factory-root')).toThrow('broken edit');
+  expect(host.querySelector('i')).not.toBeNull();
+  expect(heldInstances()).toContain('factory-root/c0');
+  unregisterSubtree('factory-root');
+  expect(heldInstances()).not.toContain('factory-root/c0');
 }));

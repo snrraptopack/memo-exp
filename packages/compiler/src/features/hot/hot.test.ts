@@ -148,3 +148,58 @@ it('an edited component replaces its live instances, and its parent keeps its st
   expect(host.textContent).toBe('2second hi');
   host.remove();
 });
+
+it('a component with nothing to update is forgotten once it leaves, before and after an edit', async () => {
+  // `Logo` registers no entity (`core/emit/dom.ts`, `inert`); the hot runtime still forgets each
+  // instance as it leaves (`runtime/src/hot.ts`, `ensureDisposable`). Reviews 2026-12-04: its
+  // records kept the nodes, on mount, after an edit and after a failed edit.
+  const app = `
+    import { mount } from '@auwla/runtime/testing';
+    import { Logo } from './Logo';
+    export function App() {
+      let shown = true;
+      return <main><button onClick={() => { shown = !shown; }}>toggle</button>{shown && <Logo />}</main>;
+    }
+    export function start(host) { return mount(host, App); }
+  `;
+  const options = { entries: ['./App.tsx'], hot: true, runtimePath: '@auwla/runtime/testing' } as const;
+  const logo = (path: string) => `export function Logo() { return <svg viewBox="0 0 2 2"><path d="${path}" /></svg>; }`;
+  const output = compileModules({ './App.tsx': app, './Logo.tsx': logo('M0 0h2') }, options);
+  expect(output['./Logo.tsx']).not.toContain('registerEntity');
+
+  setScheduler((run) => run());
+  const module = await import(pathToFileURL(join(writeBuild(output), 'App.tsx')).href);
+  const hot = await import('@auwla/runtime/hot');
+  const host = document.createElement('div');
+  document.body.append(host);
+  applications.push(module.start(host));
+  const toggle = () => host.querySelector('button')!.click();
+  /** The instances under the app whose records the hot runtime holds: `Logo`'s, while shown. */
+  const held = () => hot.heldInstances().filter((id) => id.startsWith('./App.tsx#App/'));
+  expect(held()).toHaveLength(1);
+  toggle();
+  expect(held()).toHaveLength(0);
+  toggle();
+
+  // An edit replaces it in place; hidden after the edit, its new record goes too.
+  const edited = compileModules({ './App.tsx': app, './Logo.tsx': logo('M0 0h1') }, options);
+  await import(pathToFileURL(join(writeBuild({ './Logo.tsx': edited['./Logo.tsx']! }), 'Logo.tsx')).href);
+  hot.acceptComponents();
+  expect(host.querySelector('path')!.getAttribute('d')).toBe('M0 0h1');
+  expect(held()).toHaveLength(1);
+  toggle();
+  expect(held()).toHaveLength(0);
+  toggle();
+
+  // A failed edit keeps the last good DOM; hidden after it, the record saved again goes too.
+  const broken = compileModules({
+    './App.tsx': app, './Logo.tsx': `export function Logo() { throw new Error('broken edit'); }`,
+  }, options);
+  await import(pathToFileURL(join(writeBuild({ './Logo.tsx': broken['./Logo.tsx']! }), 'Logo.tsx')).href);
+  expect(() => hot.acceptComponents()).toThrow('broken edit');
+  expect(host.querySelector('path')!.getAttribute('d')).toBe('M0 0h1');
+  expect(held()).toHaveLength(1);
+  toggle();
+  expect(held()).toHaveLength(0);
+  host.remove();
+});

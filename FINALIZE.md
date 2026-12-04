@@ -170,8 +170,11 @@ renders on the server, submits a form and shows a live read, built and in develo
   number per module, not their place in the source (Triaxis emitted −1% gzipped); a conditional's
   value branch is one runtime function, not a copy per site (−1.5% gzipped). Measured and
   left: outside packages setting the unknown-code flag cost Conduit 0.2% gzipped (its readiness is
-  real); a source-flow component's sites that read nothing changing are 20 of Triaxis's 226. Next:
-  a setup-free path for components with no state; per-site helpers, timed on the VM first.
+  real); a source-flow component's sites that read nothing changing are 20 of Triaxis's 226. A
+  component whose setup runs nothing is only its clone, with no entity, batch or frame, even in a
+  module that loads data (`core/emit/dom.ts`, `inert`; Triaxis −540 B shipped, −89 B gzipped in
+  its two chunks; 2026-12-04). Measured and left: one runtime call for the setup preamble saves
+  66 B minified but 2 B gzipped per component. Next: per-site helpers, timed on the VM first.
 
 ### Proof
 - [ ] **P12** 24 hours of a real app on a built server under load: memory flat, no timers or

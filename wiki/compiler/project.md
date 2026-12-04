@@ -106,7 +106,15 @@ gives it to the client build only), the compiler's output works with any dev ser
   (`installComponentHooks`, `runtime/src/components.ts`) at the two places a compiled component is
   called: a value slot mounting it, and `mount()` creating the root. Each instance's id, parent,
   props cell and nodes are remembered. A production page never imports it and pays one null check
-  per component mount.
+  per component mount. A record is forgotten when an entity with its id is disposed, so every save
+  of a record goes through `ensureDisposable`, which registers an entity that renders nothing when
+  none exists: on mount, a component with nothing to update registers none (`output.md`, "The
+  calling convention"); a replacement disposes the old entity before mounting the edit, which may
+  register none, or throw and leave the old record to be saved again. A value slot or the parent's
+  teardown then disposes it like any other. Without it, records outlived their instances and kept
+  their nodes (reviews 2026-12-04). The tests read the records (`heldInstances`) after the instance
+  leaves, on each path, rather than a collection: happy-dom keeps removed nodes in its own mutation
+  records for a while (`runtime/tests/hot-components.test.ts`, `features/hot/hot.test.ts`).
 - **Keys match definitions across edits** (`components.md`, "Keys"). A module evaluated again
   defines new functions under the same keys. `acceptComponents()` then mounts each live instance
   of a changed key again with the new function: same id and props cell, nodes swapped in place.

@@ -362,6 +362,23 @@ A component used for its value (`items.map(Row)`, `const view = Row(x)`) gets
 reference's direct call returns its markup. A call whose result is discarded
 (`Row();`) still calls the component, which only runs its setup.
 
+A component whose setup runs nothing of its own is emitted as only its clone
+(`core/emit/dom.ts`, `inert`): no authored statement, site, effect, lifecycle or
+state, and parameters that bind without running code. Props it never reads do not
+count, since with no statement or site nothing can read them. With nothing to
+update, dispose or own, it gets no entity, batch or build frame, even in a module
+that loads data, where every other component keeps a batch and a source frame.
+
+```js
+export function Logo(_id, _parent, _props, _namespace, _setupOnly) {
+  if (_setupOnly) return;
+  return _MD.cloneTemplate(_template);
+}
+```
+
+Tests: `core/emit/inert.test.ts`, and the "static components" cases in
+`components.test.ts` and `sources.test.ts`.
+
 ### 3. Props in the child
 
 Parameter patterns leave the signature. Their bindings are declared at

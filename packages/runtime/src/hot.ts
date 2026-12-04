@@ -1,8 +1,10 @@
 /** Dev-only ownership and replacement for compiler-emitted component roots. */
 export { traceEvent, traceUpdate, traceWrite, traceBinding, traceDom, traceText } from './diagnostics';
 import {
+  getEntity,
   markDirtySubtree,
   onEntityDispose,
+  registerEntity,
   registeredIds,
   unregisterSubtree,
   type EntityId,
@@ -45,7 +47,23 @@ function forget(record: HotComponentRecord): void {
   if (records?.size === 0) recordsByFactory.delete(record.factory);
 }
 
+function renderNothing(): void {}
+
+/**
+ * Every saved record is forgotten when an entity with its id is disposed (`ensureDisposeHook`), so
+ * each save makes sure one exists. A component with nothing to update registers none (compiler
+ * `core/emit/dom.ts`, `inert`), and a replacement disposes the old one before mounting the new
+ * definition, which may register none, or throw and leave the old record to be saved again. In
+ * each case an entity that renders nothing takes its place, under the same parent, so a value
+ * slot or the parent's teardown disposes it like any other. Without it the record keeps the
+ * instance's nodes after it leaves (reviews 2026-12-04).
+ */
+function ensureDisposable(id: EntityId, parent: EntityId | null): void {
+  if (getEntity(id) === undefined) registerEntity({ id, parent, render: renderNothing });
+}
+
 function remember(record: HotComponentRecord): void {
+  ensureDisposable(record.id, record.parent);
   recordsById.set(record.id, record);
   const records = recordsByFactory.get(record.factory) ?? new Set();
   records.add(record);
@@ -190,8 +208,15 @@ function outputNodes(output: unknown): Node[] {
   return output === null || output === undefined ? [] : rootNodes(output as Node);
 }
 
+/** @internal Tests: every instance this module holds a record of, and so the nodes of. */
+export function heldInstances(): EntityId[] {
+  return [...componentsById.keys(), ...recordsById.keys()];
+}
+
+/** The only way a component record is saved: on mount, and after a replacement or a failed one. */
 function rememberComponent(record: ComponentRecord): void {
   ensureDisposeHook();
+  ensureDisposable(record.mount.id, record.mount.parent);
   componentsById.set(record.mount.id, record);
 }
 

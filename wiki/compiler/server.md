@@ -444,7 +444,8 @@ The Vite plugin writes its production delivery with the same `deliveryModule` (2
 also takes `node`, the client's `base`, its assets folder, route styles (`routes.md`, "A lazy
 route's styles") and a client folder the bundler places (`clientRoot`). `hostEntryModule('bun' |
 'node', entry)` is the module a built server starts from: on Bun the entry's own host options and
-`fetch`, on Node a listener when run directly, whose failed request answers 500 through the
+`fetch`, and the backend's `closeSockets` (lost when the entry became its own host object; the
+browser reconnect test in `websocket.app.test.ts` caught it, 2026-12-04), on Node a listener when run directly, whose failed request answers 500 through the
 promise's rejection handler (no `try`, `../rules.md`, rule 5).
 
 **Stopping** (FINALIZE P1, 2026-11-27). Both hosts wrap the backend's `fetch` in

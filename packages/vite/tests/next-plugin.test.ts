@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { build, createBuilder, createServer, type ViteDevServer } from 'vite';
+import { setupBeforeClone } from '../../../test-support/built';
 import { waitFor } from '../../../test-support/helpers';
 import auwla from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
@@ -148,6 +149,23 @@ describe('the Vite plugin', () => {
     const scripts = readdirSync(assets).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(assets, file), 'utf8'));
     expect(scripts.some((code) => code.includes('DetailMarker'))).toBe(true);
     expect(scripts.some((code) => code.includes('UnusedExportMarker'))).toBe(false);
+  }, 60_000);
+
+  it('builds a component whose setup runs nothing as only its clone', async () => {
+    // As the command line and the Bun plugin check (compiler `core/emit/dom.ts`, `inert`): no
+    // build frame before it.
+    write('inert/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('inert/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('inert/src/App.tsx', `export function Logo() { return <svg viewBox="0 0 2 2"><path d="M0 0h2" /></svg>; }
+export function App() { let n = 0; return <main><button onClick={() => n++}>{n}</button><Logo /></main>; }\n`);
+    const app = join(root, 'inert');
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const code = readdirSync(assets).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(assets, file), 'utf8')).join('\n');
+    const setup = setupBeforeClone(code, '0 0 2 2');
+    expect(setup).toBeDefined();
+    expect(setup).not.toContain('.enter(');
   }, 60_000);
 
   it('shows lazy pages side by side through one call, a row each', async () => {

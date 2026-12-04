@@ -143,6 +143,8 @@ const host = { idleTimeout: 120 };
 for (const key of ['port', 'hostname', 'websocket', 'error', 'idleTimeout', 'maxRequestBodySize', 'tls', 'reusePort', 'ipv6Only']) {
   if (backend[key] !== undefined) host[key] = backend[key];
 }
+// Not an option of Bun.serve: how a host closes every socket the backend holds (\`ws-bun.ts\`).
+if (backend.closeSockets !== undefined) host.closeSockets = () => backend.closeSockets();
 ${LAUNCH_OPTIONS}
 if (launchPort !== undefined) {
   host.port = launchPort;

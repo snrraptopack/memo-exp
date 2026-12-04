@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setupBeforeClone } from '../../../../test-support/built';
 import { auwla, auwlaApplication } from './bun';
 import { createProject, fileSystemHost } from '.';
 
@@ -77,6 +78,26 @@ describe('client builds', () => {
     expect(texts.length).toBeGreaterThan(1);
     expect(texts.some((text) => text.includes('DetailMarker'))).toBe(true);
     expect(texts.some((text) => text.includes('UnusedExportMarker'))).toBe(false);
+  });
+
+  it('build a component whose setup runs nothing as only its clone', async () => {
+    // As the command line and Vite check (`core/emit/dom.ts`, `inert`): no build frame before it.
+    write('inert/src/main.tsx', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('inert/src/App.tsx', `export function Logo() { return <svg viewBox="0 0 2 2"><path d="M0 0h2" /></svg>; }
+export function App() { let n = 0; return <main><button onClick={() => n++}>{n}</button><Logo /></main>; }\n`);
+    const app = join(root, 'inert');
+    const result = await Bun.build({
+      entrypoints: [join(app, 'src/main.tsx')],
+      plugins: [auwla({ client: './src/main.tsx', root: app })],
+      external: ['@auwla/*'],
+      minify: true,
+    });
+
+    expect(result.success).toBe(true);
+    const code = (await Promise.all(result.outputs.filter((output) => output.path.endsWith('.js')).map((output) => output.text()))).join('\n');
+    const setup = setupBeforeClone(code, '0 0 2 2');
+    expect(setup).toBeDefined();
+    expect(setup).not.toContain('.enter(');
   });
 
   it('show lazy pages side by side through one call, a row each', async () => {

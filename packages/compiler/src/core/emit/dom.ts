@@ -330,13 +330,16 @@ function emitComponent(
     return site.kind === 'ref' || (site.kind === 'conditional' && site.branches.some((branch) => ownsRefs(branch.sites)));
   });
   const groups = effectGroups.filter((group) => group.owner === plan.fn);
-  const needsBatch = plan.state.length > 0
-    || plan.dynamicSites.size > 0
+  const ownsWork = plan.dynamicSites.size > 0
     || ownsRegions
     || groups.length > 0
     || ownsLifecycle
     || ownsRefs(plan.sites)
     || plan.sources !== undefined;
+  const needsBatch = plan.state.length > 0 || ownsWork;
+  if (inert(plan, ownsWork || helperCleanups)) {
+    return emitInert(plan, names, runtime, id, parent);
+  }
   const batch = needsBatch || sourceFlow ? names.fresh('_writes') : null;
   const update = names.fresh('_update');
   const entity = names.fresh('_entity');
@@ -547,18 +550,73 @@ function emitComponent(
   }
 
   body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
+  body.push(...returnNodes(plan, slots, names, document));
+  return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);
+}
 
+/**
+ * Whether a component's setup runs nothing of its own: no authored statement, state, site, effect
+ * or lifecycle (`owns`), and parameters that bind without running code. Its props are state only
+ * to be read, and with no statement or site nothing reads them. Such a component only clones its
+ * template (`emitInert`).
+ */
+function inert(plan: ComponentPlan, owns: boolean): boolean {
+  return !owns
+    && plan.state.every((binding) => binding.kind === 'Prop')
+    && plan.setup.length === 0
+    && plan.deferred.size === 0
+    && plan.sites.length === 0
+    && plan.memos.length === 0
+    && (plan.watched?.length ?? 0) === 0
+    && plan.fn.params.every((parameter) => is.Identifier(parameter));
+}
+
+/**
+ * A component whose setup runs nothing (`inert`): it clones its template and returns it. With
+ * nothing to update, dispose or own, it needs no entity, batch or build frame, even in a module
+ * that loads data, whose components otherwise each keep a batch and a source frame.
+ *
+ *     export function Logo(_id, _parent, _props, _namespace, _setupOnly) {
+ *       if (_setupOnly) return;
+ *       return _MD.cloneTemplate(_template);
+ *     }
+ */
+function emitInert(plan: ComponentPlan, names: Names, runtime: string, id: string, parent: string): Node {
+  const props = names.fresh('_props');
+  const namespace = names.fresh('_namespace');
+  const setupOnly = names.fresh('_setupOnly');
+  const document = names.fresh('_document');
+  const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
+  const body: Statement[] = [
+    b.IfStatement({
+      test: b.Identifier({ name: setupOnly }),
+      consequent: b.ReturnStatement({ argument: null }),
+      alternate: null,
+    }),
+    statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
+    ...slots.statements,
+    ...returnNodes(plan, slots, names, document),
+  ];
+  return componentFunction(plan, [id, parent, props, namespace, setupOnly], body, [document, ...slots.navigation]);
+}
+
+/** The component's nodes: its clone, or an empty fragment when it renders nothing. */
+function returnNodes(plan: ComponentPlan, slots: { whole(): string }, names: Names, document: string): Statement[] {
   if (plan.template.roots.length > 0) {
-    body.push(b.ReturnStatement({ argument: b.Identifier({ name: slots.whole() }) }));
-  } else {
-    const fragment = names.fresh('_fragment');
-    body.push(statement('const $$fragment = $$document.createDocumentFragment();', { fragment, document }));
-    body.push(b.ReturnStatement({ argument: b.Identifier({ name: fragment }) }));
+    return [b.ReturnStatement({ argument: b.Identifier({ name: slots.whole() }) })];
   }
+  const fragment = names.fresh('_fragment');
+  return [
+    statement('const $$fragment = $$document.createDocumentFragment();', { fragment, document }),
+    b.ReturnStatement({ argument: b.Identifier({ name: fragment }) }),
+  ];
+}
 
+/** The authored function, given the compiled parameters and body. */
+function componentFunction(plan: ComponentPlan, params: readonly string[], body: Statement[], candidates: readonly string[]): Node {
   const fn = copy(plan.fn);
-  fn.params = [id, parent, props.parameter, namespace, setupOnly].map((name) => b.Identifier({ name }));
-  fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, [document, ...slots.navigation]) });
+  fn.params = params.map((name) => b.Identifier({ name }));
+  fn.body = b.BlockStatement({ body: withoutUnusedLocals(body, candidates) });
   if (fn.type === 'ArrowFunctionExpression') fn.expression = false;
   return fn;
 }

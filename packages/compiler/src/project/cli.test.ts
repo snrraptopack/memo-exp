@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { setupBeforeClone } from '../../../../test-support/built';
 import { parseArguments, run } from './cli';
 
 // Inside the package (not `src/`), so a build finds the workspace's packages as an app finds its own.
@@ -197,6 +198,23 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
     // Each page still loads with its route.
     expect(texts.filter((text) => text.includes('Page1Marker'))).toHaveLength(1);
     expect(texts.some((text) => text.includes('Page1Marker') && text.includes('Page2Marker'))).toBe(false);
+  });
+
+  it('builds a component whose setup runs nothing as only its clone', async () => {
+    // As the Bun plugin and Vite check (`core/emit/dom.ts`, `inert`): no build frame before it.
+    write('inert/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('inert/src/App.tsx', `export function Logo() { return <svg viewBox="0 0 2 2"><path d="M0 0h2" /></svg>; }
+export function App() { let n = 0; return <main><button onClick={() => n++}>{n}</button><Logo /></main>; }\n`);
+    const app = join(root, 'inert');
+    const command = parseArguments(['build', 'src/main.ts', '--out', 'dist', '--minify'], app);
+    if (typeof command === 'string') throw new Error(command);
+    expect(await run(command, () => {})).toBe(0);
+
+    const code = readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js'))
+      .map((name) => readFileSync(join(app, 'dist', name), 'utf8')).join('\n');
+    const setup = setupBeforeClone(code, '0 0 2 2');
+    expect(setup).toBeDefined();
+    expect(setup).not.toContain('.enter(');
   });
 
   it('keeps the imports of pages side by side', async () => {

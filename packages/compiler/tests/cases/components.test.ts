@@ -478,6 +478,23 @@ behaves('several roots: values at the roots grow and shrink in place', {
   },
 });
 
+behaves('static components: one whose setup runs nothing mounts, leaves and comes back', {
+  // `Logo` and `Nothing` only clone their template (`core/emit/dom.ts`, `inert`).
+  source: `
+    function Logo() { return <svg viewBox="0 0 2 2"><path d="M0 0h2" /></svg>; }
+    function Nothing() { return <></>; }
+    export function App() {
+      let shown = true;
+      return <main><button onClick={() => { shown = !shown; }}>toggle</button>
+        {shown && <Logo />}<Nothing /><Logo />{shown && <Nothing />}</main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    expect(container.querySelectorAll('svg path').length).toBe([2, 1, 2][observation]!);
+    expect(container.querySelector('main')?.textContent).toBe('toggle');
+  },
+});
+
 behaves('complex JSX: dynamic component tags keep class-derived props current', {
   source: `
     class Counter { constructor() { this.value = 1; } add() { this.value++; } }
