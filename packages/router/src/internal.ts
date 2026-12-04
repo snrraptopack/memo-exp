@@ -3,6 +3,7 @@ import type { CoreRouteRuntime } from './runtime';
 import { enableGeneralNavigation } from './general-navigation';
 import { readRouteRegion, trackRouteRead } from './route-reads';
 import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
+import { ownParamNames } from './path';
 import {
   activeRoute,
   connect as activeConnect,
@@ -38,6 +39,18 @@ export const route = activeRoute;
  */
 export function routeRegion(id: string): string | null {
   return readRouteRegion(getActiveRouteRuntime(), id);
+}
+
+/**
+ * A route as the compiler writes it in its table, leaving out what the router can tell from the
+ * rest, which is sent to every visitor's first page (2026-12-03): `fullPattern` when it is the
+ * route's own pattern, its parameters, read from the pattern, and `chain` for a route inside no
+ * other, which is the route alone.
+ */
+export interface CompiledRouteEntry extends Omit<PreparedRouteEntry, 'fullPattern' | 'ownParamNames' | 'chain'> {
+  readonly fullPattern?: string;
+  readonly ownParamNames?: readonly string[];
+  readonly chain?: readonly number[];
 }
 
 /**
@@ -94,9 +107,14 @@ function connectActive(): void {
  * A table without one is mounted at `/`, even after one that had a base (a hot update that
  * removed it): an application has one table, and its base comes with it.
  */
-export function installRouteTable(entries: readonly PreparedRouteEntry[], basePath?: string): void {
+export function installRouteTable(entries: readonly CompiledRouteEntry[], basePath?: string): void {
   setApplicationBasePath(basePath ?? null);
-  const match = createPreparedRouteMatcher(entries);
+  const match = createPreparedRouteMatcher(entries.map((entry, index): PreparedRouteEntry => ({
+    ...entry,
+    fullPattern: entry.fullPattern ?? entry.pattern,
+    ownParamNames: entry.ownParamNames ?? ownParamNames(entry.pattern),
+    chain: entry.chain ?? [index],
+  })));
   notePreparedManifestResolver((location) => match(location.pathname, location.skippedRoutes));
   ensureRouterConnected();
 }

@@ -399,6 +399,30 @@ describe('readiness reach', () => {
 
     const authored = compileModules(files("import('./Page').then((module) => record(module));"), options)['./App.tsx']!;
     expect(authored).toMatch(/sourceBindingInput\(event/);
+    // Where unknown code may hold a source, the route's loader still carries no readiness: it
+    // resolves to a component only the router reads (review 2026-12-03: every route's loader in
+    // every first page was wrapped in readiness guards).
+    expect(authored).toContain('moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]]) }');
+  });
+
+  it("doesn't take a loader an app wrote for the compiler's, which brings in unknown code", () => {
+    const files = (call: string) => ({
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './Page.tsx': 'export function Page() { return <p>page</p>; }',
+      './App.tsx': `import { createRouteManifest } from '@auwla/router';
+        ${call}
+        export function App() {
+          const items = $fetch('/items');
+          function add(event) { event.preventDefault(); }
+          return <main><form onSubmit={add}><p>{items.length}</p></form></main>;
+        }`,
+    });
+    const options = { entries: ['./main.ts'], routedEnvironment: 'client' as const };
+    // A manifest of the app's own, written as the compiler writes its table, inline: the router
+    // runs its loader as written, and the namespace may reach the app (review 2026-12-03: the rule
+    // took any framework call's table, and a fetched message stayed blank).
+    const own = compileModules(files("export const manifest = createRouteManifest([{ id: 'page', pattern: '/page', metadata: { moduleLoader: () => import('./Page').then((m) => [m['Page']]) } }]);"), options)['./App.tsx']!;
+    expect(own).toMatch(/sourceBindingInput\(event/);
   });
 
   it("sees the source a server function's facade returns", () => {

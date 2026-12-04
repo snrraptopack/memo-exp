@@ -58,6 +58,16 @@ export function pathSegments(path: string): string[] {
   return path.split('/').filter(Boolean);
 }
 
+/** The parameters a pattern names itself, in order: `/posts/:id/*` → `['id', '*']`. */
+export function ownParamNames(pattern: string): readonly string[] {
+  const names: string[] = [];
+  for (const segment of pathSegments(pattern)) {
+    if (segment === '*') names.push('*');
+    else if (segment.startsWith(':')) names.push(segment.slice(1));
+  }
+  return Object.freeze(names);
+}
+
 function patternSegments(pattern: string): string[] {
   return pathSegments(validateRoutePattern(pattern));
 }

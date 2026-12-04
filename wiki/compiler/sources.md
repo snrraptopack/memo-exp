@@ -531,9 +531,12 @@ may wait, and two flags for unknown code. A binding may hold one when:
 The unknown-code flag is set by a dynamic import, an import from outside the
 graph other than `@auwla/*`, or a raw handle or marker reaching unknown
 code. A route's lazy page loader (`routes/split.ts`,
-`import("./Page.tsx").then((m) => $registerRouteComponent(key, m["Page"]))`) does not set it:
-its namespace is read only for named exports handed straight to a framework call
-(`isRouteModuleLoad`). Before, every browser build with a lazy route set the flag, and
+`moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]])` in the table handed to
+`installRouteTable` of `@auwla/router/internal`) does not set it, and nothing in it holds a source
+or waits: the namespace is read only for the component the router registers (`tableLoader`,
+`#tableLoaders`). Before 2026-12-03, where the flag was set, every route's loader carried
+readiness. An app's own manifest is not the compiler's table: `createRouteManifest([{ …,
+moduleLoader }])` runs as written and sets the flag (review 2026-12-03). Before, every browser build with a lazy route set the flag, and
 readiness wrapped host calls such as a form handler's `event.preventDefault()` in the
 directory example; `reach.test.ts` checks the loader leaves it unset and an authored
 `import()` still sets it. Nor does a stylesheet (`import './App.auwla.css'`, in every `.auwla`

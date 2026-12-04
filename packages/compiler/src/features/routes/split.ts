@@ -7,12 +7,12 @@
  *
  * and the route's table entry says how to load it:
  *
- *     metadata: { componentKey: "./Profile.tsx#Profile",
- *                 moduleLoader: () => import("./Profile.tsx").then((m) => $registerRouteComponent("./Profile.tsx#Profile", m["Profile"])) }
+ *     metadata: { componentKey: "./Profile.tsx#Profile", moduleLoader: () => import("./Profile.tsx").then((m) => [m["Profile"]]) }
  *
  * The bundler splits at the `import()`. The router (`router/src/route-modules.ts`) runs the loader
  * before a navigation to the route commits, and before the first mount when the first route needs
- * it (`lower.ts`), so `readRouteComponent` always finds the component.
+ * it (`lower.ts`), and registers the component it resolves to under the key, so
+ * `readRouteComponent` always finds the component.
  *
  * The program is analyzed with the static import in place, so the component compiles exactly as
  * an eager one would; only the printed importer loses the import (`splitRouteImports`).

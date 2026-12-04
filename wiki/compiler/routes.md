@@ -232,9 +232,32 @@ import { Profile } from './Profile';        (gone from the printed module)
 <Profile route="/profile" />                createCompiledValue($readRouteComponent("./Profile.tsx#Profile"), …)
 
 installRouteTable([{ …, metadata: { componentKey: "./Profile.tsx#Profile",
-  moduleLoader: () => import("./Profile.tsx").then((m) => $registerRouteComponent("./Profile.tsx#Profile", m["Profile"])) } }]);
+  moduleLoader: () => import("./Profile.tsx").then((m) => [m["Profile"]]) } }]);
 await $prepareInitialRouteModules();
 ```
+
+- **The router registers the component** (2026-12-03): the loader resolves to it, and the router
+  registers it under the key (`route-modules.ts`). Each loader had registered it itself,
+  `.then((m) => $registerRouteComponent(key, m["Profile"]))`, naming the key a second time. The
+  loader reads the export by name, so the bundler leaves the chunk's other exports out (review
+  2026-12-03: `() => import(…)` kept them), checked through each tool: `project/cli.test.ts`,
+  `project/bun.test.ts` and `packages/vite/tests/next-plugin.test.ts`. It returns
+  it in an array: a promise resolved with a component that has a callable `then` takes it for a
+  promise and calls it (review 2026-12-03: such a page failed to register). A loader written by
+  hand may still register the component itself (`tests/module-resource.test.ts`).
+- **No readiness in the loaders** (2026-12-03). In an app where unknown code may hold a source
+  (`sources.md`), the source flow wrapped every loader: two `whenSourceInputs`, three
+  `readSourceValue` and a `sourcePathInput` per route, in every visitor's first page (about 15 B
+  gzipped a route). `tableLoader` (`sources/reach.ts`) knows a loader in the table handed to
+  `installRouteTable` of `@auwla/router/internal`, the compiler's alone: its `import()` brings in
+  no unknown code, and nothing in it holds a source or waits. An app's own manifest
+  (`createRouteManifest`) keeps its readiness (review 2026-12-03: the rule took any framework
+  call's table, and an inline manifest left a fetched message blank; `reach.test.ts`).
+- **The table leaves out what the router tells from the rest** (2026-12-03): `fullPattern` when
+  it is the route's own pattern, the parameters, which the router reads from the pattern, and
+  `chain` for a route inside no other (`CompiledRouteEntry`, `router/src/internal.ts`;
+  `routes.test.ts`, `tests/compiled-table.test.ts`). With the loaders, an app of 17 routes sends
+  0.3–0.4 kB less gzipped with each page.
 
 - The bundler splits at the `import()`. The router (`router/src/route-modules.ts`) runs a route's
   loader before a navigation to it commits; the module holding the table waits for the first
@@ -296,8 +319,8 @@ In a production browser build such a module is printed once more per page
 ```text
 ./src/desk/DeskRoutes.aw-AnalystDesk.auwla     AnalystDesk, AnalysesBoard's import, the shared helpers
 ./src/desk/DeskRoutes.aw-PaymentsPage.auwla    PaymentsPage, PaymentsBoard's import, …
-moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) =>
-  $registerRouteComponent("./src/desk/DeskRoutes.auwla#AnalystDesk", m["AnalystDesk"]))
+componentKey: "./src/desk/DeskRoutes.auwla#AnalystDesk",
+moduleLoader: () => import("./desk/DeskRoutes.aw-AnalystDesk.auwla").then((m) => [m["AnalystDesk"]])
 ```
 
 - **The key stays the module's own.** The server renders the module as written and names its

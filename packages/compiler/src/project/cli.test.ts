@@ -160,6 +160,25 @@ describe('the command line', () => {
     expect(holds('/edit', 'TableMarker')).toBe(false);
   });
 
+  it("leaves out of a lazy route's chunk the exports its route doesn't load", async () => {
+    // As `packages/vite/tests/next-plugin.test.ts` checks for Vite: the same compiler output,
+    // so the tools don't drift (review 2026-12-03: `() => import(…)` kept them).
+    write('detail/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('detail/src/App.tsx', `import { Detail } from './Detail';\nexport function App() { return <main><p route="/">Home</p><Detail route="/detail" /></main>; }\n`);
+    write('detail/src/Detail.tsx', [
+      `export function Detail() { return <section>DetailMarker</section>; }`,
+      `export function unused() { return 'UnusedExportMarker'; }`,
+    ].join('\n'));
+    const app = join(root, 'detail');
+    const command = parseArguments(['build', 'src/main.ts', '--out', 'dist'], app);
+    if (typeof command === 'string') throw new Error(command);
+    expect(await run(command, () => {})).toBe(0);
+
+    const texts = readdirSync(join(app, 'dist')).filter((name) => name.endsWith('.js')).map((name) => readFileSync(join(app, 'dist', name), 'utf8'));
+    expect(texts.some((text) => text.includes('DetailMarker'))).toBe(true);
+    expect(texts.some((text) => text.includes('UnusedExportMarker'))).toBe(false);
+  });
+
   it('builds a server that serves its page, its files and its server functions', async () => {
     write('full/index.html', '<!doctype html><html><head><title>full</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');
     write('full/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { Page } from './Page';\nmount('root', Page);\n`);

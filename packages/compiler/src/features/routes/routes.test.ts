@@ -19,7 +19,7 @@ describe('what a program with routes compiles to', () => {
       }
     `)['./App.tsx'];
     expect(output).toContain('scrollRoute');
-    expect(output).toContain('fullPattern: "/docs"');
+    expect(output).toContain('pattern: "/docs"');
 
     const namespace = compile(`
       import * as Router from '@auwla/router';
@@ -37,8 +37,20 @@ describe('what a program with routes compiles to', () => {
     );
     expect(output['./App.tsx']!.match(/installRouteTable\(/g)).toHaveLength(1);
     expect(output['./docs.tsx']).not.toContain('installRouteTable(');
-    // The nested route is an instance under the outer one.
-    expect(output['./App.tsx']).toContain('fullPattern: "/intro"');
+    // The nested route is an instance under the outer one, whose `/` adds nothing to its pattern.
+    expect(output['./App.tsx']).toContain('pattern: "/intro", chain: [0, 1]');
+  });
+
+  it('leaves out of the table what the router tells from the rest, which every first page holds', () => {
+    const output = compile(`
+      function Docs() { return <p route="/:page">Intro</p>; }
+      export function App() { return <main><b route="/">Home</b><section route="/docs/:part"><Docs /></section></main>; }`)['./App.tsx']!;
+    // A route inside no other: its full pattern is its own, and its chain is itself. Parameters
+    // the router reads from the pattern (`installRouteTable`, `router/src/internal.ts`).
+    expect(output).toContain('{ id: "./App.tsx#route:App/b:%2F", pattern: "/" }');
+    expect(output).toContain('{ id: "./App.tsx#route:App/section:%2Fdocs%2F%3Apart", pattern: "/docs/:part" }');
+    expect(output).toContain('pattern: "/:page", fullPattern: "/docs/:part/:page", chain: [1, 2]');
+    expect(output).not.toContain('ownParamNames');
   });
 
   it('knows a component\'s only route context, so it passes none', () => {

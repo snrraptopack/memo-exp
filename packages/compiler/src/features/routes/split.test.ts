@@ -28,10 +28,11 @@ describe('a component imported only for its routes loads with them', () => {
     expect(code).toContain('readRouteComponent("./Profile.tsx#Profile")');
   });
 
-  it('gives the route\'s table entry the key and a loader that registers the export', () => {
+  it('gives the route\'s table entry the key and a loader resolving to the component, which the router registers', () => {
     const code = compile(app)['./App.tsx']!;
-    expect(code).toContain('componentKey: "./Profile.tsx#Profile"');
-    expect(code).toContain('import("./Profile.tsx").then((m) => $registerRouteComponent("./Profile.tsx#Profile", m["Profile"]))');
+    // By name, so the bundler leaves the chunk's other exports out.
+    expect(code).toContain('componentKey: "./Profile.tsx#Profile", moduleLoader: () => import("./Profile.tsx").then((m) => [m["Profile"]]) }');
+    expect(code).not.toContain('registerRouteComponent');
   });
 
   it('loads the first route\'s module before anything mounts', () => {
@@ -90,8 +91,7 @@ describe('a component imported only for its routes loads with them', () => {
        export function App() { return <main><Profile route="/profile" /></main>; }`,
       { './Profile.tsx': 'export default function Profile() { return <h1>Profile</h1>; }' },
     )['./App.tsx']!;
-    expect(code).toContain('componentKey: "./Profile.tsx#default"');
-    expect(code).toContain('m["default"]');
+    expect(code).toContain('componentKey: "./Profile.tsx#default", moduleLoader: () => import("./Profile.tsx").then((m) => [m["default"]]) }');
     expect(importsStatically(code)).toBe(false);
   });
 

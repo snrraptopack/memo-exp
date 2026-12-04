@@ -37,7 +37,13 @@ export interface RoutedPreparationDefinition {
 
 export interface RoutedPreparationMetadata {
   readonly preparations?: readonly string[];
+  /** `<module>#<export>`: the route's split component, which `readRouteComponent` reads. */
   readonly componentKey?: string;
+  /**
+   * Loads the component's module. It resolves to the component in an array (`[Page]`), which the
+   * router registers under `componentKey`, or registers the component itself
+   * (`registerRouteComponent`).
+   */
   readonly moduleLoader?: () => Promise<unknown>;
 }
 

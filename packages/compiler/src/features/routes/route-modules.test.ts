@@ -56,8 +56,8 @@ describe('a module of several route pages', () => {
   it("loads each route's own module, under the module's own key", () => {
     const { output, routeComponents } = compile(PAGES);
     const app = output['./App.tsx']!;
-    expect(app).toContain('import("./Pages.aw-Board.tsx").then((m) => $registerRouteComponent("./Pages.tsx#Board", m["Board"]))');
-    expect(app).toContain('import("./Pages.aw-Editor.tsx").then((m) => $registerRouteComponent("./Pages.tsx#Editor", m["Editor"]))');
+    expect(app).toContain('componentKey: "./Pages.tsx#Board", moduleLoader: () => import("./Pages.aw-Board.tsx").then((m) => [m["Board"]]) }');
+    expect(app).toContain('componentKey: "./Pages.tsx#Editor", moduleLoader: () => import("./Pages.aw-Editor.tsx").then((m) => [m["Editor"]]) }');
     expect(routeComponents).toEqual({ './Pages.tsx#Board': './Pages.aw-Board.tsx', './Pages.tsx#Editor': './Pages.aw-Editor.tsx' });
   });
 

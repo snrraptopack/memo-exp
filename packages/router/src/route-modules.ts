@@ -107,7 +107,18 @@ export async function prepareRouteModules(
       // The page on screen may still read the component another loader registered, so it stays
       // until this load registers its own; the count tells whether it did.
       const registered = registrations.get(key) ?? 0;
-      loading = Promise.resolve().then(loader).then(() => {
+      loading = Promise.resolve().then(loader).then((loaded) => {
+        // The compiler's loader resolves to the component in an array
+        // (`moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]])`): resolved bare, a
+        // component with a callable `then` would be taken for a promise and called (review
+        // 2026-12-03). A loader may register it itself instead.
+        if ((registrations.get(key) ?? 0) === registered && Array.isArray(loaded) && loaded.length === 1) {
+          // Not `registerRouteComponent`'s `TypeError`: the module loaded, and a `TypeError` here
+          // reads as a chunk gone after a deploy, which loads the page anew
+          // (`preparation-capability.ts`) instead of showing the error.
+          if (typeof loaded[0] !== 'function') throw new Error(`auwla: lazy route component '${key}' is not a function export`);
+          registerRouteComponent(key, loaded[0]);
+        }
         if (!routeComponents.has(key) || (registrations.get(key) ?? 0) === registered) {
           throw new Error(`auwla: lazy route component '${key}' did not register`);
         }

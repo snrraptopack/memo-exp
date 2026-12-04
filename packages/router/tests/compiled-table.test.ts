@@ -57,4 +57,19 @@ describe('a compiled route table', () => {
     expect(runtime.route.search).toBe('?tab=top');
     expect(runtime.route.matches[0]!.metadata).toEqual({ version: 2 });
   });
+
+  it('tells what the compiler leaves out from the rest: the full pattern, parameters and chain', () => {
+    const runtime = activate(createRouteRuntime(at('http://localhost/docs/guide/intro')));
+    installRouteTable([
+      { id: 'home', pattern: '/' },
+      { id: 'docs', pattern: '/docs/:part' },
+      { id: 'page', pattern: '/:page', fullPattern: '/docs/:part/:page', chain: [1, 2] },
+    ]);
+    expect(runtime.route.matches.map((match) => [match.id, match.pathname, match.params])).toEqual([
+      ['docs', '/docs/guide', { part: 'guide' }],
+      ['page', '/docs/guide/intro', { page: 'intro' }],
+    ]);
+    runtime.navigate('/');
+    expect(runtime.route.matches.map((match) => match.id)).toEqual(['home']);
+  });
 });

@@ -498,12 +498,16 @@ class ModuleLowering {
       .sort((left, right) => left.chain.length - right.chain.length);
     const indexes = new Map(ordered.map(({ instance }, index) => [instance.id, index]));
 
-    const entries = ordered.map(({ instance, chain }) => {
-      const own = parameterNames(instance.pattern);
+    // Without what the router tells from the rest (`CompiledRouteEntry` in
+    // `router/src/internal.ts`): every visitor's first page holds the table.
+    const entries = ordered.map(({ instance, chain }, index) => {
+      const fields = [`id: ${JSON.stringify(instance.id)}`, `pattern: ${JSON.stringify(instance.pattern)}`];
+      if (instance.fullPattern !== instance.pattern) fields.push(`fullPattern: ${JSON.stringify(instance.fullPattern)}`);
+      const indexed = chain.map((id) => indexes.get(id)!);
+      if (indexed.length !== 1 || indexed[0] !== index) fields.push(`chain: ${JSON.stringify(indexed)}`);
       const metadata = this.#metadata(instance);
-      return `{ id: ${JSON.stringify(instance.id)}, pattern: ${JSON.stringify(instance.pattern)}, fullPattern: ${JSON.stringify(instance.fullPattern)}, `
-        + `ownParamNames: ${JSON.stringify(own)}, chain: ${JSON.stringify(chain.map((id) => indexes.get(id)))}`
-        + `${metadata.length === 0 ? '' : `, metadata: { ${metadata.join(', ')} }`} }`;
+      if (metadata.length > 0) fields.push(`metadata: { ${metadata.join(', ')} }`);
+      return `{ ${fields.join(', ')} }`;
     });
 
     // One statement and no binding: a module-scope table would be state the compiler follows.
@@ -544,9 +548,14 @@ class ModuleLowering {
       // From this module, which holds the table, with the extension, so it names one module.
       // A module of several route pages loads its page's own copy (`route-modules.ts`).
       const specifier = JSON.stringify(relativeModule(pathOf(this.module), split.loadPath ?? pathOf(split.target), true));
-      const register = this.#import('registerRouteComponent');
       fields.push(`componentKey: ${key}`);
-      fields.push(`moduleLoader: () => import(${specifier}).then((m) => ${register}(${key}, m[${JSON.stringify(split.exportName)}]))`);
+      // The loader resolves to the component, which the router registers under the key
+      // (`router/src/route-modules.ts`). It reads the export by name, so the bundler leaves the
+      // chunk's other exports out (review 2026-12-03: `() => import(…)` kept them), and returns it
+      // in an array, so a component with a callable `then` isn't taken for a promise (review
+      // 2026-12-03). Before 2026-12-03 each loader registered the component itself, naming the
+      // key again.
+      fields.push(`moduleLoader: () => import(${specifier}).then((m) => [m[${JSON.stringify(split.exportName)}]])`);
     }
     return fields;
   }

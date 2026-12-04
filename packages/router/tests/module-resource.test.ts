@@ -179,6 +179,49 @@ describe('route module resource', () => {
     }
   });
 
+  it('registers the component the loader resolves to, even one with a callable `then`', async () => {
+    // As the compiler writes it: `moduleLoader: () => import("./Pages.aw-Board.tsx").then((m) => [m["Board"]])`.
+    // In an array, so a promise doesn't take it for one of its own and call its `then` (review
+    // 2026-12-03: such a page failed to register).
+    const key = './pages/Board.tsx#Board';
+    const Board = Object.assign(() => 'board', { then: () => 'not a promise' });
+    const module = { Board, Editor: () => 'editor' };
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [{ id: 'board', pattern: '/board', metadata: {
+        componentKey: key,
+        moduleLoader: () => Promise.resolve(module).then((m) => [m['Board']]),
+      } }],
+    });
+    try {
+      const result = runtime.navigate('/board');
+      if (result.status !== 'preparing') throw new Error('Expected preparation');
+      await result.finished;
+      expect(readRouteComponent(key)).toBe(Board);
+      expect(readRouteModuleState(key).status).toBe('ready');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('fails a route whose loader resolves to no function, without loading the page anew', async () => {
+    // A `TypeError` reads as a chunk gone after a deploy (`preparation-capability.ts`): the page
+    // would be loaded anew and the navigation kept waiting, instead of failing.
+    const key = './pages/Board.tsx#Gone';
+    const module: Record<string, unknown> = { Board: () => 'board' };
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [{ id: 'gone', pattern: '/gone', metadata: { componentKey: key, moduleLoader: async () => [module['Gone']] } }],
+    });
+    try {
+      const result = runtime.navigate('/gone');
+      if (result.status !== 'preparing') throw new Error('Expected preparation');
+      await expect(result.finished).rejects.toThrow('is not a function export');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('cancels a superseded wait while the shared chunk continues loading', async () => {
     const key = './ModuleResourceSuperseded.tsx#Slow';
     let release!: () => void;

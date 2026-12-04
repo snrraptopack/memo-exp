@@ -97,6 +97,13 @@ export class SourceReach {
   /** `eval` or `with`: no binding can be excluded. */
   #everything = false;
   /**
+   * The route loaders of the compiler's table in each module (`tableLoader`). One resolves to a
+   * page's component, which only the router reads: nothing in it holds a source or waits, so it
+   * needs no readiness (review 2026-12-03: where unknown code may hold a source, every route's
+   * loader in every first page carried guards).
+   */
+  readonly #tableLoaders = new Map<Module, readonly Node[]>();
+  /**
    * The bindings the `#container` walk in progress has visited. A literal's entry is checked
    * with `#value`, which can reach `#member` and ask about the same binding again
    * (`o = { a: o.a }`): that inner question continues the walk instead of starting over.
@@ -131,8 +138,11 @@ export class SourceReach {
       // (`import './App.auwla.css'`, which every `.auwla` file with a <style> has): it runs no code,
       // and a CSS module's exports are class names. Before 2026-11-20 one stylesheet anywhere put
       // readiness code into every component of the app.
+      const loads = findAll(module.program, 'ImportExpression');
+      const loaders = loads.flatMap((load) => tableLoader(module, load) ?? []);
+      if (loaders.length > 0) this.#tableLoaders.set(module, loaders);
       const readsUnknown = hasComputedImport(module)
-        || findAll(module.program, 'ImportExpression').some((load) => !isRouteModuleLoad(module, load))
+        || loads.some((load) => !isRouteModuleLoad(module, load))
         || module.imports.some((imported) => {
           return !imported.typeOnly && imported.kind !== 'dynamic'
             && imported.resolvedFile === null && !isFramework(imported.specifier)
@@ -206,7 +216,12 @@ export class SourceReach {
 
   /** Whether evaluating `root` reads such a value or runs a function that waits. */
   waits(module: Module, root: Node): boolean {
-    return this.#everything || this.#readsHeld(module, root) || this.#mayWait(module, root);
+    return this.#everything || (!this.#inTableLoader(module, root) && (this.#readsHeld(module, root) || this.#mayWait(module, root)));
+  }
+
+  /** Whether `node` lies in a route loader of the compiler's table (`#tableLoaders`). */
+  #inTableLoader(module: Module, node: Node): boolean {
+    return this.#tableLoaders.get(module)?.some((loader) => loader.start <= node.start && node.end <= loader.end) ?? false;
   }
 
   /**
@@ -406,6 +421,11 @@ export class SourceReach {
   }
 
   #parameter(module: Module, fn: FunctionNode, declaration: Node): boolean {
+    // The namespace a route loader's callback is given (`(m) => [m["Page"]]`).
+    if (this.#inTableLoader(module, fn)) {
+      return false;
+    }
+
     const invocations = this.#invocations.get(fn);
     const index = fn.params.findIndex((param) => contains(param, declaration));
     const top = fn.params[index]!;
@@ -636,7 +656,7 @@ export class SourceReach {
     // A view or a function is never guarded; its own sites are (`flow-plan.ts`).
     const inner = unwrap(root as Expression);
 
-    if (is.JSXElement(inner) || is.JSXFragment(inner) || is.Function(inner)) {
+    if (is.JSXElement(inner) || is.JSXFragment(inner) || is.Function(inner) || this.#inTableLoader(module, root)) {
       return false;
     }
 
@@ -654,6 +674,10 @@ export class SourceReach {
 
   #value(module: Module, expression: Node): boolean {
     const value = unwrap(expression as Expression);
+
+    if (this.#inTableLoader(module, value)) {
+      return false;
+    }
 
     if (is.Identifier(value)) {
       const binding = module.referenceOf(value)?.binding ?? null;
@@ -1234,33 +1258,64 @@ function isFramework(specifier: string): boolean {
 }
 
 /**
- * A route's lazy page loader, as `routes/lower.ts` writes it:
- * `import("./Page.tsx").then((m) => $registerRouteComponent(key, m["Page"]))`. The namespace is
- * read only for named exports handed straight to a framework call, so no value from it reaches
- * authored code. Without this, every app with a lazy route treated all values from unknown code
- * as possible sources, and readiness wrapped code like an event handler's
- * `event.preventDefault()`, shipping it to the browser for nothing.
+ * A route's lazy page loader, as `routes/lower.ts` writes it in the table it hands
+ * `installRouteTable` (`@auwla/router/internal`):
+ * `moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]])`. The namespace is read only
+ * for the export the router registers, so no value from it reaches authored code. Without this,
+ * every app with a lazy route treated all values from unknown code as possible sources, and
+ * readiness wrapped code like an event handler's `event.preventDefault()`, shipping it to the
+ * browser for nothing.
  */
 function isRouteModuleLoad(module: Module, load: Node): boolean {
-  if (!is.ImportExpression(load) || !is.Literal(load.source) || typeof load.source.value !== 'string') return false;
+  return tableLoader(module, load) !== null;
+}
+
+/**
+ * The loader `load` is the `import()` of, as `isRouteModuleLoad` describes it, or null. Only the
+ * compiler's table: an app's own (`createRouteManifest([{ …, metadata: { moduleLoader } }])`)
+ * runs as written, and its namespace may reach the app (review 2026-12-03: an inline manifest
+ * left a fetched message blank, when the rule took any framework call's table).
+ */
+function tableLoader(module: Module, load: Node): Extract<Node, { type: 'ArrowFunctionExpression' }> | null {
+  if (!is.ImportExpression(load) || !is.Literal(load.source) || typeof load.source.value !== 'string') return null;
   const then = module.parentOf(load);
   if (!is.MemberExpression(then) || then.object !== load || then.computed || !is.Identifier(then.property) || then.property.name !== 'then') {
-    return false;
+    return null;
   }
   const call = module.parentOf(then);
-  const callback = is.CallExpression(call) && call.callee === then && call.arguments.length === 1 ? call.arguments[0]! : null;
-  if (!is.ArrowFunctionExpression(callback) || callback.params.length !== 1 || !is.Identifier(callback.params[0])) return false;
-  const body = callback.body;
-  if (!is.CallExpression(body) || !is.Identifier(body.callee)) return false;
-  const callee = module.referenceOf(body.callee)?.binding ?? null;
-  if (callee === null || frameworkPackage(callee) === null) return false;
-  const namespace = module.bindingOf(callback.params[0]);
-  return namespace !== null && namespace.references.every((reference) => {
-    const member = module.parentOf(reference.node);
-    return is.MemberExpression(member) && member.object === reference.node && member.computed
-      && is.Literal(member.property) && typeof member.property.value === 'string'
-      && module.parentOf(member) === body && body.arguments.includes(member as never);
-  });
+  if (!is.CallExpression(call) || call.callee !== then || call.arguments.length !== 1 || !selectsExport(module, call.arguments[0]!)) return null;
+  const loader = module.parentOf(call);
+  if (!is.ArrowFunctionExpression(loader) || loader.body !== call || loader.params.length !== 0 || loader.async) return null;
+  const property = module.parentOf(loader);
+  if (!keyedProperty(property, 'moduleLoader') || property.value !== loader) return null;
+  const metadata = grandparent(module, property);
+  if (!keyedProperty(metadata, 'metadata')) return null;
+  const table = grandparent(module, metadata);
+  const install = table === null ? null : module.parentOf(table);
+  if (!is.ArrayExpression(table) || !is.CallExpression(install) || install.arguments[0] !== table || !is.Identifier(install.callee)) return null;
+  const binding = module.referenceOf(install.callee)?.binding ?? null;
+  const imported = binding === null ? undefined : importOf(binding);
+  return imported?.specifier === '@auwla/router/internal' && imported.name === 'installRouteTable' && !imported.typeOnly ? loader : null;
+}
+
+/** `(m) => [m["Page"]]`: a callback reading one export of the namespace it is given. */
+function selectsExport(module: Module, callback: Node): boolean {
+  if (!is.ArrowFunctionExpression(callback) || callback.params.length !== 1 || !is.Identifier(callback.params[0]) || callback.async) return false;
+  const list = callback.body;
+  const body = is.ArrayExpression(list) && list.elements.length === 1 ? list.elements[0] : null;
+  return body != null && is.MemberExpression(body) && body.computed && is.Literal(body.property) && typeof body.property.value === 'string'
+    && is.Identifier(body.object) && module.referenceOf(body.object)?.binding === module.bindingOf(callback.params[0]);
+}
+
+/** The parent of `node`'s parent: a property's, past the object holding it. */
+function grandparent(module: Module, node: Node): Node | null {
+  const parent = module.parentOf(node);
+  return parent === null ? null : module.parentOf(parent);
+}
+
+function keyedProperty(node: Node | null, name: string): node is Extract<Node, { type: 'Property' }> {
+  return node !== null && is.Property(node) && !node.computed && node.kind === 'init'
+    && ((is.Identifier(node.key) && node.key.name === name) || (is.Literal(node.key) && node.key.value === name));
 }
 
 /**

@@ -2,6 +2,7 @@ import { createPreparedRouteMatcher } from './prepared-matcher';
 import {
   buildRoutePath,
   joinRoutePaths,
+  ownParamNames,
   pathSegments,
   validateRoutePattern,
 } from './path';
@@ -22,15 +23,6 @@ function patternSignature(pattern: string): string {
   return pathSegments(pattern)
     .map(segment => segment === '*' ? '*' : segment.startsWith(':') ? ':param' : segment)
     .join('/');
-}
-
-function ownParamNames(pattern: string): readonly string[] {
-  const names: string[] = [];
-  for (const segment of pathSegments(pattern)) {
-    if (segment === '*') names.push('*');
-    else if (segment.startsWith(':')) names.push(segment.slice(1));
-  }
-  return Object.freeze(names);
 }
 
 function isAncestor(

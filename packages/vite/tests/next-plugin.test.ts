@@ -131,6 +131,25 @@ describe('the Vite plugin', () => {
     expect(holding('TableMarker')(editor)).toBe(false);
   }, 60_000);
 
+  it("leaves out of a lazy route's chunk the exports its route doesn't load", async () => {
+    // The loader reads the page's export by name (`.then((m) => m["Detail"])`), so the bundler
+    // drops the module's others (review 2026-12-03: `() => import(…)` kept them).
+    write('detail/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
+    write('detail/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('detail/src/App.tsx', `import { Detail } from './Detail';\nexport function App() { return <main><p route="/">Home</p><Detail route="/detail" /></main>; }\n`);
+    write('detail/src/Detail.tsx', [
+      `export function Detail() { return <section>DetailMarker</section>; }`,
+      `export function unused() { return 'UnusedExportMarker'; }`,
+    ].join('\n'));
+    const app = join(root, 'detail');
+    await build({ root: app, configFile: false, logLevel: 'silent', plugins: [auwla({ clientEntry: 'src/main.ts' })] });
+
+    const assets = join(app, 'dist', 'assets');
+    const scripts = readdirSync(assets).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(assets, file), 'utf8'));
+    expect(scripts.some((code) => code.includes('DetailMarker'))).toBe(true);
+    expect(scripts.some((code) => code.includes('UnusedExportMarker'))).toBe(false);
+  }, 60_000);
+
   it("counts a CDN-served page's scripts, and what it awaits while it starts, in the first page", async () => {
     write('cdn/index.html', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.ts"></script></body></html>');
     write('cdn/src/main.ts', `const { table } = await import('./table');\nconsole.log(table.length);\n`);

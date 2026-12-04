@@ -54,6 +54,31 @@ describe('client builds', () => {
     expect(result.outputs.some((output) => output.path.endsWith('.css'))).toBe(true);
   });
 
+  it("leave out of a lazy route's chunk the exports its route doesn't load", async () => {
+    // As the command line and Vite check: the same compiler output, so the tools don't drift
+    // (review 2026-12-03: `() => import(…)` kept them).
+    write('detail/src/main.tsx', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
+    write('detail/src/App.tsx', `import { Detail } from './Detail';\nexport function App() { return <main><p route="/">Home</p><Detail route="/detail" /></main>; }\n`);
+    write('detail/src/Detail.tsx', [
+      `export function Detail() { return <section>DetailMarker</section>; }`,
+      `export function unused() { return 'UnusedExportMarker'; }`,
+    ].join('\n'));
+    const app = join(root, 'detail');
+    const result = await Bun.build({
+      entrypoints: [join(app, 'src/main.tsx')],
+      plugins: [auwla({ client: './src/main.tsx', root: app })],
+      external: ['@auwla/*'],
+      splitting: true,
+    });
+
+    expect(result.success).toBe(true);
+    const texts = await Promise.all(result.outputs.filter((output) => output.path.endsWith('.js')).map((output) => output.text()));
+    // Its own chunk: the route's component loads with the route.
+    expect(texts.length).toBeGreaterThan(1);
+    expect(texts.some((text) => text.includes('DetailMarker'))).toBe(true);
+    expect(texts.some((text) => text.includes('UnusedExportMarker'))).toBe(false);
+  });
+
   it('report a compile error with its module', async () => {
     write('src/Broken.tsx', 'export function Broken() { return <p>{</p>; }');
     write('src/broken-main.tsx', `import { Broken } from './Broken'; console.log(Broken);`);
