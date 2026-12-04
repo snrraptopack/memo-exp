@@ -25,7 +25,9 @@ export function planEffects(graph: SemanticGraph, queries: InputQueries, entry: 
       for (const read of queries.inputsOf(module, callback.body).reads) {
         const binding = read.binding ?? read.reference.binding;
         if (binding === null || seen.has(binding) || !graph.bindings.has(binding)) continue;
-        if (runnerOf(module, read.reference.node) !== callback) continue;
+        // A read in another file (inside a function the effect calls) is not the callback's own,
+        // and only its own file could say where it runs (`toolchain.md`, "asked of the file").
+        if (read.reference.file !== module || runnerOf(module, read.reference.node) !== callback) continue;
         if (binding.declarations.some((name) => name.start >= callback.start && name.end <= callback.end)) continue;
         seen.add(binding);
         inputs.push(read.reference.node as Expression);

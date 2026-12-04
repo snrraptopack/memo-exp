@@ -1,5 +1,5 @@
 /** Observe a captured default's own value, without following its original variable. */
-import type { Node } from 'yuku';
+import { b, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import type { CompileModulesOptions } from '../options';
@@ -41,6 +41,7 @@ export function emitCapturedValues(
     readonly notify: string;
     readonly initialized: string;
     readonly inferName: boolean;
+    readonly hoisted: boolean;
   } | undefined;
   const privateExports = new Set(emitted.privateExports);
 
@@ -78,9 +79,20 @@ export function emitCapturedValues(
 
     const original = capture.exported.node as Extract<Node, { type: 'ExportDefaultDeclaration' }>;
     const input = unwrap(original.declaration);
-    const inferName = is.ArrowFunctionExpression(input)
+    // An anonymous declaration is captured only for a server render's record (`captured-plan.ts`).
+    const hoisted = is.FunctionDeclaration(input);
+    const inferName = is.ArrowFunctionExpression(input) || is.ClassDeclaration(input)
       || ((is.FunctionExpression(input) || is.ClassExpression(input)) && input.id === null);
-    setup = { value, holder, batch, notify, initialized, inferName };
+    if (hoisted) {
+      // `export default function () {}` is set up before the module's first statement and named
+      // `default`; the captured declaration is hoisted too, exported live, and given that name first.
+      declarations.push(...statements(`
+        Object.defineProperty($$value, 'name', { value: 'default', configurable: true });
+        $$initialized = true;
+        $$batch.watch([{ read: () => $$value, notify: $$notify }]);
+      `, { value, initialized, batch, notify }));
+    }
+    setup = { value, holder, batch, notify, initialized, inferName, hoisted };
     privateExports.add(capture.reader);
     privateExports.add(capture.observer);
   }
@@ -93,12 +105,20 @@ export function emitCapturedValues(
       return [node];
     }
 
-    const { value, holder, batch, notify, initialized, inferName } = captured;
+    const { value, holder, batch, notify, initialized, inferName, hoisted } = captured;
+    if (hoisted) {
+      const declared = { ...copy(node.declaration as Node), id: b.Identifier({ name: value }) } as Node;
+      return [declared, statement('export { $$value as default };', { value })] as typeof tree.body;
+    }
+    // An anonymous class declaration is the same class as an expression.
+    const declaration = is.ClassDeclaration(node.declaration)
+      ? { ...node.declaration, type: 'ClassExpression' } as Node
+      : node.declaration;
     const initialize = inferName ? [
       // A property initializer supplies the same contextual name as a native
       // default export. Keep the read separate: Bun folds a one-expression
       // property extraction and incorrectly infers the temporary's name.
-      statement('let $$holder = { default: $$expression };', { holder, expression: node.declaration }),
+      statement('let $$holder = { default: $$expression };', { holder, expression: declaration }),
       statement('const $$value = $$holder.default;', { value, holder }),
       statement('$$holder = null;', { holder }),
     ] : [statement('const $$value = $$expression;', { value, expression: node.declaration })];

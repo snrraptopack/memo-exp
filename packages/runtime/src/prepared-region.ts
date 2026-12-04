@@ -91,15 +91,52 @@ export function createPreparedRegion(
     fallback = undefined;
     previous?.dispose?.();
   };
+  /**
+   * A draft that failed on a request stays prepared, with its instances and their sources
+   * (`sources.md`, "Failure belongs to the attempted inputs"). It goes on updating off-screen: a
+   * request whose inputs did not change keeps its failure and sends nothing, and one that changes
+   * or is refreshed ends the failure (`recover`). A crash disposed the preparation, so that draft
+   * is released, and so is a kept draft that crashes later.
+   */
+  const keepsDraft = () => state === 'error' && content !== undefined;
+  /**
+   * A kept draft that is not shown lives in `detached`. `check` inserts a ready draft before its
+   * activation runs, so a request can fail while it is in the page: its nodes go back off-screen,
+   * not away with `clear` (review, 2026-12-04: recovery then found it `published` and never
+   * inserted it again).
+   */
+  const withdraw = () => {
+    if (!published) return;
+    published = false;
+    if (open.parentNode === null || open.parentNode !== end.parentNode) return;
+    while (open.nextSibling !== null && open.nextSibling !== end) detached.appendChild(open.nextSibling);
+  };
+  /** The error policy, for `failure`. A failed error renderer escapes rather than selecting itself recursively. */
+  const showFailure = () => {
+    releaseFallback();
+    clear();
+    if (error === undefined) throw failure;
+    const token = generation;
+    fallback = error(toPresentationError(failure), () => token === generation ? retry() : Promise.resolve());
+    for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
+  };
   const fail = (cause: unknown) => inRuntime(() => {
-    if (state === 'disposed' || state === 'error') return;
+    if (state === 'disposed') return;
+    if (state === 'error' && (!keepsDraft() || preparation.status === 'pending')) return;
+    const keep = preparation.status === 'pending';
     state = 'error';
     failure = cause;
     unsubscribe();
-    try { releaseContent(); }
-    catch (cleanup) { failure = new AggregateError([cause, cleanup], '[auwla] atomic render and rollback failed'); }
+    if (keep) {
+      withdraw();
+      unsubscribe = preparation.subscribe(recover);
+    } else {
+      try { releaseContent(); }
+      catch (cleanup) { failure = new AggregateError([cause, cleanup], '[auwla] atomic render and rollback failed'); }
+    }
     rejectReady(failure);
-    const watchers = preparation.failedDependencies.flatMap(resource => {
+    // A kept draft still observes what it consumed; a released one is watched for a refresh.
+    const watchers = keep ? [] : preparation.failedDependencies.flatMap(resource => {
       if (resource.snapshot().status !== 'error' || resource.isLive?.() === false) {
         return [];
       }
@@ -129,13 +166,7 @@ export function createPreparedRegion(
     };
     // Cursor/mismatch failures belong to mount recovery, never to Group UI.
     if (cause instanceof HydrationMismatchError) throw failure;
-    releaseFallback();
-    clear();
-    if (error === undefined) throw failure;
-    // A failed error renderer escapes rather than selecting itself recursively.
-    const token = generation;
-    fallback = error(toPresentationError(failure), () => token === generation ? retry() : Promise.resolve());
-    for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
+    showFailure();
   });
   const check = () => {
     if (state !== 'pending') return;
@@ -163,11 +194,8 @@ export function createPreparedRegion(
       }
     }));
   };
-  function start() {
-    releaseFailureWatchers();
-    releaseFailureWatchers = () => {};
-    releaseFailures();
-    published=false;
+  /** Wait for the draft again: a new publication navigation can await. */
+  const awaitPublication = () => {
     state = 'pending';
     failure = undefined;
     generation++;
@@ -175,6 +203,48 @@ export function createPreparedRegion(
     // Navigation can await it; an ordinary mounted boundary need not.
     void readiness.catch(() => {});
     noteRenderReadiness(readiness);
+  };
+  const showPending = () => {
+    if (state === 'pending' && pending !== undefined) {
+      fallback = pending();
+      for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
+    }
+  };
+  /**
+   * What the kept draft's requests did (`keepsDraft`). With none failed it waits or publishes. While
+   * some still fail, the error shown is one of theirs: the one shown may have recovered while another
+   * still fails (review, 2026-12-04), or failed again with a new error.
+   */
+  function recover(): void {
+    if (!keepsDraft()) return;
+    if (preparation.status === 'disposed') { dispose(); return; }
+    const errors = preparation.errors;
+    if (errors.length !== 0) {
+      if (!errors.includes(failure)) {
+        failure = errors[0];
+        if (error !== undefined) showFailure();
+      }
+      return;
+    }
+    releaseFallback();
+    clear();
+    awaitPublication();
+    unsubscribe();
+    unsubscribe = preparation.subscribe(check);
+    check();
+    showPending();
+  }
+  /** Prepare the kept draft with its new inputs, off-screen. */
+  function updateDraft(): void {
+    try { preparation.run(() => content?.update()); recover(); }
+    catch (cause) { fail(cause); }
+  }
+  function start() {
+    releaseFailureWatchers();
+    releaseFailureWatchers = () => {};
+    releaseFailures();
+    published=false;
+    awaitPublication();
     detached = getActiveEnvironment().document.createDocumentFragment();
     preparation = createRenderPreparation(fail);
     const current = preparation;
@@ -184,10 +254,7 @@ export function createPreparedRegion(
       content = preparation.run(create);
       for (const node of content.nodes) detached.appendChild(node);
       check();
-      if (state === 'pending' && pending !== undefined) {
-        fallback = pending();
-        for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
-      }
+      showPending();
     } catch (cause) {
       if (!hasFailed()) fail(cause);
       else throw cause;
@@ -202,6 +269,11 @@ export function createPreparedRegion(
     retrying = Promise.resolve().then(() => inRuntime(() => {
       if (state === 'disposed' || token !== generation) return;
       releaseFailureWatchers();
+      // Retry starts over: the kept draft's instances go, with the sources only they own.
+      if (keepsDraft()) {
+        unsubscribe();
+        releaseContent();
+      }
       void preparation.retryFailed().catch(() => {});
       releaseFallback();
       clear();
@@ -228,6 +300,12 @@ export function createPreparedRegion(
       return;
     }
 
+    // Only a request that changed is a new attempt: the kept draft is prepared again in place.
+    if (keepsDraft()) {
+      updateDraft();
+      return;
+    }
+
     releaseFailureWatchers();
     releaseFallback();
     clear();
@@ -244,9 +322,16 @@ export function createPreparedRegion(
     get error() { return failure; },
     get settled() { return readiness; },
     retry,
-    /** New authored inputs replace a failed draft without retrying old requests. */
+    /**
+     * New authored inputs. A draft that failed on a request is prepared again with them, so only a
+     * changed request is sent; a crashed draft is replaced, without retrying old requests.
+     */
     restart,
     update() {
+      if (keepsDraft()) {
+        updateDraft();
+        return;
+      }
       if (state !== 'pending' && state !== 'active') return;
       try { preparation.run(() => content?.update()); check(); }
       catch (cause) { fail(cause); }

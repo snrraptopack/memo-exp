@@ -9,7 +9,7 @@
  */
 import type { Binding, Reference, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../syntax';
+import { memberKey, type Module } from '../syntax';
 import { callOnlyReads } from '../../optimize/effects';
 import { snapshotCalls } from './ambient';
 
@@ -89,7 +89,7 @@ function writeAt(module: Module, reference: Reference, binding: Binding): WriteS
   let chain: Node = reference.node;
   let parent = outerParent(module, chain);
   while (is.MemberExpression(parent) && unwrapped(parent.object) === chain) {
-    path.push(!parent.computed && is.Identifier(parent.property) ? parent.property.name : null);
+    path.push(memberKey(parent));
     chain = parent;
     parent = outerParent(module, chain);
   }

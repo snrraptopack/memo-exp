@@ -185,10 +185,59 @@ Component roots are watched by object identity through data fields; changed
 objects notify aliases and shallow copies that actually share them. Disposal
 removes those roots. Classification keeps potential source roots reactive, while
 runtime identity decides which versions change. A read is a potential root only
-when its value can become part of the mutated binding: an operand of arithmetic,
-a comparison, `typeof`, template text or a conditional's test produces a new
-primitive, so `const local = value * LIMIT` leaves `LIMIT` constant
-(`features/state/classify.ts`, `mayFlowIntoValue`). Seven mutation comparisons pass.
+when its value can become part of the mutated binding (`features/state/classify.ts`,
+`mayFlowIntoValue`; the server's request ownership asks the same question). Seven mutation
+comparisons pass.
+
+**A read flows unless the compiler proves it is dropped.** Walking up from the read, each step
+must either pass the value up without running code with it, or drop it, again without running
+code. Any other step keeps the read, including a node no rule names.
+
+- **Passes:** parentheses, type assertions, `?.`, `&&`/`||`/`??`, a conditional's branch, a
+  sequence's last expression, and a read of a sealed literal's own data property
+  (`core/resolve/sealed.ts`). A sealed literal is a module binding with these properties:
+  - it is declared once with a plain object literal: no accessors, spreads, computed keys or
+    `__proto__`;
+  - it is not exported and never written;
+  - every reference to it only reads one of its own keys.
+
+  An own data property is found before any prototype, so the read runs no code.
+- **Drops:** `typeof`, `!`, `void`, `===`, `!==`, a conditional's test, an expression a sequence
+  discards, and a conversion (arithmetic, `<`, `==`, template text, `++`) of a value
+  `conversions.ts` proves a primitive (`runsNoCode`): a literal, an operator's result, a binding
+  that only ever holds those, or a sealed own property holding one. A primitive converts without
+  calling any method.
+
+Nothing else is proven, so everything else keeps the read:
+- **Calls:** as an argument or as a method's receiver.
+- **Stores and hand-offs:** assignments and defaults, tags, spreads (iterators), `await` and `yield`.
+- **`in` and `instanceof`**, on either side: `Symbol.toPrimitive`, `Symbol.hasInstance`, a proxy's
+  `has`.
+- **Other property reads:** even literal data inherits from `Object.prototype`, which may hold a
+  getter, and an own property can be replaced through an alias the compiler does not follow.
+- **Conversions of any object:** its own hook, one a proxy's `get` trap or a name built at run time
+  supplies, or a replaced `Array.prototype` or `Object.prototype` method.
+- **Calling a function:** `let rows = build(3)` may get back data `build` holds, so an edit of
+  `rows` keeps `build` reactive. Closed lists rely on that (`optimize/closed-lists.ts`,
+  `candidate`). Request ownership does not own such a function: it holds nothing a render could
+  copy. It follows what the function reads instead (`server.md`, "Request isolation").
+
+So `const local = value * LIMIT` with `const LIMIT = 3` leaves `LIMIT` alone. `v.length <=
+settings.limit` drops a private `settings` that nothing else reaches. An exported `limits` stays
+kept in `v.length <= limits.title`, since another module may alias it (`request-dom.test.ts`,
+"owns a literal reached through ...").
+
+Until 2026-12-04 the rule was the reverse: the walk dropped a read at the first operator and listed
+what still hands the value on below it. Then the reversed rule trusted helpers that were not proofs:
+a scan for conversion hooks, and literal data's inherited methods. Each review round found one more
+way JavaScript runs code with an operand (an assignment, a tag, a method's receiver, a getter,
+`valueOf`, an iterator, `in`, `instanceof`, a proxy's `get` trap, an inherited getter or conversion).
+Each has a two-render fixture in `request-dom.test.ts` ("follows a value handed on ..."). The read
+is asked of the file that holds it (`toolchain.md`).
+
+For reactivity, `conversions.ts` (`mayRunCode`) still trusts literal data, functions, markup and the
+host to convert with built-in methods. When no module names a conversion hook, it treats every value
+as converting without the program's code (`FINALIZE.md`, D38).
 
 Finding the roots that share an edited object must not cost the size of all
 mounted data on every write. `runtime/src/mutation.ts` keeps, per root, the set of

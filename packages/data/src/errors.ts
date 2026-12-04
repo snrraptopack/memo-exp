@@ -61,13 +61,32 @@ export function liveFrameError(frame: Record<string, unknown>, fallback: string,
 }
 
 /**
- * Whether a live read that failed with this may work if asked again: the server failed (5xx, or a
- * function that threw, which says no status), was busy (429) or timed out (408). Any other status
- * is the function's answer, like a 401 or a 404 from `error()`, and asking again changes nothing.
+ * Whether a live read that failed with this may work if asked again: the network failed
+ * (`networkError`), or the server failed (5xx, or a function that threw, which says no status), was
+ * busy (429) or timed out (408). Any other status is the function's answer, like a 401 or a 404
+ * from `error()`, and asking again changes nothing.
  */
 export function canHeal(error: unknown): boolean {
-  if (!(error instanceof RequestError) || error.kind !== 'http') return false;
+  if (!(error instanceof RequestError)) return false;
+  if (error.kind === 'network') return true;
+  if (error.kind !== 'http') return false;
   return error.status === null || error.status >= 500 || error.status === 429 || error.status === 408;
+}
+
+/**
+ * A request the network could not carry: the transport rejected it, or its connection dropped.
+ * Each platform words that differently ("Failed to fetch", "Load failed", "fetch failed"), so the
+ * message is the framework's own, the same in every browser and on the server, and the platform's
+ * error is the cause.
+ */
+export function networkError(cause: unknown): RequestError {
+  if (cause instanceof RequestError) return cause;
+  return new RequestError('Network request failed', { kind: 'network', cause });
+}
+
+/** `fetch(...).catch(rejectedTransport)`: an abort stays an abort, anything else is `networkError`. */
+export function rejectedTransport(cause: unknown): never {
+  throw isAbortError(cause) ? cause : networkError(cause);
 }
 
 export function isAbortError(error: unknown): boolean {

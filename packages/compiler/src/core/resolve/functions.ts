@@ -50,13 +50,24 @@ const BODY_TYPES = [
 ] as const;
 
 /** Follow immutable aliases and linked imports; changed function values remain opaque. */
-export function functionValue(module: Module, value: Node, visited = new Set<Binding>()): FunctionNode | null {
-  if (is.Function(value)) return value as FunctionNode;
+export function functionValue(module: Module, value: Node): FunctionNode | null {
+  return functionIn(module, value)?.fn ?? null;
+}
+
+/**
+ * `functionValue`, with the file that holds the function: an imported one is in another file, and
+ * only that file can say what is around it (`parentOf`, `ancestors`, `inputsOf`). Asked of the
+ * importing file, `yuku` finds no parent, after walking that whole file (2026-12-04).
+ */
+export function functionIn(
+  module: Module, value: Node, visited = new Set<Binding>(),
+): { readonly fn: FunctionNode; readonly file: Module } | null {
+  if (is.Function(value)) return { fn: value as FunctionNode, file: module };
   if ('expression' in value && (
     is.ParenthesizedExpression(value) || is.TSAsExpression(value)
     || is.TSNonNullExpression(value) || is.TSSatisfiesExpression(value)
   )) {
-    return functionValue(module, value.expression as Node, visited);
+    return functionIn(module, value.expression as Node, visited);
   }
   if (!is.Identifier(value) && !is.JSXIdentifier(value)) return null;
   const binding = module.bindingOf(value);
@@ -70,14 +81,14 @@ export function functionValue(module: Module, value: Node, visited = new Set<Bin
   const definition = binding.definition()?.binding;
   if (definition != null && definition !== binding) {
     const name = definition.declarations[0];
-    return name === undefined ? null : functionValue(definition.file, name, visited);
+    return name === undefined ? null : functionIn(definition.file, name, visited);
   }
   const declaration = binding.declarations[0];
   if (declaration === undefined) return null;
   const parent = binding.file.parentOf(declaration);
-  if (is.Function(parent) && parent.id === declaration) return parent as FunctionNode;
+  if (is.Function(parent) && parent.id === declaration) return { fn: parent as FunctionNode, file: binding.file };
   if (is.VariableDeclarator(parent) && parent.init !== null) {
-    return functionValue(binding.file, parent.init, visited);
+    return functionIn(binding.file, parent.init, visited);
   }
   return null;
 }

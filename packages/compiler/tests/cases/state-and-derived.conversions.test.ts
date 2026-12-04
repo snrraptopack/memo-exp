@@ -3,8 +3,15 @@
  * object by calling its own `toString`, `valueOf` or `Symbol.toPrimitive`, and what that method
  * reads is read by the conversion (wiki/compiler/state-and-derived.md, "Conversions").
  */
-import { expect } from 'bun:test';
+import { afterEach, expect } from 'bun:test';
 import { behaves } from '../harness/run';
+
+// A case gives `Array.prototype` a hook, as an app could. Each test after it starts from the
+// host's own method, holding nothing that case made.
+const arrayToString = Array.prototype.toString;
+afterEach(() => {
+  Array.prototype.toString = arrayToString;
+});
 
 const show = (expected: string[], read: (p: Element) => string | null = (p) => p.textContent) => (container: HTMLElement, observation: number) => {
   expect(read(container.querySelector('p')!)).toBe(expected[observation]!);
@@ -56,6 +63,19 @@ behaves('conversions: module state read by a template conversion', {
 
 behaves('conversions: an object of the module converted in a component', {
   source: module('const x = `${box}`;', '{x}', '', 'const box = { toString: () => String(total) };'), ...twice,
+});
+
+// Literal data converts through `Array.prototype`, which the program may replace (review,
+// 2026-12-04: the text stayed `1`). The hook knows the array by its item, not by reading `data`,
+// which would make `data` reactive for another reason; every other array converts as before.
+// It is installed on each render, so the newest hook, reading this render's `n`, answers first:
+// the reference and the compiled program both install one in this process.
+behaves('conversions: a property of literal data, through a replaced Array.prototype.toString', {
+  source: component(`const data = { rows: ['aw-rows'] };
+    Array.prototype.toString = ((inherited) => function (this: unknown[]) {
+      return this[0] === 'aw-rows' ? String(n) : inherited.call(this);
+    })(Array.prototype.toString);`, '{`${data.rows}`}'),
+  ...twice,
 });
 
 behaves('conversions: a text site showing an object', {

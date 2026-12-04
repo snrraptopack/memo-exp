@@ -31,7 +31,9 @@ function clone<T>(value: T, replacements: ReadonlyMap<Node, Node>, applying: Set
   // Inside a finished tree the nodes are generated output. A later pass (such
   // as exception recovery) may still replace a node it found in that tree, but
   // nothing may follow a node's authored origin back to an earlier rewrite.
-  const inside = sealed || finished.has(value);
+  // Copying the children adds only new outputs to `finished`, never `value`, so this holds after.
+  const isFinished = finished.has(value);
+  const inside = sealed || isFinished;
   const origin = origins.get(value) ?? value;
   const key = inside ? value : origin;
   const replacement = replacements.get(value as unknown as Node)
@@ -54,19 +56,30 @@ function clone<T>(value: T, replacements: ReadonlyMap<Node, Node>, applying: Set
     return output;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => clone(item, replacements, applying, inside)) as T;
+    const items: unknown[] = new Array(value.length);
+    for (let index = 0; index < value.length; index++) {
+      const item: unknown = value[index];
+      items[index] = item === null || typeof item !== 'object' ? item : clone(item, replacements, applying, inside);
+    }
+    return items as T;
   }
 
   const output: Record<string, unknown> = {};
   const node = value as Record<string, unknown> & { type?: string; computed?: boolean };
-  // Every generated module is copied through here, so no per-node arrays or maps.
+  // Every generated module is copied through here, so no per-node arrays or maps, and a field
+  // holding no object (`type`, `start`, a name) is taken as it is, without a call.
   for (const key in node) {
+    const field = node[key];
+    if (field === null || typeof field !== 'object') {
+      output[key] = field;
+      continue;
+    }
     // A shorthand's key is syntax, even when its value is a binding reference.
     const literalKey = node.computed === false
       && (key === 'key' || (node.type === 'MemberExpression' && key === 'property'));
-    output[key] = clone(node[key], literalKey ? NO_REPLACEMENTS : replacements, applying, inside);
+    output[key] = clone(field, literalKey ? NO_REPLACEMENTS : replacements, applying, inside);
   }
-  if (finished.has(value)) {
+  if (isFinished) {
     finished.add(output);
   }
   if (output.type === 'ChainExpression' && !isChainElement(output.expression)) {
@@ -135,7 +148,8 @@ export function cloneTree<T>(value: T, seen: Map<object, unknown> = new Map()): 
   seen.set(value, output);
   const node = value as Record<string, unknown>;
   for (const key in node) {
-    output[key] = cloneTree(node[key], seen);
+    const field = node[key];
+    output[key] = field === null || typeof field !== 'object' ? field : cloneTree(field, seen);
   }
   return output as T;
 }

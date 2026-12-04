@@ -152,6 +152,24 @@ export function capturedExport(module: Module, name: string): Export | null {
   return is.FunctionDeclaration(value) || is.ClassDeclaration(value) ? null : target.exported;
 }
 
+/**
+ * A default with no binding of its own, through barrels: a captured expression
+ * (`export default { … }`), or an anonymous class or function declaration (`export default class
+ * { … }`). Nothing names it in its module, so only an importer reaches it.
+ */
+export function anonymousDefault(module: Module, name: string): Export | null {
+  const target = valueExport(module, name);
+  return target?.kind === 'expression' && is.ExportDefaultDeclaration(target.exported.node) ? target.exported : null;
+}
+
+/** The anonymous default an import names (`anonymousDefault`). */
+export function importedAnonymousDefault(binding: Binding): Export | null {
+  const entry = importOf(binding);
+  return entry?.resolvedFile && entry.name !== null && !entry.typeOnly
+    ? anonymousDefault(entry.resolvedFile, entry.name)
+    : null;
+}
+
 function valueExport(module: Module, name: string): ValueExport | null {
   const result = resolveValueExport(module, name);
   return result === ambiguous ? null : result;

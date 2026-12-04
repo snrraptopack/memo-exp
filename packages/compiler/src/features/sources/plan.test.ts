@@ -125,3 +125,33 @@ describe("a site's preparation read", () => {
     expect(new Set(keys('releasePreparationRead'))).toEqual(read);
   });
 });
+
+describe("a suspension's inputs", () => {
+  /** The inputs `createSuspendedSourceValue` is given: what a failed suspension restarts on. */
+  const inputsOf = (code: string) => /createSuspendedSourceValue\([^\n]*?, \(\) => \[([^\]]*)\]\)/.exec(code)?.[1];
+  const app = (detail: string) => `
+    import { Group } from '@auwla/data';
+    ${detail}
+    let id = 'one';
+    export function current() { return id; }
+    export function App() {
+      return <main><button onClick={() => id = 'two'}>two</button>
+        <Group pending={() => <i>loading</i>}><Detail suspend /></Group></main>;
+    }`;
+  const DETAIL = `function Detail() { const data = $fetch('/destination'); return <p>{current()}:{data.name}</p>; }`;
+
+  it('include what a child from another file reads of this file, as for one in this file', () => {
+    // The child's body is asked of its own file (`flow-plan.ts`, `suspensionInputs`). Asked of
+    // this one, until 2026-12-04, each of its nodes cost a walk of this whole file and found no
+    // reference; `current()`'s read of `id` still came through the call's summary. Its own file's
+    // bindings (`$fetch`, `current` there) are not this file's inputs.
+    const here = compileModules({ './App.tsx': app(`import { $fetch } from '@auwla/data'; ${DETAIL}`) })['./App.tsx']!;
+    const there = compileModules({
+      './App.tsx': app(`import { Detail } from './Detail';`),
+      './Detail.tsx': `import { $fetch } from '@auwla/data'; import { current } from './App'; export ${DETAIL}`,
+    }, { entries: ['./App.tsx'] })['./App.tsx']!;
+
+    expect(inputsOf(here)).toBe('Detail, $fetch, _read_id(), current');
+    expect(inputsOf(there)).toBe('Detail, _read_id()');
+  });
+});

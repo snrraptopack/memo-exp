@@ -11,7 +11,7 @@ import { is } from 'yuku/utils';
 import type { Binding, Module, Reference, WriteSite } from '../resolve';
 import { declaringRunner, isParameter, namespaceExport, namespaceModule } from '../resolve';
 import { instanceIdCalls, snapshotCalls } from '../resolve/ambient';
-import { isNamed } from '../syntax';
+import { isNamed, memberKey } from '../syntax';
 import { isEditRoot } from '../resolve/edit-roots';
 import { convertedOperands } from '../resolve/conversions';
 import { functionValue } from '../resolve/functions';
@@ -53,6 +53,16 @@ export class InputQueries {
    */
   conversionMayRunCode(module: Module, value: Node): boolean {
     return this.#properties.conversionMayRunCode(module, value);
+  }
+
+  /** Whether converting `value` is proven a primitive's conversion, which runs no code (`conversions.ts`). */
+  conversionRunsNoCode(module: Module, value: Node): boolean {
+    return this.#properties.conversionRunsNoCode(module, value);
+  }
+
+  /** What `member` holds, when it reads an own property of a literal nothing else reaches (`sealed.ts`). */
+  ownProperty(module: Module, member: Node): Node | null {
+    return this.#properties.ownProperty(module, member);
   }
 
   /** The summary of a function value, when the compiler can see its body. */
@@ -270,13 +280,6 @@ function isValueRead(reference: Reference): boolean {
 function isParameterOf(reference: Reference, fn: FunctionNode): boolean {
   const binding = reference.binding;
   return binding !== null && isParameter(binding) && declaringRunner(reference.file, binding) === fn;
-}
-
-/** The key a member read names: `user.name` and `list[0]` do, `list[i]` does not. */
-function memberKey(member: Extract<Node, { type: 'MemberExpression' }>): string | null {
-  if (!member.computed) return is.Identifier(member.property) ? member.property.name : null;
-  const key = member.property;
-  return is.Literal(key) && (typeof key.value === 'string' || typeof key.value === 'number') ? String(key.value) : null;
 }
 
 function readPath(reference: Reference, root?: Node): readonly (string | null)[] {

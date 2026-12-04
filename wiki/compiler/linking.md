@@ -20,7 +20,7 @@ objects; it does not introduce a second state model.
 | `core/resolve/exports.test.ts` | Independent export-fact checks, including a default capture conflicting with its original live binding |
 | `core/resolve/imports.ts` | Existing module-path resolver, extension/index probing and caller-provided resolution |
 | `link/modules.ts` | Native public re-export boundaries that exclude compiler-only exports; collision-free private siblings and original diagnostic provenance |
-| `link/captured-plan.ts` | One value cell per captured default expression, shared by importing bindings and namespaces |
+| `link/captured-plan.ts` | One value cell per captured default expression, shared by importing bindings and namespaces; in a server build, also an anonymous default declaration a render owns |
 | `link/captured-dom.ts` | Native default evaluation and contextual naming, with existing shared mutation roots for the captured value |
 | `link/specifiers.ts` | A bare or alias specifier the caller's `resolveImport` maps to a compiled module is printed as a relative path to it, so output loads without the resolver (`project.md`, `server.md`). An import from a pure barrel (`pureBarrels`) is printed as imports from the modules defining its names (`server.md`, "The barrel") |
 | `link/open-namespaces.ts` | Reads through a namespace that came from `import()`: registering the module, asking the runtime before a read, and lowering an optional chain that continues past one |
@@ -76,6 +76,14 @@ after its original variable is replaced. Imports use the existing mutation
 planner and observer to notify actual data roots, without a mutable import clock.
 The captured expression still evaluates once at its native export position.
 Anonymous default expressions retain the native contextual name `default`.
+An anonymous class or function declaration keeps its native form, except in a
+server build where each render owns it (`server.md`, "Request isolation"). There
+it is captured too. A class goes through the same naming holder. A function
+stays a hoisted declaration under the captured name, is exported live, and is
+named `default` before the module's first statement.
+For a request-owned namespace member, both `store.default` and
+`store['default']` use the capture's reader. Calls preserve the namespace as
+their receiver.
 Callable identity proofs remain separate from reactive binding forwarding.
 
 Compiler reader/observer exports cannot appear in authored namespace reflection.

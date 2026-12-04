@@ -49,7 +49,7 @@ export function classifyGraph(resolved: Resolved): ClassifiedGraph {
   checkElementContent(resolved);
   const props = propBindings(resolved, components);
   // Implicit ref writes supply reactive roots before derivation propagates.
-  const state = classifyState(resolved, computations, props);
+  const state = classifyState(resolved, computations, props, properties);
   const sources = classifySources(state, new SourceQueries(summaries));
   const facts = classifyDerived(classifyRefs(sources, refTargets(resolved)), resolved.globals);
   const escaping = escapingFacts(resolved, queries, components);

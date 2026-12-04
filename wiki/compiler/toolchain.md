@@ -50,6 +50,19 @@ update; it does not change the browser runtime or emitted programs.
   `is.Identifier(node, 'x')` would now ignore the name and match every identifier.
 - A walk visits a replacement node again, its own handlers included, unless `ctx.skip()` is
   called. A replacement must not match the handler that made it, or it is replaced again.
+- **A node is asked of the file that holds it.** `parentOf`, `ancestors`, `referenceOf` and
+  `inputsOf` answer only for their own file's nodes. Asked about another file's node, `parentOf`
+  walks the whole file and answers "no parent", and `referenceOf` "no reference", so the caller
+  silently takes its fallback. A `Reference` and a `Binding` carry their `file`; a function
+  followed through an import comes with its file from `functionIn` (`core/resolve/functions.ts`).
+  Found 2026-12-04, about 5,700 such questions per Triaxis build: `mayFlowIntoValue` (now takes
+  the reference), `suspensionInputs`, `isFixedTag`, the nested-component check in `emitDom`.
+  A fallback can hide a weak rule: once asked of the right file, `mayFlowIntoValue`'s walk met
+  shapes the fallback had always answered "flows" for, and dropped reads code had received
+  (`handlers.md`). Fixing the place a question is asked means checking the answer it now gets.
+- `walk` builds its dispatch table again on every call, which costs little for one walk of a module
+  and a lot for thousands of walks of small trees. `findAll` (`core/syntax.ts`) does its own
+  traversal through `CHILD_KEYS`, in the same order, pinned against `walk` by `syntax.test.ts`.
 
 ## Limits to design around
 

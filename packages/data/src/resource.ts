@@ -3,6 +3,7 @@ import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
 import {
   isAbortError,
+  rejectedTransport,
   toRequestError,
 } from './errors';
 import { SnapshotNotifier } from './notifications';
@@ -320,7 +321,7 @@ class FetchEntry {
           headers: this.descriptor.headers,
           body: this.descriptor.body,
           signal: controller.signal,
-        }),
+        }).then(undefined, rejectedTransport),
       controller.signal,
     )
       .then(response => {

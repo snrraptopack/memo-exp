@@ -11,9 +11,11 @@
  *   - `_initModuleState(record)` repeats the module's state setup against a fresh record: each
  *     declaration of request-owned state becomes an assignment to the record, and the statements
  *     that belong to the setup run again (the generated ones, and authored ones that use the state
- *     or a function that does). A server render gets its record the first time it touches the
- *     module (`runtime/src/module-state.ts`).
- *   - Functions keep one identity per process. One that uses the state finds the current record
+ *     or a function that does). An owned class or function becomes one too (`record.Api = class
+ *     Api { … }`), a function first, as JavaScript sets functions up first. An owned default with no
+ *     name is held under the name its capture gave it (`link/captured-dom.ts`). A server render
+ *     gets its record the first time it touches the module (`runtime/src/module-state.ts`).
+ *   - Shared functions keep one identity per process. One that uses the state finds the current record
  *     when it starts (`const _state = _moduleState()`) and reads `_state.visits`; closures it
  *     creates keep that record, as they belong to the render that created them. Code outside any
  *     function that runs later (a class field initializer) asks for the record at that point.
@@ -58,7 +60,8 @@ function isProcessWide(entry: Statement): boolean {
  * module code (a captured default's machinery is state too, `link/captured-dom.ts`).
  */
 export function withRequestOwnedState(plan: ModulePlan, emitted: EmittedModule, options: CompileModulesOptions): EmittedModule {
-  if (options.routedEnvironment !== 'server' || plan.serverOnly === true || ownedHere(plan).length === 0) {
+  const owns = ownedHere(plan).length > 0 || plan.requestOwnedDefault === true;
+  if (options.routedEnvironment !== 'server' || plan.serverOnly === true || !owns) {
     return emitted;
   }
 
@@ -90,9 +93,10 @@ function emitRequestOwnedState(
   }
 
   const setup = setupStatements(body, owned);
+  const inSetup = new Set(setup);
   // A setup that waits is built before a render mounts anything, since a component cannot stop
   // to wait for it (`runtime/src/module-state.ts`, `prepareRequestModuleStates`).
-  const waits = [...setup].some(waitsAtTopLevel);
+  const waits = setup.some(waitsAtTopLevel);
 
   const record = names.fresh('_state');
   const lookup = names.fresh('_moduleState');
@@ -102,13 +106,13 @@ function emitRequestOwnedState(
 
   const output: Statement[] = [];
   for (const entry of body) {
-    output.push(setup.has(entry) ? entry : withRecordLookups(entry, owned, record, lookup));
+    output.push(inSetup.has(entry) ? entry : withRecordLookups(entry, owned, record, lookup));
   }
 
   const initializer = b.FunctionDeclaration({
     id: b.Identifier({ name: initialize }),
     params: [b.Identifier({ name: record })],
-    body: b.BlockStatement({ body: [...setup].flatMap((entry) => againstRecord(entry, owned, record)) }),
+    body: b.BlockStatement({ body: setup.flatMap((entry) => againstRecord(entry, owned, record)) }),
     async: waits, generator: false, expression: false,
   });
 
@@ -148,6 +152,9 @@ export function ownedHere(plan: ModulePlan): Binding[] {
  */
 function ownedNames(body: readonly Statement[], plan: ModulePlan): Set<string> {
   const authored = new Set(ownedHere(plan).map((binding) => binding.name));
+  // A default with no name of its own is held under the one its capture gave it.
+  const captured = plan.requestOwnedDefault === true ? capturedDefaultName(body) : null;
+  if (captured !== null) authored.add(captured);
   if (authored.size === 0) {
     return authored;
   }
@@ -166,6 +173,13 @@ function ownedNames(body: readonly Statement[], plan: ModulePlan): Set<string> {
   const owned = new Set<string>();
   for (const entry of body) {
     if (isProcessWide(entry)) continue;
+    // `class Api { static cache = new Map() }`: a class or function keeps state on itself, so a
+    // render that edits it gets its own copy, as it would of a variable.
+    const code = codeDeclarationOf(entry);
+    if (code !== null && authored.has(code.id.name)) {
+      owned.add(code.id.name);
+      continue;
+    }
     const declaration = declarationOf(entry);
     if (declaration === null) continue;
 
@@ -179,30 +193,40 @@ function ownedNames(body: readonly Statement[], plan: ModulePlan): Set<string> {
 }
 
 /**
- * The statements the record's setup repeats, in order: the declarations of owned variables, the
- * generated statements of the module's setup, and authored statements that use owned state or a
- * function that does. Functions and classes are not repeated; they keep one identity.
+ * The statements the record's setup repeats, in the order they run: owned function declarations
+ * first, as JavaScript sets functions up before the module's first statement; then the
+ * declarations of owned variables and classes, the generated statements of the module's setup,
+ * and authored statements that use owned state or a function that does. Other functions and
+ * classes are not repeated; they keep one identity and find the current record.
  */
-function setupStatements(body: readonly Statement[], owned: ReadonlySet<string>): Set<Statement> {
+function setupStatements(body: readonly Statement[], owned: ReadonlySet<string>): Statement[] {
   const users = stateUsers(body, owned);
-  const setup = new Set<Statement>();
+  const hoisted: Statement[] = [];
+  const setup: Statement[] = [];
 
   for (const entry of body) {
-    if (isProcessWide(entry) || isPrologue(entry) || declaresOnlyCode(entry)) continue;
+    if (isProcessWide(entry) || isPrologue(entry)) continue;
+
+    const code = codeDeclarationOf(entry);
+    if (code !== null && owned.has(code.id.name)) {
+      (is.FunctionDeclaration(code) ? hoisted : setup).push(entry);
+      continue;
+    }
+    if (declaresOnlyCode(entry)) continue;
 
     const declaration = declarationOf(entry);
     if (declaration !== null) {
       const declared = new Set<string>();
       for (const declarator of declaration.declarations) boundNames(declarator.id, declared);
-      if ([...declared].some((name) => owned.has(name))) setup.add(entry);
+      if ([...declared].some((name) => owned.has(name))) setup.push(entry);
       continue;
     }
 
     if (generated(entry) || freeUses(entry, users).length > 0) {
-      setup.add(entry);
+      setup.push(entry);
     }
   }
-  return setup;
+  return [...hoisted, ...setup];
 }
 
 /**
@@ -240,6 +264,16 @@ function againstRecord(entry: Statement, owned: ReadonlySet<string>, record: str
     replacements.set(use.node, member(record, use.node.name));
   }
 
+  // `class Store { … }` → `record.Store = class Store { … }`, and a function alike. Inside a class
+  // its name is its own fixed binding, so it means this copy. A function declaration has no such
+  // binding: its name inside it is the module's, a use like any other, so it reads the record.
+  const code = codeDeclarationOf(entry);
+  if (code !== null) {
+    const copied = copy(code as Node, replacements);
+    const value = { ...copied, type: is.ClassDeclaration(code) ? 'ClassExpression' : 'FunctionExpression' } as Expression;
+    return [assign(member(record, code.id.name), value)];
+  }
+
   const declaration = declarationOf(entry);
   if (declaration === null) {
     return [copy(entry, replacements)];
@@ -248,11 +282,15 @@ function againstRecord(entry: Statement, owned: ReadonlySet<string>, record: str
   return declaration.declarations.map((declarator) => {
     const target = declaredTarget(declarator.id, record);
     const value = declarator.init === null ? expression('void 0') : copy(declarator.init, replacements);
-    return b.ExpressionStatement({
-      expression: b.AssignmentExpression({ operator: '=', left: target as never, right: value }),
-      directive: null,
-    }) as Statement;
+    return assign(target, value as Expression);
   });
+}
+
+function assign(target: Node, value: Expression): Statement {
+  return b.ExpressionStatement({
+    expression: b.AssignmentExpression({ operator: '=', left: target as never, right: value }),
+    directive: null,
+  }) as Statement;
 }
 
 /** A declared pattern as an assignment target on the record: `{ a, b: [c] }` → `{ a: r.a, b: [r.c] }`. */
@@ -356,6 +394,35 @@ function declarationOf(entry: Statement): Extract<Node, { type: 'VariableDeclara
   const node = entry as Node;
   const declaration = is.ExportNamedDeclaration(node) ? node.declaration : node;
   return declaration !== null && is.VariableDeclaration(declaration) ? declaration : null;
+}
+
+/**
+ * The variable a captured default is exported from: `export default _defaultValue`, or `export {
+ * _defaultValue as default }` for a hoisted function (`link/captured-dom.ts`).
+ */
+function capturedDefaultName(body: readonly Statement[]): string | null {
+  for (const entry of body) {
+    const node = entry as Node;
+    if (is.ExportDefaultDeclaration(node) && is.Identifier(node.declaration)) {
+      return node.declaration.name;
+    }
+    if (!is.ExportNamedDeclaration(node) || node.declaration !== null || node.source !== null) continue;
+    for (const specifier of node.specifiers) {
+      const exported = is.Identifier(specifier.exported) ? specifier.exported.name : specifier.exported.value;
+      if (exported === 'default' && is.Identifier(specifier.local)) return specifier.local.name;
+    }
+  }
+  return null;
+}
+
+type CodeDeclaration =Extract<Node, { type: 'ClassDeclaration' | 'FunctionDeclaration' }> & { id: Extract<Node, { type: 'Identifier' }> };
+
+/** The named class or function a top-level statement declares, exported or not. */
+function codeDeclarationOf(entry: Statement): CodeDeclaration | null {
+  const node = entry as Node;
+  const declaration = is.ExportNamedDeclaration(node) || is.ExportDefaultDeclaration(node) ? node.declaration : node;
+  if (declaration === null || !(is.ClassDeclaration(declaration) || is.FunctionDeclaration(declaration))) return null;
+  return declaration.id === null ? null : declaration as CodeDeclaration;
 }
 
 /** Imports, exports of names, functions and classes: code that defines, and runs nothing now. */

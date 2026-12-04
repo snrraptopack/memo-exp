@@ -128,6 +128,11 @@ An attribute for any element or component inside a `Group`. The element appears
 only when everything inside it has loaded. Until then, the `Group`'s `pending`
 shows in its place.
 
+If a request inside fails, the `Group`'s `error` shows instead, and stays until
+`retry()` is called or a request inside changes, such as `$fetch('/users/' + id)`
+after `id` changes. A value inside that only changes what's shown, like a clock,
+sends nothing again.
+
 ## `reloadData`
 
 ```ts
@@ -153,8 +158,9 @@ The error for failed requests.
 
 | Property | Meaning |
 | --- | --- |
-| `message` | The response body's `message` if it has one, otherwise `Request failed with status …` |
+| `message` | The response body's `message` if it has one, otherwise `Request failed with status …`. `Network request failed` when the request never reached the server, in every browser and on the server |
 | `kind` | `'http'`, `'network'`, `'decode'`, `'validation'` or `'promise'` |
+| `cause` | For `'network'`, the browser's own error, such as `TypeError: Failed to fetch` |
 | `status` | The HTTP status, or `null` |
 | `statusText` | The HTTP status text, or `null` |
 | `data` | The parsed error body |

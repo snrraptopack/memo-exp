@@ -14,6 +14,7 @@ export function planSharedReads(
   graph: SemanticGraph,
   components: ReadonlySet<Node>,
   plain: PlainFunctionValues,
+  requestOwned?: ReadonlySet<BindingNode['binding']>,
 ): ReadonlyMap<BindingNode, SharedReadPlan> {
   const reads = new Map<BindingNode, SharedReadPlan>();
   const namespaceBindings = new Set<BindingNode['binding']>();
@@ -49,7 +50,10 @@ export function planSharedReads(
     ]);
     for (const binding of graph.bindings.values()) {
       if (binding.binding.file !== entry.module || importedDefinition(binding.binding) !== null) continue;
-      if (plain.settled(binding)) continue;
+      const owned = requestOwned?.has(binding.binding) === true;
+      // An importer must read the current request's copy even when the browser treats the
+      // function as constant, such as when a write reaches its properties through an alias.
+      if (!owned && plain.settled(binding)) continue;
       // A primitive nothing replaces cannot change, so nothing needs to follow it.
       if (holdsPrimitive(binding)) continue;
       if (!followed(binding)) continue;
@@ -63,7 +67,8 @@ export function planSharedReads(
       const laterParameter = isParameter(binding.binding) && owner !== null
         && binding.writes.some(({ site }) => site.runner !== binding.owner.runner);
       // A function with data on it, edited after it was set up (`run.calls++` in a handler).
-      const editedFunction = is.FunctionDeclaration(parent) && binding.writes.some(({ site }) => site.runner !== binding.owner.runner);
+      const editedFunction = is.FunctionDeclaration(parent)
+        && (owned || binding.writes.some(({ site }) => site.runner !== binding.owner.runner));
       if (declarator === null && !is.Class(parent) && !laterParameter && !editedFunction) continue;
       if (owner !== null && !is.BlockStatement(owner) && !binding.binding.references.some((reference) => runnerOf(entry.module, reference.node) !== owner)) continue;
       // The same for a block in an ordinary function (`if (…) { const t = data[1]; … }`

@@ -60,6 +60,19 @@ describe('$fetch', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('fails a request the network could not carry with the same message on every platform', async () => {
+    // "Failed to fetch", "Load failed", "fetch failed": each platform has its own words. Shown in
+    // an error policy, they would differ per browser and between the server and the client.
+    for (const cause of [new TypeError('Failed to fetch'), new Error('Unable to connect')]) {
+      const client = createDataRuntime({ fetch: (async () => { throw cause; }) as FetchStub });
+      const users = client.$fetch('/api/users');
+      await settled(users);
+      expect(users.status).toBe('error');
+      expect(users.error).toBeInstanceOf(RequestError);
+      expect(users.error).toMatchObject({ kind: 'network', message: 'Network request failed', cause });
+    }
+  });
+
   it('shares a pending request and resolved data between active resources', async () => {
     let resolve!: (response: Response) => void;
     const response = new Promise<Response>(done => { resolve = done; });

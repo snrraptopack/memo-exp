@@ -76,6 +76,26 @@ renders on the server, submits a form and shows a live read, built and in develo
   Done 2026-12-02: one `Explanation` shape for the compiler, `.auwla`, packaging, setup, browser and
   server warnings; the reference is `docs-next/reference/errors.md`, one heading per code
   (`wiki/compiler/core.md`, "Messages").
+- [x] **N8. Request-owned classes, functions and anonymous defaults.** Built 2026-12-04, uncommitted.
+  In a server build only a top-level variable could move into a render's record. So
+  `class Api { static cache = new Map() }`, with `Api.cache.set(…)` during a render, carried one
+  user's entries into the next user's page. So did state kept on a function's properties. A default
+  with no binding of its own (`export default { … }`, `export default class { … }`, `export default
+  function () {}`) was never owned at all, even through a namespace.
+
+  Each now gets a per-render copy:
+  - An owned class becomes `record.Api = class Api { … }`.
+  - An owned function is assigned first, keeping hoisting.
+  - An owned anonymous default is captured in a server build and held under its captured name. A
+    function stays hoisted, exported live and named `default`.
+
+  The scope walker also learned that a class declaration's body names the class itself.
+  Review added coverage for that name during static initialization, static fields that take a
+  value from another binding, function properties written through an alias, and namespace
+  calls and literal keys. A named array callback receives the receiver only if its signature
+  or its use of `arguments` allows access to it.
+  Two-render fixtures for each shape are in `request-dom.test.ts` (`wiki/compiler/server.md`,
+  "Request isolation").
 
 ---
 
@@ -109,6 +129,27 @@ renders on the server, submits a form and shows a live read, built and in develo
   minor versions with a note; Node 24.11+, Bun 1.4.3+, Vite 8, the last two versions of each browser.
 - [ ] **D37. CI on every push:** build, types and package tests on Linux, macOS and Windows; slow suites
   nightly. Needs your GitHub sign-in.
+- [ ] **D38. Text that converts an object whose hook the source never names.** Reactivity assumes
+  conversions use built-in methods in two ways (`core/resolve/conversions.ts`, `mayRunCode`):
+  - When no module names `toString`, `valueOf` or `Symbol.toPrimitive`, a text or attribute site
+    treats every value as converting without the program's code.
+  - Literal data, functions, markup and host values are always trusted to convert with built-in
+    methods.
+
+  A proxy's `get` trap or a hook installed under a name built at run time slips past the first
+  assumption. Replacing `Array.prototype.toString` through an alias slips past both. If such a hook
+  reads state, the text does not update when the state changes. Request isolation trusts neither
+  (`runsNoCode`, 2026-12-04). Proving every shown value instead costs about 1.2 KB gzipped per app
+  (Triaxis, Conduit and Common Ground, 488 files) and a computation per text site showing a prop.
+  **Keep both assumptions and document them:** such hooks are rare in UI code, and a miss shows
+  stale text, not wrong data elsewhere.
+- [ ] **D39. A class declaration naming itself, in yuku.** Inside `class Store { static self() {
+  return Store; } }` the name is the class's own fixed binding. yuku resolves it to the module's
+  binding instead; it gives a class expression its inner binding, but not a declaration. The
+  difference is observable in JavaScript when the module's `Store` is reassigned. TypeScript
+  diagnoses that reassignment. Auwla's shared-state emission preserves the inner name, including
+  during static setup before the outer binding initializes. The underlying binding resolution
+  remains a yuku issue (found 2026-12-04).
 
 ### Your machine or your hands
 - [ ] **G1.1** pnpm installs, and Linux and macOS (through CI, D37). Windows with npm and Bun works.
@@ -139,6 +180,50 @@ renders on the server, submits a form and shows a live read, built and in develo
 - [ ] **P8** Incremental builds. A hot update still compiles the whole program: `2f6abfa0` made it
   faster (Common Ground's warm compile 351 â†’ 278 ms) but not incremental. Recompile only the changed
   module and what depends on it, with output identical to a full build.
+  First step 2026-12-04 (uncommitted, for review): a speed pass on what every compile does.
+  `findAll` walks `CHILD_KEYS` instead of building a `walk` dispatch each call (`syntax.test.ts`
+  pins same nodes, same order, no depth limit); `clone`/`fillCopy` copy without per-field calls.
+  Profiling found nodes asked of the wrong file (`toolchain.md`, "A node is asked of the file that
+  holds it"): each such ask walked the whole asking file and found nothing. Fixed at every site.
+  Asked of the right file, `mayFlowIntoValue` dropped reads that code had already received below
+  an operator (an assignment, a method's receiver, a getter, a conversion, a tag, a spread, `in`,
+  `instanceof`); review rounds found them one at a time. The rule is now reversed: a read flows
+  unless every step is proven to pass or drop it without running code (`handlers.md`), with a
+  two-render fixture per finding. A conversion drops only a proven primitive. A property read
+  passes the value up only for a sealed literal (`core/resolve/sealed.ts`): private, never written,
+  and only ever read by its own keys. So `settings.limit < 3` leaves a private `settings` one copy
+  per process, and an exported `limits` in `limits.title < 3` still counts. Ownership also gained
+  the write kinds the committed compiler missed: program methods using `this`, callbacks given the
+  receiver, and later assignments. It no longer owns a package's import or a function nothing
+  writes, since a render has no copy of either to make.
+
+  App outputs match the committed compiler except five server modules, which lose a record that
+  isolated nothing. Three are in Triaxis (`analysis.ts`, `crypto.ts`, `SignalCardPreview`) and two
+  in Conduit (its functions module and `Article.tsx`). Each record repeated `z.object(…)` or a
+  server-function definition per render. Triaxis update ~3.1 s vs 3.7 s, build ~5.3 vs 6.1 s on
+  this machine (noisy; the VM's timing decides). Recompiling only what changed is not started.
+- [x] **A1** Architecture defect: a failed `suspend` region resends unchanged requests whenever
+  anything it reads changes. The reference (`tests/reference/runtime.ts`, `renderSuspended`)
+  prepares the region again with its instances: a source whose request did not change keeps its
+  failure, so only a changed request (new props, a changed captured value it reads) starts a new
+  attempt. Compiled: `fail` (`runtime/src/prepared-region.ts`) disposes the region's content and
+  sources, and `createSuspendedSourceValue` (`data/src/source-presentation.ts`) calls `restart()`
+  when any of the compiler's inputs (`flow-plan.ts`, `suspensionInputs`: every value the region
+  reads, displayed ones too) changes. The new attempt makes every source again and sends every
+  request. Repro: `Detail` shows `{current()}:{data.name}` for `$fetch('/destination')`, the
+  fetch answers 500, a click changes what `current()` returns: compiled sends a second request
+  and shows "loading", the reference stays failed. A clock shown in a failed region would refetch
+  every tick.
+  Done 2026-12-04 (uncommitted, for review), in the runtime as `sources.md` already specified
+  ("Failure belongs to the attempted inputs"): a draft that failed on a request is kept prepared
+  off-screen (`prepared-region.ts`, `keepsDraft`), so its retained sources keep an unchanged
+  request's failure and a changed or refreshed one ends it; a crash still releases the draft, and
+  retry releases a kept one. No new source identity was needed: the kept instances' own
+  `retainSourceValue` already compares request inputs. The compiler's inputs are unchanged.
+  Also fixed: a transport rejection showed the platform's words (`Failed to fetch`, the harness's
+  `offline`) where the reference shows `Network request failed`; now one message on every platform,
+  cause kept (`data/src/errors.ts`, `networkError`). Cases, unit tests, `sources.md` and
+  `docs-next/reference/data.md` updated; each new test fails on the old code except the retry guard.
 - [ ] **P9** Measure what each route loads, then cut what every page shares (48 KB on Triaxis on
   2026-11-20: runtime 21, router 14, data 12.7; live client +0.76 since). Decides D33 and D34.
   Measured 2026-12-03 by the build report (P11): Triaxis's first page 65.7 kB gzipped (211 kB
@@ -174,7 +259,11 @@ renders on the server, submits a form and shows a live read, built and in develo
   component whose setup runs nothing is only its clone, with no entity, batch or frame, even in a
   module that loads data (`core/emit/dom.ts`, `inert`; Triaxis −540 B shipped, −89 B gzipped in
   its two chunks; 2026-12-04). Measured and left: one runtime call for the setup preamble saves
-  66 B minified but 2 B gzipped per component. Next: per-site helpers, timed on the VM first.
+  66 B minified but 2 B gzipped per component. Measured and left (2026-12-04): per-site helpers
+  (`site(node, write, () => value, name)` with `.update()`, for attribute, property and text
+  sites): Triaxis +286 B minified, +176 B gzipped (minified inline code is already as short, and
+  each chunk imports the helpers); Conduit unchanged (its sites are value slots); Common Ground
+  −445 B gzipped (−0.6%). Not worth a closure and an object per site per instance, so not timed.
 
 ### Proof
 - [ ] **P12** 24 hours of a real app on a built server under load: memory flat, no timers or

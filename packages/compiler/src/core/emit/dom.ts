@@ -28,7 +28,7 @@ import { RowComponents } from './row-list';
 import { emitComponentCall } from '../../features/components/dom';
 import { componentKey } from './component-key';
 import { emitProps } from '../../features/props/dom';
-import { declaredWithFunction, functionValue } from '../resolve/functions';
+import { declaredWithFunction, functionIn } from '../resolve/functions';
 import { importedDefinition, namespaceModule } from '../resolve';
 import { isFrameworkMount } from '../resolve/exports';
 import { topLevelMounts } from '../resolve/mounts';
@@ -128,6 +128,9 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   // An id unique to the component instance (`features/ids/instance-id.ts`).
   emitInstanceIds(module, runtime, (component) => names.of(component, '_id'), lifecycle);
   const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState);
+  if (shared.usesNamespaceReceiver && !usesRuntime) {
+    hoisted.unshift(statement(`import * as $$runtime from ${runtimePath};`, { runtime }));
+  }
   const sourceFlow = emitSourceFlow(plan, names, runtime, data, shared.replacements);
   hoisted.push(...sourceFlow.declarations);
   const replacements = sourceFlow.replacements;
@@ -189,10 +192,11 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     // they are defined (below). Only a declaration nested in a function is
     // registered where its tag is evaluated, which is hoisted in its scope.
     const tag = call.openingElement.name;
-    const fn = plan.componentReferences.has(tag) ? functionValue(module, tag) : null;
-    const nested = fn !== null && is.FunctionDeclaration(fn) && [...module.ancestors(fn)].some((ancestor) => {
-      return ancestor !== fn && is.Function(ancestor);
-    });
+    const found = plan.componentReferences.has(tag) ? functionIn(module, tag) : null;
+    const fn = found?.fn ?? null;
+    // An imported declaration is at its own module's top level: never nested.
+    const nested = found !== null && found.file === module && is.FunctionDeclaration(found.fn)
+      && [...module.ancestors(found.fn)].some((ancestor) => ancestor !== found.fn && is.Function(ancestor));
     const value = emitComponentCall(call, runtime, nested,
       plan.sourceFlow === undefined ? undefined : sourceFlow.policyOf(call),
       plan.sourceFlow === undefined ? undefined : data,

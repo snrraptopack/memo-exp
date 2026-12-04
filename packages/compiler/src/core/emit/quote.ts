@@ -84,7 +84,12 @@ function fillCopy(value: unknown, holes: Readonly<Record<string, Hole>>, code: s
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => fillCopy(item, holes, code));
+    const items: unknown[] = new Array(value.length);
+    for (let index = 0; index < value.length; index++) {
+      const item: unknown = value[index];
+      items[index] = item === null || typeof item !== 'object' ? item : fillCopy(item, holes, code);
+    }
+    return items;
   }
   const node = value as Record<string, unknown>;
   if (node.type === 'Identifier' && typeof node.name === 'string' && node.name.startsWith('$$')) {
@@ -94,8 +99,10 @@ function fillCopy(value: unknown, holes: Readonly<Record<string, Hole>>, code: s
     return typeof hole === 'string' ? identifier(hole) : hole;
   }
   const output: Record<string, unknown> = {};
+  // A field holding no object (`type`, an operator, a name) is taken as it is, without a call.
   for (const key in node) {
-    output[key] = fillCopy(node[key], holes, code);
+    const field = node[key];
+    output[key] = field === null || typeof field !== 'object' ? field : fillCopy(field, holes, code);
   }
   // `{ $$value }` must become `{ value: … }`, not a shorthand of the replacement.
   if (output.type === 'Property' && output.shorthand === true && isHole(node.value)) {

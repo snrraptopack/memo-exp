@@ -3,7 +3,7 @@ import { getActiveDataRuntime } from './active-runtime';
 import { installActiveDataRestoration } from './active-restoration';
 import { enableRequestEncoding } from './request-encoding';
 import { fetchStoreForRuntime } from './runtime-core';
-import { RequestError, canHeal, isAbortError, liveFrameError, toRequestError } from './errors';
+import { RequestError, canHeal, isAbortError, liveFrameError, networkError, rejectedTransport } from './errors';
 import { liveStamp, updateStamps, type LiveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
 import { decodeResponse } from './request';
@@ -72,7 +72,7 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
       if (!snapshot && pageDecoder) headers.set('x-aw-page-stream', '1');
       const response = await environment.fetch()(descriptor.url, {
         method: descriptor.method, headers, body: descriptor.body, signal,
-      });
+      }).then(undefined, rejectedTransport);
       if (!response.ok) {
         // The same RequestError a plain request gets, message from the body.
         await decodeResponse(response, descriptor.schema);
@@ -237,7 +237,8 @@ function transport(environment: FetchEnvironment, runtime: CoreDataRuntime): Non
           if (descriptor.stream !== 'live' || (error instanceof RequestError && !canHeal(error)) || error instanceof SyntaxError || error instanceof StreamProtocolError) {
             fail(error); return;
           }
-          if (error instanceof RequestError || error instanceof TypeError) shown = toRequestError(error);
+          // A connection that dropped mid-stream fails with the platform's `TypeError`.
+          if (error instanceof RequestError || error instanceof TypeError) shown = networkError(error);
           failures++;
         }
         delivery.state(true, shown);

@@ -359,6 +359,26 @@ child work is created again, and refreshes failed sources owned outside.
 (Before review, failures were reused by comparing the region's descriptors and
 props, which missed captured values; the case is below.) Recovery cases caught the reference retaining stale errors; their
 assertions were also kept.
+The runtime keeps the draft the same way (`runtime/src/prepared-region.ts`, `keepsDraft`, 2026-12-04):
+a draft that failed on a request stays prepared off-screen, its retained sources (`retainSourceValue`)
+keep an unchanged request's failure, and the region waits again once no consumed request has failed.
+A crashed draft is still released, and retry releases a kept one. A kept draft not on screen lives
+off-screen: one that failed after `check` inserted it, before activation, goes back there
+(`withdraw`). While some of its requests still fail, the error shown is one of theirs: when the shown
+one recovers, the next failing one's error replaces it (`recover`), as the reference shows its
+first failed source on every render. Both from review, 2026-12-04, with unit tests in
+`tests/prepared-region-errors.test.ts`. Before, every failure released the
+draft, and any change the region read (`suspensionInputs`, displayed values included) started a new
+attempt that sent every request again. Cases: "a shown value that changes leaves the failed request
+alone until retry", "a prop that reaches no request ..." (`tests/cases/sources.test.ts`); unit:
+`tests/prepared-region-errors.test.ts`.
+
+A request the transport could not make fails with `Network request failed` (kind `network`), the
+platform's error as its `cause`, as in the reference: `networkError` and `rejectedTransport` in
+`data/src/errors.ts`, at each transport call (`resource.ts`, `streaming.ts`, `live-multiplex.ts`)
+and where a live read shows a dropped connection. `canHeal` counts it as healable, as the raw
+`TypeError` was. A loader's or a promise's own error keeps its message. Case: "a fetch the network
+could not carry fails with the same message everywhere".
 
 Component instances claim their sources. Abandoning a draft releases its owners,
 aborts unshared fetch work and ignores late completions. A remaining GET consumer

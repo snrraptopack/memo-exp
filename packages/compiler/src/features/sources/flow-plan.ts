@@ -9,7 +9,7 @@ import type { SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInput
 import type { BindingNode } from '../../core/graph';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
-import { functionValue } from '../../core/resolve/functions';
+import { functionIn } from '../../core/resolve/functions';
 import { dataApi, SourceQueries } from './classify';
 import { sourceReach, type SourceReach } from './reach';
 
@@ -355,14 +355,16 @@ function suspensionInputs(module: Module, root: Node, queries: InputQueries): No
   const seen = new Set<object>();
   const visited = new Set<Node>();
 
-  const visit = (part: Node): void => {
+  // `file` holds `part`: a component imported from another file is asked of that file, which
+  // alone knows its references. Its reads of this module's bindings still count, below.
+  const visit = (file: Module, part: Node): void => {
     if (visited.has(part)) {
       return;
     }
 
     visited.add(part);
 
-    for (const read of queries.inputsOf(module, part).reads) {
+    for (const read of queries.inputsOf(file, part).reads) {
       const binding = read.binding ?? read.reference.binding;
 
       if (binding === null || read.reference.file !== module || seen.has(binding)) {
@@ -384,15 +386,15 @@ function suspensionInputs(module: Module, root: Node, queries: InputQueries): No
     }
 
     for (const opening of findAll(part, 'JSXOpeningElement')) {
-      const component = functionValue(module, opening.name);
+      const component = functionIn(file, opening.name);
 
-      if (component?.body != null) {
-        visit(component.body);
+      if (component?.fn.body != null) {
+        visit(component.file, component.fn.body);
       }
     }
   };
 
-  visit(root);
+  visit(module, root);
 
   return reads;
 }

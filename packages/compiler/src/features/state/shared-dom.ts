@@ -1,11 +1,12 @@
 /** Shared owners keep native values; readers expose versions across lexical/module boundaries. */
 import { b, type Expression, type Node, type Statement, type Binding } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, memberKey, type Module } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { ModulePlan, SharedOwnerPlan, SharedReadPlan } from '../../core/plan/model';
 import { importedDefinition, namespaceModule, runnerOf } from '../../core/resolve';
 import { relativeModule } from '../../core/resolve/imports';
+import { anonymousDefault } from '../../core/resolve/exports';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, statement } from '../../core/emit/quote';
@@ -43,6 +44,7 @@ export function emitSharedState(
   const imports: Statement[] = [];
   const owners: SharedOwnerEmit[] = [];
   const importedValues = new Map<Binding, readonly Expression[]>();
+  let usesNamespaceReceiver = false;
   for (const read of plan.sharedReads.values()) {
     if (read.binding.binding.file === plan.module.module) {
       names.reserve(read.name);
@@ -129,8 +131,15 @@ export function emitSharedState(
       if (owner.fn === null && owner.block === null) {
         declarations.push(statement('export { $$reader };', { reader: read.name }));
       }
+      const declaredClass = plan.module.module.parentOf(declared);
       for (const reference of binding.binding.references) {
         if (reference.isWrite || reference.inTypePosition) {
+          continue;
+        }
+        // A class declaration's body has its own name, including during static setup when
+        // the outer binding is still uninitialized. yuku currently resolves it to the outer name.
+        if (is.ClassDeclaration(declaredClass)
+          && [...reference.file.ancestors(reference.node)].includes(declaredClass.body)) {
           continue;
         }
         const parent = plan.module.module.parentOf(reference.node);
@@ -229,15 +238,35 @@ export function emitSharedState(
       importedValues.set(binding, [...observers].map((observer) => expression('$$observer(true)', { observer })));
 
       for (const reference of binding.references) {
-        const parent = plan.module.module.parentOf(reference.node);
-        const owned = requestOwned === undefined ? undefined : requestOwnedMember(namespace, reference.node, parent, requestOwned);
-        const read = owned === undefined ? undefined : readsByBinding.get(owned);
-        if (read === undefined || reference.isWrite || reference.inTypePosition) {
+        if (reference.isWrite || reference.inTypePosition) {
           continue;
         }
         // A namespace holds the module's native exports, which in a server build are the
-        // process's copy (`request-dom.ts`). `store.cart` reads this render's copy instead.
-        replacements.set(parent!, expression('$$reader()', { reader: importShared(read, read.name, '_importedRead') }));
+        // process's copy (`request-dom.ts`). `store.cart` reads this render's copy instead, and so
+        // does `store.default` for a captured default each render owns.
+        const parent = plan.module.module.parentOf(reference.node);
+        const name = is.MemberExpression(parent) && parent.object === reference.node ? memberKey(parent) : null;
+        if (name === null) {
+          continue;
+        }
+        const definition = namespace.resolveExport(name)?.binding;
+        const read = definition != null && requestOwned?.has(definition) === true ? readsByBinding.get(definition) : undefined;
+        const exported = read === undefined ? anonymousDefault(namespace, name) : null;
+        const capture = exported === null ? undefined : plan.capturedNamespaces?.get(namespace)
+          ?.find((entry) => entry.exported === exported && entry.requestOwned === true);
+        const target = read ?? capture;
+        if (target === undefined) {
+          continue;
+        }
+        const reader = importShared(target, read?.name ?? capture!.reader, '_importedRead');
+        if (callsMember(plan.module.module, parent!)) {
+          usesNamespaceReceiver = true;
+          replacements.set(parent!, expression('$$runtime.namespaceReceiver($$reader(), $$namespace)', {
+            runtime, reader, namespace: binding.name,
+          }));
+        } else {
+          replacements.set(parent!, expression('$$reader()', { reader }));
+        }
       }
 
       if (observers.size > 0) {
@@ -279,20 +308,20 @@ export function emitSharedState(
       replacements.set(reference.node, expression('$$reader()', { reader }));
     }
   }
-  return { replacements, imports, owners, importedValues };
+  return { replacements, imports, owners, importedValues, usesNamespaceReceiver };
 }
 
-/** The request-owned binding `namespace.name` names at `reference`, if it is one. */
-function requestOwnedMember(
-  namespace: NonNullable<ReturnType<typeof namespaceModule>>,
-  reference: Node,
-  parent: Node | null,
-  requestOwned: ReadonlySet<Binding>,
-): Binding | undefined {
-  if (parent === null || !is.MemberExpression(parent) || parent.object !== reference) return undefined;
-  if (parent.computed || !is.Identifier(parent.property)) return undefined;
-  const definition = namespace.resolveExport(parent.property.name)?.binding;
-  return definition != null && requestOwned.has(definition) ? definition : undefined;
+/** A direct call or a tag uses the namespace as its receiver, even through parentheses. */
+function callsMember(module: Module, member: Node): boolean {
+  let value = member;
+  let parent = module.parentOf(value);
+  while (is.ParenthesizedExpression(parent) || is.TSAsExpression(parent) || is.TSNonNullExpression(parent)
+    || is.TSSatisfiesExpression(parent) || is.ChainExpression(parent)) {
+    value = parent;
+    parent = module.parentOf(value);
+  }
+  return (is.CallExpression(parent) && parent.callee === value)
+    || (is.TaggedTemplateExpression(parent) && parent.tag === value);
 }
 
 /** Finalize snapshots before any authored return without moving its evaluation. */

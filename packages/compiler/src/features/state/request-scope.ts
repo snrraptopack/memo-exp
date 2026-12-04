@@ -160,8 +160,10 @@ export function freeUses(root: Node, names: ReadonlySet<string>): FreeUse[] {
     }
     if (is.ClassDeclaration(node) || is.ClassExpression(node)) {
       if (node.superClass !== null) visit(node.superClass, at);
+      // A class's body names the class itself, whether it is declared or an expression: the inner
+      // binding is fixed, so a moved class keeps meaning its own copy (`request-dom.ts`).
       const declared = new Set<string>();
-      if (is.ClassExpression(node) && node.id !== null) declared.add(node.id.name);
+      if (node.id !== null) declared.add(node.id.name);
       visit(node.body, { ...at, scope: { names: declared, parent: at.scope } });
       return;
     }

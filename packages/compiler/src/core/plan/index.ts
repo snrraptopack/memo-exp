@@ -44,15 +44,16 @@ export function planModules(
   graph: SemanticGraph,
   queries: InputQueries,
   components: ReadonlySet<Node>,
+  server = false,
 ): ModulePlan[] {
   const state = planLocalState(graph, components);
   const plain = plainFunctionValues(graph, components, queries);
-  const sharedReads = planSharedReads(graph, components, plain);
+  const requestOwned = planRequestOwned(graph, queries);
+  const sharedReads = planSharedReads(graph, components, plain, server ? requestOwned.bindings : undefined);
   const owners = new Set<Node | null>([...components, ...[...sharedReads.keys()].map(storageOwner)]);
   const memos = planMemos(graph, queries, owners, plain);
   const refs = planRefs(graph);
   const tracked = new Set<BindingNode>([...[...state.values()].flat(), ...sharedReads.keys()]);
-  const requestOwned = planRequestOwned(graph);
   return graph.resolved.modules.map((entry) => {
     // Edits in server-only code are not observed: no render follows what it changes, and without
     // planned edits its functions need no callback boundary either (`handlers/callbacks.ts`).
@@ -63,7 +64,8 @@ export function planModules(
 
     // Only a server build uses these (`features/state/request-dom.ts`); the browser has one user.
     // The whole program's set: an importer reaching one through a namespace reads it differently.
-    return requestOwned.size === 0 ? plan : { ...plan, requestOwned };
+    const withBindings = requestOwned.bindings.size === 0 ? plan : { ...plan, requestOwned: requestOwned.bindings };
+    return requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings;
   });
 }
 
@@ -337,9 +339,12 @@ function allSites(sites: readonly Site[]): Site[] {
  * in a callback, which is a new function each time.
  */
 function isFixedTag(module: Module, node: Node, binding: BindingNode): boolean {
+  // A read through a function another file holds is in that file: not a tag of this one, and
+  // `parentOf` would walk this whole file to find no parent.
+  if (!is.JSXIdentifier(node)) return false;
   const parent = module.parentOf(node);
 
-  return is.JSXIdentifier(node) && is.JSXOpeningElement(parent) && parent.name === node
+  return is.JSXOpeningElement(parent) && parent.name === node
     && binding.owner.runner === null && functionValue(module, node) !== null;
 }
 

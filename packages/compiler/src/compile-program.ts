@@ -133,7 +133,8 @@ function compileAnalyzed(
   { resolved, graph, routeSplits, routeModules, loadTwins }: ReturnType<typeof analyzeFrontend>,
   options: CompileModulesOptions,
 ): { output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved } {
-  const general = planCapturedValues(planModules(graph, graph.queries, graph.components), resolved);
+  const server = options.routedEnvironment === 'server';
+  const general = planCapturedValues(planModules(graph, graph.queries, graph.components, server), resolved, server);
   const plans = optimizeModules(general, graph, options.optimize ?? true);
   const opensNamespaces = markNamespaceReads(plans, resolved);
 

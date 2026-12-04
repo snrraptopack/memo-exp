@@ -718,6 +718,24 @@ behaves('a failed fetch exposes HTTP detail and retries', {
   },
 });
 
+// A transport that rejects fails with the framework's message, not the platform's own words
+// (`networkError` in `data/src/errors.ts`). Until 2026-12-04 the compiled side showed `offline`.
+behaves('a fetch the network could not carry fails with the same message everywhere', {
+  source: `
+    import { $fetch, Group } from '@auwla/data';
+    export function App() {
+      const user = $fetch('/user');
+      return <Group pending={() => <i>loading</i>}
+        error={({ error, retry }) => <button onClick={retry}>{error.requestKind}:{error.message}</button>}>
+        <p>{user.name}</p></Group>;
+    }`,
+  steps: [{ rejectRequest: '/user', message: 'offline' }, { click: 'button' }, { respond: '/user', value: { name: 'Ada' } }],
+  check(container, observation) {
+    expect(container.querySelector('i, button, p')?.textContent)
+      .toBe(['loading', 'network:Network request failed', 'loading', 'Ada'][observation]);
+  },
+});
+
 // Asking whether `o` can hold a source reads its assignment, whose literal reads `o` again: the
 // question used to start over there and never end (generator seed 1474586170).
 behaves('source regressions: an object rebuilt from its own fields compiles beside a source', {
@@ -1723,6 +1741,50 @@ behaves('suspend lifecycle: changed child inputs replace failed work while unrel
     expect(requestedUrls()).toEqual(observation < 3 ? ['/user/1'] : ['/user/1', '/user/2']);
     expect(container.querySelector('i, b, p')?.textContent).toBe(['loading', 'offline', 'offline', 'loading', 'Ada'][observation]);
     expect(container.querySelector('output')?.textContent).toBe(observation < 2 ? '0' : '1');
+  },
+});
+
+// A failed region keeps its draft and prepares it again (`prepared-region.ts`, `keepsDraft`): a
+// value it only shows changes there, and its unchanged request keeps its failure. Until
+// 2026-12-04 any change the region read started a new attempt, which sent the request again.
+behaves('suspend lifecycle: a shown value that changes leaves the failed request alone until retry', {
+  source: `
+    import { $fetch, Group } from '@auwla/data';
+    let id = 'one';
+    function current() { return id; }
+    function Detail() { const data = $fetch('/destination'); return <p>{current()}:{data.name}</p>; }
+    export function App() {
+      return <main><button id="two" onClick={() => { id = 'two'; }}>two</button>
+        <Group pending={() => <i>loading</i>} error={({ error, retry }) => <b onClick={retry}>{error.message}</b>}>
+          <Detail suspend /></Group></main>;
+    }`,
+  steps: [
+    { respond: '/destination', value: { message: 'offline' }, status: 503 }, { click: '#two' },
+    { click: 'b' }, { respond: '/destination', value: { name: 'Ada' } },
+  ],
+  check(container, observation) {
+    expect(requestedUrls()).toEqual(observation < 3 ? ['/destination'] : ['/destination', '/destination']);
+    expect(container.querySelector('i, b, p')?.textContent).toBe(['loading', 'offline', 'offline', 'loading', 'two:Ada'][observation]);
+  },
+});
+
+behaves('suspend lifecycle: a prop that reaches no request leaves the failed request alone until retry', {
+  source: `
+    import { $fetch, Group } from '@auwla/data';
+    function Card({ label }) { const data = $fetch('/card'); return <p>{label}:{data.name}</p>; }
+    export function App() {
+      let label = 'a';
+      return <main><button id="next" onClick={() => { label = 'b'; }}>next</button>
+        <Group pending={() => <i>loading</i>} error={({ error, retry }) => <b onClick={retry}>{error.message}</b>}>
+          <Card suspend label={label} /></Group></main>;
+    }`,
+  steps: [
+    { respond: '/card', value: { message: 'offline' }, status: 503 }, { click: '#next' },
+    { click: 'b' }, { respond: '/card', value: { name: 'Ada' } },
+  ],
+  check(container, observation) {
+    expect(requestedUrls()).toEqual(observation < 3 ? ['/card'] : ['/card', '/card']);
+    expect(container.querySelector('i, b, p')?.textContent).toBe(['loading', 'offline', 'offline', 'loading', 'b:Ada'][observation]);
   },
 });
 

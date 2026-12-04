@@ -80,6 +80,24 @@ describe('initial state and takeover', () => {
     expect(result.node('value').writes.map((edge) => edge.site.kind)).toEqual(['member', 'delete', 'call', 'argument']);
   });
 
+  it('follows a value read in another file by what that file does with it', () => {
+    // Editing `result` cannot edit `defaults`: `isDefault` only compares it with `===`, which
+    // calls no code. `tagsOf` hands over `shared.tags` itself, so editing `tags` edits `shared`.
+    // Each read was asked of `App.tsx`, which holds neither, so `defaults` counted as edited too
+    // (2026-12-04).
+    const result = inspect(`
+      import { isDefault } from './defaults';
+      import { tagsOf } from './shared';
+      const result = { ok: isDefault({}), notes: [] as string[] };
+      const tags = tagsOf();
+      export function add(note: string) { result.notes.push(note); tags.push(note); }`, {
+      './defaults.ts': 'export const defaults = { title: 3 }; export function isDefault(v: object) { return v === defaults; }',
+      './shared.ts': 'export const shared = { tags: [] as string[] }; export function tagsOf() { return shared.tags; }',
+    });
+    expect(result.node('defaults', './defaults.ts').kind).toBe('Constant');
+    expect(result.node('shared', './shared.ts').kind).toBe('State');
+  });
+
   it('records state in modules and factory closures with separate owners', () => {
     const result = inspect(`
       export let shared = 0;

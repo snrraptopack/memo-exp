@@ -4,8 +4,8 @@
  * shapes the compiler reads that `yuku` leaves to its users.
  */
 import {
-  parse, walk,
-  type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile, type Visitors, type WalkHandler,
+  CHILD_KEYS, parse,
+  type Identifier, type Import, type Node, type NodeOfType, type NodeType, type ParseOptions, type Reference, type SourceFile,
 } from 'yuku';
 
 /** One analyzed file: its program, comments, scopes, bindings, references, imports and exports. */
@@ -17,15 +17,36 @@ export function analyze(source: string, options: Omit<ParseOptions, 'analyze'> =
 }
 
 /**
- * Every node of the given types under `root`, `root` included, in source order. One walk whose
- * visitors are keyed by type, so `yuku` dispatches each node without a test per node here.
+ * Every node of the given types under `root`, `root` included, in source order: the nodes `walk`
+ * visits, through the same child fields (`CHILD_KEYS`). Not through `walk` itself, which builds
+ * its dispatch table again on each call; the compiler calls this thousands of times per build,
+ * mostly on small trees, and that table was about a tenth of a build's time (2026-12-04).
+ * A stack, not recursion, so no tree is too deep for it.
  */
 export function findAll<K extends NodeType>(root: Node, types: K | readonly K[]): NodeOfType<K>[] {
   const found: NodeOfType<K>[] = [];
-  const collect: WalkHandler = (node) => { found.push(node as NodeOfType<K>); };
-  const visitors: Record<string, WalkHandler> = {};
-  for (const type of typeof types === 'string' ? [types] : types) visitors[type] = collect;
-  walk(root, visitors as Visitors);
+  const single = typeof types === 'string' ? types : null;
+  const wanted = single === null ? new Set<string>(types as readonly K[]) : null;
+  const pending: Node[] = [root];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (single === null ? wanted!.has(node.type) : node.type === single) found.push(node as NodeOfType<K>);
+    const keys = CHILD_KEYS[node.type];
+    if (keys === undefined) continue;
+    // Pushed last to first, so the first child comes off the stack first.
+    for (let key = keys.length - 1; key >= 0; key--) {
+      const value = (node as unknown as Record<string, unknown>)[keys[key]!];
+      if (value === null || typeof value !== 'object') continue;
+      if (!Array.isArray(value)) {
+        pending.push(value as Node);
+        continue;
+      }
+      for (let index = value.length - 1; index >= 0; index--) {
+        const item: unknown = value[index];
+        if (item !== null && typeof item === 'object') pending.push(item as Node);
+      }
+    }
+  }
   return found;
 }
 
@@ -41,6 +62,17 @@ export function pathOf(file: SourceFile): string {
 /** Whether `node` is the identifier `name`. */
 export function isNamed(node: Node | null | undefined, name: string): node is Identifier {
   return node?.type === 'Identifier' && node.name === name;
+}
+
+/** The key in `items.title` or `items['title']`, when the syntax names it directly. */
+export function memberKey(member: NodeOfType<'MemberExpression'>): string | null {
+  if (!member.computed) {
+    return member.property.type === 'Identifier' ? member.property.name : null;
+  }
+  const property = member.property;
+  return property.type === 'Literal' && (typeof property.value === 'string' || typeof property.value === 'number')
+    ? String(property.value)
+    : null;
 }
 
 /** Whether an import binds a whole module: `import * as ns from 'm'`, or `import ns = require('m')`. */

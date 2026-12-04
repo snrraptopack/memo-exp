@@ -293,12 +293,38 @@ stays traditional. Built the same day. In a server build (`routedEnvironment: 's
 - **Which state.** `features/state/request-owned.ts` names the top-level bindings that a function
   outside server-only code writes: by assignment, update, member write or `delete`; by a listed
   edit method (`push`, `optimize/method-facts.ts`) or a `Map`/`Set` edit (`set`, `add`,
-  `delete`, `clear`); or by passing it to a function declared in the program. Writes through an
-  import, a namespace (`session.cart.push(x)`) or a local alias (`const list = cart.items;
-  list.push(x)`) count. Not counted: a method that is not listed (`db.query(…)`), an argument to a
-  global or a package's function, a write only at the module's top level (it runs once, at load,
-  so every request starts from the same value), and writes from server-only code. So a client a
-  page only calls stays one per process.
+  `delete`, `clear`); or by passing it to a function declared in the program. Since 2026-12-04
+  these count too:
+  - calling a method the program declares that uses `this` (a literal's or class's method, a
+    class field's arrow), or any method of what a program function made (`makeStore()`);
+  - a built-in method whose callback may receive the receiver (`items.forEach((_, _i, all) => …)`).
+    A named callback the compiler can resolve is checked the same way as an inline callback.
+    An explicit `thisArg` can also be written by the callback.
+
+  Writes through an import, a namespace (`session.cart.push(x)`) or a local alias count. An
+  alias's values are followed from its initializer and from every later assignment
+  (`selected = store.items`; `selected = pick()`), through the helpers they call, each read
+  filtered by `mayFlowIntoValue` (`handlers.md`).
+
+  Not counted:
+  - a package's or the host's object (`db.query(…)` on `createClient()`,
+    `new Intl.NumberFormat()`);
+  - an argument to a global or a package's function;
+  - a write only at the module's top level, which runs once at load, so every request starts from
+    the same value;
+  - writes from server-only code.
+
+  So a client a page only calls stays one per process. Some reached bindings are never owned:
+  - a package's import: it is the package's state, outside the program;
+  - a function reached only as a callee or a built-in callback, when no write changes its own
+    properties. An alias of the function itself can make those properties request-owned.
+
+  A class or function can be owned too: `class Api { static cache = new Map() }` edited by
+  `Api.cache.set(…)`, or a function that keeps state on its own properties. Ownership follows
+  values taken by static fields as it does for an alias. A default with no binding of its own
+  can also be owned, such as `export default { … }` or `export default class { … }`.
+  When an importer reaches such a default, `request-owned.ts` marks its module
+  (`requestOwnedDefault`). It also follows what the default was made from, as for an alias.
 - **The record.** `features/state/request-dom.ts` runs after every pass that adds module code
   (`compile-program.ts`, after `link/captured-dom.ts`, whose captured default is state too). The module
   keeps its own top-level variables, which serve code outside any render: the module's top level,
@@ -315,7 +341,18 @@ stays traditional. Built the same day. In a server build (`routedEnvironment: 's
   record's inputs. Found by the delivered cases: describing it again for every render replaced
   the browser copy's description in the same process, as a hot update does, and the browser's
   source stopped requesting again when its input changed.
-- **Finding it.** Functions keep one identity per process. One that uses the state starts with
+
+  How other declarations become record fields (2026-12-04):
+  - **An owned class** becomes `record.Api = class Api { … }`, at its place in the setup. Inside
+    the class its name is its own fixed binding, including during static initialization before
+    the surrounding binding is initialized.
+  - **An owned function** is assigned first, as JavaScript sets functions up before the module's
+    first statement. Its name inside it is the module's binding, so it reads the record.
+  - **An owned anonymous default** is captured in a server build, even an anonymous class or
+    function declaration (`link/captured-plan.ts`). The record holds the captured value.
+    Importers read it through the capture's reader. A captured anonymous function stays hoisted:
+    it is exported live (`export { _defaultValue as default }`) and named `default` first.
+- **Finding it.** Shared functions keep one identity per process. One that uses the state starts with
   `const _state = _moduleState()` and reads `_state.visits`; closures it creates keep that record,
   since they belong to the render that created them. A use outside any function that runs later
   (a class field initializer, a default parameter) asks `_moduleState()` right there. Which uses
@@ -323,7 +360,9 @@ stays traditional. Built the same day. In a server build (`routedEnvironment: 's
   `request-scope.ts`, since the analyzer never saw the generated code.
 - **Namespaces.** A namespace object holds the module's native exports, the process copy. In a
   server build a member that names owned state (`store.cart`) reads through that binding's
-  reader instead (`requestOwnedMember`, `shared-dom.ts`).
+  reader instead (`shared-dom.ts`), whether written with a dot or a literal key. An owned captured
+  default (`store.default`) reads through the capture's reader. A direct call or tag preserves
+  the namespace receiver with `namespaceReceiver` (`runtime/src/module-state.ts`).
 - **The runtime.** `requestModuleState(process, initialize)` (`runtime/src/module-state.ts`)
   answers with the process record outside a server render (the environment mode is not
   `server-*`). Inside one, it returns that render's record, building it the first time with no
@@ -354,8 +393,10 @@ Checked by `server/request-state.test.ts` (three requests to a built server each
 their own visit, and their own copy of state whose setup waits; it was an expected failure until
 this change) and `features/state/request-dom.test.ts`, which runs compiled modules in two server
 renders and outside any render. It covers imports, namespaces, aliases, a captured default,
-derived values, shadowing, arrows, methods, class fields, default parameters, destructuring and
-a setup that waits (built per render, an error when not prepared), plus what stays shared:
+anonymous defaults (an object, a class, a function, through a namespace), classes and functions
+holding state, derived values, shadowing, arrows, methods, class fields, default parameters,
+destructuring and a setup that waits (built per render, an error when not prepared), plus what
+stays shared:
 unwritten bindings, top-level-only writes, server-only modules and the browser's build.
 
 ### Backend code

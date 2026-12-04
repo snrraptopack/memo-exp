@@ -27,8 +27,7 @@ describe('conversions', () => {
   it.each([
     ['a number held in state', 'let count = 0;', '<b onClick={() => count++}>{count}</b>'],
     ['a string built from state', 'let count = 0; const label = `n${count}`;', '<b onClick={() => count++}>{label}</b>'],
-    ['literal data', "const sizes = ['s', 'm'];", '<b>{sizes}</b>'],
-    ['a host value', '', '<b>{document.title}</b>'],
+    ['literal data', "const sizes = ['s', 'm'];", '<b>{sizes}</b>'],    ['a host value', '', '<b>{document.title}</b>'],
     ['markup', 'let open = false;', '<b onClick={() => open = !open}>{open ? <i /> : <u />}</b>'],
   ])('leave %s alone, even in a program that defines one', (_name, setup, markup) => {
     const code = compile(`${CONVERTS}\nexport function App() { ${setup} return <main>${markup}</main>; }`);

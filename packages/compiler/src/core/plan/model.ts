@@ -440,6 +440,12 @@ export interface ModulePlan {
    * when there are none.
    */
   readonly requestOwned?: ReadonlySet<Binding>;
+  /**
+   * A server render owns this module's default, which has no binding of its own (`export default
+   * { … }`, `export default class { … }`). A server build captures it (`link/captured-plan.ts`), and
+   * the record holds the captured value.
+   */
+  readonly requestOwnedDefault?: boolean;
   readonly importedMutations?: readonly MutationPlan[];
   readonly capturedExports?: readonly CapturedValuePlan[];
   readonly capturedImports?: ReadonlyMap<Binding, CapturedValuePlan>;
@@ -577,6 +583,11 @@ export interface CapturedValuePlan {
   readonly path: string;
   readonly reader: string;
   readonly observer: string;
+  /**
+   * In a server build, each render owns the value (`ModulePlan.requestOwnedDefault`): a namespace
+   * holds the process's copy, so `store.default` reads through `reader` (`state/shared-dom.ts`).
+   */
+  readonly requestOwned?: boolean;
 }
 
 export interface SharedOwnerPlan {

@@ -19,7 +19,8 @@ import type { Module } from '../syntax';
 import { isWrittenGlobal } from './globals';
 import type { Resolved } from '.';
 import { importedBinding, namespaceModule } from './exports';
-import { conversionCheck } from './conversions';
+import { conversionChecks } from './conversions';
+import { sealedLiterals } from './sealed';
 
 export interface PropertyReads {
   /** True when reading `member` may run code that reads other values. */
@@ -34,6 +35,17 @@ export interface PropertyReads {
    * `valueOf` or `Symbol.toPrimitive` (`conversions.ts`). `value` is the converted expression.
    */
   conversionMayRunCode(module: Module, value: Node): boolean;
+  /**
+   * Whether `value` is proven a primitive, which converts without calling any method. Unlike
+   * `conversionMayRunCode`, it trusts no scan of the program and no built-in prototype
+   * (`conversions.ts`).
+   */
+  conversionRunsNoCode(module: Module, value: Node): boolean;
+  /**
+   * What `member` reads, when it reads an own data property of a literal no other code can reach,
+   * which runs no code whatever the built-in prototypes hold (`sealed.ts`); else `null`.
+   */
+  ownProperty(module: Module, member: Node): Node | null;
 }
 
 export function propertyReads(resolved: Resolved): PropertyReads {
@@ -66,9 +78,13 @@ export function propertyReads(resolved: Resolved): PropertyReads {
     return !isPlainData(definitionOf(reference.binding));
   }
 
+  const ownProperty = sealedLiterals(resolved);
+  const conversions = conversionChecks(resolved, isPlainData, ownProperty);
   return {
     mayRunCode,
-    conversionMayRunCode: conversionCheck(resolved, isPlainData),
+    conversionMayRunCode: conversions.mayRunCode,
+    conversionRunsNoCode: conversions.runsNoCode,
+    ownProperty,
     patternMayRunCode(module, pattern) {
       const parent = module.parentOf(pattern);
 

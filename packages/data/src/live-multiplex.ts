@@ -7,7 +7,7 @@
  */
 import { getActiveEnvironment } from '@auwla/runtime';
 import { missingFunction, reloadForMissingFunction } from './deploy-skew';
-import { RequestError, canHeal, liveFrameError, toRequestError } from './errors';
+import { RequestError, canHeal, liveFrameError, networkError, rejectedTransport } from './errors';
 import { abortable } from './request';
 import { liveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
@@ -265,7 +265,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           const response = await environment.fetch()(this.origin + endpoint, {
             method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
             body: JSON.stringify({ version: 1, session: this.token, revision: this.revision + 1, subscribe, unsubscribe }),
-          });
+          }).then(undefined, rejectedTransport);
           await response.body?.cancel();
           if (response.status === 409 && response.headers.get('x-aw-session') === 'unknown' && !controller.signal.aborted) {
             throw new SessionElsewhere('Live session is on another instance');
@@ -409,7 +409,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             const response = await environment.fetch()(this.origin + endpoint, {
               method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
               body: JSON.stringify({ version: 1, revision: 1, subscribe, unsubscribe: [], contentType: this.headers.get('content-type') ?? undefined }),
-            });
+            }).then(undefined, rejectedTransport);
             if ([404, 405].includes(response.status)) {
               await response.body?.cancel();
               unsupported.add(this.origin);
@@ -459,7 +459,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           }
           // The last values stay. A server that answered with a failure, or that can't be reached,
           // is also an error until it answers again; a connection that just closed is not.
-          const shown = failure instanceof RequestError || failure instanceof TypeError ? toRequestError(failure) : undefined;
+          // A connection that dropped mid-stream fails with the platform's `TypeError`.
+          const shown = failure instanceof RequestError || failure instanceof TypeError ? networkError(failure) : undefined;
           for (const slot of this.slots.values()) slot.delivery.state(true, shown);
           this.connectionDiagnostic('reconnecting', failures + 1);
           await waitToReconnect(reconnectDelay(failures++, this.retryAfter), this.lifetime.signal);

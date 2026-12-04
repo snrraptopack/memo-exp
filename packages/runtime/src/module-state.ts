@@ -126,3 +126,10 @@ function runAsModuleSetup(run: () => void): void {
     restoreComputation();
   }
 }
+/** Preserve the receiver when a namespace call reads a request-owned export. */
+export function namespaceReceiver(value: unknown, receiver: object): unknown {
+  if (typeof value !== 'function') {
+    return value;
+  }
+  return (...args: unknown[]) => Reflect.apply(value, receiver, args);
+}
