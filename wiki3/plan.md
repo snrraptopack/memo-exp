@@ -88,8 +88,20 @@ UI. Each design and fix has a row in `decisions.md`.
 - [x] What crosses is registered as values where it crosses (`foreign-crossings.ts`).
 - [x] Members of browser objects without a list (`hostMember`), spreads of iterables, proxies the
   program made.
-- [ ] A library that changes data on its own timer, socket or worker message: today the change
-  shows at the next boundary of the app's own code. Waiting on the user's choice of design.
+- [x] The app's own timers, microtasks, promises and async functions calling foreign code; fixed
+  a check consumed too early after an `await`.
+- [x] A sixth review: making a proxy and spreading an iterable now do exactly what the program
+  wrote; a proxy cycle is walked once.
+- [ ] **Paused by the user.** A library that changes data on its own timer, socket or worker
+  message: today the change shows at the next boundary of the app's own code. Only two ways to
+  notice sooner. (1) Wrap each way a library can schedule work (`setTimeout`, WebSocket,
+  `postMessage`, IndexedDB…): a list of browser APIs that breaks on the first one left out, and it
+  patches globals, so no. (2) Proposed: compare the registry once per animation frame, only while
+  something is registered (it is held weakly), skipping frames where the app's own code already
+  checked; browsers pause frames in background tabs. Cost: one shallow snapshot per registered
+  object per quiet frame, so it grows with what was handed to foreign code (a 10,000-row array to a
+  chart library). Measure on the VM first; if large data costs too much, run the check less often
+  when it is slow, at the price of a change taking a few frames to show.
 
 ## Measurements owed
 

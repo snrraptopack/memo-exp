@@ -964,22 +964,29 @@ function makeTouchable(value: unknown): void {
 }
 
 function walkTouchable(value: object): void {
-  reachable(value, (object) => {
+  // One walk, one record of what it has seen, even across a proxy's target: a target that reaches
+  // its proxy again is not walked again. What is handed is followed every time, and so is the
+  // target of a proxy that is handed.
+  const seen = new Set<object>();
+  const handed = new Set<object>([value]);
+  const visit: Visit = (object) => {
     // Before anything else reads it: even `instanceof` runs a proxy's `getPrototypeOf` trap.
     const target = proxyTargets.get(object);
     if (target !== undefined) {
-      walkTouchable(target);
+      if (handed.has(object)) handed.add(target);
+      reachable(target, visit, seen);
       return false;
     }
     if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return false;
-    if (object === value) {
+    if (handed.has(object)) {
       if (typeof object !== 'function' && !baselines.has(object)) register(object);
       return true;
     }
     if (typeof object === 'function' || baselines.has(object)) return false;
     register(object);
     return true;
-  });
+  };
+  reachable(value, visit, seen);
 }
 
 /**
@@ -1056,8 +1063,9 @@ function checkForeignIfDue(): void {
  */
 function checkTouchable(): void {
   if (comparing) return;
-  checkDue = false;
+  // Not inside a computation: the check stays due, for the next boundary or recovery to make.
   if (tracking() || isBuilding()) return;
+  checkDue = false;
   if (touchable.size === 0 && foreignSources.length === 0) return;
   comparing = true;
   let changed: Set<object>;
@@ -1104,17 +1112,33 @@ export function touchedByForeign<T>(value: T): T {
 
 /**
  * A spread argument handed to foreign code (`sdk(...items())`): what it hands is what the
- * iterable yields, not the iterable. Taken here, once, as the spread would take it at this point
- * of the call, each value registered, and given back as an array the spread then reads.
+ * iterable yields, not the iterable. The spread still iterates the iterable itself, once: this
+ * gives it an iterable whose iterator takes each step of the real one exactly as a spread would
+ * (`next` read once, then `done` and `value` read once each per step) and registers each value as
+ * the spread takes it. Nothing is read before the spread begins.
  */
-export function touchedSpread(iterable: Iterable<unknown>): unknown[] {
-  const values = [...iterable];
-  for (const value of values) makeTouchable(value);
-  return values;
+export function touchedSpread(iterable: unknown): Iterable<unknown> {
+  return {
+    [Symbol.iterator]() {
+      const iterator = (iterable as Iterable<unknown>)[Symbol.iterator]();
+      if (!isObject(iterator)) throw new TypeError('Result of the Symbol.iterator method is not an object');
+      const next = (iterator as Iterator<unknown>).next;
+      return {
+        next(): IteratorResult<unknown> {
+          const step = Reflect.apply(next, iterator, []) as IteratorResult<unknown>;
+          if (!isObject(step)) throw new TypeError(`Iterator result ${String(step)} is not an object`);
+          if (step.done) return { done: true, value: undefined };
+          const value = step.value;
+          makeTouchable(value);
+          return { done: false, value };
+        },
+      };
+    },
+  };
 }
 
 /**
- * Proxies the program made, and their targets (`madeProxy`). A walk never inspects such a proxy,
+ * Proxies the program made, and their targets (`constructedProxy`, `calledRevocable`). A walk never inspects such a proxy,
  * which would run its traps: it registers the target. That is enough: what foreign code does
  * through the proxy either reaches the target (a trap the handler does not define), where a check
  * finds it, or runs a trap the program wrote, which reports its own edits as compiled code does.
@@ -1122,17 +1146,35 @@ export function touchedSpread(iterable: Iterable<unknown>): unknown[] {
  */
 const proxyTargets = new WeakMap<object, object>();
 
-/** `new Proxy(target, handler)` in the program, remembering the target (`proxyTargets`). */
-export function madeProxy<T extends object>(target: T, handler: ProxyHandler<T>): T {
-  const proxy = new Proxy(target, handler);
-  proxyTargets.set(proxy, target);
-  return proxy;
+const NativeProxy = Proxy;
+const nativeRevocable = Proxy.revocable;
+
+/**
+ * `new Proxy(target, handler)` in the program, given the `Proxy` its code found, before its
+ * arguments, as `new` finds it. Constructed exactly so; when that is the language's own `Proxy`,
+ * the target is remembered (`proxyTargets`).
+ */
+export function constructedProxy(constructor: unknown, ...args: unknown[]): unknown {
+  const made = Reflect.construct(constructor as new (...args: unknown[]) => unknown, args) as object;
+  if (constructor === NativeProxy) proxyTargets.set(made, args[0] as object);
+  return made;
 }
 
-/** `Proxy.revocable(target, handler)` in the program, remembering the target. */
-export function madeRevocableProxy<T extends object>(target: T, handler: ProxyHandler<T>): { proxy: T; revoke: () => void } {
-  const made = Proxy.revocable(target, handler);
-  proxyTargets.set(made.proxy, target);
+/**
+ * The method a call names, read where the call reads it: before its arguments. `revocable` of
+ * `Proxy.revocable(…)` (`calledRevocable`).
+ */
+export function methodOf(receiver: unknown, key: PropertyKey): { receiver: unknown; method: unknown } {
+  return { receiver, method: (receiver as Record<PropertyKey, unknown>)[key] };
+}
+
+/**
+ * `Proxy.revocable(target, handler)` in the program: the method found before the arguments,
+ * called on what it was read from. When that is the language's own, the target is remembered.
+ */
+export function calledRevocable(found: { receiver: unknown; method: unknown }, ...args: unknown[]): unknown {
+  const made = Reflect.apply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
+  if (found.method === nativeRevocable) proxyTargets.set((made as { proxy: object }).proxy, args[0] as object);
   return made;
 }
 
@@ -1211,7 +1253,13 @@ export function observeMutation(
   foreign?: ForeignCode,
 ): Observation {
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
-  if (foreign === HANDED) checkTouchable();
+  if (foreign === HANDED) {
+    checkTouchable();
+    // Foreign code runs now, so this stretch of the app's code still ends with a check: the
+    // listener's end, or the recovery this observation queues. The check above settled what came
+    // before; it must not stand for what follows (after an `await`, nothing else would check).
+    checkDue = true;
+  }
   let activeReads = reads;
   let notifications = notify;
   let values: unknown[] = [];

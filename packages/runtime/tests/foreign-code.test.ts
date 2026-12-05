@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
+import { constructedProxy, mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -233,4 +233,18 @@ it('registering a value runs none of its code: no getter, no then', () => {
   touchedByForeign(thenable);
   touchedByForeign({ inner: thenable });
   expect(reads).toBe(0);
+});
+
+it('a proxy the program made, whose target reaches it again, is walked once', () => {
+  // A sixth review, 2026-12-05: following a proxy's target began a walk of its own, which forgot
+  // what it had seen, so a target reaching its proxy was walked until the stack ran out.
+  let traps = 0;
+  const underlying: Record<string, unknown> = {};
+  const target = new Proxy(underlying, { ownKeys(object) { traps++; return Reflect.ownKeys(object); } });
+  const proxy = constructedProxy(Proxy, target, {});
+  underlying.self = proxy;
+  application(() => {
+    touchedByForeign(proxy);
+  });
+  expect(traps).toBeLessThanOrEqual(2);
 });

@@ -58,6 +58,13 @@ Branch `architecture/write-barriers`, from `3b92329`.
   program made registers its target. 6 cases failing at `d2401d60`; the generator hands through
   `document` and spreads. Cases 976, runtime 259, generators at 200, the twelve review cases pass,
   the application benchmark compiles byte-identically, root stages as before.
+- **Timers and async code with foreign code**: the app's own timers, microtasks and promises
+  worked; after an `await`, a change foreign code made did not show (a check consumed too early).
+  Fixed in the runtime; 18 cases, 6 failing at `3c11a3fc`. The frame check for a library's own
+  timer is paused at the user's direction (`plan.md`).
+- **A sixth review** (`decisions.md`): the proxy construction and the spread wrapper had replaced
+  the program's own operations, and a proxy cycle defeated the walk's record of what it had seen.
+  Fixed; 4 cases and a runtime test failing at `3c11a3fc`, 4 more guarding the other crossings.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 

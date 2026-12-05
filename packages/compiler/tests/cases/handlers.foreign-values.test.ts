@@ -630,3 +630,236 @@ behaves("foreign crossings: registering a proxy the program made runs none of it
   steps: goThenTick,
   check: counts('0:-1', '0:0', '0:0', '1:0'),
 });
+
+// A sixth review, 2026-12-05: making a proxy and spreading an iterable must do exactly what the
+// program wrote. The callee is found before the arguments run, so an argument that replaces it
+// changes nothing; a spread iterates its iterable once, itself.
+const whichCall = (made: string) => `
+  ${library}
+  export function App() {
+    const item = { count: 0 };
+    const state = { which: 0 };
+    return (
+      <main>
+        <p>{state.which}</p>
+        <button onClick={() => { ${made} }}>go</button>
+      </main>
+    );
+  }`;
+
+behaves('foreign crossings: Proxy.revocable is the one found before its arguments run', {
+  source: whichCall(`const original = Proxy.revocable;
+    const made = Proxy.revocable(item, (Proxy.revocable = () => ({ proxy: item, revoke() {}, replaced: true }), {}));
+    Proxy.revocable = original;
+    state.which = made.replaced === true ? 2 : 1;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign crossings: new Proxy constructs the Proxy found before its arguments run', {
+  source: whichCall(`const original = globalThis.Proxy;
+    const made = new Proxy(item, (globalThis.Proxy = function () { return { replaced: true }; }, {}));
+    globalThis.Proxy = original;
+    state.which = made.replaced === true ? 2 : 1;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign crossings: a spread iterates its generator once, and not through an array', {
+  source: whichCall(`const echo = new Function('value', 'return value;');
+    const original = Array.prototype[Symbol.iterator];
+    const one = { id: 1 };
+    // After yielding, the generator changes how an array holding just what it yielded iterates.
+    const changed = new Function('original', 'one', 'return function () { return this.length === 1 && this[0] === one ? original.call([{ id: 2 }]) : original.call(this); };')(original, one);
+    function* items() { yield one; Array.prototype[Symbol.iterator] = changed; }
+    const got = echo(...items());
+    Array.prototype[Symbol.iterator] = original;
+    state.which = got.id;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign crossings: a spread reads each step of its iterator once', {
+  source: whichCall(`const echo = new Function('a', 'b', 'return [a, b];');
+    let reads = 0;
+    const iterable = { [Symbol.iterator]() { let n = 0; return { next() { n++; return { get done() { reads++; return n > 2; }, get value() { reads++; return { n }; } }; } }; } };
+    const got = echo(...iterable);
+    state.which = reads * 10 + got[1].n;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '52'),
+});
+
+// The other kinds of crossing, checked for the same mistake: each only wraps a value.
+const auditPage = (go: string) => `
+  ${library}
+  const calls = { traps: 0 };
+  export function App() {
+    const item = { count: 0 };
+    const state = { which: 0 };
+    return (
+      <main>
+        <p>{item.count}:{state.which}</p>
+        <button id="go" onClick={() => { ${go} }}>go</button>
+        <button id="tick" onClick={() => { lib.tick(); }}>tick</button>
+      </main>
+    );
+  }`;
+
+behaves('foreign crossings: destructuring into a member of a foreign object', {
+  source: auditPage(`const holder = new Function('return {}')(); ({ a: holder.slot } = { a: item }); state.which = holder.slot === item ? 1 : 2;`),
+  steps: [{ click: '#go' }],
+  check: counts('0:0', '0:1'),
+});
+behaves('foreign crossings: a proxy made right in a foreign call runs none of its traps', {
+  source: auditPage(`lib.remember(new Proxy(item, { ownKeys(target) { calls.traps++; return Reflect.ownKeys(target); } })); state.which = calls.traps;`),
+  steps: [{ click: '#go' }, { click: '#tick' }],
+  check: counts('0:0', '0:0', '1:0'),
+});
+behaves('foreign crossings: a revocable proxy made right in a foreign call runs none of its traps', {
+  source: auditPage(`lib.remember(Proxy.revocable(item, { ownKeys(target) { calls.traps++; return Reflect.ownKeys(target); } }).proxy); state.which = calls.traps;`),
+  steps: [{ click: '#go' }, { click: '#tick' }],
+  check: counts('0:0', '0:0', '1:0'),
+});
+behaves('foreign crossings: a proxy through window', {
+  source: auditPage(`lib.remember(new window.Proxy(item, { ownKeys(target) { calls.traps++; return Reflect.ownKeys(target); } })); state.which = calls.traps;`),
+  steps: [{ click: '#go' }, { click: '#tick' }],
+  check: counts('0:0', '0:0', '1:0'),
+});
+
+// The app's own timers, microtasks, promises and async functions calling foreign code. After an
+// `await` the app's code runs a stretch of its own, which ends with a check of what foreign code
+// changed; the check a foreign call makes before it runs must not stand for that one (six of these
+// failed at `3c11a3fc`).
+const timerLibrary = `const lib = new Function(\`
+  let kept = null;
+  return {
+    remember(value) { kept = value; },
+    tick() { if (kept !== null) kept.count++; },
+  };
+\`)();`;
+
+const timerPage = (go: string, prelude = '') => `
+  ${timerLibrary}
+  ${prelude}
+  export function App() {
+    const item = { count: 0 };
+    return (
+      <main>
+        <p>{item.count}</p>
+        <button id="go" onClick={() => { ${go} }}>go</button>
+      </main>
+    );
+  }`;
+
+const goThenWait = [{ click: '#go' }, { advance: 20 }];
+
+behaves('timers: the app writes state in its own setTimeout', {
+  source: timerPage('setTimeout(() => { item.count = 5; }, 10);'),
+  steps: goThenWait,
+  check: counts('0', '0', '5'),
+});
+
+behaves('timers: the app calls a library from its own setTimeout', {
+  source: timerPage('lib.remember(item); setTimeout(() => { lib.tick(); }, 10);'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: the app hands a value to a library inside its setTimeout', {
+  source: timerPage('setTimeout(() => { lib.remember(item); lib.tick(); }, 10);'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: a named function in a variable passed to setTimeout', {
+  source: timerPage('const later = () => { lib.tick(); }; lib.remember(item); setTimeout(later, 10);'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: a module function passed to setTimeout through window', {
+  source: timerPage('lib.remember(item); window.setTimeout(bump, 10);', 'function bump() { lib.tick(); }'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: setInterval calls a library each time', {
+  source: timerPage('lib.remember(item); setInterval(() => { lib.tick(); }, 10);'),
+  steps: [{ click: '#go' }, { advance: 10 }, { advance: 10 }],
+  check: counts('0', '0', '1', '2'),
+});
+
+behaves('timers: queueMicrotask calls a library', {
+  source: timerPage('lib.remember(item); queueMicrotask(() => { lib.tick(); });'),
+  steps: [{ click: '#go' }, { advance: 1 }],
+  check: counts('0', '1', '1'),
+});
+
+behaves('timers: a promise callback calls a library', {
+  source: timerPage('lib.remember(item); Promise.resolve().then(() => { lib.tick(); });'),
+  steps: [{ click: '#go' }, { advance: 1 }],
+  check: counts('0', '1', '1'),
+});
+
+behaves('timers: an async handler calls a library after a timer promise', {
+  source: timerPage('lib.remember(item); void (async () => { await new Promise((r) => setTimeout(r, 10)); lib.tick(); })();'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: addEventListener on a non-element target calls a library', {
+  source: timerPage("lib.remember(item); const target = new EventTarget(); target.addEventListener('x', () => { lib.tick(); }); setTimeout(() => target.dispatchEvent(new Event('x')), 10);"),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: requestAnimationFrame calls a library', {
+  source: timerPage('lib.remember(item); requestAnimationFrame(() => { lib.tick(); });'),
+  steps: [{ click: '#go' }, { advance: 50 }],
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: an async handler awaits a timer, then calls a library', {
+  source: timerPage('', '').replace('onClick={() => {  }}', 'onClick={async () => { lib.remember(item); await new Promise((r) => setTimeout(r, 10)); lib.tick(); }}'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: an async module function awaits a timer, then calls a library', {
+  source: timerPage('lib.remember(item); void later();', 'async function later() { await new Promise((r) => setTimeout(r, 10)); lib.tick(); }'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: an async handler awaits a timer, then writes state', {
+  source: timerPage('', '').replace('onClick={() => {  }}', 'onClick={async () => { await new Promise((r) => setTimeout(r, 10)); item.count = 7; }}'),
+  steps: goThenWait,
+  check: counts('0', '0', '7'),
+});
+
+const asyncTimerPage = (body: string, prelude = '') =>
+  timerPage('', prelude).replace('onClick={() => {  }}', `onClick={async () => { lib.remember(item); await new Promise((r) => setTimeout(r, 10)); ${body} }}`);
+
+behaves('timers: after an await, a library call whose result is kept', {
+  source: asyncTimerPage('const result = lib.tick(); void result;'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: after an await, a helper that calls the library', {
+  source: asyncTimerPage('helper();', 'function helper() { lib.tick(); }'),
+  steps: goThenWait,
+  check: counts('0', '0', '1'),
+});
+
+behaves('timers: after two awaits, the library is called between and after', {
+  source: asyncTimerPage('lib.tick(); await new Promise((r) => setTimeout(r, 5)); lib.tick();'),
+  steps: [{ click: '#go' }, { advance: 10 }, { advance: 10 }],
+  check: counts('0', '0', '1', '2'),
+});
+
+behaves('timers: after an await, a library call then a state write', {
+  source: asyncTimerPage('lib.tick(); item.count += 10;'),
+  steps: goThenWait,
+  check: counts('0', '0', '11'),
+});

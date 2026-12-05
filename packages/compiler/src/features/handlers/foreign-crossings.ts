@@ -73,12 +73,26 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
     enter: (node) => {
       if (is.CallExpression(node) || is.NewExpression(node)) {
         // A proxy the program makes: its target is remembered, so registering the proxy never
-        // runs its traps (`runtime`, `madeProxy`). Same arguments, same order, same result.
+        // runs its traps (`runtime`, `constructedProxy`). The runtime makes it with what the
+        // program's own code found, in the order it finds it: the callee (`Proxy`, or the method
+        // `revocable`, read from what it is read from) before the arguments, each argument as
+        // written, spreads included. It remembers the target only when what was found is the
+        // language's own.
         const made = proxyConstruction(module, node);
         if (made !== null) {
-          crossings.push(() => set(node, expression(`$$runtime.${made}($$target, $$handler)`, {
-            runtime, target: node.arguments[0]!, handler: node.arguments[1]!,
-          })));
+          crossings.push(() => {
+            const callee = unwrapExpression(node.callee);
+            const first = made === 'construct'
+              ? node.callee
+              : expression('$$runtime.methodOf($$object, "revocable")', {
+                runtime, object: (callee as Extract<Node, { type: 'MemberExpression' }>).object,
+              });
+            set(node, b.CallExpression({
+              callee: expression(`$$runtime.${made === 'construct' ? 'constructedProxy' : 'calledRevocable'}`, { runtime }) as never,
+              arguments: [first as never, ...node.arguments],
+              optional: false,
+            }) as Node);
+          });
           return;
         }
         // An observation copies its call itself, and wraps it there (`observedCrossing`).
@@ -224,17 +238,20 @@ export function observedCrossing(
 }
 
 /**
- * `new Proxy(target, handler)` or `Proxy.revocable(target, handler)`, with the language's own
- * `Proxy` (no binding of the program's named so) and two plain arguments: the runtime function
- * that makes it the same way. Anything else is an ordinary call.
+ * `new Proxy(…)` or `Proxy.revocable(…)`, with `Proxy` named as the host's (bare, or through the
+ * global object), not optional. Only a filter: the runtime checks that what the code found is the
+ * language's own `Proxy` before it remembers a target.
  */
-function proxyConstruction(module: Module, call: Call): 'madeProxy' | 'madeRevocableProxy' | null {
-  if (call.arguments.length !== 2 || call.arguments.some((argument) => is.SpreadElement(argument))) return null;
+function proxyConstruction(module: Module, call: Call): 'construct' | 'revocable' | null {
   const callee = unwrapExpression(call.callee);
-  const proxy = (node: Node) => is.Identifier(node) && node.name === 'Proxy' && module.referenceOf(node)?.binding === null;
-  if (is.NewExpression(call) && proxy(callee)) return 'madeProxy';
-  if (is.CallExpression(call) && is.MemberExpression(callee) && !callee.computed && proxy(unwrapExpression(callee.object))
-    && is.Identifier(callee.property) && callee.property.name === 'revocable') return 'madeRevocableProxy';
+  const proxy = (node: Node) => {
+    const steps = hostSteps(module, node);
+    return steps !== null && steps.length === 1 && steps[0] === 'Proxy';
+  };
+  if (is.NewExpression(call)) return proxy(callee) ? 'construct' : null;
+  if (call.optional || chainOf(module, call) !== undefined) return null;
+  if (is.MemberExpression(callee) && !callee.computed && !callee.optional && is.Identifier(callee.property)
+    && callee.property.name === 'revocable' && proxy(callee.object)) return 'revocable';
   return null;
 }
 

@@ -637,7 +637,12 @@ go.
   there. At each boundary of the app's own code the registry compares them and reports only what
   changed, as an edit would be, in every live application runtime; what a changed object holds now
   is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
-  `await` and after it resumes, and the recovery microtask after one that threw. An edit through a
+  `await` and after it resumes, and the recovery microtask after one that threw. After a resume the
+  app's code runs a stretch no listener closes, so the recovery microtask the resume queues makes
+  its check. A foreign call compares the registry before it runs, so a child stored since is
+  touchable first, and then leaves the check due again: it settled what came before the call, not
+  what the call does. A check asked for inside a computation stays due rather than being dropped
+  (2026-12-05, the timer cases in `handlers.foreign-values.test.ts`). An edit through a
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
   (`editTouchable`). Code the check runs while it reads (a proxy's trap) begins no boundary: one did,
   and each check scheduled the next forever (2026-12-05, `foreign-code.test.ts`).
@@ -677,13 +682,23 @@ go.
   which no binding of the module shadows. A name only called is not watched.
 - **What registration runs**: the walk reads descriptors, never a getter, and a promise is not
   followed (a `then` would mark its rejection handled); what it resolves to crosses where the
-  program awaits it. A proxy the program made (`new Proxy`, `Proxy.revocable`) is never inspected:
-  its target is registered instead (`madeProxy`), since what foreign code does through it reaches
-  the target or runs a trap the program wrote, which reports its own edits. A proxy foreign code
-  made is inspected like any object, so its `ownKeys`, `getOwnPropertyDescriptor` and
+  program awaits it. A proxy the program made (`new Proxy`, `Proxy.revocable`, also through the
+  global object) is never inspected: its target is registered instead, since what foreign code does
+  through it reaches the target or runs a trap the program wrote, which reports its own edits. To
+  know the target, the runtime makes the proxy (`constructedProxy`, `calledRevocable`) from exactly
+  what the program's code found, in its order: the callee, or the method read from its object
+  (`methodOf`), before the arguments, which are passed as written. It remembers the target only
+  when what was found is the language's own `Proxy`. One walk keeps one record of what it has
+  seen, across a proxy's target too: a target that reaches its proxy is walked once. A proxy
+  foreign code made is inspected like any object, so its `ownKeys`, `getOwnPropertyDescriptor` and
   `getPrototypeOf` traps run when it is registered and at each check while it is touchable:
-  reading it cannot be done otherwise. A spread argument hands what its iterable yields, which is
-  registered as the spread takes it (`touchedSpread`). A destructuring of a foreign value takes the
+  reading it cannot be done otherwise. A spread argument hands what its iterable yields: the spread
+  still iterates the iterable itself, once, through an iterator that takes each of its steps as a
+  spread does and registers each value as the spread takes it (`touchedSpread`). Two of these
+  first replaced the program's own operation (the proxy's construction found `Proxy` after the
+  arguments; the spread read the iterable into an array and spread that), a sixth review,
+  2026-12-05: a crossing may watch what the program's operation produces, never do it differently.
+  A destructuring of a foreign value takes the
   value whole; what a getter gave a name is registered after the binding where no emitter owns the
   declaration (a plain function's, or the module's at its end), not in a component's body.
 - **Hidden reads**: as above, "State a package keeps".
