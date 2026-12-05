@@ -33,7 +33,7 @@ import { containsJsx } from '../../core/plan/template';
 import type { Names } from '../../core/emit/names';
 import type { Module } from '../../core/syntax';
 import {
-  foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, inForeignProgram, mayBeForeign,
+  foreignGlobal, foreignGlobalMember, handsToForeign, hostPath, hostSteps, inForeignProgram, mayBeForeign,
   mayRunForeignCode, outerParent, programFunctionOf, unwrapExpression,
 } from './foreign-values';
 
@@ -61,6 +61,7 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   let replacements!: Map<Node, Node>;
   let trailing!: Statement[];
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
+  const spreadTouched = (value: Node): Node => expression('$$runtime.touchedSpread($$value)', { runtime, value });
   const set = (node: Node, value: Node) => {
     if (!replacements.has(node)) replacements.set(node, value);
   };
@@ -71,6 +72,15 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   walk(module.program, {
     enter: (node) => {
       if (is.CallExpression(node) || is.NewExpression(node)) {
+        // A proxy the program makes: its target is remembered, so registering the proxy never
+        // runs its traps (`runtime`, `madeProxy`). Same arguments, same order, same result.
+        const made = proxyConstruction(module, node);
+        if (made !== null) {
+          crossings.push(() => set(node, expression(`$$runtime.${made}($$target, $$handler)`, {
+            runtime, target: node.arguments[0]!, handler: node.arguments[1]!,
+          })));
+          return;
+        }
         // An observation copies its call itself, and wraps it there (`observedCrossing`).
         if (observed.has(node)) return;
         const out = handsToForeign(module, node) || hostGivenForeign(module, node);
@@ -88,7 +98,12 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
         crossings.push(() => {
           // Each handed value is wrapped where it stands, never the call: another emitter may
           // replace the call (a list's, a source's), and must still find its own nodes.
-          if (out) for (const value of handedValues(module, node, handsToForeign(module, node))) set(value, touched(value));
+          // A spread hands what its iterable yields, which `touchedSpread` registers as it takes it.
+          if (out) {
+            for (const { node: value, spread } of handedValues(module, node, handsToForeign(module, node))) {
+              set(value, spread ? spreadTouched(value) : touched(value));
+            }
+          }
           if (!back) return;
           const chain = chainOf(module, node);
           // `lib?.make()`: the chain is the value, which may stop before the call.
@@ -148,14 +163,25 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
       if (is.VariableDeclaration(node)) {
         const parent = module.parentOf(node);
         if ((is.ForOfStatement(parent) || is.ForInStatement(parent)) && parent.left === node) return;
-        const bound = node.declarations
-          .filter((declarator) => !is.Identifier(declarator.id) && declarator.init !== null && mayBeForeign(module, declarator.init))
-          .flatMap((declarator) => patternNames(declarator.id));
+        const destructured = node.declarations
+          .filter((declarator) => !is.Identifier(declarator.id) && declarator.init !== null && mayBeForeign(module, declarator.init));
+        const bound = destructured.flatMap((declarator) => patternNames(declarator.id));
         if (bound.length === 0) return;
-        if (is.ExportNamedDeclaration(parent)) {
+        // The value destructured is taken whole, wherever the declaration stands; what it reaches
+        // through data properties is then touchable. What a getter gave a name is registered after
+        // the binding, where that cannot disturb another emitter: at the module's end for the
+        // module's own declarations (shared state rewrites those), not at all in a component's
+        // body (its emitter owns each declaration, and its views of the name read it again),
+        // and by one more declarator elsewhere.
+        crossings.push(() => {
+          for (const declarator of destructured) set(declarator.init!, touched(declarator.init!));
+        });
+        const fn = enclosingFunction(module, node);
+        if (fn === null) {
           crossings.push(() => trailing.push(register(runtime, bound)));
           return;
         }
+        if (containsJsx(fn)) return;
         crossings.push(() => {
           const declarator = b.VariableDeclarator({
             id: b.Identifier({ name: names.fresh('_touched') }),
@@ -192,8 +218,32 @@ export function observedCrossing(
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   const hands = handsToForeign(module, call);
   const out = hands || hostGivenForeign(module, call);
-  const handed = out ? withHandedArguments(module, call, hands, touched, copied) : copied;
+  const spreadTouched = (value: Node): Node => expression('$$runtime.touchedSpread($$value)', { runtime, value });
+  const handed = out ? withHandedArguments(module, call, hands, touched, copied, spreadTouched) : copied;
   return { call: handed, back: !hands && valueUsed(module, call) && givesForeign(module, call) };
+}
+
+/**
+ * `new Proxy(target, handler)` or `Proxy.revocable(target, handler)`, with the language's own
+ * `Proxy` (no binding of the program's named so) and two plain arguments: the runtime function
+ * that makes it the same way. Anything else is an ordinary call.
+ */
+function proxyConstruction(module: Module, call: Call): 'madeProxy' | 'madeRevocableProxy' | null {
+  if (call.arguments.length !== 2 || call.arguments.some((argument) => is.SpreadElement(argument))) return null;
+  const callee = unwrapExpression(call.callee);
+  const proxy = (node: Node) => is.Identifier(node) && node.name === 'Proxy' && module.referenceOf(node)?.binding === null;
+  if (is.NewExpression(call) && proxy(callee)) return 'madeProxy';
+  if (is.CallExpression(call) && is.MemberExpression(callee) && !callee.computed && proxy(unwrapExpression(callee.object))
+    && is.Identifier(callee.property) && callee.property.name === 'revocable') return 'madeRevocableProxy';
+  return null;
+}
+
+/** The function a node is in, or null at a module's top level. */
+function enclosingFunction(module: Module, node: Node): Node | null {
+  for (let parent = module.parentOf(node); parent !== null; parent = module.parentOf(parent)) {
+    if (is.Function(parent)) return parent;
+  }
+  return null;
 }
 
 /** `touchedAfter(void 0, a, b);` */
@@ -214,13 +264,14 @@ function prepend(body: Node, first: Statement): Node {
  */
 function withHandedArguments(
   module: Module, call: Call, receiver: boolean, touched: (value: Node) => Node, into: Node = call,
+  spreadTouched: (value: Node) => Node = touched,
 ): Node {
   // Decided on the authored call; built on `into`, a copy of it where an observation made one.
   const copied = into as Call;
   const args = copied.arguments.map((argument, index) => {
     const authored = call.arguments[index]!;
     if (is.SpreadElement(argument) && is.SpreadElement(authored)) {
-      return crossingValue(module, authored.argument) ? { ...argument, argument: touched(argument.argument) } : argument;
+      return crossingValue(module, authored.argument) ? { ...argument, argument: spreadTouched(argument.argument) } : argument;
     }
     return crossingValue(module, authored) ? touched(argument) : argument;
   });
@@ -240,16 +291,19 @@ function withHandedArguments(
  * iterable), and with `receiver` the object a method is called on, as `withHandedArguments`
  * decides them.
  */
-function handedValues(module: Module, call: Call, receiver: boolean): Node[] {
-  const values: Node[] = [];
+function handedValues(module: Module, call: Call, receiver: boolean): { node: Node; spread: boolean }[] {
+  const values: { node: Node; spread: boolean }[] = [];
   for (const argument of call.arguments) {
-    const value = is.SpreadElement(argument) ? argument.argument : argument;
-    if (crossingValue(module, value)) values.push(value);
+    if (is.SpreadElement(argument)) {
+      if (crossingValue(module, argument.argument)) values.push({ node: argument.argument, spread: true });
+    } else if (crossingValue(module, argument)) {
+      values.push({ node: argument, spread: false });
+    }
   }
   const target = unwrapExpression(call.callee);
   if (receiver && is.MemberExpression(target) && !is.Super(target.object) && chainOf(module, call) === undefined
     && !target.optional && crossingValue(module, target.object) && !mayBeForeign(module, target.object)) {
-    values.push(target.object);
+    values.push({ node: target.object, spread: false });
   }
   return values;
 }
@@ -305,6 +359,9 @@ function foreignGlobalRead(module: Module, identifier: Extract<Node, { type: 'Id
 function setsForeign(module: Module, target: Node): boolean {
   if (is.MemberExpression(target)) {
     if (mayBeForeign(module, target.object)) return true;
+    // `document.app = state`: a browser object, which other code can read.
+    const path = hostSteps(module, target);
+    if (path !== null && path.length >= 2) return true;
     // `window.app = state`, `globalThis.app = state`: a global, unless a host defines it.
     const object = unwrapExpression(target.object);
     return is.Identifier(object) && ['globalThis', 'window', 'self'].includes(object.name)

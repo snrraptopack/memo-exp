@@ -965,6 +965,12 @@ function makeTouchable(value: unknown): void {
 
 function walkTouchable(value: object): void {
   reachable(value, (object) => {
+    // Before anything else reads it: even `instanceof` runs a proxy's `getPrototypeOf` trap.
+    const target = proxyTargets.get(object);
+    if (target !== undefined) {
+      walkTouchable(target);
+      return false;
+    }
     if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return false;
     if (object === value) {
       if (typeof object !== 'function' && !baselines.has(object)) register(object);
@@ -1094,6 +1100,40 @@ function changedTouchable(): Set<object> {
 export function touchedByForeign<T>(value: T): T {
   makeTouchable(value);
   return value;
+}
+
+/**
+ * A spread argument handed to foreign code (`sdk(...items())`): what it hands is what the
+ * iterable yields, not the iterable. Taken here, once, as the spread would take it at this point
+ * of the call, each value registered, and given back as an array the spread then reads.
+ */
+export function touchedSpread(iterable: Iterable<unknown>): unknown[] {
+  const values = [...iterable];
+  for (const value of values) makeTouchable(value);
+  return values;
+}
+
+/**
+ * Proxies the program made, and their targets (`madeProxy`). A walk never inspects such a proxy,
+ * which would run its traps: it registers the target. That is enough: what foreign code does
+ * through the proxy either reaches the target (a trap the handler does not define), where a check
+ * finds it, or runs a trap the program wrote, which reports its own edits as compiled code does.
+ * A proxy foreign code made is inspected like any object, so its traps run, as reading it must.
+ */
+const proxyTargets = new WeakMap<object, object>();
+
+/** `new Proxy(target, handler)` in the program, remembering the target (`proxyTargets`). */
+export function madeProxy<T extends object>(target: T, handler: ProxyHandler<T>): T {
+  const proxy = new Proxy(target, handler);
+  proxyTargets.set(proxy, target);
+  return proxy;
+}
+
+/** `Proxy.revocable(target, handler)` in the program, remembering the target. */
+export function madeRevocableProxy<T extends object>(target: T, handler: ProxyHandler<T>): { proxy: T; revoke: () => void } {
+  const made = Proxy.revocable(target, handler);
+  proxyTargets.set(made.proxy, target);
+  return made;
 }
 
 /** `value`, after what `more` reads became touchable: names a destructuring just bound. */

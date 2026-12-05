@@ -123,7 +123,13 @@ function frameworkMade(binding: Binding): boolean {
 export function mayBeForeign(module: Module, expression: Node): boolean {
   if (is.Identifier(expression)) return foreignName(module, expression);
   if (is.MemberExpression(expression)) {
-    return mayBeForeign(module, expression.object) || foreignGlobalMember(module, expression);
+    if (mayBeForeign(module, expression.object) || foreignGlobalMember(module, expression)) return true;
+    // `document.sdk`: what the program put there, or unknown (`hostMember`).
+    const path = hostSteps(module, expression);
+    if (path === null || path.length < 2) return false;
+    const held = hostMember(module, path);
+    if (held === 'host') return false;
+    return held === 'unknown' || held.some((write) => mayBeForeign(write.module, write.value));
   }
   if (is.CallExpression(expression) || is.NewExpression(expression)) {
     if (expression.arguments.some((argument) => mayBeForeign(module, argument))) return true;
@@ -295,6 +301,8 @@ export function markForeignProgram(modules: readonly Module[], apart: (module: M
     return sources.imports.length > 0 || sources.globals.length > 0 || sources.codeFromText;
   });
   for (const module of modules) foreignPrograms.set(module, any);
+  const facts = hostFactsOf(modules.filter((module) => !apart(module)));
+  for (const module of modules) programHostFacts.set(module, facts);
 }
 
 /**
@@ -529,21 +537,156 @@ function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpr
  * defines, and so does `window['sdk']`. A path through a computed name it cannot read is no host's.
  */
 export function hostPath(module: Module, expression: Node): boolean {
+  const path = hostSteps(module, expression);
+  return path !== null && hostMember(module, path) === 'host';
+}
+
+/**
+ * The path a member read names from a host global, after the global object (`window.document.sdk`
+ * is `['document', 'sdk']`), or null when it starts elsewhere: a binding, a global no host defines,
+ * the global object itself. A computed name it cannot read ends the path with `'*'`.
+ */
+export function hostSteps(module: Module, expression: Node): string[] | null {
   const steps: Extract<Node, { type: 'MemberExpression' }>[] = [];
   let current = unwrapExpression(expression);
   while (is.MemberExpression(current)) {
     steps.unshift(current);
     current = unwrapExpression(current.object);
   }
-  if (!is.Identifier(current) || module.referenceOf(current)?.binding !== null) return false;
+  if (!is.Identifier(current) || module.referenceOf(current)?.binding !== null) return null;
   let name = current.name;
-  for (const step of steps) {
-    if (!GLOBAL_OBJECTS.has(name)) break;
-    const property = memberName(step);
-    if (property === null) return false;
+  let index = 0;
+  while (GLOBAL_OBJECTS.has(name) && index < steps.length) {
+    const property = memberName(steps[index]!);
+    if (property === null) return null;
     name = property;
+    index++;
   }
-  return isHostGlobal(name);
+  if (GLOBAL_OBJECTS.has(name) || !isHostGlobal(name)) return null;
+  const path = [name];
+  for (; index < steps.length; index++) {
+    const property = memberName(steps[index]!);
+    path.push(property ?? '*');
+    if (property === null) break;
+  }
+  return path;
+}
+
+/**
+ * What a host path holds, by what the program does with it. No list of what browsers define is
+ * kept: a member is the browser's (`'host'`) unless the program writes it (then it holds what was
+ * written, from every module), lets the object it belongs to escape (`const d = document`, a call
+ * given `document.body`), or runs code from text, which can attach anything unseen; those two are
+ * `'unknown'`, and get the general handling. The global itself (`document`) is decided as a global.
+ * The one assumption: code the compiler never sees at all (a `<script>` tag) defines globals, on
+ * the global object, rather than members of other browser objects.
+ */
+function hostMember(module: Module, path: readonly string[]): 'host' | 'unknown' | readonly HostWrite[] {
+  if (path.length === 1) return 'host';
+  const facts = programHostFacts.get(module) ?? hostFactsOf([module]);
+  if (facts.codeFromText || facts.globalObjectEscapes || path.includes('*')) return 'unknown';
+  for (let length = 1; length <= path.length; length++) {
+    if (facts.escaped.has(path.slice(0, length).join('.'))) return 'unknown';
+  }
+  for (let length = path.length; length >= 2; length--) {
+    const written = facts.writes.get(path.slice(0, length).join('.'));
+    if (written !== undefined) return written;
+  }
+  return 'host';
+}
+
+/** A write the program makes to a host path, and the module it is in. */
+interface HostWrite {
+  readonly module: Module;
+  readonly value: Node;
+}
+
+/** What a program does with host paths (`hostMember`), from all its modules. */
+interface HostFacts {
+  readonly codeFromText: boolean;
+  /** `foo(window)`: anything may be attached to the global object. */
+  readonly globalObjectEscapes: boolean;
+  readonly escaped: Set<string>;
+  readonly writes: Map<string, HostWrite[]>;
+}
+
+const programHostFacts = new WeakMap<Module, HostFacts>();
+
+function hostFactsOf(modules: readonly Module[]): HostFacts {
+  const facts: HostFacts = { codeFromText: false, globalObjectEscapes: false, escaped: new Set(), writes: new Map() };
+  let globalObjectEscapes = false;
+  let codeFromText = false;
+  for (const module of modules) {
+    if (runsCodeFromText(module)) codeFromText = true;
+    walk(module.program, {
+      enter: (node) => {
+        if (!is.MemberExpression(node) && !is.Identifier(node)) return;
+        const parent = outerParent(module, node);
+        // The outermost link of a path: its links are its own.
+        if (parent !== null && is.MemberExpression(parent) && unwrapExpression(parent.object) === node) return;
+        if (is.Identifier(node)) {
+          const reference = module.referenceOf(node);
+          if (reference === null || reference.binding !== null || reference.inTypePosition) return;
+          if (GLOBAL_OBJECTS.has(node.name)) {
+            if (escapes(module, node, parent)) globalObjectEscapes = true;
+            return;
+          }
+        }
+        const path = hostSteps(module, node);
+        if (path === null) return;
+        if (parent !== null && is.AssignmentExpression(parent) && parent.left === node) {
+          if (path.length < 2) return;
+          const star = path.indexOf('*');
+          if (star !== -1) facts.escaped.add(path.slice(0, star).join('.'));
+          else {
+            const key = path.join('.');
+            facts.writes.set(key, [...facts.writes.get(key) ?? [], { module, value: parent.right }]);
+          }
+          return;
+        }
+        if (escapes(module, node, parent)) facts.escaped.add(path.filter((step) => step !== '*').join('.'));
+      },
+    });
+  }
+  return { ...facts, codeFromText, globalObjectEscapes };
+}
+
+/** Whether a module names `eval` or `Function`, by name or through the global object. */
+function runsCodeFromText(module: Module): boolean {
+  for (const reference of unresolvedReferences(module)) {
+    if (!reference.inTypePosition && CODE_FROM_TEXT.has(reference.name)) return true;
+  }
+  let found = false;
+  walk(module.program, {
+    enter: (node, ctx) => {
+      if (!is.MemberExpression(node)) return;
+      const object = unwrapExpression(node.object);
+      const name = memberName(node);
+      if (is.Identifier(object) && GLOBAL_OBJECTS.has(object.name) && module.referenceOf(object)?.binding === null
+        && name !== null && CODE_FROM_TEXT.has(name)) {
+        found = true;
+        ctx.stop();
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * Whether a host path is used as a value something else may keep: anything but the object of a
+ * member, a callee, an assignment's target, or the operand of `typeof`, `delete` or `void`.
+ */
+function escapes(module: Module, node: Node, parent: Node | null): boolean {
+  if (parent === null || is.ExpressionStatement(parent)) return false;
+  if ((is.CallExpression(parent) || is.NewExpression(parent)) && unwrapExpression(parent.callee) === node) return false;
+  if (is.TaggedTemplateExpression(parent) && parent.tag === node) return false;
+  if (is.AssignmentExpression(parent) && parent.left === node) return false;
+  if (is.UnaryExpression(parent) && ['typeof', 'delete', 'void'].includes(parent.operator)) return false;
+  if (is.UpdateExpression(parent)) return false;
+  // A comparison or a test reads it, and keeps nothing.
+  if (is.BinaryExpression(parent) || is.IfStatement(parent) || is.ConditionalExpression(parent) && parent.test === node) return false;
+  if (is.LogicalExpression(parent) && is.ExpressionStatement(outerParent(module, parent))) return false;
+  return true;
 }
 
 /** A member's name when the code spells it: `a.b`, `a['b']`. */

@@ -55,7 +55,8 @@ export function printProgram(program: Program, mode: SourceMode = 'loading'): Ca
   if (program.foreign === true) {
     // Set when the app mounts, not when its module loads: the reference's module and the
     // compiled one may both be loaded before either runs, and each must reach its own library.
-    lines.push('  const seen = lib.count();', '  const held = { value: null };', '  lib.onChange(() => {});', '  globalThis.libSdk = lib;');
+    lines.push('  const seen = lib.count();', '  const held = { value: null };', '  lib.onChange(() => {});', '  globalThis.libSdk = lib;',
+      '  document.libSdk = lib;');
   }
 
   const scope: Scope = {
@@ -132,6 +133,7 @@ const FOREIGN_LIBRARY = [
   'const w = lib.wrap(wrapped);',
   'function peek(wrapper) { return wrapper.value; }',
   'function put(box, value) { box.value = value; }',
+  'function* one(value) { yield value; }',
 ];
 
 /**
@@ -255,6 +257,10 @@ function printAction(value: Action, scope: Scope, derived: Derived[]): string {
       return 'lib.swap(w);';
     case 'hand-call':
       return `lib.keep((() => ${objectName(value.index, scope)})());`;
+    case 'hand-document':
+      return `document.libSdk.keep(${objectName(value.index, scope)});`;
+    case 'hand-spread':
+      return `lib.keep(...one(${objectName(value.index, scope)}));`;
     case 'hand-global': {
       const handed = value.target === 'object' ? objectName(value.index, scope) : listName(value.index, scope);
       return value.target === 'object' ? `globalThis.libSdk.keep(${handed});` : `window['libSdk'].keep(${handed});`;

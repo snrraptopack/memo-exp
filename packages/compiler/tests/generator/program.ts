@@ -84,6 +84,8 @@ export type Action =
   // global object, taken through a getter, an iteration, a destructuring or a catch.
   | { kind: 'hand-call'; index: number }
   | { kind: 'hand-global'; target: 'object' | 'list'; index: number }
+  | { kind: 'hand-document'; index: number }
+  | { kind: 'hand-spread'; index: number }
   | { kind: 'take'; through: 'getter' | 'helper' | 'for-of' | 'destructure' | 'catch' }
   // The library changes what it keeps on its own timer, then calls the program back.
   | { kind: 'bump-foreign' };
@@ -219,6 +221,8 @@ const foreignAction: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ kind: fc.constant('peek' as const), through: fc.constantFrom<'direct' | 'helper'>('direct', 'helper') }),
   fc.record({ kind: fc.constant('swap' as const) }),
   fc.record({ kind: fc.constant('hand-call' as const), index }),
+  fc.record({ kind: fc.constant('hand-document' as const), index }),
+  fc.record({ kind: fc.constant('hand-spread' as const), index }),
   fc.record({ kind: fc.constant('hand-global' as const), target: fc.constantFrom<'object' | 'list'>('object', 'list'), index }),
   fc.record({ kind: fc.constant('bump-foreign' as const) }),
   fc.record({ kind: fc.constant('take' as const), through: fc.constantFrom<'getter' | 'helper' | 'for-of' | 'destructure' | 'catch'>('getter', 'helper', 'for-of', 'destructure', 'catch') }),

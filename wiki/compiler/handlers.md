@@ -661,7 +661,9 @@ go.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
   rule 3): the program's own functions (an inline function called at once too), an object
   literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks
-  through the global object: `globalThis.sdk` is the global `sdk`, which no host defines), the
+  through the global object: `globalThis.sdk` is the global `sdk`, which no host defines; a member
+  of a browser object is the browser's unless the program writes it, lets the object escape, or
+  runs code from text, with no list of what browsers define: `hostMember`), the
   framework's (`@auwla/…`) and what a framework call returned, a known method of a value foreign
   code did not make, and a promise's `then`, `catch` and `finally`. A callee that may be either
   (`ready ? save : sdk.save`) is foreign if either is.
@@ -673,9 +675,17 @@ go.
   hold, read again at each check (`watchForeign`). A global is read through its property descriptor
   (`globalData`), so watching it runs no getter; by its own name only where the module reads it so,
   which no binding of the module shadows. A name only called is not watched.
-- **Nothing registration does runs code**: the walk reads descriptors, never a getter, and a
-  promise is not followed (a `then` would mark its rejection handled); what it resolves to crosses
-  where the program awaits it.
+- **What registration runs**: the walk reads descriptors, never a getter, and a promise is not
+  followed (a `then` would mark its rejection handled); what it resolves to crosses where the
+  program awaits it. A proxy the program made (`new Proxy`, `Proxy.revocable`) is never inspected:
+  its target is registered instead (`madeProxy`), since what foreign code does through it reaches
+  the target or runs a trap the program wrote, which reports its own edits. A proxy foreign code
+  made is inspected like any object, so its `ownKeys`, `getOwnPropertyDescriptor` and
+  `getPrototypeOf` traps run when it is registered and at each check while it is touchable:
+  reading it cannot be done otherwise. A spread argument hands what its iterable yields, which is
+  registered as the spread takes it (`touchedSpread`). A destructuring of a foreign value takes the
+  value whole; what a getter gave a name is registered after the binding where no emitter owns the
+  declaration (a plain function's, or the module's at its end), not in a component's body.
 - **Hidden reads**: as above, "State a package keeps".
 
 None of this applies to a program with no foreign code in any module the page runs

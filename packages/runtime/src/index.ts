@@ -71,7 +71,7 @@ export {
 } from './write-batch';
 export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, touchedSpread, madeProxy, madeRevocableProxy, globalData, watchShown, noteShownChange, editArray,
   watchMutationRoots, checkMutationRoots,
   mutatedSince, mutationTime,
 } from './mutation';

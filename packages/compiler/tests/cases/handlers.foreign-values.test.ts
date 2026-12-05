@@ -570,3 +570,63 @@ behaves("foreign crossings: a getter's result the library changes on its own, th
     if (index === 3) expect(root.querySelector('p')!.textContent).toBe('1');
   },
 });
+
+// A member of a browser object holds what the program puts there (`hostMember`): no list of what
+// browsers define. A fifth review, 2026-12-05: `document.sdk(state)` was taken for the browser's own
+// code because it starts at `document`, so `state` was never registered.
+const sdkScript = "new Function('let kept; globalThis.makeSdk = () => { const sdk = (v) => { kept = v; }; sdk.tick = () => { kept.count++; }; return sdk; };')();";
+
+behaves('foreign crossings: an SDK the program attached to document', {
+  source: crossing('document.sdk(item);', `${sdkScript}\ndocument.sdk = makeSdk();`)
+    .replace('lib.tick();', 'lib.tick(); document.sdk.tick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: an SDK the program attached to document.body', {
+  source: crossing('document.body.sdk(item);', `${sdkScript}\ndocument.body.sdk = makeSdk();`)
+    .replace('lib.tick();', 'lib.tick(); document.body.sdk.tick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: an SDK attached to document through another name', {
+  source: crossing('document.sdk(item);', `${sdkScript}\nconst page = document;\npage.sdk = makeSdk();`)
+    .replace('lib.tick();', 'lib.tick(); document.sdk.tick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: an SDK code from text attached to document', {
+  source: crossing('document.sdk(item);', "new Function('let kept; document.sdk = (v) => { kept = v; }; document.sdkTick = () => { kept.count++; };')();")
+    .replace('lib.tick();', 'lib.tick(); document.sdkTick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: a spread of what a generator yields', {
+  source: crossing('lib.remember(...items());', 'function* items() { yield shared; }\nconst shared = { count: 0 };')
+    .replace('const item = { count: 0 };', 'const item = shared;'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves("foreign crossings: registering a proxy the program made runs none of its traps", {
+  source: `
+    ${library}
+    const calls = { traps: 0 };
+    export function App() {
+      const item = { count: 0 };
+      const state = { traps: -1 };
+      const current = () => new Proxy(item, { ownKeys(target) { calls.traps++; return Reflect.ownKeys(target); } });
+      return (
+        <main>
+          <p>{item.count}:{state.traps}</p>
+          <button id="go" onClick={() => { lib.remember(current()); state.traps = calls.traps; }}>go</button>
+          <button id="tick" onClick={() => { lib.tick(); }}>tick</button>
+        </main>
+      );
+    }`,
+  steps: goThenTick,
+  check: counts('0:-1', '0:0', '0:0', '1:0'),
+});

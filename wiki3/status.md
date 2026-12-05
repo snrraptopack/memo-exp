@@ -53,6 +53,11 @@ Branch `architecture/write-barriers`, from `3b92329`.
   and every other kind of crossing, 18 cases failing at `edeb223c`; the generator gained the
   crossings. Also fixed on the way: the page itself registered through a receiver (cases took
   950 s), and a closed list's markup left uncompiled by a wrapper around its call.
+- **Members of browser objects without a list** (`decisions.md`): a fifth review. `document.sdk`
+  is decided by what the program writes there, a spread hands what it yields, and a proxy the
+  program made registers its target. 6 cases failing at `d2401d60`; the generator hands through
+  `document` and spreads. Cases 976, runtime 259, generators at 200, the twelve review cases pass,
+  the application benchmark compiles byte-identically, root stages as before.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 
