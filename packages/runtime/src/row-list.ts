@@ -239,9 +239,11 @@ export function createRowList(
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
-    // Inside a node an enclosing region removes whole, the rows leave with it: dispose only.
+    // Inside a node an enclosing region removes whole, the rows leave with it: dispose only. Each
+    // row is asked again after the disposals, which can move the list or a row out of it.
     if (removedWithEnclosing(anchor)) {
-      for (const row of removed) row.entry.dispose?.();
+      for (const row of removed) disposeRow(row);
+      for (const row of removed) if (!removedWithEnclosing(row.entry.node)) detach(row);
       return;
     }
     const parent = anchor.parentNode;

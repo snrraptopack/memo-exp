@@ -82,8 +82,9 @@ export function staysToLeave(node: Node): boolean {
  * branch goes away was cleared row by row, then the branch removed again (`navigate` in the
  * application benchmark). Kept as the arrays given, and made a set only when a region asks.
  */
-const removing: (readonly Node[])[] = [];
-let removingSet: Set<Node> | null = null;
+const removing: { readonly roots: readonly Node[]; readonly parents: readonly (Node | null)[] }[] = [];
+/** Each root, and the parent it had when its region began disposing it. */
+let removingSet: Map<Node, Node | null> | null = null;
 
 /** Run `dispose` knowing that `roots` will be removed right after, with everything inside them. */
 export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => void): void {
@@ -91,7 +92,8 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
     dispose();
     return;
   }
-  removing.push(roots);
+  // The parents are taken now: a root a cleanup moves elsewhere no longer goes with its region.
+  removing.push({ roots, parents: roots.map((root) => root.parentNode) });
   removingSet = null;
   try {
     dispose();
@@ -101,15 +103,25 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
   }
 }
 
-/** Whether `node` is inside a node a region is about to remove whole: it leaves with that node. */
+/**
+ * Whether `node` is inside a node a region is about to remove whole, and so leaves with it. Asked
+ * where the node is now, after the disposals that could move it: a cleanup can move a list, or the
+ * enclosing node itself, out of what is being removed (a review of `a12c9402`), and then its own
+ * regions remove it as before.
+ */
 export function removedWithEnclosing(node: Node): boolean {
   if (removing.length === 0) return false;
   if (removingSet === null) {
-    removingSet = new Set();
-    for (const roots of removing) for (const root of roots) removingSet.add(root);
+    removingSet = new Map();
+    for (const { roots, parents } of removing) {
+      for (let index = 0; index < roots.length; index++) {
+        if (!removingSet.has(roots[index]!)) removingSet.set(roots[index]!, parents[index]!);
+      }
+    }
   }
   for (let current: Node | null = node; current !== null; current = current.parentNode) {
-    if (removingSet.has(current)) return true;
+    const parent = removingSet.get(current);
+    if (parent !== undefined && current.parentNode === parent) return true;
   }
   return false;
 }

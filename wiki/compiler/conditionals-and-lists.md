@@ -217,6 +217,11 @@ server either.
   was cleared row list first, then removed again as a whole; the application benchmark's `navigate`
   costs 11 to 19 % less without that (`wiki3/measurements.md`). Inside an element that stays to
   leave, the content stays with it until it has left, as an element inside a removed one does.
+  Whether a node leaves with an enclosing one is asked where it is after the disposals, and a root
+  counts only while it still has the parent it had when its region began disposing: a cleanup can
+  move a list, or the root itself, out of what is being removed, and then its own regions remove
+  it (a review of `a12c9402`: a row's ref cleanup moved its list to a sibling, and the disposed rows
+  stayed visible).
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

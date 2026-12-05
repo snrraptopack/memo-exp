@@ -145,10 +145,10 @@ export function createCondRegion(
     entry = null;
     current = -1;
     const errors: unknown[] = [];
-    // Inside a node an enclosing region removes whole, this region's nodes leave with it.
-    const enclosed = removedWithEnclosing(anchor);
     try { retire(retired); } catch (error) { errors.push(error); }
-    if (!enclosed) {
+    // Inside a node an enclosing region removes whole, this region's nodes leave with it; asked
+    // after the disposal, which can move this region out of what is being removed.
+    if (!removedWithEnclosing(anchor)) {
       try { clearContent(); } catch (error) { errors.push(error); }
       for (const node of [openAnchor, anchor]) {
         try { node.parentNode?.removeChild(node); } catch (error) { errors.push(error); }

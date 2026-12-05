@@ -306,3 +306,34 @@ it('still clears a list on its own when its branch stays', () => {
   rows.dispose();
   expect(list.children).toHaveLength(0);
 });
+
+it('removes the rows itself when a cleanup moves the list out of the branch going away', () => {
+  // A review of `a12c9402`: a row's cleanup moved its list into a sibling container, out of the
+  // section being removed, and the rows stayed visible. Whether nodes leave with an enclosing one
+  // is decided after the disposals, where they are then.
+  const outside = document.createElement('aside');
+  const { host, list, show } = sectionWithList(['a', 'b'], (item) => {
+    const node = document.createElement('li');
+    node.textContent = item;
+    return { node, update() {}, dispose() { if (list().parentNode !== outside) outside.append(list()); } };
+  });
+  host.after(outside);
+  show(1);
+  expect(host.querySelector('section')).toBeNull();
+  expect(outside.querySelector('ul')!.children).toHaveLength(0);
+});
+
+it('removes a branch content a cleanup moved out of the branch going away', () => {
+  // The same for an enclosing node itself: moved out by a cleanup, it no longer goes with the
+  // branch, so what is inside it is removed by its own regions.
+  const outside = document.createElement('aside');
+  let section!: Element;
+  const { host, list, show } = sectionWithList(['a', 'b'], (item) => {
+    const node = document.createElement('li');
+    node.textContent = item;
+    return { node, update() {}, dispose() { section ??= list().parentElement!; if (section.parentNode !== outside) outside.append(section); } };
+  });
+  host.after(outside);
+  show(1);
+  expect(outside.querySelector('ul')!.children).toHaveLength(0);
+});

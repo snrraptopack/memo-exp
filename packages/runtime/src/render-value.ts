@@ -575,9 +575,9 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     },
     /** Dispose, and remove the end anchor too. */
     remove() {
-      const enclosed = removedWithEnclosing(text);
       slot.dispose();
-      if (!enclosed) text.remove();
+      // Asked after the disposal, which can move this slot out of what is being removed.
+      if (!removedWithEnclosing(text)) text.remove();
     },
   };
   return slot;
