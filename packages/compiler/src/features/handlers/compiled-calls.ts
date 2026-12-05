@@ -22,7 +22,7 @@ import type { MutationPlan } from '../../core/plan/model';
 import { containsJsx } from '../../core/plan/template';
 import { intrinsicTag } from '../../core/plan/jsx';
 import { ownFunctionOf } from '../../optimize/effects';
-import { holdsPackageValue } from './package-values';
+import { usesForeignCode } from './foreign-values';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 
@@ -61,7 +61,7 @@ function isListenerValue(module: Module, node: Node): boolean {
   return attribute.name.name === 'ref' && element !== null && is.JSXElement(element) && intrinsicTag(element) !== null;
 }
 
-function onlyAnEventListener(module: Module, fn: Node): boolean {
+export function onlyAnEventListener(module: Module, fn: Node): boolean {
   if (isListenerValue(module, fn)) return true;
 
   // `const handle = (event) => …` or `function handle(event) { … }`, used only as a listener.
@@ -95,6 +95,8 @@ function declaredName(module: Module, fn: Node): Node | null {
  * - components and functions returning JSX, whose calls the compiler rewrites;
  * - functions reading `arguments` (it aliases the parameters without naming them) or
  *   calling `eval`;
+ * - functions naming a value foreign code made, or running code from text
+ *   (`foreign-values.ts`, `usesForeignCode`): its getters and conversions report nothing;
  * - server-only modules, which are compiled as plain code and report nothing.
  */
 export function compiledCallee(graph: SemanticGraph, module: Module, call: Call): boolean {
@@ -105,6 +107,8 @@ export function compiledCallee(graph: SemanticGraph, module: Module, call: Call)
   if (!is.Function(fn) || fn.async || fn.generator) return false;
   if (graph.resolved.serverOnly(own.module)) return false;
   if (containsJsx(fn)) return false;
+  // A getter of what foreign code made runs where no call shows, and reports nothing.
+  if (usesForeignCode(own.module, fn)) return false;
 
   return !readsArgumentsOrEval(own.module, fn);
 }
@@ -138,23 +142,22 @@ function readsArgumentsOrEval(module: Module, fn: Node): boolean {
  */
 export function reportsItsEdits(module: Module, fn: Node): boolean {
   if (!is.Function(fn) || fn.async || fn.generator) return false;
-  return reportsThroughParameters(module, fn) && !readsArgumentsOrEval(module, fn);
+  return reportsThroughParameters(module, fn) && !readsArgumentsOrEval(module, fn) && !usesForeignCode(module, fn);
 }
 
 /**
- * Mark the plans whose call is self-reporting. A call given a package's value stays a
+ * Mark the plans whose call is self-reporting. A call given a value foreign code made stays a
  * general observation: such a value can change where only that observation looks
- * (`package-values.ts`).
+ * (`foreign-values.ts`).
  */
 export function markCompiledCalls(plans: readonly MutationPlan[], graph: SemanticGraph): readonly MutationPlan[] {
   let changed = false;
   const marked = plans.map((plan) => {
     if (plan.kind !== 'call' || plan.chained === true || plan.method !== undefined || plan.compiled === true) return plan;
     if (!is.CallExpression(plan.operation)) return plan;
-    if (plan.targets.some((target) => holdsPackageValue(target.binding.binding))) return plan;
-
     const module = plan.targets[0]?.binding.binding.file;
-    if (module === undefined || !compiledCallee(graph, module, plan.operation)) return plan;
+    if (module === undefined || usesForeignCode(module, plan.operation)) return plan;
+    if (!compiledCallee(graph, module, plan.operation)) return plan;
 
     changed = true;
     return { ...plan, compiled: true };

@@ -7,7 +7,7 @@ import type { MutationPlan } from '../../core/plan/model';
 import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
-import { holdsPackageValue } from './package-values';
+import { foreignNamesIn, foreignPartners, holdsForeignValue, visibleAt } from './foreign-values';
 
 interface MutationEmitOptions {
   readonly keys?: ReadonlyMap<BindingNode, string>;
@@ -43,6 +43,19 @@ export function emitMutations(
   const refNotifiers = new Map<BindingNode, string>();
   let importedNotify: string | undefined;
 
+  /** The state this owner keeps for a name, if it keeps any: a foreign value's partner (`foreign-values.ts`). */
+  const stateNodeOf = (binding: Binding): BindingNode | undefined => {
+    for (const node of versions.keys()) if (node.binding === binding) return node;
+    return undefined;
+  };
+  /** The notifier of a value this owner keeps no clock for: the runtime finds its data's roots. */
+  const importedNotifier = (): string => {
+    if (importedNotify === undefined) {
+      importedNotify = names.fresh('_importedMutation');
+      declarations.push(statement('function $$notify() {}', { notify: importedNotify }));
+    }
+    return importedNotify;
+  };
   const notifierOf = (binding: BindingNode): string => {
     let notify = notifiers.get(binding);
 
@@ -51,12 +64,9 @@ export function emitMutations(
         // Mutating the value cannot reassign its import, or an alias that is not
         // state. The runtime mutation helper notifies the actual data roots,
         // including a captured default; a second clock here would be incorrect.
-        if (importedNotify === undefined) {
-          importedNotify = names.fresh('_importedMutation');
-          declarations.push(statement('function $$notify() {}', { notify: importedNotify }));
-        }
-        notifiers.set(binding, importedNotify);
-        return importedNotify;
+        const imported = importedNotifier();
+        notifiers.set(binding, imported);
+        return imported;
       }
       notify = names.fresh(`_mutated_${binding.binding.name}`);
       notifiers.set(binding, notify);
@@ -183,8 +193,8 @@ export function emitMutations(
       // variable instead. It is read before anything can suspend: the call takes it as `this`
       // ahead of its arguments, and the observation keeps its own copy.
       const suspends = findAll(plan.operation, 'AwaitExpression').length > 0 || findAll(plan.operation, 'YieldExpression').length > 0;
-      // A package's value keeps state a snapshot may not see (`package-values.ts`).
-      const packageValue = holdsPackageValue(plan.targets[0]!.binding.binding);
+      // Foreign code's value keeps state a snapshot may not see (`foreign-values.ts`).
+      const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
       const observe = (observed: string) => packageValue
         ? expression('$$runtime.observeMutation([() => $$observed], [$$notify], [0])', { runtime, observed, notify })
         : expression('$$runtime.observeMutation([() => $$observed], [$$notify])', { runtime, observed, notify });
@@ -203,8 +213,10 @@ export function emitMutations(
     }
     const notifications = [];
     const reads = [];
-    // Reads holding a package's value, whose state a snapshot may not see (`package-values.ts`).
+    // Reads holding foreign code's value, whose state a snapshot may not see (`foreign-values.ts`).
     const packageReads: Expression[] = [];
+    // Names handed to that code, which it may have kept: read and notified the same way.
+    const partners = new Set<BindingNode>();
     for (const { binding, member } of plan.targets) {
       if (plan.kind === 'call') {
         const notify = notifierOf(binding);
@@ -213,8 +225,9 @@ export function emitMutations(
           ? options.importedValues?.get(binding.binding) ?? [expression('$$binding', { binding: binding.binding.name })]
           : [payload];
 
+        const foreign = holdsForeignValue(binding.binding);
         for (const value of values) {
-          if (holdsPackageValue(binding.binding)) packageReads.push(numberLiteral(reads.length));
+          if (foreign) packageReads.push(numberLiteral(reads.length));
           notifications.push(expression('$$notify', { notify }));
           reads.push(expression('() => $$value', { value }));
         }
@@ -243,6 +256,35 @@ export function emitMutations(
         }));
       }
     }
+    // Foreign values the call names that are not its targets (one an inline callback reads), and
+    // the names handed to the code that made each: its getters may change them.
+    // A name this owner keeps no clock for (module state read from a component, a local the
+    // owner does not track) is still read where it can be named: the runtime counts its value
+    // as changed and finds the roots holding it (`observeMutation`).
+    const untracked = new Set<Binding>();
+    const module = plan.module ?? plan.targets[0]?.binding.binding.file;
+    if (plan.kind === 'call' && module !== undefined) {
+      for (const used of foreignNamesIn(module, plan.operation)) {
+        for (const name of [used, ...foreignPartners(used)]) {
+          if (plan.targets.some((target) => target.binding.binding === name)) continue;
+          const node = stateNodeOf(name);
+          if (node !== undefined) partners.add(node);
+          else if (visibleAt(name, plan.operation, module)) untracked.add(name);
+        }
+      }
+    }
+    for (const partner of partners) {
+      packageReads.push(numberLiteral(reads.length));
+      notifications.push(expression('$$notify', { notify: notifierOf(partner) }));
+      reads.push(expression('() => $$value', { value: expression('$$name', { name: partner.binding.name }) }));
+    }
+    for (const name of untracked) {
+      packageReads.push(numberLiteral(reads.length));
+      notifications.push(expression('$$notify', { notify: importedNotifier() }));
+      reads.push(expression('() => $$value', { value: expression('$$name', { name: name.name }) }));
+    }
+    // A listener's read of a foreign value with nothing to tell (`foreign-uses.ts`).
+    if (plan.kind === 'call' && reads.length === 0) continue;
     if (plan.kind === 'call' && plan.compiled === true) {
       // The callee reports its own edits (`compiled-calls.ts`). Its edits of an alias already
       // reached the data's roots through its barriers, so a call telling only aliases is a

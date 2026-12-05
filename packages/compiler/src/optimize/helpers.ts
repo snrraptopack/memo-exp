@@ -29,6 +29,7 @@ import type { Module } from '../core/syntax';
 import type { ComponentPlan, ModulePlan, MutationPlan, SharedOwnerPlan } from '../core/plan/model';
 import { alwaysPrimitive } from '../core/plan/template';
 import { importedDefinition } from '../core/resolve';
+import { usesForeignCode } from '../features/handlers/foreign-values';
 import { effectFree } from './effects';
 import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
@@ -62,6 +63,8 @@ function isProto(key: Node): boolean {
 /** The proof for `fn`, or null when its body could edit something it did not allocate. */
 export function provenHelper(module: Module, fn: FunctionDeclaration): HelperProof | null {
   if (fn.async || fn.generator || !fn.params.every((param) => is.Identifier(param))) return null;
+  // A getter of a value foreign code made can edit anything that code was handed.
+  if (usesForeignCode(module, fn)) return null;
 
   const redefined = redefinedNames(module);
   const bindingOf = (node: Node) => is.Identifier(node) ? module.referenceOf(node)?.binding ?? null : null;
@@ -295,6 +298,8 @@ function lowered(module: Module, plans: readonly MutationPlan[], cache: Map<Node
   let changed = false;
   const next = plans.map((plan): MutationPlan => {
     if (plan.kind !== 'call' || plan.method !== undefined || !isProvenCall(module, plan.operation, cache)) return plan;
+    // Naming a value foreign code made, a member read can run that code (`foreign-values.ts`).
+    if (usesForeignCode(module, plan.operation)) return plan;
     changed = true;
     return { ...plan, method: { kind: 'read' } };
   });

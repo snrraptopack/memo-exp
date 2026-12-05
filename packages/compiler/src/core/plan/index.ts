@@ -22,6 +22,7 @@ import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
 import { mergeMutations, planImportedMutations, planMutations, planReadonlyBindings, planWrites } from '../../features/handlers/plan';
 import { markCompiledCalls } from '../../features/handlers/compiled-calls';
+import { planForeignUses } from '../../features/handlers/foreign-uses';
 import { plainFunctionValues } from './plain-functions';
 import { groupsOfModule, planMemos } from '../../features/derived/plan';
 import { planWatched } from '../../features/derived/watched';
@@ -104,6 +105,13 @@ function planModule(
   const plans = new Map<Node, ComponentPlan>();
   const moduleBindings = [...sharedReads.keys()].filter((binding) => binding.binding.file === module);
   const lexicalBlocks = new Set(moduleBindings.map(storageOwner).filter(is.BlockStatement));
+  // Every call some owner of this module observes, whichever owner: a listener's read of a
+  // foreign value inside one needs no plan of its own (`features/handlers/foreign-uses.ts`).
+  const memoTargets = [...memos.values()].flat().flatMap((group) => group.computations.flatMap((memo) => memo.targets));
+  const observedCalls = [
+    ...planMutations([...new Set([...[...state.values()].flat(), ...moduleBindings, ...memoTargets])]),
+    ...[...imported.values()].flat(),
+  ];
   for (const fn of functions) {
     if (!components.has(fn)) {
       continue;
@@ -115,7 +123,10 @@ function planModule(
     const { siteInputs, dynamicSites, convertingSites } = planSiteInputs(component.sites, fn, graph, queries, entry);
     const ownedRefs = refs.filter((ref) => local.includes(ref.binding));
     const writes = [...planWrites(local), ...refWrites(ownedRefs)];
-    const mutations = markCompiledCalls(mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(fn) ?? []), graph);
+    const general = [...planMutations(local), ...refMutations(ownedRefs)];
+    const nested = [...components.keys()].filter((other) => other !== fn);
+    const foreignUses = planForeignUses(module, fn, nested, observedCalls);
+    const mutations = markCompiledCalls(mergeMutations([...general, ...foreignUses], imported.get(fn) ?? []), graph);
     const readonlyBindings = planReadonlyBindings(local);
     const takeovers = targets.filter((target) => {
       return target.takeovers.length > 0 && !readonlyBindings.includes(target);
@@ -263,7 +274,13 @@ function planModule(
     const local = [...new Set([...bindings, ...targets])];
     const ownedRefs = refs.filter((ref) => local.includes(ref.binding));
     const writes = [...planWrites(local), ...refWrites(ownedRefs)];
-    const mutations = markCompiledCalls(mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(owner) ?? []), graph);
+    // Listeners at this owner's level that run foreign code (`foreign-uses.ts`); those inside a
+    // component, or inside another owner, belong there.
+    const otherOwners = [...components.keys(), ...new Set(shared.map(storageOwner))]
+      .filter((other): other is Node => other !== null && other !== owner);
+    const general = [...planMutations(local), ...refMutations(ownedRefs)];
+    const foreignUses = planForeignUses(module, owner, otherOwners, observedCalls);
+    const mutations = markCompiledCalls(mergeMutations([...general, ...foreignUses], imported.get(owner) ?? []), graph);
     const runner = bindings[0]!.owner.runner;
     const replayed = (operation: Node) => {
       return runnerOf(module, operation) === runner && computations.some((group) => {

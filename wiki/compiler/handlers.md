@@ -19,6 +19,9 @@ Finds every place that changes state and makes the UI update after it.
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
 | `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
+| `foreign-values.ts` | Names holding a value foreign code made (a package's, code from text), their partners, and functions using foreign code (below, "State foreign code keeps") |
+| `foreign-uses.ts` | A listener's read of a foreign value, or call of a function using foreign code, observed just before it runs (below, "State foreign code keeps") |
+| `tests/cases/handlers.foreign-values.test.ts` | Foreign getters, conversions and iterators read through helpers, known methods, state, lists, assignments, listeners and module helpers |
 | `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
 | `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
@@ -589,10 +592,11 @@ holds `count` in a closure; `store.setState(…)` changes it and leaves `store` 
 observation saw nothing and `{store.getState().count}` never moved (`examples/stress-lab`, the four
 "npm zustand" cases). The old compiler showed it because it re-checked opaque readers every frame.
 
-Now the compiler marks the reads that hold a package's value (`package-values.ts`,
-`holdsPackageValue`): a name imported from an uncompiled package, or one whose initializer starts
+Now the compiler marks the reads that hold a package's value (`foreign-values.ts`,
+`holdsForeignValue`): a name imported from an uncompiled package, or one whose initializer starts
 from one (`createStore(…)`, `new Emitter()`, `lib.store`, another such name), followed through
-imports. Their observations pass those reads' indices (`observeMutation(reads, notify, [0])`), and
+imports. "State foreign code keeps" below widens this to code run from text and to more ways a
+value is passed along. Their observations pass those reads' indices (`observeMutation(reads, notify, [0])`), and
 the runtime notifies them when the call ends whatever the snapshot says, with the value counted as
 changed so roots elsewhere holding it (an imported store's module) are found as for an edit. Readers
 compare what they read, so the page changes only where the value did. A value of the program's own
@@ -605,6 +609,38 @@ promise callback or a module function is. Cost: after any call on a package's va
 its readers evaluate again, and an effect reading it runs again. Cases: `mutations.test.ts`
 ("marks the reads holding a package's value"), `runtime/tests/mutation.test.ts`, and stress-lab's
 probe end to end.
+
+### State foreign code keeps
+
+Foreign code is any the compiler does not compile: an installed package, or code run from text
+(`new Function(…)`, `eval`, also through `window`). A value it made can run it again with no call
+the compiler sees: a getter, a setter, `valueOf` or `toString`, an iterator. That code can change
+state in its closures, or program data it was handed: `make(state)` returns a box whose getter
+does `state.count++`. Self-reporting calls missed this, since their callee reports only its own
+edits, and the read-only helper proof missed it before them, since it counted a member read as a
+read. Five rules in `foreign-values.ts` and `foreign-uses.ts` cover it:
+
+- **What holds a foreign value** (`holdsForeignValue`): a package import, a name declared *or
+  assigned* from foreign code or from another such name, and a name whose data a foreign value is
+  stored into (`state.box = make(state)`, `state.items.push(lib.item())`).
+- **Partners** (`foreignPartners`): the names handed to the code connected with such a value, as
+  arguments of the calls that made it or of calls through it. That code may have kept them.
+- **Foreign calls**: a call whose code names a foreign value anywhere, its inline callbacks
+  included (`items.map((item) => item + box.value)`), is never lowered to a plain read
+  (`optimize/methods.ts`), never a proven helper (`optimize/helpers.ts`), never self-reporting.
+  Its observation also reads the foreign names it contains and their partners, where they can be
+  named (`visibleAt`), and notifies all of them whatever the snapshot says.
+- **Functions using foreign code** (`usesForeignCode`, transitive through program functions): not
+  self-reporting and not a proven helper, so their caller snapshots the call, as before step 1.
+- **Listeners** (`foreign-uses.ts`): a read of a foreign name in a listener, or a call of a program
+  function using foreign code, is no call (`total += box.value`, `'a' + box`, `for (… of steps)`).
+  Each becomes a small observation of the foreign names and partners, just before the foreign code
+  runs; the listener commits as it returns, so the update reads what that code left. One already
+  inside an observed call is skipped: that call reads them. A render's read is not planned: a
+  getter changing state there is the render's own edit, and notifying would wake it again.
+
+What no rule can see: foreign code that changes only state the page reaches through no name,
+outside every observed call. Cases: `tests/cases/handlers.foreign-values.test.ts` (12).
 
 ### Edits through a literal
 
