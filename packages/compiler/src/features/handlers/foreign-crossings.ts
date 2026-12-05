@@ -304,7 +304,7 @@ function handedCall(
 function foundCallee(module: Module, authored: Node, copied: Node, runtime: string): { node: Node } | null {
   const callee = unwrapExpression(authored);
   const built = unwrapExpression(copied);
-  if (is.Super(callee)) return null;
+  if (is.Super(callee) || mayShortCircuit(authored)) return null;
   if (is.Identifier(callee) && callee.name === 'eval' && module.referenceOf(callee)?.binding === null) return null;
   if (is.MemberExpression(callee)) {
     if (is.Super(callee.object) || is.PrivateIdentifier(callee.property) || callee.optional || !is.MemberExpression(built)) return null;
@@ -312,6 +312,31 @@ function foundCallee(module: Module, authored: Node, copied: Node, runtime: stri
     return { node: expression('$$runtime.methodOf($$object, $$key)', { runtime, object: built.object, key }) };
   }
   return { node: expression('$$runtime.calleeOf($$callee)', { runtime, callee: copied }) };
+}
+
+/**
+ * Whether evaluating a callee may stop at an optional link and give `undefined`
+ * (`(sdk?.methods.send)(…)`, parenthesized so the call is not in the chain). The call still
+ * evaluates its arguments and then fails, and when the chain does not stop the method keeps its
+ * receiver: neither can be done by reading the method early (an eighth review, 2026-12-05), so
+ * such a call stays the program's own (`handedArguments`).
+ */
+function mayShortCircuit(node: Node): boolean {
+  for (let current: Node = node; ;) {
+    if (is.ChainExpression(current)) return true;
+    if (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current) || is.TSAsExpression(current)
+      || is.TSSatisfiesExpression(current)) {
+      current = current.expression;
+    } else if (is.MemberExpression(current)) {
+      if (current.optional) return true;
+      current = current.object;
+    } else if (is.CallExpression(current)) {
+      if (current.optional) return true;
+      current = current.callee;
+    } else {
+      return false;
+    }
+  }
 }
 
 /** Whether a method's receiver is handed with the call: program data foreign code did not make. */
@@ -517,8 +542,10 @@ function valueUsed(module: Module, node: Node): boolean {
 function valuePosition(module: Module, node: Node): boolean {
   let current: Node = node;
   let parent = module.parentOf(node);
+  // Through parentheses and the chain a link ends: `(sdk?.methods.send)(…)` is a callee, whose
+  // receiver a wrapper would lose.
   while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
-    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) {
+    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent) || is.ChainExpression(parent))) {
     current = parent;
     parent = module.parentOf(parent);
   }

@@ -74,6 +74,21 @@ async function compile(body: string, handlers: string) {
   return { root, module };
 }
 
+it('keeps the receiver of a parenthesized optional method foreign code is handed through', async () => {
+  // `(sdk?.methods.send)(…)` calls `send` on `sdk.methods` when the chain does not stop, and when
+  // it stops still evaluates the arguments before failing: the call stays the program's own, its
+  // arguments registered once evaluated (`foreign-crossings.ts`, `mayShortCircuit`). The case
+  // harness's reference drops this receiver, so it is checked here.
+  const { root } = await compile(`const item = { count: 0 };
+    const sdk = new Function('return { methods: { tag: 7, send(value) { return this.tag; } } };')();
+    const none = new Function('return null;')();`,
+    `let reached = 0;
+     try { (none?.methods.send)(reached++); } catch { }
+     item.count = (sdk?.methods.send)(item) + reached;`);
+  root.querySelector('button')!.click();
+  expect(root.querySelector('p')!.textContent).toBe('8:-');
+});
+
 it('does not make an effect depend on state it only edits', async () => {
   // The effect pushes to `log` through a helper; a click elsewhere pushes again. Reading `log` to
   // run `log.push` is not a read of it, so the click must not run the effect again.

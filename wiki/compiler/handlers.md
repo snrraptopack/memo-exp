@@ -658,13 +658,16 @@ go.
   the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
   holds by then, and the observations finished. Each plan on the same call adds its observation
   (`mutations.ts`, `handOver`). Where the runtime cannot make the call as written (an optional
-  chain, which may skip it, `super`, a direct `eval`), the call stays the program's own and its
+  chain, which may skip it, around the call or inside its callee, as `(sdk?.methods.send)(…)`,
+  which still evaluates its arguments before it fails and otherwise keeps its receiver;
+  `super`; a direct `eval`), the call stays the program's own and its
   arguments go through `handedArguments`, which registers them once all are evaluated and gives
   them back to spread from an iterator of its own. A call containing markup, which its emitter
   owns, keeps its node: each crossing argument is wrapped in `touchedByForeign` where it stands.
   Other crossings are wrapped in `touchedByForeign`, which gives its value back unchanged, only
   where a value is passed or received: never around a name, an assignment target, a callee, the
-  operand of `typeof`, `delete` or `++`, or a link inside an optional chain. Going out:
+  operand of `typeof`, `delete` or `++`, or a link inside an optional chain; a callee is found
+  through parentheses and the chain it ends (`(sdk?.methods.send)(…)`). Going out:
   the arguments of a call, `new` or tagged template whose callee may be foreign code (spread ones
   too) and the receiver it is called on, the arguments of a host function given a foreign value
   (`Object.assign(lib, {…})` runs its setters), what is assigned to a foreign object's member, to a

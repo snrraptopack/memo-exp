@@ -68,6 +68,8 @@ Branch `architecture/write-barriers`, from `3b92329`.
 - **A seventh review** (`decisions.md`): what a call hands is now registered once, after the
   call's own evaluation, and the runtime calls with the `Reflect` it kept. 6 cases failing at
   `b03731d8`. The VM runner runs the Octane baseline pair in both orders.
+- **An eighth review** (`decisions.md`): a callee holding an optional chain keeps the call native;
+  the receiver of a parenthesized optional method is no longer lost.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 

@@ -768,6 +768,39 @@ behaves('foreign crossings: a foreign call runs with no help from Reflect', {
   check: counts('-1', '1'),
 });
 
+// An eighth review, 2026-12-05: a callee holding an optional chain may short-circuit to
+// `undefined`; the call still evaluates its arguments, then fails. The runtime cannot read the
+// method early there, so such a call stays the program's own. (That the method keeps its receiver
+// when the chain does not stop is checked in `mutations.test.ts`: this harness's reference loses
+// the receiver of a parenthesized optional chain.)
+const skipping = (sdk: string, go: string) => `
+  const sdk = new Function(${JSON.stringify(sdk)})();
+  export function App() {
+    const state = { which: 0 };
+    const item = { count: 0 };
+    let count = 0;
+    const next = () => { count++; return item; };
+    return (
+      <main>
+        <p>{state.which}</p>
+        <button onClick={() => { ${go} }}>go</button>
+      </main>
+    );
+  }`;
+
+behaves('foreign crossings: a callee whose optional chain skips still evaluates the arguments', {
+  source: skipping('return null;', 'try { (sdk?.methods.send)(next()); } catch { } state.which = count;'),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+
+behaves('foreign crossings: a parenthesized chain then a member fails before the arguments', {
+  source: skipping('return null;', 'try { (sdk?.methods).send(next()); } catch { } state.which = count + 10;'),
+  steps: [{ click: 'button' }],
+  check: counts('0', '10'),
+});
+
 // The other kinds of crossing, checked for the same mistake: each only wraps a value.
 const auditPage = (go: string) => `
   ${library}
