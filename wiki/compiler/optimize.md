@@ -205,6 +205,7 @@ it for each `receiver.name(…)` that would otherwise be observed:
 | `map` shown by a row list, or with reusable rows | `list.map(receiver)` or `mapRows(receiver, cache, callback)` |
 | `Array.from(items, row)`, likewise (`mapping-calls.ts`; lowered from the host-global path, not a method fact) | `list.from(items)` or `fromRows(items, cache, callback)` |
 | A known edit (`push`, `splice`, `sort`, …) | `editArray(receiver, "push", [args], notify)`: the native call, then the root is reported |
+| A known edit of an array literal (`[...items].sort(f)`) | The call as written: the literal is a new array each time, so no name's data changes, whatever its elements read |
 | A named callback, an async or generator callback, one in server-only code, an unknown name | The general `observeMutation` (`handlers.md`) |
 
 `editArray` reports only an actual change: `push`, `pop`, `shift` and `unshift`
@@ -212,6 +213,11 @@ change an array exactly when its length changes, and the others compare a shallo
 copy, which their own O(n) work already costs. `[].pop()` re-runs nothing (source
 generator seed 600622771 pins this). A receiver that is not an array has its own
 method and is always reported, so `stack.push(x)` on a custom class still updates.
+
+An array literal's edit was once planned as an edit of the names its elements read. In a
+render, `[...items].sort(f)` then reported `items` while the render ran: the copy is sorted
+anew each time, so it always changed, and inside a `Group` the component rendered without end.
+The source generator found it (seed 7, run 138), and `handlers.fresh-receivers.test.ts` pins it.
 
 `effects.ts` judges callbacks: a callback is effect-free when it stores nothing
 outside its own locals, deletes nothing and does not suspend. Calls are allowed

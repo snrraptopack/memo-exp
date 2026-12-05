@@ -73,7 +73,11 @@ of App, Metrics and TicketView walks the same 1,000 tickets. That is step 2c in 
 ## Checks, step 2b
 
 Runtime 247 pass (8 new). Compiler `src` 1,352 pass (1 new); the IPv6 listen test is the one
-failure. Cases 923 pass. The root test script, stage by stage: `tests` 162, adapters 27, data
+failure. Cases 926 pass (3 new, the array-literal fix). Generators at `FC_RUNS=200`: 10 pass in
+82 s. Before the array-literal fix, `sources.test.ts` at 200 programs ran past 30 minutes and
+was killed for memory. That is not step 2b: the same program hangs with the runtime before 2b
+and at `3b92329`. A first comparison suggested 2b, because the runs it was compared with drew
+other random seeds and never reached the program. The root test script, stage by stage: `tests` 162, adapters 27, data
 219, utils 25, router 190, server 389, language-service 11, create 19, bench 1, all passing;
 vite 135 pass, 2 fail. The Vite suite had a third failure, a real bug, fixed in this step (a
 path through a file, `decisions.md`). Its two remaining failures also fail at `3b92329` and are

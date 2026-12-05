@@ -163,6 +163,14 @@ function lowerCall(
   // the authored call: a read stays inside it, an edit keeps the general form.
   const wrapped = wrappedBySources(general, call);
 
+  // An array literal is a new array each time it runs, so an edit of it changes nothing any
+  // name holds, whatever its elements read: `[...items].sort(byDate)` sorts the copy. Planned as
+  // an edit of `items`, its report ran during the render, marked the component, and a value
+  // derived from `items` and read by that render made it render again, without end.
+  if (fact.kind === 'edit' && is.ArrayExpression(unwrap(callee.object))) {
+    return { ...plan, method: { kind: 'read' } };
+  }
+
   if (fact.kind === 'edit') {
     // More than one root for one receiver: it is reached through a getter (`planMutations`), and the
     // known edit reports only to the first. The general form watches them all.

@@ -36,6 +36,8 @@ Branch `architecture/write-barriers`, from `3b92329`.
 - **Fix found by the root tests**: the compiler's module probing crashed on a path through a
   file (`./logo.svg/index.ts`) on Linux and macOS, which broke the Vite build of any app
   importing an asset by its file name (`project/paths.ts`).
+- **Fix found by the generators at 200 programs**: `[...items].sort(f)` in a render was planned
+  as an edit of `items`, and inside a `Group` rendered without end (`optimize/methods.ts`).
 
 ## Next
 
