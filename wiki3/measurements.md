@@ -5,6 +5,22 @@ nothing else running, except the first section, from the user's benchmark VM. Co
 one table, not with another machine. The user's VM is the reference for speed claims
 (`../wiki/rules.md`, 13).
 
+## Edits in place, and a shared walk that did not help (container, 2026-12-05)
+
+The adapter's variant from step 2b again (not committed): `triage` and `bulk-update` change the
+tickets in place. Same method as below, at `96e6549c`.
+
+| Scenario, 1,000 tickets | in place | immutable |
+| --- | ---: | ---: |
+| triage | 1.39–1.44 ms | 0.59–0.67 ms |
+| bulk-update | 1.81–2.00 ms | 0.67–0.69 ms |
+
+Under the profiler, in-place `triage` is half `notifyAliases`, nearly all of it the first walk of
+each root after `reset` gives a new state (five walks, four component roots and the module's):
+reflection over the tickets (`reachableFrom`, a fifth of the time), memberships (`hold`), and
+garbage from property descriptors. Sharing one walk among roots holding the same value changed
+nothing (1.42–1.52 and 1.99–2.05 ms): every component root is its own `props` object. Reverted.
+
 ## Step 4b and list teardown (container, 2026-12-05)
 
 Chrome 158 headless, the application benchmark's pages driven directly, both builds in one browser,

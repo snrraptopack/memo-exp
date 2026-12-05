@@ -51,7 +51,13 @@ notifies that object's subscribers. Cost then follows what was read and what was
   links before walking again. `triage` 1.12 → 0.82 ms (immutable), 1.72 → 1.33 ms (in place).
   Released at update completion as before: `mutation-roots.test.ts` holds that guarantee.
 - [x] **2c. Folded into step 2**, not done separately: shared walks stop mattering once there are
-  no walks. What it was: what is left of in-place edits is the first edit after a whole new state: each root
+  no walks. Tried on 2026-12-05 anyway, as a walk shared by every root holding the same value: no
+  gain, and reverted. The roots holding the application state are each component's `props`, a
+  different object per component, so no two roots hold the same value; what they share is the
+  state below them, and sharing a subgraph inside a walk needs to know everything reachable from
+  each object, which a walk that skips what it has seen does not keep. In-place `triage` and
+  `bulk-update` at 1,000 tickets still spend most of their time walking (1.4 and 2.0 ms, against
+  0.6 and 0.7 immutable; `measurements.md`). What it was: what is left of in-place edits is the first edit after a whole new state: each root
   holding that state (App, Metrics, TicketView) walks it again, separately. In-place
   `bulk-update` stays at 2.8 ms (immutable: 0.9). Share one walk among roots that hold the same
   value: holders would name a group of slots, not each slot.
