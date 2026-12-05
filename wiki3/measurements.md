@@ -53,6 +53,34 @@ scenario of this run but `navigate` (1.7 against 1.1 ms). Under the profiler wha
 `inspect` is the per-row props and `trackRead` closures (step 4b) and the scheduler's microtasks;
 a fifth of the sampled time is the harness's own `querySelectorAll` finding the row to click.
 
+## Step 2b: edits in place
+
+The benchmark edits immutably. To size the alias walk for code that edits in place, a variant
+of its adapter (not committed) changes the ticket itself in `triage` and `bulk-update`
+(`ticket.status = …`), and produces the same DOM as the immutable one. Timed in Chrome,
+1,000 tickets, 25 runs (first 5 dropped), with the base and step 2b runtimes in the same browser
+session, alternating, three rounds. Median ms, range across rounds:
+
+| Runtime | triage, in place | bulk-update, in place | triage, immutable | bulk-update, immutable |
+| --- | ---: | ---: | ---: | ---: |
+| Step 2a | 1.65–1.75 | 2.80–2.85 | 1.05–1.20 | 1.00–1.05 |
+| Step 2b | 1.30–1.40 | 2.75–2.90 | 0.80–0.85 | 0.80–1.00 |
+
+Under the profiler, in-place `bulk-update` spends half its time in `notifyAliases`, nearly all
+of it walking roots released by the previous update (`prepare` replaces the whole state): each
+of App, Metrics and TicketView walks the same 1,000 tickets. That is step 2c in `plan.md`.
+
+## Checks, step 2b
+
+Runtime 247 pass (8 new). Compiler `src` 1,352 pass (1 new); the IPv6 listen test is the one
+failure. Cases 923 pass. The root test script, stage by stage: `tests` 162, adapters 27, data
+219, utils 25, router 190, server 389, language-service 11, create 19, bench 1, all passing;
+vite 135 pass, 2 fail. The Vite suite had a third failure, a real bug, fixed in this step (a
+path through a file, `decisions.md`). Its two remaining failures also fail at `3b92329` and are
+this container's: the compile-error test races Vite's watcher (`decisions.md`), and the locale
+test needs Chrome to honor `--lang=de-DE`, which headless Chrome on Linux ignores here (the
+time zone does apply).
+
 ## Emitted code across `bench/` and `examples/`, step 1
 
 `bun bench/emitted/compare.ts <baseline checkout>` compiles every auwla `.tsx` source under

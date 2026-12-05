@@ -31,9 +31,18 @@ Branch `architecture/write-barriers`, from `3b92329`.
   Application benchmark at 1,000 tickets: `inspect` 1.4 → 0.8 ms, heap per `inspect` 1.3 →
   0.35 MB. At or below Solid on every scenario of the same run except `navigate`.
 
+- **Step 2b**: a root whose value changed within a turn is extended instead of walked again.
+  `triage` 1.12 → 0.82 ms immutable, 1.72 → 1.33 ms in place (`measurements.md`).
+- **Fix found by the root tests**: the compiler's module probing crashed on a path through a
+  file (`./logo.svg/index.ts`) on Linux and macOS, which broke the Vite build of any app
+  importing an asset by its file name (`project/paths.ts`).
+
 ## Next
 
-- The root `tests/` folder on both trees; the corpus replay where its `CORPUS` directory exists.
+- Step 2c (`plan.md`): roots holding the same new state share one walk.
+- Two Vite tests fail in this container and at `3b92329`, for reasons recorded in
+  `decisions.md` and `measurements.md`; on the user's Windows machine they may pass.
+- The corpus replay where its `CORPUS` directory exists.
 - Octane's output is identical to `3b92329` (`measurements.md`), so its timings cannot move;
   the DOM suite's gates still to run (rule 6). A VM run of `bun run bench:vm` on the user's
   machine is the speed reference.

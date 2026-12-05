@@ -636,6 +636,7 @@ last good one.
 | `project/project.ts` | `createProject`: build, update, and what changed |
 | `project/collect.ts` | The modules the entries reach, and where each import points |
 | `project/host.ts` | `ProjectHost`, `fileSystemHost` (native packages included) and project paths, `../` outside the root |
+| `project/paths.ts` | `statIfPresent`, `isFile`, `isDirectory`: asking about a path that may be absent, where a path through a file (`logo.svg/index.ts`, ENOTDIR) counts as absent |
 | `project/packages/native.ts` | Native packages: resolving a public import to its source file, and `nativePackages` for a bundler's configuration |
 | `project/packages/library-config.ts` | `.lib.config.ts`, read as a literal object, never run; a package's public entries |
 | `project/packages/linked-types.ts` | Type files for a linked package's public imports |
@@ -644,7 +645,7 @@ last good one.
 | `project/packages/package.test.ts` | Packaging then installing into an app the project compiles, the checks that stop it, and `cli.ts package` |
 | `project/packages/native.test.ts` | Installed, linked through a junction, an ordinary package, a config inside `node_modules` never read, two copies kept apart, config forms, and a Bun build |
 | `project/index.ts` | The public API, re-exported from the package root |
-| `project/project.test.ts` | Collecting, aliases, errors, edits, new and deleted files, disk, maps |
+| `project/project.test.ts` | Collecting, aliases, errors, edits, new and deleted files, disk (an asset imported by its file name), maps |
 | `project/page.ts` | `initialPage`: the build-time page written into the page's HTML |
 | `project/diagnose.ts` | `diagnoseModules`: the error that stops a program, with its module and one-based place, for an editor (the language service) to show; a failure inside the compiler is reported without a place |
 | `project/diagnose.test.ts` | Nothing for a program that compiles; an error's module, place and message; a syntax error |

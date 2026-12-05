@@ -177,6 +177,23 @@ describe('fileSystemHost', () => {
     expect(projectPath(root, join(root, 'src', 'App.tsx'))).toBe('./src/App.tsx');
   });
 
+  it('builds an app importing an asset by its file name, which probing also tries as a folder', async () => {
+    // Probing `./logo.svg` also asks for `./logo.svg/index.ts`: a path through a file, which
+    // Linux and macOS answer "not a directory" rather than "no such file".
+    const root = mkdtempSync(join(tmpdir(), 'compiler-project-'));
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'App.tsx'), `import logo from './logo.svg'; export function App() { return <img src={logo} />; }`);
+    writeFileSync(join(root, 'src', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" />');
+
+    const host = fileSystemHost(root);
+    const throughFile = host.readFile('./src/logo.svg/index.ts');
+    const build = await createProject({ entries: ['src/App.tsx'], host }).build();
+    rmSync(root, { recursive: true, force: true });
+
+    expect(throughFile).toBeUndefined();
+    expect(build.ok).toBe(true);
+  });
+
   it("settles the runtime's own modules itself, so a bundler's resolver is never asked for them", async () => {
     const host = fileSystemHost(tmpdir());
     for (const specifier of ['node:fs', 'fs', 'path/posix', 'bun:sqlite', 'cloudflare:workers']) {
