@@ -18,6 +18,8 @@ let listenerDepth = 0;
 
 /** Preserve the operand while committing the synchronous stretch before await. */
 export function flushWritesBeforeAwait<T>(value: T): T {
+  // App code suspends: what foreign code changed so far commits with the rest.
+  recoveryHooks.checkForeign();
   recoveryHooks.recoverMutations();
   flushPendingWrites();
   return value;
@@ -57,6 +59,8 @@ function recoverWrites(): void {
   recoveryQueued = false;
   // No listener is running at a microtask: a count still raised was left by one that threw.
   listenerDepth = 0;
+  // A listener that threw before its end left its check of foreign code's changes undone.
+  recoveryHooks.checkForeignIfDue();
   while (pendingRecoveries.size > 0) {
     const first = pendingRecoveries.values().next().value!;
     pendingRecoveries.delete(first);
@@ -114,6 +118,9 @@ onEntityRender((entity) => {
  */
 function enterListener(): void {
   scheduleRecovery();
+  // App code runs: if it throws before `leaveListener`, the recovery microtask still checks
+  // what foreign code changed (`runtime/src/mutation.ts`, `checkTouchable`).
+  if (listenerDepth === 0) recoveryHooks.foreignBoundary();
   listenerDepth++;
 }
 
@@ -125,7 +132,7 @@ function enterListener(): void {
 function leaveListener(): void {
   listenerDepth--;
   if (listenerDepth === 0 && !isBuilding()) {
-    // Foreign code the listener ran through a getter (`foreignMayRun`) has run by now.
+    // The app's code ends here: what foreign code changed commits with the rest.
     recoveryHooks.checkForeign();
     publishGlobalsAfterHandler();
     flushPendingWrites();
@@ -153,8 +160,11 @@ export function batchlessListener<T extends (...args: any[]) => any>(callback: T
  * (`compiler/src/features/handlers/callbacks.ts`). Its body is instrumented rather than
  * wrapped, so the function keeps its identity, name, length and hoisting.
  */
-export function enterCallback(): void {
+export function enterCallback(...given: unknown[]): void {
   enterListener();
+  // A callback foreign code calls receives what that code passes: it may change it later
+  // (`compiler/src/features/handlers/callbacks.ts` passes the parameters of those).
+  for (const value of given) recoveryHooks.touchedByForeign(value);
 }
 
 /**
@@ -263,12 +273,15 @@ class LocalWriteBatch implements WriteBatch {
     const batch = this;
     return function (this: unknown, ...args: unknown[]) {
       batch.queueRecovery();
+      // A boundary of the app's code, as `enterListener` and `leaveListener` mark one.
+      if (listenerDepth === 0) recoveryHooks.foreignBoundary();
       batch.depth++;
       listenerDepth++;
       const result = Reflect.apply(callback, this, args);
       batch.depth--;
       listenerDepth--;
       if (listenerDepth === 0) {
+        recoveryHooks.checkForeign();
         publishGlobalsAfterHandler();
         flushPendingWrites();
       }

@@ -72,7 +72,14 @@ export type Action =
   | { kind: 'keep-evens'; list: number }
   | { kind: 'set-property'; index: number; field: 'a' | 'b'; value: NumberExpression }
   | { kind: 'replace-object'; index: number; value: NumberExpression }
-  | { kind: 'reassign-derived'; index: number; value: NumberExpression };
+  | { kind: 'reassign-derived'; index: number; value: NumberExpression }
+  // A foreign library (`foreignProgram`): code the compiler never sees, which keeps what it is
+  // handed and changes it later, through a call or a getter.
+  | { kind: 'hand'; target: 'object' | 'list'; index: number }
+  | { kind: 'bump' }
+  | { kind: 'bump-later' }
+  | { kind: 'peek'; through: 'direct' | 'helper' }
+  | { kind: 'swap' };
 
 export interface Program {
   /** `let n0 = …`, `let n1 = …` */
@@ -90,6 +97,8 @@ export interface Program {
   sources: SourcePayload[];
   /** For each source, how many clicks happen before its response arrives. */
   responses: number[];
+  /** A foreign library at module level, its wrapper of module data, and views of both. */
+  foreign?: boolean;
 }
 
 export interface SourcePayload {
@@ -194,4 +203,22 @@ export const sourcedProgram: fc.Arbitrary<Program> = fc.record({
   ...parts,
   sources: fc.array(sourcePayload, { minLength: 1, maxLength: 2 }),
   responses: fc.array(fc.nat({ max: 4 }), { minLength: 2, maxLength: 2 }),
+});
+
+const foreignAction: fc.Arbitrary<Action> = fc.oneof(
+  fc.record({ kind: fc.constant('hand' as const), target: fc.constantFrom<'object' | 'list'>('object', 'list'), index }),
+  fc.record({ kind: fc.constant('bump' as const) }),
+  fc.record({ kind: fc.constant('bump-later' as const) }),
+  fc.record({ kind: fc.constant('peek' as const), through: fc.constantFrom<'direct' | 'helper'>('direct', 'helper') }),
+  fc.record({ kind: fc.constant('swap' as const) }),
+);
+
+/** A program with a foreign library: its actions mix the program's own edits with the library's. */
+export const foreignProgram: fc.Arbitrary<Program> = fc.record({
+  ...parts,
+  actions: fc.array(fc.oneof(foreignAction, action), { minLength: 1, maxLength: 4 }),
+  clicks: fc.array(fc.nat({ max: 3 }), { minLength: 1, maxLength: 5 }),
+  sources: fc.constant([]),
+  responses: fc.constant([]),
+  foreign: fc.constant(true),
 });

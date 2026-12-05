@@ -22,7 +22,7 @@ import type { MutationPlan } from '../../core/plan/model';
 import { containsJsx } from '../../core/plan/template';
 import { intrinsicTag } from '../../core/plan/jsx';
 import { ownFunctionOf } from '../../optimize/effects';
-import { usesForeignCode } from './foreign-values';
+import { holdsForeignValue } from './foreign-values';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 
@@ -95,8 +95,6 @@ function declaredName(module: Module, fn: Node): Node | null {
  * - components and functions returning JSX, whose calls the compiler rewrites;
  * - functions reading `arguments` (it aliases the parameters without naming them) or
  *   calling `eval`;
- * - functions naming a value foreign code made, or running code from text
- *   (`foreign-values.ts`, `usesForeignCode`): its getters and conversions report nothing;
  * - server-only modules, which are compiled as plain code and report nothing.
  */
 export function compiledCallee(graph: SemanticGraph, module: Module, call: Call): boolean {
@@ -107,8 +105,6 @@ export function compiledCallee(graph: SemanticGraph, module: Module, call: Call)
   if (!is.Function(fn) || fn.async || fn.generator) return false;
   if (graph.resolved.serverOnly(own.module)) return false;
   if (containsJsx(fn)) return false;
-  // A getter of what foreign code made runs where no call shows, and reports nothing.
-  if (usesForeignCode(own.module, fn)) return false;
 
   return !readsArgumentsOrEval(own.module, fn);
 }
@@ -142,22 +138,24 @@ function readsArgumentsOrEval(module: Module, fn: Node): boolean {
  */
 export function reportsItsEdits(module: Module, fn: Node): boolean {
   if (!is.Function(fn) || fn.async || fn.generator) return false;
-  return reportsThroughParameters(module, fn) && !readsArgumentsOrEval(module, fn) && !usesForeignCode(module, fn);
+  return reportsThroughParameters(module, fn) && !readsArgumentsOrEval(module, fn);
 }
 
 /**
  * Mark the plans whose call is self-reporting. A call given a value foreign code made stays a
- * general observation: such a value can change where only that observation looks
- * (`foreign-values.ts`).
+ * general observation: its state may sit in a closure only a hidden read notifies
+ * (`foreign-values.ts`). What foreign code changes in data it can touch, during a self-reporting
+ * call or anywhere else, the runtime finds at the next boundary (`runtime`, `checkTouchable`).
  */
 export function markCompiledCalls(plans: readonly MutationPlan[], graph: SemanticGraph): readonly MutationPlan[] {
   let changed = false;
   const marked = plans.map((plan) => {
     if (plan.kind !== 'call' || plan.chained === true || plan.method !== undefined || plan.compiled === true) return plan;
     if (!is.CallExpression(plan.operation)) return plan;
+    if (plan.targets.some((target) => holdsForeignValue(target.binding.binding))) return plan;
+
     const module = plan.targets[0]?.binding.binding.file;
-    if (module === undefined || usesForeignCode(module, plan.operation)) return plan;
-    if (!compiledCallee(graph, module, plan.operation)) return plan;
+    if (module === undefined || !compiledCallee(graph, module, plan.operation)) return plan;
 
     changed = true;
     return { ...plan, compiled: true };

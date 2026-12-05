@@ -440,11 +440,6 @@ export interface MutationPlan {
    * can reach. No other root can hold it, so the edit walks no root to look (`ownedTarget`).
    */
   readonly owned?: boolean;
-  /**
-   * The file of a plan with no targets: a listener's read of a value foreign code made
-   * (`features/handlers/foreign-uses.ts`), whose observed names the emitter finds there.
-   */
-  readonly module?: Module;
 }
 
 export interface ModulePlan {

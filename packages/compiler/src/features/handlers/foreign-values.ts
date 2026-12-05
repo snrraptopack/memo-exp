@@ -7,14 +7,25 @@
  * made can run it again with no call: a getter, a setter, `valueOf` or `toString`, an iterator.
  * That code may change state in its closures, or program data it was handed earlier.
  *
- * The compiler answers one question here, conservatively: may this code run foreign code, or
- * may this name hold a value foreign code made? The runtime does the rest. Data handed to a
- * foreign call is remembered, and wherever foreign code may run, that data counts as changed
- * (`runtime/src/mutation.ts`, `observeMutation`'s `foreign`), whatever name the program reaches
- * it by. So a call that may run foreign code is observed and says so (`mutations.ts`), is never
- * lowered to a plain read (`optimize/methods.ts`), never a proven helper (`optimize/helpers.ts`)
- * and never self-reporting (`compiled-calls.ts`). A read of a foreign value that is no call
- * (`box.value`, `'a' + box`, `for (… of steps)`) is observed where it is (`foreign-uses.ts`).
+ * The runtime finds what foreign code changed (`runtime/src/mutation.ts`, `checkTouchable`): it
+ * keeps every object that crosses between the program and foreign code, with what each reaches,
+ * and compares them at each boundary of the app's own code. No authored expression is rewritten
+ * for this, so no site has to be found: a getter run anywhere is seen at the next boundary. The
+ * compiler tells the runtime where data crosses, conservatively:
+ * - a call whose callee may be foreign code hands it what the call names, and its result comes
+ *   back (`handsToForeign`; `mutations.ts` passes `2`). Known names decide (`wiki/rules.md`,
+ *   rule 3): a known method of a value foreign code did not make, a host's or the framework's
+ *   function and the program's own functions are not foreign code;
+ * - a function foreign code may call takes what that code passes and hands back what it returns
+ *   (`mayBeCalledByForeign`, `callbacks.ts`), and one that begins a stretch of its own in which
+ *   foreign code may run ends with a boundary (`runsInItsCaller`, `mayRunForeignCode`);
+ * - a module's package imports and unhosted globals it reads are watched (`watchedSources`).
+ * None of this applies to a program with no foreign code anywhere (`inForeignProgram`).
+ *
+ * A name holding a foreign value is also read by the calls that name it, as a hidden read
+ * (`foreignNamesIn`, `mutations.ts`): its state may sit in a closure no snapshot sees. A call given
+ * such a value is not self-reporting (`compiled-calls.ts`) nor lowered to a read
+ * (`optimize/helpers.ts`), as for main's package values.
  *
  * "Conservatively": a value counts as foreign when its expression names foreign code anywhere,
  * not only at its root (`{ items: [make(counter)] }`), and so does a name given one by any
@@ -23,10 +34,11 @@
 import type { Binding, Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../../core/syntax';
+import { type Module, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
 import { importOf } from '../../core/resolve/exports';
 import { variableDeclaration } from '../../core/graph/inputs';
+import { methodFact } from '../../optimize/method-facts';
 import { isHostGlobal } from './host-globals';
 
 const verdicts = new WeakMap<Binding, boolean>();
@@ -61,7 +73,7 @@ function decide(binding: Binding): boolean {
   const imported = importOf(binding);
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
-    if (imported.resolvedFile === null) return !imported.specifier.startsWith('@auwla/');
+    if (imported.resolvedFile === null) return foreignSpecifier(imported.specifier);
     const definition = importedDefinition(binding);
     return definition !== null && holdsForeignValue(definition);
   }
@@ -69,6 +81,22 @@ function decide(binding: Binding): boolean {
   return valuesOf(binding).some((value) => mayBeForeign(module, value))
     || storesInto(binding).some((value) => mayBeForeign(module, value))
     || givenByForeignCode(binding);
+}
+
+/**
+ * Whether an import outside the compiled modules is foreign code: anything but the framework's own
+ * (`@auwla/…`). A relative one too: a file the compiler was not given (`./outside.js`) runs
+ * uncompiled, and one not yet written turns into compiled code when it is, which recompiles its
+ * importer (`project/project.test.ts`).
+ */
+function foreignSpecifier(specifier: string): boolean {
+  return !specifier.startsWith('@auwla/');
+}
+
+/** A name imported from the framework (`@auwla/…`): its functions are the framework's own code. */
+function frameworkImport(binding: Binding): boolean {
+  const imported = importOf(binding);
+  return imported !== undefined && imported.resolvedFile === null && imported.specifier.startsWith('@auwla/');
 }
 
 /**
@@ -155,12 +183,351 @@ export function foreignNamesIn(module: Module, code: Node): Binding[] {
   return names;
 }
 
-/** A call of a foreign function, not a program one: it hands foreign code what it is given. */
-export function callsForeignFunction(module: Module, operation: Node): boolean {
+/**
+ * Where foreign code enters a module: its package imports (values, not types), the globals no host
+ * defines that it reads, and whether it runs code from text. The runtime watches the first two
+ * (`watchForeign`): what they hold, and what they hold later, is foreign code's.
+ */
+export function foreignSources(module: Module): { imports: Binding[]; globals: string[]; codeFromText: boolean } {
+  const imports: Binding[] = [];
+  for (const entry of module.imports) {
+    // The same test `holdsForeignValue` makes of an imported binding.
+    const local = entry.local;
+    if (entry.typeOnly || local === null || entry.resolvedFile !== null || !foreignSpecifier(entry.specifier)) continue;
+    if (!imports.includes(local) && holdsForeignValue(local)) imports.push(local);
+  }
+  const globals: string[] = [];
+  let codeFromText = false;
+  for (const reference of unresolvedReferences(module)) {
+    if (reference.inTypePosition || reference.isWrite) continue;
+    if (CODE_FROM_TEXT.has(reference.name)) {
+      codeFromText = true;
+      continue;
+    }
+    if (!globals.includes(reference.name) && foreignGlobal(module, reference.name)) globals.push(reference.name);
+  }
+  walk(module.program, {
+    enter: (node) => {
+      if (!is.MemberExpression(node) || !foreignGlobalMember(module, node)) return;
+      if (!node.computed && is.Identifier(node.property)) {
+        if (CODE_FROM_TEXT.has(node.property.name)) codeFromText = true;
+        else if (!globals.includes(node.property.name)) globals.push(node.property.name);
+      }
+    },
+  });
+  return { imports, globals, codeFromText };
+}
+
+/**
+ * The sources the runtime watches (`watchForeign`): those the module uses as more than a callee.
+ * A package function only called keeps nothing the program reads through it: what a call gives
+ * back or is handed crosses at the call (`handsToForeign`). An unused import is not read at all,
+ * so a page that reads nothing of a package keeps no name of it.
+ */
+export function watchedSources(module: Module): { imports: Binding[]; globals: string[] } {
+  const sources = foreignSources(module);
+  const read = (reference: { node: Node; inTypePosition: boolean; isWrite: boolean }) => {
+    if (reference.inTypePosition || reference.isWrite) return false;
+    const parent = outerParent(module, reference.node);
+    return !((is.CallExpression(parent) || is.NewExpression(parent)) && unwrapExpression(parent.callee) === reference.node);
+  };
+  const globalReads = new Set<string>();
+  for (const reference of unresolvedReferences(module)) if (read(reference)) globalReads.add(reference.name);
+  walk(module.program, {
+    enter: (node) => {
+      // `window.sdk.state`: read through the global object.
+      if (is.MemberExpression(node) && foreignGlobalMember(module, node) && !node.computed && is.Identifier(node.property)) {
+        const parent = outerParent(module, node);
+        if (!((is.CallExpression(parent) || is.NewExpression(parent)) && unwrapExpression(parent.callee) === node)) {
+          globalReads.add(node.property.name);
+        }
+      }
+    },
+  });
+  return {
+    imports: sources.imports.filter((binding) => binding.references.some(read)),
+    globals: sources.globals.filter((name) => globalReads.has(name)),
+  };
+}
+
+const foreignPrograms = new WeakMap<Module, boolean>();
+
+/**
+ * Note, for each module of one program, whether any of them lets foreign code in. Data handed
+ * between modules can reach foreign code from any of them, so the answer is the program's. A
+ * module `apart` runs where the page's data is not (server-only code): its sources do not count.
+ */
+export function markForeignProgram(modules: readonly Module[], apart: (module: Module) => boolean = () => false): void {
+  const any = modules.some((module) => {
+    if (apart(module)) return false;
+    const sources = foreignSources(module);
+    return sources.imports.length > 0 || sources.globals.length > 0 || sources.codeFromText;
+  });
+  for (const module of modules) foreignPrograms.set(module, any);
+}
+
+/**
+ * Whether the program this module belongs to lets foreign code in (`markForeignProgram`). A program
+ * that does not hands nothing to foreign code, and needs no boundary or watch for it. Unknown: yes.
+ */
+export function inForeignProgram(module: Module): boolean {
+  return foreignPrograms.get(module) ?? true;
+}
+
+/**
+ * Whether foreign code may call this function, in a program that has foreign code: unless every
+ * use of it is a direct call, or an argument to the host's own code (`callsHostCode`:
+ * `items.map(fn)`, `setTimeout(fn)`), which calls it but hands it to no one. Anything else may
+ * reach foreign code: an argument to foreign code or to a program function that may pass it on,
+ * a stored value, a prop, a return, an export.
+ */
+export function mayBeCalledByForeign(module: Module, fn: Node): boolean {
+  if (!inForeignProgram(module)) return false;
+  const uses = usesOfFunction(module, fn);
+  if (uses === null) return true;
+  return uses.some((use) => {
+    const parent = outerParent(module, use);
+    if ((is.CallExpression(parent) || is.NewExpression(parent)) && unwrapExpression(parent.callee) === use) return false;
+    const call = passedTo(module, use);
+    return call === null || !callsHostCode(module, call);
+  });
+}
+
+/**
+ * The call `node` is handed to: as an argument, or inside an object or array literal that is one
+ * (`installRoutes([{ load: () => … }])`). Null when it goes anywhere else.
+ */
+function passedTo(module: Module, node: Node): Extract<Node, { type: 'CallExpression' | 'NewExpression' }> | null {
+  let current = node;
+  for (;;) {
+    const parent = outerParent(module, current);
+    if (parent === null) return null;
+    if (is.CallExpression(parent) || is.NewExpression(parent)) {
+      return parent.arguments.includes(current as never) ? parent : null;
+    }
+    if (is.Property(parent) && parent.value === current && !parent.computed) {
+      const literal = outerParent(module, parent);
+      if (literal === null || !is.ObjectExpression(literal)) return null;
+      current = literal;
+    } else if (is.ArrayExpression(parent) && parent.elements.includes(current as never)) {
+      current = parent;
+    } else {
+      return null;
+    }
+  }
+}
+
+/**
+ * Whether a function may run foreign code itself: it names a foreign value (`usesForeignCode`),
+ * or makes a call whose callee may be foreign code (`handsToForeign`).
+ */
+export function mayRunForeignCode(module: Module, fn: Node): boolean {
+  if (!inForeignProgram(module)) return false;
+  if (usesForeignCode(module, fn)) return true;
+  let found = false;
+  walk(fn, {
+    enter: (node, ctx) => {
+      if ((is.CallExpression(node) || is.NewExpression(node)) && handsToForeign(module, node)) {
+        found = true;
+        ctx.stop();
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * Whether the function only runs inside the stretch of code that uses it: every use is a direct
+ * call, or an argument to a known method of a value foreign code did not make (`items.map(fn)`),
+ * each of which calls its callback before it returns. Otherwise it may begin a stretch of its own
+ * (`setTimeout(fn)`, a listener, foreign code calling it), whose end is a boundary at which what
+ * foreign code changed shows (`callbacks.ts`).
+ */
+export function runsInItsCaller(module: Module, fn: Node): boolean {
+  const uses = usesOfFunction(module, fn);
+  if (uses === null) return false;
+  return uses.every((use) => {
+    const parent = outerParent(module, use);
+    if (!is.CallExpression(parent) && !is.NewExpression(parent)) return false;
+    if (unwrapExpression(parent.callee) === use) return true;
+    if (!parent.arguments.includes(use as never) || handsToForeign(module, parent)) return false;
+    const callee = unwrapExpression(parent.callee);
+    return is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.property)
+      && methodFact(callee.property.name) !== undefined;
+  });
+}
+
+/** The nodes through which `fn` is used: the function itself, or every reference of its name. */
+function usesOfFunction(module: Module, fn: Node): Node[] | null {
+  const parent = outerParent(module, fn);
+  let name: Node | null = null;
+  if (is.FunctionDeclaration(fn) && fn.id !== null) name = fn.id;
+  else if (is.VariableDeclarator(parent) && parent.init !== null && unwrapExpression(parent.init) === fn && is.Identifier(parent.id)) {
+    name = parent.id;
+  }
+  if (name === null) return [fn];
+  const binding = module.bindingOf(name);
+  if (binding === null) return null;
+  // `export function f`: other code may call it.
+  for (const ancestor of module.ancestors(name)) {
+    if (is.ExportNamedDeclaration(ancestor) || is.ExportDefaultDeclaration(ancestor)) return null;
+    if (is.Program(ancestor) || is.BlockStatement(ancestor)) break;
+  }
+  if (binding.references.some((reference) => reference.isWrite)) return null;
+  return binding.references.filter((reference) => !reference.inTypePosition).map((reference) => reference.node);
+}
+
+function outerParent(module: Module, node: Node): Node | null {
+  let parent = module.parentOf(node);
+  while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
+    || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) parent = module.parentOf(parent);
+  return parent;
+}
+
+/**
+ * Whether a call's callee is the host's own code: a host global's function (`setTimeout`,
+ * `console.log`), or a known method of a value foreign code did not make (`items.map`). Not a
+ * program function, which may pass on what it is given.
+ */
+export function callsHostCode(module: Module, call: Node): boolean {
+  if (!is.CallExpression(call) && !is.NewExpression(call)) return false;
+  if (handsToForeign(module, call)) return false;
+  const callee = unwrapExpression(call.callee);
+  return !(is.Identifier(callee) && programFunctionOf(module, callee) !== null);
+}
+
+/**
+ * The values foreign code gives back that no observation registers: each call whose callee may
+ * be foreign code (`handsToForeign`) and whose value the program uses, as the expression to wrap
+ * in `touchedByForeign` (it returns its argument). That code may keep what it returned and
+ * change it later (`const lib = make()`, `state.view = lib.current()`). A call inside an optional
+ * chain is reached through its chain, which may stop before it. `super(…)` is never wrapped.
+ * A call an observation already registers is replaced by that observation instead, which
+ * replaces this wrapper (`mutations.ts`).
+ */
+export function foreignResults(module: Module): Node[] {
+  if (!inForeignProgram(module)) return [];
+  const found: Node[] = [];
+  walk(module.program, {
+    enter: (node) => {
+      if (!is.CallExpression(node) && !is.NewExpression(node)) return;
+      if (is.CallExpression(node) && is.Super(node.callee)) return;
+      if (!handsToForeign(module, node)) return;
+      let value: Node = node;
+      // Inside a chain, the chain is the value: `lib?.make()` may give `undefined` before calling.
+      // Up the chain's spine only: the object of a member, the callee of a call.
+      let current: Node = node;
+      for (let ancestor = module.parentOf(node); ancestor !== null; current = ancestor, ancestor = module.parentOf(ancestor)) {
+        if (is.ChainExpression(ancestor)) {
+          if (unwrapExpression(ancestor.expression) !== node) return;
+          value = ancestor;
+          break;
+        }
+        const spine = is.ParenthesizedExpression(ancestor)
+          || (is.MemberExpression(ancestor) && ancestor.object === current)
+          || (is.CallExpression(ancestor) && ancestor.callee === current);
+        if (!spine) break;
+      }
+      // A value the program drops (`lib.tick();`) it keeps nothing of.
+      if (is.ExpressionStatement(outerParent(module, value))) return;
+      found.push(value);
+    },
+  });
+  return found;
+}
+
+/**
+ * Whether a call may hand what it names to foreign code, which may keep it: unless its callee is
+ * provably the program's own function, a host's global function (`console.log`, `JSON.stringify`),
+ * or a known method on a value that is not foreign (decided by its name, `wiki/rules.md`, rule 3).
+ * A callee that cannot be traced (a parameter, a prop, a call's result, an unfamiliar method) may
+ * be foreign code, so it counts as foreign: its arguments become touchable (`runtime`, `ForeignCode`).
+ */
+export function handsToForeign(module: Module, operation: Node): boolean {
   if (!is.CallExpression(operation) && !is.NewExpression(operation)) return false;
-  const callee = operation.callee;
-  if (is.Identifier(callee) && programFunctionOf(module, callee) !== null) return false;
-  return mayBeForeign(module, callee);
+  // A program with no foreign code anywhere has nothing to hand anything to.
+  if (!inForeignProgram(module)) return false;
+  const callee = unwrapExpression(operation.callee);
+  if (is.Identifier(callee)) {
+    const reference = module.referenceOf(callee);
+    const binding = reference?.binding;
+    if (binding === undefined) return true;
+    if (binding === null) return foreignGlobal(module, callee.name);
+    return programFunction(binding) === null && !frameworkImport(binding);
+  }
+  if (is.MemberExpression(callee)) {
+    if (mayBeForeign(module, callee.object)) return true;
+    const root = rootIdentifier(callee.object);
+    const rootBinding = root === null ? undefined : module.referenceOf(root)?.binding;
+    // `console.log(x)`, `JSON.stringify(x)`, `document.body.append(node)`: a host's own function.
+    if (root !== null && rootBinding === null && isHostGlobal(root.name)) return false;
+    // `router.navigate(x)`: the framework's own.
+    if (rootBinding !== undefined && rootBinding !== null && frameworkImport(rootBinding)) return false;
+    const name = !callee.computed && is.Identifier(callee.property) ? callee.property.name : null;
+    // A known name decides (`wiki/rules.md`, rule 3): an array's or a string's method, or a
+    // promise's, on a value foreign code did not make.
+    if (name !== null && (methodFact(name) !== undefined || PROMISE_METHODS.has(name))) return false;
+    return !programMethod(module, callee);
+  }
+  return true;
+}
+
+/** A promise's methods: they call what they are given later, and keep nothing else of it. */
+const PROMISE_METHODS = new Set(['then', 'catch', 'finally']);
+
+/**
+ * `store.add()` where `store` is only ever an object literal of the program that defines `add`
+ * as a function, and nothing can replace it: every use of `store` is a member of it, and none
+ * assigns that member. The program's own code, as a function declaration is.
+ */
+function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
+  const object = unwrapExpression(member.object);
+  if (!is.Identifier(object) || member.computed || !is.Identifier(member.property)) return false;
+  const local = module.referenceOf(object)?.binding;
+  if (local === undefined || local === null) return false;
+  const binding = importOf(local) === undefined ? local : importedDefinition(local);
+  if (binding === null) return false;
+  const name = member.property.name;
+  const values = valuesOf(binding);
+  const defines = (value: Node) => {
+    const literal = unwrapExpression(value);
+    if (!is.ObjectExpression(literal)) return false;
+    // The last entry naming it wins, and a spread may name it.
+    for (let index = literal.properties.length - 1; index >= 0; index--) {
+      const property = literal.properties[index]!;
+      if (!is.Property(property)) return false;
+      if (property.computed || !is.Identifier(property.key) || property.key.name !== name) continue;
+      return property.kind === 'init' && is.Function(unwrapExpression(property.value as Node));
+    }
+    return false;
+  };
+  if (values.length === 0 || !values.every(defines)) return false;
+  // Its uses in every module, through each import of it. A reassignment is one of `values`.
+  return binding.findReferences().every((reference) => {
+    if (reference.inTypePosition || reference.isWrite) return true;
+    const parent = outerParent(reference.file, reference.node);
+    if (parent === null || !is.MemberExpression(parent) || parent.object !== reference.node) {
+      // An import or export of the name moves it, and changes nothing in it.
+      return parent !== null && (is.ExportSpecifier(parent) || is.ImportSpecifier(parent));
+    }
+    const assigned = reference.file.parentOf(parent);
+    const naming = !parent.computed && is.Identifier(parent.property) ? parent.property.name : null;
+    return !(assigned !== null && is.AssignmentExpression(assigned) && assigned.left === parent && (naming === null || naming === name));
+  });
+}
+
+/** The identifier at the root of a member chain: `document` in `document.body.append`. */
+function rootIdentifier(node: Node): Extract<Node, { type: 'Identifier' }> | null {
+  let current = unwrapExpression(node);
+  while (is.MemberExpression(current)) current = unwrapExpression(current.object);
+  return is.Identifier(current) ? current : null;
+}
+
+function unwrapExpression(node: Node): Node {
+  let current = node;
+  while (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current) || is.TSAsExpression(current)
+    || is.TSSatisfiesExpression(current) || is.ChainExpression(current)) current = current.expression;
+  return current;
 }
 
 /** Whether every use of `binding` in `code` is the callee of a call: a function only called there. */
@@ -180,8 +547,10 @@ export function onlyCalled(module: Module, code: Node, binding: Binding): boolea
 }
 
 /**
- * The program names a call hands over: in its arguments, inside literals too (`init({ state })`),
- * not inside a callback, whose own code is the program's.
+ * The program names a call hands over, which foreign code may keep: those in its arguments, inside
+ * literals too (`init({ state })`). Not inside a callback: foreign code gets a callback's data only
+ * by calling it, so what the callback returns is handed when it returns, and what it gives foreign
+ * code otherwise goes through another foreign call or a store (`callbacks.ts`, `runtime`).
  */
 export function handedNames(module: Module, call: Node): Binding[] {
   if (!is.CallExpression(call) && !is.NewExpression(call)) return [];

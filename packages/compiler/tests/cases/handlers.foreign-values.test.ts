@@ -293,3 +293,84 @@ behaves('foreign values: a foreign library keeps state from one call and changes
   steps: [{ click: 'button' }, { click: 'button' }],
   check: counts('0', '1', '2'),
 });
+
+// A foreign value's closure state is something only reading it again shows. A view reads it
+// again after each call that may change it; a derivation does not compute again, as setup code
+// would not run again (`runtime`, `noteShownChange`). Found by the generator
+// (`tests/generator/foreign.test.ts`), 2026-12-05: the call reported the value as changed, so
+// derivations over it ran again, and a module's `lib.wrap(…)` made a second wrapper.
+behaves('foreign values: a view reads closure state again; a derivation keeps what it computed', {
+  source: `
+const counter = new Function('let n = 0; return { inc() { n++; }, get() { return n; } };')();
+export function App() {
+  const total = counter.get();
+  return (
+    <main>
+      <p id="memo">{total}</p>
+      <p id="view">{counter.get()}</p>
+      <button id="a" onClick={() => counter.inc()}>a</button>
+    </main>
+  );
+}
+`,
+  steps: [{ click: '#a' }, { click: '#a' }],
+});
+
+behaves("foreign values: the same for a component's own foreign value", {
+  source: `
+const make = new Function('return () => { let n = 0; return { inc() { n++; }, get() { return n; } }; };')();
+export function App() {
+  const counter = make();
+  const total = counter.get();
+  return (
+    <main>
+      <p id="memo">{total}</p>
+      <p id="view">{counter.get()}</p>
+      <button id="a" onClick={() => counter.inc()}>a</button>
+    </main>
+  );
+}
+`,
+  steps: [{ click: '#a' }, { click: '#a' }],
+});
+
+behaves("foreign values: a module's wrapper is made once, and what the library swaps into it shows", {
+  source: `
+const lib = new Function('return { wrap(v) { return { item: v }; }, swap(w) { w.item = { a: 50 }; } };')();
+const wrapped = { a: 0 };
+const w = lib.wrap(wrapped);
+export function App() {
+  return (
+    <main>
+      <p id="x">{w.item.a}</p>
+      <button id="a" onClick={() => lib.swap(w)}>a</button>
+    </main>
+  );
+}
+`,
+  steps: [{ click: '#a' }],
+});
+
+// What foreign code gives back is touchable even when no observation takes it: here `lib`
+// itself, made by code from text at module level. `fill` is a known name (rule 3), so the call
+// is an edit of `lib` that stores `state` into it: `state` is touchable because `lib` is, and
+// the getter foreign code puts into it is found when a compiled helper later reads it.
+behaves('foreign values: a compiled helper reads a getter foreign code put into state', {
+  source: `
+const lib = new Function(\`return {
+  fill(state) { state.items.push({ get value() { state.count++; return 1; } }); },
+};\`)();
+function read(s) { return s.items[0].value; }
+export function App() {
+  const state = { count: 0, items: [] };
+  return (
+    <main>
+      <p>{state.count}</p>
+      <button id="fill" onClick={() => { lib.fill(state); }}>fill</button>
+      <button id="read" onClick={() => { read(state); }}>read</button>
+    </main>
+  );
+}
+`,
+  steps: [{ click: '#fill' }, { click: '#read' }],
+});

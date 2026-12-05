@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import {
   captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
-  registerSharedMutationRoots,
+  registerSharedMutationRoots, watchShown,
 } from '../src/mutation';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
@@ -29,28 +29,36 @@ function closureStore() {
   };
 }
 
-it("notifies a package's value after a call on it, though no snapshot sees its state change", () => {
+it("updates the views of a package's value after a call on it, though no snapshot sees its state change", () => {
+  // Views read such a value again; the value is not reported as changed, so a derivation of it
+  // keeps what it computed, as setup code would (compiler `handlers.foreign-values` cases,
+  // "a view reads closure state again"). This test said both were notified until 2026-12-05.
   const packaged = closureStore();
   let direct = 0;
+  let shown = 0;
+  const unwatch = watchShown(() => { shown++; });
   const holder = root(packaged);
   observeMutation([() => packaged], [() => { direct++; }], [0]).finish(packaged.setState((s) => ({ count: s.count + 1 })));
   expect(packaged.getState().count).toBe(1);
-  // Its own reader, and a root elsewhere holding the same store (an imported store's module).
-  expect([direct, holder.notified]).toEqual([1, 1]);
+  expect([direct, holder.notified, shown]).toEqual([0, 0, 1]);
 
   // Without the mark, the snapshot decides, and it saw nothing.
   observeMutation([() => packaged], [() => { direct++; }]).finish(packaged.setState((s) => ({ count: s.count + 1 })));
-  expect([direct, holder.notified]).toEqual([1, 1]);
+  expect([direct, holder.notified, shown]).toEqual([0, 0, 1]);
+  unwatch();
 });
 
 it("does not notify a package's value from a call made while a computation runs", () => {
   const packaged = closureStore();
   let direct = 0;
+  let shown = 0;
+  const unwatch = watchShown(() => { shown++; });
   const computation = createComputation(() => {});
   computation.begin();
   observeMutation([() => packaged], [() => { direct++; }], [0]).finish(packaged.getState());
   computation.end();
-  expect(direct).toBe(0);
+  expect([direct, shown]).toEqual([0, 0]);
+  unwatch();
 });
 
 it('notifies only the roots whose data includes the edited object', () => {

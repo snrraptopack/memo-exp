@@ -20,6 +20,11 @@
  * - it is handed out if it escapes (`core/resolve/escapes.ts`): passed, stored, returned,
  *   exported or a method. A function that is only called directly is part of its caller's
  *   stretch, which already has a boundary;
+ * - also, writing state or not, a handed-out function in which foreign code may run, or which
+ *   foreign code may call, unless it only runs inside its caller's stretch (`items.map(fn)`):
+ *   what foreign code changed shows when it returns (`foreign-values.ts`). One foreign code may
+ *   call passes its parameters to `enterCallback` and its return values to `touchedByForeign`,
+ *   so the runtime keeps what that code gives and gets;
  * - not a component or a function holding its own state, whose bodies their own emitters build
  *   (`emitShared` rewrites the returns of the latter, and its copies would take this rewrite back),
  *   not an element's `on*` handler (already wrapped) and not a generator. An async function ends
@@ -38,14 +43,23 @@ import { functionValue, type FunctionNode } from '../../core/resolve/functions';
 import type { Names } from '../../core/emit/names';
 import { expression, statement } from '../../core/emit/quote';
 import { unwrap } from '../../core/plan/jsx';
+import { patternNames } from '../../core/emit/patterns';
+import { mayBeCalledByForeign, mayRunForeignCode, runsInItsCaller } from './foreign-values';
+
+/** A function that gets a boundary, and whether foreign code may call it (`mayBeCalledByForeign`). */
+export interface CallbackBoundary {
+  readonly fn: FunctionNode;
+  readonly foreign: boolean;
+}
 
 /**
- * The functions of `module` that write state through `operations` and are handed out. `composed`
- * are functions whose body another emitter builds (components, functions holding their own state).
+ * The functions of `module` that get a boundary: those that write state through `operations` and
+ * are handed out, and those foreign code may call. `composed` are functions whose body another
+ * emitter builds (components, functions holding their own state).
  */
 export function planCallbackBoundaries(
   module: Module, operations: Iterable<Node>, composed: ReadonlySet<Node>,
-): FunctionNode[] {
+): CallbackBoundary[] {
   const writers = new Set<FunctionNode>();
   for (const operation of operations) {
     const fn = enclosingFunction(module, operation);
@@ -68,9 +82,18 @@ export function planCallbackBoundaries(
       }
     }
   }
-  return findEscapingFunctions(module).filter((fn) => {
-    return writers.has(fn) && !composed.has(fn) && !fn.generator && !isElementHandler(module, fn);
-  });
+  const boundaries: CallbackBoundary[] = [];
+  for (const fn of findEscapingFunctions(module)) {
+    if (composed.has(fn) || fn.generator || isElementHandler(module, fn)) continue;
+    // A function that may begin a stretch of its own (a timer, a listener) and in which foreign
+    // code may run, or which foreign code may call, ends that stretch: what foreign code changed,
+    // before or during it, shows there (`runtime`, `checkTouchable`). One foreign code may call
+    // also makes what it is passed and what it returns touchable: that code may change either.
+    const foreign = mayBeCalledByForeign(module, fn);
+    const stretch = !runsInItsCaller(module, fn) && (foreign || mayRunForeignCode(module, fn));
+    if (stretch || writers.has(fn)) boundaries.push({ fn, foreign });
+  }
+  return boundaries;
 }
 
 /**
@@ -92,14 +115,22 @@ export function planCallbackBoundaries(
  * a return.
  */
 export function emitCallbackBoundaries(
-  fns: readonly FunctionNode[], names: Names, runtime: string, replacements: Map<Node, Node>,
+  boundaries: readonly CallbackBoundary[], names: Names, runtime: string, replacements: Map<Node, Node>,
 ): void {
-  for (const fn of fns) {
+  for (const { fn, foreign } of boundaries) {
     const body = fn.body;
     if (body === null) continue;
+    // Called by foreign code: `enterCallback(a, b)` takes the parameters (each name a pattern
+    // binds, so what the function keeps of a destructured argument), and each return value goes
+    // through `touchedByForeign`.
+    const given = foreign ? fn.params.flatMap((param) => patternNames(is.TSParameterProperty(param) ? param.parameter : param)) : [];
+    const enter = expression(`$$runtime.enterCallback(${given.join(', ')})`, { runtime });
+    const returned = (value: Node): Node => foreign ? expression('$$runtime.touchedByForeign($$value)', { runtime, value }) : value;
     if (!is.BlockStatement(body) && !fn.async) {
       // `() => count++`: the body may itself be a planned write, so replace the function.
-      replacements.set(fn, { ...fn, body: expression('$$runtime.leaveCallback(($$runtime.enterCallback(), $$body))', { runtime, body }) } as Node);
+      replacements.set(fn, { ...fn, body: expression('$$runtime.leaveCallback($$value)', {
+        runtime, value: returned(expression('($$enter, $$body)', { enter, body })),
+      }) } as Node);
       continue;
     }
 
@@ -120,8 +151,8 @@ export function emitCallbackBoundaries(
     for (const node of own.returns) {
       replacements.set(node, b.ReturnStatement({
         argument: protectedReturns.includes(node)
-          ? expression('($$returning = true, $$argument)', { returning: returning!, argument: node.argument ?? expression('void 0') })
-          : leave(node.argument),
+          ? expression('($$returning = true, $$argument)', { returning: returning!, argument: node.argument === null ? expression('void 0') : returned(node.argument) })
+          : leave(node.argument === null ? null : returned(node.argument)),
       }) as Node);
     }
     if (returning !== null) {
@@ -145,14 +176,14 @@ export function emitCallbackBoundaries(
     }
 
     const start: Statement[] = [
-      statement('$$runtime.enterCallback();', { runtime }),
+      b.ExpressionStatement({ expression: enter }) as Statement,
       ...(open === null ? [] : [statement('let $$open = true;', { open })]),
       ...(returning === null ? [] : [statement('let $$returning = false;', { returning })]),
     ];
     if (!is.BlockStatement(body)) {
       // `async () => value`: the same as `{ return value; }`.
       replacements.set(fn, { ...fn, expression: false, body: b.BlockStatement({ body: [
-        ...start, b.ReturnStatement({ argument: leave(body) as Expression }),
+        ...start, b.ReturnStatement({ argument: leave(returned(body)) as Expression }),
       ] as Statement[] }) } as Node);
       continue;
     }

@@ -41,6 +41,14 @@ Branch `architecture/write-barriers`, from `3b92329`.
 - **Foreign code's getters, conversions and iterators** (`foreign-values.ts`, `foreign-uses.ts`,
   `runtime/src/mutation.ts`): a regression a reviewer found, then three more holes a second review
   found, closed by a second design (`decisions.md`). 22 cases, 5 runtime tests.
+- **Foreign code, third design** (`decisions.md`): a runtime registry of the data foreign code can
+  touch, compared at boundaries; the compiler only marks where data crosses and rewrites no read.
+  The category review passes 12 of 12 (second design 9, `main` 2). A new generator with a foreign
+  library (`tests/generator/foreign.test.ts`) passes 600 programs; it found that a foreign value's
+  hidden state made derivations run again, fixed. Also fixed: a check that looped through a proxy
+  trap. 27 cases, 11 runtime tests. Cases 952, compiler unit tests 1353 (one IPv6 test fails for
+  want of IPv6 here), runtime 257, generators at 200, root stages as before (the two Vite tests
+  below). The application benchmark compiles byte-identically.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 

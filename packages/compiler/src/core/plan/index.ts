@@ -22,7 +22,6 @@ import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
 import { mergeMutations, planImportedMutations, planMutations, planReadonlyBindings, planWrites } from '../../features/handlers/plan';
 import { markCompiledCalls } from '../../features/handlers/compiled-calls';
-import { planForeignUses } from '../../features/handlers/foreign-uses';
 import { plainFunctionValues } from './plain-functions';
 import { groupsOfModule, planMemos } from '../../features/derived/plan';
 import { planWatched } from '../../features/derived/watched';
@@ -39,6 +38,7 @@ import { planSources, planSourceMemos } from '../../features/sources/plan';
 import { SourceQueries } from '../../features/sources/classify';
 import { planSourceFlow } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
+import { markForeignProgram } from '../../features/handlers/foreign-values';
 
 export type { ComponentPlan, ModulePlan, Site, Template, TemplateNode } from './model';
 
@@ -48,6 +48,9 @@ export function planModules(
   components: ReadonlySet<Node>,
   server = false,
 ): ModulePlan[] {
+  // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
+  // Server-only code runs apart from the page's data, so its packages are not counted.
+  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => graph.resolved.serverOnly(module));
   const state = planLocalState(graph, components);
   const plain = plainFunctionValues(graph, components, queries);
   const requestOwned = planRequestOwned(graph, queries);
@@ -61,7 +64,7 @@ export function planModules(
     // planned edits its functions need no callback boundary either (`handlers/callbacks.ts`).
     const imported = graph.resolved.serverOnly(entry.module)
       ? new Map<Node | null, readonly import('./model').MutationPlan[]>()
-      : withForeignUses(planImportedMutations(graph, entry, owners, tracked), entry, components, owners, tracked, memos);
+      : planImportedMutations(graph, entry, owners, tracked);
     const plan = planModule(graph, queries, components, entry, state, memos, sharedReads, refs, imported);
 
     // Only a server build uses these (`features/state/request-dom.ts`); the browser has one user.
@@ -69,31 +72,6 @@ export function planModules(
     const withBindings = requestOwned.bindings.size === 0 ? plan : { ...plan, requestOwned: requestOwned.bindings };
     return requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings;
   });
-}
-
-/**
- * Add the plans for foreign code the module's functions run where no edit plan observes it
- * (`features/handlers/foreign-uses.ts`), each with the owner it stands in, as imported plans are.
- * Every call some plan of this module observes, whatever its owner, is passed along: foreign code
- * inside one needs no plan of its own.
- */
-function withForeignUses(
-  imported: ReadonlyMap<Node | null, readonly import('./model').MutationPlan[]>,
-  entry: ResolvedModule,
-  components: ReadonlySet<Node>,
-  owners: ReadonlySet<Node | null>,
-  tracked: ReadonlySet<BindingNode>,
-  memos: ReadonlyMap<Node | null, readonly MemoGroupPlan[]>,
-): ReadonlyMap<Node | null, readonly import('./model').MutationPlan[]> {
-  const module = entry.module;
-  const memoTargets = [...memos.values()].flat().flatMap((group) => group.computations.flatMap((memo) => memo.targets));
-  const local = [...new Set([...tracked, ...memoTargets])].filter((binding) => binding.binding.file === module);
-  const observed = [...planMutations(local), ...[...imported.values()].flat()];
-  const foreign = planForeignUses(module, components, owners, observed);
-  if (foreign.size === 0) return imported;
-  const merged = new Map(imported);
-  for (const [owner, plans] of foreign) merged.set(owner, [...merged.get(owner) ?? [], ...plans]);
-  return merged;
 }
 
 function planModule(

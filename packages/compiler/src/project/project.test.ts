@@ -127,8 +127,10 @@ describe('updating', () => {
 
     files['./page.ts'] = 'export const page = 1;';
     const update = await project.update(['./page.ts']);
-    // App reads `page` only at its top level, so it needs no reader from the new module.
-    expect([...update.changed].sort()).toEqual(['./page.ts']);
+    // App reads `page` only at its top level, so it needs no reader from the new module. It still
+    // changes: before, `./page` was code the compiler could not see, whose value the runtime
+    // watched (`handlers/foreign-values.ts`, `watchedSources`); now it is compiled code.
+    expect([...update.changed].sort()).toEqual(['./App.tsx', './page.ts']);
     expect([...update.build.modules].sort()).toEqual(['./App.tsx', './page.ts']);
   });
 

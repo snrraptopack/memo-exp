@@ -1,10 +1,13 @@
 /**
- * Data handed to foreign code counts as changed whenever foreign code may run
- * (`observeMutation`'s `foreign`; `compiler/src/features/handlers/foreign-values.ts`).
+ * Objects foreign code can touch (`runtime/src/mutation.ts`, `makeTouchable`, `checkTouchable`):
+ * what crosses between the program and foreign code is kept, and compared at each boundary of the
+ * app's own code. Boundaries here are the real ones a callback has (`enterCallback`,
+ * `leaveCallback`).
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { foreignMayRun, observeMutation, recoverMutations, watchMutationRoots } from '../src/mutation';
+import { mutationTarget, observeMutation, watchForeign, watchMutationRoots } from '../src/mutation';
+import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
 
@@ -12,10 +15,14 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose();
 });
 
-function application(callback: () => void): void {
+function newRuntime(): ApplicationRuntime {
   const runtime = createApplicationRuntime();
   runtimes.push(runtime);
-  runWithApplicationRuntime(runtime, callback);
+  return runtime;
+}
+
+function application(callback: () => void): void {
+  runWithApplicationRuntime(newRuntime(), callback);
 }
 
 /** A mounted root reading `read`, counting its notifications. */
@@ -26,72 +33,171 @@ function owner(id: string, read: () => unknown) {
   return counter;
 }
 
-it('tells the readers of data a foreign call kept, when foreign code runs later', () => {
+/** One stretch of the app's code: a callback that runs `body`, then returns. */
+function boundary(body: () => void): void {
+  enterCallback();
+  body();
+  leaveCallback(undefined);
+}
+
+/** `lib.keep(value)`: a foreign call handed `value`, which it keeps. */
+function handOver(value: object): void {
+  observeMutation([() => value], [() => {}], [], 2).finish(undefined);
+}
+
+it('reports a change foreign code makes later to data it kept', () => {
   application(() => {
     const state = { count: 0 };
-    let kept: { count: number } | undefined;
     const row = owner('row', () => state);
-
-    // `lib.track(state)`: a foreign call handed `state`, which it keeps.
-    observeMutation([() => state], [() => {}], [], 2).finish((kept = state, undefined));
+    boundary(() => handOver(state));
     const before = row.notices;
-    // `lib.tick()`: foreign code runs again and changes what it kept, through no name of ours.
-    observeMutation([], [], [], 1).finish((kept!.count++, undefined));
+
+    // `lib.tick()` or a getter of something it made: foreign code runs, through no name of ours.
+    boundary(() => { state.count++; });
     expect(row.notices).toBeGreaterThan(before);
   });
 });
 
-it('tells the readers of an object inside the handed data', () => {
+it('reports nothing when touchable data stayed as it was', () => {
+  application(() => {
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    boundary(() => handOver(state));
+    const before = row.notices;
+
+    boundary(() => {});
+    expect(row.notices).toBe(before);
+  });
+});
+
+it('keeps a child touchable after its container lets it go', () => {
   application(() => {
     const item = { count: 0 };
-    const list = [item];
+    const wrapper = { item };
     const row = owner('row', () => item);
+    boundary(() => handOver(wrapper));
 
-    observeMutation([() => list], [() => {}], [], 2).finish(undefined);
+    // The program replaces the child; foreign code kept the original and changes it.
+    boundary(() => { mutationTarget(wrapper, 'item', () => {}).value = { count: 9 }; });
     const before = row.notices;
-    observeMutation([], [], [], 1).finish((item.count++, undefined));
+    boundary(() => { item.count++; });
     expect(row.notices).toBeGreaterThan(before);
   });
 });
 
-it('reports nothing for handed data foreign code left as it was', () => {
+it('reports once for an edit the program makes through a barrier', () => {
   application(() => {
     const state = { count: 0 };
+    let barrierNotices = 0;
+    boundary(() => handOver(state));
     const row = owner('row', () => state);
-
-    observeMutation([() => state], [() => {}], [], 2).finish(undefined);
     const before = row.notices;
-    // Foreign code runs and changes nothing: values derived from `state` must not recompute.
-    observeMutation([], [], [], 1).finish(undefined);
-    expect(row.notices).toBe(before);
+
+    boundary(() => { mutationTarget(state, 'count', () => { barrierNotices++; }).value = 1; });
+    // The barrier's own report; the check finds the snapshot already current.
+    expect(barrierNotices).toBe(1);
+    expect(row.notices - before).toBe(1);
   });
 });
 
-it('compares after a read of a foreign value at the next recovery', () => {
-  application(() => {
-    const state = { count: 0 };
-    const row = owner('row', () => state);
-    observeMutation([() => state], [() => {}], [], 2).finish(undefined);
-    const before = row.notices;
+it('tells the runtime holding the data, when another runtime\'s code passes the boundary', () => {
+  const first = newRuntime();
+  const second = newRuntime();
+  const state = { count: 0 };
+  let row!: ReturnType<typeof owner>;
+  runWithApplicationRuntime(first, () => {
+    row = owner('row', () => state);
+    boundary(() => handOver(state));
+  });
+  const before = row.notices;
 
-    // `box.value`, a foreign getter: snapshot before it runs, compare when the listener ends.
-    foreignMayRun(undefined);
-    state.count++;
-    expect(row.notices).toBe(before);
-    recoverMutations();
+  // A getter run in the first app synchronously clicks a button of the second.
+  runWithApplicationRuntime(second, () => boundary(() => { state.count++; }));
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('makes what a promise from foreign code resolves to touchable before the awaiting code runs', async () => {
+  const runtime = newRuntime();
+  const made = { count: 0 };
+  let row!: ReturnType<typeof owner>;
+  await runWithApplicationRuntime(runtime, async () => {
+    row = owner('row', () => made);
+    const result = observeMutation([], [], [], 2).finish(Promise.resolve(made));
+    await result;
+  });
+  const before = row.notices;
+  runWithApplicationRuntime(runtime, () => boundary(() => { made.count++; }));
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('watches a global a script defines after the module loaded', () => {
+  application(() => {
+    const host = globalThis as { lateSdk?: { state: { count: number } } };
+    watchForeign(() => [host.lateSdk]);
+    const sdk = { state: { count: 0 } };
+    host.lateSdk = sdk;
+    const row = owner('row', () => sdk.state);
+
+    // The first check finds it; a later change to it is reported.
+    boundary(() => {});
+    const before = row.notices;
+    boundary(() => { sdk.state.count++; });
+    expect(row.notices).toBeGreaterThan(before);
+    delete host.lateSdk;
+  });
+});
+
+it('a check that runs a callback of the app while it reads begins no further check', async () => {
+  // A proxy whose trap is the app's own callback (`new Proxy(data, { ownKeys() { … } })` handed
+  // to foreign code): reading it for the check runs the callback, whose boundary scheduled the
+  // next check, which read it again, forever (found by the compiler cases, 2026-12-05).
+  let reads = 0;
+  const data = new Proxy({ count: 0 }, {
+    ownKeys(target) {
+      enterCallback();
+      reads++;
+      return leaveCallback(Reflect.ownKeys(target));
+    },
+  });
+  application(() => boundary(() => handOver(data)));
+  const settled = reads;
+  for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(reads - settled).toBeLessThan(5);
+});
+
+it('a change to a child the app stored into touchable data, outside any barrier, is reported', () => {
+  // The walk stops at an object already touchable: what such an object holds is found again when
+  // the object changes, so a child added without a barrier still becomes touchable.
+  application(() => {
+    const list: { count: number }[] = [];
+    boundary(() => handOver(list));
+    const child = { count: 0 };
+    boundary(() => { list.push(child); });
+    const row = owner('row', () => child);
+    const before = row.notices;
+    boundary(() => { child.count++; });
     expect(row.notices).toBeGreaterThan(before);
   });
 });
 
-it('tells no one when the call runs no foreign code', () => {
-  application(() => {
-    const state = { count: 0 };
-    const other = { count: 0 };
-    const row = owner('row', () => other);
-
-    observeMutation([() => state], [() => {}], [], 2).finish(undefined);
-    const before = row.notices;
-    observeMutation([], []).finish(undefined);
-    expect(row.notices).toBe(before);
+it('a stretch of app code that throws before its end still has its check, at the recovery', async () => {
+  // The end of a callback checks; one that throws never reaches it. The write batch's recovery
+  // microtask, which its entry queued, runs the check it left due (`checkForeignIfDue`).
+  const runtime = newRuntime();
+  const state = { count: 0 };
+  let row!: { notices: number };
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('throws', () => state);
+    boundary(() => handOver(state));
   });
+  // Let the recoveries the handing queued run first, so only the stretch's own one is left.
+  for (let turn = 0; turn < 3; turn++) await Promise.resolve();
+  const before = row.notices;
+  runWithApplicationRuntime(runtime, () => {
+    enterCallback();
+    state.count++; // foreign code's edit, during a stretch that then throws
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(row.notices).toBeGreaterThan(before);
 });

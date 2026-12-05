@@ -9,8 +9,14 @@ const nothingToRestore = (): (() => void) => nothing;
 
 export const recoveryHooks = {
   recoverMutations: nothing,
-  /** Compare the data handed to foreign code with its snapshot, before a listener commits. */
+  /** Compare what foreign code can touch with its snapshot, before a listener commits. */
   checkForeign: nothing,
+  /** A boundary of the app's code begins: a check is due at the next recovery. */
+  foreignBoundary: nothing,
+  /** The check a boundary left due, if one that threw did not reach its end. */
+  checkForeignIfDue: nothing,
+  /** A value foreign code passed in: it becomes something foreign code can touch. */
+  touchedByForeign: nothing as (value: unknown) => void,
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
   resetComputations: nothing,

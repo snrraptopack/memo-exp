@@ -13,6 +13,7 @@ import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
+import { foreignResults, inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { emitSites } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
@@ -81,6 +82,17 @@ function writeOperations(plan: ModulePlan): Node[] {
   ];
 }
 
+/**
+ * Calls an observation takes over as foreign calls (`mutations.ts`, `2`): it registers what they
+ * return, so no `touchedByForeign` wraps them too. Not a known method's call, nor a compiled one.
+ */
+function observedCalls(plan: ModulePlan): Set<Node> {
+  const owners = [...plan.components.values(), ...plan.sharedOwners];
+  return new Set([...owners.flatMap((owner) => [...owner.mutations, ...owner.replayMutations]), ...plan.importedMutations ?? []]
+    .filter((mutation) => mutation.kind === 'call' && mutation.method === undefined && mutation.compiled !== true)
+    .map((mutation) => mutation.operation));
+}
+
 /** Preserve module syntax and exports, replacing planned functions on a fresh tree. */
 export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeSplits: readonly RouteSplitRead[] = []): Node {
   const module = plan.module.module;
@@ -97,7 +109,16 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const serverState = options.routedEnvironment === 'server' ? plan.requestOwned : undefined;
   // A value taken once reads through the runtime, untracked (`features/state/snapshot.ts`).
   const snapshots = snapshotCalls(module).length > 0;
-  const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText;
+  // What the module's package imports and unhosted globals hold is foreign code's: the runtime
+  // compares it at each boundary (`foreign-values.ts`, `watchedSources`). Not on the server, where
+  // a render runs once, nor in server-only code.
+  const watched = options.routedEnvironment === 'server' || plan.serverOnly === true || !inForeignProgram(module)
+    ? null : watchedSources(module);
+  const watches = watched !== null && (watched.imports.length > 0 || watched.globals.length > 0);
+  // What foreign calls give back, where no observation takes it (`foreignResults`).
+  const results = watched === null ? [] : foreignResults(module);
+  const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText
+    || watches || results.length > 0;
   if (!usesRuntime && !readsImportedState(plan)) {
     return copy(module.program);
   }
@@ -143,12 +164,26 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(access.node, expression(template, { runtime, name, value: access.node }));
   }
   if (plan.globals.codeFromText) hoisted.push(statement('$$runtime.noteCodeFromText();', { runtime }));
+  if (watches) {
+    // Read again at each check: a package's `let` export, or a global a script defines later.
+    const read = [
+      ...watched.imports.map((binding) => binding.name),
+      ...watched.globals.map((name) => `typeof ${name} === "undefined" ? void 0 : ${name}`),
+    ];
+    hoisted.push(statement(`$$runtime.watchForeign(() => [${read.join(', ')}]);`, { runtime }));
+  }
   // A function that writes state and is handed to other code commits as it returns. Registered
   // before any component is composed, so every copy of the function gets it. A component's body,
   // and the body of a function holding its own state (`emitShared` completes its returns), are
   // composed by their own emitters.
   const composed = new Set<Node>([...plan.components.keys(), ...plan.sharedOwners.flatMap((owner) => owner.fn ?? [])]);
   emitCallbackBoundaries(planCallbackBoundaries(module, writeOperations(plan), composed), names, runtime, replacements);
+  const observed = observedCalls(plan);
+  for (const value of results) {
+    const call = is.ChainExpression(value) ? value.expression : value;
+    if (observed.has(call) || replacements.has(value)) continue;
+    replacements.set(value, expression('$$runtime.touchedByForeign($$value)', { runtime, value }));
+  }
   for (const reference of module.references) {
     if (reference.isWrite || reference.inTypePosition) {
       continue;
