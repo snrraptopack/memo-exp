@@ -241,6 +241,22 @@ export function emitMutations(
         }));
       }
     }
+    if (plan.kind === 'call' && plan.compiled === true) {
+      // The callee reports its own edits (`compiled-calls.ts`). Its edits of an alias already
+      // reached the data's roots through its barriers, so a call telling only aliases is a
+      // plain call. Otherwise the edit clock tells the caller's own readers.
+      const operation = copy(plan.operation, replacements);
+      const real = notifications.filter((notify) => !is.Identifier(notify) || notify.name !== importedNotify);
+      if (real.length === 0) {
+        replacements.set(plan.operation, operation);
+        continue;
+      }
+      const observe = expression('$$runtime.observeCompiled($$reads, $$notifications)', {
+        runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
+      });
+      replacements.set(plan.operation, expression('$$observe.finish($$operation)', { observe, operation }));
+      continue;
+    }
     if (plan.kind === 'call') {
       const operation = copy(plan.operation, replacements);
       const observe = packageReads.length === 0

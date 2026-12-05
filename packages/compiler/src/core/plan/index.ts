@@ -21,6 +21,7 @@ import { canPlanConditional, planReturnProgram } from '../../features/conditiona
 import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
 import { mergeMutations, planImportedMutations, planMutations, planReadonlyBindings, planWrites } from '../../features/handlers/plan';
+import { markCompiledCalls } from '../../features/handlers/compiled-calls';
 import { plainFunctionValues } from './plain-functions';
 import { groupsOfModule, planMemos } from '../../features/derived/plan';
 import { planWatched } from '../../features/derived/watched';
@@ -114,7 +115,7 @@ function planModule(
     const { siteInputs, dynamicSites, convertingSites } = planSiteInputs(component.sites, fn, graph, queries, entry);
     const ownedRefs = refs.filter((ref) => local.includes(ref.binding));
     const writes = [...planWrites(local), ...refWrites(ownedRefs)];
-    const mutations = mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(fn) ?? []);
+    const mutations = markCompiledCalls(mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(fn) ?? []), graph);
     const readonlyBindings = planReadonlyBindings(local);
     const takeovers = targets.filter((target) => {
       return target.takeovers.length > 0 && !readonlyBindings.includes(target);
@@ -262,7 +263,7 @@ function planModule(
     const local = [...new Set([...bindings, ...targets])];
     const ownedRefs = refs.filter((ref) => local.includes(ref.binding));
     const writes = [...planWrites(local), ...refWrites(ownedRefs)];
-    const mutations = mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(owner) ?? []);
+    const mutations = markCompiledCalls(mergeMutations([...planMutations(local), ...refMutations(ownedRefs)], imported.get(owner) ?? []), graph);
     const runner = bindings[0]!.owner.runner;
     const replayed = (operation: Node) => {
       return runnerOf(module, operation) === runner && computations.some((group) => {
@@ -300,7 +301,7 @@ function planModule(
     serverOnly: graph.resolved.serverOnly(module),
     importedMutations: sharedOwners.some((owner) => owner.fn === null && owner.block === null)
       ? []
-      : imported.get(null) ?? [],
+      : markCompiledCalls(imported.get(null) ?? [], graph),
     sourceFlow,
     effects,
     refs,

@@ -17,6 +17,9 @@ Finds every place that changes state and makes the UI update after it.
 | `mutations.test.ts` | Native computed-key order, receiver/logical semantics, partial patterns and member loop targets |
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
+| `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
+| `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
+| `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
 | `await.test.ts` | Native immediate-suspension checks, return await, operands/receivers, awaited call arguments and suspended factory ownership |
 | `packages/runtime/src/mutation.ts` | Member target preserving native key conversion, getter/setter receiver and successful-store notification |
@@ -178,8 +181,24 @@ pattern (`patternRoot`). Examples: `task` in an `entries()` row
 `const [first] = rows`. Before 2026-11-11 such edits changed the object and
 nothing showed it (`features/handlers/aliases.test.ts`, both modes). Not
 included: a value the function just allocated and has not passed on
-(`isFreshLocal`), a plain function's parameter (plain or destructured), whose
-caller observes the call, and a handler's own event parameter.
+(`isFreshLocal`), and an event listener's parameter, the event
+(`compiled-calls.ts`, `reportsThroughParameters`).
+
+**Self-reporting calls** (`../../wiki3/plan.md`, step 1, 2026-12-05). A function's parameters,
+plain or destructured, are aliases too, so a compiled function reports every edit it makes
+through them: stores, deletes and known edits through the barriers, a foreign call it hands
+them to through its own observation. A call of such a function therefore takes no snapshot
+(`features/handlers/compiled-calls.ts`). Its plan is marked `compiled`, and it emits
+`observeCompiled(reads, notify).finish(call)`: the runtime compares the edit clock before and
+after, and only if it moved asks `mutatedSince` of each read. When every read it would notify
+is an alias (the no-op notifier) it is a plain call. A callee qualifies when `ownFunctionOf`
+resolves it, it lives in a module compiled for the browser, it is not `async`, a generator or a
+function returning JSX, does not read `arguments` or call `eval`, and the call is given no
+package value. Before, a plain function's parameter was left to its caller, which snapshotted
+everything the call reached; in the application benchmark that was the whole state, three
+times per interaction. Plain functions' alias plans also get the known-method lowering
+(`optimize/methods.ts`, `loweredOutsideOwners`), so `p.items.filter(f)` stays a plain call.
+Cases: `tests/cases/handlers.compiled-calls.test.ts`; runtime: `packages/runtime/tests/compiled-calls.test.ts`.
 
 Component roots are watched by object identity through data fields; changed
 objects notify aliases and shallow copies that actually share them. Disposal

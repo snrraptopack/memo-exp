@@ -429,6 +429,12 @@ export interface MutationPlan {
    * the observation holds its result rather than reading a binding.
    */
   readonly chained?: boolean;
+  /**
+   * The callee is a program function compiled for the browser, which reports its own edits
+   * (`features/handlers/compiled-calls.ts`). The call takes no snapshot: the edit clock
+   * tells whether one of its edits reached the caller's reads (`observeCompiled`).
+   */
+  readonly compiled?: boolean;
 }
 
 export interface ModulePlan {

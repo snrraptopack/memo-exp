@@ -1,0 +1,57 @@
+# Plan
+
+Continue at the first unchecked step. Each step keeps the case suite at its baseline and
+records its numbers in `measurements.md`.
+
+## Step 1. Compiled code reports its own edits; only foreign calls are snapshotted
+
+The convention today (`features/handlers/plan.ts`, `aliasBindings`): "a plain function's
+parameter, whose caller observes the call". The callee reports nothing it does through
+its parameters, so every caller snapshots everything the call reaches. Step 1 inverts it.
+
+- [x] **1a. Runtime: `observeCompiled(reads, notify)`.** The call of a compiled function
+  needs no snapshot, only an answer to "did an edit since the call began reach one of my
+  reads?". It takes the edit clock (`mutationTime`), runs the call, and if the clock moved,
+  asks `mutatedSince` of each read. A call that edits nothing costs a clock comparison.
+  Throws are recovered like observations: at an authored catch, before an `await`, and at
+  the next microtask.
+- [x] **1b. Compiler: callees instrument edits through their parameters.** Parameters of
+  every function in a compiled, browser-side module become alias bindings, so their
+  stores, deletes and known edits go through the existing barriers (`mutationTarget`,
+  `deleteMutation`, `editArray`), and a foreign call they reach is observed there. Not the
+  parameter of an event listener: the browser passes it an event.
+- [x] **1c. Compiler: calls of compiled functions use `observeCompiled`.** A call whose
+  callee is a program function (`ownFunctionOf`) in a compiled module, not async or a
+  generator, not a component, not using `arguments`, `eval` or `with`, and given no
+  package value (`holdsPackageValue`), is a self-reporting call. When every read it
+  notifies is an alias (the no-op notifier), it stays a plain call.
+- [x] **1d. Plain functions' alias plans get the known-method lowering** that components
+  already get (`optimize/methods.ts`), so `t.name.toLowerCase()` on an alias is not
+  snapshotted. Same decision as for components, extended to the plans it skipped.
+- [x] **1e. Verify:** compiler unit tests, case files, runtime mutation tests, the app
+  bench A/B (`measurements.md`).
+- [ ] **1f. Octane and the DOM suite** on both trees: list performance must not regress.
+
+Expected effect on the application bench: the three observed calls per interaction are
+compiled `model.ts` functions, so they cost O(1).
+
+## Step 2. Reads subscribe to objects; writes notify subscribers
+
+Replaces the reach index (`walk`, `reachable`, holders, `notifyAliases`, `checkMutationRoots`,
+`mutatedSince`'s descent): a member read inside a computation records the object; a barrier
+notifies that object's subscribers. Cost then follows what was read and what was written.
+
+## Step 3. One effect summary per function
+
+Replaces the shape-specific proofs (read-only helpers, closed lists, called functions,
+handler reads, keyed comparisons, row edits) where Steps 1 and 2 make them redundant. A
+weak summary can only cost speed.
+
+## Step 4. Output shape
+
+- One update unit per template block instead of a computation per binding.
+- Child props compared field by field; a keyed row skipped when its item is the same and
+  carries no new stamp.
+- One stable listener per element calling the current handler.
+- No anchors around a component whose root is one element; no node-by-node teardown of a
+  list whose parent is being removed.

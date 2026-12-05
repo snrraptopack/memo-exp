@@ -78,13 +78,21 @@ it.each([true, false])('shows an edit through a destructured local in a handler 
   expect(host.querySelector('p')!.textContent).toBe('yn');
 });
 
-it('leaves a plain function\'s destructured parameter to its caller', () => {
-  // `mark` is not a row: whoever calls it is observed (`aliasBindings`).
-  const output = compile(`
+it.each([true, false])('reports an edit through a plain function\'s destructured parameter where it happens (optimize: %p)', async (optimize) => {
+  // `mark` reports its own edit, and its caller needs no snapshot (`compiled-calls.ts`,
+  // `wiki3/plan.md` step 1). Before, `mark` reported nothing and its caller was snapshotted.
+  const source = `
     function mark({ task }) { task.done = true; }
     export function App() {
       let tasks = [{ id: 1, done: false }];
       return <button onClick={() => mark({ task: tasks[0] })}>{tasks[0].done ? 'y' : 'n'}</button>;
-    }`, true);
-  expect(output).toMatch(/function mark\(\{ task \}\) \{\s*task\.done = true;\s*\}/);
+    }`;
+  const output = compile(source, optimize);
+  expect(output).toMatch(/function mark\(\{ task \}\) \{\s*_MD\.mutationTarget\(task, "done", _\w+\)\.value = true;\s*\}/);
+  expect(output).toContain('observeCompiled(');
+  expect(output).not.toContain('observeMutation(');
+
+  const host = await mount(source, optimize);
+  host.querySelector('button')!.click();
+  expect(host.textContent).toBe('y');
 });

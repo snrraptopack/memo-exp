@@ -577,6 +577,8 @@ interface Observation { finish<T>(result: T): T; recover(): void }
 interface MutationStore {
   readonly pending: Set<WeakRef<Observation>>;
   readonly unrecovered: Map<WeakRef<Observation>, Observation>;
+  /** Calls of compiled functions still running, innermost last (`observeCompiled`). */
+  readonly compiled: CompiledCall[];
   queued: boolean;
 }
 
@@ -584,6 +586,7 @@ function mutationStore(): MutationStore {
   return getExtensionStore('aw:mutations', () => ({
     pending: new Set(),
     unrecovered: new Map(),
+    compiled: [],
     queued: false,
   }));
 }
@@ -602,6 +605,12 @@ function recoverPending(state: MutationStore): void {
   for (const reference of state.pending) {
     recoverObservation(state, reference);
   }
+
+  // A compiled call can still be running here: `flushWritesBeforeAwait` recovers before an
+  // `await` inside it. So report what changed so far and keep it open, as `recover` does.
+  for (const call of state.compiled) {
+    call.check(false);
+  }
 }
 
 export function recoverMutations(): void {
@@ -611,14 +620,20 @@ export function recoverMutations(): void {
 /** One task recovery per application; successful calls leave no payload behind. */
 function scheduleRecovery(): void {
   const state = mutationStore();
-  if (state.queued || state.pending.size === 0) {
+  if (state.queued || (state.pending.size === 0 && state.compiled.length === 0)) {
     return;
   }
   const runtime = getActiveApplicationRuntime();
   state.queued = true;
   globalThis.queueMicrotask(() => {
     state.queued = false;
-    runInApplicationRuntime(runtime, () => recoverPending(state));
+    runInApplicationRuntime(runtime, () => {
+      recoverPending(state);
+
+      // A compiled call is synchronous, so one still open at a microtask was left by a throw.
+      // `recoverPending` just reported its edits; nothing can finish it now.
+      state.compiled.length = 0;
+    });
   });
 }
 
@@ -630,13 +645,120 @@ export function captureMutationScope(): () => void {
   const state = mutationStore();
   const pending = state.pending;
   const before = new Set(pending);
+  const depth = state.compiled.length;
   return () => {
     for (const reference of pending) {
       if (!before.has(reference)) {
         recoverObservation(state, reference);
       }
     }
+
+    // Compiled calls opened inside the guarded block and still open were left by the throw
+    // this boundary caught: report their edits and close them.
+    closeAbove(state.compiled, depth);
   };
+}
+
+/**
+ * The call of a function the compiler compiled (`wiki3/plan.md`, step 1). Its code reports
+ * every edit it makes through a barrier (`mutationTarget`, `deleteMutation`, `editArray`,
+ * or an observation of a foreign call it makes), so no snapshot is needed. What is left to
+ * answer is whether an edit made while it ran reached one of the caller's reads, whose
+ * readers the barriers may not know: a prop, a parameter, a name in a nested block.
+ *
+ * The edit clock answers that. A call that edits nothing leaves the clock where it was and
+ * costs one comparison per read; otherwise `mutatedSince` looks for a newer stamp below
+ * each read. Looking after the call is enough: an edit that detached an object also stamped
+ * the object it was detached from, which the read still reaches.
+ */
+class CompiledCall {
+  private values: unknown[];
+  private since: number;
+
+  constructor(
+    private readonly reads: readonly (() => unknown)[],
+    private readonly notify: readonly (() => void)[],
+    private readonly state: MutationStore,
+  ) {
+    this.values = reads.map((read) => read());
+    this.since = mutationTime();
+  }
+
+  finish<T>(result: T): T {
+    const stack = this.state.compiled;
+    const index = stack.lastIndexOf(this);
+
+    // A microtask cannot pass while a synchronous call runs, so the only way to have left the
+    // stack already is a recovery that closed this call as abandoned and reported it.
+    if (index < 0) {
+      return result;
+    }
+
+    // Calls opened after this one and still open threw, and this call caught it.
+    closeAbove(stack, index + 1);
+    stack.length = index;
+
+    if (!isPromiseLike(result)) {
+      this.check(true);
+      return result;
+    }
+
+    // A function that is not `async` can still return a promise whose callbacks edit later.
+    // Those callbacks are compiled too and report to the data's roots; the caller's reads
+    // are checked once more when the promise settles. The side chain marks it handled, as
+    // `observeMutation` does, so a rejection reaches whoever awaits the caller's promise.
+    this.check(false);
+    const settle = () => this.check(true);
+    result.then(settle, settle);
+    return result;
+  }
+
+  check(final: boolean): void {
+    const edited = clock !== this.since;
+
+    for (let index = 0; index < this.reads.length; index++) {
+      const value = this.reads[index]!();
+      const replaced = !Object.is(value, this.values[index]);
+
+      if (replaced || (edited && mutatedSince(value, this.since))) {
+        this.notify[index]!();
+      }
+      if (!final) {
+        this.values[index] = value;
+      }
+    }
+
+    if (!final) {
+      this.since = clock;
+    }
+  }
+}
+
+/** Close the calls from `depth` up, innermost first, reporting what each one changed. */
+function closeAbove(stack: CompiledCall[], depth: number): void {
+  for (let index = stack.length - 1; index >= depth; index--) {
+    stack[index]!.check(true);
+  }
+  if (stack.length > depth) {
+    stack.length = depth;
+  }
+}
+
+/**
+ * Observe the call of a compiled function: `observeCompiled(reads, notify).finish(call)`.
+ * `reads[i]` gives a value the call receives and `notify[i]` tells that value's readers.
+ */
+export function observeCompiled(
+  reads: readonly (() => unknown)[],
+  notify: readonly (() => void)[],
+): { finish<T>(result: T): T } {
+  const state = mutationStore();
+  const call = new CompiledCall(reads, notify, state);
+  state.compiled.push(call);
+
+  // Recovery closes a call a throw left open; one queued task per turn, whatever the count.
+  scheduleRecovery();
+  return call;
 }
 
 recoveryHooks.recoverMutations = recoverMutations;

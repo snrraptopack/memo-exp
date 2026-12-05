@@ -23,6 +23,14 @@ function compile(source: string, optimize: boolean): string {
   })['./App.tsx']!;
 }
 
+/**
+ * Whether a call is observed: a compiled function's call by the edit clock (`observeCompiled`,
+ * `wiki3/plan.md` step 1), any other by a snapshot. A lowered call is observed by neither.
+ */
+function observes(code: string): boolean {
+  return code.includes('observeMutation(') || code.includes('observeCompiled(');
+}
+
 async function mount(source: string, optimize: boolean) {
   const directory = join(import.meta.dirname, '../../tests/out/method-calls');
   mkdirSync(directory, { recursive: true });
@@ -44,7 +52,7 @@ const modes = [
 ];
 
 it('decides from the name at compile time, with no runtime check of the callee', () => {
-  const observed = (call: string) => compile(`
+  const observed = (call: string) => observes(compile(`
     import { imported } from './library';
     let total = 0;
     function fmt(value) { return value + 1; }
@@ -53,7 +61,7 @@ it('decides from the name at compile time, with no runtime check of the callee',
       let items = [{ n: 1 }];
       return <p onClick={() => { ${call}; }}>{items.length}</p>;
     }
-  `, true).includes('observeMutation(');
+  `, true));
 
   // Reading methods stay plain calls, with a callback that reads, calls a host
   // function, uses a known method, or calls the program's own pure function.
@@ -105,13 +113,13 @@ it('decides from the name at compile time, with no runtime check of the callee',
 });
 
 it('trusts no name the module itself gives another meaning', () => {
-  const observed = (setup: string) => compile(`
+  const observed = (setup: string) => observes(compile(`
     ${setup}
     export function App() {
       let items = [1];
       return <p onClick={() => { items.slice(1); }}>{items.length}</p>;
     }
-  `, true).includes('observeMutation(');
+  `, true));
 
   expect(observed('')).toBe(false);
   expect(observed('class Rows { slice() {} }')).toBe(true);
@@ -221,9 +229,10 @@ it('observes no direct call of a function that only writes plain names', () => {
       return <main><button onClick={() => { ${call} }}>go</button><p>{rows[0].n}:{total}</p></main>;
     }
   `, true);
-  expect(program('const pick = (n) => { total = n; };', 'pick(rows[0].n);')).not.toContain('observeMutation');
-  expect(program('const edit = (row) => { row.n = 2; };', 'edit(rows[0]);')).toContain('observeMutation');
-  expect(program('let pick = (n) => { total = n; }; pick = window.other;', 'pick(rows[0]);')).toContain('observeMutation');
+  expect(observes(program('const pick = (n) => { total = n; };', 'pick(rows[0].n);'))).toBe(false);
+  // A compiled function's call is observed by the edit clock; a reassigned name's by a snapshot.
+  expect(program('const edit = (row) => { row.n = 2; };', 'edit(rows[0]);')).toContain('observeCompiled(');
+  expect(program('let pick = (n) => { total = n; }; pick = window.other;', 'pick(rows[0]);')).toContain('observeMutation(');
 });
 
 // Compared with the reference in `tests/cases/state-and-derived.test.ts`. Here for the
@@ -263,13 +272,13 @@ it('keeps a large site expression holding an await where it was written', () => 
 });
 
 it('observes a call on a ref unless the ref can only hold a node', () => {
-  const observed = (setup: string, attribute: string, tag = 'input') => compile(`
+  const observed = (setup: string, attribute: string, tag = 'input') => observes(compile(`
     ${tag === 'Comp' ? 'function Comp(props) { props.ref({ focus() {} }); return <i />; }' : ''}
     export function App() {
       ${setup}
       return <main><${tag} ${attribute} /><button onClick={() => { el?.focus(); }}>go</button></main>;
     }
-  `, true).includes('observeMutation(');
+  `, true));
 
   expect(observed('let el;', 'ref={el}')).toBe(false);
   expect(observed('let el = null;', 'ref={el}')).toBe(false);
@@ -284,14 +293,14 @@ it('observes a call on a ref unless the ref can only hold a node', () => {
 });
 
 it('observes nothing for a method of a tracked handle, but does for its payload', () => {
-  const observed = (imported: string, tracked: string, call: string) => compile(`
+  const observed = (imported: string, tracked: string, call: string) => observes(compile(`
     ${imported}
     export function App() {
       const items = $fetch('/items');
       const handle = ${tracked};
       return <main><button onClick={() => { ${call} }}>go</button><p>{handle.refreshing ? 'y' : 'n'}</p></main>;
     }
-  `, true).includes('observeMutation(');
+  `, true));
 
   const data = "import { $fetch, $track } from '@auwla/data';";
   expect(observed(data, '$track(items)', 'handle.refresh();')).toBe(false);
@@ -313,14 +322,14 @@ it('observes nothing for a method of a tracked handle, but does for its payload'
 });
 
 it('does not watch a step of a derived value that can edit nothing', () => {
-  const observed = (body: string) => compile(`
+  const observed = (body: string) => observes(compile(`
     export function App() {
       let search = 'A';
       let rows = [{ n: 1, title: 'a' }];
       ${body}
       return <main><button onClick={() => { search = 'B'; rows = []; }}>go</button><p>{String(q)}</p></main>;
     }
-  `, true).includes('observeMutation(');
+  `, true));
 
   // Reading what it was suspected of building.
   expect(observed("const q = search.toLowerCase(); const shown = rows.filter((row) => row.title.includes(q));")).toBe(false);

@@ -237,6 +237,24 @@ function withoutIdleObservation(groups: readonly MemoGroupPlan[], module: Module
   return changed ? next : groups;
 }
 
+/**
+ * Edits in plain functions outside any owner: an alias or a parameter (`row.tags.push(x)`,
+ * `p.items.filter(f)`). The same method facts decide, as they do for an owner's state. No row
+ * cache or row list stands in for a call here: those belong to a component's render.
+ */
+function loweredOutsideOwners(
+  plans: readonly MutationPlan[], general: ModulePlan, graph: SemanticGraph,
+): readonly MutationPlan[] {
+  let changed = false;
+  const next = plans.map((plan) => {
+    const lower = lowerCall(plan, general, graph);
+    if (lower === plan) return plan;
+    changed = true;
+    return lower.method === undefined ? lower : { ...lower, method: { kind: lower.method.kind } };
+  });
+  return changed ? next : plans;
+}
+
 function loweredOwner<T extends ComponentPlan | SharedOwnerPlan>(owner: T, general: ModulePlan, graph: SemanticGraph): T {
   const mutations = lowered(owner.mutations, general, graph);
   const replayMutations = lowered(owner.replayMutations, general, graph);
@@ -263,6 +281,10 @@ export const methodCalls: Optimization = {
       changed ||= next !== owner;
       return next;
     });
-    return changed ? { ...general, components, sharedOwners } : null;
+    const importedMutations = general.importedMutations === undefined
+      ? undefined
+      : loweredOutsideOwners(general.importedMutations, general, graph);
+    changed ||= importedMutations !== general.importedMutations;
+    return changed ? { ...general, components, sharedOwners, importedMutations } : null;
   },
 };

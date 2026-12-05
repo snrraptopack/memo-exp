@@ -20,6 +20,15 @@ function compile(helper: string, optimize = true): string {
   })['./App.tsx']!;
 }
 
+/**
+ * Whether the call of `help` is observed. A compiled helper's call is observed by the edit
+ * clock (`observeCompiled`, `wiki3/plan.md` step 1), any other by a snapshot. A proven
+ * helper's call is a plain call, observed by neither.
+ */
+function observes(code: string): boolean {
+  return code.includes('observeMutation(') || code.includes('observeCompiled(');
+}
+
 function app(call: string) {
   return `
     import { help } from './model';
@@ -34,7 +43,7 @@ function app(call: string) {
 }
 
 it('proves helpers that edit only arrays and objects they allocate', () => {
-  const proven = (helper: string) => !compile(helper).includes('observeMutation(');
+  const proven = (helper: string) => !observes(compile(helper));
   expect(proven('export function help(rows) { const result = rows.slice(); result[0] = { id: 9, label: "x" }; return result; }')).toBe(true);
   expect(proven('export function help(rows) { const result = rows.slice(); result.splice(result.indexOf(rows[0]), 1); return result; }')).toBe(true);
   expect(proven('export function help(rows) { if (rows.length < 1) return rows; const out = []; for (let i = 0; i < rows.length; i++) out.push(rows[i]); return out; }')).toBe(true);
@@ -55,18 +64,18 @@ it('proves helpers that edit only arrays and objects they allocate', () => {
   expect(proven('let count = 0; export function help(rows) { count++; return rows.slice(); }')).toBe(false);
   expect(proven('export function help(rows) { return rows.slice(); } help = (rows) => rows;')).toBe(false);
   expect(proven('export function help(rows) { return rows.slice(); }')).toBe(true);
-  expect(compile('export function help(rows) { return rows.slice(); }', false)).toContain('observeMutation(');
+  expect(observes(compile('export function help(rows) { return rows.slice(); }', false))).toBe(true);
 });
 
 it('keeps callbacks opaque unless their executed body is proven', () => {
   const helper = `
     export function help(rows, callback) { return rows.map(callback); }
   `;
-  expect(compile(helper)).toContain('observeMutation(');
-  expect(compile(`
+  expect(observes(compile(helper))).toBe(true);
+  expect(observes(compile(`
     const edit = (row) => { row.label = 'edited'; return true; };
     export function help(rows) { return rows.filter(edit); }
-  `)).toContain('observeMutation(');
+  `))).toBe(true);
 });
 
 /** A helper taking a second parameter, called with `argument` as written. */
@@ -89,7 +98,7 @@ function compileCall(helper: string, argument: string): string {
 
 it('converts a parameter only when the call passes a primitive, decided at compile time', () => {
   const slice = 'export function help(rows, start) { return rows.slice(start); }';
-  const proven = (helper: string, argument: string) => !compileCall(helper, argument).includes('observeMutation(');
+  const proven = (helper: string, argument: string) => !observes(compileCall(helper, argument));
 
   expect(proven(slice, '1')).toBe(true);
   expect(proven(slice, 'fixed')).toBe(true);
@@ -100,7 +109,7 @@ it('converts a parameter only when the call passes a primitive, decided at compi
   expect(proven(key, 'named')).toBe(false);
   expect(proven(key, '"__proto__"')).toBe(false);
 
-  const observed = (helper: string) => compile(helper).includes('observeMutation(');
+  const observed = (helper: string) => observes(compile(helper));
   expect(observed('export function help(rows) { return rows.slice(rows[0]); }')).toBe(true);
   expect(observed(`
     const index = external.indexOf();
@@ -110,7 +119,7 @@ it('converts a parameter only when the call passes a primitive, decided at compi
 });
 
 it('does not treat accessor or custom-prototype allocations as inert fresh data', () => {
-  const proof = (body: string) => !compile(`export function help(rows) { ${body} return rows; }`).includes('observeMutation(');
+  const proof = (body: string) => !observes(compile(`export function help(rows) { ${body} return rows; }`));
   expect(proof(`const box = { value: 0 }; box.value = 1;`)).toBe(true);
   expect(proof(`const box = { set value(next) { rows[0].label = next; } }; box.value = 'z';`)).toBe(false);
   expect(proof(`const box = { get value() { rows[0].label = 'z'; return 1; } }; const value = box.value;`)).toBe(false);
@@ -119,7 +128,7 @@ it('does not treat accessor or custom-prototype allocations as inert fresh data'
 });
 
 it('keeps observation when the helper redefines a method or a prototype', () => {
-  const proof = (body: string) => !compile(`export function help(rows) { ${body} return rows; }`).includes('observeMutation(');
+  const proof = (body: string) => !observes(compile(`export function help(rows) { ${body} return rows; }`));
   expect(proof(`const box = []; box.push = () => { rows[0].label = 'z'; }; box.push();`)).toBe(false);
   // Storing an element does not redefine `push`.
   expect(proof(`const box = []; box[0] = rows[0]; box.push(rows[1]);`)).toBe(true);
