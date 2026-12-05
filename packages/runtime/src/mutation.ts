@@ -1111,30 +1111,114 @@ export function touchedByForeign<T>(value: T): T {
 }
 
 /**
- * A spread argument handed to foreign code (`sdk(...items())`): what it hands is what the
- * iterable yields, not the iterable. The spread still iterates the iterable itself, once: this
- * gives it an iterable whose iterator takes each step of the real one exactly as a spread would
- * (`next` read once, then `done` and `value` read once each per step) and registers each value as
- * the spread takes it. Nothing is read before the spread begins.
+ * The language's own `Reflect.apply` and `Reflect.construct`, kept when this module loads: a call
+ * the runtime makes for the program uses these, never what `Reflect` holds by then, which the
+ * program's own arguments may have replaced (a seventh review, 2026-12-05).
  */
-export function touchedSpread(iterable: unknown): Iterable<unknown> {
-  return {
-    [Symbol.iterator]() {
-      const iterator = (iterable as Iterable<unknown>)[Symbol.iterator]();
-      if (!isObject(iterator)) throw new TypeError('Result of the Symbol.iterator method is not an object');
-      const next = (iterator as Iterator<unknown>).next;
-      return {
-        next(): IteratorResult<unknown> {
-          const step = Reflect.apply(next, iterator, []) as IteratorResult<unknown>;
-          if (!isObject(step)) throw new TypeError(`Iterator result ${String(step)} is not an object`);
-          if (step.done) return { done: true, value: undefined };
-          const value = step.value;
-          makeTouchable(value);
-          return { done: false, value };
-        },
-      };
+const intrinsicApply = Reflect.apply;
+const intrinsicConstruct = Reflect.construct;
+
+/** What a call found to call, and what it calls it on: `methodOf`, or `calleeOf` for no receiver. */
+interface FoundCallee {
+  readonly receiver: unknown;
+  readonly method: unknown;
+}
+
+/** The callee of a call that names no receiver (`f(…)`, `getHandler()(…)`): called on `undefined`. */
+export function calleeOf(method: unknown): FoundCallee {
+  return { receiver: undefined, method };
+}
+
+/** Starts the observation of a call, given what the call is made on (`mutations.ts`). */
+type StartObservation = (receiver: unknown) => Observation;
+
+/**
+ * Register what a call hands to foreign code, then make the call (`foreign-crossings.ts`). The
+ * program's code has already found the callee, in its order, and evaluated every argument into
+ * `args` (a spread iterated there, as a call's spread iterates it). Registering reads what it
+ * registers, and reading a proxy foreign code made runs its traps, so it happens here, once,
+ * after all of that and right before the call: never between two arguments or two steps of a
+ * spread. `handed` is the arguments to register by position (`true`: every one, where a spread
+ * makes positions unknown); `receiver` says whether the receiver is handed too. An observation of
+ * the call (`observeMutation`) starts here as well, for the same reason, and finishes with its
+ * result, innermost first.
+ */
+export function callHanded(
+  found: FoundCallee, args: unknown[], handed: readonly number[] | true, receiver: boolean, ...observing: StartObservation[]
+): unknown {
+  const observations = startObservations(observing, found.receiver);
+  if (receiver) makeTouchable(found.receiver);
+  registerArguments(args, handed);
+  return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+}
+
+/** `new` with what the program found and evaluated, as `callHanded` calls. */
+export function constructHanded(
+  constructor: unknown, args: unknown[], handed: readonly number[] | true, ...observing: StartObservation[]
+): unknown {
+  const observations = startObservations(observing, undefined);
+  registerArguments(args, handed);
+  return finishObservations(observations, intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args));
+}
+
+/**
+ * A tagged template handed to foreign code: `templateOf` gives the strings and the parts, all
+ * evaluated, and the parts are registered before the tag is called with them.
+ */
+export function tagHanded(found: FoundCallee, template: unknown[], receiver: boolean): unknown {
+  if (receiver) makeTouchable(found.receiver);
+  for (let index = 1; index < template.length; index++) makeTouchable(template[index]);
+  return intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, template);
+}
+
+/** A tag that gives its strings and its parts as they are: the template a handed tag receives. */
+export function templateOf(strings: TemplateStringsArray, ...parts: unknown[]): unknown[] {
+  const template: unknown[] = [strings];
+  for (let index = 0; index < parts.length; index++) template[index + 1] = parts[index];
+  return template;
+}
+
+/**
+ * The arguments of a call the program still makes itself (in an optional chain, which may skip it,
+ * or through `super`), handed to foreign code: evaluated into `args`, in order, registered here
+ * once all are, then given back for the call to spread. The spread reads only this module's own
+ * iterator, so it runs no code of the program's.
+ */
+export function handedArguments(args: unknown[], handed: readonly number[] | true): Iterable<unknown> {
+  registerArguments(args, handed);
+  return valuesOf(args);
+}
+
+const iteratorKey: typeof Symbol.iterator = Symbol.iterator;
+
+function valuesOf(values: readonly unknown[]): Iterable<unknown> {
+  let index = 0;
+  const iterator = {
+    next(): IteratorResult<unknown> {
+      return index < values.length ? { done: false, value: values[index++] } : { done: true, value: undefined };
     },
   };
+  return { [iteratorKey]: () => iterator } as Iterable<unknown>;
+}
+
+function startObservations(observing: readonly StartObservation[], receiver: unknown): Observation[] {
+  const observations: Observation[] = [];
+  for (let index = 0; index < observing.length; index++) observations[index] = observing[index]!(receiver);
+  return observations;
+}
+
+function finishObservations(observations: readonly Observation[], result: unknown): unknown {
+  let value = result;
+  for (let index = observations.length - 1; index >= 0; index--) value = observations[index]!.finish(value);
+  return value;
+}
+
+function registerArguments(args: readonly unknown[], handed: readonly number[] | true): void {
+  if (handed === true) {
+    for (let index = 0; index < args.length; index++) makeTouchable(args[index]);
+  } else {
+    for (let index = 0; index < handed.length; index++) makeTouchable(args[handed[index]!]);
+  }
 }
 
 /**
@@ -1155,7 +1239,7 @@ const nativeRevocable = Proxy.revocable;
  * the target is remembered (`proxyTargets`).
  */
 export function constructedProxy(constructor: unknown, ...args: unknown[]): unknown {
-  const made = Reflect.construct(constructor as new (...args: unknown[]) => unknown, args) as object;
+  const made = intrinsicConstruct(constructor as new (...args: unknown[]) => unknown, args) as object;
   if (constructor === NativeProxy) proxyTargets.set(made, args[0] as object);
   return made;
 }
@@ -1164,7 +1248,7 @@ export function constructedProxy(constructor: unknown, ...args: unknown[]): unkn
  * The method a call names, read where the call reads it: before its arguments. `revocable` of
  * `Proxy.revocable(…)` (`calledRevocable`).
  */
-export function methodOf(receiver: unknown, key: PropertyKey): { receiver: unknown; method: unknown } {
+export function methodOf(receiver: unknown, key: PropertyKey): FoundCallee {
   return { receiver, method: (receiver as Record<PropertyKey, unknown>)[key] };
 }
 
@@ -1172,8 +1256,8 @@ export function methodOf(receiver: unknown, key: PropertyKey): { receiver: unkno
  * `Proxy.revocable(target, handler)` in the program: the method found before the arguments,
  * called on what it was read from. When that is the language's own, the target is remembered.
  */
-export function calledRevocable(found: { receiver: unknown; method: unknown }, ...args: unknown[]): unknown {
-  const made = Reflect.apply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
+export function calledRevocable(found: FoundCallee, ...args: unknown[]): unknown {
+  const made = intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args);
   if (found.method === nativeRevocable) proxyTargets.set((made as { proxy: object }).proxy, args[0] as object);
   return made;
 }

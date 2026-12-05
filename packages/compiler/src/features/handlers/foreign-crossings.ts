@@ -61,7 +61,6 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
   let replacements!: Map<Node, Node>;
   let trailing!: Statement[];
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
-  const spreadTouched = (value: Node): Node => expression('$$runtime.touchedSpread($$value)', { runtime, value });
   const set = (node: Node, value: Node) => {
     if (!replacements.has(node)) replacements.set(node, value);
   };
@@ -109,27 +108,49 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
           && (handsToForeign(module, node) || givesForeign(module, node));
         if (!out && !back) return;
         if (out) for (const argument of node.arguments) wrappedArguments.add(unwrapExpression(argument));
+        // What the call hands is registered after everything the call evaluates, right before
+        // it, by the runtime making the call from what the program's code found (`callHanded`).
+        // (Planned now, built when the crossings are applied, which names the runtime.)
+        const handed = out ? handedCall(module, node, node, () => runtime, handsToForeign(module, node)) : null;
+        if (handed !== null) {
+          crossings.push(() => set(node, back ? touched(handed([])) : handed([])));
+          return;
+        }
         crossings.push(() => {
-          // Each handed value is wrapped where it stands, never the call: another emitter may
-          // replace the call (a list's, a source's), and must still find its own nodes.
-          // A spread hands what its iterable yields, which `touchedSpread` registers as it takes it.
-          if (out) {
+          // Where the runtime cannot make the call (an optional chain, which may skip it, `super`,
+          // a direct `eval`), the call stays the program's own and its arguments are handed through
+          // `handedArguments`, which registers them once all are evaluated. A call containing
+          // markup, which its emitter owns, keeps its node: each handed value is wrapped instead.
+          const chain = chainOf(module, node);
+          const markup = containsJsx(node);
+          if (out && markup) {
             for (const { node: value, spread } of handedValues(module, node, handsToForeign(module, node))) {
-              set(value, spread ? spreadTouched(value) : touched(value));
+              if (!spread) set(value, touched(value));
             }
           }
-          if (!back) return;
-          const chain = chainOf(module, node);
+          const call = out && !markup ? withHandedArguments(module, node, handsToForeign(module, node), touched, node, runtime) : node;
           // `lib?.make()`: the chain is the value, which may stop before the call.
-          if (chain === undefined) set(node, touched(node));
-          else if (chain !== null) set(chain, touched(chain));
+          if (back && chain === undefined) set(node, touched(call));
+          else if (call !== node) set(node, call);
+          if (back && chain !== undefined && chain !== null) set(chain, touched(chain));
         });
         return;
       }
       if (is.TaggedTemplateExpression(node) && handsToForeign(module, node)) {
+        // The parts are registered after the last is evaluated, right before the tag runs.
+        const callable = foundCallee(module, node.tag, node.tag, '') !== null;
         crossings.push(() => {
-          for (const part of node.quasi.expressions) if (crossingValue(module, part)) set(part, touched(part));
-          if (valueUsed(module, node)) set(node, touched(node));
+          const found = callable ? foundCallee(module, node.tag, node.tag, runtime) : null;
+          if (found === null) {
+            for (const part of node.quasi.expressions) if (crossingValue(module, part)) set(part, touched(part));
+            if (valueUsed(module, node)) set(node, touched(node));
+            return;
+          }
+          const template = { ...node, tag: expression('$$runtime.templateOf', { runtime }) } as Node;
+          const tagged = expression(`$$runtime.tagHanded($$found, $$template, ${handsReceiver(module, node.tag)})`, {
+            runtime, found: found.node, template,
+          });
+          set(node, valueUsed(module, node) ? touched(tagged) : tagged);
         });
         return;
       }
@@ -226,15 +247,78 @@ export function planForeignCrossings(module: Module, observed: ReadonlySet<Node>
  */
 export function observedCrossing(
   module: Module, call: Node, copied: Node, runtime: string,
-): { readonly call: Node; readonly back: boolean } {
-  if (!inForeignProgram(module) || (!is.CallExpression(call) && !is.NewExpression(call))) return { call: copied, back: false };
-  if (!is.CallExpression(copied) && !is.NewExpression(copied)) return { call: copied, back: false };
+): { readonly call: Node; readonly back: boolean; readonly made: ((observing: readonly Node[]) => Node) | null } {
+  const none = { call: copied, back: false, made: null };
+  if (!inForeignProgram(module) || (!is.CallExpression(call) && !is.NewExpression(call))) return none;
+  if (!is.CallExpression(copied) && !is.NewExpression(copied)) return none;
   const touched = (value: Node): Node => expression('$$runtime.touchedByForeign($$value)', { runtime, value });
   const hands = handsToForeign(module, call);
   const out = hands || hostGivenForeign(module, call);
-  const spreadTouched = (value: Node): Node => expression('$$runtime.touchedSpread($$value)', { runtime, value });
-  const handed = out ? withHandedArguments(module, call, hands, touched, copied, spreadTouched) : copied;
-  return { call: handed, back: !hands && valueUsed(module, call) && givesForeign(module, call) };
+  const back = !hands && valueUsed(module, call) && givesForeign(module, call);
+  const made = out ? handedCall(module, call, copied, runtime, hands) : null;
+  if (made !== null) return { call: copied, back, made };
+  return { call: out ? withHandedArguments(module, call, hands, touched, copied, runtime) : copied, back, made: null };
+}
+
+/**
+ * The call made by the runtime once it has registered what the call hands (`callHanded`,
+ * `constructHanded`): the callee as the program's code finds it (a method read from its receiver
+ * before the arguments, `methodOf`), every argument evaluated into an array in order (a spread
+ * iterated there, as the call would), then the observations of the call started, the handed
+ * values registered, the call made with the language's own `Reflect`, and the observations
+ * finished. Built on `copied`, decided on the authored `call`. Null where the runtime cannot make
+ * the call as written: an optional chain, which may skip it; `super`; a direct `eval`; and a call
+ * containing markup, which its emitter owns.
+ */
+function handedCall(
+  module: Module, call: Call, copied: Node, runtimeName: string | (() => string), hands: boolean,
+): ((observing: readonly Node[]) => Node) | null {
+  const runtimeOf = () => typeof runtimeName === 'string' ? runtimeName : runtimeName();
+  if (!is.CallExpression(copied) && !is.NewExpression(copied)) return null;
+  if (containsJsx(call) || chainOf(module, call) !== undefined || (is.CallExpression(call) && call.optional)) return null;
+  const spread = call.arguments.some((argument) => is.SpreadElement(argument));
+  const handed = spread
+    ? 'true'
+    : `[${call.arguments.flatMap((argument, index) => crossingValue(module, argument) ? [index] : []).join(', ')}]`;
+  const args = b.ArrayExpression({ elements: copied.arguments as never });
+  const tail = (observing: readonly Node[]) => observing.length === 0 ? '' : `, ${observing.map((_, index) => `$$observe${index}`).join(', ')}`;
+  const named = (observing: readonly Node[]) => Object.fromEntries(observing.map((observe, index) => [`observe${index}`, observe]));
+  if (is.NewExpression(call)) {
+    if (is.Super(unwrapExpression(call.callee))) return null;
+    return (observing) => expression(`$$runtime.constructHanded($$callee, $$args, ${handed}${tail(observing)})`, {
+      runtime: runtimeOf(), callee: copied.callee, args, ...named(observing),
+    });
+  }
+  if (foundCallee(module, call.callee, copied.callee, '') === null) return null;
+  const receiver = hands && handsReceiver(module, call.callee);
+  return (observing) => expression(`$$runtime.callHanded($$found, $$args, ${handed}, ${receiver}${tail(observing)})`, {
+    runtime: runtimeOf(), found: foundCallee(module, call.callee, copied.callee, runtimeOf())!.node, args, ...named(observing),
+  });
+}
+
+/**
+ * What a call calls, found as its code finds it: `methodOf(receiver, key)` for a method, the
+ * receiver and then the key evaluated and the method read before any argument; `calleeOf(f)`
+ * otherwise, called on `undefined`. Null for `super`, a private method and a direct `eval`.
+ */
+function foundCallee(module: Module, authored: Node, copied: Node, runtime: string): { node: Node } | null {
+  const callee = unwrapExpression(authored);
+  const built = unwrapExpression(copied);
+  if (is.Super(callee)) return null;
+  if (is.Identifier(callee) && callee.name === 'eval' && module.referenceOf(callee)?.binding === null) return null;
+  if (is.MemberExpression(callee)) {
+    if (is.Super(callee.object) || is.PrivateIdentifier(callee.property) || callee.optional || !is.MemberExpression(built)) return null;
+    const key = built.computed ? built.property : b.Literal({ value: (built.property as { name: string }).name, raw: JSON.stringify((built.property as { name: string }).name) } as never);
+    return { node: expression('$$runtime.methodOf($$object, $$key)', { runtime, object: built.object, key }) };
+  }
+  return { node: expression('$$runtime.calleeOf($$callee)', { runtime, callee: copied }) };
+}
+
+/** Whether a method's receiver is handed with the call: program data foreign code did not make. */
+function handsReceiver(module: Module, authored: Node): boolean {
+  const callee = unwrapExpression(authored);
+  return is.MemberExpression(callee) && !is.Super(callee.object) && !callee.optional
+    && crossingValue(module, callee.object) && !mayBeForeign(module, callee.object);
 }
 
 /**
@@ -275,23 +359,34 @@ function prepend(body: Node, first: Statement): Node {
 }
 
 /**
- * The call with its handed values wrapped: each argument (a spread's iterable), and the receiver
- * when `receiver` (a method of what foreign code made). Not a receiver inside an optional chain,
- * whose short-circuit a wrapper would end, nor `super`.
+ * The call, still the program's own, with what it hands registered: its arguments evaluated into
+ * an array, in order (a spread iterated there), registered once all are, then spread into the
+ * call (`handedArguments`); and the receiver, when `receiver` (program data a method foreign code
+ * made is called on), where it stands. Not a receiver inside an optional chain, whose
+ * short-circuit a wrapper would end, nor `super`. A call containing markup keeps its arguments:
+ * each crossing one is wrapped where it stands.
  */
 function withHandedArguments(
-  module: Module, call: Call, receiver: boolean, touched: (value: Node) => Node, into: Node = call,
-  spreadTouched: (value: Node) => Node = touched,
+  module: Module, call: Call, receiver: boolean, touched: (value: Node) => Node, into: Node = call, runtime = '',
 ): Node {
   // Decided on the authored call; built on `into`, a copy of it where an observation made one.
   const copied = into as Call;
-  const args = copied.arguments.map((argument, index) => {
-    const authored = call.arguments[index]!;
-    if (is.SpreadElement(argument) && is.SpreadElement(authored)) {
-      return crossingValue(module, authored.argument) ? { ...argument, argument: spreadTouched(argument.argument) } : argument;
-    }
-    return crossingValue(module, authored) ? touched(argument) : argument;
-  });
+  const markup = containsJsx(call);
+  const handed = call.arguments.some((argument) => is.SpreadElement(argument))
+    ? 'true'
+    : `[${call.arguments.flatMap((argument, index) => crossingValue(module, argument) ? [index] : []).join(', ')}]`;
+  const args = markup
+    ? copied.arguments.map((argument, index) => {
+      const authored = call.arguments[index]!;
+      return is.SpreadElement(authored) || !crossingValue(module, authored) ? argument : touched(argument);
+    })
+    : copied.arguments.length === 0
+    ? []
+    : [b.SpreadElement({
+      argument: expression(`$$runtime.handedArguments($$args, ${handed})`, {
+        runtime, args: b.ArrayExpression({ elements: copied.arguments as never }),
+      }),
+    } as never)];
   let callee = copied.callee;
   const target = unwrapExpression(call.callee);
   // A receiver foreign code made is its own already, registered where it came in.

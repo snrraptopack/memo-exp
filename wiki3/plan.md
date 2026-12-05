@@ -92,6 +92,8 @@ UI. Each design and fix has a row in `decisions.md`.
   a check consumed too early after an `await`.
 - [x] A sixth review: making a proxy and spreading an iterable now do exactly what the program
   wrote; a proxy cycle is walked once.
+- [x] A seventh review: what a call hands is registered once, after the call's own evaluation;
+  calls the runtime makes use the `Reflect` it kept at load.
 - [ ] **Paused by the user.** A library that changes data on its own timer, socket or worker
   message: today the change shows at the next boundary of the app's own code. Only two ways to
   notice sooner. (1) Wrap each way a library can schedule work (`setTimeout`, WebSocket,
@@ -105,7 +107,9 @@ UI. Each design and fix has a row in `decisions.md`.
 
 ## Measurements owed
 
-- [ ] Octane on the user's VM with the targets in alternating order (step 1f).
+- [ ] Octane on the user's VM with the targets in alternating order (step 1f). Ready:
+  `bun run bench:vm --before-ref=<commit>` now runs the baseline pair a second time in the other
+  order and writes both orders and their mean to `octane-alternated.md`.
 
 ## Lowest priority: rare cases
 
@@ -122,4 +126,7 @@ Recorded so they are not lost; nothing else waits on them.
   replaceable protocols (index loops over arrays; the same question for `Set` and `Map`
   iteration), which touches much of `runtime/src/mutation.ts` and `write-batch.ts`. Plain
   JavaScript runs such a program; the case harness's reference runner overflows too, so a case
-  needs a reference of its own. The user marked it lowest priority.
+  needs a reference of its own. The user marked it lowest priority. The same goes for the
+  runtime's walk reading with `Reflect.ownKeys`, `Object.getOwnPropertyDescriptor` and the
+  `forEach` of `Map` and `Set` as they are at that moment (calls the runtime makes for the program
+  already use what it kept at load).

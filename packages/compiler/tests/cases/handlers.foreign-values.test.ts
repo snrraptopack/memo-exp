@@ -689,6 +689,85 @@ behaves('foreign crossings: a spread reads each step of its iterator once', {
   check: counts('0', '52'),
 });
 
+// A seventh review, 2026-12-05: registering what a call hands runs a foreign proxy's traps, so it
+// must come after everything the call evaluates, right before the call, never between two of its
+// arguments or steps of a spread. And the runtime calls what the program found with intrinsics it
+// kept, never with what `Reflect` holds by then.
+// The count sits in a closure: kept in an object the page can reach, each check would change it.
+const spyScript = "const spying = new Function('return (target) => { let traps = 0; return { traps: () => traps, proxy: new Proxy(target, { ownKeys(t) { traps++; return Reflect.ownKeys(t); } }) }; };')();";
+const handedOrder = (go: string, prelude = '') => `
+  ${library}
+  ${spyScript}
+  const echo = new Function('...values', 'return values;');
+  ${prelude}
+  export function App() {
+    const item = { count: 0 };
+    const state = { which: -1 };
+    return (
+      <main>
+        <p>{state.which}</p>
+        <button onClick={() => { const { traps, proxy } = spying({ a: 1 }); const before = traps(); ${go} }}>go</button>
+      </main>
+    );
+  }`;
+
+behaves('foreign crossings: a spread is registered after its last step', {
+  source: handedOrder('function* items() { yield proxy; yield traps() - before; } state.which = echo(...items())[1];'),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '0'),
+});
+
+behaves('foreign crossings: an argument is registered after the arguments after it', {
+  source: handedOrder('state.which = echo(proxy, traps() - before)[1];'),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '0'),
+});
+
+behaves('foreign crossings: program data handed by name is registered after the arguments', {
+  source: handedOrder('const box = { proxy, item }; state.which = echo(box, traps() - before)[1];'),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '0'),
+});
+
+behaves('foreign crossings: a receiver is registered after the arguments', {
+  source: handedOrder('const holder = { proxy, run: echo }; state.which = holder.run(traps() - before)[0];'),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '0'),
+});
+
+behaves('foreign crossings: a tagged template is registered after its last part', {
+  source: handedOrder('const tag = new Function("strings", "...values", "return values;"); state.which = tag`${proxy}${traps() - before}`[1];'),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '0'),
+});
+
+behaves('foreign crossings: Proxy.revocable runs with no help from Reflect', {
+  source: whichCall(`const apply = Reflect.apply;
+    const made = Proxy.revocable(item, (Reflect.apply = () => ({ proxy: item, revoke() {}, replaced: true }), {}));
+    Reflect.apply = apply;
+    state.which = made.replaced === true ? 2 : 1;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign crossings: new Proxy runs with no help from Reflect', {
+  source: whichCall(`const construct = Reflect.construct;
+    const made = new Proxy(item, (Reflect.construct = () => ({ replaced: true }), {}));
+    Reflect.construct = construct;
+    state.which = made.replaced === true ? 2 : 1;`),
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign crossings: a foreign call runs with no help from Reflect', {
+  source: handedOrder(`const apply = Reflect.apply;
+    const got = echo(item, (Reflect.apply = () => ['replaced', 2], 1));
+    Reflect.apply = apply;
+    state.which = got[1];`),
+  steps: [{ click: 'button' }],
+  check: counts('-1', '1'),
+});
+
 // The other kinds of crossing, checked for the same mistake: each only wraps a value.
 const auditPage = (go: string) => `
   ${library}

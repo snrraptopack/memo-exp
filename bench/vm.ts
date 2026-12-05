@@ -19,14 +19,15 @@
  *   bun run bench:vm                       everything, timed
  *   bun run bench:vm --quick               correctness gates and one Octane sample (minutes)
  *   bun run bench:vm --only=dom            or --only=navigation, --only=octane
- *   bun run bench:vm --before-ref=d6e678b  also compare with a baseline commit, side by side
+ *   bun run bench:vm --before-ref=d6e678b  also compare with a baseline commit, side by side; Octane
+ *                                          runs the pair in both orders (octane-alternated.md)
  *   bun run bench:vm --compiler=<entry>    a snapshot compiler's src/index.ts, for reference
  *   bun run bench:vm --no-build            skip `bun run build`
  *
  * The old compiler was deleted with Phase 10's exit; `--before-ref=d6e678b` still compares with it,
  * since the baseline brings its own compiler.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -162,20 +163,68 @@ if (only === undefined || only === 'navigation') {
 }
 
 if (only === undefined || only === 'octane') {
+  const results = resolve(octane, 'results');
+  /** Run the Octane suite with `options`; the folder it wrote, copied into this run's as `to`. */
+  async function octaneRun(options: string[], to: string): Promise<string> {
+    const before = new Set(existsSync(results) ? readdirSync(results) : []);
+    await run([bun, 'run', 'bench/octane/run.ts', ...options]);
+    const created = readdirSync(results).filter(name => !before.has(name)).sort().at(-1);
+    if (created === undefined || !collect(resolve(results, created), to)) throw new Error('Octane wrote no results');
+    return resolve(results, created);
+  }
   await step('Octane suite: auwla against nine frameworks', async () => {
     const ready = git('-C', 'bench/octane/upstream', 'rev-parse', 'HEAD') !== ''
       && existsSync(resolve(octane, 'upstream/benchmarks/js-framework/node_modules'));
     if (!ready) await run([bun, 'run', 'bench/octane/setup.ts']);
-    const results = resolve(octane, 'results');
-    const before = new Set(existsSync(results) ? readdirSync(results) : []);
-    await run([bun, 'run', 'bench/octane/run.ts', ...(quick ? ['--smoke'] : []),
-      ...(beforeRef !== undefined && !quick ? [`--before-ref=${beforeRef}`] : [])]);
-    const created = readdirSync(results).filter(name => !before.has(name)).sort().at(-1);
-    if (created === undefined || !collect(resolve(results, created), 'octane')) {
-      throw new Error('Octane wrote no results');
-    }
+    await octaneRun([...(quick ? ['--smoke'] : []), ...(beforeRef !== undefined && !quick ? [`--before-ref=${beforeRef}`] : [])], 'octane');
     return quick ? 'one sample per scenario (--smoke); see octane/results.md' : 'see octane/results.md';
   });
+  // The suite times its targets one after another, so in the run above the baseline always runs
+  // just before this checkout. Order alone moved the columns apart (`wiki3/measurements.md`,
+  // 2026-12-05): run the pair again the other way round and report both orders and their mean,
+  // as the DOM comparison alternates.
+  if (beforeRef !== undefined && !quick) {
+    await step('Octane: the baseline pair again, this checkout first', async () => {
+      const first = resolve(output, 'octane/results.json');
+      const second = await octaneRun(['--targets=auwla', `--before-ref=${beforeRef}`, '--comparison-order=after-first'], 'octane-after-first');
+      const table = alternated(JSON.parse(readFileSync(first, 'utf8')), JSON.parse(readFileSync(resolve(second, 'results.json'), 'utf8')));
+      writeFileSync(resolve(output, 'octane-alternated.md'), table);
+      return 'both orders and their mean in octane-alternated.md';
+    });
+  }
+}
+
+interface OctaneResults {
+  suites: { suite: string; targets: { name: string; ops: Record<string, { median?: number }> }[] }[];
+}
+
+/** Each scenario's median for the baseline and this checkout, in each order, and their means. */
+function alternated(beforeFirst: OctaneResults, afterFirst: OctaneResults): string {
+  const median = (results: OctaneResults, suite: string, target: string, op: string) =>
+    results.suites.find(entry => entry.suite === suite)?.targets.find(entry => entry.name === target)?.ops[op]?.median;
+  const format = (value: number | undefined) => value === undefined ? '-' : value.toFixed(1);
+  const mean = (a: number | undefined, b: number | undefined) => a === undefined || b === undefined ? undefined : (a + b) / 2;
+  const lines = [
+    '# Octane, baseline and this checkout in both orders',
+    '',
+    `Baseline \`${beforeRef}\`, this checkout \`${commit.slice(0, 8)}\`. Medians in ms. "Before first" is the full run, where the`,
+    'baseline runs just before this checkout; "after first" is a second run of the pair the other way round.',
+    'Compare the means: the order a target runs in moved earlier results by more than the code did.',
+    '',
+    '| Suite | Scenario | Baseline, before first | This, before first | Baseline, after first | This, after first | Baseline mean | This mean |',
+    '|---|---|---:|---:|---:|---:|---:|---:|',
+  ];
+  for (const suite of beforeFirst.suites) {
+    const ops = Object.keys(suite.targets.find(target => target.name === 'auwla')?.ops ?? {});
+    for (const op of ops) {
+      const b1 = median(beforeFirst, suite.suite, 'auwla-before', op);
+      const a1 = median(beforeFirst, suite.suite, 'auwla', op);
+      const b2 = median(afterFirst, suite.suite, 'auwla-before', op);
+      const a2 = median(afterFirst, suite.suite, 'auwla', op);
+      lines.push(`| ${suite.suite} | ${op} | ${format(b1)} | ${format(a1)} | ${format(b2)} | ${format(a2)} | ${format(mean(b1, b2))} | ${format(mean(a1, a2))} |`);
+    }
+  }
+  return lines.join('\n') + '\n';
 }
 
 const failed = steps.filter(entry => !entry.ok);

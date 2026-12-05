@@ -51,8 +51,10 @@ it("marks the reads holding a package's value, here or through an import, and no
   });
   const app = output['./App.tsx']!;
   // A call on a package's value also says it runs foreign code (`, 2`: it hands over what it names).
-  expect(app).toMatch(/observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\.finish\(store\.setState/);
-  expect(app).toMatch(/observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\.finish\(alias\.setState/);
+  // The runtime makes that call once its arguments are evaluated, and starts the observation there
+  // (`foreign-crossings.ts`, `callHanded`).
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
   expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
 });
 

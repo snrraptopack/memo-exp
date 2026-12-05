@@ -147,6 +147,22 @@ export function emitMutations(
     return notify;
   };
 
+  // Calls the runtime makes once it has registered what they hand (`foreign-crossings.ts`,
+  // `callHanded`): each plan on the same call adds its observation, which the runtime starts after
+  // the call's arguments are evaluated and finishes with its result. A plan seen later is wider,
+  // so its observation goes outside the others, as `finish` wrappers nested.
+  const handedCalls = new Map<Node, { readonly made: (observing: readonly Node[]) => Node; readonly observing: Node[]; readonly back: boolean }>();
+  const handOver = (operation: Node, made: ((observing: readonly Node[]) => Node) | null, back: boolean, observing: Node): boolean => {
+    const known = handedCalls.get(operation);
+    const entry = known ?? (made === null ? undefined : { made, observing: [], back });
+    if (entry === undefined) return false;
+    if (known === undefined) handedCalls.set(operation, entry);
+    entry.observing.unshift(observing);
+    const call = entry.made(entry.observing);
+    replacements.set(operation, entry.back ? expression('$$runtime.touchedByForeign($$call)', { runtime, call }) : call);
+    return true;
+  };
+
   for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
     if (editsTargets(plan)) {
       for (const target of plan.targets) untrackRoot(target.member, target.binding, replacements, runtime);
@@ -182,6 +198,21 @@ export function emitMutations(
       continue;
     }
     if (plan.chained === true) {
+      // A call handing its receiver to foreign code: the runtime makes it and starts this
+      // observation, given the receiver, after the arguments (`callHanded`).
+      const file = plan.targets[0]!.binding.binding.file;
+      if (handsToForeign(file, plan.operation)) {
+        const crossing = handedCalls.has(plan.operation)
+          ? { made: null, back: false }
+          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime);
+        const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
+        const notify = notifierOf(plan.targets[0]!.binding);
+        const held = names.fresh('_held');
+        const start = expression(`($$held) => $$runtime.observeMutation([() => $$held], [$$notify], [${packageValue ? '0' : ''}], 2)`, {
+          runtime, held, notify,
+        });
+        if (handOver(plan.operation, crossing.made, crossing.back, start)) continue;
+      }
       const call = copy(plan.operation, replacements);
       if (!is.CallExpression(call) || !is.MemberExpression(call.callee)) continue;
 
@@ -305,10 +336,9 @@ export function emitMutations(
     if (plan.kind === 'call') {
       // What the call hands to foreign code, and what it gets back, cross as values
       // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
-      const crossing = module === undefined
-        ? { call: copy(plan.operation, replacements), back: false }
+      const crossing = module === undefined || handedCalls.has(plan.operation)
+        ? { call: copy(plan.operation, replacements), back: false, made: null }
         : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
-      const operation = crossing.call;
       const observe = foreign !== undefined
         ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
@@ -322,6 +352,8 @@ export function emitMutations(
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
           packageReads: b.ArrayExpression({ elements: packageReads }),
         });
+      if (handOver(plan.operation, crossing.made, crossing.back, expression('() => $$observe', { observe }))) continue;
+      const operation = crossing.call;
       const observed = expression('$$observe.finish($$operation)', { observe, operation });
       replacements.set(plan.operation, crossing.back
         ? expression('$$runtime.touchedByForeign($$observed)', { runtime, observed })

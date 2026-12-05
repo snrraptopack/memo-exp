@@ -648,10 +648,23 @@ go.
   and each check scheduled the next forever (2026-12-05, `foreign-code.test.ts`).
 - **Where values cross** (`foreign-crossings.ts`): the runtime registers the values themselves,
   never the names that led to them, since an argument can be any expression
-  (`remember(current())`). Each crossing is wrapped in `touchedByForeign`, which gives its value
-  back unchanged, only where a value is passed or received: never around a name, an assignment
-  target, a callee, the operand of `typeof`, `delete` or `++`, or a link inside an optional chain,
-  and never around the call itself, which another emitter may own (a list's markup). Going out:
+  (`remember(current())`). What a call hands is registered once, after everything the call
+  evaluates and right before it runs, because registering reads, and reading a proxy foreign code
+  made runs its traps: never between two arguments or two steps of a spread (a seventh review,
+  2026-12-05). So the runtime makes such a call (`callHanded`, `constructHanded`, `tagHanded`) from
+  what the program's code found, in its order: the callee, or the method read from its receiver
+  (`methodOf`), then every argument evaluated into an array (a spread iterated there, as the call
+  would), then the call's observations started, the handed values registered, the call made with
+  the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
+  holds by then, and the observations finished. Each plan on the same call adds its observation
+  (`mutations.ts`, `handOver`). Where the runtime cannot make the call as written (an optional
+  chain, which may skip it, `super`, a direct `eval`), the call stays the program's own and its
+  arguments go through `handedArguments`, which registers them once all are evaluated and gives
+  them back to spread from an iterator of its own. A call containing markup, which its emitter
+  owns, keeps its node: each crossing argument is wrapped in `touchedByForeign` where it stands.
+  Other crossings are wrapped in `touchedByForeign`, which gives its value back unchanged, only
+  where a value is passed or received: never around a name, an assignment target, a callee, the
+  operand of `typeof`, `delete` or `++`, or a link inside an optional chain. Going out:
   the arguments of a call, `new` or tagged template whose callee may be foreign code (spread ones
   too) and the receiver it is called on, the arguments of a host function given a foreign value
   (`Object.assign(lib, {…})` runs its setters), what is assigned to a foreign object's member, to a
@@ -660,7 +673,7 @@ go.
   foreign value (a getter's result), a read of an unhosted global, an `await`ed foreign value, what
   `for … of` takes from a foreign iterable, what a destructuring of one binds (`touchedAfter`), what
   a `catch` receives from a `try` in which foreign code may run. A call an observation takes over
-  is wrapped there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
+  is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
   object as the receiver, and every boundary then compared the whole page.
 - **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
@@ -692,12 +705,12 @@ go.
   seen, across a proxy's target too: a target that reaches its proxy is walked once. A proxy
   foreign code made is inspected like any object, so its `ownKeys`, `getOwnPropertyDescriptor` and
   `getPrototypeOf` traps run when it is registered and at each check while it is touchable:
-  reading it cannot be done otherwise. A spread argument hands what its iterable yields: the spread
-  still iterates the iterable itself, once, through an iterator that takes each of its steps as a
-  spread does and registers each value as the spread takes it (`touchedSpread`). Two of these
-  first replaced the program's own operation (the proxy's construction found `Proxy` after the
-  arguments; the spread read the iterable into an array and spread that), a sixth review,
-  2026-12-05: a crossing may watch what the program's operation produces, never do it differently.
+  reading it cannot be done otherwise; one whose traps change data the page can reach makes every
+  check find a change. A spread argument hands what its iterable yields: the call's own array
+  iterates it, once, and the values are registered with the other arguments. The proxy
+  construction and the spread first replaced the program's own operation (`Proxy` found after the
+  arguments; the iterable read into an array and spread again), a sixth review, 2026-12-05: a
+  crossing may watch what the program's operation produces, never do it differently.
   A destructuring of a foreign value takes the
   value whole; what a getter gave a name is registered after the binding where no emitter owns the
   declaration (a plain function's, or the module's at its end), not in a component's body.

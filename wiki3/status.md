@@ -65,6 +65,9 @@ Branch `architecture/write-barriers`, from `3b92329`.
 - **A sixth review** (`decisions.md`): the proxy construction and the spread wrapper had replaced
   the program's own operations, and a proxy cycle defeated the walk's record of what it had seen.
   Fixed; 4 cases and a runtime test failing at `3c11a3fc`, 4 more guarding the other crossings.
+- **A seventh review** (`decisions.md`): what a call hands is now registered once, after the
+  call's own evaluation, and the runtime calls with the `Reflect` it kept. 6 cases failing at
+  `b03731d8`. The VM runner runs the Octane baseline pair in both orders.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 
