@@ -20,6 +20,7 @@ import type { Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import { containsJsx } from '../../core/plan/template';
+import { intrinsicTag } from '../../core/plan/jsx';
 import { ownFunctionOf } from '../../optimize/effects';
 import { holdsPackageValue } from './package-values';
 
@@ -35,30 +36,54 @@ export function reportsThroughParameters(module: Module, fn: Node): boolean {
   return !onlyAnEventListener(module, fn);
 }
 
-/** `onClick={fn}`, `onInput={(event) => …}`: a JSX event attribute's value. */
+/**
+ * Where only the browser or the runtime calls a function, with an event or a node: a JSX event
+ * attribute's value (`onClick={fn}`), a host element's ref callback (`ref={(node) => …}`) or the
+ * listener given to `addEventListener(type, fn)`.
+ */
 function isListenerValue(module: Module, node: Node): boolean {
-  const container = module.parentOf(node);
-  if (container === null || !is.JSXExpressionContainer(container)) return false;
+  const parent = module.parentOf(node);
+  if (parent === null) return false;
 
-  const attribute = module.parentOf(container);
-  return attribute !== null && is.JSXAttribute(attribute) && is.JSXIdentifier(attribute.name)
-    && /^on[A-Z]/.test(attribute.name.name);
+  if (is.CallExpression(parent)) {
+    const callee = parent.callee;
+    return parent.arguments[1] === node && is.MemberExpression(callee) && !callee.computed
+      && is.Identifier(callee.property) && callee.property.name === 'addEventListener';
+  }
+
+  if (!is.JSXExpressionContainer(parent)) return false;
+  const attribute = module.parentOf(parent);
+  if (attribute === null || !is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name)) return false;
+  if (/^on[A-Z]/.test(attribute.name.name)) return true;
+
+  // A component's `ref` is an ordinary prop, which can be called with anything.
+  const element = module.parentOf(module.parentOf(attribute) as Node);
+  return attribute.name.name === 'ref' && element !== null && is.JSXElement(element) && intrinsicTag(element) !== null;
 }
 
 function onlyAnEventListener(module: Module, fn: Node): boolean {
   if (isListenerValue(module, fn)) return true;
 
-  // `const handle = (event) => …`, used only as `onClick={handle}`.
-  const declarator = module.parentOf(fn);
-  if (declarator === null || !is.VariableDeclarator(declarator) || declarator.init !== fn || !is.Identifier(declarator.id)) {
-    return false;
-  }
+  // `const handle = (event) => …` or `function handle(event) { … }`, used only as a listener.
+  const name = declaredName(module, fn);
+  if (name === null) return false;
 
-  const binding = module.bindings.find((candidate) => candidate.declarations[0] === declarator.id);
+  const binding = module.bindings.find((candidate) => candidate.declarations[0] === name);
   if (binding === undefined) return false;
 
   const uses = binding.references.filter((reference) => !reference.inTypePosition);
   return uses.length > 0 && uses.every((reference) => !reference.isWrite && isListenerValue(module, reference.node));
+}
+
+/** The name `fn` is declared under: `function name() {}` or `const name = () => …`. */
+function declaredName(module: Module, fn: Node): Node | null {
+  if (is.FunctionDeclaration(fn)) return fn.id;
+
+  const declarator = module.parentOf(fn);
+  if (declarator === null || !is.VariableDeclarator(declarator) || declarator.init !== fn || !is.Identifier(declarator.id)) {
+    return null;
+  }
+  return declarator.id;
 }
 
 /**
@@ -103,6 +128,17 @@ function readsArgumentsOrEval(module: Module, fn: Node): boolean {
     },
   });
   return found;
+}
+
+/**
+ * An inline callback that reports every edit it makes while the call runs: synchronous, with
+ * reported parameters and no `arguments` or `eval`. A known method given only such callbacks
+ * needs no observation of its own (`optimize/methods.ts`). The caller must check that the
+ * module is compiled for the browser: server-only code reports nothing.
+ */
+export function reportsItsEdits(module: Module, fn: Node): boolean {
+  if (!is.Function(fn) || fn.async || fn.generator) return false;
+  return reportsThroughParameters(module, fn) && !readsArgumentsOrEval(module, fn);
 }
 
 /**

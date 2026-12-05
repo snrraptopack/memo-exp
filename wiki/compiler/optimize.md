@@ -200,11 +200,11 @@ it for each `receiver.name(…)` that would otherwise be observed:
 
 | Call | Emitted |
 | --- | --- |
-| A known read, with no callback or an inline one that edits no object | The call as written, with no observation |
+| A known read, with no callback, an inline one that edits no object, or an inline compiled one, which reports its own edits (`handlers.md`, "Self-reporting calls") | The call as written, with no observation |
 | `map` shown by a row list, or with reusable rows | `list.map(receiver)` or `mapRows(receiver, cache, callback)` |
 | `Array.from(items, row)`, likewise (`mapping-calls.ts`; lowered from the host-global path, not a method fact) | `list.from(items)` or `fromRows(items, cache, callback)` |
 | A known edit (`push`, `splice`, `sort`, …) | `editArray(receiver, "push", [args], notify)`: the native call, then the root is reported |
-| A callback that can edit, a named callback, an unknown name | The general `observeMutation` (`handlers.md`) |
+| A named callback, an async or generator callback, one in server-only code, an unknown name | The general `observeMutation` (`handlers.md`) |
 
 `editArray` reports only an actual change: `push`, `pop`, `shift` and `unshift`
 change an array exactly when its length changes, and the others compare a shallow
@@ -223,8 +223,10 @@ it reads can change and it reads only `STABLE_GLOBALS` (`pureOwnFunction`,
 
 Observation asks a narrower question: can this call edit an object? So it also accepts
 writes to plain names (`nameWrites`): `items.forEach((i) => { total += i.price; })`
-stores a number, edits no object, and that write reports itself. `row.n = 2`,
-`[row.n] = [2]`, `delete row.n` and a call it cannot judge stay observed. Row reuse and
+stores a number, edits no object, and that write reports itself. Since 2026-12-05
+(`wiki3/plan.md`, step 1) `row.n = 2`, `[row.n] = [2]` and `delete row.n` in an inline
+callback report themselves too, through the barriers, and a call it cannot judge is observed
+inside the callback; the method call is then plain (`callbacksAccountedFor`). Row reuse and
 "does this call build its value?" keep the strict question, because skipping or
 replaying such a callback would lose the write. Cases:
 `tests/cases/handlers.unchanged.test.ts`, "a callback writing a name".

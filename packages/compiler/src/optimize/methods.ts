@@ -20,8 +20,9 @@ import type { ComponentPlan, MemoGroupPlan, ModulePlan, MutationPlan, SharedOwne
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { Optimization } from '.';
 import { callbacksKnown, editsNoObject } from './aliased-results';
-import { callEditsNoArgument, callOnlyStoresNames, effectFree, isReadingIntrinsic, runsDuringCall } from './effects';
+import { callEditsNoArgument, callOnlyStoresNames, constructsPure, effectFree, isReadingIntrinsic, runsDuringCall } from './effects';
 import { mappingCall } from './mapping-calls';
+import { reportsItsEdits } from '../features/handlers/compiled-calls';
 import { methodFact, redefinedNames } from './method-facts';
 import { rowReuse } from './row-reuse';
 
@@ -112,7 +113,17 @@ function lowerCall(
   general: ModulePlan,
   graph: SemanticGraph,
 ): MutationPlan {
-  if (plan.kind !== 'call' || plan.method !== undefined || !is.CallExpression(plan.operation)) return plan;
+  if (plan.kind !== 'call' || plan.method !== undefined) return plan;
+
+  // `new Array(count)`, `new Map(entries)`: a host constructor reads what it is given. The
+  // result can hold those values, and an edit through it reports through its own name.
+  if (is.NewExpression(plan.operation)) {
+    return constructsPure(general.module.module, plan.operation)
+      && plan.operation.arguments.every((argument) => !is.Function(argument))
+      ? { ...plan, method: { kind: 'read' } }
+      : plan;
+  }
+  if (!is.CallExpression(plan.operation)) return plan;
 
   const call = plan.operation;
   // A call whose result is edited where it is used is already planned as that use
@@ -138,7 +149,7 @@ function lowerCall(
   const module = general.module.module;
   const name = callee.property.name;
   const fact = methodFact(name);
-  if (fact === undefined || redefinedNames(module).has(name) || !callbacksKnown(module, call, fact)) return plan;
+  if (fact === undefined || redefinedNames(module).has(name) || !callbacksAccountedFor(general, call, fact)) return plan;
 
   // A known method reads its arguments and edits at most its receiver. So with
   // no reactive receiver (`buildData(1).concat(items)`, `out.push(item)`) nothing
@@ -160,6 +171,25 @@ function lowerCall(
   }
 
   return withRowReuse(plan, general, graph, call);
+}
+
+/**
+ * Every callback the known method runs either edits no object (`callbacksKnown`), or is an
+ * inline function compiled for the browser, which reports its own edits while the call runs
+ * (`features/handlers/compiled-calls.ts`, `wiki3/plan.md` step 1). Either way the call itself
+ * needs no observation. Before, `items.map((item) => render(item))` was snapshotted whole
+ * because `render` might edit `item`; now that call inside the callback is observed, alone.
+ */
+function callbacksAccountedFor(general: ModulePlan, call: Call, fact: NonNullable<ReturnType<typeof methodFact>>): boolean {
+  const module = general.module.module;
+  if (callbacksKnown(module, call, fact)) return true;
+  if (general.serverOnly === true) return false;
+
+  return call.arguments.every((argument, index) => {
+    if (is.SpreadElement(argument)) return fact.callback < 0;
+    if (is.Function(argument)) return reportsItsEdits(module, argument);
+    return index !== fact.callback;
+  });
 }
 
 /**

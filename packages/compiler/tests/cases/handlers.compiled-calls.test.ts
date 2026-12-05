@@ -116,6 +116,30 @@ behaves('compiled call: a helper from another module', {
   check: show(['0', '1', '2']),
 });
 
+behaves('compiled call: a known method\'s inline callback hands its item to unknown code', {
+  source: `const unknown = { touch(row) { row.n += 1; } };
+  export function App() {
+    const rows = [{ n: 0 }, { n: 5 }];
+    const total = rows.reduce((sum, row) => sum + row.n, 0);
+    return <main><p>{rows.map((row) => row.n).join(',')}:{total}</p>
+      <button onClick={() => rows.forEach((row) => unknown.touch(row))}>touch</button></main>;
+  }`,
+  steps: [{ click: 'button' }],
+  check: show(['0,5:5', '1,6:7']),
+});
+
+behaves('compiled call: a function used as a listener and also called by the program', {
+  source: `function mark(target) { target.marked = (target.marked ?? 0) + 1; }
+  export function App() {
+    const item = { marked: 0 };
+    return <main><p>{item.marked}</p>
+      <button id="direct" onClick={() => mark(item)}>direct</button>
+      <button id="listener" onClick={mark}>listener</button></main>;
+  }`,
+  steps: [{ click: '#direct' }, { click: '#listener' }],
+  check: show(['0', '1', '1']),
+});
+
 behaves('compiled call: a helper that edits nothing leaves derived values alone', {
   source: `function count(list) { return list.filter((item) => item.on).length; }
   export function App() {

@@ -222,7 +222,8 @@ function callIsPure(module: Module, call: Extract<Node, { type: 'CallExpression'
   return options.ownFunctions === true && ownFunctionIsPure(module, call, options);
 }
 
-function constructsPure(module: Module, node: Extract<Node, { type: 'NewExpression' }>): boolean {
+/** `new Map(entries)`, `new Array(count)`, `new Intl.NumberFormat(locale)`: a host constructor that edits nothing it is given. */
+export function constructsPure(module: Module, node: Extract<Node, { type: 'NewExpression' }>): boolean {
   const callee = node.callee;
   if (is.Identifier(callee)) return isGlobal(module, callee) && PURE_CONSTRUCTORS.has(callee.name);
   return is.MemberExpression(callee) && is.Identifier(callee.object) && isGlobal(module, callee.object)

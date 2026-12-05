@@ -18,6 +18,7 @@ Finds every place that changes state and makes the UI update after it.
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
 | `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
+| `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
 | `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
 | `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
@@ -197,7 +198,12 @@ function returning JSX, does not read `arguments` or call `eval`, and the call i
 package value. Before, a plain function's parameter was left to its caller, which snapshotted
 everything the call reached; in the application benchmark that was the whole state, three
 times per interaction. Plain functions' alias plans also get the known-method lowering
-(`optimize/methods.ts`, `loweredOutsideOwners`), so `p.items.filter(f)` stays a plain call.
+(`optimize/methods.ts`, `loweredOutsideOwners`), so `p.items.filter(f)` stays a plain call. A
+known method given only inline compiled callbacks is a plain call too (`callbacksAccountedFor`,
+`reportsItsEdits`): the callback reports its edits, and a foreign call it makes is observed
+there. A host constructor (`new Map(entries)`) only reads its arguments. Besides an event
+listener, a host element's `ref` callback and an `addEventListener` listener receive a node
+or an event, so their parameters are not aliases.
 Cases: `tests/cases/handlers.compiled-calls.test.ts`; runtime: `packages/runtime/tests/compiled-calls.test.ts`.
 
 Component roots are watched by object identity through data fields; changed

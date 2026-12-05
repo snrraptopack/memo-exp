@@ -16,6 +16,11 @@ Branch `architecture/write-barriers`, from `3b92329`.
   - `features/handlers/aliases.test.ts`: "leaves a plain function's destructured parameter to
     its caller" pinned the convention this step reverses. It now checks that the function
     reports the edit itself, that the call uses `observeCompiled`, and that the page shows it.
+  - `optimize/methods.dom.test.ts`: "observes a call whose callback edits an object" and two
+    lines of "decides from the name" pinned the rule that an inline callback editing its item
+    makes the method call a snapshot. They now check that the callback reports the edit and
+    the method call is plain, with a mounted page; a named or unseen callback is still
+    observed.
 
 ## Next
 

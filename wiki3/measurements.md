@@ -37,6 +37,33 @@ DOM mutation records are unchanged (3,003 on load, 3,010 on navigate): step 4's 
 What remains in an interaction after step 1 is the per-row work (`findings.md`, cause 2): new
 props objects for 1,000 rows, every row's bindings re-evaluated, 1,000 listeners rebound.
 
+## Emitted code across `bench/` and `examples/`, step 1
+
+`bun bench/emitted/compare.ts <baseline checkout>` compiles every auwla `.tsx` source under
+`bench/` and `examples/` with the files it imports by relative path, with both compilers, and
+counts snapshots (`observeMutation(`) and `observeCompiled(`: 84 identical, 17 different, 24
+that need an alias or package import to compile. The Octane app is identical to `3b92329`, so
+its timings cannot have moved.
+
+| Source | snapshots before → after | `observeCompiled` |
+| --- | ---: | ---: |
+| `bench/frameworks/application/adapters/auwla.tsx` | 10 → 2 | 8 |
+| `bench/frameworks/adapters/auwla.tsx` | 9 → 2 | 7 |
+| `examples/router-app/views/ServicesView.tsx` | 8 → 0 | 8 |
+| `examples/kanban/KanbanColumn.tsx` | 3 → 0 | 1 |
+| `examples/music/NowPlaying.tsx`, `TrackItem.tsx` | 2 → 0 each | 2 each |
+| `examples/fieldnotes/src/Home.tsx` | 2 → 0 | 0 |
+| `examples/fullstack/App.tsx` | 8 → 6 | 0 |
+| `examples/server-pages/server/functions/boards.tsx` | 16 → 14 | 0 |
+| `examples/chat/ChatApp.tsx` | 77 → 81 | 0 |
+| `examples/data-reactivity/DataReactivityApp.tsx` | 60 → 64 | 0 |
+| `examples/data-forms-read/DataFormsReadApp.tsx` | 14 → 16 | 0 |
+
+The increases are foreign calls a callee now observes itself, where before its caller (often
+the data layer, which is not compiled) observed nothing: a form's `fields` given to a server
+function, route `params` given to a loader, `items?.push(…)` in an optimistic update. Each
+snapshot there reaches a small object.
+
 ## Checks, step 1
 
 | Suite | `3b92329` | Step 1 |

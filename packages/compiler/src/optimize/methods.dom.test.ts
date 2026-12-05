@@ -74,9 +74,11 @@ it('decides from the name at compile time, with no runtime check of the callee',
   // Writing a plain name edits no object, and that write reports itself.
   expect(observed('items.map((item) => { total += item.n; return item; })')).toBe(false);
 
-  // A callback that can edit what it receives keeps the general observation.
-  expect(observed('items.map((item) => { item.n++; return item; })')).toBe(true);
-  expect(observed('items.map((item) => touch(item))')).toBe(true);
+  // An inline callback that edits what it receives reports the edit itself, as does a compiled
+  // function it calls (`wiki3/plan.md` step 1): the method stays a plain call. A callback that
+  // is not inline keeps the general observation.
+  expect(observed('items.map((item) => { item.n++; return item; })')).toBe(false);
+  expect(observed('items.map((item) => touch(item))')).toBe(false);
   expect(observed('items.map(touch)')).toBe(true);
 
   // A known method only reads its arguments, whatever its receiver.
@@ -346,11 +348,26 @@ it('does not watch a step of a derived value that can edit nothing', () => {
   expect(observed('let q = { n: 0 }; unknownGlobal(q);')).toBe(true);
 });
 
-it('observes a call whose callback edits an object, or whose callback it cannot see', () => {
-  expect(handlerCalling('rows.forEach((row) => { total += 1; row.n = 2; });')).toContain('observeMutation');
-  expect(handlerCalling('rows.forEach((row) => { last = row; last.n = 2; });')).toContain('observeMutation');
-  expect(handlerCalling('rows.forEach((row) => { [row.n] = [2]; });')).toContain('observeMutation');
-  expect(handlerCalling('rows.forEach(window.visit);')).toContain('observeMutation');
+it('reports an inline callback\'s edits where they happen, and observes a callback it cannot see', async () => {
+  // An inline callback reports what it edits through its parameter or an alias of it
+  // (`wiki3/plan.md` step 1), so the method itself is a plain call. Before, the whole call
+  // was snapshotted because the callback could edit what it received.
+  const reported = (call: string) => {
+    const output = handlerCalling(call);
+    return output.includes('mutationTarget(') && !observes(output);
+  };
+  expect(reported('rows.forEach((row) => { total += 1; row.n = 2; });')).toBe(true);
+  expect(reported('rows.forEach((row) => { last = row; last.n = 2; });')).toBe(true);
+  expect(reported('rows.forEach((row) => { [row.n] = [2]; });')).toBe(true);
+  expect(handlerCalling('rows.forEach(window.visit);')).toContain('observeMutation(');
+
+  const { host, click } = await mount(`
+    export function App() {
+      let rows = [{ n: 1 }];
+      return <main><button id="go" onClick={() => rows.forEach((row) => { [row.n] = [row.n + 1]; })}>go</button><p>{rows[0].n}</p></main>;
+    }`, true);
+  click('go');
+  expect(host.querySelector('p')!.textContent).toBe('2');
 });
 
 it.each(modes)('keeps a getter-returned object reactive after reverse stores it as data ($mode)', async ({ optimize }) => {
