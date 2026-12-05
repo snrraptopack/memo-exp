@@ -126,9 +126,11 @@ the value without taking over, and taken targets ignore replay stores while sibl
 targets remain active (`state-and-derived.md`).
 
 An event site installs its value through `setListener`
-(`packages/runtime/src/setters.ts`): it removes the previous listener, installs
-nothing for a value that is not a function, and wraps a function in the
-component's write batch. A site whose value never changes is one call with no
+(`packages/runtime/src/setters.ts`): it installs nothing for a value that is not a
+function (removing a previous listener), and wraps a function in the component's write
+batch. The installed listener forwards to the site's current handler, so a new function
+replaces the handler in place rather than removing and adding the native listener
+(2026-12-05, `wiki3/decisions.md`; `packages/runtime/tests/listener-swap.test.ts`). A site whose value never changes is one call with no
 variables; a changing one keeps the installed listener for the next call
 (`core/emit/sites.ts`).
 
