@@ -22,6 +22,11 @@ Branch `architecture/write-barriers`, from `3b92329`.
     the method call is plain, with a mounted page; a named or unseen callback is still
     observed.
 
+- **Step 4a**: `TicketRow` compiles as a leaf row; listeners forward to their current handler.
+  Application benchmark at 1,000 tickets: `inspect` 4.8 → 1.4 ms, `load` 10.2 → 5.2 ms,
+  `bulk-update` 5.1 → 1.5 ms. Load, organize and bulk-update are now below Solid's in the same
+  run; inspect and triage are about 0.6 ms above it.
+
 ## Next
 
 - The root `tests/` folder on both trees; the corpus replay where its `CORPUS` directory exists.

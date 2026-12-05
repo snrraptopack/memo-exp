@@ -49,9 +49,15 @@ weak summary can only cost speed.
 
 ## Step 4. Output shape
 
-- One update unit per template block instead of a computation per binding.
-- Child props compared field by field; a keyed row skipped when its item is the same and
-  carries no new stamp.
-- One stable listener per element calling the current handler.
-- No anchors around a component whose root is one element; no node-by-node teardown of a
-  list whose parent is being removed.
+The compiler already has the light shapes (row lists, leaf rows compiled as
+`{ node, update(props) }`); the work is mostly making programs reach them.
+
+- [x] **4a.** A leaf row may read its props through calls lowered to plain reads, so
+  `TicketRow` compiles as a row of a row list; a site's listener forwards to its current
+  handler. Application benchmark `inspect` 4.8 → 1.4 ms (`measurements.md`).
+- [ ] **4b.** Row props without a `trackRead` closure per read per row: the reads the row
+  callback makes of the owner (`props.onInspect`, `props.state.selectedId`) do not depend on
+  the row.
+- [ ] One update unit per template block instead of a computation per binding, for components
+  that are not rows.
+- [ ] No node-by-node teardown of a list whose parent is being removed.

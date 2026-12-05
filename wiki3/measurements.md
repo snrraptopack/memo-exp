@@ -25,17 +25,25 @@ Median ms, then JavaScript heap allocated by the operation.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `3b92329` | 14.1 | 11.2 | 10.6 | 11.0 | 11.9 | 7.7 | 10.4 |
 | Step 1 | 10.2 | 4.8 | 4.6 | 5.8 | 6.1 | 5.2 | 5.1 |
+| Step 4a | 5.2 | 1.4 | 1.4 | 2.3 | 2.4 | 2.4 | 1.5 |
 | Solid 1.9, same runs | 5.7–6.5 | 0.8–1.4 | 0.7–1.2 | 2.1–3.2 | 2.7–3.3 | 1.0–1.4 | 1.8–3.0 |
 
 | Tree | heap, inspect | heap, triage | heap, search | heap, bulk-update | bundle gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `3b92329` | 12.7 MB | 12.6 MB | 10.3 MB | 12.4 MB | 21,079 B |
 | Step 1 | 4.1 MB | 3.9 MB | 1.7 MB | 3.8 MB | 21,381 B |
+| Step 4a | 1.3 MB | 1.3 MB | 1.2 MB | 1.3 MB | 23,343 B |
 
-DOM mutation records are unchanged (3,003 on load, 3,010 on navigate): step 4's subject.
+DOM mutation records, load / navigate: 3,003 / 3,010 at `3b92329` and step 1; 4 / 10 at step 4a,
+where a row is its element alone, with no `aw:value` comment or text node beside it. Solid in
+the same run: 1,003 / 3.
 
-What remains in an interaction after step 1 is the per-row work (`findings.md`, cause 2): new
-props objects for 1,000 rows, every row's bindings re-evaluated, 1,000 listeners rebound.
+Step 4a in one sentence: `TicketRow` now compiles as a row of a row list (its leaf form), which
+it missed only because `String(props.ticket.id)` counted as a possible edit of its props. The
+bundle grows by about 2 KB gzip because the row component is compiled a second time as a row.
+
+What remains after step 4a: each update builds a props object per row with two `trackRead`
+closures, and the handler's `store.state = …` walks the alias index (step 2's subject).
 
 ## Emitted code across `bench/` and `examples/`, step 1
 
@@ -72,6 +80,9 @@ snapshot there reaches a small object.
 | `packages/compiler` `src` | 1,337 pass, 3 fail | 1,345 pass, 2 fail |
 | `packages/compiler` `tests/cases` | 906 pass | 918 pass (12 new) |
 | `packages/compiler` `tests/generator`, `FC_RUNS=200` | not run | 10 pass |
+
+After step 4a: runtime 239 pass (4 new), compiler `src` 1,345 pass with the same 2 failures,
+cases 919 pass (1 new).
 
 Not yet run on either tree: the root `tests/` folder and the corpus replay, which needs an
 external `CORPUS` directory of programs.
