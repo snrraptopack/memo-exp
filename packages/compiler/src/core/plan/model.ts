@@ -435,6 +435,11 @@ export interface MutationPlan {
    * tells whether one of its edits reached the caller's reads (`observeCompiled`).
    */
   readonly compiled?: boolean;
+  /**
+   * Optional (`optimize/owned-objects.ts`): a store directly into an object only its own name
+   * can reach. No other root can hold it, so the edit walks no root to look (`ownedTarget`).
+   */
+  readonly owned?: boolean;
 }
 
 export interface ModulePlan {

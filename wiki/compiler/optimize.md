@@ -70,6 +70,7 @@ interface Optimization {
 | `route-regions.ts` (built) | A component's route region is one value slot, not a three-branch conditional (`routes.md`, "Files") |
 | `text-fusion.ts` (built) | Adjacent static text and read-only `{expression}` children share one text node, and expand into one slot per part if a part turns out to be an object at runtime |
 | `closed-lists.ts` (built) | Proves nothing but compiled code can reach a list's items, then skips rows that kept their item, stores without an alias lookup, and writes row text directly ("Closed lists" below) |
+| `owned-objects.ts` (built) | A store directly into an object only its own name reaches (`store.state = next`: a plain literal, never reassigned, exported, passed, stored or called as a method) walks no other root before its alias lookup (`ownedTarget`); `wiki3/decisions.md`, 2026-12-05. Tests: `owned-objects.test.ts`, `tests/cases/handlers.owned-objects.test.ts` |
 | `handler-reads.ts` (built) | Reads in an event handler are the plain variable: no computation is running there, so `trackRead` has nothing to tell. Nested functions that may be stored stay tracked |
 | `keyed-map.ts` | keyed `.map` over state reuses rows |
 | `array-ops.ts` | `push`, `splice`, `sort` update only the rows they touch |

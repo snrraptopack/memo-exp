@@ -27,6 +27,10 @@ Branch `architecture/write-barriers`, from `3b92329`.
   `bulk-update` 5.1 → 1.5 ms. Load, organize and bulk-update are now below Solid's in the same
   run; inspect and triage are about 0.6 ms above it.
 
+- **Step 2a**: a store into an object only its own name reaches skips the alias walk.
+  Application benchmark at 1,000 tickets: `inspect` 1.4 → 0.8 ms, heap per `inspect` 1.3 →
+  0.35 MB. At or below Solid on every scenario of the same run except `navigate`.
+
 ## Next
 
 - The root `tests/` folder on both trees; the corpus replay where its `CORPUS` directory exists.

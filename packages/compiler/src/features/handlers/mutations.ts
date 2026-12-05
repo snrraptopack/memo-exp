@@ -236,7 +236,9 @@ export function emitMutations(
           runtime, object, key, notify,
         }));
       } else {
-        replacements.set(member, expression('$$runtime.mutationTarget($$object, $$key, $$notify).value', {
+        // An object only its own name reaches looks up no other root (`optimize/owned-objects.ts`).
+        const target = plan.owned === true ? 'ownedTarget' : 'mutationTarget';
+        replacements.set(member, expression(`$$runtime.${target}($$object, $$key, $$notify).value`, {
           runtime, object, key, notify,
         }));
       }

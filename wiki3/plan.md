@@ -41,6 +41,13 @@ Replaces the reach index (`walk`, `reachable`, holders, `notifyAliases`, `checkM
 `mutatedSince`'s descent): a member read inside a computation records the object; a barrier
 notifies that object's subscribers. Cost then follows what was read and what was written.
 
+- [x] **2a.** A store directly into an object only its own name reaches skips the walk
+  (`optimize/owned-objects.ts`). Application benchmark `inspect` 1.4 → 0.8 ms.
+- [ ] **2b.** The general case: an edit of an object other names can reach still walks every
+  root not yet indexed. Measure a mutation-heavy program first (the DOM suite's state-placement
+  pages, `examples/kanban`) to size it before choosing between incremental indexing (extend a
+  root's index with only the objects it did not hold) and read subscriptions.
+
 ## Step 3. One effect summary per function
 
 Replaces the shape-specific proofs (read-only helpers, closed lists, called functions,

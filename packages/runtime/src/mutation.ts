@@ -396,11 +396,14 @@ function notifiedDirectly(root: Root, direct: Direct): boolean {
  * `direct` are the notifiers the edit already called for the bindings it was
  * written through (`data[i].label = …` calls `data`'s).
  */
-function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null): void {
+function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
   if (changed.many !== null && changed.many.size === 0) return;
   let callbacks: Set<() => void> | null = null;
   const store = roots();
-  for (const slot of store.unwalked) {
+  // An owned object is reachable only through its own binding (`ownedTarget`), so no root
+  // still to be walked can hold it: walking them now would only build an index this edit does
+  // not need. The next edit of an object that is not owned walks them, as it would anyway.
+  for (const slot of owned ? [] : store.unwalked) {
     if (slot.root === null) store.unwalked.delete(slot);
     else if (!notifiedDirectly(slot.root, direct)) walk(slot.root, slot);
   }
@@ -978,6 +981,29 @@ export function mutationTarget(object: any, key: any, notify: () => void) {
       stamp(object);
       notify();
       notifyAliases({ one: object, many: null }, edit, notify);
+    },
+  };
+}
+
+/**
+ * `store.state = next`, where the compiler proved that the object `store` holds is reachable
+ * only through `store` (`compiler/src/optimize/owned-objects.ts`): a literal never reassigned,
+ * never passed, returned, stored or called as a method. No other root can hold it, so the edit
+ * looks up no other root to walk; roots already indexed as holding it still record it.
+ */
+export function ownedTarget(object: any, key: any, notify: () => void) {
+  const property = propertyKey(key);
+  return {
+    get value() { return object[property]; },
+    set value(value: unknown) {
+      const edit = storeEdit(object, property, value);
+      const own = ownField(object, property);
+      const same = own !== undefined && 'value' in own && Object.is(own.value, value);
+      object[property] = value;
+      if (same) return;
+      stamp(object);
+      notify();
+      notifyAliases({ one: object, many: null }, edit, notify, true);
     },
   };
 }

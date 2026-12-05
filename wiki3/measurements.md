@@ -26,6 +26,7 @@ Median ms, then JavaScript heap allocated by the operation.
 | `3b92329` | 14.1 | 11.2 | 10.6 | 11.0 | 11.9 | 7.7 | 10.4 |
 | Step 1 | 10.2 | 4.8 | 4.6 | 5.8 | 6.1 | 5.2 | 5.1 |
 | Step 4a | 5.2 | 1.4 | 1.4 | 2.3 | 2.4 | 2.4 | 1.5 |
+| Step 2a | 5.2 | 0.8 | 0.8 | 1.5 | 1.7 | 1.7 | 0.8 |
 | Solid 1.9, same runs | 5.7–6.5 | 0.8–1.4 | 0.7–1.2 | 2.1–3.2 | 2.7–3.3 | 1.0–1.4 | 1.8–3.0 |
 
 | Tree | heap, inspect | heap, triage | heap, search | heap, bulk-update | bundle gzip |
@@ -33,6 +34,7 @@ Median ms, then JavaScript heap allocated by the operation.
 | `3b92329` | 12.7 MB | 12.6 MB | 10.3 MB | 12.4 MB | 21,079 B |
 | Step 1 | 4.1 MB | 3.9 MB | 1.7 MB | 3.8 MB | 21,381 B |
 | Step 4a | 1.3 MB | 1.3 MB | 1.2 MB | 1.3 MB | 23,343 B |
+| Step 2a | 0.35 MB | 0.35 MB | 0.18 MB | 0.31 MB | 23,365 B |
 
 DOM mutation records, load / navigate: 3,003 / 3,010 at `3b92329` and step 1; 4 / 10 at step 4a,
 where a row is its element alone, with no `aw:value` comment or text node beside it. Solid in
@@ -42,8 +44,14 @@ Step 4a in one sentence: `TicketRow` now compiles as a row of a row list (its le
 it missed only because `String(props.ticket.id)` counted as a possible edit of its props. The
 bundle grows by about 2 KB gzip because the row component is compiled a second time as a row.
 
-What remains after step 4a: each update builds a props object per row with two `trackRead`
-closures, and the handler's `store.state = …` walks the alias index (step 2's subject).
+What remained after step 4a: each update builds a props object per row with two `trackRead`
+closures, and the handler's `store.state = …` walked the alias index (step 2's subject).
+
+Step 2a removed that walk for this program: `store` is owned (`optimize/owned-objects.ts`), so
+its store looks up no root still to be walked. After it, auwla is at or below Solid on every
+scenario of this run but `navigate` (1.7 against 1.1 ms). Under the profiler what is left of
+`inspect` is the per-row props and `trackRead` closures (step 4b) and the scheduler's microtasks;
+a fifth of the sampled time is the harness's own `querySelectorAll` finding the row to click.
 
 ## Emitted code across `bench/` and `examples/`, step 1
 
@@ -83,6 +91,11 @@ snapshot there reaches a small object.
 
 After step 4a: runtime 239 pass (4 new), compiler `src` 1,345 pass with the same 2 failures,
 cases 919 pass (1 new).
+
+After step 2a: runtime 239 pass, compiler `src` 1,352 pass with the same 2 failures (4 new),
+cases 923 pass (4 new). The Octane app still compiles identically to `3b92329`. `ownedTarget`
+appears in three sources of `bench/` and `examples/`: the two benchmark adapters and
+`examples/refs/RefsApp.tsx`.
 
 Not yet run on either tree: the root `tests/` folder and the corpus replay, which needs an
 external `CORPUS` directory of programs.
