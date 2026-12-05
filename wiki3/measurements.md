@@ -5,6 +5,48 @@ nothing else running, except the first section, from the user's benchmark VM. Co
 one table, not with another machine. The user's VM is the reference for speed claims
 (`../wiki/rules.md`, 13).
 
+## The user's VM, commit `75c4e958` (2026-12-05, evening)
+
+Same machine; `bun run bench:vm --only=octane --before-ref=3b92329` (the Octane pair in both
+orders) and `bun run bench:application`. The VM's checkout reported uncommitted changes (files the
+builds regenerate).
+
+Application benchmark, 1,000 tickets, median ms, against the `c891f603` run below:
+
+| Scenario | `c891f603` | `75c4e958` | Solid |
+| --- | ---: | ---: | ---: |
+| load | 4.8 | 4.9 | 5.4 |
+| inspect | 0.7 | 0.7 | 0.7 |
+| triage | 0.5 | 0.6 | 0.7 |
+| search | 1.4 | 1.3 | 1.9 |
+| organize | 1.4 | 1.4 | 2.6 |
+| navigate | 1.4 | 1.6 | 1.1 |
+| bulk-update | 0.6 | 0.6 | 2.3 |
+
+Level within the 0.1 ms the benchmark reports: the foreign-code registry, the check after
+`await` and the call helpers cost the application nothing measurable. `navigate` is the one
+scenario still behind Solid.
+
+Octane, `3b92329` against `75c4e958`, median ms of 8 samples, each order and the mean:
+
+| Scenario | Baseline first: base / this | This first: base / this | Mean: base / this |
+| --- | --- | --- | --- |
+| run | 4.1 / 4.0 | 4.4 / 5.5 | 4.3 / 4.8 |
+| replace | 8.0 / 8.0 | 8.9 / 8.1 | 8.4 / 8.1 |
+| swap | 1.1 / 0.8 | 0.9 / 1.3 | 1.0 / 1.0 |
+| runlots | 39.0 / 38.3 | 41.5 / 42.0 | 40.3 / 40.1 |
+| clear | 44.0 / 45.3 | 47.4 / 51.8 | 45.7 / 48.5 |
+
+Every other js-framework and keyed-reorder scenario is level or this checkout ahead (reorders by
+0.1 to 0.3 ms). The gaps in `run` and `clear` come from the second pass alone, where this checkout
+ran first; in the first pass, where the baseline ran first, `run` is level and `clear` within
+1.3 ms. Whichever target runs first in a pass pays more (the second pass is slower for both), so
+order still moves the medians by about as much as these gaps. The minimums do not show a
+regression in `run` (3.5 ms in both passes against 3.8 and 4.1) and are mixed in `clear` (35 and
+37.5 against 32 and 38.9). Not a measured regression; to settle `run` and `clear`, repeat the pair
+with more samples (`bun run bench:octane --targets=auwla --before-ref=3b92329 --samples=20`, in
+both orders).
+
 ## The user's VM, commit `c891f603` (2026-12-05)
 
 Intel Xeon 2.3 GHz, 2 logical CPUs, 8 GiB, Linux, Bun 1.4.4; `bun run bench:vm --before-ref=3b92329`

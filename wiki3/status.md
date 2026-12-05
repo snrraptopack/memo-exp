@@ -72,6 +72,9 @@ Branch `architecture/write-barriers`, from `3b92329`.
   the receiver of a parenthesized optional method is no longer lost.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
+- **The user's VM run at `75c4e958`** (`measurements.md`): the application benchmark is level with
+  `c891f603`; Octane in both orders is level or ahead except `run` and `clear`, which are within
+  the order effect; a run with more samples would settle them.
 
 ## Next
 

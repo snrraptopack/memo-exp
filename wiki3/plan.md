@@ -107,9 +107,10 @@ UI. Each design and fix has a row in `decisions.md`.
 
 ## Measurements owed
 
-- [ ] Octane on the user's VM with the targets in alternating order (step 1f). Ready:
-  `bun run bench:vm --before-ref=<commit>` now runs the baseline pair a second time in the other
-  order and writes both orders and their mean to `octane-alternated.md`.
+- [x] Octane on the user's VM with the targets in alternating order (step 1f): run at `75c4e958`
+  (`measurements.md`). Level or ahead everywhere but `run` and `clear`, whose gaps come from the
+  pass where this checkout ran first and are about the size of the order effect itself.
+- [ ] Settle Octane `run` and `clear`: the pair in both orders with `--samples=20`.
 
 ## Lowest priority: rare cases
 
