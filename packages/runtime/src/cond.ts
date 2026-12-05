@@ -15,7 +15,7 @@
 
 import { getActiveEnvironment, type EntityId } from './kernel';
 import { buildInScope, reserveCreationScope } from './adoption';
-import { disposeBeforeRemoving, removedWithEnclosing, removeNode } from './leave';
+import { disposeBeforeRemoving, removeNode, removeUnlessEnclosed } from './leave';
 
 export interface CondEntry {
   /** Root nodes of the mounted branch (elements or fragment children). */
@@ -146,14 +146,15 @@ export function createCondRegion(
     current = -1;
     const errors: unknown[] = [];
     try { retire(retired); } catch (error) { errors.push(error); }
-    // Inside a node an enclosing region removes whole, this region's nodes leave with it; asked
-    // after the disposal, which can move this region out of what is being removed.
-    if (!removedWithEnclosing(anchor)) {
+    // Inside a node an enclosing region removes whole, this region's nodes leave with it, unless a
+    // cleanup of that region moves them out first: decided once it has disposed everything.
+    removeUnlessEnclosed(anchor, () => {
       try { clearContent(); } catch (error) { errors.push(error); }
       for (const node of [openAnchor, anchor]) {
         try { node.parentNode?.removeChild(node); } catch (error) { errors.push(error); }
       }
-    }
+      report(errors.splice(0));
+    });
     report(errors);
   }
 

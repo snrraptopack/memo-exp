@@ -80,11 +80,20 @@ export function staysToLeave(node: Node): boolean {
  * A region inside one of them does not take its own nodes out first: they leave with the node that
  * holds them, as an element inside a removed one does above. A list of a thousand rows whose
  * branch goes away was cleared row by row, then the branch removed again (`navigate` in the
- * application benchmark). Kept as the arrays given, and made a set only when a region asks.
+ * application benchmark).
+ *
+ * Whether they do leave with it is decided once the region has disposed everything it holds, right
+ * before it removes its nodes: any cleanup of the branch, a later sibling's included, can move a
+ * list or a row, or the enclosing node itself, out of what is being removed (two reviews of
+ * `a12c9402`). Until then a nested removal waits (`removeUnlessEnclosed`); then it runs if its node
+ * is no longer inside a root that still has the parent it had when its region began disposing.
  */
-const removing: { readonly roots: readonly Node[]; readonly parents: readonly (Node | null)[] }[] = [];
-/** Each root, and the parent it had when its region began disposing it. */
-let removingSet: Map<Node, Node | null> | null = null;
+interface Removing {
+  readonly roots: readonly Node[];
+  readonly parents: readonly (Node | null)[];
+  readonly waiting: { readonly probe: Node; readonly remove: () => void }[];
+}
+const removing: Removing[] = [];
 
 /** Run `dispose` knowing that `roots` will be removed right after, with everything inside them. */
 export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => void): void {
@@ -93,37 +102,50 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
     return;
   }
   // The parents are taken now: a root a cleanup moves elsewhere no longer goes with its region.
-  removing.push({ roots, parents: roots.map((root) => root.parentNode) });
-  removingSet = null;
+  const frame: Removing = { roots, parents: roots.map((root) => root.parentNode), waiting: [] };
+  removing.push(frame);
   try {
     dispose();
   } finally {
     removing.pop();
-    removingSet = null;
+    // Everything the region holds has disposed: each waiting removal is decided where its node is
+    // now. Still inside an enclosing region's node, it waits for that region; inside this one's, it
+    // leaves with it; elsewhere, it runs.
+    const outer = removing.length === 0 ? null : removing[removing.length - 1]!;
+    for (const entry of frame.waiting) {
+      if (outer !== null && enclosedBy(entry.probe, removing)) outer.waiting.push(entry);
+      else if (!enclosedBy(entry.probe, [frame])) entry.remove();
+    }
   }
 }
 
-/**
- * Whether `node` is inside a node a region is about to remove whole, and so leaves with it. Asked
- * where the node is now, after the disposals that could move it: a cleanup can move a list, or the
- * enclosing node itself, out of what is being removed (a review of `a12c9402`), and then its own
- * regions remove it as before.
- */
-export function removedWithEnclosing(node: Node): boolean {
-  if (removing.length === 0) return false;
-  if (removingSet === null) {
-    removingSet = new Map();
-    for (const { roots, parents } of removing) {
-      for (let index = 0; index < roots.length; index++) {
-        if (!removingSet.has(roots[index]!)) removingSet.set(roots[index]!, parents[index]!);
-      }
+/** Whether `node` is inside a root of `frames` that still has the parent it had. */
+function enclosedBy(node: Node, frames: readonly Removing[]): boolean {
+  for (let current: Node | null = node; current !== null; current = current.parentNode) {
+    for (const frame of frames) {
+      const index = frame.roots.indexOf(current);
+      if (index !== -1 && current.parentNode === frame.parents[index]) return true;
     }
   }
-  for (let current: Node | null = node; current !== null; current = current.parentNode) {
-    const parent = removingSet.get(current);
-    if (parent !== undefined && current.parentNode === parent) return true;
-  }
   return false;
+}
+
+/** Whether `node` is now inside a node a region is disposing in order to remove it. */
+export function removedWithEnclosing(node: Node): boolean {
+  return removing.length > 0 && enclosedBy(node, removing);
+}
+
+/**
+ * Run `remove`, which takes a region's nodes out, unless `probe` is inside a node a region is
+ * disposing in order to remove it: then `remove` waits until that region has disposed everything,
+ * and runs only if `probe` has been moved out by then (`disposeBeforeRemoving`).
+ */
+export function removeUnlessEnclosed(probe: Node, remove: () => void): void {
+  if (!removedWithEnclosing(probe)) {
+    remove();
+    return;
+  }
+  removing[removing.length - 1]!.waiting.push({ probe, remove });
 }
 
 /** Remove `node` from `parent`, or, when it has `leave`, once it has left. */

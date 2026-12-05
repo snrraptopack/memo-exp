@@ -9,7 +9,7 @@ import { takeVerified } from './list-map';
 import { buildInScope, reserveCreationScope, type CreationScope } from './adoption';
 import { mountPage, type MountedPage } from './content-region';
 import { isRenderablePage } from './page-content';
-import { disposeBeforeRemoving, nextStaying, removedWithEnclosing, removeNode } from './leave';
+import { disposeBeforeRemoving, nextStaying, removeNode, removeUnlessEnclosed } from './leave';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -389,23 +389,22 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     if (openingAnchor === null) {
       return;
     }
-    if (removedWithEnclosing(text)) {
-      openingAnchor = null;
-      return;
-    }
-
-    // Nested regions may replace their roots. Remove the live range between
-    // anchors rather than relying on the nodes returned by the original mount.
-    let node = openingAnchor.nextSibling;
-    while (node !== null && node !== text) {
-      const next = node.nextSibling;
-      // An element with `leave` stays until it has left (`leave.ts`), outside this range.
-      removeNode(node.parentNode!, node);
-      node = next;
-    }
-
-    openingAnchor.remove();
+    // Nested regions may replace their roots. Remove the live range between anchors rather than
+    // relying on the nodes returned by the original mount. Inside a node an enclosing region
+    // removes whole, the range leaves with it, unless a cleanup moves it out first: decided once
+    // that region has disposed everything (`removeUnlessEnclosed`).
+    const opening = openingAnchor;
     openingAnchor = null;
+    removeUnlessEnclosed(text, () => {
+      let node = opening.nextSibling;
+      while (node !== null && node !== text) {
+        const next = node.nextSibling;
+        // An element with `leave` stays until it has left (`leave.ts`), outside this range.
+        removeNode(node.parentNode!, node);
+        node = next;
+      }
+      opening.remove();
+    });
   }
 
   /** The nodes between the anchors, which `clear` removes. */
@@ -576,8 +575,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     /** Dispose, and remove the end anchor too. */
     remove() {
       slot.dispose();
-      // Asked after the disposal, which can move this slot out of what is being removed.
-      if (!removedWithEnclosing(text)) text.remove();
+      removeUnlessEnclosed(text, () => text.remove());
     },
   };
   return slot;

@@ -337,3 +337,36 @@ it('removes a branch content a cleanup moved out of the branch going away', () =
   show(1);
   expect(outside.querySelector('ul')!.children).toHaveLength(0);
 });
+
+it('removes the rows when a later sibling cleanup moves the list out of the closing branch', () => {
+  // A review of `fcd396d3`: the list disposed first and left its rows to the section; a sibling
+  // disposed after it then moved the list out. Nested removals wait until the whole branch has
+  // disposed, and are decided then.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  document.body.append(host, parking);
+  let index = 0;
+  let list!: HTMLUListElement;
+  const region = createCondRegion(host, 'siblings', () => index, [
+    () => {
+      const section = document.createElement('section');
+      list = document.createElement('ul');
+      const toolbar = document.createElement('div');
+      section.append(list, toolbar);
+      const anchor = document.createTextNode('');
+      list.append(anchor);
+      const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+        const node = document.createElement('li');
+        node.textContent = String(item);
+        return { node, update() {} };
+      });
+      rows.map(['a', 'b']);
+      return { nodes: [section], update() {}, dispose() { rows.dispose(); parking.append(list); } };
+    },
+    null,
+  ]);
+  index = 1;
+  region.update();
+  expect(host.querySelector('section')).toBeNull();
+  expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});

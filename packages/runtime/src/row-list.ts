@@ -22,7 +22,7 @@ import { buildInScope, reserveCreationScope } from './adoption';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
-import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, staysToLeave } from './leave';
+import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {
@@ -239,11 +239,14 @@ export function createRowList(
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
-    // Inside a node an enclosing region removes whole, the rows leave with it: dispose only. Each
-    // row is asked again after the disposals, which can move the list or a row out of it.
+    // Inside a node an enclosing region removes whole, the rows leave with it, unless a cleanup of
+    // that region moves the list out first: decided once the region has disposed everything
+    // (`removeUnlessEnclosed`). A row a cleanup moved out of the list stays where it was put.
     if (removedWithEnclosing(anchor)) {
       for (const row of removed) disposeRow(row);
-      for (const row of removed) if (!removedWithEnclosing(row.entry.node)) detach(row);
+      removeUnlessEnclosed(anchor, () => {
+        for (const row of removed) detach(row);
+      });
       return;
     }
     const parent = anchor.parentNode;
