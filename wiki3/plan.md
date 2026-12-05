@@ -130,3 +130,13 @@ Recorded so they are not lost; nothing else waits on them.
   runtime's walk reading with `Reflect.ownKeys`, `Object.getOwnPropertyDescriptor` and the
   `forEach` of `Map` and `Set` as they are at that moment (calls the runtime makes for the program
   already use what it kept at load).
+- [ ] **A direct `eval` in a foreign call's arguments that writes program data** (an eighth-review
+  follow-up, 2026-12-05). `sdk.remember(item, eval("item.count++"))`: the call's observation now
+  starts after the arguments are evaluated (so that no foreign proxy's trap runs before them), so it
+  takes the already-changed `item` as its baseline and the page stays at `0`; `80f132e6` showed
+  `1`. Only a direct `eval` writes there unseen: `Reflect.set`, `Object.assign`,
+  `Object.defineProperty` and `Array.prototype.push.call` in the same place all update the page.
+  The fix, if it is ever wanted: take the observation's snapshot before the arguments again, but
+  skip objects already registered (a foreign proxy is registered when it arrives, so no trap runs
+  early; the registry's check right before the call covers them), and register the handed values
+  after the arguments as now. Left for later: the user chose to move on.
