@@ -55,6 +55,7 @@ it('decides from the name at compile time, with no runtime check of the callee',
   const observed = (call: string) => observes(compile(`
     import { imported } from './library';
     let total = 0;
+    function make() { return []; }
     function fmt(value) { return value + 1; }
     function touch(value) { value.seen = true; return value; }
     export function App() {
@@ -85,6 +86,16 @@ it('decides from the name at compile time, with no runtime check of the callee',
   expect(observed('[1].concat(items)')).toBe(false);
   expect(observed('make().concat(items)')).toBe(false);
   expect(observed('const out = []; out.push(items)')).toBe(false);
+  // On a receiver a global factory made, the name still decides: `items` is not observed. That
+  // factory is foreign code, so its call is (`handlers/foreign-values.ts`, `foreign-uses.ts`).
+  const foreignReceiver = compile(`
+    export function App() {
+      let items = [{ n: 1 }];
+      return <p onClick={() => { unknownFactory().concat(items); }}>{items.length}</p>;
+    }
+  `, true);
+  expect(foreignReceiver).not.toMatch(/\(\) => items\]/);
+  expect(foreignReceiver).toMatch(/observeMutation\(\[\], \[\], \[\], [12]\)\.finish\(unknownFactory\(\)/);
 
   // A host function does not edit what it is given.
   expect(observed('clearInterval(items)')).toBe(false);

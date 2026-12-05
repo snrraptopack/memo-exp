@@ -9,6 +9,8 @@ const nothingToRestore = (): (() => void) => nothing;
 
 export const recoveryHooks = {
   recoverMutations: nothing,
+  /** Compare the data handed to foreign code with its snapshot, before a listener commits. */
+  checkForeign: nothing,
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
   resetComputations: nothing,

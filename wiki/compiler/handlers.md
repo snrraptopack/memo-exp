@@ -19,8 +19,10 @@ Finds every place that changes state and makes the UI update after it.
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
 | `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
-| `foreign-values.ts` | Names holding a value foreign code made (a package's, code from text), their partners, and functions using foreign code (below, "State foreign code keeps") |
-| `foreign-uses.ts` | A listener's read of a foreign value, or call of a function using foreign code, observed just before it runs (below, "State foreign code keeps") |
+| `foreign-values.ts` | Whether code may run foreign code, or a name may hold what it made: packages, code from text, unknown globals, nested values (below, "State foreign code keeps") |
+| `host-globals.ts` | The globals a browser or an engine defines, and the framework's own; any other is foreign |
+| `foreign-uses.ts` | A function's read of a foreign value, or call of a foreign function, that no edit plan observes (below, "State foreign code keeps") |
+| `packages/runtime/tests/foreign-code.test.ts` | Data handed to foreign code: reported when it changed, not when it did not, and after a read at the next recovery |
 | `tests/cases/handlers.foreign-values.test.ts` | Foreign getters, conversions and iterators read through helpers, known methods, state, lists, assignments, listeners and module helpers |
 | `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
 | `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
@@ -612,35 +614,51 @@ probe end to end.
 
 ### State foreign code keeps
 
-Foreign code is any the compiler does not compile: an installed package, or code run from text
-(`new Function(…)`, `eval`, also through `window`). A value it made can run it again with no call
-the compiler sees: a getter, a setter, `valueOf` or `toString`, an iterator. That code can change
-state in its closures, or program data it was handed: `make(state)` returns a box whose getter
-does `state.count++`. Self-reporting calls missed this, since their callee reports only its own
-edits, and the read-only helper proof missed it before them, since it counted a member read as a
-read. Five rules in `foreign-values.ts` and `foreign-uses.ts` cover it:
+Foreign code is any the compiler does not compile: an installed package, code run from text
+(`new Function(…)`, `eval`, also through `window`), or a global no browser or engine defines
+(`host-globals.ts`), which a third-party script put there (`makeBox`, `$`, `Stripe`). A value it
+made can run it again with no call the compiler sees: a getter, a setter, `valueOf` or
+`toString`, an iterator. That code can change state in its closures, or program data it was
+handed, under any name: `make(state)` returns a box whose getter does `state.count++`.
+Self-reporting calls missed this, since their callee reports only its own edits, and the read-only
+helper proof missed it before them, since it counted a member read as a read.
 
-- **What holds a foreign value** (`holdsForeignValue`): a package import, a name declared *or
-  assigned* from foreign code or from another such name, and a name whose data a foreign value is
-  stored into (`state.box = make(state)`, `state.items.push(lib.item())`).
-- **Partners** (`foreignPartners`): the names handed to the code connected with such a value, as
-  arguments of the calls that made it or of calls through it. That code may have kept them.
-- **Foreign calls**: a call whose code names a foreign value anywhere, its inline callbacks
-  included (`items.map((item) => item + box.value)`), is never lowered to a plain read
-  (`optimize/methods.ts`), never a proven helper (`optimize/helpers.ts`), never self-reporting.
-  Its observation also reads the foreign names it contains and their partners, where they can be
-  named (`visibleAt`), and notifies all of them whatever the snapshot says.
-- **Functions using foreign code** (`usesForeignCode`, transitive through program functions): not
-  self-reporting and not a proven helper, so their caller snapshots the call, as before step 1.
-- **Listeners** (`foreign-uses.ts`): a read of a foreign name in a listener, or a call of a program
-  function using foreign code, is no call (`total += box.value`, `'a' + box`, `for (… of steps)`).
-  Each becomes a small observation of the foreign names and partners, just before the foreign code
-  runs; the listener commits as it returns, so the update reads what that code left. One already
-  inside an observed call is skipped: that call reads them. A render's read is not planned: a
-  getter changing state there is the render's own edit, and notifying would wake it again.
+The work is split. The compiler answers one question conservatively: may this code run foreign
+code (`foreign-values.ts`)? The runtime keeps track of what was handed over:
 
-What no rule can see: foreign code that changes only state the page reaches through no name,
-outside every observed call. Cases: `tests/cases/handlers.foreign-values.test.ts` (12).
+- **What may be foreign** (`mayBeForeign`, `holdsForeignValue`): any part of an expression may
+  make it so, not only its root: `{ counter, items: [make(counter)] }`, a branch of `?:`, the
+  result of a program function using foreign code, or of any call given a foreign value
+  (`wrap(box)`). A name is foreign if any value it is given is (initializer, assignment, `for … of`),
+  if a foreign value is stored into its data (`state.items.push(lib.item())`), if it is a parameter
+  of a callback foreign code calls (`lib.on('x', (item) => …)`), or the binding of a `catch` around
+  foreign code. A global the module writes holds what it writes.
+- **Data handed to foreign code** (runtime, `observeMutation`'s `foreign`, 2): a call of a foreign
+  function hands it the names in its arguments, inside literals too (`handedNames`), and the
+  runtime keeps them, weakly. Where foreign code may run, what that data reaches is snapshotted
+  first and compared after, and only what changed is reported, as an edit's would be. Reporting
+  the rest would make values derived from it recompute and drop in-place edits made since. So
+  foreign code that kept `state` in one call and changes it in a later one, or through a getter
+  of something it made, is seen whatever name the program uses then: no name is emitted for
+  this, and a local that shadows one changes nothing.
+- **Foreign calls** (`foreign` 1 or 2): a call whose code may run foreign code, inline callbacks
+  included, is observed and says so: never a proven helper (`optimize/helpers.ts`), never
+  self-reporting (`compiled-calls.ts`), never a closed list (`optimize/closed-lists.ts`). Its
+  observation also reads the foreign names the call itself contains as hidden reads. A known method
+  is still decided by its name (`wiki/rules.md`, rule 3): `make().concat(items)` reads nothing of
+  `items`, and only compares the handed data around the call. A function using foreign code
+  (`usesForeignCode`, transitive) is snapshotted by its caller, as before step 1.
+- **Reads that are no call** (`foreign-uses.ts`): in every function but a component's own body and
+  the module's top level, a read of a foreign value (`total += box.value`, `'a' + box`,
+  `for (… of steps)`) becomes `foreignMayRun(…)` just before it: the handed data is snapshotted
+  once, and compared when the listener ends (`leaveListener`), before an `await`, or at the next
+  microtask. A call of a foreign function no edit plan observes (`thirdParty.refresh()`) is
+  observed around itself, an async one until it settles. One inside an observed call is left to it.
+
+What is out of reach: foreign code that changes data on its own schedule, with no compiled code
+running (a library's own timer). In development the stale check reports a derived value it left
+out of date (`features/stale/`). Cases: `tests/cases/handlers.foreign-values.test.ts` (22),
+`runtime/tests/foreign-code.test.ts`.
 
 ### Edits through a literal
 

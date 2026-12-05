@@ -710,6 +710,7 @@ function recoverObservation(state: MutationStore, reference: WeakRef<Observation
 }
 
 function recoverPending(state: MutationStore): void {
+  checkForeign();
   for (const reference of state.pending) {
     recoverObservation(state, reference);
   }
@@ -728,7 +729,7 @@ export function recoverMutations(): void {
 /** One task recovery per application; successful calls leave no payload behind. */
 function scheduleRecovery(): void {
   const state = mutationStore();
-  if (state.queued || (state.pending.size === 0 && state.compiled.length === 0)) {
+  if (state.queued || (state.pending.size === 0 && state.compiled.length === 0 && foreignSnapshot === null)) {
     return;
   }
   const runtime = getActiveApplicationRuntime();
@@ -870,6 +871,7 @@ export function observeCompiled(
 }
 
 recoveryHooks.recoverMutations = recoverMutations;
+recoveryHooks.checkForeign = checkForeign;
 recoveryHooks.resumeMutations = resumeMutations;
 recoveryHooks.captureMutations = captureMutationScope;
 
@@ -886,12 +888,91 @@ function differs(prior: readonly unknown[], after: readonly unknown[]): boolean 
 }
 
 /**
+ * Data the program handed to foreign code: code the compiler does not compile, such as a
+ * package or code run from text (`compiler/src/features/handlers/foreign-values.ts`). Foreign
+ * code may keep what it is given and change it whenever it runs again, through any call or any
+ * getter of a value it made, under whatever names the program then uses. So where foreign code
+ * may run, what this data reaches is snapshotted first and compared after (`snapshotHanded`),
+ * and what changed is reported as an edit's would be. Only what changed: reporting the rest
+ * would make values derived from it recompute and drop in-place edits made since. Weak: data
+ * nothing else holds is forgotten.
+ */
+const handed = new Set<WeakRef<object>>();
+const handedObjects = new WeakSet<object>();
+const forgetHanded = new FinalizationRegistry<WeakRef<object>>((reference) => {
+  handed.delete(reference);
+});
+
+function handToForeign(value: unknown): void {
+  if (!isObject(value) || handedObjects.has(value) || isRefNode(value)) return;
+  handedObjects.add(value);
+  const reference = new WeakRef(value);
+  handed.add(reference);
+  forgetHanded.register(value, reference);
+}
+
+/** Add a snapshot of each object the handed data reaches, and is not in `objects` yet. */
+function snapshotHanded(objects: Map<object, unknown[]>): void {
+  const seen = new Set<object>();
+  for (const reference of handed) {
+    const value = reference.deref();
+    if (value === undefined) continue;
+    reachable(value, (object) => {
+      if (!objects.has(object)) objects.set(object, snapshot(object));
+    }, seen);
+  }
+}
+
+/**
+ * Snapshots taken where a program function reads a foreign value with no call to observe around
+ * it (`foreignMayRun`): compared when the listener running it ends, before an `await`, or at the
+ * next microtask, whichever is first (`checkForeign`).
+ */
+let foreignSnapshot: Map<object, unknown[]> | null = null;
+
+/**
+ * Foreign code may run next: a getter, a conversion or an iterator of a value it made
+ * (`compiler/src/features/handlers/foreign-uses.ts`). Snapshot what was handed to it, once until
+ * the next check: an earlier snapshot already precedes this code. Not while a computation runs,
+ * as for hidden reads (`observeMutation`).
+ */
+export function foreignMayRun<T>(value: T): T {
+  if (foreignSnapshot !== null || handed.size === 0 || tracking()) return value;
+  foreignSnapshot = new Map();
+  snapshotHanded(foreignSnapshot);
+  scheduleRecovery();
+  return value;
+}
+
+/** Report what the foreign code since `foreignMayRun` changed in the data handed to it. */
+function checkForeign(): void {
+  const prior = foreignSnapshot;
+  if (prior === null) return;
+  foreignSnapshot = null;
+  const changed = new Set<object>();
+  for (const [object, before] of prior) {
+    if (differs(before, snapshot(object))) changed.add(object);
+  }
+  if (changed.size === 0) return;
+  for (const object of changed) stamp(object);
+  notifyAliases({ one: null, many: changed }, { kind: 'unknown' });
+}
+
+/**
+ * What foreign code an observed call may run (`observeMutation`'s `foreign`): 1, it may run some
+ * (a getter of a foreign value, a program function using one); 2, it also hands its reads to it,
+ * which may keep them.
+ */
+export type ForeignCode = 1 | 2;
+const HANDED: ForeignCode = 2;
+
+/**
  * A read's data changed exactly when one of the objects it reached changed
  * shallowly, or the read now gives another value. So one shallow snapshot per
  * reached object answers both questions: which reads to notify, and which
  * objects other roots may share.
  *
- * `packageReads` lists the reads holding a value an uncompiled package made
+ * `packageReads` lists the reads holding a value foreign code made
  * (`compiler/src/features/handlers/foreign-values.ts`). Such a value can
  * keep its state in a closure or a private field, where no snapshot sees it:
  * `store.setState(…)` on a zustand store changes nothing the store object
@@ -899,13 +980,20 @@ function differs(prior: readonly unknown[], after: readonly unknown[]): boolean 
  * says, and their readers compare what they read. Not while a computation runs:
  * a render or an effect calling `store.getState()` would wake every other reader
  * of the store, and two of them would keep waking each other.
+ *
+ * `foreign` says the call may run foreign code (`ForeignCode`): the data handed to foreign code
+ * is snapshotted with the reads and compared with them (`snapshotHanded`), except while a
+ * computation runs, as for hidden reads. A call handing its reads to foreign code adds them to
+ * that data first.
  */
 export function observeMutation(
   reads: readonly (() => unknown)[],
   notify: readonly (() => void)[],
   packageReads?: readonly number[],
+  foreign?: ForeignCode,
 ): Observation {
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
+  const runsForeign = foreign !== undefined && !tracking();
   let activeReads = reads;
   let notifications = notify;
   let values: unknown[] = [];
@@ -913,6 +1001,9 @@ export function observeMutation(
   const objects = new Map<object, unknown[]>();
   function observe(): void {
     values = activeReads.map((read) => read());
+    if (foreign === HANDED) for (const value of values) handToForeign(value);
+    // Foreign code this call runs may change what it was handed before: compare that too.
+    if (runsForeign) snapshotHanded(objects);
     reached = values.map((value) => {
       const found = new Set<object>();
       reachable(value, (object) => {

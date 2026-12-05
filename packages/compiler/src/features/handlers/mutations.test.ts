@@ -50,8 +50,9 @@ it("marks the reads holding a package's value, here or through an import, and no
     './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   });
   const app = output['./App.tsx']!;
-  expect(app).toMatch(/observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\]\)\.finish\(store\.setState/);
-  expect(app).toMatch(/observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\]\)\.finish\(alias\.setState/);
+  // A call on a package's value also says it runs foreign code (`, 2`: it hands over what it names).
+  expect(app).toMatch(/observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\.finish\(store\.setState/);
+  expect(app).toMatch(/observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\.finish\(alias\.setState/);
   expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
 });
 

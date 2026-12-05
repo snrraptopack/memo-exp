@@ -1,86 +1,103 @@
 /**
- * Foreign code a listener runs without a call the compiler sees (`foreign-values.ts`).
+ * Foreign code a function runs where no planned call shows it (`foreign-values.ts`).
  *
  * `onClick={() => { total += box.value; }}`, where foreign code made `box`: reading the getter
- * runs that code, which may change state it was handed (`state`), and nothing reports it. A
- * call given `box` is observed (`mutations.ts`), but a read, a conversion (`'a' + box`) or an
- * iteration is no call. Nor is the call of a program function that reads such a getter inside.
+ * runs that code, which may change data it was handed earlier, and nothing reports it. Nor does a
+ * call of a foreign function given no program state (`thirdParty.refresh()`), which no edit plan
+ * observes. Each such place is planned as an observed call that says it runs foreign code
+ * (`observeMutation`'s `foreign`): the data handed to foreign code then counts as changed. A read
+ * is observed just before the foreign code runs, and the update that follows reads what it left;
+ * a call is observed around itself, an async one until it settles.
  *
- * So inside a listener, each read of a foreign name, or of a program function that uses foreign
- * code, is planned as a call: an observation of the foreign names and their partners, which
- * notifies them whatever its snapshot says (`observeMutation`'s hidden reads). It runs just
- * before the foreign code does, and the listener commits as it returns, so the update reads
- * what that code left. A read in a render is not planned: a render's getter changing state is
- * the render's own edit, and notifying from a render would wake it again.
+ * Every function is searched, a helper as much as a listener, since a helper may be called from
+ * anywhere: the observation stands where the foreign code runs, so the names it reads are the
+ * ones that code sees. A component's own body (its render) and the module's top level are not:
+ * the runtime holds such notifications back while a render runs anyway, and the top level runs
+ * once, before anything reads it. A place inside a call another plan observes needs nothing more:
+ * that call says so itself (`mutations.ts`).
  */
 import type { Node } from 'yuku';
 import { walk } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../../core/syntax';
 import type { MutationPlan } from '../../core/plan/model';
-import { onlyAnEventListener } from './compiled-calls';
-import { foreignNamesIn, holdsForeignValue, notifiable, usesForeignCode } from './foreign-values';
+import { holdsForeignValue, mayBeForeign } from './foreign-values';
 
-/**
- * The plans for foreign code the listeners in `scope` run: a component function, a shared owner,
- * or `null` for the module's top level. Listeners inside `inner` (nested components, other
- * owners) are theirs. A read inside a call `existing` already observes needs no plan of its own:
- * that call reads and notifies the foreign names it contains (`mutations.ts`).
- */
+/** The plans for the module's functions, grouped by the owner each one stands in (`null`: none). */
 export function planForeignUses(
   module: Module,
-  scope: Node | null,
-  inner: readonly Node[],
-  existing: readonly MutationPlan[],
-): readonly MutationPlan[] {
-  const plans: MutationPlan[] = [];
-  const root = scope ?? module.program;
-  const calls = existing.filter((plan) => plan.kind === 'call').map((plan) => plan.operation);
-  const observed = (site: Node) => calls.some((call) => call.start <= site.start && site.end <= call.end);
-  const planned = new Set<Node>();
-  walk(root, {
-    enter: (node, ctx) => {
-      if (node !== root && inner.includes(node)) {
-        ctx.skip();
-        return;
-      }
-      if (!is.Function(node) || !onlyAnEventListener(module, node)) return;
-      for (const site of foreignSites(module, node)) {
-        if (planned.has(site) || observed(site)) continue;
-        planned.add(site);
-        plans.push({ operation: site, targets: [], kind: 'call', module });
-      }
-      // Its nested functions are part of it, and were searched with it.
-      ctx.skip();
-    },
-  });
-  return plans;
-}
+  components: ReadonlySet<Node>,
+  owners: ReadonlySet<Node | null>,
+  observed: readonly MutationPlan[],
+): ReadonlyMap<Node | null, readonly MutationPlan[]> {
+  const calls = observed.filter((plan) => plan.kind === 'call').map((plan) => plan.operation);
+  const inObservedCall = (site: Node) => calls.some((call) => call.start <= site.start && site.end <= call.end);
+  const sites = new Set<Node>();
 
-/** The names in a listener that run foreign code when read: foreign values, and functions using it. */
-function foreignSites(module: Module, listener: Node): Node[] {
-  const sites: Node[] = [];
-  walk(listener, {
+  const functions: Node[] = [];
+  walk(module.program, {
     enter: (node) => {
-      if (!is.Identifier(node)) return;
-      const reference = module.referenceOf(node);
-      if (reference === undefined || reference === null || reference.inTypePosition || reference.isWrite) return;
-      const binding = reference.binding;
-      if (binding === null) return;
-      // Only where the observation can tell a reader something (`notifiable`).
-      const foreign = holdsForeignValue(binding) ? notifiable(binding) : callsForeignCode(module, node);
-      if (foreign) sites.push(node);
+      if (is.Function(node) && !components.has(node)) functions.push(node);
     },
   });
-  return sites;
+  for (const fn of functions) {
+    walk(fn, {
+      enter: (node, ctx) => {
+        // A nested function is searched on its own; a component is never.
+        if (node !== fn && is.Function(node)) {
+          ctx.skip();
+          return;
+        }
+        const site = siteOf(module, node);
+        if (site !== null && !inObservedCall(site)) sites.add(site);
+      },
+    });
+  }
+
+  const grouped = new Map<Node | null, MutationPlan[]>();
+  for (const site of sites) {
+    let owner: Node | null = null;
+    for (const ancestor of module.ancestors(site)) {
+      if (owners.has(ancestor)) {
+        owner = ancestor;
+        break;
+      }
+    }
+    const plans = grouped.get(owner) ?? [];
+    plans.push({ operation: site, targets: [], kind: 'call', module });
+    grouped.set(owner, plans);
+  }
+  return grouped;
 }
 
 /**
- * `read` in `read()`, where `read` is a program function whose code uses foreign code, and some
- * foreign name it uses can tell a reader something.
+ * The place to observe for `node`, if it runs foreign code: the call it is the callee or the
+ * receiver of (`make(state)`, `lib.a.refresh()`), or the read itself (`box` in `box.value`).
  */
-function callsForeignCode(module: Module, name: Node): boolean {
-  const parent = module.parentOf(name);
-  if (parent === null || !is.CallExpression(parent) || parent.callee !== name) return false;
-  return usesForeignCode(module, name) && foreignNamesIn(module, name).some(notifiable);
+function siteOf(module: Module, node: Node): Node | null {
+  if (!is.Identifier(node) && !is.MemberExpression(node)) return null;
+  if (is.Identifier(node)) {
+    const reference = module.referenceOf(node);
+    if (reference === undefined || reference === null || reference.inTypePosition || reference.isWrite) return null;
+    // A global is foreign by its name alone; a program name by what it holds.
+    if (reference.binding !== null ? !holdsForeignValue(reference.binding) : !mayBeForeign(module, node)) return null;
+  } else {
+    // `window.makeBox`: the global object's own member. Its root identifier is a host global.
+    const parent = module.parentOf(node);
+    if (parent !== null && is.MemberExpression(parent) && parent.object === node) return null;
+    // A global being written (`window[key] = 10`, `window.count++`, `delete window.x`) runs nothing.
+    if (parent !== null && ((is.AssignmentExpression(parent) && parent.left === node) || is.UpdateExpression(parent)
+      || (is.UnaryExpression(parent) && parent.operator === 'delete'))) return null;
+    if (!is.Identifier(node.object) || module.referenceOf(node.object)?.binding !== null || !mayBeForeign(module, node)) return null;
+  }
+
+  // Up the receiver chain to the call it ends in, if any.
+  let current: Node = node;
+  let parent = module.parentOf(current);
+  while (parent !== null && is.MemberExpression(parent) && parent.object === current) {
+    current = parent;
+    parent = module.parentOf(current);
+  }
+  if (parent !== null && (is.CallExpression(parent) || is.NewExpression(parent)) && parent.callee === current) return parent;
+  return node;
 }

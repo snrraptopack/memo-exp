@@ -257,7 +257,9 @@ and no item or array of items reaches anything unproven. The proof follows value
 `#kindOf` says what an expression produces (`scalar`, `item`, `fresh` or `view`),
 and `#use` follows where a value goes, through every reference of every alias, into
 the program's own functions and across modules. A use it does not know rejects the
-list, which then takes the general path.
+list, which then takes the general path. So does a list that may hold what foreign code
+made or had stored into it (`handlers/foreign-values.ts`, `holdsForeignValue`), checked
+before the proof starts: that code may hold its items too.
 
 A row list over the root is the one use that hands the items to rows. Both spellings
 of it count (`#rowsOver`, through `mappingCall` in `mapping-calls.ts`):

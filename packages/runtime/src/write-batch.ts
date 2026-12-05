@@ -125,6 +125,8 @@ function enterListener(): void {
 function leaveListener(): void {
   listenerDepth--;
   if (listenerDepth === 0 && !isBuilding()) {
+    // Foreign code the listener ran through a getter (`foreignMayRun`) has run by now.
+    recoveryHooks.checkForeign();
     publishGlobalsAfterHandler();
     flushPendingWrites();
   }

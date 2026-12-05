@@ -12,11 +12,13 @@ import { behaves } from '../harness/run';
 
 /** Shows `count` after mount, then after each step. */
 const counts = (...values: readonly string[]) => (root: HTMLElement, index: number) => {
-  expect(root.querySelector('p')!.textContent).toBe(values[index]);
+  expect(root.querySelector('p')!.textContent).toBe(values[index]!);
 };
 
-/** A getter whose body the compiler never sees. It changes the `count` of what it was handed. */
-const foreign = `new Function('state', 'return { get value() { state.count++; return 1; } };')`;
+/** The arguments of a factory whose getter the compiler never sees: it bumps the `count` it was handed. */
+const getter = `'state', 'return { get value() { state.count++; return 1; } };'`;
+/** That factory: `${foreign}(state)` makes the getter's object. */
+const foreign = `new Function(${getter})`;
 
 behaves('foreign values: a helper reads the getter of what it got back from foreign code', {
   source: `
@@ -162,4 +164,132 @@ behaves('foreign values: a plain helper beside them still updates the page', {
     }`,
   steps: [{ click: 'button' }],
   check: counts('0', '1'),
+});
+
+// Found by review: a global factory, a value nested in a literal, and module state a local shadows.
+behaves('foreign values, review: a getter from a global factory that no compiled code defines', {
+  source: `
+    new Function('globalThis.makeBox = new Function(${getter.replace(/'/g, '"')});')();
+    function read(state) { const box = makeBox(state); return box.value; }
+    export function App() {
+      const state = { count: 0 };
+      return <main><p>{state.count}</p><button onClick={() => { read(state); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values, review: a foreign getter nested in an object literal', {
+  source: `
+    const make = new Function(${getter});
+    function read(s) { return s.items[0].value; }
+    export function App() {
+      const counter = { count: 0 };
+      const state = { counter, items: [make(counter)] };
+      return <main><p>{counter.count}</p><button onClick={() => { read(state); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values, review: module state changed by a getter, shadowed by a local of the same name', {
+  source: `
+    const state = { count: 0 };
+    const box = new Function(${getter})(state);
+    function peek() { return box.value; }
+    export function App() {
+      const shown = state;
+      const state2 = 1;
+      return <main><p>{shown.count}</p><button onClick={() => { const state = 'unrelated'; void state; peek(); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values, review: module state read through a component local named the same', {
+  source: `
+    const state = { count: 0 };
+    const box = new Function(${getter})(state);
+    function peek() { return box.value; }
+    function count() { return state.count; }
+    export function App() {
+      const state = 'unrelated';
+      return <main><p>{count()}</p><button onClick={() => { void state; peek(); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+// Callbacks foreign code calls, values passed along, foreign classes, timers, kept state.
+behaves('foreign values: a callback foreign code calls with a foreign object', {
+  source: `
+    const lib = new Function('return { run(cb, s) { cb({ get value() { s.count++; return 1; } }); } };')();
+    function go(state) { lib.run((box) => box.value, state); }
+    export function App() {
+      const state = { count: 0 };
+      return <main><p>{state.count}</p><button onClick={() => { go(state); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values: a foreign object through a compiled identity helper', {
+  source: `
+    const make = new Function(${getter});
+    function wrap(x) { return x; }
+    function read(box) { return box.value; }
+    export function App() {
+      const state = { count: 0 };
+      const box = wrap(make(state));
+      return <main><p>{state.count}</p><button onClick={() => { read(box); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values: a factory reached through an object, destructured result', {
+  source: `
+    const api = { make: new Function(${getter}) };
+    function read(state) { const { value } = api.make(state); return value; }
+    export function App() {
+      const state = { count: 0 };
+      return <main><p>{state.count}</p><button onClick={() => { read(state); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values: an instance of a class a global script defines', {
+  source: `
+    new Function('globalThis.Counter = class { constructor(s) { this.s = s; } get value() { this.s.count++; return 1; } };')();
+    function read(state) { const c = new Counter(state); return c.value; }
+    export function App() {
+      const state = { count: 0 };
+      return <main><p>{state.count}</p><button onClick={() => { read(state); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('0', '1'),
+});
+
+behaves('foreign values: a timer callback reads a foreign getter', {
+  source: `
+    export function App() {
+      const state = { count: 0 };
+      const box = new Function(${getter})(state);
+      return <main><p>{state.count}</p><button onClick={() => { setTimeout(() => { void box.value; }, 10); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }, { advance: 20 }],
+  check: counts('0', '0', '1'),
+});
+
+behaves('foreign values: a foreign library keeps state from one call and changes it in a later one', {
+  source: `
+    const lib = new Function('let kept; return { track(s) { kept = s; }, tick() { kept.count++; } };')();
+    export function App() {
+      const state = { count: 0 };
+      lib.track(state);
+      return <main><p>{state.count}</p><button onClick={() => { lib.tick(); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check: counts('0', '1', '2'),
 });

@@ -40,6 +40,7 @@ import { destructuredProps, isComponentCall, type DestructuredProp } from '../fe
 import { callOnlyReads, effectFree, STABLE_GLOBALS } from './effects';
 import { mappingCall } from './mapping-calls';
 import { methodFact, redefinedNames } from './method-facts';
+import { holdsForeignValue } from '../features/handlers/foreign-values';
 import type { Optimization } from '.';
 
 /**
@@ -1341,6 +1342,8 @@ function candidate(plan: ModulePlan, graph: SemanticGraph, node: BindingNode, ro
   // function counts as unchanging though an edit of the list marks it reactive, in case it handed
   // out shared data: the proof follows it (`#kindOf`) and needs fresh records.
   const module = plan.module.module;
+  // A list holding what foreign code made, or stored into, is not closed: that code may hold it too.
+  if (holdsForeignValue(node.binding)) return false;
   const fixed = node.kind === 'Derived' && readsNothingChanging(module, graph, node, new Set());
   if (node.kind !== 'State' && node.kind !== 'Constant' && !fixed) return false;
   if ((node.initial?.builders.length ?? 0) > 0) return false;

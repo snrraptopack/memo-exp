@@ -23,7 +23,6 @@ import { callbacksKnown, editsNoObject } from './aliased-results';
 import { callEditsNoArgument, callOnlyStoresNames, constructsPure, effectFree, isReadingIntrinsic, runsDuringCall } from './effects';
 import { mappingCall } from './mapping-calls';
 import { reportsItsEdits } from '../features/handlers/compiled-calls';
-import { usesForeignCode } from '../features/handlers/foreign-values';
 import { methodFact, redefinedNames } from './method-facts';
 import { rowReuse } from './row-reuse';
 
@@ -115,9 +114,6 @@ function lowerCall(
   graph: SemanticGraph,
 ): MutationPlan {
   if (plan.kind !== 'call' || plan.method !== undefined) return plan;
-  // A value foreign code made may be a proxy, or hold getters: its "known" methods are its own
-  // code, and a callback reading it runs that code (`features/handlers/foreign-values.ts`).
-  if (usesForeignCode(general.module.module, plan.operation)) return plan;
 
   // `new Array(count)`, `new Map(entries)`: a host constructor reads what it is given. The
   // result can hold those values, and an edit through it reports through its own name.

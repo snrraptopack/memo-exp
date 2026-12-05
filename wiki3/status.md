@@ -38,8 +38,9 @@ Branch `architecture/write-barriers`, from `3b92329`.
   importing an asset by its file name (`project/paths.ts`).
 - **Fix found by the generators at 200 programs**: `[...items].sort(f)` in a render was planned
   as an edit of `items`, and inside a `Group` rendered without end (`optimize/methods.ts`).
-- **Foreign code's getters, conversions and iterators** (`foreign-values.ts`, `foreign-uses.ts`):
-  a regression a reviewer found, and four more shapes that failed on `3b92329` too. 12 cases.
+- **Foreign code's getters, conversions and iterators** (`foreign-values.ts`, `foreign-uses.ts`,
+  `runtime/src/mutation.ts`): a regression a reviewer found, then three more holes a second review
+  found, closed by a second design (`decisions.md`). 22 cases, 5 runtime tests.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 
