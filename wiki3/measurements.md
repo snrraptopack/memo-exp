@@ -69,8 +69,12 @@ snapshot there reaches a small object.
 | Suite | `3b92329` | Step 1 |
 | --- | --- | --- |
 | `packages/runtime/tests` | 224 pass | 235 pass (11 new) |
-| `packages/compiler` `src` | 1,337 pass, 3 fail | 1,339 pass, 2 fail |
-| `packages/compiler` `tests/cases` | 906 pass | 916 pass (10 new) |
+| `packages/compiler` `src` | 1,337 pass, 3 fail | 1,345 pass, 2 fail |
+| `packages/compiler` `tests/cases` | 906 pass | 918 pass (12 new) |
+| `packages/compiler` `tests/generator`, `FC_RUNS=200` | not run | 10 pass |
+
+Not yet run on either tree: the root `tests/` folder and the corpus replay, which needs an
+external `CORPUS` directory of programs.
 
 The failures on both trees are environmental here: a Node server on `[::1]` (no IPv6 in the
 container) and `graph assembly > preserves assignment, mutation and unknown call sites`, which

@@ -24,7 +24,10 @@ Branch `architecture/write-barriers`, from `3b92329`.
 
 ## Next
 
-- Octane and the DOM suite gates on both trees (rule 6: list performance must not regress).
+- The root `tests/` folder on both trees; the corpus replay where its `CORPUS` directory exists.
+- Octane's output is identical to `3b92329` (`measurements.md`), so its timings cannot move;
+  the DOM suite's gates still to run (rule 6). A VM run of `bun run bench:vm` on the user's
+  machine is the speed reference.
 - Step 2 in `plan.md`. The application benchmark's remaining cost is cause 2 in
   `findings.md` (per-row props and bindings), so step 4's component-row work may come first
   for that benchmark; step 2 is what removes the walks from edits.
