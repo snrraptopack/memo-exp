@@ -114,8 +114,8 @@ See [Routing](./routing.md#loading-data-before-a-page-shows).
 ### Reusing public route data
 
 A route can also call a [server function](./server-functions.md) and save the
-result in `routeState`. This article route stores the result under its path
-so a later visit in the same browser session can reuse it.
+result in `routeState`. This article route stores the result under its path so a
+later visit in the same document can reuse it.
 
 ```tsx
 import { getArticle } from '#server-functions';
@@ -124,7 +124,7 @@ export function ArticlePage() {
   const article = $routed(({ params, url, routeState }) => {
     const path = url.pathname;
     const cached = routeState[path] as ReturnType<typeof getArticle> | undefined;
-    if (cached) {
+    if (cached !== undefined) {
       return cached;
     }
 
@@ -137,7 +137,23 @@ export function ArticlePage() {
 }
 ```
 
-On the first request, Auwla renders the article on the server and gives the
-browser the prepared value and its serializable route state. A later visit can
-reuse that state. Route data goes to the browser, so return the fields the page
-needs and keep request-only credentials on the server.
+On the first request, Auwla runs the loader on the server. The HTML response
+carries the loader's result and its JSON-serializable `routeState` in the
+hydration payload. The browser restores both into its router before mounting,
+so it can show the article without running the loader again on startup. On a
+later client navigation to the article, the loader reads the saved value and
+skips the server-function call. A hard refresh starts a fresh cache seeded by the
+new SSR response.
+
+A loader that [runs on the server](#loading-route-data-on-the-server) on every
+visit uses the same browser cache. On client navigation, the router sends its
+serializable `routeState` with the request to `/_aw/routed`. The server runs the
+loader, returns the result and serialized state, and the browser merges that
+state into the cache. A cache hit inside that server-backed loader can skip a
+database query, while the browser still sends the route request.
+
+Use `routeState` for data the browser can receive. It is sent across the network
+and can be supplied by the browser on a later request. Keep credentials and
+authorization decisions in the server's per-request context. See
+[Caching data between visits](./routing.md#caching-data-between-visits) for cache
+keys and expiry.
