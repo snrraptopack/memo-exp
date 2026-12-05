@@ -70,12 +70,21 @@ The compiler already has the light shapes (row lists, leaf rows compiled as
 - [x] **4a.** A leaf row may read its props through calls lowered to plain reads, so
   `TicketRow` compiles as a row of a row list; a site's listener forwards to its current
   handler. Application benchmark `inspect` 4.8 → 1.4 ms (`measurements.md`).
-- [ ] **4b.** Row props without a `trackRead` closure per read per row: the reads the row
-  callback makes of the owner (`props.onInspect`, `props.state.selectedId`) do not depend on
-  the row.
+- [x] **4b.** Row props without a `trackRead` closure per read per row: one version reader per
+  binding (`core/emit/dom.ts`). Heap per `inspect` at 1,000 rows 345 → 243–286 KB, at 3,000
+  900 → 613–624 KB. What is left per row there is the app's own: `onInspect` is a new arrow each
+  time the app renders, so every row takes a new handler, and `props.onInspect` is a plain read
+  of the key `props`, which also makes `ticket.id === props.state.selectedId` a plain dependency
+  (`trackEquals` defers to one). Per-row cost is already below Solid's in every scenario measured;
+  the gap left is a fixed cost per interaction, below.
 - [ ] One update unit per template block instead of a computation per binding, for components
   that are not rows.
-- [ ] No node-by-node teardown of a list whose parent is being removed.
+- [x] No node-by-node teardown of a list whose parent is being removed (`disposeBeforeRemoving`,
+  `removedWithEnclosing` in `runtime/src/leave.ts`): `navigate` 11 to 19 % less.
+- [ ] A fixed cost per interaction of about 0.1 to 0.25 ms more than Solid's (ten tickets: inspect
+  0.41 against 0.18 ms, navigate 0.47 against 0.33), spread over the scheduler, the commit and
+  many small calls with no single hot spot. Step 3's effect summaries and the update units are
+  where it would go.
 
 ## Foreign code (from five reviews, outside the numbered steps)
 

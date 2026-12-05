@@ -211,6 +211,12 @@ server either.
   `render-value.ts` (`clear`). Until some element has had `leave`, `removeNode` is one flag check and
   `removeChild`, so pages without it pay nothing; a row list that would clear its parent in one call
   (`replaceChildren`) takes the per-row path only when a removed row stays to leave.
+- A region that removes nodes first disposes what they hold inside `disposeBeforeRemoving`, and a
+  region inside one of them takes none of its own nodes out (`removedWithEnclosing`): its rows, its
+  branch, its value leave with the node that holds them. A branch holding a list of a thousand rows
+  was cleared row list first, then removed again as a whole; the application benchmark's `navigate`
+  costs 11 to 19 % less without that (`wiki3/measurements.md`). Inside an element that stays to
+  leave, the content stays with it until it has left, as an element inside a removed one does.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

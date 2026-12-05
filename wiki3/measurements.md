@@ -5,6 +5,26 @@ nothing else running, except the first section, from the user's benchmark VM. Co
 one table, not with another machine. The user's VM is the reference for speed claims
 (`../wiki/rules.md`, 13).
 
+## Step 4b and list teardown (container, 2026-12-05)
+
+Chrome 158 headless, the application benchmark's pages driven directly, both builds in one browser,
+alternating, two rounds; mean ms of 40 runs after 10 warm-ups (means show what medians at the
+benchmark's 0.1 ms resolution hide), and JavaScript heap allocated per run. `old` is `5e2709e5`.
+
+| Scenario, tickets | old | teardown + 4b | Solid | vanilla |
+| --- | ---: | ---: | ---: | ---: |
+| navigate, 10 | 0.36–0.52 | 0.41–0.47 | 0.29–0.36 | 0.18 |
+| navigate, 1,000 | 1.36–1.75 | 1.20–1.45 | 1.82–1.91 | 0.50 |
+| navigate, 3,000 | 4.07–5.69 | 3.45–4.69 | 4.32–4.51 | 1.10–1.46 |
+| inspect, 1,000 | 0.93–0.97 ms, 342–347 KB | 0.85–0.86 ms, 243–286 KB | 0.82 | 0.30 |
+| inspect, 3,000 | 1.99–2.06 ms, 900–907 KB | 1.64–1.90 ms, 613–624 KB | 2.01 | 0.59 |
+
+Per 1,000 rows, from 10 to 1,000 tickets: navigate 0.95 ms (Solid 1.55, vanilla 0.32), inspect
+0.37 (Solid 0.64), bulk-update 0.54 (Solid 1.44), search 0.85 (Solid 1.80). What auwla loses to
+Solid is the fixed part, at ten tickets. Bundle, gzip: 24,247 → 24,544 B. Profiles under the DevTools profiler make DOM removal
+look several times dearer than it is for every framework (vanilla included), so these timings come
+from runs without it.
+
 ## The user's VM, commit `75c4e958` (2026-12-05, evening)
 
 Same machine; `bun run bench:vm --only=octane --before-ref=3b92329` (the Octane pair in both

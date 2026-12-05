@@ -461,10 +461,12 @@ since. So an edit during the update, for example by a child's setup, still takes
 the full path.
 
 Component state and props read inside a callback are already emitted as tracked
-reads (`ComponentPlan.trackedReads`, `trackRead(() => version, …)`). Row reuse
-accepts exactly those reads. `keyed-comparisons.ts` also keys
-`x === e` at such a read: the emitter in `core/emit/dom.ts` writes
-`trackEquals(x, e, () => x, () => version, key)`. A selection then rebuilds only
+reads (`ComponentPlan.trackedReads`, `trackRead(readVersion, …)`, with one
+`const _readVersion = () => version` per binding, so a read in a row makes no
+closure per row per pass and the runtime's same-reader check matches; step 4b,
+`wiki3/plan.md`). Row reuse accepts exactly those reads. `keyed-comparisons.ts`
+also keys `x === e` at such a read: the emitter in `core/emit/dom.ts` writes
+`trackEquals(x, e, () => x, readVersion, key)`. A selection then rebuilds only
 the rows whose comparison flips. The site still re-runs on the version change
 and checks each row on this general reuse path. Compiled row lists additionally
 route eligible selection changes without re-running `map` (below).

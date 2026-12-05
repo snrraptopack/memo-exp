@@ -230,3 +230,79 @@ it('keeps leaving rows when a list empties, rather than clearing its parent in o
   await settle();
   expect(list.children).toHaveLength(0);
 });
+
+/** A conditional whose first branch is a section holding a list of `items`; branch 1 is empty. */
+function sectionWithList(items: readonly string[], row: (item: string) => RowEntry) {
+  const host = document.createElement('main');
+  document.body.append(host);
+  let index = 0;
+  let list!: HTMLUListElement;
+  const region = createCondRegion(host, 'section', () => index, [
+    () => {
+      const section = document.createElement('section');
+      list = document.createElement('ul');
+      section.append(list);
+      const anchor = document.createTextNode('');
+      list.append(anchor);
+      const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, row);
+      rows.map(items);
+      return { nodes: [section], update() {}, dispose() { rows.dispose(); } };
+    },
+    null,
+  ]);
+  return { host, list: () => list, show(next: number) { index = next; region.update(); } };
+}
+
+it('disposes the rows of a list whose branch goes away, and removes only the branch', () => {
+  // The rows leave with the section that holds them (a thousand rows were cleared one call
+  // before the section was removed again, `navigate` in the application benchmark).
+  const disposed: string[] = [];
+  const { host, list, show } = sectionWithList(['a', 'b', 'c'], (item) => {
+    const node = document.createElement('li');
+    node.textContent = item;
+    return { node, update() {}, dispose() { disposed.push(item); } };
+  });
+  const inner = list();
+  const removeChild = spyOn(inner, 'removeChild');
+  const replaceChildren = spyOn(inner, 'replaceChildren');
+  show(1);
+  expect(disposed).toEqual(['a', 'b', 'c']);
+  expect(host.querySelector('section')).toBeNull();
+  expect(removeChild).not.toHaveBeenCalled();
+  expect(replaceChildren).not.toHaveBeenCalled();
+});
+
+it('keeps the rows inside a branch that leaves with an animation, until it has left', async () => {
+  // Inside an element that stays to leave, the rows stay with it: the element leaves whole.
+  const { host, list, show } = sectionWithList(['a', 'b'], (item) => {
+    const node = document.createElement('li');
+    node.textContent = item;
+    return { node, update() {} };
+  });
+  const section = host.querySelector('section')!;
+  let exit!: () => void;
+  setLeave(section, () => new Promise<void>((resolve) => { exit = resolve; }));
+  show(1);
+  expect(host.querySelector('section')).toBe(section);
+  expect(list().children).toHaveLength(2);
+  exit();
+  await settle();
+  expect(host.querySelector('section')).toBeNull();
+});
+
+it('still clears a list on its own when its branch stays', () => {
+  const host = document.createElement('main');
+  document.body.append(host);
+  const list = document.createElement('ul');
+  host.append(list);
+  const anchor = document.createTextNode('');
+  list.append(anchor);
+  const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+    const node = document.createElement('li');
+    node.textContent = String(item);
+    return { node, update() {} };
+  });
+  rows.map(['a', 'b']);
+  rows.dispose();
+  expect(list.children).toHaveLength(0);
+});

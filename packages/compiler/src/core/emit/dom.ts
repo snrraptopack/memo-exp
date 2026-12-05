@@ -401,6 +401,18 @@ function emitComponent(
   }) : undefined;
   const takeovers = emitTakeovers(plan.takeovers, state.versions, names, runtime, scope, batch!, new Map(), readiness.taken, beforeAssignment);
   const trackKeys = new Map<import('../graph').BindingNode, string>();
+  // One function per binding gives its version: a read in a row runs once per row, so an inline
+  // `() => version` there was a closure made per row per pass, and the runtime's same-reader check
+  // (`trackRead`, `existing.read === version`) never matched it (step 4b, `wiki3/plan.md`).
+  const trackVersions = new Map<import('../graph').BindingNode, string>();
+  const versionOf = (binding: import('../graph').BindingNode): string => {
+    let reader = trackVersions.get(binding);
+    if (reader === undefined) {
+      reader = names.fresh('_readVersion');
+      trackVersions.set(binding, reader);
+    }
+    return reader;
+  };
   const readonly = new Map([
     ...external,
     ...props.replacements,
@@ -410,9 +422,9 @@ function emitComponent(
   for (const read of plan.trackedReads) {
     const key = trackKeys.get(read.binding) ?? names.fresh('_readKey');
     trackKeys.set(read.binding, key);
-    readonly.set(read.node, expression('$$runtime.trackRead(() => $$version, $$binding, $$key)', {
+    readonly.set(read.node, expression('$$runtime.trackRead($$version, $$binding, $$key)', {
       runtime,
-      version: state.versions.get(read.binding)!,
+      version: versionOf(read.binding),
       binding: copy(read.node, readonly),
       key,
     }));
@@ -421,8 +433,8 @@ function emitComponent(
   // `x` is read first, then `e`, as written (`optimize/keyed-comparisons.ts`).
   for (const [node, binding] of plan.keyedComparisons ?? []) {
     if (!is.BinaryExpression(node)) continue;
-    const equals = expression('$$runtime.trackEquals($$binding, $$other, () => $$binding, () => $$version, $$key)', {
-      runtime, binding: binding.binding.name, other: node.right, version: state.versions.get(binding)!,
+    const equals = expression('$$runtime.trackEquals($$binding, $$other, () => $$binding, $$version, $$key)', {
+      runtime, binding: binding.binding.name, other: node.right, version: versionOf(binding),
       key: trackKeys.get(binding)!,
     });
     readonly.set(node, node.operator === '!==' ? expression('!$$equals', { equals }) : equals);
@@ -474,6 +486,9 @@ function emitComponent(
     ...reached.map((flag) => statement('let $$flag = false;', { flag })),
     ...state.declarations,
     ...[...trackKeys.values()].map((key) => statement('const $$key = {};', { key })),
+    ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
+      reader, version: state.versions.get(binding)!,
+    })),
     ...takeovers.declarations,
     ...readiness.storage,
     ...mutations.declarations,

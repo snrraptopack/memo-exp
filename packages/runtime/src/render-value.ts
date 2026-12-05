@@ -9,7 +9,7 @@ import { takeVerified } from './list-map';
 import { buildInScope, reserveCreationScope, type CreationScope } from './adoption';
 import { mountPage, type MountedPage } from './content-region';
 import { isRenderablePage } from './page-content';
-import { nextStaying, removeNode } from './leave';
+import { disposeBeforeRemoving, nextStaying, removedWithEnclosing, removeNode } from './leave';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -367,19 +367,30 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     rowIndex?.clear();
     rowIndex = null;
     rowOperations = null;
-    entry?.dispose();
+    const retired = entry;
+    const retiredPage = page;
+    const retiredRows = rows;
     entry = null;
-    page?.dispose();
     page = null;
+    rows = null;
     currentProgram = null;
     currentKey = undefined;
     currentValue = undefined;
-    if (rows !== null) {
-      for (const row of rows) row.slot.dispose();
-      rows = null;
-    }
+    // What is disposed here has its nodes removed right after, so what it holds leaves with them
+    // (`leave.ts`, `disposeBeforeRemoving`); inside a node an enclosing region removes whole, this
+    // range leaves with that node too.
+    const dispose = () => {
+      retired?.dispose();
+      retiredPage?.dispose();
+      if (retiredRows !== null) for (const row of retiredRows) row.slot.dispose();
+    };
+    if (retired !== null || retiredPage !== null || retiredRows !== null) disposeBeforeRemoving(range(), dispose);
 
     if (openingAnchor === null) {
+      return;
+    }
+    if (removedWithEnclosing(text)) {
+      openingAnchor = null;
       return;
     }
 
@@ -395,6 +406,14 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
     openingAnchor.remove();
     openingAnchor = null;
+  }
+
+  /** The nodes between the anchors, which `clear` removes. */
+  function range(): Node[] {
+    const nodes: Node[] = [];
+    if (openingAnchor === null) return nodes;
+    for (let node = openingAnchor.nextSibling; node !== null && node !== text; node = node.nextSibling) nodes.push(node);
+    return nodes;
   }
 
   function open(label: string): void {
@@ -556,8 +575,9 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     },
     /** Dispose, and remove the end anchor too. */
     remove() {
+      const enclosed = removedWithEnclosing(text);
       slot.dispose();
-      text.remove();
+      if (!enclosed) text.remove();
     },
   };
   return slot;

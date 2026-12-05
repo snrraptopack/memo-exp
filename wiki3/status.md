@@ -76,6 +76,11 @@ Branch `architecture/write-barriers`, from `3b92329`.
   `c891f603`; Octane in both orders is level or ahead except `run` and `clear`, which are within
   the order effect; a run with more samples would settle them.
 
+- **Step 4b and list teardown** (`plan.md`, `measurements.md`): one version reader per tracked
+  binding, so rows make no closure per read; a list inside a node a region removes whole leaves
+  with it. `navigate` 11 to 19 % less, heap per `inspect` a quarter to a third less. Per-row
+  costs are below Solid's everywhere measured; a fixed cost per interaction remains.
+
 ## Next
 
 - Step 2 in `plan.md`, reads subscribing to objects, which replaces the reach index; then step 3

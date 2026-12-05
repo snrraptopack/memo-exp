@@ -22,7 +22,7 @@ import { buildInScope, reserveCreationScope } from './adoption';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
-import { leaveInUse, removeNode, staysToLeave } from './leave';
+import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, staysToLeave } from './leave';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {
@@ -222,6 +222,12 @@ export function createRowList(
    * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
    * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
    */
+  /** A row's disposal, its node removed right after: what the row holds leaves with it. */
+  function disposeRow(row: Row): void {
+    const dispose = row.entry.dispose;
+    if (dispose !== undefined) disposeBeforeRemoving([row.entry.node], () => dispose.call(row.entry));
+  }
+
   function detach(row: Row): void {
     const node = row.entry.node;
     const parent = node.parentNode;
@@ -233,6 +239,11 @@ export function createRowList(
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
+    // Inside a node an enclosing region removes whole, the rows leave with it: dispose only.
+    if (removedWithEnclosing(anchor)) {
+      for (const row of removed) row.entry.dispose?.();
+      return;
+    }
     const parent = anchor.parentNode;
     const whole = (): boolean => remaining === 0 && parent !== null && parent.lastChild === anchor
       && parent.childNodes.length === removed.length + 1;
@@ -240,12 +251,12 @@ export function createRowList(
     const leaves = leaveInUse() && removed.some((row) => staysToLeave(row.entry.node));
     if (leaves || !whole() || !removed.every((row) => row.entry.node.parentNode === parent)) {
       for (const row of removed) {
-        row.entry.dispose?.();
+        disposeRow(row);
         detach(row);
       }
       return;
     }
-    for (const row of removed) row.entry.dispose?.();
+    for (const row of removed) disposeRow(row);
     // A disposal can move nodes; then the rows leave one by one.
     if (whole()) {
       (parent as ParentNode).replaceChildren(anchor);
@@ -292,7 +303,7 @@ export function createRowList(
     pending = null;
     for (const row of created) {
       forget(row);
-      row.entry.dispose?.();
+      disposeRow(row);
       row.entry.node.parentNode?.removeChild(row.entry.node);
     }
   }
@@ -454,7 +465,7 @@ export function createRowList(
     if (removed.length > 0) removeRows(removed, next.length);
     // A value slot writes its rows after the unmatched ones are removed.
     for (const [old] of replaced) {
-      old.entry.dispose?.();
+      disposeRow(old);
       detach(old);
     }
   }

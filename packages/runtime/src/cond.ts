@@ -15,7 +15,7 @@
 
 import { getActiveEnvironment, type EntityId } from './kernel';
 import { buildInScope, reserveCreationScope } from './adoption';
-import { removeNode } from './leave';
+import { disposeBeforeRemoving, removedWithEnclosing, removeNode } from './leave';
 
 export interface CondEntry {
   /** Root nodes of the mounted branch (elements or fragment children). */
@@ -63,6 +63,20 @@ export function createCondRegion(
     if (errors.length > 1) throw new AggregateError(errors, `[auwla] conditional '${id}' disposal failed`);
   }
 
+  /** The nodes between the anchors: what `clearContent` removes. */
+  function content(): Node[] {
+    const nodes: Node[] = [];
+    if (anchor.parentNode === null || openAnchor.parentNode !== anchor.parentNode) return nodes;
+    for (let node = openAnchor.nextSibling; node !== null && node !== anchor; node = node.nextSibling) nodes.push(node);
+    return nodes;
+  }
+
+  /** Dispose a branch whose nodes go right after: what it holds leaves with them. */
+  function retire(retired: CondEntry | null): void {
+    if (retired?.dispose === undefined) return;
+    disposeBeforeRemoving(content(), () => retired.dispose!());
+  }
+
   // A child region can insert nodes after this branch's initial node snapshot.
   // The anchors, not entry.nodes, define everything this region owns.
   function clearContent(): void {
@@ -91,7 +105,7 @@ export function createCondRegion(
       entry = null;
       current = -1;
       const errors: unknown[] = [];
-      try { retired.dispose?.(); } catch (error) { errors.push(error); }
+      try { retire(retired); } catch (error) { errors.push(error); }
       try { clearContent(); } catch (error) { errors.push(error); }
       report(errors);
       if (disposed) return;
@@ -131,10 +145,14 @@ export function createCondRegion(
     entry = null;
     current = -1;
     const errors: unknown[] = [];
-    try { retired?.dispose?.(); } catch (error) { errors.push(error); }
-    try { clearContent(); } catch (error) { errors.push(error); }
-    for (const node of [openAnchor, anchor]) {
-      try { node.parentNode?.removeChild(node); } catch (error) { errors.push(error); }
+    // Inside a node an enclosing region removes whole, this region's nodes leave with it.
+    const enclosed = removedWithEnclosing(anchor);
+    try { retire(retired); } catch (error) { errors.push(error); }
+    if (!enclosed) {
+      try { clearContent(); } catch (error) { errors.push(error); }
+      for (const node of [openAnchor, anchor]) {
+        try { node.parentNode?.removeChild(node); } catch (error) { errors.push(error); }
+      }
     }
     report(errors);
   }

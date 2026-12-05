@@ -75,6 +75,45 @@ export function staysToLeave(node: Node): boolean {
   return anyLeave && (leaving.has(node) || (node.nodeType === 1 && leaves.has(node as Element)));
 }
 
+/**
+ * Nodes a region is about to remove whole, while it disposes what they hold (`disposeBeforeRemoving`).
+ * A region inside one of them does not take its own nodes out first: they leave with the node that
+ * holds them, as an element inside a removed one does above. A list of a thousand rows whose
+ * branch goes away was cleared row by row, then the branch removed again (`navigate` in the
+ * application benchmark). Kept as the arrays given, and made a set only when a region asks.
+ */
+const removing: (readonly Node[])[] = [];
+let removingSet: Set<Node> | null = null;
+
+/** Run `dispose` knowing that `roots` will be removed right after, with everything inside them. */
+export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => void): void {
+  if (roots.length === 0) {
+    dispose();
+    return;
+  }
+  removing.push(roots);
+  removingSet = null;
+  try {
+    dispose();
+  } finally {
+    removing.pop();
+    removingSet = null;
+  }
+}
+
+/** Whether `node` is inside a node a region is about to remove whole: it leaves with that node. */
+export function removedWithEnclosing(node: Node): boolean {
+  if (removing.length === 0) return false;
+  if (removingSet === null) {
+    removingSet = new Set();
+    for (const roots of removing) for (const root of roots) removingSet.add(root);
+  }
+  for (let current: Node | null = node; current !== null; current = current.parentNode) {
+    if (removingSet.has(current)) return true;
+  }
+  return false;
+}
+
 /** Remove `node` from `parent`, or, when it has `leave`, once it has left. */
 export function removeNode(parent: Node, node: Node): void {
   if (anyLeave && node.nodeType === 1) {
