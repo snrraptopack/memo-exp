@@ -30,7 +30,10 @@ its parameters, so every caller snapshots everything the call reaches. Step 1 in
   snapshotted. Same decision as for components, extended to the plans it skipped.
 - [x] **1e. Verify:** compiler unit tests, case files, runtime mutation tests, the app
   bench A/B (`measurements.md`).
-- [ ] **1f. Octane and the DOM suite** on both trees: list performance must not regress.
+- [x] **1f. Octane and the DOM suite** on both trees: list performance must not regress. The DOM
+  suite on the user's VM is level with `3b92329`. Octane's gap there came from the runner's order:
+  the same two bundles timed interleaved are level (`measurements.md`). Still owed: an Octane run
+  on the VM in alternating order, below.
 
 Expected effect on the application bench: the three observed calls per interaction are
 compiled `model.ts` functions, so they cost O(1).
@@ -47,7 +50,8 @@ notifies that object's subscribers. Cost then follows what was read and what was
   holds another value is extended from it, and a hit on a stale set is checked along recorded
   links before walking again. `triage` 1.12 → 0.82 ms (immutable), 1.72 → 1.33 ms (in place).
   Released at update completion as before: `mutation-roots.test.ts` holds that guarantee.
-- [ ] **2c.** What is left of in-place edits is the first edit after a whole new state: each root
+- [x] **2c. Folded into step 2**, not done separately: shared walks stop mattering once there are
+  no walks. What it was: what is left of in-place edits is the first edit after a whole new state: each root
   holding that state (App, Metrics, TicketView) walks it again, separately. In-place
   `bulk-update` stays at 2.8 ms (immutable: 0.9). Share one walk among roots that hold the same
   value: holders would name a group of slots, not each slot.
@@ -72,3 +76,21 @@ The compiler already has the light shapes (row lists, leaf rows compiled as
 - [ ] One update unit per template block instead of a computation per binding, for components
   that are not rows.
 - [ ] No node-by-node teardown of a list whose parent is being removed.
+
+## Foreign code (from five reviews, outside the numbered steps)
+
+What foreign code (a library the compiler does not see) changes in program data must reach the
+UI. Each design and fix has a row in `decisions.md`.
+
+- [x] Foreign getters, conversions and iterators (second design).
+- [x] A runtime registry of what foreign code can touch, compared at boundaries (third design),
+  with a generator that includes a foreign library.
+- [x] What crosses is registered as values where it crosses (`foreign-crossings.ts`).
+- [x] Members of browser objects without a list (`hostMember`), spreads of iterables, proxies the
+  program made.
+- [ ] A library that changes data on its own timer, socket or worker message: today the change
+  shows at the next boundary of the app's own code. Waiting on the user's choice of design.
+
+## Measurements owed
+
+- [ ] Octane on the user's VM with the targets in alternating order (step 1f).
