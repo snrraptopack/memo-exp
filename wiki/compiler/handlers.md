@@ -270,13 +270,25 @@ Finding the roots that share an edited object must not cost the size of all
 mounted data on every write. `runtime/src/mutation.ts` keeps, per root, the set of
 objects it reached when it was last walked. A compiled store adds what it wrote.
 A store that may drop an object marks the set stale, and so do a delete and a
-receiver write. A root that now holds another value is walked again. An opaque
-call or an uncompiled setter forgets the set of each root it touched. So a miss
-is exact. A hit on a stale set walks that root again before notifying, so a
+receiver write. An opaque call or an uncompiled setter forgets the set of each
+root it touched. So a miss is exact.
+
+A root that now holds another value, within a turn, is extended from that value
+rather than walked again: objects already in its set are linked to where they
+were found and not descended into, since what they hold is in the set too. Only
+new containers are read. The set is then stale. After 16 extensions the next one
+walks from scratch, which bounds what the set keeps (`wiki3/plan.md`, step 2b).
+
+The set records, for each object, the container and key it was last found under
+(a store and a `push` or `unshift` record theirs). A hit on a stale set is first
+checked up those links against the data as it is now, each by its own data
+descriptor, to the root's value. When every link holds, the root still reaches
+the object. When one does not, or the object came through a Map or Set entry or
+an edit that did not say where, the root is walked again before notifying. So a
 removed object never notifies its old root.
 
 An edit of a root's own value is a hit even when its set is stale, so only a hit
-on an object the root may have dropped walks it again. A known array method edit
+on an object the root may have dropped is checked. A known array method edit
 (`editArray`) records the objects it may add, its arguments, and marks
 the set stale, instead of forgetting it. Dense shared data roots can reuse that
 reach across consecutive structural edits. Component roots release stale index
@@ -299,7 +311,8 @@ Each indexed root records the buckets it joined. Disposal detaches those
 memberships and clears its cached reach, so long-lived data does not accumulate
 dead root records. Rebuilding a root first detaches its previous graph; an
 interrupted rebuild stays pending for the next lookup. Completed component
-updates also detach changed or stale graphs before their lazy rebuild. Opaque
+updates also detach changed or stale graphs before their lazy rebuild, extended
+ones included, so no membership outlives the update that dropped its object. Opaque
 edits can forget the reach before that update, and still release its old buckets.
 Reflection that disposes an owner cannot reattach its dead root.
 The 200-cycle mount/dispose regression leaves zero memberships (previously 200),

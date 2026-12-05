@@ -111,6 +111,8 @@ export function checkMutationRoots(entity: Entity): void {
     if (slot.root !== root) {
       continue;
     }
+    // A set extended within the turn (`walk`) may hold objects the root dropped; it is
+    // released here like any other, so no bucket outlives the update that dropped it.
     if (changed) {
       // Reverse memberships must not retain buckets for historical graphs.
       // The next lookup already knows how to rebuild an unwalked root.
@@ -154,14 +156,26 @@ function hold(slot: Slot, object: object): void {
  * asking. The authored code never asked it, so it must not fail: such an object shows no data
  * to watch, here and in `editedBelow` and `snapshot`. It stays a leaf for one object at a time.
  */
+/**
+ * Where a walk found an object: the container and the key it is stored under. `ENTRY` marks a
+ * Map's or Set's entry, which a key cannot name; `null`, a key the edit did not say.
+ */
+const ENTRY: unique symbol = Symbol('aw:entry');
+type LinkKey = PropertyKey | typeof ENTRY | null;
+
+/** Called once per object found. Returning false skips what the object holds. */
+type Visit = (object: object, container: object | undefined, key: LinkKey) => boolean | void;
+
 function reachable(
   value: unknown,
-  visit: (object: object) => void,
+  visit: Visit,
   seen = new Set<object>(),
   onUntrackedRead?: () => void,
+  container?: object,
+  key: LinkKey = null,
 ): void {
   try {
-    reachableFrom(value, visit, seen, onUntrackedRead);
+    reachableFrom(value, visit, seen, onUntrackedRead, container, key);
   } catch {
     // Unreadable for now: a leaf, and `walk` tries again at the next edit.
     interrupted = true;
@@ -173,37 +187,39 @@ let interrupted = false;
 
 function reachableFrom(
   value: unknown,
-  visit: (object: object) => void,
+  visit: Visit,
   seen: Set<object>,
-  onUntrackedRead?: () => void,
+  onUntrackedRead: (() => void) | undefined,
+  container: object | undefined,
+  key: LinkKey,
 ): void {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) return;
   // DOM work through a mounted ref never changes that ref's binding. Its
   // implementation fields (including a DOM shim's symbols) are not state.
   if (isRefNode(value)) return;
   seen.add(value);
-  visit(value);
-  if (value instanceof Map) Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {
-    reachable(key, visit, seen, onUntrackedRead);
-    reachable(item, visit, seen, onUntrackedRead);
+  if (visit(value, container, key) === false) return;
+  if (value instanceof Map) Map.prototype.forEach.call(value, (item: unknown, entry: unknown) => {
+    reachable(entry, visit, seen, onUntrackedRead, value, ENTRY);
+    reachable(item, visit, seen, onUntrackedRead, value, ENTRY);
   });
   if (value instanceof Set) {
-    Set.prototype.forEach.call(value, (item: unknown) => reachable(item, visit, seen, onUntrackedRead));
+    Set.prototype.forEach.call(value, (item: unknown) => reachable(item, visit, seen, onUntrackedRead, value, ENTRY));
   }
   const array = onUntrackedRead !== undefined && arrayIsArray(value);
   let length: unknown;
   let elements = 0;
-  for (const key of Reflect.ownKeys(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+  for (const field of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, field)!;
     if (array) {
-      if (key === 'length' && 'value' in descriptor) {
+      if (field === 'length' && 'value' in descriptor) {
         length = descriptor.value;
-      } else if (arrayIndex(key)) {
+      } else if (arrayIndex(field)) {
         elements++;
       }
     }
     if ('value' in descriptor) {
-      reachable(descriptor.value, visit, seen, onUntrackedRead);
+      reachable(descriptor.value, visit, seen, onUntrackedRead, value, field);
     } else {
       onUntrackedRead?.();
     }
@@ -227,17 +243,29 @@ function arrayIndex(key: PropertyKey): boolean {
  * The objects a root reached when it was last walked. Compiled edits keep the
  * set up to date: a store adds what it wrote. An edit that may drop an object
  * marks the set `stale`, since it may now hold extra objects. So a miss is
- * always exact, and a hit on a stale set is checked by walking again. Walking
- * every root on every write would cost the size of all mounted data.
+ * always exact, and a hit on a stale set is checked: up the links to the root's
+ * value first (`heldThroughLinks`), by walking again when a link no longer holds.
+ * Walking every root on every write would cost the size of all mounted data.
+ *
+ * A root whose value changed is extended from its new value, not walked again
+ * (`wiki3/plan.md`, step 2b): a render that derives a new list from the same items
+ * visits the new list's slots, not every item again. The set is then stale. After
+ * `EXTENSIONS_BEFORE_REBUILD` extensions the next one walks from scratch, so links
+ * and memberships of objects the root no longer reaches do not pile up.
  */
 interface Reach {
-  readonly value: unknown;
+  value: unknown;
   readonly objects: WeakSet<object>;
+  /** Where each object was last found under this root; `null` for a value the root held. */
+  readonly links: WeakMap<object, { readonly container: object; readonly key: LinkKey } | null>;
   stale: boolean;
   /** Accessors and sparse arrays can supply values absent from data descriptors. */
   untracked: boolean;
+  /** Extensions since this root was last walked from scratch. */
+  extensions: number;
 }
 const reaches = new WeakMap<Root, Reach>();
+const EXTENSIONS_BEFORE_REBUILD = 16;
 
 /** Shared readers return native bindings; checking identity does not walk their data. */
 export function checkSharedMutationRoots(bindings: readonly Root[]): void {
@@ -251,7 +279,38 @@ export function checkSharedMutationRoots(bindings: readonly Root[]): void {
   }
 }
 
-function walk(root: Root, slot?: Slot): Reach {
+/** Whether a root's set can be extended to its new value instead of walked from scratch. */
+function extendable(reach: Reach | undefined): reach is Reach {
+  return reach !== undefined && !reach.untracked && reach.extensions < EXTENSIONS_BEFORE_REBUILD;
+}
+
+/**
+ * Index the root's current value: extend its set when it has one that can be extended
+ * (`extendable`), else walk from scratch. Returns whether it walked from scratch, which
+ * already sees every edit made so far.
+ */
+function walk(root: Root, slot?: Slot): boolean {
+  const known = reaches.get(root);
+  if (!extendable(known)) {
+    walkFully(root, slot);
+    return true;
+  }
+
+  if (slot !== undefined) {
+    // Keep an interrupted extension pending, as an interrupted walk stays.
+    slot.store.unwalked.add(slot);
+  }
+  const value = readRoot(root);
+  known.value = value;
+  known.stale = true;
+  known.extensions++;
+  interrupted = false;
+  extendReach(known, value, slot, null, null);
+  if (!interrupted) slot?.store.unwalked.delete(slot);
+  return false;
+}
+
+function walkFully(root: Root, slot?: Slot): Reach {
   if (slot !== undefined) {
     // Keep an interrupted rebuild pending. Removing old memberships must not
     // make a later write miss a root whose reflection threw partway through.
@@ -260,34 +319,73 @@ function walk(root: Root, slot?: Slot): Reach {
   }
   reaches.delete(root);
   const value = readRoot(root);
-  const reach: Reach = { value, objects: new WeakSet(), stale: false, untracked: false };
+  const reach: Reach = { value, objects: new WeakSet(), links: new WeakMap(), stale: false, untracked: false, extensions: 0 };
   interrupted = false;
-  extendReach(reach, value, slot);
+  extendReach(reach, value, slot, null, null);
   reaches.set(root, reach);
   // Interrupted, it stays pending: a proxy that refused now may answer at the next edit.
   if (!interrupted) slot?.store.unwalked.delete(slot);
   return reach;
 }
 
-function extendReach(reach: Reach, value: unknown, slot?: Slot): void {
+/**
+ * Add what `value` reaches to the set, noting where each object was found. `container` and
+ * `key` say where `value` itself is stored (an edit's), or `null` for the root's value. An object
+ * already in the set is not walked again: what it holds is in the set, and edits below it are
+ * recorded as they happen. Its link moves to where it was found now.
+ */
+function extendReach(reach: Reach, value: unknown, slot: Slot | undefined, container: object | null, key: LinkKey): void {
   // A stored primitive reaches nothing; most stores write one.
   if (!isObject(value)) return;
-  reachable(value, (object) => {
+  reachable(value, (object, from, at) => {
+    const found = object === value ? container : from ?? null;
+    reach.links.set(object, found === null ? null : { container: found, key: object === value ? key : at });
+    if (object !== value && reach.objects.has(object)) return false;
     reach.objects.add(object);
     if (slot !== undefined) {
       hold(slot, object);
     }
+    return true;
   }, new Set(), () => {
     reach.untracked = true;
   });
 }
 
+/**
+ * Whether the root still reaches `object` along the links its set recorded, each checked against
+ * the data as it is now. A link that no longer holds says nothing, and the caller walks again.
+ */
+function heldThroughLinks(reach: Reach, object: object): boolean {
+  let current = object;
+  for (let depth = 0; depth < 64; depth++) {
+    if (current === reach.value) return true;
+    const link = reach.links.get(current);
+    if (link === undefined || link === null || link.key === null || link.key === ENTRY) return false;
+    const field = ownField(link.container, link.key);
+    if (field === undefined || !('value' in field) || field.value !== current) return false;
+    current = link.container;
+  }
+  return false;
+}
+
+/** Whether a changed object the set holds is still reached, by its links. */
+function stillHeld(reach: Reach, changed: Changed): boolean {
+  if (changed.one !== null) return reach.objects.has(changed.one) && heldThroughLinks(reach, changed.one);
+  for (const object of changed.many!) {
+    if (reach.objects.has(object) && heldThroughLinks(reach, object)) return true;
+  }
+  return false;
+}
+
 /** How an edit changed the data below the objects it changed. */
 type Edit =
   /** A store of `added`; `removed` when the old value may have been an object. */
-  | { readonly kind: 'store'; readonly added: unknown; readonly removed: boolean }
-  /** Only this argument interval is inserted by the proven array intrinsic. */
-  | { readonly kind: 'receiver'; readonly added: readonly unknown[]; readonly from: number; readonly to: number }
+  | { readonly kind: 'store'; readonly added: unknown; readonly removed: boolean; readonly key?: PropertyKey }
+  /**
+   * Only this argument interval is inserted by the proven array intrinsic. `at`: the index the
+   * first of them now sits at, when the method says (`push`, `unshift`).
+   */
+  | { readonly kind: 'receiver'; readonly added: readonly unknown[]; readonly from: number; readonly to: number; readonly at?: number }
   /** An opaque call or a setter: anything below the changed objects may differ. */
   | { readonly kind: 'unknown' };
 
@@ -455,25 +553,28 @@ function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owne
 
 /** Whether `root` reaches a changed object; keeps its reach (and index) up to date. */
 function notifies(root: Root, changed: Changed, edit: Edit, slot?: Slot): boolean {
+  // A root that now holds another value is indexed again (`walk`): extended from its new
+  // value, or walked from scratch, which already sees the edit.
   const known = reaches.get(root);
-  // A root that now holds another value is walked again; that walk already
-  // sees the edit.
-  let reach = known !== undefined && Object.is(known.value, readRoot(root)) ? known : walk(root, slot);
+  const fresh = known === undefined || !Object.is(known.value, readRoot(root)) ? walk(root, slot) : false;
+  let reach = reaches.get(root)!;
   if (!reachesChanged(reach.objects, changed)) return false;
+  if (fresh) return true;
+
   // An edit of the root's own value is a hit however stale the rest of the set
-  // is; only a hit on an object it may have dropped needs a new walk.
+  // is; a hit on an object it may have dropped is checked along its links, and
+  // walked again only when they no longer hold.
   const ownValue = isObject(reach.value)
     && (changed.one !== null ? changed.one === reach.value : changed.many!.has(reach.value));
-  if (reach === known && reach.stale && !ownValue) {
-    reach = walk(root, slot);
-    if (!reachesChanged(reach.objects, changed)) return false;
-  } else if (reach === known) {
-    record(root, reach, edit, slot);
+  if (reach.stale && !ownValue && !stillHeld(reach, changed)) {
+    reach = walkFully(root, slot);
+    return reachesChanged(reach.objects, changed);
   }
+  record(root, reach, changed, edit, slot);
   return true;
 }
 
-function record(root: Root, reach: Reach, edit: Edit, slot?: Slot): void {
+function record(root: Root, reach: Reach, changed: Changed, edit: Edit, slot?: Slot): void {
   if (edit.kind === 'unknown' || edit.kind === 'receiver' && reach.untracked) {
     // Native methods can move a getter's result into an own data element.
     // A descriptor-only reach cannot enumerate those additions in advance.
@@ -483,14 +584,18 @@ function record(root: Root, reach: Reach, edit: Edit, slot?: Slot): void {
   // Incremental indexing can encounter the same reflection failures as a full
   // walk. A successful update clears this guard; a throw leaves a full retry.
   slot?.store.unwalked.add(slot);
+  // The changed object is the container of what the edit added, when it is one object.
+  const container = changed.one;
   if (edit.kind === 'receiver') {
     // Do not index the temporary arguments array, converting parameters or a
     // comparator: none of those containers become data owned by the receiver.
     for (let index = edit.from; index < edit.to; index++) {
-      extendReach(reach, edit.added[index], slot);
+      const key = container !== null && edit.at !== undefined ? String(edit.at + index - edit.from) : null;
+      extendReach(reach, edit.added[index], slot, key === null ? null : container, key);
     }
   } else {
-    extendReach(reach, edit.added, slot);
+    const key = container !== null && edit.key !== undefined ? edit.key : null;
+    extendReach(reach, edit.added, slot, key === null ? null : container, key);
   }
   slot?.store.unwalked.delete(slot);
   if (edit.kind === 'receiver' || edit.removed) reach.stale = true;
@@ -514,9 +619,9 @@ function storeEdit(object: object, key: PropertyKey, value: unknown): Edit {
       if (!('value' in descriptor)) return { kind: 'unknown' };
       // An inherited data field is shadowed by a new own field.
       const removed = owner === object && isObject(descriptor.value);
-      return { kind: 'store', added: value, removed };
+      return { kind: 'store', added: value, removed, key };
     }
-    return { kind: 'store', added: value, removed: false };
+    return { kind: 'store', added: value, removed: false, key };
   } catch {
     // The store itself is the authored code's to attempt.
     return { kind: 'unknown' };
@@ -942,7 +1047,9 @@ export function editArray(receiver: any, method: string, args: unknown[], notify
 
   // Only these arguments become the receiver's data: never a comparator or an index.
   const from = method === 'splice' ? 2 : method === 'sort' ? 1 : 0;
-  notifyAliases({ one: receiver, many: null }, { kind: 'receiver', added: args, from, to: args.length }, notify);
+  // A push appends after the old length and an unshift prepends: their items' slots are known.
+  const at = !array ? undefined : method === 'push' ? length : method === 'unshift' ? 0 : undefined;
+  notifyAliases({ one: receiver, many: null }, { kind: 'receiver', added: args, from, to: args.length, at }, notify);
   return result;
 }
 

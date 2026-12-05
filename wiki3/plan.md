@@ -43,10 +43,14 @@ notifies that object's subscribers. Cost then follows what was read and what was
 
 - [x] **2a.** A store directly into an object only its own name reaches skips the walk
   (`optimize/owned-objects.ts`). Application benchmark `inspect` 1.4 → 0.8 ms.
-- [ ] **2b.** The general case: an edit of an object other names can reach still walks every
-  root not yet indexed. Measure a mutation-heavy program first (the DOM suite's state-placement
-  pages, `examples/kanban`) to size it before choosing between incremental indexing (extend a
-  root's index with only the objects it did not hold) and read subscriptions.
+- [x] **2b.** Incremental indexing within a turn (`runtime/src/mutation.ts`): a root that now
+  holds another value is extended from it, and a hit on a stale set is checked along recorded
+  links before walking again. `triage` 1.12 → 0.82 ms (immutable), 1.72 → 1.33 ms (in place).
+  Released at update completion as before: `mutation-roots.test.ts` holds that guarantee.
+- [ ] **2c.** What is left of in-place edits is the first edit after a whole new state: each root
+  holding that state (App, Metrics, TicketView) walks it again, separately. In-place
+  `bulk-update` stays at 2.8 ms (immutable: 0.9). Share one walk among roots that hold the same
+  value: holders would name a group of slots, not each slot.
 
 ## Step 3. One effect summary per function
 
