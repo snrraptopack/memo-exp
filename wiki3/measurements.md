@@ -1,8 +1,37 @@
 # Measurements
 
-All numbers here come from the same cloud container (2 vCPUs, Chrome for Testing 158
-headless), with nothing else running. Compare rows within one table, not with another
-machine. The user's own machine is the reference for speed claims (`../wiki/rules.md`, 13).
+Numbers come from the same cloud container (2 vCPUs, Chrome for Testing 158 headless), with
+nothing else running, except the first section, from the user's benchmark VM. Compare rows within
+one table, not with another machine. The user's VM is the reference for speed claims
+(`../wiki/rules.md`, 13).
+
+## The user's VM, commit `c891f603` (2026-12-05)
+
+Intel Xeon 2.3 GHz, 2 logical CPUs, 8 GiB, Linux, Bun 1.4.4; `bun run bench:vm --before-ref=3b92329`
+and `bun run bench:application`.
+
+Application benchmark, 1,000 tickets, median ms, then heap allocated per operation:
+
+| Scenario | `3b92329` | `c891f603` | Solid | `3b92329` MB | `c891f603` MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| load | 13.2 | 4.8 | 5.3 | 10.89 | 1.34 |
+| inspect | 10.2 | 0.7 | 0.6 | 13.03 | 0.36 |
+| triage | 10.3 | 0.5 | 0.6 | 12.85 | 0.37 |
+| search | 10.9 | 1.4 | 1.7 | 10.55 | 0.19 |
+| organize | 11.7 | 1.4 | 2.3 | 11.57 | 0.21 |
+| navigate | 7.1 | 1.4 | 1.0 | 4.46 | 0.07 |
+| bulk-update | 10.4 | 0.6 | 1.5 | 12.74 | 0.32 |
+
+Bundle, gzip: 21.3 kB → 24.0 kB (the leaf row's second form, step 4a). The DOM suite, ABBA with
+`3b92329`: within noise on every cell.
+
+Octane showed auwla behind auwla-before (`run` 5.0 → 5.4, `replace` 9.0 → 11.0, `runlots` 39.5 →
+46.1 ms) though the compiled app is the same. Not the code: the VM's two exact bundles, timed here
+in one Chrome session, interleaved, beside a second copy of the before bundle as a control, are
+level (`run` 5.55 / 5.10 / 5.30, `replace` 8.70 / 9.00 / 8.85, `runlots` 47.1 / 45.5 / 47.2 ms;
+before, after, control). The VM's runner measures the targets one after another, auwla last and
+right after auwla-before, with 8 samples (`runlots` sd 6.8 ms). Its Octane before/after columns
+need alternating order, as the DOM comparison has, before a gap of this size means anything.
 
 ## How to reproduce
 

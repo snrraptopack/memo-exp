@@ -38,16 +38,16 @@ Branch `architecture/write-barriers`, from `3b92329`.
   importing an asset by its file name (`project/paths.ts`).
 - **Fix found by the generators at 200 programs**: `[...items].sort(f)` in a render was planned
   as an edit of `items`, and inside a `Group` rendered without end (`optimize/methods.ts`).
+- **Foreign code's getters, conversions and iterators** (`foreign-values.ts`, `foreign-uses.ts`):
+  a regression a reviewer found, and four more shapes that failed on `3b92329` too. 12 cases.
+- **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
+  numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 
 ## Next
 
-- Step 2c (`plan.md`): roots holding the same new state share one walk.
+- Step 2 in `plan.md`, reads subscribing to objects, which replaces the reach index; then step 3
+  (one effect summary per function, replacing the shape-specific proofs) and step 4's update
+  units. Step 2c is folded into step 2: shared walks stop mattering once there are no walks.
 - Two Vite tests fail in this container and at `3b92329`, for reasons recorded in
   `decisions.md` and `measurements.md`; on the user's Windows machine they may pass.
 - The corpus replay where its `CORPUS` directory exists.
-- Octane's output is identical to `3b92329` (`measurements.md`), so its timings cannot move;
-  the DOM suite's gates still to run (rule 6). A VM run of `bun run bench:vm` on the user's
-  machine is the speed reference.
-- Step 2 in `plan.md`. The application benchmark's remaining cost is cause 2 in
-  `findings.md` (per-row props and bindings), so step 4's component-row work may come first
-  for that benchmark; step 2 is what removes the walks from edits.
