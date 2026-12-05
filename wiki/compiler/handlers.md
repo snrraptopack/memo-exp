@@ -21,6 +21,7 @@ Finds every place that changes state and makes the UI update after it.
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
 | `foreign-values.ts` | Whether code may run foreign code, or a name may hold what it made: packages, code from text, unknown globals, nested values (below, "State foreign code keeps") |
 | `host-globals.ts` | The globals a browser or an engine defines, and the framework's own; any other is foreign |
+| `foreign-crossings.ts` | Each place a value crosses between the program and foreign code, wrapped so the runtime registers the value itself (below, "State foreign code keeps") |
 | `packages/runtime/tests/foreign-code.test.ts` | The registry of data foreign code can touch: reported when it changed and not otherwise, kept children, two runtimes, promises, late globals, a proxy trap during a check, a stretch that throws |
 | `tests/generator/foreign.test.ts` | Random programs with a foreign library against the reference |
 | `tests/cases/handlers.foreign-values.test.ts` | Foreign getters, conversions and iterators read through helpers, known methods, state, lists, assignments, listeners and module helpers |
@@ -640,22 +641,45 @@ go.
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
   (`editTouchable`). Code the check runs while it reads (a proxy's trap) begins no boundary: one did,
   and each check scheduled the next forever (2026-12-05, `foreign-code.test.ts`).
-- **Calls that hand data over** (`handsToForeign`): a call whose callee may be foreign code hands it
-  what it names, and its result comes back (`observeMutation(…, 2)`; `touchedByForeign` around a
-  call no observation takes, `foreignResults`). Not foreign code, by name (`wiki/rules.md`, rule 3):
-  the program's own functions, an object literal's method nothing replaces (`programMethod`), the
-  host's functions, the framework's (`@auwla/…`), a known method of a value foreign code did not
-  make, and a promise's `then`, `catch` and `finally`.
+- **Where values cross** (`foreign-crossings.ts`): the runtime registers the values themselves,
+  never the names that led to them, since an argument can be any expression
+  (`remember(current())`). Each crossing is wrapped in `touchedByForeign`, which gives its value
+  back unchanged, only where a value is passed or received: never around a name, an assignment
+  target, a callee, the operand of `typeof`, `delete` or `++`, or a link inside an optional chain,
+  and never around the call itself, which another emitter may own (a list's markup). Going out:
+  the arguments of a call, `new` or tagged template whose callee may be foreign code (spread ones
+  too) and the receiver it is called on, the arguments of a host function given a foreign value
+  (`Object.assign(lib, {…})` runs its setters), what is assigned to a foreign object's member, to a
+  global through the global object or to an undeclared global. Coming in: such a call's value and
+  that of any call given a foreign value but the program's own functions, a member read of a
+  foreign value (a getter's result), a read of an unhosted global, an `await`ed foreign value, what
+  `for … of` takes from a foreign iterable, what a destructuring of one binds (`touchedAfter`), what
+  a `catch` receives from a `try` in which foreign code may run. A call an observation takes over
+  is wrapped there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
+  register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
+  object as the receiver, and every boundary then compared the whole page.
+- **Which calls are foreign code** (`handsToForeign`): unless known by name (`wiki/rules.md`,
+  rule 3): the program's own functions (an inline function called at once too), an object
+  literal's method nothing replaces (`programMethod`), the host's functions (`hostPath`, which looks
+  through the global object: `globalThis.sdk` is the global `sdk`, which no host defines), the
+  framework's (`@auwla/…`) and what a framework call returned, a known method of a value foreign
+  code did not make, and a promise's `then`, `catch` and `finally`. A callee that may be either
+  (`ready ? save : sdk.save`) is foreign if either is.
 - **Functions foreign code may call** (`mayBeCalledByForeign`, `callbacks.ts`): what foreign code
-  passes in and what it gets back become touchable (`enterCallback(a, b)`, `touchedByForeign` on
-  each return). A function that may begin a stretch of its own (a timer, a listener) and in which
-  foreign code may run ends with a boundary (`runsInItsCaller`, `mayRunForeignCode`).
+  passes in (the parameters, and a non-arrow function's `this` and `arguments`) and what it gets
+  back become touchable. A function that may begin a stretch of its own (a timer, a listener) and
+  in which foreign code may run ends with a boundary (`runsInItsCaller`, `mayRunForeignCode`).
 - **Sources** (`watchedSources`): what a module's package imports and the unhosted globals it reads
-  hold, read again at each check (`watchForeign`). A name only called is not watched.
+  hold, read again at each check (`watchForeign`). A global is read through its property descriptor
+  (`globalData`), so watching it runs no getter; by its own name only where the module reads it so,
+  which no binding of the module shadows. A name only called is not watched.
+- **Nothing registration does runs code**: the walk reads descriptors, never a getter, and a
+  promise is not followed (a `then` would mark its rejection handled); what it resolves to crosses
+  where the program awaits it.
 - **Hidden reads**: as above, "State a package keeps".
 
 None of this applies to a program with no foreign code in any module the page runs
-(`inForeignProgram`; server-only modules do not count). A call given a foreign value stays a general
+(`inForeignProgram`; server-only modules do not count), nor to a server build. A call given a foreign value stays a general
 observation: never self-reporting (`compiled-calls.ts`) nor a proven helper (`optimize/helpers.ts`).
 
 What is out of reach: foreign code that changes data on its own schedule while no app code runs (a

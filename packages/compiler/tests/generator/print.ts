@@ -52,7 +52,11 @@ export function printProgram(program: Program, mode: SourceMode = 'loading'): Ca
   program.numbers.forEach((value, i) => lines.push(`  let n${i} = ${value};`));
   program.lists.forEach((items, i) => lines.push(`  let l${i} = [${items.join(', ')}];`));
   program.objects.forEach((object, i) => lines.push(`  let o${i} = { a: ${object.a}, b: ${object.b} };`));
-  if (program.foreign === true) lines.push('  const seen = lib.count();');
+  if (program.foreign === true) {
+    // Set when the app mounts, not when its module loads: the reference's module and the
+    // compiled one may both be loaded before either runs, and each must reach its own library.
+    lines.push('  const seen = lib.count();', '  const held = { value: null };', '  lib.onChange(() => {});', '  globalThis.libSdk = lib;');
+  }
 
   const scope: Scope = {
     numbers: program.numbers.length,
@@ -97,10 +101,13 @@ const FOREIGN_LIBRARY = [
   '  const kept = [];',
   '  const wrappers = [];',
   '  let bumps = 0;',
+  '  const inner = { a: 0 };',
+  '  const listeners = [];',
   '  return {',
   '    keep(value) { kept.push(value); },',
   '    bump() {',
   '      bumps++;',
+  '      inner.a = inner.a + 1;',
   '      for (const value of kept) {',
   '        if (Array.isArray(value)) value.push(7);',
   '        else value.a = value.a + 1;',
@@ -114,11 +121,17 @@ const FOREIGN_LIBRARY = [
   '    },',
   '    swap(wrapper) { wrapper.item = { a: 50, b: 0 }; },',
   '    count() { return bumps; },',
+  '    get current() { return inner; },',
+  '    onChange(listener) { listeners.push(listener); },',
+  '    bumpLater() { setTimeout(() => { this.bump(); for (const listener of listeners) listener(); }, 0); },',
+  '    *each() { yield inner; },',
+  '    fail() { throw inner; },',
   '  };',
   '`)();',
   'const wrapped = { a: 0, b: 0 };',
   'const w = lib.wrap(wrapped);',
   'function peek(wrapper) { return wrapper.value; }',
+  'function put(box, value) { box.value = value; }',
 ];
 
 /**
@@ -127,7 +140,8 @@ const FOREIGN_LIBRARY = [
  * state, which keeps its first value: setup code runs once, and nothing it read visibly changed.
  */
 const FOREIGN_VIEW = '<p id="foreign">{wrapped.a}:{wrapped.b}:{w.item.a}:{w.item.b}:'
-  + "{typeof AuwlaOptionalSdk === 'undefined' ? 0 : AuwlaOptionalSdk.count}:{lib.count()}:{seen}</p>"
+  + "{typeof AuwlaOptionalSdk === 'undefined' ? 0 : AuwlaOptionalSdk.count}:{lib.count()}:{seen}:"
+  + "{held.value === null ? '-' : held.value.a}</p>"
   + '{lib.count() % 2 === 0 ? <b id="even">even</b> : <i id="odd">odd</i>}';
 
 function printPayload(payload: SourcePayload): string {
@@ -233,10 +247,27 @@ function printAction(value: Action, scope: Scope, derived: Derived[]): string {
       return 'lib.bump();';
     case 'bump-later':
       return 'setTimeout(() => lib.bump(), 0);';
+    case 'bump-foreign':
+      return 'lib.bumpLater();';
     case 'peek':
       return value.through === 'direct' ? 'void w.value;' : 'peek(w);';
     case 'swap':
       return 'lib.swap(w);';
+    case 'hand-call':
+      return `lib.keep((() => ${objectName(value.index, scope)})());`;
+    case 'hand-global': {
+      const handed = value.target === 'object' ? objectName(value.index, scope) : listName(value.index, scope);
+      return value.target === 'object' ? `globalThis.libSdk.keep(${handed});` : `window['libSdk'].keep(${handed});`;
+    }
+    case 'take':
+      switch (value.through) {
+        case 'getter': return 'held.value = lib.current;';
+        // A helper stores it, which the analysis of what holds foreign values does not follow.
+        case 'helper': return 'put(held, lib.current);';
+        case 'for-of': return 'for (const taken of lib.each()) held.value = taken;';
+        case 'destructure': return 'const { current } = lib; held.value = current;';
+        case 'catch': return 'try { lib.fail(); } catch (error) { held.value = error; }';
+      }
   }
 }
 

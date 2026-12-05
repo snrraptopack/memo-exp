@@ -100,6 +100,21 @@ function frameworkImport(binding: Binding): boolean {
 }
 
 /**
+ * A name only ever holding what a framework function returned (`const release =
+ * protectLiveSources(sources)`): the framework's own code, as its import is.
+ */
+function frameworkMade(binding: Binding): boolean {
+  const values = valuesOf(binding);
+  return values.length > 0 && values.every((value) => {
+    const call = unwrapExpression(value);
+    if (!is.CallExpression(call)) return false;
+    const callee = unwrapExpression(call.callee);
+    const named = is.Identifier(callee) ? binding.file.referenceOf(callee)?.binding : undefined;
+    return named !== undefined && named !== null && frameworkImport(named);
+  });
+}
+
+/**
  * Whether evaluating `expression` may give a value foreign code made. Any part may: an element of
  * an array literal, a property of an object literal, a branch of `?:`, the result of a call of a
  * foreign function, of a program function using foreign code, or of any call given a foreign
@@ -224,7 +239,7 @@ export function foreignSources(module: Module): { imports: Binding[]; globals: s
  * back or is handed crosses at the call (`handsToForeign`). An unused import is not read at all,
  * so a page that reads nothing of a package keeps no name of it.
  */
-export function watchedSources(module: Module): { imports: Binding[]; globals: string[] } {
+export function watchedSources(module: Module): { imports: Binding[]; globals: WatchedGlobal[] } {
   const sources = foreignSources(module);
   const read = (reference: { node: Node; inTypePosition: boolean; isWrite: boolean }) => {
     if (reference.inTypePosition || reference.isWrite) return false;
@@ -232,7 +247,12 @@ export function watchedSources(module: Module): { imports: Binding[]; globals: s
     return !((is.CallExpression(parent) || is.NewExpression(parent)) && unwrapExpression(parent.callee) === reference.node);
   };
   const globalReads = new Set<string>();
-  for (const reference of unresolvedReferences(module)) if (read(reference)) globalReads.add(reference.name);
+  const bare = new Set<string>();
+  for (const reference of unresolvedReferences(module)) {
+    if (!read(reference)) continue;
+    globalReads.add(reference.name);
+    bare.add(reference.name);
+  }
   walk(module.program, {
     enter: (node) => {
       // `window.sdk.state`: read through the global object.
@@ -246,8 +266,19 @@ export function watchedSources(module: Module): { imports: Binding[]; globals: s
   });
   return {
     imports: sources.imports.filter((binding) => binding.references.some(read)),
-    globals: sources.globals.filter((name) => globalReads.has(name)),
+    globals: sources.globals.filter((name) => globalReads.has(name)).map((name) => ({ name, bare: bare.has(name) })),
   };
+}
+
+/**
+ * A global the runtime watches (`watchedSources`). `bare`: the module reads it by its own name,
+ * which no binding of the module shadows (the reference resolves to no binding), so a script's
+ * top-level `let` may hold it; otherwise only through the global object (`globalThis.Provider`),
+ * whose name a binding of the module may also use.
+ */
+export interface WatchedGlobal {
+  readonly name: string;
+  readonly bare: boolean;
 }
 
 const foreignPrograms = new WeakMap<Module, boolean>();
@@ -377,7 +408,7 @@ function usesOfFunction(module: Module, fn: Node): Node[] | null {
   return binding.references.filter((reference) => !reference.inTypePosition).map((reference) => reference.node);
 }
 
-function outerParent(module: Module, node: Node): Node | null {
+export function outerParent(module: Module, node: Node): Node | null {
   let parent = module.parentOf(node);
   while (parent !== null && (is.ParenthesizedExpression(parent) || is.TSNonNullExpression(parent)
     || is.TSAsExpression(parent) || is.TSSatisfiesExpression(parent))) parent = module.parentOf(parent);
@@ -397,46 +428,6 @@ export function callsHostCode(module: Module, call: Node): boolean {
 }
 
 /**
- * The values foreign code gives back that no observation registers: each call whose callee may
- * be foreign code (`handsToForeign`) and whose value the program uses, as the expression to wrap
- * in `touchedByForeign` (it returns its argument). That code may keep what it returned and
- * change it later (`const lib = make()`, `state.view = lib.current()`). A call inside an optional
- * chain is reached through its chain, which may stop before it. `super(…)` is never wrapped.
- * A call an observation already registers is replaced by that observation instead, which
- * replaces this wrapper (`mutations.ts`).
- */
-export function foreignResults(module: Module): Node[] {
-  if (!inForeignProgram(module)) return [];
-  const found: Node[] = [];
-  walk(module.program, {
-    enter: (node) => {
-      if (!is.CallExpression(node) && !is.NewExpression(node)) return;
-      if (is.CallExpression(node) && is.Super(node.callee)) return;
-      if (!handsToForeign(module, node)) return;
-      let value: Node = node;
-      // Inside a chain, the chain is the value: `lib?.make()` may give `undefined` before calling.
-      // Up the chain's spine only: the object of a member, the callee of a call.
-      let current: Node = node;
-      for (let ancestor = module.parentOf(node); ancestor !== null; current = ancestor, ancestor = module.parentOf(ancestor)) {
-        if (is.ChainExpression(ancestor)) {
-          if (unwrapExpression(ancestor.expression) !== node) return;
-          value = ancestor;
-          break;
-        }
-        const spine = is.ParenthesizedExpression(ancestor)
-          || (is.MemberExpression(ancestor) && ancestor.object === current)
-          || (is.CallExpression(ancestor) && ancestor.callee === current);
-        if (!spine) break;
-      }
-      // A value the program drops (`lib.tick();`) it keeps nothing of.
-      if (is.ExpressionStatement(outerParent(module, value))) return;
-      found.push(value);
-    },
-  });
-  return found;
-}
-
-/**
  * Whether a call may hand what it names to foreign code, which may keep it: unless its callee is
  * provably the program's own function, a host's global function (`console.log`, `JSON.stringify`),
  * or a known method on a value that is not foreign (decided by its name, `wiki/rules.md`, rule 3).
@@ -444,23 +435,31 @@ export function foreignResults(module: Module): Node[] {
  * be foreign code, so it counts as foreign: its arguments become touchable (`runtime`, `ForeignCode`).
  */
 export function handsToForeign(module: Module, operation: Node): boolean {
+  if (is.TaggedTemplateExpression(operation)) return inForeignProgram(module) && foreignCallee(module, operation.tag);
   if (!is.CallExpression(operation) && !is.NewExpression(operation)) return false;
   // A program with no foreign code anywhere has nothing to hand anything to.
   if (!inForeignProgram(module)) return false;
-  const callee = unwrapExpression(operation.callee);
+  if (is.Super(operation.callee)) return true;
+  return foreignCallee(module, operation.callee);
+}
+
+/** Whether calling `callee` may run foreign code (`handsToForeign`). */
+function foreignCallee(module: Module, node: Node): boolean {
+  const callee = unwrapExpression(node);
   if (is.Identifier(callee)) {
     const reference = module.referenceOf(callee);
     const binding = reference?.binding;
     if (binding === undefined) return true;
     if (binding === null) return foreignGlobal(module, callee.name);
-    return programFunction(binding) === null && !frameworkImport(binding);
+    return programFunction(binding) === null && !frameworkImport(binding) && !frameworkMade(binding);
   }
   if (is.MemberExpression(callee)) {
     if (mayBeForeign(module, callee.object)) return true;
+    // `console.log(x)`, `JSON.stringify(x)`, `document.body.append(node)`: a host's own function.
+    // Not `globalThis.sdk(x)`: through the global object, the global `sdk` (`hostPath`).
+    if (hostPath(module, callee)) return false;
     const root = rootIdentifier(callee.object);
     const rootBinding = root === null ? undefined : module.referenceOf(root)?.binding;
-    // `console.log(x)`, `JSON.stringify(x)`, `document.body.append(node)`: a host's own function.
-    if (root !== null && rootBinding === null && isHostGlobal(root.name)) return false;
     // `router.navigate(x)`: the framework's own.
     if (rootBinding !== undefined && rootBinding !== null && frameworkImport(rootBinding)) return false;
     const name = !callee.computed && is.Identifier(callee.property) ? callee.property.name : null;
@@ -469,6 +468,12 @@ export function handsToForeign(module: Module, operation: Node): boolean {
     if (name !== null && (methodFact(name) !== undefined || PROMISE_METHODS.has(name))) return false;
     return !programMethod(module, callee);
   }
+  // `(() => item)()`: a function written here is the program's own.
+  if (is.Function(callee)) return false;
+  // `(ready ? save : sdk.save)(x)`, `(0, sdk.save)(x)`: whichever may be called.
+  if (is.ConditionalExpression(callee)) return foreignCallee(module, callee.consequent) || foreignCallee(module, callee.alternate);
+  if (is.LogicalExpression(callee)) return foreignCallee(module, callee.left) || foreignCallee(module, callee.right);
+  if (is.SequenceExpression(callee)) return foreignCallee(module, callee.expressions.at(-1)!);
   return true;
 }
 
@@ -517,13 +522,43 @@ function programMethod(module: Module, member: Extract<Node, { type: 'MemberExpr
 }
 
 /** The identifier at the root of a member chain: `document` in `document.body.append`. */
+/**
+ * Whether a member path names a host's own value, by the global it starts from: `console.log`,
+ * `document.body.append`, `window.console.log`. The global object (`globalThis`, `window`,
+ * `self`) is looked through: `globalThis.sdk.run` starts from the global `sdk`, which no host
+ * defines, and so does `window['sdk']`. A path through a computed name it cannot read is no host's.
+ */
+export function hostPath(module: Module, expression: Node): boolean {
+  const steps: Extract<Node, { type: 'MemberExpression' }>[] = [];
+  let current = unwrapExpression(expression);
+  while (is.MemberExpression(current)) {
+    steps.unshift(current);
+    current = unwrapExpression(current.object);
+  }
+  if (!is.Identifier(current) || module.referenceOf(current)?.binding !== null) return false;
+  let name = current.name;
+  for (const step of steps) {
+    if (!GLOBAL_OBJECTS.has(name)) break;
+    const property = memberName(step);
+    if (property === null) return false;
+    name = property;
+  }
+  return isHostGlobal(name);
+}
+
+/** A member's name when the code spells it: `a.b`, `a['b']`. */
+function memberName(member: Extract<Node, { type: 'MemberExpression' }>): string | null {
+  if (!member.computed) return is.Identifier(member.property) ? member.property.name : null;
+  return is.Literal(member.property) && typeof member.property.value === 'string' ? member.property.value : null;
+}
+
 function rootIdentifier(node: Node): Extract<Node, { type: 'Identifier' }> | null {
   let current = unwrapExpression(node);
   while (is.MemberExpression(current)) current = unwrapExpression(current.object);
   return is.Identifier(current) ? current : null;
 }
 
-function unwrapExpression(node: Node): Node {
+export function unwrapExpression(node: Node): Node {
   let current = node;
   while (is.ParenthesizedExpression(current) || is.TSNonNullExpression(current) || is.TSAsExpression(current)
     || is.TSSatisfiesExpression(current) || is.ChainExpression(current)) current = current.expression;
@@ -585,7 +620,7 @@ function foreignName(module: Module, identifier: Extract<Node, { type: 'Identifi
 }
 
 /** `window.makeBox`, `globalThis.$`: a global no host defines, through the global object. */
-function foreignGlobalMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
+export function foreignGlobalMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
   if (!is.Identifier(member.object) || !GLOBAL_OBJECTS.has(member.object.name)) return false;
   if (module.referenceOf(member.object)?.binding !== null) return false;
   if (member.computed) return !is.Literal(member.property) || typeof member.property.value !== 'string'
@@ -597,7 +632,7 @@ function foreignGlobalMember(module: Module, member: Extract<Node, { type: 'Memb
  * A global no host defines (`host-globals.ts`), or one that runs code from text. A global the
  * module itself writes holds what it writes: foreign only if that is.
  */
-function foreignGlobal(module: Module, name: string): boolean {
+export function foreignGlobal(module: Module, name: string): boolean {
   if (CODE_FROM_TEXT.has(name)) return true;
   if (isHostGlobal(name)) return false;
   let known = globalVerdicts.get(module);
@@ -678,7 +713,7 @@ function visitForeign(
   return going;
 }
 
-function programFunctionOf(module: Module, identifier: Node): { readonly module: Module; readonly fn: Node } | null {
+export function programFunctionOf(module: Module, identifier: Node): { readonly module: Module; readonly fn: Node } | null {
   const binding = module.referenceOf(identifier)?.binding;
   return binding === undefined || binding === null ? null : programFunction(binding);
 }

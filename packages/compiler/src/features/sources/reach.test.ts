@@ -349,8 +349,9 @@ describe('readiness reach', () => {
     expect(output).toContain('_data.sourceHandedInput(_data.sourceBindingInput(request,');
     expect(output).toContain('() => trackResolvedValue(request)');
     expect(output).toContain('(release)(request)');
-    // Other code still gets the request's value.
-    expect(output).toContain('record(_data.readSourceValue(request))');
+    // Other code still gets the request's value. `record` is a global no host defines, so what
+    // it is handed is registered as it crosses (`handlers/foreign-crossings.ts`).
+    expect(output).toContain('record(_MD.touchedByForeign(_data.readSourceValue(request)))');
   });
 
   it('keeps a module of plain markup free of readiness once unknown values may hold a source', () => {

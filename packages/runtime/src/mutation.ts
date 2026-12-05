@@ -965,7 +965,7 @@ function makeTouchable(value: unknown): void {
 
 function walkTouchable(value: object): void {
   reachable(value, (object) => {
-    if (object instanceof WeakMap || object instanceof WeakSet) return false;
+    if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return false;
     if (object === value) {
       if (typeof object !== 'function' && !baselines.has(object)) register(object);
       return true;
@@ -974,6 +974,17 @@ function walkTouchable(value: object): void {
     register(object);
     return true;
   });
+}
+
+/**
+ * The page's own objects, which hold no program data and reach the whole page: the global object
+ * and a DOM node (a node's tree is the renderer's to change). Data foreign code keeps on them
+ * reaches the program through the reads the compiler marks, not through them.
+ */
+function hostObject(object: object): boolean {
+  if (object === globalThis) return true;
+  const node = (globalThis as { Node?: abstract new () => object }).Node;
+  return typeof node === 'function' && object instanceof node;
 }
 
 function register(object: object): void {
@@ -1073,12 +1084,33 @@ function changedTouchable(): Set<object> {
   return changed;
 }
 
-/** A foreign call's arguments, result and callbacks' arguments become touchable (`observeMutation`). */
+/**
+ * A value crossing between the program and foreign code becomes touchable, and is given back
+ * unchanged (`compiler/src/features/handlers/foreign-crossings.ts`). Nothing here runs code the
+ * program would not: the walk reads property descriptors, never a getter, and a promise is not
+ * followed (a `then` attached to it would mark its rejection handled). What a promise resolves
+ * to crosses where the program takes it: an `await`, a `then` callback's parameter.
+ */
 export function touchedByForeign<T>(value: T): T {
   makeTouchable(value);
-  // What a promise it returned resolves to crosses too, before the code awaiting it runs on.
-  if (isPromiseLike(value)) value.then(makeTouchable, () => {});
   return value;
+}
+
+/** `value`, after what `more` reads became touchable: names a destructuring just bound. */
+export function touchedAfter<T>(value: T, ...more: unknown[]): T {
+  for (const each of more) makeTouchable(each);
+  return value;
+}
+
+/**
+ * What a global holds, read without running any code: an own data property of the global object,
+ * or else a script's top-level `let` or `const` read through `lexical`. A getter is not called,
+ * so watching a global changes nothing about when its code runs.
+ */
+export function globalData(name: string, lexical?: () => unknown): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+  if (descriptor !== undefined) return 'value' in descriptor ? descriptor.value : undefined;
+  return lexical?.();
 }
 
 /**

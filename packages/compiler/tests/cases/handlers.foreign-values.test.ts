@@ -374,3 +374,199 @@ export function App() {
 `,
   steps: [{ click: '#fill' }, { click: '#read' }],
 });
+
+// Values crossing between the program and foreign code are registered as values, wherever they
+// cross (`foreign-crossings.ts`). A third review, 2026-12-05, found three ways the names led
+// astray: `globalThis.sdk(state)` read as a host function, a watched global read by name (its
+// getter ran again; a module `const` of the same name threw), and `remember(current())`, whose
+// argument names nothing. Each kind of crossing has a case: after `#go` hands or takes a value,
+// foreign code changes it in `#tick`, and the page must show it.
+
+/** A library foreign code made: it keeps what it is given, and `tick` changes it and its own `inner`. */
+const library = `const lib = new Function(\`
+  let kept = null;
+  const inner = { count: 0 };
+  return {
+    remember(value) { kept = value; },
+    tick() { if (kept !== null) kept.count++; inner.count++; },
+    set target(value) { kept = value; },
+    tag(strings, value) { kept = value; return ''; },
+    get current() { return inner; },
+    load() { return Promise.resolve(inner); },
+    *each() { yield inner; },
+    fail() { throw inner; },
+    call(callback) { callback.call(inner); },
+    attacher() { kept = this; },
+  };
+\`)();`;
+
+/** The page of a crossing case: `item` and what `state.shown` holds; `go` is the crossing. */
+const crossing = (go: string, prelude = '') => `
+  ${library}
+  ${prelude}
+  export function App() {
+    const item = { count: 0 };
+    const state = { shown: null };
+    const current = () => item;
+    return (
+      <main>
+        <p>{item.count}:{state.shown === null ? '-' : state.shown.count}</p>
+        <button id="go" onClick={async () => { ${go} }}>go</button>
+        <button id="tick" onClick={() => { lib.tick(); }}>tick</button>
+      </main>
+    );
+  }`;
+
+const goThenTick = [{ click: '#go' }, { advance: 1 }, { click: '#tick' }];
+
+behaves('foreign crossings: a global called through globalThis keeps what it is handed', {
+  source: crossing('globalThis.sdk(item);', "new Function('let kept; globalThis.sdk = (v) => { kept = v; }; globalThis.sdkTick = () => { kept.count++; };')();")
+    .replace('lib.tick();', 'lib.tick(); globalThis.sdkTick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: the same through window, by a computed name', {
+  source: crossing("window['sdk'](item);", "new Function('let kept; globalThis.sdk = (v) => { kept = v; }; globalThis.sdkTick = () => { kept.count++; };')();")
+    .replace('lib.tick();', 'lib.tick(); window.sdkTick();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: watching a global runs no getter of it', {
+  source: `
+    new Function('globalThis.providerReads = 0; Object.defineProperty(globalThis, "Provider", { configurable: true, get() { globalThis.providerReads++; return { name: "p" }; } });')();
+    export function App() {
+      const state = { reads: 0 };
+      return <main><p>{state.reads}</p><button onClick={() => { void globalThis.Provider.name; state.reads = globalThis.providerReads; }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check: counts('0', '1', '2'),
+});
+
+behaves('foreign crossings: a global read through globalThis beside a module const of its name', {
+  source: `
+    new Function('globalThis.Settings = { count: 3 };')();
+    const Settings = 'local';
+    export function App() {
+      const state = { count: 0 };
+      return <main><p>{Settings}:{state.count}</p><button onClick={() => { state.count = globalThis.Settings.count; }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check: counts('local:0', 'local:3'),
+});
+
+behaves('foreign crossings: an argument that is a call, not a name', {
+  source: crossing('lib.remember(current());'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: a spread argument', {
+  source: crossing('lib.remember(...[item]);'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: the receiver of a method foreign code made', {
+  source: crossing('item.attach = lib.attacher; item.attach();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves("foreign crossings: a value given to a foreign object's setter", {
+  source: crossing('lib.target = current();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: a value in a foreign tagged template', {
+  source: crossing('lib.tag`${current()}`;'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves('foreign crossings: a value a host function hands to a foreign setter', {
+  source: crossing('Object.assign(lib, { target: current() });'),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+behaves("foreign crossings: a foreign getter's result kept in state", {
+  source: crossing('state.shown = lib.current;'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves('foreign crossings: an awaited foreign value kept in state', {
+  source: crossing('state.shown = await lib.load();'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves('foreign crossings: what for-of takes from a foreign iterable', {
+  source: crossing('for (const value of lib.each()) state.shown = value;'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves('foreign crossings: what a destructuring of a foreign value binds', {
+  source: crossing('const { current: value } = lib; state.shown = value;'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves('foreign crossings: what a catch receives from foreign code', {
+  source: crossing('try { lib.fail(); } catch (error) { state.shown = error; }'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves("foreign crossings: a callback's this, chosen by foreign code", {
+  source: crossing('lib.call(function () { state.shown = this; });'),
+  steps: goThenTick,
+  check: counts('0:-', '0:0', '0:0', '0:1'),
+});
+
+behaves('foreign crossings: a value put on the global object for foreign code', {
+  source: crossing('window.appItem = item;')
+    .replace('lib.tick();', "new Function('globalThis.appItem.count++;')();"),
+  steps: goThenTick,
+  check: counts('0:-', '0:-', '0:-', '1:-'),
+});
+
+// Where no call through the library follows, only the registry shows a change: the library
+// changes what it gave on its own timer, then calls the program back. A view of the program's own
+// state holding that value updates only if the getter's result was registered. The case above
+// passes without that, through the view that reads `held` again, since `held` is known to hold
+// what foreign code made; here a helper stores it, which that analysis does not follow.
+behaves("foreign crossings: a getter's result the library changes on its own, then calls back", {
+  source: `
+    const lib = new Function(\`
+      const inner = { count: 0 };
+      const listeners = [];
+      return {
+        get current() { return inner; },
+        onChange(listener) { listeners.push(listener); },
+        later() { setTimeout(() => { inner.count++; for (const listener of listeners) listener(); }, 0); },
+      };
+    \`)();
+    function put(box, value) { box.value = value; }
+    export function App() {
+      const held = { value: null };
+      lib.onChange(() => {});
+      return (
+        <main>
+          <p>{held.value === null ? '-' : held.value.count}</p>
+          <button id="take" onClick={() => { put(held, lib.current); }}>take</button>
+          <button id="later" onClick={() => { lib.later(); }}>later</button>
+        </main>
+      );
+    }`,
+  steps: [{ click: '#take' }, { click: '#later' }, { advance: 1 }],
+  // The library's timer may run with the click's step or the next; by the last step it has.
+  check: (root, index) => {
+    if (index === 1) expect(root.querySelector('p')!.textContent).toBe('0');
+    if (index === 3) expect(root.querySelector('p')!.textContent).toBe('1');
+  },
+});

@@ -13,7 +13,8 @@ import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
-import { foreignResults, inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
+import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
+import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { emitSites } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
@@ -83,8 +84,9 @@ function writeOperations(plan: ModulePlan): Node[] {
 }
 
 /**
- * Calls an observation takes over as foreign calls (`mutations.ts`, `2`): it registers what they
- * return, so no `touchedByForeign` wraps them too. Not a known method's call, nor a compiled one.
+ * Calls an observation takes over (`mutations.ts`): it copies the call itself, and wraps what
+ * crosses there (`observedCrossing`), so no wrapper of the module's goes on it. Not a known
+ * method's call, nor a compiled one, which the observation does not copy that way.
  */
 function observedCalls(plan: ModulePlan): Set<Node> {
   const owners = [...plan.components.values(), ...plan.sharedOwners];
@@ -115,10 +117,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const watched = options.routedEnvironment === 'server' || plan.serverOnly === true || !inForeignProgram(module)
     ? null : watchedSources(module);
   const watches = watched !== null && (watched.imports.length > 0 || watched.globals.length > 0);
-  // What foreign calls give back, where no observation takes it (`foreignResults`).
-  const results = watched === null ? [] : foreignResults(module);
+  // Where values cross to and from foreign code (`foreign-crossings.ts`).
+  const crossings = watched === null ? [] : planForeignCrossings(module, observedCalls(plan));
   const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText
-    || watches || results.length > 0;
+    || watches || crossings.length > 0;
   if (!usesRuntime && !readsImportedState(plan)) {
     return copy(module.program);
   }
@@ -165,10 +167,14 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   }
   if (plan.globals.codeFromText) hoisted.push(statement('$$runtime.noteCodeFromText();', { runtime }));
   if (watches) {
-    // Read again at each check: a package's `let` export, or a global a script defines later.
+    // Read again at each check: a package's `let` export, or a global a script defines later. A
+    // global is read without running its getter (`globalData`), and by its own name only where
+    // the module reads it so, which nothing in the module shadows (`WatchedGlobal`).
     const read = [
       ...watched.imports.map((binding) => binding.name),
-      ...watched.globals.map((name) => `typeof ${name} === "undefined" ? void 0 : ${name}`),
+      ...watched.globals.map(({ name, bare }) => bare
+        ? `${runtime}.globalData(${JSON.stringify(name)}, () => typeof ${name} === "undefined" ? void 0 : ${name})`
+        : `${runtime}.globalData(${JSON.stringify(name)})`),
     ];
     hoisted.push(statement(`$$runtime.watchForeign(() => [${read.join(', ')}]);`, { runtime }));
   }
@@ -178,12 +184,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   // composed by their own emitters.
   const composed = new Set<Node>([...plan.components.keys(), ...plan.sharedOwners.flatMap((owner) => owner.fn ?? [])]);
   emitCallbackBoundaries(planCallbackBoundaries(module, writeOperations(plan), composed), names, runtime, replacements);
-  const observed = observedCalls(plan);
-  for (const value of results) {
-    const call = is.ChainExpression(value) ? value.expression : value;
-    if (observed.has(call) || replacements.has(value)) continue;
-    replacements.set(value, expression('$$runtime.touchedByForeign($$value)', { runtime, value }));
-  }
+  const trailing: Statement[] = [];
+  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing });
   for (const reference of module.references) {
     if (reference.isWrite || reference.inTypePosition) {
       continue;
@@ -309,6 +311,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     insertion++;
   }
   output.body.splice(insertion, 0, ...hoisted);
+  output.body.push(...trailing as typeof output.body);
   // The `try` and `await` boundaries call the runtime, so they follow `guardsWrites` exactly as
   // the import does. Server-only code that renders nothing gets neither, even when it reads
   // shared state, which still brings it here for its readers with no runtime import at all.

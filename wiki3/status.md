@@ -49,6 +49,10 @@ Branch `architecture/write-barriers`, from `3b92329`.
   trap. 27 cases, 11 runtime tests. Cases 952, compiler unit tests 1353 (one IPv6 test fails for
   want of IPv6 here), runtime 257, generators at 200, root stages as before (the two Vite tests
   below). The application benchmark compiles byte-identically.
+- **Foreign crossings registered as values** (`decisions.md`): a fourth review's three findings
+  and every other kind of crossing, 18 cases failing at `edeb223c`; the generator gained the
+  crossings. Also fixed on the way: the page itself registered through a receiver (cases took
+  950 s), and a closed list's markup left uncompiled by a wrapper around its call.
 - **The user's VM run** (`measurements.md`): the application benchmark confirms this container's
   numbers; the DOM suite is level; Octane's gap was the runner's order, not the code.
 

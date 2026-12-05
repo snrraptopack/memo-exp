@@ -121,9 +121,12 @@ export function emitCallbackBoundaries(
     const body = fn.body;
     if (body === null) continue;
     // Called by foreign code: `enterCallback(a, b)` takes the parameters (each name a pattern
-    // binds, so what the function keeps of a destructured argument), and each return value goes
-    // through `touchedByForeign`.
+    // binds, so what the function keeps of a destructured argument, a getter's result included),
+    // and a function with its own `this` and `arguments` takes those too: foreign code chooses
+    // both, and may pass more than the parameters name. Each return value goes through
+    // `touchedByForeign`.
     const given = foreign ? fn.params.flatMap((param) => patternNames(is.TSParameterProperty(param) ? param.parameter : param)) : [];
+    if (foreign && !is.ArrowFunctionExpression(fn)) given.unshift('this', '...arguments');
     const enter = expression(`$$runtime.enterCallback(${given.join(', ')})`, { runtime });
     const returned = (value: Node): Node => foreign ? expression('$$runtime.touchedByForeign($$value)', { runtime, value }) : value;
     if (!is.BlockStatement(body) && !fn.async) {

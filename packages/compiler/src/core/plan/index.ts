@@ -49,8 +49,9 @@ export function planModules(
   server = false,
 ): ModulePlan[] {
   // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
-  // Server-only code runs apart from the page's data, so its packages are not counted.
-  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => graph.resolved.serverOnly(module));
+  // Server-only code runs apart from the page's data, so its packages are not counted. A server
+  // build renders once and finds no change later, so nothing in it is foreign code's to watch.
+  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => server || graph.resolved.serverOnly(module));
   const state = planLocalState(graph, components);
   const plain = plainFunctionValues(graph, components, queries);
   const requestOwned = planRequestOwned(graph, queries);

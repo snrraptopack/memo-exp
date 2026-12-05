@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { mutationTarget, observeMutation, watchForeign, watchMutationRoots } from '../src/mutation';
+import { mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -116,14 +116,16 @@ it('tells the runtime holding the data, when another runtime\'s code passes the 
   expect(row.notices).toBeGreaterThan(before);
 });
 
-it('makes what a promise from foreign code resolves to touchable before the awaiting code runs', async () => {
+it('makes what a promise from foreign code resolves to touchable where the program awaits it', async () => {
+  // The compiler wraps the `await` (`foreign-crossings.ts`): `touchedByForeign(await lib.load())`.
+  // Following the promise itself would attach a `then`, which marks a rejection handled.
   const runtime = newRuntime();
   const made = { count: 0 };
   let row!: ReturnType<typeof owner>;
   await runWithApplicationRuntime(runtime, async () => {
     row = owner('row', () => made);
     const result = observeMutation([], [], [], 2).finish(Promise.resolve(made));
-    await result;
+    touchedByForeign(await result);
   });
   const before = row.notices;
   runWithApplicationRuntime(runtime, () => boundary(() => { made.count++; }));
@@ -200,4 +202,35 @@ it('a stretch of app code that throws before its end still has its check, at the
   await Promise.resolve();
   await Promise.resolve();
   expect(row.notices).toBeGreaterThan(before);
+});
+
+it('the page itself is never touchable: the global object and DOM nodes', () => {
+  // Handing `window['sdk'](item)` once handed the global object as the call's receiver, and the
+  // registry then snapshotted the whole page at every boundary (the case suite went from 60 s to
+  // 950 s). Data foreign code keeps on them reaches the program through marked reads instead.
+  const host = globalThis as { Node?: unknown };
+  const original = host.Node;
+  class FakeNode { expando = 0; }
+  host.Node = FakeNode;
+  application(() => {
+    const element = new FakeNode();
+    const holder = { page: globalThis, element };
+    boundary(() => handOver(holder));
+    const row = owner('page', () => holder);
+    const before = row.notices;
+    boundary(() => {
+      (globalThis as { touchedProbe?: number }).touchedProbe = ((globalThis as { touchedProbe?: number }).touchedProbe ?? 0) + 1;
+      element.expando = 1;
+    });
+    expect(row.notices).toBe(before);
+  });
+  host.Node = original;
+});
+
+it('registering a value runs none of its code: no getter, no then', () => {
+  let reads = 0;
+  const thenable = { get then() { reads++; return undefined; }, get value() { reads++; return 1; } };
+  touchedByForeign(thenable);
+  touchedByForeign({ inner: thenable });
+  expect(reads).toBe(0);
 });

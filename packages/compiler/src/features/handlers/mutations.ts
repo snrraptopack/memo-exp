@@ -8,6 +8,7 @@ import type { Names } from '../../core/emit/names';
 import { copy } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
+import { observedCrossing } from './foreign-crossings';
 
 interface MutationEmitOptions {
   readonly keys?: ReadonlyMap<BindingNode, string>;
@@ -302,7 +303,12 @@ export function emitMutations(
       continue;
     }
     if (plan.kind === 'call') {
-      const operation = copy(plan.operation, replacements);
+      // What the call hands to foreign code, and what it gets back, cross as values
+      // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
+      const crossing = module === undefined
+        ? { call: copy(plan.operation, replacements), back: false }
+        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime);
+      const operation = crossing.call;
       const observe = foreign !== undefined
         ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
@@ -316,7 +322,10 @@ export function emitMutations(
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
           packageReads: b.ArrayExpression({ elements: packageReads }),
         });
-      replacements.set(plan.operation, expression('$$observe.finish($$operation)', { observe, operation }));
+      const observed = expression('$$observe.finish($$operation)', { observe, operation });
+      replacements.set(plan.operation, crossing.back
+        ? expression('$$runtime.touchedByForeign($$observed)', { runtime, observed })
+        : observed);
     }
   }
   return { replacements, declarations, notifiers: notifiers as ReadonlyMap<BindingNode, string> };
