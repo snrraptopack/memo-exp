@@ -106,3 +106,20 @@ UI. Each design and fix has a row in `decisions.md`.
 ## Measurements owed
 
 - [ ] Octane on the user's VM with the targets in alternating order (step 1f).
+
+## Lowest priority: rare cases
+
+Recorded so they are not lost; nothing else waits on them.
+
+- [ ] **A program's own function as a built-in iterator** (found 2026-12-05). A program that
+  replaces `Array.prototype[Symbol.iterator]` with one of its own functions overflows the stack:
+  the compiler gives that function a callback boundary (`enterCallback`, it is handed to the
+  browser), and the runtime's own `for…of` over arrays on the boundary's path (its arguments, the
+  registry walk over `Reflect.ownKeys`) calls the replaced iterator, which enters the boundary
+  again. A library doing the same is not affected, since code the compiler never sees gets no
+  boundary. Rare: a program has to replace a built-in's iteration with compiled code. The fix is
+  for the runtime's paths reachable from a boundary not to iterate through the language's
+  replaceable protocols (index loops over arrays; the same question for `Set` and `Map`
+  iteration), which touches much of `runtime/src/mutation.ts` and `write-batch.ts`. Plain
+  JavaScript runs such a program; the case harness's reference runner overflows too, so a case
+  needs a reference of its own. The user marked it lowest priority.
