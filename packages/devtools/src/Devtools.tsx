@@ -235,7 +235,11 @@ export function Devtools() {
       else turnOff();
     }
   };
-  const onMove = () => { frame++; };
+  const onMove = () => {
+    if (on) {
+      frame++;
+    }
+  };
 
   // The page-wide listeners, for as long as the devtools are mounted (`$effect`, `docs-next/effects.md`).
   $effect(() => {
@@ -259,18 +263,26 @@ export function Devtools() {
     };
   });
 
-  // The page's requests and live updates, for as long as the devtools run.
-  $effect(() => listenServer((event) => {
+  const onServerEvent = (event: ServerEvent) => {
     const known = event.type === 'call' && traffic.some((entry) => entry.type === 'call' && entry.id === event.id);
     traffic = known
       ? traffic.map((entry) => entry.type === 'call' && entry.id === event.id ? event : entry)
       : [event, ...traffic].slice(0, 200);
-  }));
+  };
+
+  // The subscription changes the listener registry. That registry is not an input to the effect.
+  $effect(() => {
+    const unsubscribe = $snapshot(listenServer(onServerEvent));
+    return unsubscribe;
+  });
 
   // While recording, the recorder runs; turning it off, or leaving, stops it.
   $effect(() => {
-    if (!recording) return;
-    return record(recorded);
+    if (!recording) {
+      return;
+    }
+    const stopRecording = $snapshot(record(recorded));
+    return stopRecording;
   });
 
   // "Do it for me": the control is used once the recorder above listens, so its turn is recorded.

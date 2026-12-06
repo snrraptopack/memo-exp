@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { createApplicationRuntime } from '../src/kernel';
+import { createApplicationRuntime, getActiveApplicationRuntime } from '../src/kernel';
 import { isHandle, markHandle } from '../src/handles';
 import { observeMutation } from '../src/mutation';
 
@@ -31,6 +31,20 @@ it('treats DOM objects and runtimes as handles, and plain data as data', () => {
   expect(isHandle(markHandle({}))).toBe(true);
   expect(isHandle({ nodeType: 1, nodeName: 'DIV' })).toBe(false);
   expect(isHandle({ list: [] })).toBe(false);
+});
+
+it('keeps the ambient browser runtime out of a mutation walk', () => {
+  const runtime = getActiveApplicationRuntime();
+  let notified = 0;
+  const observation = observeMutation([() => runtime], [() => { notified++; }]);
+
+  runtime.state.extensions.set('handle-test', new Set());
+  try {
+    observation.finish(undefined);
+    expect(notified).toBe(0);
+  } finally {
+    runtime.state.extensions.delete('handle-test');
+  }
 });
 
 it('reports no edit when a call on an object holding a document and a runtime changes neither', () => {

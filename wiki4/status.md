@@ -110,6 +110,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   user, 2026-12-06). The recorder now keeps where each part was on the page; a part that is gone
   is outlined dashed there, `removed (was "Jam")`, `added "Jam", gone now`.
 
+- The website could stall in development when a diagnostics subscription observed its own
+  listener registry. The DevTools effects use `$snapshot` for subscription setup and still
+  return the cleanup. The ambient browser runtime is marked as a handle, so commit callbacks
+  cannot make its internal changes observable to foreign mutation tracking (`handles.test.ts`).
+  Verified direct Docs loads and Docs-to-DevTools navigation in Firefox. Navigating into Docs
+  while recording can still spend several seconds taking the page-wide snapshot.
+
 ## Next
 
 - Slice 9 in `plan.md`: performance.

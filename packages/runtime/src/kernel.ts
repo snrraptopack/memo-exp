@@ -222,7 +222,7 @@ export function createApplicationRuntime(
 
 // The ambient runtime: browsers get one process-wide default so existing
 // imports keep their exact behavior. Servers switch per request.
-const defaultRuntime: ApplicationRuntime = {
+const defaultRuntime: ApplicationRuntime = markHandle({
   id: 'browser-default',
   state: createKernelState(clientEnvironment()),
   dispose() {
@@ -230,7 +230,7 @@ const defaultRuntime: ApplicationRuntime = {
       '[auwla] the default browser runtime cannot be disposed',
     );
   },
-};
+});
 
 let activeRuntime: ApplicationRuntime = defaultRuntime;
 
