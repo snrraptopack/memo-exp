@@ -26,6 +26,7 @@
  */
 import { runWithApplicationRuntime } from './application-scope';
 import { advanceWriteEpoch } from './write-epoch';
+import { markHandle } from './handles';
 export { runWithApplicationRuntime } from './application-scope';
 import { clientEnvironment, resolveEnvironment, type RenderEnvironment } from './environment';
 export type EntityId = string;
@@ -216,7 +217,7 @@ export function createApplicationRuntime(
     },
   };
   for (const listener of runtimeCreatedListeners) listener(runtime);
-  return runtime;
+  return markHandle(runtime);
 }
 
 // The ambient runtime: browsers get one process-wide default so existing

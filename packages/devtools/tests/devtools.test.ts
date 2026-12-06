@@ -218,6 +218,8 @@ it('opens and closes the panel from the toolbar or P, and moves it by its tabs b
 
   const nav = shadow.querySelector('.panel nav')! as HTMLElement;
   nav.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 20 }) as unknown as Event);
+  // The drag's listeners follow it from an effect, once the update that holds the panel ran.
+  await settle();
   window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 300, clientY: 120 }));
   window.dispatchEvent(new window.PointerEvent("pointerup", {}));
   await settle();

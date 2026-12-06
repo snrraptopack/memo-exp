@@ -22,6 +22,11 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   idempotent teardown. The pending-ref queue delays effects until refs finish.
   Assigned DOM handles are leaves for mutation observation; their implementation
   fields do not become framework state. Rebinding still publishes versions.
+  Every DOM object (a node, a document, a window, whatever holds it) and every application
+  runtime is a leaf too (`runtime/src/handles.ts`, 2026-12-06): an effect calling
+  `settings.document.addEventListener(...)`, or a method on an object holding a runtime, looked
+  like an edit of that object on every run (a DOM shim's listener lists grew; a runtime's weak
+  maps never compare equal), and an effect reading it ran again forever.
 - `runtime/src/cleanup.ts` attaches each ref disposer as soon as it mounts, so
   later setup failure clears it too. Early branch disposal detaches that cleanup
   from the owner, preserving idempotence without retaining historical ref nodes.

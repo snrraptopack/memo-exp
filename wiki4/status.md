@@ -49,6 +49,14 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   reads "The page updated on its own", with a line saying it was a server reply, a timer or a
   promise. Checked in headless Chrome against the demo's dev server: one turn per click, no
   devtools state in it, the panel dragged and reopened with `P`. Devtools tests 13.
+- The devtools use Auwla's own way everywhere (the user, 2026-12-06: "don't hack"): their
+  page-wide listeners, the recorder, the lit-up timer and the panel's drag are `$effect`s
+  following state, not hand-kept listeners in a ref callback or a handler. Doing so found a
+  framework bug: the listeners' effect ran again forever, since a call on `settings.document` or
+  on `settings` (holding a runtime) looked like an edit of `settings`. Fixed in the runtime: DOM
+  objects and runtimes are leaves for mutation walks (`runtime/src/handles.ts`, tests in
+  `runtime/tests/handles.test.ts`). The devtools tests went from about 15 s to 2 s: the walks
+  had been reading happy-dom's internals.
 
 ## Next
 

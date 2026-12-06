@@ -90,29 +90,18 @@ export function Devtools() {
   let tab = 'inspect' as 'inspect' | 'turns';
   // What the last turn changed, lit up on the page for a moment.
   let lit = [] as readonly Element[];
-  let stopRecording = null as (() => void) | null;
-  // The panel: open or not, and where it was dragged to (`null`: along the right side).
+  // The panel: open or not, where it was dragged to (`null`: along the right side), and the drag
+  // in progress: where the pointer holds it.
   let panel = false;
   let floating = null as { left: number; top: number } | null;
+  let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
 
-  const stop = () => {
-    stopRecording?.();
-    stopRecording = null;
-    recording = false;
-  };
+  const stop = () => { recording = false; };
   const startRecording = () => {
     selected = null;
     tab = 'turns';
     panel = true;
     recording = true;
-    stopRecording = record((turn) => {
-      turns = [turn, ...turns].slice(0, 100);
-      const changed = turn.changes.flatMap((change) => change.element === null ? [] : [change.element]);
-      lit = changed;
-      setTimeout(() => {
-        if (lit === changed) lit = [];
-      }, 1500);
-    });
   };
   const toggleRecording = () => {
     if (recording) stop();
@@ -135,28 +124,19 @@ export function Devtools() {
     panel = false;
   };
   const togglePanel = () => { panel = !panel; };
-  /** Drag the panel by its tabs bar; a double click puts it back along the right side. */
-  const drag = (event: PointerEvent) => {
+  /** Hold the panel by its tabs bar, where the pointer is on it; a double click puts it back. */
+  const grab = (event: PointerEvent) => {
     if ((event.target as Element).closest('button') !== null) return;
-    const aside = (event.currentTarget as Element).closest('.panel')!;
-    const box = aside.getBoundingClientRect();
-    const view = settings.document.defaultView!;
-    const offsetX = event.clientX - box.left;
-    const offsetY = event.clientY - box.top;
-    const move = (moved: PointerEvent) => {
-      const left = Math.min(Math.max(0, moved.clientX - offsetX), Math.max(0, view.innerWidth - box.width));
-      const top = Math.min(Math.max(0, moved.clientY - offsetY), Math.max(0, view.innerHeight - 48));
-      floating = { left, top };
-    };
-    const up = () => {
-      view.removeEventListener('pointermove', move);
-      view.removeEventListener('pointerup', up);
-    };
-    view.addEventListener('pointermove', move);
-    view.addEventListener('pointerup', up);
+    const box = (event.currentTarget as Element).closest('.panel')!.getBoundingClientRect();
     event.preventDefault();
+    dragging = { offsetX: event.clientX - box.left, offsetY: event.clientY - box.top, width: box.width };
   };
   const dock = () => { floating = null; };
+  /** Each turn, newest first; what it changed is lit up. */
+  const recorded = (turn: Turn) => {
+    turns = [turn, ...turns].slice(0, 100);
+    lit = turn.changes.flatMap((change) => change.element === null ? [] : [change.element]);
+  };
 
   /** The page element an event happened on, or `null` when it was on the devtools themselves. */
   const pageTarget = (event: Event): Element | null => {
@@ -164,59 +144,56 @@ export function Devtools() {
     const target = event.target as Node | null;
     return target !== null && target.nodeType === 1 ? target as Element : null;
   };
-
-  /** The page-wide listeners, for as long as the devtools are mounted. */
-  const listen = () => {
-    const document = settings.document;
-    const view = document.defaultView!;
-    const onPointerMove = (event: Event) => {
-      if (on) hovered = pageTarget(event);
-    };
-    const onClick = (event: Event) => {
-      // While recording, using the page is the point: its clicks are its own.
-      if (!on || recording) return;
-      const target = pageTarget(event);
-      if (target === null) return;
-      // Selecting is not using the page: the app does not see this click.
+  const onPointerMove = (event: Event) => {
+    if (on) hovered = pageTarget(event);
+  };
+  const onClick = (event: Event) => {
+    // While recording, using the page is the point: its clicks are its own.
+    if (!on || recording) return;
+    const target = pageTarget(event);
+    if (target === null) return;
+    // Selecting is not using the page: the app does not see this click.
+    event.preventDefault();
+    event.stopPropagation();
+    selected = target;
+    tab = 'inspect';
+    panel = true;
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.altKey && event.code === 'KeyA') {
       event.preventDefault();
-      event.stopPropagation();
-      selected = target;
-      tab = 'inspect';
-      panel = true;
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey && event.code === 'KeyA') {
-        event.preventDefault();
-        if (on) turnOff();
-        else turnOn();
-        return;
-      }
-      if (!on) return;
-      // `R` records and stops, `V` selects, unless the person is typing into the page.
-      const target = event.target as Element | null;
-      const typing = target !== null && (target.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
-      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'r' || event.key === 'R')) {
-        event.preventDefault();
-        toggleRecording();
-        return;
-      }
-      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'v' || event.key === 'V')) {
-        event.preventDefault();
-        stop();
-        return;
-      }
-      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'p' || event.key === 'P')) {
-        event.preventDefault();
-        togglePanel();
-        return;
-      }
-      if (event.key !== 'Escape') return;
+      if (on) turnOff();
+      else turnOn();
+      return;
+    }
+    if (!on) return;
+    // `R` records and stops, `V` selects, `P` shows the panel, unless the person is typing.
+    const target = event.target as Element | null;
+    const typing = target !== null && (target.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
+    const plain = !typing && !event.altKey && !event.ctrlKey && !event.metaKey;
+    const key = event.key.toLowerCase();
+    if (plain && key === 'r') {
+      event.preventDefault();
+      toggleRecording();
+    } else if (plain && key === 'v') {
+      event.preventDefault();
+      stop();
+    } else if (plain && key === 'p') {
+      event.preventDefault();
+      togglePanel();
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       if (recording) stop();
       else if (selected !== null) clear();
       else turnOff();
-    };
-    const onMove = () => { frame++; };
+    }
+  };
+  const onMove = () => { frame++; };
+
+  // The page-wide listeners, for as long as the devtools are mounted (`$effect`, `docs-next/effects.md`).
+  $effect(() => {
+    const document = settings.document;
+    const view = document.defaultView!;
     const stopFollowing = settings.inspector.onCommit((application) => {
       if (application !== settings.application) onMove();
     });
@@ -226,7 +203,6 @@ export function Devtools() {
     view.addEventListener('scroll', onMove, true);
     view.addEventListener('resize', onMove);
     return () => {
-      stop();
       stopFollowing();
       document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('click', onClick, true);
@@ -234,7 +210,40 @@ export function Devtools() {
       view.removeEventListener('scroll', onMove, true);
       view.removeEventListener('resize', onMove);
     };
-  };
+  });
+
+  // While recording, the recorder runs; turning it off, or leaving, stops it.
+  $effect(() => {
+    if (!recording) return;
+    return record(recorded);
+  });
+
+  // What the last turn changed stays lit for a moment.
+  $effect(() => {
+    if (lit.length === 0) return;
+    const timer = setTimeout(() => { lit = []; }, 1500);
+    return () => clearTimeout(timer);
+  });
+
+  // While the panel is held, it follows the pointer until it is let go.
+  $effect(() => {
+    if (dragging === null) return;
+    const view = settings.document.defaultView!;
+    const { offsetX, offsetY, width } = dragging;
+    const move = (event: PointerEvent) => {
+      floating = {
+        left: Math.min(Math.max(0, event.clientX - offsetX), Math.max(0, view.innerWidth - width)),
+        top: Math.min(Math.max(0, event.clientY - offsetY), Math.max(0, view.innerHeight - 48)),
+      };
+    };
+    const release = () => { dragging = null; };
+    view.addEventListener('pointermove', move);
+    view.addEventListener('pointerup', release);
+    return () => {
+      view.removeEventListener('pointermove', move);
+      view.removeEventListener('pointerup', release);
+    };
+  });
 
   // A part the page removed is no longer there to show.
   const target = on ? present(hovered, frame) : null;
@@ -245,7 +254,7 @@ export function Devtools() {
   const selectedBox = measure(chosen, frame);
 
   return (
-    <div class="root" ref={listen}>
+    <div class="root">
       {on ? null : (
         <button class="launcher" type="button" title="Auwla Devtools (Alt A)" onClick={turnOn}>
           Devtools <span class="mono">Alt A</span>
@@ -288,7 +297,7 @@ export function Devtools() {
       {on && panel ? (
         <aside class={floating === null ? 'panel' : 'panel floating'} aria-label="Devtools panel"
           style={floating === null ? '' : `left: ${floating.left}px; top: ${floating.top}px`}>
-          <nav aria-label="Panels" title="Drag to move the panel; double-click to put it back" onPointerDown={drag} onDoubleClick={dock}>
+          <nav aria-label="Panels" title="Drag to move the panel; double-click to put it back" onPointerDown={grab} onDoubleClick={dock}>
             <button class="tab" type="button" aria-current={tab === 'inspect' ? 'page' : 'false'} onClick={() => { tab = 'inspect'; }}>Inspect</button>
             <button class="tab" type="button" aria-current={tab === 'turns' ? 'page' : 'false'} onClick={() => { tab = 'turns'; }}>
               {turns.length === 0 ? 'Turns' : `Turns ${turns.length}`}

@@ -12,6 +12,7 @@ import {
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
 import { isRefNode } from './refs';
+import { isHandle } from './handles';
 import { isBuilding, isEffectInvocation } from './build-scope';
 import { tracking, untracked } from './computation';
 
@@ -198,8 +199,9 @@ function reachableFrom(
 ): void {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) return;
   // DOM work through a mounted ref never changes that ref's binding. Its
-  // implementation fields (including a DOM shim's symbols) are not state.
-  if (isRefNode(value)) return;
+  // implementation fields (including a DOM shim's symbols) are not state. Nor are any DOM
+  // object's or the framework's own handles' (`handles.ts`).
+  if (isRefNode(value) || isHandle(value)) return;
   seen.add(value);
   if (visit(value, container, key) === false) return;
   if (value instanceof Map) Map.prototype.forEach.call(value, (item: unknown, entry: unknown) => {

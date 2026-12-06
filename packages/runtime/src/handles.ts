@@ -1,0 +1,30 @@
+/**
+ * Objects that are never an application's data, so a mutation walk (`mutation.ts`) does not look
+ * inside them: the platform's DOM objects (a node, a document, a window) and the framework's own
+ * handles, such as an application runtime (`kernel.ts`). Their fields are implementation state: a
+ * DOM shim's listener lists, a runtime's caches. Walking them made a call such as
+ * `document.addEventListener(...)` in an effect look like an edit of `document`, and a call on an
+ * object holding a runtime look like an edit of it on every run (its weak maps cannot be compared),
+ * so an effect reading that object ran again forever (the devtools, 2026-12-06).
+ */
+const marked = new WeakSet<object>();
+
+/** Mark one of the framework's own objects as a handle. */
+export function markHandle<T extends object>(value: T): T {
+  marked.add(value);
+  return value;
+}
+
+export function isHandle(value: object): boolean {
+  if (marked.has(value)) return true;
+  const target = (globalThis as { EventTarget?: abstract new () => object }).EventTarget;
+  if (typeof target === 'function' && value instanceof target) return true;
+  // A DOM from another realm or a shim (happy-dom's own window in tests): a node or a window.
+  try {
+    const candidate = value as { nodeType?: unknown; nodeName?: unknown; window?: unknown; addEventListener?: unknown };
+    if (typeof candidate.addEventListener !== 'function') return false;
+    return (typeof candidate.nodeType === 'number' && typeof candidate.nodeName === 'string') || candidate.window === value;
+  } catch {
+    return false;
+  }
+}

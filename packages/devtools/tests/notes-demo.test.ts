@@ -187,8 +187,7 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   await settle();
   expect(increment.textContent).toBe('Increment 11');
   devtools.dispose();
-  // Many steps over a compiled app in happy-dom: past the default five seconds here.
-}, 30_000);
+});
 
 /** Each recorded turn, newest first, as its lines. */
 function turns(shadow: ShadowRoot): string[][] {
