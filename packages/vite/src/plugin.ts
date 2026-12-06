@@ -23,6 +23,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
+import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
   BUILD_REPORT_FILE, DEVTOOLS_PACKAGE, buildReport, checkBudget, clearBuiltServer, compilerDevtoolsSource, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
@@ -40,6 +41,7 @@ import {
 import { registerClientStyles } from './dev-assets';
 import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
+import { openEditor, openEditorEndpoint } from './open-editor';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
 const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', DEVTOOLS_PACKAGE];
@@ -310,6 +312,25 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
     configureServer(server) {
       devServer = server;
+      api.openEditor = openEditor({
+        root: server.config.root,
+        async modules() {
+          const { client } = await built();
+          return new Set(client.ok ? Object.keys(client.authoredLengths) : []);
+        },
+        launcher() {
+          const url = server.resolvedUrls?.local[0];
+          return url === undefined ? undefined : new URL('./__open-in-editor', url);
+        },
+      });
+      const handleEditor = api.openEditor;
+      server.middlewares.use(openEditorEndpoint, async (request, response, next) => {
+        try {
+          await sendNodeResponse(await handleEditor(toWebRequest(request)), response);
+        } catch (error) {
+          next(error);
+        }
+      });
       if (serverEntry !== undefined) configureDevelopmentDelivery(server);
     },
 

@@ -198,19 +198,39 @@ function location(component: InspectedComponent): string {
   return component.line === null ? component.file : `${component.file}:${component.line}`;
 }
 
+interface EditorNotice {
+  location: string;
+  message: string;
+  vscode: string | null;
+}
+
 function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
-  // `idle`, `opening`, or why it could not open.
-  let opening = 'idle';
+  let opening = false;
+  let editorNotice = null as EditorNotice | null;
+  const notice = editorNotice?.location === (props.component === null ? null : location(props.component)) ? editorNotice : null;
   /** Ask the dev server to open the component's file at its line in the editor. */
   const openInEditor = async () => {
     const component = props.component;
-    if (component === null) return;
-    opening = 'opening';
+    if (component === null) {
+      return;
+    }
+    opening = true;
+    editorNotice = null;
+    const query = new URLSearchParams({ file: component.file });
+    if (component.line !== null) {
+      query.set('line', String(component.line));
+    }
     const view = settings.document.defaultView!;
-    const response = await view.fetch(`/__open-in-editor?file=${encodeURIComponent(location(component))}`).catch(() => null);
-    opening = response !== null && response.ok ? 'idle' : 'This dev server can\'t open files in an editor.';
+    const response = await view.fetch(`/__aw/open-in-editor?${query}`, { method: 'POST' }).catch(() => null);
+    const result = response === null ? null : await response.json().catch(() => null);
+    editorNotice = {
+      location: location(component),
+      message: typeof result?.message === 'string' ? result.message : 'This dev server could not reach the editor launcher.',
+      vscode: typeof result?.vscode === 'string' && result.vscode.startsWith('vscode://file/') ? result.vscode : null,
+    };
+    opening = false;
   };
   return (
     <aside class="panel" aria-label="Devtools panel">
@@ -232,10 +252,15 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
             {props.component === null ? null : <div class="sub mono">{location(props.component)}</div>}
           </div>
           {props.component === null ? null : (
-            <button class="open" type="button" disabled={opening === 'opening'} onClick={openInEditor}>Open in editor</button>
+            <button class="open" type="button" disabled={opening} onClick={openInEditor}>Open in editor</button>
           )}
         </div>
-        {opening === 'idle' || opening === 'opening' ? null : <div class="sub" role="status">{opening}</div>}
+        {notice === null ? null : (
+          <div class="sub editor-notice" role="status">
+            {notice.message}
+            {notice.vscode === null ? null : <a href={notice.vscode}>Open in VS Code</a>}
+          </div>
+        )}
         <section>
           <h2>Props</h2>
           <div class="card mono">

@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream';
 import { toWebRequest, sendNodeResponse } from '@auwla/adapters/node';
 import { SETUP_ERRORS } from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
+import { openEditorEndpoint } from './open-editor';
 import { developmentCookies } from './dev-cookies';
 import {
   DEVELOPMENT_RENDER_FAILURE, developmentError, isDocumentRequest, recoveryDocument, renderFailureOverlay, serverUpdateEvent,
@@ -53,6 +54,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
   let backendPort = 3000;
   let hostname = '127.0.0.1';
   let entry: string | undefined;
+  let applicationApi: FullstackPluginApi | undefined;
   let revision = 0;
   let failedBackend = false;
   /** The server program's last build error, until it builds again (`serverBuildFailed`). */
@@ -74,6 +76,7 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       const plugin = config.plugins.find(plugin => plugin.name === 'auwla');
       const api = plugin?.api as FullstackPluginApi | undefined;
       if (!api?.serverEntry) throw SETUP_ERRORS.developmentWithoutServer();
+      applicationApi = api;
       api.nativeDevelopment = true;
       api.invalidateBackend = () => { revision++; };
       api.serverBuildFailed = (error) => { buildFailure = error; };
@@ -226,6 +229,9 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     } catch (error) { await release(); throw error; }
   };
   const developmentFetch = async (request: Request, platform?: unknown): Promise<Response | undefined> => {
+    if (new URL(request.url).pathname === openEditorEndpoint && applicationApi?.openEditor !== undefined) {
+      return applicationApi.openEditor(request);
+    }
     // While the server program doesn't build, a new page shows why. Pages already open keep
     // working against the last backend that built: their requests are not documents.
     if (buildFailure !== undefined && isDocumentRequest(request)) {

@@ -35,6 +35,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #7a685e; }
 .sub { font-size: 12px; color: #7a685e; }
+.editor-notice { margin-top: 8px; }
+.editor-notice a { display: block; width: fit-content; margin-top: 4px; color: inherit; }
 .card { border: 1px solid #e4d8cc; border-radius: 9px; background: #fdfcf9; font-size: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
 .kv:last-child { border-bottom: 0; }

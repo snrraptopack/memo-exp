@@ -192,12 +192,13 @@ it('follows the page: the panel shows the props after an update, and drops a par
 it('names the line a component starts on, and asks the dev server to open it', async () => {
   const { host } = page();
   const shadow = await start();
-  const asked: string[] = [];
+  const asked: { url: string; method: string | undefined }[] = [];
   const fetch = window.fetch;
-  let answer = true;
-  (window as unknown as { fetch: unknown }).fetch = async (url: string) => {
-    asked.push(url);
-    return { ok: answer };
+  const vscode = 'vscode://file/C:/projects/demo/TodoItem.tsx:7';
+  let answer = Response.json({ message: 'Editor request sent.', vscode });
+  (window as unknown as { fetch: unknown }).fetch = async (url: string, init: RequestInit) => {
+    asked.push({ url, method: init.method });
+    return answer;
   };
   try {
     await key({ code: 'KeyA', altKey: true });
@@ -206,12 +207,16 @@ it('names the line a component starts on, and asks the dev server to open it', a
     expect(sub).toMatch(/^\.\/TodoItem\d+\.tsx:7$/);
 
     await click(shadow.querySelector('.panel .open')!);
-    expect(asked).toEqual([`/__open-in-editor?file=${encodeURIComponent(sub)}`]);
-    expect(shadow.querySelector('.panel [role="status"]')).toBeNull();
+    expect(asked).toEqual([{ url: `/__aw/open-in-editor?file=${encodeURIComponent(sub.slice(0, -2))}&line=7`, method: 'POST' }]);
+    const status = shadow.querySelector('.panel [role="status"]')!;
+    expect(status.textContent).toContain('Editor request sent.');
+    expect(status.querySelector('a')!.getAttribute('href')).toBe(vscode);
 
-    answer = false;
+    answer = new Response('<main>App HTML</main>', { headers: { 'content-type': 'text/html' } });
     await click(shadow.querySelector('.panel .open')!);
-    expect(shadow.querySelector('.panel [role="status"]')!.textContent).toContain('can\'t open files');
+    const fallback = shadow.querySelector('.panel [role="status"]')!;
+    expect(fallback.textContent).toContain('could not reach the editor launcher');
+    expect(fallback.querySelector('a')).toBeNull();
   } finally {
     (window as unknown as { fetch: unknown }).fetch = fetch;
   }

@@ -34,6 +34,8 @@ export interface FullstackPluginApi {
   cloudflareAssetsBinding?: string;
   /** Build now and write the declarations the build made (`auwla types`). */
   writeDeclarations?: () => Promise<void>;
+  /** Open an authored browser module through the development editor launcher. */
+  openEditor?: (request: Request) => Promise<Response>;
 }
 
 /** Vite serves tooling only. The native backend never delegates application requests to Vite. */
