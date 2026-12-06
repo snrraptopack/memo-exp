@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../packages/vite/dist/cli.js dev",
-    "build": "node ../packages/vite/dist/cli.js build",
-    "start": "bun dist/server.js",
-    "check": "node ../packages/vite/dist/cli.js types && tsc --runExternalCode"
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "start": "auwla start",
+    "check": "auwla types && tsc --runExternalCode"
   }
 }

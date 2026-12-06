@@ -161,6 +161,8 @@ export interface ComponentHooks {
   defined(component: Function, key: string): void;
   /** Calls `component`, or its newest definition, remembers the instance, and returns its output. */
   mount(component: Function, instance: ComponentMount): unknown;
+  /** Records the current authored sites of a native host value. */
+  host(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void;
 }
 let hooks: ComponentHooks | null = null;
 
@@ -438,6 +440,7 @@ function hostProgram(tag: string): RenderProgram {
           attributes[name] = listener(handler);
         }
         patchDomProps(element, attributes);
+        hooks?.host(element, anchor, attributes);
         content.write(children);
       };
       apply(values[0]);

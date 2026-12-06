@@ -14,6 +14,7 @@ import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
+import { siteCode } from '../../features/hot/sites';
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -616,11 +617,10 @@ function siteNote(site: Site, source: string): { kind: string; name: string; cod
   if (site.kind === 'key' || site.kind === 'ref') return null;
   // A site that never changes reads nothing worth naming; a handler is noted either way.
   if (!site.reactive && site.kind !== 'event') return null;
-  const { start, end } = site.expression as { start?: number; end?: number };
-  if (typeof start !== 'number' || typeof end !== 'number' || end > source.length || end <= start) return null;
-  const code = source.slice(start, end).replace(/\s+/g, ' ').trim();
+  const code = siteCode(site.expression, source);
+  if (code === null) return null;
   const name = site.kind === 'attribute' || site.kind === 'property' ? site.name : site.kind === 'event' ? site.event : '';
-  return { kind: site.kind, name, code: code.length > 120 ? `${code.slice(0, 119)}…` : code };
+  return { kind: site.kind, name, code };
 }
 
 function siteKey(site: Site): string {

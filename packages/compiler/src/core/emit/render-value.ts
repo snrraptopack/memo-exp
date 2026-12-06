@@ -7,7 +7,7 @@ import { expression, statement } from './quote';
 import { emitNodes } from './template';
 import { emitSites } from './sites';
 
-export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues = false) {
+export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: string) {
   const program = names.fresh('_renderProgram');
   const values = names.fresh('_values');
   const next = names.fresh('_values');
@@ -35,6 +35,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       values,
       sourceValues,
       namespace,
+      notes,
       // What the sites would rebuild field by field is the object it was given.
       owner,
       versions: new Map(),

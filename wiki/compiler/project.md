@@ -185,10 +185,14 @@ mounted component whose root nodes hold `node`, with its key, props and parent, 
 `inspectComponent(id)` describes one by its id, with its file and the line it starts on (a hot
 build calls `componentSource(key, line)` for each keyed component, after the hot runtime's import:
 `features/hot/emit.ts`; keys stay names, so an edit above a component does not change its key),
-`sitesWithin(element)` lists what each site inside an element shows and its code (a hot build has
-each component's mount call `noteSite(node, kind, name, code)` for every site that changes, and
-for every listener: `core/emit/sites.ts`, `runtime/src/site-notes.ts`),
-and `onCommit(listener)` calls back after each
+`sitesWithin(element)` lists what each site inside an element shows and its code. In a hot build,
+component mounts and stored JSX programs call `noteSite(node, kind, name, code)` for sites that
+change and for listeners (`core/emit/sites.ts`, `core/emit/render-value.ts`, `runtime/src/site-notes.ts`).
+Host elements rendered from props carry the same notes through the source presentation path on a
+symbol key. The host renderer attaches them to the element and replaces them when it reuses that
+element for different markup (`features/hot/sites.ts`, `runtime/src/components.ts`).
+The runtime's hook
+`onCommit(listener)` calls back after each
 update an application finishes, with its runtime, so the devtools re-read what they show and skip
 their own updates. Only a development build has the records.
 

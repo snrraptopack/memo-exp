@@ -15,6 +15,32 @@ export interface SiteNote {
 
 const notes = new WeakMap<Node, SiteNote[]>();
 
+/** Symbol keys travel through host props without becoming DOM attributes. */
+export const hostSiteNotes = Symbol('auwla:host-site-notes');
+
+type HostNote = readonly [kind: string, name: string, code: string];
+
+/** Host programs reuse an element across values of the same tag, so replace its notes. */
+export function updateHostSiteNotes(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void {
+  notes.delete(element);
+  notes.delete(anchor);
+
+  const entries = props[hostSiteNotes] as readonly HostNote[] | undefined;
+  if (entries === undefined) {
+    return;
+  }
+
+  for (const [kind, name, code] of entries) {
+    const node = kind === 'text' ? anchor : element;
+    let own = notes.get(node);
+    if (own === undefined) {
+      own = [];
+      notes.set(node, own);
+    }
+    own.push({ node, kind, name, code });
+  }
+}
+
 export function noteSite(node: Node, kind: string, name: string, code: string): void {
   let list = notes.get(node);
   if (list === undefined) notes.set(node, list = []);

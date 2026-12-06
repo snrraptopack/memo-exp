@@ -27,6 +27,25 @@ export function App() {
 }
 `;
 
+const FORM = `
+export function Form() {
+  let text = '';
+  const attributes = { name: 'text' };
+  const form = $forms(async () => text);
+
+  function updateText(event: InputEvent) {
+    text = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  return (
+    <form onSubmit={form.submit}>
+      <input {...attributes} value={text} onInput={updateText} />
+      <button disabled={form.pending}>{form.pending ? 'Adding…' : text}</button>
+    </form>
+  );
+}
+`;
+
 const out = join(import.meta.dir, '.out-e2e');
 let registered = false;
 
@@ -45,8 +64,10 @@ beforeAll(() => {
   };
   write(compileModules({
     './app/App.tsx': APP,
-    './app/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount(document.querySelector('#app'), App);`,
-  }, { entries: ['./app/main.ts'], hot: true, runtimePath: '@auwla/runtime' }));
+    './app/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; export const application = mount(document.querySelector('#app'), App);`,
+    './form/Form.tsx': FORM,
+    './form/main.ts': `import { mount } from '@auwla/runtime'; import { Form } from './Form'; export const application = mount(document.querySelector('#app'), Form);`,
+  }, { entries: ['./app/main.ts', './form/main.ts'], hot: true, runtimePath: '@auwla/runtime' }));
   const source = join(import.meta.dir, '../src');
   const devtools: Record<string, string> = {};
   for (const file of readdirSync(source)) devtools[`./devtools/${file}`] = readFileSync(join(source, file), 'utf8');
@@ -59,9 +80,14 @@ afterAll(async () => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
+function rows(panel: Element, title: string) {
+  const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
+  return [...section!.querySelectorAll('.kv')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
+}
+
 it('shows what a selected part of a compiled app reads, and leaves the page working', async () => {
   document.body.innerHTML = '<main id="app"></main>';
-  await import(join(out, 'app/main.ts'));
+  const { application } = await import(join(out, 'app/main.ts')) as { application: { unmount(): void } };
   const { startDevtools } = await import(join(out, 'devtools/index.ts')) as { startDevtools: () => { dispose(): void } };
   const devtools = startDevtools();
   await settle();
@@ -74,16 +100,12 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
   const panel = shadow.querySelector('.panel')!;
   expect(panel.querySelector('h1')!.textContent).toBe('App');
   expect(panel.querySelector('.sub')!.textContent).toBe('./app/App.tsx:2');
-  const rows = (title: string) => {
-    const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
-    return [...section!.querySelectorAll('.kv')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
-  };
-  expect(rows('What this part reads')).toEqual([
+  expect(rows(panel, 'What this part reads')).toEqual([
     "todo.done ? 'done' : '' | class on <li>",
     'todo.done | checked on <input>',
     'todo.text | text in <span>',
   ]);
-  expect(rows('What it listens to')).toEqual(['click on <input> | () => toggle(todo)']);
+  expect(rows(panel, 'What it listens to')).toEqual(['click on <input> | () => toggle(todo)']);
 
   // Selecting is the devtools'; toggling is the page's, with the devtools off.
   document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
@@ -92,4 +114,36 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
   await settle();
   expect(document.querySelector('li')!.className).toBe('done');
   devtools.dispose();
+  application.unmount();
+});
+
+it('shows the reads and listener on an input rendered through a form source', async () => {
+  document.body.innerHTML = '<main id="app"></main>';
+  const { application } = await import(join(out, 'form/main.ts')) as { application: { unmount(): void } };
+  const { startDevtools } = await import(join(out, 'devtools/index.ts')) as { startDevtools: () => { dispose(): void } };
+  const devtools = startDevtools();
+  const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
+  const input = document.querySelector<HTMLInputElement>('#app input')!;
+
+  try {
+    await settle();
+    document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
+    await settle();
+    input.click();
+    await settle();
+
+    const panel = shadow.querySelector('.panel')!;
+    expect(rows(panel, 'What this part reads')).toEqual(['text | value on <input>']);
+    expect(rows(panel, 'What it listens to')).toEqual(['input on <input> | updateText']);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
+    await settle();
+    input.value = 'Draft';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(document.querySelector('#app button')?.textContent).toBe('Draft');
+  } finally {
+    devtools.dispose();
+    application.unmount();
+  }
 });

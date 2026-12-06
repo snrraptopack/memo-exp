@@ -22,6 +22,9 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   Devtools tests 10 (one over a real compiled app: the app built with `hot` and the devtools,
   sharing one runtime), hot unit tests 8, runtime 274, cases 1,015, Vite adapter, HMR and editor
   tests 19.
+- Slice 4 follow-up: stored markup and forms rendered through source presentation show notes on
+  their own elements. The compiled Notes demo in Edge showed the input, Add button, note row and
+  counter entries. The browser check ran offline with stubbed server functions.
 
 ## Next
 

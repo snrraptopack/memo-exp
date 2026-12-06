@@ -13,7 +13,7 @@ import {
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
-import { notesOf, type SiteNote } from './site-notes';
+import { notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
 import { installComponentHooks, type ComponentMount } from './components';
 import { mountStore } from './mount-core';
 
@@ -316,6 +316,7 @@ export function inspectComponent(id: EntityId): InspectedComponent | null {
 }
 
 installComponentHooks({
+  host: updateHostSiteNotes,
   defined(component, key) {
     const previous = newestDefinitions.get(key);
     definitionKeys.set(component, key);

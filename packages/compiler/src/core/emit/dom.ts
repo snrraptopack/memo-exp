@@ -221,6 +221,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       replacements.set(call, expression('$$runtime.mountOnce($$key, () => $$call)', { runtime, key, call }));
     }
   });
+  const notes = options.hot === true ? module.source : undefined;
   for (const call of plan.calls) {
     if (plan.sourceFlow?.groups.includes(call)) {
       continue;
@@ -237,7 +238,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     const value = emitComponentCall(call, runtime, nested,
       plan.sourceFlow === undefined ? undefined : sourceFlow.policyOf(call),
       plan.sourceFlow === undefined ? undefined : data,
-      fn !== null && declaredWithFunction(module, tag));
+      fn !== null && declaredWithFunction(module, tag), notes);
 
     replacements.set(call, sourceFlow.suspendValue(call, sourceFlow.elementValue(call, value)));
   }
@@ -246,7 +247,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   // made by one factory, whose call reads its templates (`program-shapes.ts`).
   const programs: Statement[] = [];
   for (const value of plan.values) {
-    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined);
+    const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined, notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, emitted.replacement);
   }
@@ -271,7 +272,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
       }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads,
-      options.hot === true ? module.source : undefined);
+      notes);
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });

@@ -72,6 +72,58 @@ it('notes what each site shows, for the devtools, only in a development build', 
   expect(built).not.toContain('noteSite');
 });
 
+it('notes input bindings and handlers inside an .auwla markup value', () => {
+  const source = `export function App() {
+    let text = '';
+    function updateText(event: InputEvent) {
+      text = (event.currentTarget as HTMLInputElement).value;
+    }
+    const form = <form>
+      <input name="text" value={text} onInput=updateText />
+      <button disabled={text === ''}>"Add"</button>
+    </form>;
+    return <main>form</main>;
+  }`;
+  const modules = { './main.tsx': MAIN, './App.auwla': source };
+  const hot = compileHot(modules)['./App.auwla']!;
+
+  expect(hot).toContain('"property", "value", "text"');
+  expect(hot).toContain('"event", "input", "updateText"');
+  expect(hot).toContain(`"attribute", "disabled", "text === ''"`);
+
+  const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;
+  expect(built).not.toContain('noteSite');
+});
+
+it('carries authored sites through a form using source values', () => {
+  const source = `export function App() {
+    let text = '';
+    const form = $forms(async () => text);
+    const attrs = { name: 'text' };
+    function updateText(event: InputEvent) {
+      text = (event.currentTarget as HTMLInputElement).value;
+    }
+    return <main>
+      <form onSubmit={form.submit}>
+        <input {...attrs} placeholder="Write a note" value={text} onInput=updateText />
+        <button disabled={form.pending}>form.pending ? "Adding…" : "Add"</button>
+      </form>
+    </main>;
+  }`;
+  const modules = { './main.tsx': MAIN, './App.auwla': source };
+  const hot = compileHot(modules)['./App.auwla']!;
+
+  expect(hot).toContain('createSourceComponentValue("input"');
+  expect(hot).toContain('.hostSiteNotes');
+  expect(hot).toContain('["property", "value", "text"]');
+  expect(hot).toContain('["event", "input", "updateText"]');
+  expect(hot).toContain('["attribute", "disabled", "form.pending"]');
+  expect(hot).not.toContain('["attribute", "placeholder"');
+
+  const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;
+  expect(built).not.toContain('hostSiteNotes');
+});
+
 it('the entry, and a module exporting anything else, let the update reach their importers', () => {
   const output = compileHot({
     './main.tsx': MAIN,

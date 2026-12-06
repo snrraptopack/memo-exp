@@ -31,7 +31,9 @@ the first unchecked one.
   selected element and below it, leaving out child components' (`sitesWithin` in `hot.ts`), read
   again after each page update. A site that never changes is not listed. Shown as code, not yet
   as the runtime's live dependencies: recording (slice 5) ties a turn's writes to these sites.
-  Stored JSX values (`render-value.ts`) note nothing yet.
+  Stored JSX values (`render-value.ts`) and host values rendered through source presentation
+  attach notes to their own nodes. Selecting a field inside a live form shows that field's value
+  and listener.
 - [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the
   handler, writes, re-runs and DOM writes; changed parts lit up on the page; the timeline.
 - [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the
