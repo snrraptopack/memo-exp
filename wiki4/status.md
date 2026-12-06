@@ -97,10 +97,15 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   are taken out again; the Server tab is one timeline per action: `UPDATE addNote · changed
   notes`, then `LIVE getNotes got the new notes`; a change from another tab is its own exchange.
   Checked in headless Chrome against the demo.
-- Turns and server exchanges are listed in the order they happened, the newest at the bottom and
-  kept in view, with a line between each (the user, 2026-12-06: newest first read as if an update
-  came after its live refresh).
+- Turns and server exchanges are listed newest first again, with a line between each, and each
+  exchange's steps in the order they happened. Oldest first put the latest action at the bottom,
+  so a note just removed read as if it came last (the user, 2026-12-06). The earlier complaint,
+  an update shown after its live refresh, was about steps inside one exchange, and those stay in
+  order.
+- Slice 8, review: picking or stepping through turns outlines what each changed on the page,
+  Replay does a turn's event again on the page as it is now, Copy report copies the recording.
+  Checked in headless Chrome against the demo, including the clipboard.
 
 ## Next
 
-- Slice 8 in `plan.md`: review.
+- Slice 9 in `plan.md`: performance.

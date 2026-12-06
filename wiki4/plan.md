@@ -75,6 +75,13 @@ the first unchecked one.
   server; what the server does inside (re-running a read for each page) is left out, as the user
   asked (2026-12-06). "Simulate message" was left out
   (the user, 2026-12-06).
-- [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
+- [x] **8. Review.** Pick a turn in the Turns tab, or step with ← →, and the parts it changed are
+  outlined on the page with a tag under each, `"coun 11" → "coun 12"`. Parts it removed are
+  not on the page any more, so they are only in the list. Escape stops looking. A turn started by
+  an event that can be done for you has Replay: it does the event again on the same element, on
+  the page as it is now, and records the result as a new turn. Nothing is rewound: a recording
+  holds what changed, not the whole page, so a page "as it was" would be a guess. Copy report puts
+  the recording on the clipboard, oldest first, in the panel's words (`devtools/src/record.ts`,
+  `report`). A frozen copy of the page was proposed as an option and not built.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.
 - [ ] **10. Leaf rows.** Rows compiled as leaf rows named and inspectable like components.

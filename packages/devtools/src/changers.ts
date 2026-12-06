@@ -122,11 +122,16 @@ export function serverReadsFor(element: Element | null, _frame: number, traffic:
 }
 
 /** Use a control as a person would: click it, double-click it, submit it, or put the cursor in it. */
-export function act(changer: Changer): void {
+export function act(changer: { readonly element: Element; readonly event: string }): void {
   const view = settings.document.defaultView!;
   const element = changer.element as HTMLElement;
   if (changer.event === 'click') element.click();
   else if (changer.event === 'dblclick') element.dispatchEvent(new view.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
   else if (changer.event === 'submit' && typeof (element as HTMLFormElement).requestSubmit === 'function') (element as HTMLFormElement).requestSubmit();
   else element.focus();
+}
+
+/** Whether `act` can do it for the person: a click, a double click or a submit, not typing. */
+export function doable(event: string): boolean {
+  return DOABLE.has(event);
 }

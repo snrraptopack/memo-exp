@@ -6,7 +6,7 @@
  * such as an input's value counts too, which a DOM observer would miss. Never runs the app's code.
  */
 import type { SiteNote, SiteRead } from '@auwla/runtime/hot';
-import { listenServer, type LiveUpdate, type ServerCall } from './server';
+import { callHint, callKind, callText, listenServer, liveText, type LiveUpdate, type ServerCall } from './server';
 import { settings } from './settings';
 import { current, elementOf, named, where } from './sites';
 
@@ -34,6 +34,9 @@ export interface Turn {
   readonly id: number;
   /** `click on <button> "Increment 10"`, or that the page updated on its own. */
   readonly trigger: string;
+  /** The element whose listener the event reached, and the event, to replay it; `null` without one. */
+  readonly target: Element | null;
+  readonly event: string | null;
   /** A line saying more, for an update no event started. */
   readonly detail: string | null;
   /** From the event to the end of the update, in milliseconds; `null` without an event. */
@@ -63,6 +66,8 @@ interface Shown {
 
 interface Pending {
   trigger: string;
+  target: Element | null;
+  eventType: string | null;
   /** Whether an event the page listens to started it. */
   event: boolean;
   started: number | null;
@@ -109,7 +114,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   }
 
   const begin = (trigger: string, event: boolean, started: number | null): Pending => {
-    pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
+    pending = { trigger, target: null, eventType: null, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
     return pending;
   };
   // An update the page made on its own: a server's answer, a timer, a promise settling.
@@ -149,6 +154,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
+      target: turn.target,
+      event: turn.eventType,
       detail: turn.event ? null : turn.live.some((update) => !update.first) ? 'The server sent a new value to a live read.'
         : turn.live.length > 0 ? 'The page started following a live read, and the server sent its value.'
         : 'No click or key started it: a reply from the server, a timer or a promise.',
@@ -173,6 +180,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       if (listener === undefined) continue;
       finish();
       const turn = begin(`${event.type} on ${named(elementOf(listener))}`, true, now());
+      turn.target = elementOf(listener);
+      turn.eventType = event.type;
       // A listener that changes nothing ends its turn without an update, unless it waits for the server.
       turn.quiet = setTimeout(() => {
         if (pending === turn && turn.waiting.size === 0) finish();
@@ -241,4 +250,30 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     stopServer();
     for (const type of EVENTS) document.removeEventListener(type, onEvent, true);
   };
+}
+
+/** The recording as text to paste into an issue: oldest first, values as the page showed them. */
+export function report(turns: readonly Turn[]): string {
+  const lines = [`Auwla devtools recording: ${turns.length === 1 ? '1 turn' : `${turns.length} turns`}, oldest first`, ''];
+  [...turns].reverse().forEach((turn, index) => {
+    lines.push(`${index + 1}. ${turn.trigger}${turn.ms === null ? '' : ` (${turn.ms} ms)`}`);
+    if (turn.detail !== null) lines.push(`   ${turn.detail}`);
+    // The same words as the panel: the kind of server function, its call, why it may leave the page stale.
+    for (const call of turn.server) {
+      const hint = callHint(call);
+      lines.push(`   - ${callKind(call, turn.live)}: ${callText(call)}${call.updates.length === 0 ? '' : `, changed ${call.updates.join(', ')}`}${hint === null ? '' : ` (${hint})`}`);
+    }
+    for (const update of turn.live) lines.push(`   - live: ${liveText(update)}`);
+    for (const entry of turn.changed) {
+      lines.push(`   - ${entry.kind === '' ? 'changed' : entry.kind}: ${entry.name}${entry.from.length === 0 ? '' : ` ← ${entry.from.join(', ')}`} (${entry.component})`);
+    }
+    if (turn.reran.length > 0) lines.push(`   - ran: ${turn.reran.join(', ')}`);
+    for (const change of turn.changes) {
+      const values = change.kind === 'added' ? `added ${change.after}` : change.kind === 'removed' ? `removed (was ${change.before})` : `${change.before} → ${change.after}`;
+      lines.push(`   - page: ${change.where} (${change.reads}): ${values}`);
+    }
+    if (turn.changes.length === 0) lines.push('   - page: nothing changed');
+    lines.push('');
+  });
+  return lines.join('\n');
 }

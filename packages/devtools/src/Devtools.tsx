@@ -11,8 +11,8 @@
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
-import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
-import { record, type Change, type Turn } from './record';
+import { act, changersOf, doable, serverReadsFor, type Changer, type ServerRead } from './changers';
+import { record, report, type Change, type Turn } from './record';
 import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerEvent } from './server';
 import { settings } from './settings';
 
@@ -60,6 +60,11 @@ function place(box: Box | null): string {
     : `display: block; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
 }
 
+/** A tag under a changed part, saying what the turn changed there. */
+function label(box: Box | null): string {
+  return box === null ? 'display: none' : `display: block; left: ${Math.max(0, box.left)}px; top: ${box.top + box.height + 4}px`;
+}
+
 /** A numbered mark at the top right of a control. */
 function pin(box: Box | null): string {
   return box === null ? 'display: none' : `display: flex; left: ${Math.max(0, box.left + box.width - 10)}px; top: ${Math.max(0, box.top - 10)}px`;
@@ -105,7 +110,10 @@ export function Devtools() {
   let floating = null as { left: number; top: number } | null;
   let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
   // Asking the person to act (slice 6): the control "Do it for me" uses once the recorder listens.
-  let action = null as Changer | null;
+  let action = null as { readonly element: Element; readonly event: string } | null;
+  // Review (slice 8): the turn being looked at, its changes shown on the page; what copying said.
+  let reviewing = null as number | null;
+  let copied = null as string | null;
 
   const stop = () => { recording = false; };
   const startRecording = () => {
@@ -137,6 +145,33 @@ export function Devtools() {
   const clearTurns = () => {
     turns = [];
     lit = [];
+    reviewing = null;
+    copied = null;
+  };
+  /** Look at a turn: its changes are shown on the page. Again, or `null`, stops looking. */
+  const review = (id: number | null) => { reviewing = id === reviewing ? null : id; };
+  /** Step to the turn before (`-1`) or after (`1`) the one looked at, in the order they happened. */
+  const step = (by: number) => {
+    if (turns.length === 0) return;
+    const order = [...turns].reverse();
+    const at = order.findIndex((turn) => turn.id === reviewing);
+    const next = at === -1 ? (by < 0 ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + by));
+    reviewing = order[next]!.id;
+  };
+  /** Do a turn's event again, on the page as it is now, and record what it does. */
+  const replay = (turn: Turn) => {
+    if (turn.target === null || turn.event === null || !turn.target.isConnected) return;
+    action = { element: turn.target, event: turn.event };
+    recording = true;
+  };
+  const copy = async () => {
+    const view = settings.document.defaultView!;
+    try {
+      await view.navigator.clipboard.writeText(report(turns));
+      copied = 'Copied: paste it into an issue or a message.';
+    } catch {
+      copied = 'The browser did not allow copying here.';
+    }
   };
   /** Hold the panel by its tabs bar, where the pointer is on it; a double click puts it back. */
   const grab = (event: PointerEvent) => {
@@ -195,9 +230,13 @@ export function Devtools() {
     } else if (plain && key === 'p') {
       event.preventDefault();
       togglePanel();
+    } else if (plain && panel && tab === 'turns' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      step(event.key === 'ArrowLeft' ? -1 : 1);
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      if (recording) stop();
+      if (reviewing !== null) reviewing = null;
+      else if (recording) stop();
       else if (selected !== null) clear();
       else turnOff();
     }
@@ -288,6 +327,9 @@ export function Devtools() {
   // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
   // the new values, and the Turns tab counts each turn (the selection used to be dropped).
   const askToRecord = () => { recording = true; };
+  // The turn being looked at, and its changes still on the page.
+  const reviewed = turns.find((turn) => turn.id === reviewing) ?? null;
+  const shown = reviewed === null ? [] : reviewed.changes.filter((change) => present(change.element, frame) !== null);
   const doIt = (changer: Changer) => {
     action = changer;
     recording = true;
@@ -306,6 +348,8 @@ export function Devtools() {
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
+          {shown.map((change) => <div class="box review" style={place(measure(present(change.element, frame), frame))}></div>)}
+          {shown.map((change) => <div class="review-tag" style={label(measure(present(change.element, frame), frame))}>{values(change)}</div>)}
           {changers.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
@@ -347,7 +391,8 @@ export function Devtools() {
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
           {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
-            : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} onClear={clearTurns} />
+            : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} reviewing={reviewing} copied={copied}
+              onClear={clearTurns} onReview={review} onStep={step} onReplay={replay} onCopy={copy} />
             : chosen !== null && selectedBox !== null ? (
               <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
                 onAct={doIt} onRecord={askToRecord} />
@@ -557,29 +602,63 @@ function values(change: Change): string {
   return `${change.before} → ${change.after}`;
 }
 
-/** The recorded turns, in order: each its event, and below it, in order, what followed. */
-function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; onClear: () => void }) {
-  // In the order they happened, the newest at the bottom, kept in view as turns come.
-  const inOrder = [...props.turns].reverse();
+/**
+ * The recorded turns, newest first: each its event, and below it, in order, what followed. A turn
+ * can be looked at (its changes shown on the page; ← → step through them), done again on the page
+ * as it is now, and the whole recording copied as a report.
+ */
+function Turns(props: {
+  turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; reviewing: number | null; copied: string | null;
+  onClear: () => void; onReview: (id: number | null) => void; onStep: (by: number) => void; onReplay: (turn: Turn) => void; onCopy: () => void;
+}) {
   let body = undefined as HTMLDivElement | undefined;
+  // A new turn comes at the top: keep it in view.
   $effect(() => {
-    if (body !== undefined && inOrder.length > 0) body.scrollTop = body.scrollHeight;
+    if (body !== undefined && props.turns.length > 0) body.scrollTop = 0;
   });
+  // The turn being looked at is kept in view as ← → step through the list.
+  $effect(() => {
+    if (body !== undefined && props.reviewing !== null) body.querySelector('.turn.reviewed')?.scrollIntoView({ block: 'nearest' });
+  });
+  const order = [...props.turns].reverse();
+  const at = order.findIndex((turn) => turn.id === props.reviewing);
   return (
     <div class="body" ref={body}>
       {props.turns.length === 0 ? (
         <div class="empty">{props.recording ? 'Use the page: each change it makes is listed here.' : 'Press Record (R), then use the page.'}</div>
       ) : (
-        <div class="turns-head">
-          <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns · newest at the bottom`}</span>
-          <button class="clear" type="button" onClick={props.onClear}>Clear</button>
+        <div class="review-bar">
+          <div class="turns-head">
+            <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns · newest at the top`}</span>
+            <span class="head-actions">
+              <button class="clear" type="button" onClick={props.onCopy}>Copy report</button>
+              <button class="clear" type="button" onClick={props.onClear}>Clear</button>
+            </span>
+          </div>
+          {props.copied === null ? null : <div class="sub">{props.copied}</div>}
+          <div class="stepper">
+            <button class="clear" type="button" aria-label="Turn before" onClick={() => props.onStep(-1)}>←</button>
+            <span class="track">
+              {order.map((turn, index) => (
+                <button class={turn.id === props.reviewing ? 'tick here' : 'tick'} type="button" title={turn.trigger}
+                  aria-label={`Turn ${index + 1}: ${turn.trigger}`} onClick={() => props.onReview(turn.id)}></button>
+              ))}
+            </span>
+            <button class="clear" type="button" aria-label="Turn after" onClick={() => props.onStep(1)}>→</button>
+          </div>
+          <div class="sub">{at === -1 ? 'Pick a turn, or use ← →, to see what it changed on the page.' : `Turn ${at + 1} of ${order.length}: its changes are shown on the page.`}</div>
         </div>
       )}
-      {inOrder.map((turn) => (
-        <section class="turn">
+      {props.turns.map((turn) => (
+        <section class={turn.id === props.reviewing ? 'turn reviewed' : 'turn'}>
           <div class="turn-head">
-            <span class="trigger">{turn.trigger}</span>
-            {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
+            <button class="trigger" type="button" title="Show what it changed on the page" onClick={() => props.onReview(turn.id)}>{turn.trigger}</button>
+            <span class="head-actions">
+              {turn.target !== null && turn.event !== null && doable(turn.event) ? (
+                <button class="clear" type="button" title="Do it again, on the page as it is now" onClick={() => props.onReplay(turn)}>Replay</button>
+              ) : null}
+              {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
+            </span>
           </div>
           {turn.detail === null ? null : <div class="sub detail">{turn.detail}</div>}
           <ol class="timeline">
@@ -633,16 +712,16 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
 }
 
 /**
- * What happened with the server, in order: one exchange per action, each a short timeline. An
+ * What happened with the server, newest first: one exchange per action, each a short timeline. An
  * update, then the live reads it refreshed; a live read loading, or refreshed from another page or
  * the server itself; a plain call. What the server does inside is left out.
  */
 function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
-  // In the order they happened, the newest at the bottom, kept in view as exchanges come.
-  const list = exchanges(props.traffic).reverse();
+  // Newest first, each exchange's steps in the order they happened; a new one is kept in view.
+  const list = exchanges(props.traffic);
   let body = undefined as HTMLDivElement | undefined;
   $effect(() => {
-    if (body !== undefined && list.length > 0) body.scrollTop = body.scrollHeight;
+    if (body !== undefined && list.length > 0) body.scrollTop = 0;
   });
   return (
     <div class="body" ref={body}>
@@ -650,7 +729,7 @@ function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void })
         <div class="empty">Nothing yet. Updates, live reads and calls to server functions show here.</div>
       ) : (
         <div class="turns-head">
-          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges · newest at the bottom`}</span>
+          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges · newest at the top`}</span>
           <button class="clear" type="button" onClick={props.onClear}>Clear</button>
         </div>
       )}

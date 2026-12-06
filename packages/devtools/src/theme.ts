@@ -45,6 +45,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .kind { flex: none; padding: 0 6px; border-radius: 5px; background: #f1e7dc; color: #7a4a30; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .from { color: #7a685e; }
 .turn + .turn { padding-top: 14px; border-top: 1px solid #e4d8cc; }
+.head-actions { display: flex; align-items: center; gap: 6px; }
+.review-bar { position: sticky; top: -16px; z-index: 1; margin: -16px -16px 0; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 6px; background: #faf8f4; border-bottom: 1px solid #e4d8cc; }
+.turn.reviewed { scroll-margin-top: 130px; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper .track { flex: 1; display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; padding: 4px 0; }
+.tick { flex: none; width: 10px; height: 18px; padding: 0; border: 0; border-radius: 3px; background: #e4d8cc; }
+.tick.here { background: #a43812; }
+.turn .trigger { padding: 0; border: 0; background: transparent; font-weight: 600; text-align: left; }
+.turn.reviewed { border-left: 3px solid #a43812; padding-left: 8px; }
+.box.review { border: 2px solid #2f6db3; background: rgb(47 109 179 / .1); border-radius: 3px; }
+.review-tag { position: fixed; display: none; padding: 2px 8px; border-radius: 6px; background: #2f6db3; color: #fff; font: 500 11px "Geist Mono", ui-monospace, monospace; white-space: nowrap; }
 .turns-head { display: flex; justify-content: space-between; align-items: center; }
 .clear { height: 26px; padding: 0 10px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; }
 .timeline { margin: 0; padding: 0 0 0 4px; list-style: none; }
@@ -106,6 +117,9 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .panel nav .tab[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
   .turn .line, .turn .change, .chip, .panel.floating, .step, .clear { border-color: #33291f; }
   .kind { background: #33291f; color: #f2b18f; }
+  .tick { background: #33291f; }
+  .review-bar { background: #1e1814; border-color: #33291f; }
+  .tick.here { background: #f2895c; }
   .changer, .turn + .turn { border-color: #33291f; }
   .hint { color: #e8b04a; }
   .do { background: #241d18; border-color: #33291f; color: #f3ece3; }

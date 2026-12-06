@@ -184,17 +184,51 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
     ],
   ]);
 
+  // Slice 8: review. A turn's changes are shown on the page; ← → step through the turns.
+  const trigger = (text: string) => [...shadow.querySelectorAll('.turn .trigger')].find((button) => button.textContent === text) as HTMLElement;
+  trigger('click on <button> "Increment 10"').click();
+  await settle();
+  const tags = () => [...shadow.querySelectorAll('.review-tag')].map((tag) => tag.textContent);
+  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Turn 1 of 4: its changes are shown on the page.');
+  expect(tags().sort()).toEqual(['"Increment 10" → "Increment 11"', '"coun 10" → "coun 11"', '"double 30" → "double 33"']);
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
+  await settle();
+  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Turn 2 of 4');
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+  await settle();
+  expect(tags()).toEqual([]);
+
+  // Replay does the turn's event again, on the page as it is now: Increment goes to 12.
+  const incrementTurn = [...shadow.querySelectorAll('.turn')].find((turn) => turn.querySelector('.trigger')!.textContent === 'click on <button> "Increment 10"')!;
+  (incrementTurn.querySelector('.head-actions .clear') as HTMLElement).click();
+  await settle();
+  await settle();
+  expect(increment.textContent).toBe('Increment 12');
+  expect(turns(shadow)[0]![0]).toBe('click on <button> "Increment 11"');
+
+  // Copy report puts the recording, oldest first, on the clipboard.
+  let copiedText = '';
+  Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copiedText = text; } } });
+  ([...shadow.querySelectorAll('.head-actions .clear')].find((button) => button.textContent === 'Copy report') as HTMLElement).click();
+  await settle();
+  const reported = copiedText.split('\n');
+  expect(reported.slice(0, 2)).toEqual(['Auwla devtools recording: 5 turns, oldest first', '']);
+  expect(reported[2]).toMatch(/^1\. click on <button> "Increment 10" \([\d.]+ ms\)$/);
+  expect(copiedText).toContain('   - state: count (Notes)');
+  expect(copiedText).toContain('   - page: text of <p> (count): "coun 10" → "coun 11"');
+  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Copied: paste it into an issue or a message.');
+
   // Stopping keeps the turns; clicks select again.
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
   await settle();
-  expect(turns(shadow).length).toBe(4);
+  expect(turns(shadow).length).toBe(5);
   increment.click();
   await settle();
-  expect(increment.textContent).toBe('Increment 11');
+  expect(increment.textContent).toBe('Increment 12');
   // Clear, in the Turns tab (the click selected the button, which showed Inspect), empties the list.
   ([...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement).click();
   await settle();
-  (shadow.querySelector('.panel .clear') as HTMLElement).click();
+  ([...shadow.querySelectorAll('.panel .clear')].find((button) => button.textContent === 'Clear') as HTMLElement).click();
   await settle();
   expect(turns(shadow)).toEqual([]);
   expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Press Record (R), then use the page.');
@@ -202,25 +236,25 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   // Slice 6: what can change a part, marked on the page, and "Do it for me".
   const changers = () => [...shadow.querySelectorAll('.changer')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
   panel = await select(document.querySelectorAll('p')[1]!);
-  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 33"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
+  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 36"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
   panel = await select(document.querySelector('p')!);
-  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
+  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
   expect(shadow.querySelectorAll('.mark').length).toBe(1);
   (shadow.querySelector('.changer .do') as HTMLElement).click();
   await settle();
   await settle();
-  expect(increment.textContent).toBe('Increment 12');
+  expect(increment.textContent).toBe('Increment 13');
   expect(shadow.querySelector('.tip')!.textContent).toContain('Recording: use a marked control');
   // The selection stays selected and Inspect stays open, with the new value (the user, 2026-12-06).
   expect(shadow.querySelector('.box.selected')!.getAttribute('style')).not.toContain('display: none');
-  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 12"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
+  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 13"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 13"onclick · changes count | Do it for me']);
   const turnsTab = [...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement;
   expect(turnsTab.textContent).toBe('Turns 1');
   turnsTab.click();
   await settle();
-  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 11"', 'state count in Notes']);
+  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 12"', 'state count in Notes']);
   // The mark stays as long as the part is selected, recording or not.
   expect(shadow.querySelectorAll('.mark').length).toBe(1);
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
@@ -239,9 +273,9 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   devtools.dispose();
 });
 
-/** Each recorded turn, newest first (the panel lists them in order, newest at the bottom). */
+/** Each recorded turn, newest first, as the panel lists them. */
 function turns(shadow: ShadowRoot): string[][] {
-  return [...shadow.querySelectorAll('.turn')].reverse().map((turn) => [
+  return [...shadow.querySelectorAll('.turn')].map((turn) => [
     turn.querySelector('.trigger')!.textContent!,
     ...[...turn.querySelectorAll('.detail')].map((line) => line.textContent!),
     ...[...turn.querySelectorAll('.step')].map((step) => {
