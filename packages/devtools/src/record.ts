@@ -5,7 +5,7 @@
  * page shows differently: every noted site is read before and after (`sites.ts`), so a property
  * such as an input's value counts too, which a DOM observer would miss. Never runs the app's code.
  */
-import type { SiteNote } from '@auwla/runtime/hot';
+import type { SiteNote, SiteRead } from '@auwla/runtime/hot';
 import { settings } from './settings';
 import { current, elementOf, named, where } from './sites';
 
@@ -21,6 +21,14 @@ export interface Change {
   readonly element: Element | null;
 }
 
+export interface Changed {
+  readonly name: string;
+  readonly component: string;
+  /** `state`, `derived`, `prop` or `source`, as the compiler noted it where the page reads it. */
+  readonly kind: string;
+  readonly from: readonly string[];
+}
+
 export interface Turn {
   readonly id: number;
   /** `click on <button> "Increment 10"`, or that the page updated on its own. */
@@ -29,8 +37,8 @@ export interface Turn {
   readonly detail: string | null;
   /** From the event to the end of the update, in milliseconds; `null` without an event. */
   readonly ms: number | null;
-  /** State that changed: `count` in `App`. */
-  readonly changed: readonly { readonly name: string; readonly component: string }[];
+  /** State that changed: `count` (state) in `App`; `double` (derived, from `count`). */
+  readonly changed: readonly Changed[];
   /** Components that ran again. */
   readonly reran: readonly string[];
   readonly changes: readonly Change[];
@@ -65,6 +73,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   const now = () => document.defaultView?.performance.now() ?? Date.now();
   let turns = 0;
   let pending: Pending | null = null;
+  // What each name the page reads is (`count`: state; `double`: derived from `count`).
+  const kinds = new Map<string, SiteRead>();
   let shown = read();
 
   /**
@@ -76,6 +86,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     const values = new Map<Node, Map<string, Shown>>();
     for (const note of inspector.sitesUnder(document.body)) {
       if (note.kind === 'event') continue;
+      for (const read of note.reads) if (read.kind !== '') kinds.set(read.name.split('.')[0]!, read);
       let sites = values.get(note.node);
       if (sites === undefined) values.set(note.node, sites = new Map());
       sites.set(`${note.kind}:${note.name}`, { note, where: where(note), value: current(note) });
@@ -98,7 +109,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     if (turn.quiet !== null) clearTimeout(turn.quiet);
     const after = read();
     const changes: Change[] = [];
-    const label = (note: SiteNote) => note.reads.length === 0 ? note.code : note.reads.join(', ');
+    const label = (note: SiteNote) => note.reads.length === 0 ? note.code : note.reads.map((read) => read.name).join(', ');
     for (const [node, sites] of after) {
       for (const [site, now] of sites) {
         const before = shown.get(node)?.get(site);
@@ -124,7 +135,10 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       trigger: turn.trigger,
       detail: turn.event ? null : 'No click or key started it: a reply from the server, a timer or a promise.',
       ms: turn.started === null ? null : Math.round((now() - turn.started) * 10) / 10,
-      changed: turn.changed,
+      // State first, then what was derived from it.
+      changed: turn.changed
+        .map((entry) => ({ ...entry, kind: kinds.get(entry.name)?.kind ?? '', from: kinds.get(entry.name)?.from ?? [] }))
+        .sort((left, right) => Number(left.kind === 'derived') - Number(right.kind === 'derived')),
       reran: turn.reran,
       changes,
     });

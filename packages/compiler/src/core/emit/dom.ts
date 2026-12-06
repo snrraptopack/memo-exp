@@ -6,6 +6,7 @@ import type { CompileModulesOptions } from '../../options';
 import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
 import type { BindingNode } from '../graph';
+import { bindingKinds, type SiteNotes } from './site-notes';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names } from './names';
@@ -222,7 +223,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       replacements.set(call, expression('$$runtime.mountOnce($$key, () => $$call)', { runtime, key, call }));
     }
   });
-  const notes = options.hot === true ? module.source : undefined;
+  const notes = options.hot === true ? { source: module.source, kinds: bindingKinds(plan) } : undefined;
   for (const call of plan.calls) {
     if (plan.sourceFlow?.groups.includes(call)) {
       continue;
@@ -361,7 +362,7 @@ function emitComponent(
   /** The module's lazy route components, by local name (`route-runs.ts`). */
   routeReads?: RouteReads,
   /** In a development build, the module's text: each site notes what it shows (`SitesContext.notes`). */
-  notes?: string,
+  notes?: SiteNotes,
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');

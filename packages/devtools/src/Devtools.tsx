@@ -124,6 +124,10 @@ export function Devtools() {
     panel = false;
   };
   const togglePanel = () => { panel = !panel; };
+  const clearTurns = () => {
+    turns = [];
+    lit = [];
+  };
   /** Hold the panel by its tabs bar, where the pointer is on it; a double click puts it back. */
   const grab = (event: PointerEvent) => {
     if ((event.target as Element).closest('button') !== null) return;
@@ -304,7 +308,7 @@ export function Devtools() {
             </button>
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
-          {tab === 'turns' ? <Turns turns={turns} recording={recording} />
+          {tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
             : chosen !== null && selectedBox !== null ? <Inspect element={chosen} component={selectedComponent} box={selectedBox} />
             : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
         </aside>
@@ -325,7 +329,7 @@ interface EditorNotice {
 }
 
 interface Target { readonly where: string; readonly now: string; readonly code: string }
-interface Read { readonly name: string; readonly targets: readonly Target[] }
+interface Read { readonly name: string; readonly kind: string; readonly from: readonly string[]; readonly targets: readonly Target[] }
 interface Listen { readonly on: string; readonly events: readonly string[] }
 
 /**
@@ -333,17 +337,17 @@ interface Listen { readonly on: string; readonly events: readonly string[] }
  * and what is there now. A site whose reads were not noted is listed by its code.
  */
 function readsIn(notes: readonly SiteNote[]): Read[] {
-  const byName = new Map<string, Target[]>();
+  const byName = new Map<string, Read & { targets: Target[] }>();
   for (const note of notes) {
     if (note.kind === 'event') continue;
     const target = { where: where(note), now: current(note), code: note.code };
-    for (const name of note.reads.length === 0 ? [note.code] : note.reads) {
-      const targets = byName.get(name) ?? [];
-      if (!targets.some((other) => other.where === target.where && other.code === target.code)) targets.push(target);
-      byName.set(name, targets);
+    for (const read of note.reads.length === 0 ? [{ name: note.code, kind: '', from: [] as readonly string[] }] : note.reads) {
+      let entry = byName.get(read.name);
+      if (entry === undefined) byName.set(read.name, entry = { name: read.name, kind: read.kind, from: read.from, targets: [] });
+      if (!entry.targets.some((other) => other.where === target.where && other.code === target.code)) entry.targets.push(target);
     }
   }
-  return [...byName].map(([name, targets]) => ({ name, targets }));
+  return [...byName.values()];
 }
 
 /** The elements that listen, each with the events it listens to (not the code a listener runs). */
@@ -428,7 +432,11 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
           <div class="card">
             {reads.length === 0 ? <div class="empty">Nothing here changes with state</div> : reads.map((read) => (
               <div class="read">
-                <div class="mono name">{read.name}</div>
+                <div class="name-line">
+                  {read.kind === '' ? null : <span class="kind">{read.kind}</span>}
+                  <span class="mono name">{read.name}</span>
+                  {read.from.length === 0 ? null : <span class="mono from">{`← ${read.from.join(', ')}`}</span>}
+                </div>
                 {read.targets.map((target) => (
                   <div class="target" title={target.code}>
                     <span>{`→ ${target.where}`}</span>
@@ -446,7 +454,7 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
               {listens.map((listen) => (
                 <div class="read">
                   <div>{listen.on}</div>
-                  <div class="target"><span class="events">{listen.events.map((name) => <span class="chip mono">{name}</span>)}</span></div>
+                  <div class="target"><span class="mono events">{`events: [${listen.events.map((name) => `on${name}`).join(', ')}]`}</span></div>
                 </div>
               ))}
             </div>
@@ -476,37 +484,53 @@ function values(change: Change): string {
   return `${change.before} → ${change.after}`;
 }
 
-/** The recorded turns, newest first: what started each, what changed, what ran, what the page shows. */
-function Turns(props: { turns: readonly Turn[]; recording: boolean }) {
+/** The recorded turns, newest first: the event on top, and below it, in order, what followed. */
+function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () => void }) {
   return (
     <div class="body">
       {props.turns.length === 0 ? (
         <div class="empty">{props.recording ? 'Use the page: each change it makes is listed here.' : 'Press Record (R), then use the page.'}</div>
-      ) : props.turns.map((turn) => (
+      ) : (
+        <div class="turns-head">
+          <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns`}</span>
+          <button class="clear" type="button" onClick={props.onClear}>Clear</button>
+        </div>
+      )}
+      {props.turns.map((turn) => (
         <section class="turn">
           <div class="turn-head">
             <span class="trigger">{turn.trigger}</span>
             {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
           </div>
           {turn.detail === null ? null : <div class="sub detail">{turn.detail}</div>}
-          <div class="card">
-            <div class="line">
-              <span class="label">State</span>
-              <span class="mono">{turn.changed.length === 0 ? 'nothing changed' : turn.changed.map((entry) => `${entry.name} (${entry.component})`).join(', ')}</span>
-            </div>
-            <div class="line">
-              <span class="label">Ran again</span>
-              <span>{turn.reran.length === 0 ? 'nothing' : turn.reran.join(', ')}</span>
-            </div>
-            {turn.changes.length === 0 ? (
-              <div class="line"><span class="label">Page</span><span>nothing changed</span></div>
-            ) : turn.changes.map((change) => (
-              <div class="change">
-                <div><span class="mono name">{change.reads}</span>{` → ${change.where}`}</div>
-                <div class="mono values">{values(change)}</div>
-              </div>
+          <ol class="timeline">
+            {turn.changed.map((entry) => (
+              <li class="step">
+                <span class="kind">{entry.kind === '' ? 'changed' : entry.kind}</span>
+                <span class="what">
+                  <span>
+                    <span class="mono name">{entry.name}</span>
+                    {entry.from.length === 0 ? null : <span class="mono from">{` ← ${entry.from.join(', ')}`}</span>}
+                    <span class="sub">{` in ${entry.component}`}</span>
+                  </span>
+                </span>
+              </li>
             ))}
-          </div>
+            {turn.reran.length === 0 ? null : (
+              <li class="step"><span class="kind">ran</span><span class="what">{turn.reran.join(', ')}</span></li>
+            )}
+            {turn.changes.length === 0 ? (
+              <li class="step"><span class="kind">page</span><span class="what">nothing changed</span></li>
+            ) : turn.changes.map((change) => (
+              <li class="step">
+                <span class="kind">page</span>
+                <span class="what">
+                  <span>{`${change.where} `}<span class="mono name">{change.reads}</span></span>
+                  <span class="mono values">{values(change)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </section>
       ))}
     </div>

@@ -9,8 +9,8 @@ export interface SiteNote {
   readonly kind: string;
   readonly name: string;
   readonly code: string;
-  /** What its code reads, by name: `form.pending`, `todo.text` (none for a listener). */
-  readonly reads: readonly string[];
+  /** What its code reads, by name (`form.pending`), with what each is (none for a listener). */
+  readonly reads: readonly SiteRead[];
   /** The node it writes: the element, or the text or comment node marking its place. */
   readonly node: Node;
 }
@@ -20,7 +20,26 @@ const notes = new WeakMap<Node, SiteNote[]>();
 /** Symbol keys travel through host props without becoming DOM attributes. */
 export const hostSiteNotes = Symbol('auwla:host-site-notes');
 
-type HostNote = readonly [kind: string, name: string, code: string, reads?: readonly string[]];
+/**
+ * A name a site reads: `count` is `state`; `double` is `derived` from `count`; `form.pending` is a
+ * data `source`'s; a `prop`. The kind is empty where the compiler could not tell.
+ */
+export interface SiteRead {
+  readonly name: string;
+  readonly kind: string;
+  readonly from: readonly string[];
+}
+
+/** As the compiler writes a read: `["double", "derived", "count"]`, or the name alone. */
+type NotedRead = string | readonly string[];
+
+function readOf(noted: NotedRead): SiteRead {
+  if (typeof noted === 'string') return { name: noted, kind: '', from: [] };
+  const [name = '', kind = '', ...from] = noted;
+  return { name, kind, from };
+}
+
+type HostNote = readonly [kind: string, name: string, code: string, reads?: readonly NotedRead[]];
 
 /** Host programs reuse an element across values of the same tag, so replace its notes. */
 export function updateHostSiteNotes(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void {
@@ -39,16 +58,16 @@ export function updateHostSiteNotes(element: Element, anchor: Text, props: Recor
       own = [];
       notes.set(node, own);
     }
-    own.push({ node, kind, name, code, reads });
+    own.push({ node, kind, name, code, reads: reads.map(readOf) });
   }
 }
 
-export function noteSite(node: Node, kind: string, name: string, code: string, reads: readonly string[] = []): void {
+export function noteSite(node: Node, kind: string, name: string, code: string, reads: readonly NotedRead[] = []): void {
   let list = notes.get(node);
   if (list === undefined) notes.set(node, list = []);
   // A node mounted again keeps one note per thing it writes.
   if (list.some((note) => note.kind === kind && note.name === name)) return;
-  list.push({ kind, name, code, reads, node });
+  list.push({ kind, name, code, reads: reads.map(readOf), node });
 }
 
 /** The sites noted on `node` itself. */

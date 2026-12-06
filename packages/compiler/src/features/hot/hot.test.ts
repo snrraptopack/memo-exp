@@ -66,11 +66,12 @@ it('notes what each site shows, for the devtools, only in a development build', 
   }`;
   const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
   expect(hot).toContain(`.noteSite(`);
-  // Each with what it reads by name, which the devtools list it under; a listener reads none.
-  expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''", ["done"]`);
-  expect(hot).toContain(`"property", "checked", "done", ["done"]`);
+  // Each with what it reads by name and what that is (state here), which the devtools list it
+  // under; a listener reads none.
+  expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''", [["done", "state"]]`);
+  expect(hot).toContain(`"property", "checked", "done", [["done", "state"]]`);
   expect(hot).toContain(`"event", "click", "() => { done = !done; }", []`);
-  expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'", ["done"]`);
+  expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'", [["done", "state"]]`);
   const built = compileModules({ './main.tsx': MAIN, './App.tsx': source }, { entries: ['./main.tsx'] })['./App.tsx']!;
   expect(built).not.toContain('noteSite');
 });
@@ -100,12 +101,25 @@ it('leaves markup out of what a part reads, and the scoping attributes out of th
     return <main>{button}<p>{\`coun \${count}\`}</p></main>;
   }`;
   const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
-  expect(hot).toContain('"text", "", "`Increment ${count}`", ["count"]');
-  expect(hot).toContain('"text", "", "`coun ${count}`", ["count"]');
+  expect(hot).toContain('"text", "", "`Increment ${count}`", [["count", "state"]]');
+  expect(hot).toContain('"text", "", "`coun ${count}`", [["count", "state"]]');
   expect(hot).not.toMatch(/noteSite\([^)]*"<button/);
   expect(readableCode('<p class="a" data-aw-s-1hami12-o6kzqc="">{x}</p>')).toBe('<p class="a">{x}</p>');
   expect(readableCode('(form.pending)')).toBe('form.pending');
   expect(readableCode('(a) + (b)')).toBe('(a) + (b)');
+});
+
+it('notes what each name read is: state, derived and what from, a data source and its call', () => {
+  const source = `export function App(props) {
+    let count = 1;
+    const double = count * 2;
+    const form = $forms(async () => count);
+    return <main><p onClick={() => count++}>{double}</p><p>{props.title}</p><button disabled={form.pending}>"Add"</button></main>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
+  expect(hot).toContain('[["double", "derived", "count"]]');
+  expect(hot).toContain('[["props.title", "prop"]]');
+  expect(hot).toContain('[["form.pending", "source", "$forms"]]');
 });
 
 it('tells the runtime which state changed, for recording, only in a development build', () => {
@@ -136,9 +150,9 @@ it('notes input bindings and handlers inside an .auwla markup value', () => {
   const modules = { './main.tsx': MAIN, './App.auwla': source };
   const hot = compileHot(modules)['./App.auwla']!;
 
-  expect(hot).toContain('"property", "value", "text", ["text"]');
+  expect(hot).toContain('"property", "value", "text", [["text", "state"]]');
   expect(hot).toContain('"event", "input", "updateText", []');
-  expect(hot).toContain(`"attribute", "disabled", "text === ''", ["text"]`);
+  expect(hot).toContain(`"attribute", "disabled", "text === ''", [["text", "state"]]`);
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;
   expect(built).not.toContain('noteSite');
@@ -165,9 +179,9 @@ it('carries authored sites through a form using source values', () => {
   expect(hot).toContain('createSourceComponentValue("input"');
   expect(hot).toContain('.hostSiteNotes');
   // Each with what it reads by name; a listener reads none.
-  expect(hot).toContain('["property", "value", "text", ["text"]]');
+  expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
   expect(hot).toContain('["event", "input", "updateText", []]');
-  expect(hot).toContain('["attribute", "disabled", "form.pending", ["form.pending"]]');
+  expect(hot).toContain('["attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;

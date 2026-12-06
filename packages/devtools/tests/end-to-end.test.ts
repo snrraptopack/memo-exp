@@ -83,7 +83,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 /** The rows of the panel section titled `title`, each as its lines joined by ` | `. */
 function rows(panel: Element, title: string): string[] {
   const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
-  return [...section!.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target')
+  return [...section!.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target') || line.classList.contains('name-line')
     ? [...line.children].map((cell) => cell.textContent).filter((text) => text !== '').join(' ')
     : line.textContent).join(' | '));
 }
@@ -107,7 +107,7 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
     'todo.done | → class of <li> "" | → checked of <input> false',
     'todo.text | → text of <span> "Write release notes"',
   ]);
-  expect(rows(panel, 'What it listens to')).toEqual(['<input> | click']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<input> | events: [onclick]']);
 
   // Selecting is the devtools'; toggling is the page's, with the devtools off.
   document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
@@ -135,8 +135,8 @@ it('shows the reads and listener on an input rendered through a form source', as
     await settle();
 
     const panel = shadow.querySelector('.panel')!;
-    expect(rows(panel, 'What this part reads')).toEqual(['text | → value of <input> ""']);
-    expect(rows(panel, 'What it listens to')).toEqual(['<input> | input']);
+    expect(rows(panel, 'What this part reads')).toEqual(['state text | → value of <input> ""']);
+    expect(rows(panel, 'What it listens to')).toEqual(['<input> | events: [oninput]']);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
     await settle();

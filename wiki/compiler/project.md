@@ -188,8 +188,12 @@ build calls `componentSource(key, line)` for each keyed component, after the hot
 `sitesWithin(element)` lists what each site inside an element shows and its code. In a hot build,
 component mounts and stored JSX programs call `noteSite(node, kind, name, code, reads)` for sites that
 change and for listeners (`core/emit/sites.ts`, `core/emit/render-value.ts`, `runtime/src/site-notes.ts`).
-`reads` names the state the code reads, with the properties it reads of it (`form.pending`), as
-`readsOf` in `core/emit/site-notes.ts` finds them: a function it calls, a name it declares and a
+`reads` names the state the code reads, with the properties it reads of it (`form.pending`), and
+what each is: `["count", "state"]`, `["double", "derived", "count"]`, `["props.title", "prop"]`,
+`["form.pending", "source", "$forms"]` (`bindingKinds`, from the graph's binding kinds; a binding
+initialised by `$fetch`, `$read` or `$forms` is a source whatever the graph computes it as). The
+names are found by
+`readsOf` in `core/emit/site-notes.ts`: a function it calls, a name it declares and a
 global are left out, so the panel lists each piece of state with where it shows. A site whose code
 is markup is not noted (its markup's own sites are), and the code drops the style-scoping
 attributes the author never wrote (`data-aw-s-…`) and parentheses around the whole of it.

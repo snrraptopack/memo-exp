@@ -3,6 +3,82 @@ import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { attributeName, eventName, jsxAttributeName, PROPERTIES, RESERVED_ATTRIBUTES, unwrap } from '../plan/jsx';
 import { stringLiteral } from './quote';
+import type { BindingNode } from '../graph';
+import { variableDeclaration } from '../graph/inputs';
+import type { ModulePlan } from '../plan';
+
+/** What a name a site reads is, for the devtools: `state`, `derived` (and what from), `prop`, `source`. */
+export interface ReadKind {
+  readonly kind: string;
+  readonly from: readonly string[];
+}
+
+/** What a development build notes with: the module's text, and what each of its names is. */
+export interface SiteNotes {
+  readonly source: string;
+  readonly kinds: ReadonlyMap<string, ReadKind>;
+}
+
+const SOURCE_CALLS = new Set(['$fetch', '$read', '$forms']);
+
+const KIND_WORDS: Partial<Record<BindingNode['kind'], string>> = { State: 'state', Derived: 'derived', Prop: 'prop', Source: 'source' };
+
+/**
+ * What each name the module's components read is, by name: a binding the graph knows as state, a
+ * derived value (with the names it is computed from), a prop or a data source. A name two bindings
+ * share with different kinds is left out rather than guessed.
+ */
+export function bindingKinds(plan: ModulePlan): Map<string, ReadKind> {
+  const found = new Map<string, ReadKind | null>();
+  const seen = new Set<BindingNode>();
+  // A data source (`$forms(…)`, `$fetch(…)`, `$read(…)`) is one whatever the graph computes it as:
+  // `const form = $forms(…)` is derived to it, as nothing is read again to make it.
+  const sourceOf = (node: BindingNode): string | undefined => {
+    const init = variableDeclaration(node.binding)?.init;
+    const call = init == null ? null : unwrap(init);
+    return call !== null && is.CallExpression(call) && is.Identifier(call.callee) && SOURCE_CALLS.has(call.callee.name)
+      ? call.callee.name : undefined;
+  };
+  const visit = (node: BindingNode): void => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    const source = sourceOf(node);
+    const word = source !== undefined ? 'source' : KIND_WORDS[node.kind];
+    const from: string[] = source !== undefined ? [source] : [];
+    for (const edge of node.reads) {
+      const target = edge.target;
+      if (target.binding === null) continue;
+      visit(target);
+      if (source === undefined && KIND_WORDS[target.kind] !== undefined && !from.includes(target.binding.name)) from.push(target.binding.name);
+    }
+    if (word === undefined) return;
+    const name = node.binding.name;
+    const kind = { kind: word, from: word === 'derived' || word === 'source' ? from : [] };
+    const before = found.get(name);
+    if (before === undefined) found.set(name, kind);
+    else if (before !== null && (before.kind !== kind.kind || before.from.join() !== kind.from.join())) found.set(name, null);
+  };
+  for (const component of plan.components.values()) {
+    for (const node of component.state) visit(node);
+    for (const node of component.readonlyBindings) visit(node);
+    for (const inputs of component.siteInputs.values()) for (const node of inputs) visit(node);
+    for (const read of component.trackedReads) visit(read.binding);
+  }
+  const kinds = new Map<string, ReadKind>();
+  for (const [name, kind] of found) if (kind !== null) kinds.set(name, kind);
+  return kinds;
+}
+
+/**
+ * What an expression reads, as the note carries it: each name with its kind and, for a derived
+ * value, what it is computed from: `["double", "derived", "count"]`, `["form.pending", "source"]`.
+ */
+export function readsNoted(expression: Node, kinds: ReadonlyMap<string, ReadKind>): Expression {
+  return b.ArrayExpression({ elements: readsOf(expression).map((path) => {
+    const kind = kinds.get(path.split('.')[0]!);
+    return b.ArrayExpression({ elements: [path, kind?.kind ?? '', ...(kind?.from ?? [])].map(stringLiteral) });
+  }) });
+}
 
 export function siteCode(node: Node, source: string): string | null {
   const { start, end } = node;
@@ -15,7 +91,7 @@ export function siteCode(node: Node, source: string): string | null {
 }
 
 /** Host values carry notes with their props until the runtime has a DOM node. */
-export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, source: string): Expression | null {
+export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, notes: SiteNotes): Expression | null {
   const attributes = new Map<string, Expression>();
   const children: Expression[] = [];
 
@@ -37,7 +113,7 @@ export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, source
     const kind = event !== null ? 'event' : PROPERTIES.has(name) ? 'property' : 'attribute';
     const label = event ?? attributeName(name);
     const key = `${kind}:${label}`;
-    const note = node === null ? null : dynamicNote(node, source, kind, label);
+    const note = node === null ? null : dynamicNote(node, notes, kind, label);
 
     if (note === null) {
       attributes.delete(key);
@@ -51,27 +127,27 @@ export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, source
       continue;
     }
 
-    const note = dynamicNote(child.expression, source, 'text', '');
+    const note = dynamicNote(child.expression, notes, 'text', '');
     if (note !== null) {
       children.push(note);
     }
   }
 
-  const notes = [...attributes.values(), ...children];
-  return notes.length === 0 ? null : b.ArrayExpression({ elements: notes });
+  const found = [...attributes.values(), ...children];
+  return found.length === 0 ? null : b.ArrayExpression({ elements: found });
 }
 
-function dynamicNote(node: Node, source: string, kind: string, name: string): Expression | null {
+function dynamicNote(node: Node, notes: SiteNotes, kind: string, name: string): Expression | null {
   const value = unwrap(node);
   if (is.Literal(value) || is.JSXEmptyExpression(value) || is.JSXElement(value) || is.JSXFragment(value)
     || (is.TemplateLiteral(value) && value.expressions.length === 0)) {
     return null;
   }
 
-  const code = siteCode(node, source);
+  const code = siteCode(node, notes.source);
   if (code === null) return null;
-  const reads = kind === 'event' ? [] : readsOf(node);
-  return b.ArrayExpression({ elements: [...[kind, name, code].map(stringLiteral), b.ArrayExpression({ elements: reads.map(stringLiteral) })] });
+  const reads = kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(node, notes.kinds);
+  return b.ArrayExpression({ elements: [...[kind, name, code].map(stringLiteral), reads] });
 }
 
 /** Globals a site may call or read that are not the application's state. */

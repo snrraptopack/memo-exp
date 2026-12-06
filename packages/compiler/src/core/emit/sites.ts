@@ -14,7 +14,7 @@ import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
-import { readsOf, siteCode } from './site-notes';
+import { readsNoted, siteCode, type SiteNotes } from './site-notes';
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -67,7 +67,7 @@ export interface SitesContext {
    * In a development build, the module's text. Each site then notes on its node what it shows and
    * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki4/`).
    */
-  readonly notes?: string;
+  readonly notes?: SiteNotes;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -158,7 +158,7 @@ export function emitSites(
     if (note !== null) {
       mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads);', {
         runtime, node, kind: stringLiteral(note.kind), name: stringLiteral(note.name), code: stringLiteral(note.code),
-        reads: b.ArrayExpression({ elements: note.reads.map((read) => stringLiteral(read)) }) as Expression,
+        reads: note.reads,
       }));
     }
     if (site.kind === 'ref') {
@@ -614,17 +614,17 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
 }
 
 /** What a site shows, in words the devtools print: its kind, the name it writes, its code. */
-function siteNote(site: Site, source: string): { kind: string; name: string; code: string; reads: readonly string[] } | null {
+function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; code: string; reads: Expression } | null {
   if (site.kind === 'key' || site.kind === 'ref') return null;
   // A site that never changes reads nothing worth naming; a handler is noted either way.
   if (!site.reactive && site.kind !== 'event') return null;
   // A site showing markup is structure, not data: the markup's own sites say what it reads
   // (selecting the demo's App listed its whole `<form …>` and `<button …>` as reads, 2026-12-06).
   if (site.kind === 'text' && isMarkup(site.expression)) return null;
-  const code = siteCode(site.expression, source);
+  const code = siteCode(site.expression, notes.source);
   if (code === null) return null;
   const name = site.kind === 'attribute' || site.kind === 'property' ? site.name : site.kind === 'event' ? site.event : '';
-  return { kind: site.kind, name, code, reads: site.kind === 'event' ? [] : readsOf(site.expression) };
+  return { kind: site.kind, name, code, reads: site.kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(site.expression, notes.kinds) };
 }
 
 function isMarkup(node: Node): boolean {

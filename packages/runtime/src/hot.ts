@@ -352,7 +352,7 @@ export function sitesOn(node: Node): readonly SiteNote[] {
   return notesOf(node);
 }
 
-export type { SiteNote } from './site-notes';
+export type { SiteNote, SiteRead } from './site-notes';
 
 /** The mounted component with this id, as `componentAt` describes it. */
 export function inspectComponent(id: EntityId): InspectedComponent | null {

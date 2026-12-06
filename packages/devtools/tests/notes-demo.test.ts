@@ -18,6 +18,7 @@ export function Notes() {
   let notes = [{ id: 1, text: 'First note' }];
   let text = '';
   let count = 10;
+  const double = count * 3;
   const form = $forms(async () => {
     notes = [...notes, { id: notes.length + 1, text }];
     text = '';
@@ -35,6 +36,7 @@ export function Notes() {
         {notes.map((note) => <li key={note.id} onDoubleClick={() => remove(note.id)}>{note.text}</li>)}
       </ul>
       <p>{\`coun \${count}\`}</p>
+      <p>{\`double \${double}\`}</p>
       <button onClick={() => count++}>{\`Increment \${count}\`}</button>
     </section>
   );
@@ -79,7 +81,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 function rows(panel: Element, title: string): string[] {
   const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
   if (section === undefined) return [];
-  return [...section.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target')
+  return [...section.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target') || line.classList.contains('name-line')
     ? [...line.children].map((cell) => cell.textContent).filter((text) => text !== '').join(' ')
     : line.textContent).join(' | '));
 }
@@ -102,30 +104,30 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   };
 
   let panel = await select(document.querySelector('input')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['text | → value of <input> ""']);
-  expect(rows(panel, 'What it listens to')).toEqual(['<input> "Write a note" | input']);
+  expect(rows(panel, 'What this part reads')).toEqual(['state text | → value of <input> ""']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<input> "Write a note" | events: [oninput]']);
   // The panel reads the page again after the app's update, so the row shows what was typed.
   const input = document.querySelector('input')!;
   input.value = 'Buy milk';
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
-  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['text | → value of <input> "Buy milk"']);
+  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state text | → value of <input> "Buy milk"']);
 
   panel = await select(document.querySelector('button')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['form.pending | → disabled of <button> false | → text of <button> "Add"']);
+  expect(rows(panel, 'What this part reads')).toEqual(['source form.pending ← $forms | → disabled of <button> false | → text of <button> "Add"']);
 
   panel = await select(document.querySelector('form')!);
-  expect(rows(panel, 'What it listens to')).toEqual(['<form> "Add" | submit', '<input> "Write a note" | input']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<form> "Add" | events: [onsubmit]', '<input> "Write a note" | events: [oninput]']);
 
   panel = await select(document.querySelector('li')!);
-  expect(rows(panel, 'What it listens to')).toEqual(['<li> "First note" | dblclick']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<li> "First note" | events: [ondblclick]']);
 
   // The counter the user added to the demo (2026-12-06): its button showed "Nothing here changes".
   panel = await select(document.querySelectorAll('button')[1]!);
-  expect(rows(panel, 'What this part reads')).toEqual(['count | → text of <button> "Increment 10"']);
-  expect(rows(panel, 'What it listens to')).toEqual(['<button> "Increment 10" | click']);
+  expect(rows(panel, 'What this part reads')).toEqual(['state count | → text of <button> "Increment 10"']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<button> "Increment 10" | events: [onclick]']);
   panel = await select(document.querySelector('p')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['count | → text of <p> "coun 10"']);
+  expect(rows(panel, 'What this part reads')).toEqual(['state count | → text of <p> "coun 10"']);
 
   // Slice 5: recording. \`R\` starts it; clicks then go to the page, and each turn is listed.
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
@@ -138,20 +140,22 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(increment.textContent).toBe('Increment 11');
   expect(turns(shadow)).toEqual([[
     'click on <button> "Increment 10"',
-    'State count (Notes)',
-    'Ran again Notes',
-    'count → text of <p> "coun 10" → "coun 11"',
-    'count → text of <button> "Increment 10" → "Increment 11"',
+    'state count in Notes',
+    'derived double ← count in Notes',
+    'ran Notes',
+    'page text of <p> count "coun 10" → "coun 11"',
+    'page text of <p> double "double 30" → "double 33"',
+    'page text of <button> count "Increment 10" → "Increment 11"',
   ]]);
   // What the turn changed is lit up on the page.
-  expect(shadow.querySelectorAll('.box.lit').length).toBe(2);
+  expect(shadow.querySelectorAll('.box.lit').length).toBe(3);
 
   // A double click removes a note: the list's part is removed, and the state named.
   (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   await settle();
   const removal = turns(shadow)[0]!;
-  expect(removal.slice(0, 3)).toEqual(['dblclick on <li> "First note"', 'State notes (Notes)', 'Ran again Notes']);
-  expect(removal).toContain('note.text → text of <li> removed (was "First note")');
+  expect(removal.slice(0, 3)).toEqual(['dblclick on <li> "First note"', 'state notes in Notes', 'ran Notes']);
+  expect(removal).toContain('page text of <li> note.text removed (was "First note")');
   expect(document.querySelector('li')).toBeNull();
 
   // Adding a note: the submit is one turn; what its async action changes later is another.
@@ -166,16 +170,17 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(turns(shadow).slice(0, 2)).toEqual([
     [
       'submit on <form> "Add"',
-      'State notes (Notes), text (Notes)',
-      'Ran again Notes',
-      'text → value of <input> "Milk" → ""',
-      'note.text → text of <li> added "Milk"',
+      'state notes in Notes',
+      'state text in Notes',
+      'ran Notes',
+      'page value of <input> text "Milk" → ""',
+      'page text of <li> note.text added "Milk"',
     ],
     [
       'input on <input> "Write a note"',
-      'State text (Notes)',
-      'Ran again Notes',
-      'text → value of <input> "Buy milk" → "Milk"',
+      'state text in Notes',
+      'ran Notes',
+      'page value of <input> text "Buy milk" → "Milk"',
     ],
   ]);
 
@@ -186,14 +191,25 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   increment.click();
   await settle();
   expect(increment.textContent).toBe('Increment 11');
+  // Clear, in the Turns tab (the click selected the button, which showed Inspect), empties the list.
+  ([...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement).click();
+  await settle();
+  (shadow.querySelector('.panel .clear') as HTMLElement).click();
+  await settle();
+  expect(turns(shadow)).toEqual([]);
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Press Record (R), then use the page.');
   devtools.dispose();
 });
 
-/** Each recorded turn, newest first, as its lines. */
+/** Each recorded turn, newest first: its event, then each step of its timeline. */
 function turns(shadow: ShadowRoot): string[][] {
   return [...shadow.querySelectorAll('.turn')].map((turn) => [
     turn.querySelector('.trigger')!.textContent!,
     ...[...turn.querySelectorAll('.detail')].map((line) => line.textContent!),
-    ...[...turn.querySelectorAll('.line, .change')].map((line) => [...line.children].map((cell) => cell.textContent).join(' ')),
+    ...[...turn.querySelectorAll('.step')].map((step) => {
+      const what = step.querySelector('.what')!;
+      const parts = what.children.length === 0 ? [what.textContent!] : [...what.children].map((cell) => cell.textContent!.trim());
+      return [step.querySelector('.kind')!.textContent, ...parts].join(' ');
+    }),
   ]);
 }

@@ -4,7 +4,7 @@ import { is } from 'yuku/utils';
 import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';
-import { hostNotes } from '../../core/emit/site-notes';
+import { hostNotes, type SiteNotes } from '../../core/emit/site-notes';
 import type { ComponentCall } from './plan';
 
 export function emitComponentCall(
@@ -15,7 +15,7 @@ export function emitComponentCall(
   data?: string,
   /** The tag names a component this compilation compiled, not an unknown value. */
   known = false,
-  source?: string,
+  siteNotes?: SiteNotes,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
@@ -72,8 +72,8 @@ export function emitComponentCall(
     }) as Extract<Expression, { type: 'ObjectExpression' }>['properties'][number]);
   }
 
-  if (intrinsic !== null && source !== undefined) {
-    const notes = hostNotes(call, source);
+  if (intrinsic !== null && siteNotes !== undefined) {
+    const notes = hostNotes(call, siteNotes);
     if (notes !== null) {
       properties.push(b.Property({
         key: expression('$$runtime.hostSiteNotes', { runtime }),

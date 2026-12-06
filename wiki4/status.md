@@ -57,6 +57,11 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   objects and runtimes are leaves for mutation walks (`runtime/src/handles.ts`, tests in
   `runtime/tests/handles.test.ts`). The devtools tests went from about 15 s to 2 s: the walks
   had been reading happy-dom's internals.
+- The user's third look (2026-12-06): each name a part reads is labelled with what it is (state,
+  derived with what from, prop, source with its call), listeners read `events: [onclick]`, a
+  turn is its event on top with a timeline below (state, then derived, then what ran, then each
+  change on the page), and Clear empties the turns. Checked in headless Chrome with a derived
+  value added to the demo. Devtools tests 13, hot unit tests 14.
 
 ## Next
 

@@ -4,10 +4,11 @@ import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
 import { expression, statement } from './quote';
+import type { SiteNotes } from './site-notes';
 import { emitNodes } from './template';
 import { emitSites } from './sites';
 
-export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: string) {
+export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
   const values = names.fresh('_values');
   const next = names.fresh('_values');
