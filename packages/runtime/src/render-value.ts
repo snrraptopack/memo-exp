@@ -384,18 +384,14 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       retiredPage?.dispose();
       if (retiredRows !== null) for (const row of retiredRows) row.slot.dispose();
     };
-    if (retired !== null || retiredPage !== null || retiredRows !== null) disposeBeforeRemoving(range(), dispose);
-
-    if (openingAnchor === null) {
-      return;
-    }
+    const roots = range();
     // Nested regions may replace their roots. Remove the live range between anchors rather than
     // relying on the nodes returned by the original mount. Inside a node an enclosing region
-    // removes whole, the range leaves with it, unless a cleanup moves it out first: decided once
-    // that region has disposed everything (`removeUnlessEnclosed`).
+    // removes whole, the range leaves with it, unless a cleanup or that region's removal moves it
+    // out first: decided once that region has removed its nodes (`removeUnlessEnclosed`).
     const opening = openingAnchor;
     openingAnchor = null;
-    removeUnlessEnclosed(text, () => {
+    const remove = opening === null ? undefined : () => removeUnlessEnclosed(text, () => {
       let node = opening.nextSibling;
       while (node !== null && node !== text) {
         const next = node.nextSibling;
@@ -405,6 +401,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       }
       opening.remove();
     });
+    if (retired !== null || retiredPage !== null || retiredRows !== null) disposeBeforeRemoving(roots, dispose, remove);
+    else remove?.();
   }
 
   /** The nodes between the anchors, which `clear` removes. */

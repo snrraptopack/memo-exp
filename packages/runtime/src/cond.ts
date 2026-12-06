@@ -71,10 +71,13 @@ export function createCondRegion(
     return nodes;
   }
 
-  /** Dispose a branch whose nodes go right after: what it holds leaves with them. */
-  function retire(retired: CondEntry | null): void {
-    if (retired?.dispose === undefined) return;
-    disposeBeforeRemoving(content(), () => retired.dispose!());
+  /** Dispose a branch, then take its nodes out (`remove`): what it holds leaves with them. */
+  function retire(retired: CondEntry | null, remove: () => void): void {
+    if (retired?.dispose === undefined) {
+      remove();
+      return;
+    }
+    disposeBeforeRemoving(content(), () => retired.dispose!(), remove);
   }
 
   // A child region can insert nodes after this branch's initial node snapshot.
@@ -104,10 +107,7 @@ export function createCondRegion(
       const retired = entry;
       entry = null;
       current = -1;
-      const errors: unknown[] = [];
-      try { retire(retired); } catch (error) { errors.push(error); }
-      try { clearContent(); } catch (error) { errors.push(error); }
-      report(errors);
+      retire(retired, clearContent);
       if (disposed) return;
     }
     const factory = branches[idx] ?? null;
@@ -144,18 +144,16 @@ export function createCondRegion(
     const retired = entry;
     entry = null;
     current = -1;
-    const errors: unknown[] = [];
-    try { retire(retired); } catch (error) { errors.push(error); }
     // Inside a node an enclosing region removes whole, this region's nodes leave with it, unless a
-    // cleanup of that region moves them out first: decided once it has disposed everything.
-    removeUnlessEnclosed(anchor, () => {
+    // cleanup of that region, or its removal, moves them out first: decided once it has removed them.
+    retire(retired, () => removeUnlessEnclosed(anchor, () => {
+      const errors: unknown[] = [];
       try { clearContent(); } catch (error) { errors.push(error); }
       for (const node of [openAnchor, anchor]) {
         try { node.parentNode?.removeChild(node); } catch (error) { errors.push(error); }
       }
-      report(errors.splice(0));
-    });
-    report(errors);
+      report(errors);
+    }));
   }
 
   try { update(); } // mount the initial branch

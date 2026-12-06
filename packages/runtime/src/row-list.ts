@@ -222,10 +222,14 @@ export function createRowList(
    * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
    * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
    */
-  /** A row's disposal, its node removed right after: what the row holds leaves with it. */
-  function disposeRow(row: Row): void {
+  /**
+   * A row's disposal, then its node's removal (`remove`; none when an enclosing region removes it):
+   * what the row holds leaves with it.
+   */
+  function disposeRow(row: Row, remove?: () => void): void {
     const dispose = row.entry.dispose;
-    if (dispose !== undefined) disposeBeforeRemoving([row.entry.node], () => dispose.call(row.entry));
+    if (dispose !== undefined) disposeBeforeRemoving([row.entry.node], () => dispose.call(row.entry), remove);
+    else remove?.();
   }
 
   function detach(row: Row): void {
@@ -255,19 +259,17 @@ export function createRowList(
     // Clearing the parent in one call would cut short a row leaving with `leave`.
     const leaves = leaveInUse() && removed.some((row) => staysToLeave(row.entry.node));
     if (leaves || !whole() || !removed.every((row) => row.entry.node.parentNode === parent)) {
-      for (const row of removed) {
-        disposeRow(row);
-        detach(row);
-      }
+      for (const row of removed) disposeRow(row, () => detach(row));
       return;
     }
-    for (const row of removed) disposeRow(row);
     // A disposal can move nodes; then the rows leave one by one.
-    if (whole()) {
-      (parent as ParentNode).replaceChildren(anchor);
-    } else {
-      for (const row of removed) detach(row);
-    }
+    const nodes = removed.map((row) => row.entry.node);
+    disposeBeforeRemoving(nodes, () => {
+      for (const row of removed) row.entry.dispose?.call(row.entry);
+    }, () => {
+      if (whole()) (parent as ParentNode).replaceChildren(anchor);
+      else for (const row of removed) detach(row);
+    });
   }
 
   /**
@@ -308,8 +310,7 @@ export function createRowList(
     pending = null;
     for (const row of created) {
       forget(row);
-      disposeRow(row);
-      row.entry.node.parentNode?.removeChild(row.entry.node);
+      disposeRow(row, () => row.entry.node.parentNode?.removeChild(row.entry.node));
     }
   }
 
@@ -469,10 +470,7 @@ export function createRowList(
     }
     if (removed.length > 0) removeRows(removed, next.length);
     // A value slot writes its rows after the unmatched ones are removed.
-    for (const [old] of replaced) {
-      disposeRow(old);
-      detach(old);
-    }
+    for (const [old] of replaced) disposeRow(old, () => detach(old));
   }
 
   /** Insert new rows and move retained ones, keeping the longest ordered run in place. */

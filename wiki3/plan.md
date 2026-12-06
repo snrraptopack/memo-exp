@@ -120,6 +120,18 @@ records and re-subscribes thousands of objects each time, where today reads are 
 the first in-place edit after a new state pays a walk. Removing the index (2h) could not win this
 back for the immutable scenarios, which never walk. Reverted, code kept outside the branch.
 
+**Tuned version (2026-12-06), also not taken.** Every saving in 2e and 2f was then built: a read
+recorded only once its key had been written in place somewhere (a bit per key otherwise, no
+allocation), no reads through `props` or of values made in the same expression, a value handed to
+uncompiled code read whole. Memory per interaction came back to today's; time stayed 1.5 to 2
+times today's (`inspect` 0.97 → 1.7 ms at 1,000, 2.0 → 3.1 ms at 3,000), from the call on every
+read, and the bundle grew 2.6 KB. With the index switched off, in-place `triage` and `bulk-update`
+were 1.4 to 2.7 times faster than today, but that is not correct in general: the compiled update
+code re-runs what binding versions say changed, and the index is what moves those versions when
+nested data is edited (a derived copy `[...b]` stopped following `b[0]`; a module initializer ran
+again and reset the store). Correct without the index means redesigning how updates are decided,
+not tuning. Discarded; no code kept.
+
 What this leaves for in-place edits is making the walk itself cheaper or rarer, not replacing it:
 fewer property descriptors allocated per object (most of the garbage), walking only roots that
 can hold the edited object, or keeping a walk of a value across a reset when the new value shares

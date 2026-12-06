@@ -6,7 +6,7 @@
 import { afterAll, afterEach, beforeAll, expect, it, jest, spyOn } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { createCondRegion } from '../src/cond';
-import { LEAVE_LIMIT, setLeave } from '../src/leave';
+import { disposeBeforeRemoving, LEAVE_LIMIT, removeUnlessEnclosed, setLeave } from '../src/leave';
 import { createRowList, type RowEntry } from '../src/row-list';
 
 // Another test file in the same run may have registered a global DOM already.
@@ -369,4 +369,69 @@ it('removes the rows when a later sibling cleanup moves the list out of the clos
   region.update();
   expect(host.querySelector('section')).toBeNull();
   expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});
+
+it('removes the rows when removing the branch moves the list out of it', () => {
+  // A review of `4027dee3`: a custom element's `disconnectedCallback` ran during the branch's own
+  // removal and moved the list out, after the waiting removals had been decided. They are decided
+  // after the region has removed its nodes.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  document.body.append(host, parking);
+  let list!: HTMLUListElement;
+  customElements.define('x-move-list-out', class extends HTMLElement {
+    disconnectedCallback() { parking.append(list); }
+  });
+  let index = 0;
+  const region = createCondRegion(host, 'mover', () => index, [
+    () => {
+      const section = document.createElement('section');
+      list = document.createElement('ul');
+      section.append(list, document.createElement('x-move-list-out'));
+      const anchor = document.createTextNode('');
+      list.append(anchor);
+      const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+        const node = document.createElement('li');
+        node.textContent = String(item);
+        return { node, update() {} };
+      });
+      rows.map(['a', 'b']);
+      return { nodes: [section], update() {}, dispose() { rows.dispose(); } };
+    },
+    null,
+  ]);
+  index = 1;
+  region.update();
+  expect(host.querySelector('section')).toBeNull();
+  expect(parking.querySelector('ul')).not.toBeNull();
+  expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});
+
+it('runs every waiting removal when one fails, and keeps the cleanup error first', () => {
+  // A review of `4027dee3`: a failed removal stopped the queue and replaced the cleanup's error.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  document.body.append(host, parking);
+  const section = document.createElement('section');
+  const first = document.createElement('ul');
+  const second = document.createElement('ul');
+  section.append(first, second);
+  host.append(section);
+  const cleanup = new Error('cleanup failed');
+  const ran: string[] = [];
+  let thrown: unknown;
+  try {
+    disposeBeforeRemoving([section], () => {
+      removeUnlessEnclosed(first, () => { ran.push('first'); throw new Error('removal failed'); });
+      removeUnlessEnclosed(second, () => { ran.push('second'); });
+      parking.append(first, second);
+      throw cleanup;
+    }, () => section.remove());
+  } catch (error) {
+    thrown = error;
+  }
+  expect(ran).toEqual(['first', 'second']);
+  expect(host.querySelector('section')).toBeNull();
+  expect(thrown).toBeInstanceOf(AggregateError);
+  expect((thrown as AggregateError).errors[0]).toBe(cleanup);
 });

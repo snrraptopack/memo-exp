@@ -218,11 +218,16 @@ server either.
   costs 11 to 19 % less without that (`wiki3/measurements.md`). Inside an element that stays to
   leave, the content stays with it until it has left, as an element inside a removed one does.
   Whether a node leaves with an enclosing one is decided once that region has disposed everything
-  it holds, right before it removes its nodes: until then a nested region's removal waits
-  (`removeUnlessEnclosed`), and then it runs unless its node is still inside a root that has the
-  parent it had when the region began disposing. Any cleanup of the branch can move a list, or the
-  root itself, out of what is being removed: a row's own ref cleanup, or a later sibling's (two
-  reviews of `a12c9402`; the disposed rows stayed visible).
+  it holds and removed its nodes (`disposeBeforeRemoving` takes both): until then a nested
+  region's removal waits (`removeUnlessEnclosed`). Then it is dropped if its node is inside a root
+  that left (no parent now) or stays where it was (staying to leave, or inside an enclosing region
+  that decides later); otherwise it runs. Any cleanup of the branch can move a list, or the root
+  itself, out of what is being removed: a row's own ref cleanup, a later sibling's, or a custom
+  element's `disconnectedCallback` during the removal itself (reviews of `a12c9402` and
+  `4027dee3`; the disposed rows stayed visible). Roots are looked up in a map, so a stored list of
+  a thousand rows asks once per row, not once per row per node. One waiting removal that throws
+  does not stop the others: every one is decided, and the errors are thrown together, the
+  cleanup's own first.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends
