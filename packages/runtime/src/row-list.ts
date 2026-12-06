@@ -277,9 +277,10 @@ export function createRowList(
       for (const row of removed) disposeRow(row, () => detach(row));
       return;
     }
-    // Rows with nothing to dispose hold no region: no frame, and no lookup of their nodes.
+    // Rows with nothing to dispose hold no region and run no code: no frame, and the check just
+    // made still holds.
     if (!removed.some((row) => row.entry.dispose !== undefined)) {
-      takeOut(removed, remaining);
+      (anchor.parentNode as ParentNode).replaceChildren(anchor);
       return;
     }
     // A disposal can move nodes: `takeOut` checks again.
