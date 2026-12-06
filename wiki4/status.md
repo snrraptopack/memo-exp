@@ -97,6 +97,9 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   are taken out again; the Server tab is one timeline per action: `UPDATE addNote · changed
   notes`, then `LIVE getNotes got the new notes`; a change from another tab is its own exchange.
   Checked in headless Chrome against the demo.
+- Turns and server exchanges are listed in the order they happened, the newest at the bottom and
+  kept in view, with a line between each (the user, 2026-12-06: newest first read as if an update
+  came after its live refresh).
 
 ## Next
 

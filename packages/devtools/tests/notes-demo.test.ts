@@ -239,9 +239,9 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   devtools.dispose();
 });
 
-/** Each recorded turn, newest first: its event, then each step of its timeline. */
+/** Each recorded turn, newest first (the panel lists them in order, newest at the bottom). */
 function turns(shadow: ShadowRoot): string[][] {
-  return [...shadow.querySelectorAll('.turn')].map((turn) => [
+  return [...shadow.querySelectorAll('.turn')].reverse().map((turn) => [
     turn.querySelector('.trigger')!.textContent!,
     ...[...turn.querySelectorAll('.detail')].map((line) => line.textContent!),
     ...[...turn.querySelectorAll('.step')].map((step) => {

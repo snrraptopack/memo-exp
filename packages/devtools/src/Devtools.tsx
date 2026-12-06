@@ -557,19 +557,25 @@ function values(change: Change): string {
   return `${change.before} → ${change.after}`;
 }
 
-/** The recorded turns, newest first: the event on top, and below it, in order, what followed. */
+/** The recorded turns, in order: each its event, and below it, in order, what followed. */
 function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; onClear: () => void }) {
+  // In the order they happened, the newest at the bottom, kept in view as turns come.
+  const inOrder = [...props.turns].reverse();
+  let body = undefined as HTMLDivElement | undefined;
+  $effect(() => {
+    if (body !== undefined && inOrder.length > 0) body.scrollTop = body.scrollHeight;
+  });
   return (
-    <div class="body">
+    <div class="body" ref={body}>
       {props.turns.length === 0 ? (
         <div class="empty">{props.recording ? 'Use the page: each change it makes is listed here.' : 'Press Record (R), then use the page.'}</div>
       ) : (
         <div class="turns-head">
-          <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns`}</span>
+          <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns · newest at the bottom`}</span>
           <button class="clear" type="button" onClick={props.onClear}>Clear</button>
         </div>
       )}
-      {props.turns.map((turn) => (
+      {inOrder.map((turn) => (
         <section class="turn">
           <div class="turn-head">
             <span class="trigger">{turn.trigger}</span>
@@ -627,24 +633,29 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
 }
 
 /**
- * What happened with the server, newest first: one exchange per action, each a short timeline. An
+ * What happened with the server, in order: one exchange per action, each a short timeline. An
  * update, then the live reads it refreshed; a live read loading, or refreshed from another page or
  * the server itself; a plain call. What the server does inside is left out.
  */
 function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
-  const list = exchanges(props.traffic);
+  // In the order they happened, the newest at the bottom, kept in view as exchanges come.
+  const list = exchanges(props.traffic).reverse();
+  let body = undefined as HTMLDivElement | undefined;
+  $effect(() => {
+    if (body !== undefined && list.length > 0) body.scrollTop = body.scrollHeight;
+  });
   return (
-    <div class="body">
+    <div class="body" ref={body}>
       {list.length === 0 ? (
         <div class="empty">Nothing yet. Updates, live reads and calls to server functions show here.</div>
       ) : (
         <div class="turns-head">
-          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges`}</span>
+          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges · newest at the bottom`}</span>
           <button class="clear" type="button" onClick={props.onClear}>Clear</button>
         </div>
       )}
       {list.map((exchange) => (
-        <section class="turn exchange">
+        <section class="turn">
           <ol class="timeline">
             <ServerStep event={exchange.lead} traffic={props.traffic} lead={true} />
             {exchange.follow.map((update) => <ServerStep event={update} traffic={props.traffic} lead={false} />)}
