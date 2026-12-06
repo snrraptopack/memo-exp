@@ -25,6 +25,10 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
 - Slice 4 follow-up: stored markup and forms rendered through source presentation show notes on
   their own elements. The compiled Notes demo in Edge showed the input, Add button, note row and
   counter entries. The browser check ran offline with stubbed server functions.
+- The panel names state, not code: "What this part reads" lists each name a part reads, with
+  where it shows and what the page shows there now; "What it listens to" names the element and
+  what it runs. Markup and scoping attributes no longer appear as reads. Checked against the
+  real demo's dev build, counter included.
 
 ## Next
 

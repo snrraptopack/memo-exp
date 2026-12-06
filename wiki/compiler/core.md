@@ -408,6 +408,7 @@ to none.
 | `component-key.ts` | The key a module-level component is defined under, which hot replacement matches (`components.md`, "Keys") |
 | `shared.ts` | Composes native shared-owner versions, memo/takeover emission and cross-module readers before replacing component functions |
 | `await.ts` | Adds write boundaries around native await operands and resumption, preserving suspension and rejection |
+| `site-notes.ts` | In a hot build, the devtools' notes of each site and host prop: its code, readable, and what it reads by name (`readsOf`) |
 | `sites.ts` | Emits mount values and per-site version checks; skips unchanged DOM values, retains optimized text disposal guards, and updates native listeners when their value changes |
 | `locals.ts` | Removes generated locals a view's body turned out not to use, which a minifier cannot prove safe to drop; a navigation chain read only by what goes, goes too |
 | `route-runs.ts`, `route-runs.test.ts` | Route regions side by side shown with one runtime call, a row of literals each (`routes.md`, "Routes side by side") |

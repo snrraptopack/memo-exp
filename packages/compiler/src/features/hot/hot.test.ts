@@ -7,7 +7,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
+import { parse, type Node } from 'yuku';
 import { compileModules } from '../../pipeline';
+import { readableCode, readsOf } from '../../core/emit/site-notes';
 
 const ACCEPT = 'import.meta.hot.accept(';
 const HOT_IMPORT = 'import * as __aw_hot from "@auwla/runtime/hot";';
@@ -64,12 +66,46 @@ it('notes what each site shows, for the devtools, only in a development build', 
   }`;
   const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
   expect(hot).toContain(`.noteSite(`);
-  expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''"`);
-  expect(hot).toContain(`"property", "checked", "done"`);
-  expect(hot).toContain(`"event", "click", "() => { done = !done; }"`);
-  expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'"`);
+  // Each with what it reads by name, which the devtools list it under; a listener reads none.
+  expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''", ["done"]`);
+  expect(hot).toContain(`"property", "checked", "done", ["done"]`);
+  expect(hot).toContain(`"event", "click", "() => { done = !done; }", []`);
+  expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'", ["done"]`);
   const built = compileModules({ './main.tsx': MAIN, './App.tsx': source }, { entries: ['./main.tsx'] })['./App.tsx']!;
   expect(built).not.toContain('noteSite');
+});
+
+/** One expression, parsed as TSX. */
+function parseExpression(code: string): Node {
+  const { program } = parse(`(${code});`, { lang: 'tsx', sourceType: 'module' });
+  return (program.body[0] as unknown as { expression: Node }).expression;
+}
+
+it('names what a site reads: the state and its properties, not what it calls or declares', () => {
+  const read = (code: string) => readsOf(parseExpression(code));
+  expect(read('`coun ${count}`')).toEqual(['count']);
+  expect(read('form.pending ? "Adding…" : "Add"')).toEqual(['form.pending']);
+  expect(read('Array.from(notes, (note) => <li onDoubleClick={() => deleteNote(note.id)}>{note.text}</li>)')).toEqual(['notes']);
+  expect(read('items.filter((item) => item.done).length')).toEqual(['items']);
+  expect(read('todo?.text ?? user.profile[key].name')).toEqual(['todo.text', 'user.profile', 'key']);
+  expect(read('({ a, b: c }) => a + c + d')).toEqual(['d']);
+  expect(read('(value as Item).name + Math.max(x, 1)')).toEqual(['value', 'x']);
+});
+
+it('leaves markup out of what a part reads, and the scoping attributes out of the code', () => {
+  // The demo's App listed its whole \`<form …>\` and \`<button …>\` as reads (2026-12-06).
+  const source = `export function App() {
+    let count = 10;
+    const button = <button onClick={() => count++}>{\`Increment \${count}\`}</button>;
+    return <main>{button}<p>{\`coun \${count}\`}</p></main>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
+  expect(hot).toContain('"text", "", "`Increment ${count}`", ["count"]');
+  expect(hot).toContain('"text", "", "`coun ${count}`", ["count"]');
+  expect(hot).not.toMatch(/noteSite\([^)]*"<button/);
+  expect(readableCode('<p class="a" data-aw-s-1hami12-o6kzqc="">{x}</p>')).toBe('<p class="a">{x}</p>');
+  expect(readableCode('(form.pending)')).toBe('form.pending');
+  expect(readableCode('(a) + (b)')).toBe('(a) + (b)');
 });
 
 it('notes input bindings and handlers inside an .auwla markup value', () => {
@@ -87,9 +123,9 @@ it('notes input bindings and handlers inside an .auwla markup value', () => {
   const modules = { './main.tsx': MAIN, './App.auwla': source };
   const hot = compileHot(modules)['./App.auwla']!;
 
-  expect(hot).toContain('"property", "value", "text"');
-  expect(hot).toContain('"event", "input", "updateText"');
-  expect(hot).toContain(`"attribute", "disabled", "text === ''"`);
+  expect(hot).toContain('"property", "value", "text", ["text"]');
+  expect(hot).toContain('"event", "input", "updateText", []');
+  expect(hot).toContain(`"attribute", "disabled", "text === ''", ["text"]`);
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;
   expect(built).not.toContain('noteSite');
@@ -115,9 +151,10 @@ it('carries authored sites through a form using source values', () => {
 
   expect(hot).toContain('createSourceComponentValue("input"');
   expect(hot).toContain('.hostSiteNotes');
-  expect(hot).toContain('["property", "value", "text"]');
-  expect(hot).toContain('["event", "input", "updateText"]');
-  expect(hot).toContain('["attribute", "disabled", "form.pending"]');
+  // Each with what it reads by name; a listener reads none.
+  expect(hot).toContain('["property", "value", "text", ["text"]]');
+  expect(hot).toContain('["event", "input", "updateText", []]');
+  expect(hot).toContain('["attribute", "disabled", "form.pending", ["form.pending"]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 
   const built = compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']!;

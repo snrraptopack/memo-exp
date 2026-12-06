@@ -204,25 +204,76 @@ interface EditorNotice {
   vscode: string | null;
 }
 
-/** Where a site writes, in words: `text in <span>`, `class on <li>`, `click on <button>`. */
-function target(note: SiteNote): string {
-  const element = note.node.nodeType === 1 ? note.node as Element : note.node.parentElement;
-  const tag = element === null ? '' : ` ${note.kind === 'text' ? 'in' : 'on'} <${element.localName}>`;
-  if (note.kind === 'text') return `text${tag}`;
-  if (note.kind === 'conditional') return 'which part shows';
-  return `${note.name}${tag}`;
+/** The element a site writes into: itself, or the parent of its text or comment node. */
+function elementOf(note: SiteNote): Element | null {
+  return note.node.nodeType === 1 ? note.node as Element : note.node.parentElement;
 }
 
-/** The sites of `kind` (`events`, or everything else), one row per piece of code. */
-function grouped(notes: readonly SiteNote[], events: boolean): { readonly code: string; readonly where: string }[] {
-  const byCode = new Map<string, string[]>();
+/** A short name for an element a person can find on the page: its tag, and its label or text. */
+function named(element: Element | null): string {
+  if (element === null) return 'the page';
+  // What a person sees first: a field's placeholder, else its text, else its accessible name.
+  const visible = (element.getAttribute('placeholder') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const text = visible !== '' ? visible : (element.getAttribute('aria-label') ?? '').trim();
+  return text === '' ? `<${element.localName}>` : `<${element.localName}> ${quoted(text, 24)}`;
+}
+
+function quoted(text: string, length = 40): string {
+  return `"${text.length > length ? `${text.slice(0, length - 1)}…` : text}"`;
+}
+
+/** What is there now, read from the page (never by running app code): `"coun 10"`, `false`. */
+function current(note: SiteNote): string {
+  const element = elementOf(note);
+  if (note.kind === 'text') return note.node.nodeType === 8 ? '' : quoted((note.node.textContent ?? '').replace(/\s+/g, ' ').trim());
+  if (element === null || (note.kind !== 'attribute' && note.kind !== 'property')) return '';
+  const property = note.name in element ? (element as unknown as Record<string, unknown>)[note.name] : undefined;
+  if (typeof property === 'string') return quoted(property);
+  if (typeof property === 'boolean' || typeof property === 'number') return String(property);
+  const attribute = element.getAttribute(note.name);
+  return attribute === null ? 'not set' : quoted(attribute);
+}
+
+/** Where a site writes, in words: `text of <p>`, `disabled of <button>`, `what shows in <ul>`. */
+function where(note: SiteNote): string {
+  const tag = `<${elementOf(note)?.localName ?? 'page'}>`;
+  if (note.kind === 'conditional') return `which part shows in ${tag}`;
+  // A comment marks a place that shows markup or a list; a text node or an element shows text.
+  if (note.kind === 'text') return note.node.nodeType === 8 ? `what shows in ${tag}` : `text of ${tag}`;
+  return `${note.name} of ${tag}`;
+}
+
+interface Target { readonly where: string; readonly now: string; readonly code: string }
+interface Read { readonly name: string; readonly targets: readonly Target[] }
+interface Listen { readonly on: string; readonly runs: string }
+
+/**
+ * The state the sites read, one row per name (`count`, `form.pending`), each with where it shows
+ * and what is there now. A site whose reads were not noted is listed by its code.
+ */
+function readsIn(notes: readonly SiteNote[]): Read[] {
+  const byName = new Map<string, Target[]>();
   for (const note of notes) {
-    if ((note.kind === 'event') !== events) continue;
-    const where = byCode.get(note.code) ?? [];
-    if (!where.includes(target(note))) where.push(target(note));
-    byCode.set(note.code, where);
+    if (note.kind === 'event') continue;
+    const target = { where: where(note), now: current(note), code: note.code };
+    for (const name of note.reads.length === 0 ? [note.code] : note.reads) {
+      const targets = byName.get(name) ?? [];
+      if (!targets.some((other) => other.where === target.where && other.code === target.code)) targets.push(target);
+      byName.set(name, targets);
+    }
   }
-  return [...byCode].map(([code, where]) => ({ code, where: where.join(', ') }));
+  return [...byName].map(([name, targets]) => ({ name, targets }));
+}
+
+/** The listeners, each with the element a person would use and the code it runs. */
+function listensIn(notes: readonly SiteNote[]): Listen[] {
+  const listens: Listen[] = [];
+  for (const note of notes) {
+    if (note.kind !== 'event') continue;
+    const on = `${note.name} on ${named(elementOf(note))}`;
+    if (!listens.some((other) => other.on === on && other.runs === note.code)) listens.push({ on, runs: note.code });
+  }
+  return listens;
 }
 
 function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
@@ -230,8 +281,8 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
   const shown = fields(props.component?.props);
   // Read again whenever the panel updates, which every page update makes it do (`frame`).
   const notes = settings.inspector.sitesWithin(props.element);
-  const reads = grouped(notes, false);
-  const listens = grouped(notes, true);
+  const reads = readsIn(notes);
+  const listens = listensIn(notes);
   let opening = false;
   let editorNotice = null as EditorNotice | null;
   const notice = editorNotice?.location === (props.component === null ? null : location(props.component)) ? editorNotice : null;
@@ -298,7 +349,15 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
           <h2>What this part reads</h2>
           <div class="card">
             {reads.length === 0 ? <div class="empty">Nothing here changes with state</div> : reads.map((read) => (
-              <div class="kv"><span class="mono">{read.code}</span><span class="value">{read.where}</span></div>
+              <div class="read">
+                <div class="mono name">{read.name}</div>
+                {read.targets.map((target) => (
+                  <div class="target" title={target.code}>
+                    <span>{`→ ${target.where}`}</span>
+                    <span class="mono now">{target.now}</span>
+                  </div>
+                ))}
+              </div>
             ))}
           </div>
         </section>
@@ -307,7 +366,10 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
             <h2>What it listens to</h2>
             <div class="card">
               {listens.map((listen) => (
-                <div class="kv"><span class="value">{listen.where}</span><span class="mono">{listen.code}</span></div>
+                <div class="read">
+                  <div>{listen.on}</div>
+                  <div class="target"><span class="mono runs">{`runs ${listen.runs}`}</span></div>
+                </div>
               ))}
             </div>
           </section>

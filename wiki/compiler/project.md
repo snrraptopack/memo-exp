@@ -186,15 +186,25 @@ mounted component whose root nodes hold `node`, with its key, props and parent, 
 build calls `componentSource(key, line)` for each keyed component, after the hot runtime's import:
 `features/hot/emit.ts`; keys stay names, so an edit above a component does not change its key),
 `sitesWithin(element)` lists what each site inside an element shows and its code. In a hot build,
-component mounts and stored JSX programs call `noteSite(node, kind, name, code)` for sites that
+component mounts and stored JSX programs call `noteSite(node, kind, name, code, reads)` for sites that
 change and for listeners (`core/emit/sites.ts`, `core/emit/render-value.ts`, `runtime/src/site-notes.ts`).
+`reads` names the state the code reads, with the properties it reads of it (`form.pending`), as
+`readsOf` in `core/emit/site-notes.ts` finds them: a function it calls, a name it declares and a
+global are left out, so the panel lists each piece of state with where it shows. A site whose code
+is markup is not noted (its markup's own sites are), and the code drops the style-scoping
+attributes the author never wrote (`data-aw-s-…`) and parentheses around the whole of it.
 Host elements rendered from props carry the same notes through the source presentation path on a
 symbol key. The host renderer attaches them to the element and replaces them when it reuses that
-element for different markup (`features/hot/sites.ts`, `runtime/src/components.ts`).
+element for different markup (`core/emit/site-notes.ts`, `runtime/src/components.ts`).
 The runtime's hook
 `onCommit(listener)` calls back after each
 update an application finishes, with its runtime, so the devtools re-read what they show and skip
 their own updates. Only a development build has the records.
+
+"Open in editor" goes through the development host: `POST /__aw/open-in-editor?file=&line=`
+(`vite/src/open-editor.ts`) asks `editorLocation(root, modules, file, line)` (`project/editor.ts`),
+which accepts only an authored module of the browser build that exists on disk and a positive
+line, and returns the absolute path for the editor launcher and a `vscode://` link.
 
 ## Mount in a component's file
 

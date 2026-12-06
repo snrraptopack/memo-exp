@@ -4,7 +4,7 @@ import { is } from 'yuku/utils';
 import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';
-import { hostNotes } from '../hot/sites';
+import { hostNotes } from '../../core/emit/site-notes';
 import type { ComponentCall } from './plan';
 
 export function emitComponentCall(

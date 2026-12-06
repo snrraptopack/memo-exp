@@ -64,9 +64,9 @@ function page(): { host: HTMLElement; clicks: () => number; rename: (text: strin
     item.append(box, text);
     item.addEventListener('click', () => clicks++);
     // As a development build notes them (`compiler/src/core/emit/sites.ts`).
-    noteSite(box, 'property', 'checked', 'todo.done');
+    noteSite(box, 'property', 'checked', 'todo.done', ['todo.done']);
     noteSite(box, 'event', 'click', '() => onToggle(todo)');
-    noteSite(text, 'text', '', 'todo.text');
+    noteSite(text, 'text', '', 'todo.text', ['todo.text']);
     registerEntity({ id, parent, render() {} });
     return item;
   }
@@ -174,7 +174,10 @@ it('selects on click without the app seeing the click, and inspects the componen
   expect(props).toEqual(['text"Write release notes"', 'donefalse', 'onToggleƒ toggle']);
   expect(shadow.querySelector('.tip')!.textContent).toContain('TodoItem selected');
   // Selecting the text shows what it reads, not the checkbox beside it.
-  expect([...section('What this part reads').querySelectorAll('.kv')].map((row) => row.textContent)).toEqual(['todo.texttext in <span>']);
+  // Named by the state it reads, with where it shows and what the page shows there now.
+  const reads = () => [...section('What this part reads').querySelectorAll('.read')].map((row) => row.textContent);
+  expect(reads()).toEqual(['todo.text→ text of <span>"Write release notes"']);
+  expect(section('What this part reads').querySelector('.target')!.getAttribute('title')).toBe('todo.text');
 
   await key({ key: 'Escape' });
   expect(shadow.querySelector('.panel')).toBeNull();

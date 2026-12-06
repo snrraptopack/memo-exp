@@ -80,9 +80,12 @@ afterAll(async () => {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-function rows(panel: Element, title: string) {
+/** The rows of the panel section titled `title`, each as its lines joined by ` | `. */
+function rows(panel: Element, title: string): string[] {
   const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
-  return [...section!.querySelectorAll('.kv')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
+  return [...section!.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target')
+    ? [...line.children].map((cell) => cell.textContent).filter((text) => text !== '').join(' ')
+    : line.textContent).join(' | '));
 }
 
 it('shows what a selected part of a compiled app reads, and leaves the page working', async () => {
@@ -101,11 +104,10 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
   expect(panel.querySelector('h1')!.textContent).toBe('App');
   expect(panel.querySelector('.sub')!.textContent).toBe('./app/App.tsx:2');
   expect(rows(panel, 'What this part reads')).toEqual([
-    "todo.done ? 'done' : '' | class on <li>",
-    'todo.done | checked on <input>',
-    'todo.text | text in <span>',
+    'todo.done | → class of <li> "" | → checked of <input> false',
+    'todo.text | → text of <span> "Write release notes"',
   ]);
-  expect(rows(panel, 'What it listens to')).toEqual(['click on <input> | () => toggle(todo)']);
+  expect(rows(panel, 'What it listens to')).toEqual(['click on <input> | runs () => toggle(todo)']);
 
   // Selecting is the devtools'; toggling is the page's, with the devtools off.
   document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
@@ -133,8 +135,8 @@ it('shows the reads and listener on an input rendered through a form source', as
     await settle();
 
     const panel = shadow.querySelector('.panel')!;
-    expect(rows(panel, 'What this part reads')).toEqual(['text | value on <input>']);
-    expect(rows(panel, 'What it listens to')).toEqual(['input on <input> | updateText']);
+    expect(rows(panel, 'What this part reads')).toEqual(['text | → value of <input> ""']);
+    expect(rows(panel, 'What it listens to')).toEqual(['input on <input> | runs updateText']);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
     await settle();

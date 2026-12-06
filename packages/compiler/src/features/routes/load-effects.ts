@@ -285,7 +285,7 @@ function statementOf(module: Module, node: Node): Node | undefined {
  * `load-effects.test.ts` checks both against the packages.
  */
 const FRAMEWORK_QUIET_PACKAGES = new Set([
-  '@auwla/adapters', '@auwla/data', '@auwla/language-service', '@auwla/router', '@auwla/runtime', '@auwla/server', '@auwla/utils', '@auwla/vite',
+  '@auwla/adapters', '@auwla/data', '@auwla/devtools', '@auwla/language-service', '@auwla/router', '@auwla/runtime', '@auwla/server', '@auwla/utils', '@auwla/vite',
 ]);
 const FRAMEWORK_LOAD_EFFECTS = new Set(['@auwla/runtime/hydrate', '@auwla/runtime/server']);
 

@@ -33,7 +33,11 @@ the first unchecked one.
   as the runtime's live dependencies: recording (slice 5) ties a turn's writes to these sites.
   Stored JSX values (`render-value.ts`) and host values rendered through source presentation
   attach notes to their own nodes. Selecting a field inside a live form shows that field's value
-  and listener.
+  and listener. The user found the code-first panel vague (2026-12-06): it now lists each piece
+  of state a part reads (`count`, `form.pending`) with where it shows and what the page shows
+  there now (`→ text of <p> "coun 10"`, read from the page, never by running app code), the code
+  on hover; each listener names the element a person would use (`click on <button> "Increment
+  10"`) and what it runs.
 - [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the
   handler, writes, re-runs and DOM writes; changed parts lit up on the page; the timeline.
 - [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the

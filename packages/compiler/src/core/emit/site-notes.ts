@@ -1,0 +1,176 @@
+/** Source snippets for the inspector's DOM binding and listener notes. */
+import { b, type Expression, type Node } from 'yuku';
+import { is } from 'yuku/utils';
+import { attributeName, eventName, jsxAttributeName, PROPERTIES, RESERVED_ATTRIBUTES, unwrap } from '../plan/jsx';
+import { stringLiteral } from './quote';
+
+export function siteCode(node: Node, source: string): string | null {
+  const { start, end } = node;
+  if (typeof start !== 'number' || typeof end !== 'number' || end > source.length || end <= start) {
+    return null;
+  }
+
+  const code = readableCode(source.slice(start, end));
+  return code.length > 120 ? `${code.slice(0, 119)}…` : code;
+}
+
+/** Host values carry notes with their props until the runtime has a DOM node. */
+export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, source: string): Expression | null {
+  const attributes = new Map<string, Expression>();
+  const children: Expression[] = [];
+
+  for (const attribute of element.openingElement.attributes) {
+    if (is.JSXSpreadAttribute(attribute)) {
+      // The spread can overwrite any earlier value. Its keys are only known at runtime.
+      attributes.clear();
+      continue;
+    }
+
+    const name = jsxAttributeName(attribute);
+    if (RESERVED_ATTRIBUTES.has(name) || name === 'key' || name === 'ref' || name === 'leave' || name === 'children') {
+      continue;
+    }
+
+    const event = /^on[A-Z]/.test(name) ? eventName(name) : null;
+    const value = attribute.value;
+    const node = is.JSXExpressionContainer(value) ? value.expression : value;
+    const kind = event !== null ? 'event' : PROPERTIES.has(name) ? 'property' : 'attribute';
+    const label = event ?? attributeName(name);
+    const key = `${kind}:${label}`;
+    const note = node === null ? null : dynamicNote(node, source, kind, label);
+
+    if (note === null) {
+      attributes.delete(key);
+    } else {
+      attributes.set(key, note);
+    }
+  }
+
+  for (const child of element.children) {
+    if (!is.JSXExpressionContainer(child)) {
+      continue;
+    }
+
+    const note = dynamicNote(child.expression, source, 'text', '');
+    if (note !== null) {
+      children.push(note);
+    }
+  }
+
+  const notes = [...attributes.values(), ...children];
+  return notes.length === 0 ? null : b.ArrayExpression({ elements: notes });
+}
+
+function dynamicNote(node: Node, source: string, kind: string, name: string): Expression | null {
+  const value = unwrap(node);
+  if (is.Literal(value) || is.JSXEmptyExpression(value) || is.JSXElement(value) || is.JSXFragment(value)
+    || (is.TemplateLiteral(value) && value.expressions.length === 0)) {
+    return null;
+  }
+
+  const code = siteCode(node, source);
+  if (code === null) return null;
+  const reads = kind === 'event' ? [] : readsOf(node);
+  return b.ArrayExpression({ elements: [...[kind, name, code].map(stringLiteral), b.ArrayExpression({ elements: reads.map(stringLiteral) })] });
+}
+
+/** Globals a site may call or read that are not the application's state. */
+const GLOBALS = new Set([
+  'Array', 'BigInt', 'Boolean', 'Date', 'Infinity', 'Intl', 'JSON', 'Map', 'Math', 'NaN', 'Number', 'Object',
+  'Promise', 'RegExp', 'Set', 'String', 'Symbol', 'URL', 'console', 'document', 'globalThis', 'undefined', 'window',
+]);
+
+/** Expression wrappers TypeScript adds; every other `TS…` node is a type, which reads nothing. */
+const TS_EXPRESSIONS = new Set(['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression', 'TSTypeAssertion', 'TSInstantiationExpression']);
+
+type Loose = { readonly type: string; readonly [key: string]: unknown };
+
+/**
+ * What an expression reads, as the devtools name it: each name it reads from outside itself, with
+ * the properties it reads of it (`form.pending`, `todo.text`), in the order they appear. A function
+ * it calls is not a read (`deleteNote(…)`), though what a method is called on is (`items` in
+ * `items.filter(…)`); names its own functions declare (`note` in `(note) => …`) and globals are left out.
+ */
+export function readsOf(expression: Node): string[] {
+  const declared = new Set<string>();
+  const declare = (pattern: unknown): void => {
+    if (!isNode(pattern)) return;
+    if (pattern.type === 'Identifier') declared.add(pattern.name as string);
+    else if (pattern.type === 'ObjectPattern') for (const property of pattern.properties as Loose[]) declare(property.type === 'RestElement' ? property.argument : property.value);
+    else if (pattern.type === 'ArrayPattern') for (const element of pattern.elements as unknown[]) declare(element);
+    else if (pattern.type === 'AssignmentPattern') declare(pattern.left);
+    else if (pattern.type === 'RestElement') declare(pattern.argument);
+  };
+  visit(expression, (node) => {
+    if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') for (const param of node.params as unknown[]) declare(param);
+    else if (node.type === 'VariableDeclarator') declare(node.id);
+    else if (node.type === 'CatchClause') declare(node.param);
+  });
+  const reads: string[] = [];
+  visit(expression, (node, parent, key) => {
+    if (node.type !== 'Identifier' || !reference(parent, key)) return;
+    const name = node.name as string;
+    if (declared.has(name) || GLOBALS.has(name)) return;
+    const path = [name];
+    let chain: Loose = node;
+    let above = parentOf.get(node);
+    while (above !== undefined && above.type === 'MemberExpression' && above.object === chain && above.computed !== true
+      && isNode(above.property) && above.property.type === 'Identifier') {
+      path.push(above.property.name as string);
+      chain = above;
+      above = parentOf.get(above);
+    }
+    if (above !== undefined && above.type === 'CallExpression' && above.callee === chain) path.pop();
+    const read = path.join('.');
+    if (read !== '' && !reads.includes(read)) reads.push(read);
+  });
+  return reads;
+}
+
+const parentOf = new WeakMap<object, Loose>();
+
+function isNode(value: unknown): value is Loose {
+  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
+}
+
+/** Every node under `node` with its parent and the key holding it, skipping types. */
+function visit(node: unknown, enter: (node: Loose, parent: Loose | null, key: string) => void, parent: Loose | null = null, key = ''): void {
+  if (!isNode(node)) return;
+  if (node.type.startsWith('TS') && !TS_EXPRESSIONS.has(node.type)) return;
+  if (parent !== null) parentOf.set(node, parent);
+  enter(node, parent, key);
+  for (const [child, value] of Object.entries(node)) {
+    if (child === 'typeAnnotation' || child === 'typeArguments' || child === 'typeParameters' || child === 'returnType') continue;
+    if (Array.isArray(value)) for (const item of value) visit(item, enter, node, child);
+    else visit(value, enter, node, child);
+  }
+}
+
+/** Whether the identifier under `parent` at `key` reads a name, rather than naming a property or a label. */
+function reference(parent: Loose | null, key: string): boolean {
+  if (parent === null) return true;
+  if (parent.type === 'MemberExpression' && key === 'property') return parent.computed === true;
+  if ((parent.type === 'Property' || parent.type === 'MethodDefinition' || parent.type === 'PropertyDefinition') && key === 'key') return parent.computed === true;
+  return !(parent.type.startsWith('Label') || parent.type === 'BreakStatement' || parent.type === 'ContinueStatement');
+}
+
+/**
+ * Code as the devtools print it: on one line, without the scoping attributes a file's own styles
+ * add to its markup (`data-aw-s-…=""`, `jsx-plus`), which the author never wrote.
+ */
+export function readableCode(code: string): string {
+  const text = code.replace(/\s+data-aw-s-[\w-]+=""/g, '').replace(/\s+/g, ' ').trim();
+  return wrapped(text) ? text.slice(1, -1).trim() : text;
+}
+
+/** Whether `(…)` wraps the whole of `text`, as `.auwla` attribute values arrive (`(form.pending)`). */
+function wrapped(text: string): boolean {
+  if (!text.startsWith('(') || !text.endsWith(')')) return false;
+  let depth = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === '(') depth++;
+    else if (text[index] === ')' && --depth === 0 && index < text.length - 1) return false;
+  }
+  return true;
+}
+

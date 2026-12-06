@@ -41,6 +41,12 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
 .kv:last-child { border-bottom: 0; }
 .kv .value { color: #4a3a32; text-align: right; overflow-wrap: anywhere; }
+.read { padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
+.read:last-child { border-bottom: 0; }
+.read .name { font-weight: 600; color: #a43812; }
+.target { display: flex; justify-content: space-between; gap: 12px; padding-top: 2px; color: #4a3a32; }
+.target .now { flex: none; max-width: 50%; text-align: right; color: #7a685e; overflow-wrap: anywhere; }
+.target .runs { color: #7a685e; overflow-wrap: anywhere; }
 .empty { padding: 14px; color: #7a685e; text-align: center; }
 .element { padding: 10px; line-height: 1.7; }
 .element .attr { color: #a43812; }
@@ -52,7 +58,10 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .launcher, .toolbar, .panel { background: #1e1814; border-color: #33291f; color: #f3ece3; }
   .root { color: #f3ece3; }
   .card, .close, .open, .toolbar .mode[aria-pressed="true"] { background: #241d18; border-color: #33291f; color: #f3ece3; }
-  .kv { border-color: #33291f; }
+  .kv, .read { border-color: #33291f; }
+  .target { color: #ddd3c8; }
+  .target .now, .target .runs { color: #ab9d91; }
+  .read .name { color: #f2895c; }
   .kv .value, .panel nav span, .toolbar .mode { color: #ddd3c8; }
   .sub, h2, .crumbs, .empty, .launcher .mono, .toolbar .key { color: #ab9d91; }
   .panel nav { border-color: #33291f; }
