@@ -55,3 +55,56 @@ export function observeLiveDiagnostic(replay: () => void): () => void {
     return () => { try { providers.delete(replay); if (!providers.size && realm[key] === providers) delete realm[key]; } catch { /* Ignore tooling tampering. */ } };
   } catch { return () => {}; }
 }
+
+type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type Sink = { emit?: (domain: string, event: string, details: unknown) => void };
+
+function diagnosticsSink(): Sink | undefined {
+  try {
+    return (globalThis as typeof globalThis & { [key: symbol]: Sink | undefined })[Symbol.for('auwla:diagnostics:v1')];
+  } catch { return undefined; }
+}
+
+let requestSequence = 0;
+
+/**
+ * In development, with a diagnostics sink installed (the devtools), each request the data runtime
+ * makes is reported to it as `server` events: `request-started` and `request-finished` (or
+ * `request-failed`), with the function's name, the method, the status, the time it took and the
+ * keys the response says it updated (`x-aw-updates`). No payloads, no console output, and nothing
+ * at all without a sink or in production: the request goes as it came.
+ */
+export function withServerDiagnostics<T extends Fetch>(implementation: T): T {
+  if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return implementation;
+  if (!liveDiagnosticsEnabled() || diagnosticsSink()?.emit === undefined) return implementation;
+  return ((input: RequestInfo | URL, init?: RequestInit) => {
+    const sink = diagnosticsSink();
+    if (sink?.emit === undefined) return implementation(input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const id = ++requestSequence;
+    const name = liveDiagnosticName(url);
+    const started = typeof performance === 'undefined' ? Date.now() : performance.now();
+    const elapsed = () => Math.round(((typeof performance === 'undefined' ? Date.now() : performance.now()) - started) * 10) / 10;
+    // The live channel's own requests (`live-multiplex.ts`) and a streamed read (its body stays
+    // open after it answers) are named, so tooling can tell them from a call.
+    let transport: 'call' | 'channel' | 'stream' = 'call';
+    try {
+      if (new URL(url, 'http://memoized.invalid').pathname.endsWith('/_aw/live')) transport = 'channel';
+      else if (new Headers(init?.headers).has('x-aw-stream')) transport = 'stream';
+    } catch { /* Unreadable headers: a call. */ }
+    const emit = (event: string, details: Record<string, unknown>) => {
+      try { sink.emit?.('server', event, { id, name, method, transport, ...details }); } catch { /* Tooling must never change delivery. */ }
+    };
+    emit('request-started', {});
+    return implementation(input, init).then((response) => {
+      let updates: string | null = null;
+      try { updates = response.headers.get('x-aw-updates'); } catch { /* A response without headers. */ }
+      emit('request-finished', { status: response.status, ms: elapsed(), ...(updates === null ? {} : { updates }) });
+      return response;
+    }, (error: unknown) => {
+      emit('request-failed', { ms: elapsed(), aborted: (error as { name?: unknown } | null)?.name === 'AbortError' });
+      throw error;
+    });
+  }) as T;
+}

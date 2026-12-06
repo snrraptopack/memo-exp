@@ -21,6 +21,8 @@ export interface SiteNotes {
   readonly writes: readonly { readonly start: number; readonly end: number; readonly name: string }[];
   /** Where each named function of the module is: what a listener that names it runs. */
   readonly functions: ReadonlyMap<string, readonly Span[]>;
+  /** The names the module imports: a listener calling one may reach the server (`addNote(text)`). */
+  readonly imports: ReadonlySet<string>;
 }
 
 interface Span { readonly start: number; readonly end: number }
@@ -44,7 +46,11 @@ export function siteNotes(plan: ModulePlan, source: string): SiteNotes {
     spans.push({ start: node.start, end: node.end });
     functions.set(name, spans);
   };
+  const imports = new Set<string>();
   visit(plan.module.module.program, (node) => {
+    if (node.type === 'ImportDeclaration') {
+      for (const specifier of node.specifiers as Loose[]) if (isNode(specifier.local)) imports.add(specifier.local.name as string);
+    }
     if (node.type === 'FunctionDeclaration' && isNode(node.id) && node.id.type === 'Identifier') add(node.id.name as string, node as unknown as Node);
     if (node.type !== 'VariableDeclarator' || !isNode(node.id) || node.id.type !== 'Identifier' || !isNode(node.init)) return;
     const init = unwrap(node.init as unknown as Node);
@@ -53,7 +59,7 @@ export function siteNotes(plan: ModulePlan, source: string): SiteNotes {
       if (is.ArrowFunctionExpression(argument) || is.FunctionExpression(argument)) add(node.id.name as string, argument);
     }
   });
-  return { source, kinds: bindingKinds(plan), writes, functions };
+  return { source, kinds: bindingKinds(plan), writes, functions, imports };
 }
 
 /**
@@ -62,6 +68,33 @@ export function siteNotes(plan: ModulePlan, source: string): SiteNotes {
  * control changes what they selected.
  */
 export function writesOf(expression: Node, notes: SiteNotes): string[] {
+  const spans = reach(expression, notes);
+  const written: string[] = [];
+  for (const write of notes.writes) {
+    if (!spans.some((span) => write.start >= span.start && write.end <= span.end)) continue;
+    if (!written.includes(write.name)) written.push(write.name);
+  }
+  return written;
+}
+
+/**
+ * The imported functions a listener calls, in its own code and in the functions it names: a
+ * server function's call (`removeNote(id)`) changes what a live read shows, which the devtools tie
+ * up once they see which keys the call updates.
+ */
+export function callsOf(expression: Node, notes: SiteNotes): string[] {
+  const called: string[] = [];
+  for (const span of reach(expression, notes)) {
+    const code = notes.source.slice(span.start, span.end);
+    for (const name of notes.imports) {
+      if (!called.includes(name) && new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}\\s*\\(`).test(code)) called.push(name);
+    }
+  }
+  return called;
+}
+
+/** The code a listener runs: its own, and that of the functions it names, and theirs. */
+function reach(expression: Node, notes: SiteNotes): Span[] {
   const spans: Span[] = [{ start: expression.start, end: expression.end }];
   const named = new Set<string>();
   for (let index = 0; index < spans.length && index < 64; index++) {
@@ -73,12 +106,7 @@ export function writesOf(expression: Node, notes: SiteNotes): string[] {
       for (const next of found) if (!(next.start >= span.start && next.end <= span.end)) spans.push(next);
     }
   }
-  const written: string[] = [];
-  for (const write of notes.writes) {
-    if (!spans.some((span) => write.start >= span.start && write.end <= span.end)) continue;
-    if (!written.includes(write.name)) written.push(write.name);
-  }
-  return written;
+  return spans;
 }
 
 const SOURCE_CALLS = new Set(['$fetch', '$read', '$forms']);
@@ -106,8 +134,9 @@ export function bindingKinds(plan: ModulePlan): Map<string, ReadKind> {
   const sourceOf = (node: BindingNode): string | undefined => {
     const init = variableDeclaration(node.binding)?.init;
     const call = init == null ? null : unwrap(init);
-    return call !== null && is.CallExpression(call) && is.Identifier(call.callee) && SOURCE_CALLS.has(call.callee.name)
-      ? call.callee.name : undefined;
+    // A source the graph knows (`const notes = getNotes()`, a server function's read) names its call too.
+    return call !== null && is.CallExpression(call) && is.Identifier(call.callee)
+      && (SOURCE_CALLS.has(call.callee.name) || node.kind === 'Source') ? call.callee.name : undefined;
   };
   const visit = (node: BindingNode): void => {
     if (seen.has(node)) return;
@@ -218,7 +247,10 @@ function dynamicNote(node: Node, notes: SiteNotes, kind: string, name: string): 
   if (code === null) return null;
   const reads = kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(node, notes.kinds);
   const elements: Expression[] = [...[kind, name, code].map(stringLiteral), reads];
-  if (kind === 'event') elements.push(b.ArrayExpression({ elements: writesOf(node, notes).map(stringLiteral) }));
+  if (kind === 'event') {
+    elements.push(b.ArrayExpression({ elements: writesOf(node, notes).map(stringLiteral) }));
+    elements.push(b.ArrayExpression({ elements: callsOf(node, notes).map(stringLiteral) }));
+  }
   return b.ArrayExpression({ elements });
 }
 

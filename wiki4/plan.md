@@ -57,8 +57,17 @@ the first unchecked one.
   me" starts recording and uses it (a click, a double click, a submit; typing is left to the
   person), and "Start recording" asks the person to use a marked control. Live channels come
   with the server (slice 7).
-- [ ] **7. Server.** Server function calls and live messages in the Server tab and in turns;
-  "Simulate message" to this tab only.
+- [x] **7. Server.** In development, the data runtime reports each request it makes to the
+  diagnostics sink (`withServerDiagnostics` in `data/src/live-diagnostics.ts`: name, method,
+  status, time, the keys a response updated; no payloads, nothing without a sink), as it already
+  reported each live update a read applies. The devtools install the sink while they run
+  (`devtools/src/server.ts`), passing on to one that was there before. The Server tab lists the
+  calls and live updates; a turn lists the calls it made and waits until the page is quiet after
+  their answers (a form's `await` and its live update are one turn); a live update no event
+  started is a turn "Live update from the server". "What can change it" names the reads from the
+  server a part shows (`getNotes`, and the keys it gets live updates for), and a control whose
+  listener calls a server function seen updating one of those keys (a listener notes the imported
+  functions it calls: `callsOf`). Not yet: "Simulate message".
 - [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.
 - [ ] **10. Leaf rows.** Rows compiled as leaf rows named and inspectable like components.

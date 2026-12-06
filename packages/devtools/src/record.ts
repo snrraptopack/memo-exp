@@ -6,6 +6,7 @@
  * such as an input's value counts too, which a DOM observer would miss. Never runs the app's code.
  */
 import type { SiteNote, SiteRead } from '@auwla/runtime/hot';
+import { listenServer, type LiveUpdate, type ServerCall } from './server';
 import { settings } from './settings';
 import { current, elementOf, named, where } from './sites';
 
@@ -41,6 +42,10 @@ export interface Turn {
   readonly changed: readonly Changed[];
   /** Components that ran again. */
   readonly reran: readonly string[];
+  /** The calls it made to the server, as each ended (`waiting…` while one has not). */
+  readonly server: readonly ServerCall[];
+  /** The live updates the server sent during it. */
+  readonly live: readonly LiveUpdate[];
   readonly changes: readonly Change[];
 }
 
@@ -64,7 +69,16 @@ interface Pending {
   changed: { name: string; component: string }[];
   reran: string[];
   quiet: ReturnType<typeof setTimeout> | null;
+  server: Map<number, ServerCall>;
+  live: LiveUpdate[];
+  /** Calls not answered yet: the turn waits for them, and for the update their answers make. */
+  waiting: Set<number>;
+  /** When the page last finished an update in this turn: where its time ends. */
+  updated: number | null;
 }
+
+/** How long, after its last call is answered, a turn waits for the update the answer makes. */
+const ANSWER_MS = 150;
 
 /** Start recording; `onTurn` receives each finished turn. Returns the way to stop. */
 export function record(onTurn: (turn: Turn) => void): () => void {
@@ -95,7 +109,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   }
 
   const begin = (trigger: string, event: boolean, started: number | null): Pending => {
-    pending = { trigger, event, started, changed: [], reran: [], quiet: null };
+    pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
     return pending;
   };
   // An update the page made on its own: a server's answer, a timer, a promise settling.
@@ -115,6 +129,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
         const before = shown.get(node)?.get(site);
         const { note } = now;
         if (before === undefined) {
+          // An empty text node a list or a slot adds to mark its place shows nothing.
+          if (now.value === '""') continue;
           changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: elementOf(note) });
         } else if (before.value !== now.value) {
           changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: elementOf(note) });
@@ -123,18 +139,21 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     }
     for (const [node, sites] of shown) {
       for (const [site, before] of sites) {
-        if (after.get(node)?.has(site) !== true) {
+        if (after.get(node)?.has(site) !== true && before.value !== '""') {
           changes.push({ kind: 'removed', reads: label(before.note), where: before.where, before: before.value, after: '', element: null });
         }
       }
     }
     shown = after;
-    if (!turn.event && changes.length === 0 && turn.changed.length === 0) return;
+    if (!turn.event && changes.length === 0 && turn.changed.length === 0 && turn.server.size === 0 && turn.live.length === 0) return;
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
-      detail: turn.event ? null : 'No click or key started it: a reply from the server, a timer or a promise.',
-      ms: turn.started === null ? null : Math.round((now() - turn.started) * 10) / 10,
+      detail: turn.event ? null : turn.live.length > 0 ? 'The server sent a new value to a live read.'
+        : 'No click or key started it: a reply from the server, a timer or a promise.',
+      server: [...turn.server.values()],
+      live: turn.live,
+      ms: turn.started === null ? null : Math.round(((turn.updated ?? now()) - turn.started) * 10) / 10,
       // State first, then what was derived from it.
       changed: turn.changed
         .map((entry) => ({ ...entry, kind: kinds.get(entry.name)?.kind ?? '', from: kinds.get(entry.name)?.from ?? [] }))
@@ -153,9 +172,9 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       if (listener === undefined) continue;
       finish();
       const turn = begin(`${event.type} on ${named(elementOf(listener))}`, true, now());
-      // A listener that changes nothing ends its turn without an update.
+      // A listener that changes nothing ends its turn without an update, unless it waits for the server.
       turn.quiet = setTimeout(() => {
-        if (pending === turn) finish();
+        if (pending === turn && turn.waiting.size === 0) finish();
       }, QUIET_MS);
       return;
     }
@@ -175,8 +194,41 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     const turn = ongoing();
     if (!turn.reran.includes(name)) turn.reran.push(name);
   });
+  /**
+   * A turn that called the server ends once the page goes quiet after the answers: what an answer
+   * starts (a live update, the rest of a form's action after its `await`) is part of it. The
+   * submit of a note ended at the live update, and the action's `text = ''` made a turn of its own.
+   */
+  const settleAfterServer = (turn: Pending) => {
+    if (turn.quiet !== null) clearTimeout(turn.quiet);
+    turn.quiet = setTimeout(() => {
+      if (pending === turn && turn.waiting.size === 0) finish();
+    }, ANSWER_MS);
+  };
   const stopCommits = inspector.onCommit((application) => {
-    if (application !== settings.application) finish();
+    if (application === settings.application) return;
+    if (pending !== null) pending.updated = now();
+    if (pending !== null && pending.server.size > 0) settleAfterServer(pending);
+    else finish();
+  });
+  const stopServer = listenServer((event) => {
+    if (event.type === 'live') {
+      (pending ?? begin('Live update from the server', false, null)).live.push(event);
+      return;
+    }
+    // The live channel's own requests and streamed reads stay open: not a turn's calls.
+    if (event.transport !== 'call') return;
+    if (event.status === null && !event.failed) {
+      const turn = ongoing();
+      turn.server.set(event.id, event);
+      turn.waiting.add(event.id);
+      return;
+    }
+    const turn = pending;
+    if (turn === null || !turn.server.has(event.id)) return;
+    turn.server.set(event.id, event);
+    turn.waiting.delete(event.id);
+    if (turn.waiting.size === 0) settleAfterServer(turn);
   });
   for (const type of EVENTS) document.addEventListener(type, onEvent, true);
 
@@ -185,6 +237,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     stopWrites();
     stopRenders();
     stopCommits();
+    stopServer();
     for (const type of EVENTS) document.removeEventListener(type, onEvent, true);
   };
 }

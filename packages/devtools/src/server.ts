@@ -1,0 +1,131 @@
+/**
+ * What the page and its server say to each other (`wiki4/plan.md`, slice 7), as the framework
+ * reports it in development to a diagnostics sink (`Symbol.for('auwla:diagnostics:v1')`): each
+ * request the data runtime makes (`@auwla/data`, `withServerDiagnostics`) and each live update a
+ * read applies (`live-protocol.ts`, `snapshot-applied`). The devtools install the sink while they
+ * run, and pass on what they receive to a sink that was there before. No payloads are reported.
+ */
+
+/** One request to the server: a server function's call, a read, the live channel. */
+export interface ServerCall {
+  readonly type: 'call';
+  readonly id: number;
+  readonly name: string;
+  readonly method: string;
+  /** `call`, the live `channel`'s own requests, or a `stream`ed read. */
+  readonly transport: string;
+  /** `null` while waiting. */
+  readonly status: number | null;
+  readonly ms: number | null;
+  readonly failed: boolean;
+  /** The keys the server says the call updated (`notes`). */
+  readonly updates: readonly string[];
+}
+
+/** A live update a read applied: the server sent it a new value. */
+export interface LiveUpdate {
+  readonly type: 'live';
+  readonly id: number;
+  /** The read it came to: `getNotes`. */
+  readonly name: string;
+  /** What changed on the server: `notes`. */
+  readonly key: string;
+  readonly revision: number | null;
+}
+
+export type ServerEvent = ServerCall | LiveUpdate;
+
+type Sink = { emit?: (domain: string, event: string, details: unknown) => void };
+type Listener = (event: ServerEvent) => void;
+
+const SINK = Symbol.for('auwla:diagnostics:v1');
+const listeners = new Set<Listener>();
+let installed: { previous: Sink | undefined; sink: Sink } | null = null;
+let liveSequence = 0;
+
+/** `["notes"]` as the framework writes a key, as words: `notes`. */
+function keyText(key: unknown): string {
+  if (typeof key !== 'string') return '';
+  try {
+    const parsed = JSON.parse(key) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String).join(' · ') : key;
+  } catch {
+    return key;
+  }
+}
+
+/** The keys an `x-aw-updates` header names. */
+function updatedKeys(header: unknown): string[] {
+  if (typeof header !== 'string' || header === '') return [];
+  try {
+    const parsed = JSON.parse(header) as unknown;
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    return list.map((entry) => {
+      const key = typeof entry === 'object' && entry !== null && 'key' in entry ? (entry as { key: unknown }).key : entry;
+      return typeof key === 'string' ? keyText(key) : Array.isArray(key) ? key.map(String).join(' · ') : String(key);
+    });
+  } catch {
+    return [header];
+  }
+}
+
+function receive(domain: string, event: string, details: unknown): void {
+  const facts = (details ?? {}) as Record<string, unknown>;
+  let reported: ServerEvent | null = null;
+  if (domain === 'server' && (event === 'request-started' || event === 'request-finished' || event === 'request-failed')) {
+    reported = {
+      type: 'call',
+      id: Number(facts.id),
+      name: String(facts.name ?? ''),
+      method: String(facts.method ?? 'GET'),
+      transport: String(facts.transport ?? 'call'),
+      status: typeof facts.status === 'number' ? facts.status : null,
+      ms: typeof facts.ms === 'number' ? facts.ms : null,
+      failed: event === 'request-failed',
+      updates: updatedKeys(facts.updates),
+    };
+  } else if (domain === 'live' && event === 'snapshot-applied') {
+    const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
+    reported = {
+      type: 'live',
+      id: ++liveSequence,
+      name: String(facts.source ?? ''),
+      key: keyText(stamp.key),
+      revision: typeof stamp.revision === 'number' ? stamp.revision : null,
+    };
+  }
+  if (reported === null) return;
+  for (const listener of listeners) {
+    try { listener(reported); } catch { /* One listener must not stop the others. */ }
+  }
+}
+
+/** Receive what the framework reports, until the returned function is called. */
+export function listenServer(listener: Listener): () => void {
+  listeners.add(listener);
+  if (installed === null) {
+    const realm = globalThis as typeof globalThis & { [key: symbol]: Sink | undefined };
+    const previous = realm[SINK];
+    const sink: Sink = {
+      emit(domain, event, details) {
+        receive(domain, event, details);
+        previous?.emit?.(domain, event, details);
+      },
+    };
+    realm[SINK] = sink;
+    installed = { previous, sink };
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0 || installed === null) return;
+    const realm = globalThis as typeof globalThis & { [key: symbol]: Sink | undefined };
+    if (realm[SINK] === installed.sink) realm[SINK] = installed.previous;
+    installed = null;
+  };
+}
+
+/** A call as the panel words it: `POST addNote · 200 · 12 ms`. */
+export function callText(call: ServerCall): string {
+  const status = call.failed ? 'failed' : call.status === null ? 'waiting…' : String(call.status);
+  return [`${call.method} ${call.name}`, status, call.ms === null ? null : `${call.ms} ms`].filter((part) => part !== null).join(' · ');
+}

@@ -71,7 +71,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   recording keeps the part selected and Inspect open, with its new values, and the controls that
   can change it stay marked and listed, read again as the page changes; the Turns tab counts the
   turns.
+- Slice 7: the server (`plan.md`). In headless Chrome against the demo's dev server: adding a
+  note while recording is one turn (`POST addNote · 200`, updates `notes`, `notes` sent to
+  `getNotes`, `text` changed, the input cleared, the new row); a note added in another tab is a
+  "Live update from the server" turn with the new row; selecting the list names `getNotes` as live
+  for `notes` and the form as changing it through `addNote`. Devtools tests 14, data 222, hot unit
+  tests 15. "Simulate message" is left for later: it needs a way to hand a read a made-up value.
 
 ## Next
 
-- Slice 7 in `plan.md`: the server.
+- "Simulate message" (slice 7), then slice 8 in `plan.md`: review.

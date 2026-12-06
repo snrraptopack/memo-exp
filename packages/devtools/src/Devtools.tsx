@@ -11,8 +11,9 @@
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
-import { act, changersOf, type Changer } from './changers';
+import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, type Change, type Turn } from './record';
+import { callText, listenServer, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -93,7 +94,9 @@ export function Devtools() {
   // Recording (`record.ts`): while it runs, clicks go to the page, and each turn is listed.
   let recording = false;
   let turns = [] as readonly Turn[];
-  let tab = 'inspect' as 'inspect' | 'turns';
+  let tab = 'inspect' as 'inspect' | 'turns' | 'server';
+  // What the page and the server said to each other, newest first (`server.ts`).
+  let traffic = [] as readonly ServerEvent[];
   // What the last turn changed, lit up on the page for a moment.
   let lit = [] as readonly Element[];
   // The panel: open or not, where it was dragged to (`null`: along the right side), and the drag
@@ -223,6 +226,14 @@ export function Devtools() {
     };
   });
 
+  // The page's requests and live updates, for as long as the devtools run.
+  $effect(() => listenServer((event) => {
+    const known = event.type === 'call' && traffic.some((entry) => entry.type === 'call' && entry.id === event.id);
+    traffic = known
+      ? traffic.map((entry) => entry.type === 'call' && entry.id === event.id ? event : entry)
+      : [event, ...traffic].slice(0, 200);
+  }));
+
   // While recording, the recorder runs; turning it off, or leaving, stops it.
   $effect(() => {
     if (!recording) return;
@@ -272,7 +283,8 @@ export function Devtools() {
   const selectedComponent = inspect(chosen, frame);
   const selectedBox = measure(chosen, frame);
   // What can change the selected part, marked on the page, read again as the page changes.
-  const changers = changersOf(chosen, frame);
+  const changers = changersOf(chosen, frame, traffic);
+  const serverReads = serverReadsFor(chosen, frame, traffic);
   // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
   // the new values, and the Turns tab counts each turn (the selection used to be dropped).
   const askToRecord = () => { recording = true; };
@@ -331,11 +343,13 @@ export function Devtools() {
             <button class="tab" type="button" aria-current={tab === 'turns' ? 'page' : 'false'} onClick={() => { tab = 'turns'; }}>
               {turns.length === 0 ? 'Turns' : `Turns ${turns.length}`}
             </button>
+            <button class="tab" type="button" aria-current={tab === 'server' ? 'page' : 'false'} onClick={() => { tab = 'server'; }}>Server</button>
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
-          {tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
+          {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
+            : tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
             : chosen !== null && selectedBox !== null ? (
-              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} recording={recording}
+              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
                 onAct={doIt} onRecord={askToRecord} />
             )
             : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
@@ -393,7 +407,7 @@ function listensIn(notes: readonly SiteNote[]): Listen[] {
 
 function Inspect(props: {
   element: Element; component: InspectedComponent | null; box: Box;
-  changers: readonly Changer[]; recording: boolean; onAct: (changer: Changer) => void; onRecord: () => void;
+  changers: readonly Changer[]; serverReads: readonly ServerRead[]; recording: boolean; onAct: (changer: Changer) => void; onRecord: () => void;
 }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
@@ -481,9 +495,19 @@ function Inspect(props: {
         <section>
           <h2>What can change it</h2>
           <div class="card">
-            {props.changers.length === 0 ? (
+            {props.changers.length === 0 && props.serverReads.length === 0 ? (
               <div class="empty">Nothing on the page changes it: it may change from the server or a timer.</div>
-            ) : props.changers.map((changer, index) => (
+            ) : null}
+            {props.serverReads.map((read) => (
+              <div class="changer">
+                <span class="kind">server</span>
+                <div class="what">
+                  <div class="mono">{read.name}</div>
+                  <div class="sub">{read.live.length === 0 ? 'read from the server' : `sends live updates of ${read.live.join(', ')}`}</div>
+                </div>
+              </div>
+            ))}
+            {props.changers.map((changer, index) => (
               <div class="changer">
                 <span class="pin">{String(index + 1)}</span>
                 <div class="what">
@@ -553,6 +577,21 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () 
           </div>
           {turn.detail === null ? null : <div class="sub detail">{turn.detail}</div>}
           <ol class="timeline">
+            {turn.server.map((call) => (
+              <li class="step">
+                <span class="kind">server</span>
+                <span class="what">
+                  <span class="mono">{callText(call)}</span>
+                  {call.updates.length === 0 ? null : <span class="sub">{`updates ${call.updates.join(', ')}`}</span>}
+                </span>
+              </li>
+            ))}
+            {turn.live.map((update) => (
+              <li class="step">
+                <span class="kind">live</span>
+                <span class="what"><span><span class="mono name">{update.key}</span><span class="sub">{` sent to ${update.name}`}</span></span></span>
+              </li>
+            ))}
             {turn.changed.map((entry) => (
               <li class="step">
                 <span class="kind">{entry.kind === '' ? 'changed' : entry.kind}</span>
@@ -582,6 +621,41 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () 
           </ol>
         </section>
       ))}
+    </div>
+  );
+}
+
+/** What the page and its server said to each other, newest first: calls and live updates. */
+function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
+  return (
+    <div class="body">
+      {props.traffic.length === 0 ? (
+        <div class="empty">No requests yet. Calls to server functions and live updates show here.</div>
+      ) : (
+        <div class="turns-head">
+          <span class="sub">{props.traffic.length === 1 ? '1 message' : `${props.traffic.length} messages`}</span>
+          <button class="clear" type="button" onClick={props.onClear}>Clear</button>
+        </div>
+      )}
+      <div class="card">
+        {props.traffic.map((event) => event.type === 'call' ? (
+          <div class="server-row">
+            <span class="kind">{event.transport === 'call' ? 'call' : event.transport}</span>
+            <span class="what">
+              <span class="mono">{callText(event)}</span>
+              {event.updates.length === 0 ? null : <span class="sub">{`updates ${event.updates.join(', ')}`}</span>}
+            </span>
+          </div>
+        ) : (
+          <div class="server-row">
+            <span class="kind">live</span>
+            <span class="what">
+              <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>
+              {event.revision === null ? null : <span class="sub">{`revision ${event.revision}`}</span>}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

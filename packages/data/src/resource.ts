@@ -9,7 +9,7 @@ import {
 import { SnapshotNotifier } from './notifications';
 import { dispatchResourceWrite } from './resource-write-capability';
 import { LiveProtection, updateStamps, type LiveStamp } from './live-protocol';
-import { liveDiagnosticName, liveDiagnosticId } from './live-diagnostics';
+import { liveDiagnosticName, liveDiagnosticId, withServerDiagnostics } from './live-diagnostics';
 import {
   disposeFormSource,
   formSourceOperationId,
@@ -1003,7 +1003,8 @@ export function createFetchEnvironment(
         throw new Error('No fetch implementation is available');
       }
       // The browser sends the server's own endpoints below the application's base (`server-base.ts`).
-      return fetchBelowBase(implementation);
+      // In development, the devtools see each request (`live-diagnostics.ts`).
+      return withServerDiagnostics(fetchBelowBase(implementation));
     },
   };
 }

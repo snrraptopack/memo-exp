@@ -122,6 +122,17 @@ it('notes what each name read is: state, derived and what from, a data source an
   expect(hot).toContain('[["form.pending", "source", "$forms"]]');
 });
 
+it('notes the imported functions a listener calls: a server function reached from a handler', () => {
+  const source = `import { removeNote } from './server';
+  export function App() {
+    let id = 1;
+    async function remove(note) { await removeNote(note); id++; }
+    return <button onClick={() => remove(id)}>{id}</button>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source, './server.ts': 'export async function removeNote(id) {}' })['./App.tsx']!;
+  expect(hot).toContain('"event", "click", "() => remove(id)", [], ["id"], ["removeNote"]');
+});
+
 it('tells the runtime which state changed, for recording, only in a development build', () => {
   const source = `export function App() {
     let count = 0;
@@ -181,7 +192,7 @@ it('carries authored sites through a form using source values', () => {
   // Each with what it reads by name; a listener reads none.
   expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
   // A listener notes the state its code writes: what can change the parts that read it.
-  expect(hot).toContain('["event", "input", "updateText", [], ["text"]]');
+  expect(hot).toContain('["event", "input", "updateText", [], ["text"], []]');
   expect(hot).toContain('["attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 
