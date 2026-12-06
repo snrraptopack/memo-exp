@@ -212,12 +212,20 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   await settle();
   expect(increment.textContent).toBe('Increment 12');
   expect(shadow.querySelector('.tip')!.textContent).toContain('Recording: use a marked control');
+  // The selection stays selected and Inspect stays open, with the new value (the user, 2026-12-06).
+  expect(shadow.querySelector('.box.selected')!.getAttribute('style')).not.toContain('display: none');
+  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 12"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
+  const turnsTab = [...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement;
+  expect(turnsTab.textContent).toBe('Turns 1');
+  turnsTab.click();
+  await settle();
   expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 11"', 'state count in Notes']);
-  // The mark stays while recording; stopping clears it.
+  // The mark stays as long as the part is selected, recording or not.
   expect(shadow.querySelectorAll('.mark').length).toBe(1);
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
   await settle();
-  expect(shadow.querySelectorAll('.mark').length).toBe(0);
+  expect(shadow.querySelectorAll('.mark').length).toBe(1);
 
   // A part the list shows: adding a note, removing one, or typing (which can't be done for you).
   panel = await select(document.querySelector('ul')!);

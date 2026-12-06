@@ -67,6 +67,10 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   from), marked 1 on the page; "Do it for me" records its turn. The list shows the form and each
   row for notes, and the field and the form for the text. Checked in headless Chrome against the
   demo. Devtools tests 13, hot unit tests 14.
+- "Do it for me" kept the selection (the user, 2026-12-06: it lost focus). Asked from Inspect,
+  recording keeps the part selected and Inspect open, with its new values, and the controls that
+  can change it stay marked and listed, read again as the page changes; the Turns tab counts the
+  turns.
 
 ## Next
 

@@ -101,17 +101,11 @@ export function Devtools() {
   let panel = false;
   let floating = null as { left: number; top: number } | null;
   let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
-  // Asking the person to act (slice 6): the controls marked on the page while recording, and the
-  // one "Do it for me" fires once the recorder listens.
-  let asking = [] as readonly Changer[];
+  // Asking the person to act (slice 6): the control "Do it for me" uses once the recorder listens.
   let action = null as Changer | null;
 
-  const stop = () => {
-    recording = false;
-    asking = [];
-  };
+  const stop = () => { recording = false; };
   const startRecording = () => {
-    selected = null;
     tab = 'turns';
     panel = true;
     recording = true;
@@ -277,17 +271,14 @@ export function Devtools() {
   const hoveredComponent = inspect(target, frame);
   const selectedComponent = inspect(chosen, frame);
   const selectedBox = measure(chosen, frame);
-  // What can change the selected part, marked on the page; while recording, what was asked.
-  const changers = recording ? [] : changersOf(chosen, frame);
-  const marks = recording ? asking : changers;
-  const askToRecord = () => {
-    asking = changers;
-    startRecording();
-  };
+  // What can change the selected part, marked on the page, read again as the page changes.
+  const changers = changersOf(chosen, frame);
+  // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
+  // the new values, and the Turns tab counts each turn (the selection used to be dropped).
+  const askToRecord = () => { recording = true; };
   const doIt = (changer: Changer) => {
-    asking = changers;
     action = changer;
-    startRecording();
+    recording = true;
   };
 
   return (
@@ -303,7 +294,7 @@ export function Devtools() {
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
-          {marks.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
+          {changers.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
               {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
@@ -324,7 +315,7 @@ export function Devtools() {
       {on ? (
         <div class="tip" role="status">
           {recording ? (
-            <span class="line"><span class="dot"></span>{asking.length === 0 ? 'Recording: use the page' : 'Recording: use a marked control'} <span class="key">R</span> stop</span>
+            <span class="line"><span class="dot"></span>{changers.length === 0 ? 'Recording: use the page' : 'Recording: use a marked control'} <span class="key">R</span> stop</span>
           ) : chosen === null ? (
             <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
           ) : (
@@ -344,7 +335,8 @@ export function Devtools() {
           </nav>
           {tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
             : chosen !== null && selectedBox !== null ? (
-              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} onAct={doIt} onRecord={askToRecord} />
+              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} recording={recording}
+                onAct={doIt} onRecord={askToRecord} />
             )
             : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
         </aside>
@@ -401,7 +393,7 @@ function listensIn(notes: readonly SiteNote[]): Listen[] {
 
 function Inspect(props: {
   element: Element; component: InspectedComponent | null; box: Box;
-  changers: readonly Changer[]; onAct: (changer: Changer) => void; onRecord: () => void;
+  changers: readonly Changer[]; recording: boolean; onAct: (changer: Changer) => void; onRecord: () => void;
 }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
@@ -502,7 +494,7 @@ function Inspect(props: {
               </div>
             ))}
           </div>
-          <button class="record-now" type="button" onClick={props.onRecord}>Start recording, then use the page</button>
+          {props.recording ? null : <button class="record-now" type="button" onClick={props.onRecord}>Start recording, then use the page</button>}
         </section>
         {listens.length === 0 ? null : (
           <section>
