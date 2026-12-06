@@ -644,8 +644,28 @@ go.
   what the call does. A check asked for inside a computation stays due rather than being dropped
   (2026-12-05, the timer cases in `handlers.foreign-values.test.ts`). An edit through a
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
-  (`editTouchable`). Code the check runs while it reads (a proxy's trap) begins no boundary: one did,
-  and each check scheduled the next forever (2026-12-05, `foreign-code.test.ts`).
+  (`editTouchable`), and so does an observed call reporting an edit of one (`observeMutation`):
+  reported again by the next check, from outside the computation that made it, the edit woke that
+  computation. An effect adding a new listener to a module's `Set` (which hands it to
+  `Set.prototype.add`) then ran forever; the devtools found it in a page with a package import
+  (2026-12-06, `handlers.foreign-values.test.ts`). Code the check runs while it reads (a proxy's
+  trap) begins no boundary: one did, and each check scheduled the next forever (2026-12-05,
+  `foreign-code.test.ts`).
+- **Calls that only look foreign** (`callHanded`, `programCollectionCall`): the compiler cannot
+  type `sites.set(key, value)` or `element.getBoundingClientRect()`, so it hands them over as
+  foreign calls. The runtime knows better when the callee is the language's own `Map`, `Set`,
+  `WeakMap` or `WeakSet` method on a collection that is not touchable (and not a proxy the program
+  made), or a page read that runs no script (`getBoundingClientRect`, `getAttribute`, `matches`,
+  `closest`, `querySelector`, `contains`, `getComputedStyle` and a few more) on the page's own
+  object: no foreign code runs, so the call is observed as a plain one. Each such call used to
+  compare every touchable object first and register what it stored or returned; the devtools'
+  recorder, putting every note of a documentation page into maps and measuring each part, took
+  13 seconds to start a recording (2026-12-06, `foreign-code.test.ts`). A touchable collection
+  still takes the full path, so what it stores becomes touchable.
+- **The framework's own records are handles**: site notes (`site-notes.ts`, `note`) and the lists
+  the inspector returns (`hot.ts`) are never compared or walked (`handles.ts`). The devtools read
+  every note on the page; as values from the runtime, a package, each became touchable, and every
+  boundary of the app's code compared thousands of them while the devtools were on.
 - **Where values cross** (`foreign-crossings.ts`): the runtime registers the values themselves,
   never the names that led to them, since an argument can be any expression
   (`remember(current())`). What a call hands is registered once, after everything the call

@@ -1148,11 +1148,85 @@ type StartObservation = (receiver: unknown) => Observation;
 export function callHanded(
   found: FoundCallee, args: unknown[], handed: readonly number[] | true, receiver: boolean, ...observing: StartObservation[]
 ): unknown {
+  if (programCollectionCall(found)) {
+    // The language's own `Map`/`Set` method on a collection foreign code cannot reach, or a read of
+    // the page that runs no script: no foreign code runs, so the call is observed as a plain one.
+    plainCall = true;
+    let observations: Observation[];
+    try {
+      observations = startObservations(observing, found.receiver);
+    } finally {
+      plainCall = false;
+    }
+    return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
+  }
   const observations = startObservations(observing, found.receiver);
   if (receiver) makeTouchable(found.receiver);
   registerArguments(args, handed);
   return finishObservations(observations, intrinsicApply(found.method as (...args: unknown[]) => unknown, found.receiver, args));
 }
+
+/**
+ * The language's own methods of `Map`, `Set`, `WeakMap` and `WeakSet`, kept when this module loads.
+ * Called on such a collection, they run no code but their own and keep what they store: a call the
+ * compiler cannot type (`sites.set(key, value)`, `listeners.add(fn)`) is not foreign code then.
+ */
+const collectionMethods = new Set<unknown>([
+  Map.prototype.set, Map.prototype.get, Map.prototype.has, Map.prototype.delete, Map.prototype.clear,
+  Set.prototype.add, Set.prototype.has, Set.prototype.delete, Set.prototype.clear,
+  WeakMap.prototype.set, WeakMap.prototype.get, WeakMap.prototype.has, WeakMap.prototype.delete,
+  WeakSet.prototype.add, WeakSet.prototype.has, WeakSet.prototype.delete,
+]);
+
+/**
+ * A call that needs none of what handing to foreign code does: the language's own collection
+ * method, found on a collection that is not touchable (nothing foreign keeps it, so what it
+ * stores stays the program's) and not a proxy the program made (whose traps the program wrote,
+ * and which the method would reject anyway). Treated as foreign code, each such call compared
+ * every touchable object first and registered what it stored: the devtools' recorder, putting a
+ * few thousand notes into a `Map` on a documentation page with a package import, took 13 seconds
+ * to start (2026-12-06).
+ */
+function programCollectionCall(found: FoundCallee): boolean {
+  const target = found.receiver;
+  if (!isObject(target)) return false;
+  if (collectionMethods.has(found.method)) return !baselines.has(target) && !proxyTargets.has(target);
+  return hostObject(target) && scriptFreeHostReads().has(found.method);
+}
+
+/**
+ * The page's own methods that read the page and run no script (no event, no element reaction, no
+ * observer), called on the page's own object (a node, or the global object for
+ * `getComputedStyle`): what they give back is new, or the page's. Treated as foreign code, each
+ * `getBoundingClientRect` compared every touchable object first, and the devtools' recorder,
+ * measuring every part of a documentation page, took seconds (2026-12-06). Read from the global
+ * object each time it changes, since a test can install a document after this module loads.
+ */
+function scriptFreeHostReads(): ReadonlySet<unknown> {
+  const realm = globalThis as unknown as {
+    Element?: { prototype: Record<string, unknown> };
+    Node?: { prototype: Record<string, unknown> };
+    getComputedStyle?: unknown;
+  };
+  if (hostReads !== undefined && hostReadsElement === realm.Element) return hostReads;
+  const element = realm.Element?.prototype;
+  const node = realm.Node?.prototype;
+  hostReadsElement = realm.Element;
+  hostReads = new Set<unknown>([
+    element?.getBoundingClientRect, element?.getClientRects, element?.getAttribute, element?.getAttributeNames,
+    element?.hasAttribute, element?.matches, element?.closest, element?.querySelector, element?.querySelectorAll,
+    node?.contains, node?.compareDocumentPosition, node?.getRootNode, realm.getComputedStyle,
+  ].filter((method) => typeof method === 'function'));
+  return hostReads;
+}
+let hostReads: ReadonlySet<unknown> | undefined;
+let hostReadsElement: unknown;
+
+/**
+ * Set while a plain collection call starts its observations: those observe the call as plain
+ * (`observeMutation`), not as foreign code's.
+ */
+let plainCall = false;
 
 /** `new` with what the program found and evaluated, as `callHanded` calls. */
 export function constructHanded(
@@ -1339,7 +1413,8 @@ export function observeMutation(
   foreign?: ForeignCode,
 ): Observation {
   let hidden = packageReads !== undefined && !tracking() ? packageReads : undefined;
-  if (foreign === HANDED) {
+  const handed = foreign === HANDED && !plainCall;
+  if (handed) {
     checkTouchable();
     // Foreign code runs now, so this stretch of the app's code still ends with a check: the
     // listener's end, or the recovery this observation queues. The check above settled what came
@@ -1353,7 +1428,7 @@ export function observeMutation(
   const objects = new Map<object, unknown[]>();
   function observe(): void {
     values = activeReads.map((read) => read());
-    if (foreign === HANDED) for (const value of values) makeTouchable(value);
+    if (handed) for (const value of values) makeTouchable(value);
     reached = values.map((value) => {
       const found = new Set<object>();
       reachable(value, (object) => {
@@ -1382,7 +1457,7 @@ export function observeMutation(
     finish(result) {
       if (complete) return result;
       // What foreign code returns, or a promise it returned resolves to, it may still change.
-      if (foreign === HANDED) touchedByForeign(result);
+      if (handed) touchedByForeign(result);
       if (isPromiseLike(result)) {
         // An async call returns at its first `await`, before the edits that follow it.
         // Report what changed so far, and stay pending: each resume after an `await`

@@ -1,5 +1,6 @@
 /** Dev-only ownership and replacement for compiler-emitted component roots. */
 export { traceEvent, traceUpdate, traceWrite, traceBinding, traceDom, traceText } from './diagnostics';
+import { markHandle } from './handles';
 import {
   getActiveApplicationRuntime,
   getEntity,
@@ -330,7 +331,8 @@ export function sitesWithin(element: Node): SiteNote[] {
     for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
   };
   visit(element);
-  return found;
+  // The runtime's records, as each note is (`site-notes.ts`, `note`).
+  return markHandle(found);
 }
 
 /**
@@ -344,7 +346,7 @@ export function sitesUnder(root: Node): SiteNote[] {
     for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
   };
   visit(root);
-  return found;
+  return markHandle(found);
 }
 
 /** The sites noted on `node` itself. */

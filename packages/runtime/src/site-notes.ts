@@ -4,6 +4,8 @@
  * The devtools list them as "What this part reads" (`wiki4/`). A production build never calls it.
  */
 
+import { markHandle } from './handles';
+
 /** One site: what it writes (`text`, `attribute`, `property`, `event`, `conditional`), the name it writes, and its code. */
 export interface SiteNote {
   readonly kind: string;
@@ -38,9 +40,9 @@ export interface SiteRead {
 type NotedRead = string | readonly string[];
 
 function readOf(noted: NotedRead): SiteRead {
-  if (typeof noted === 'string') return { name: noted, kind: '', from: [] };
+  if (typeof noted === 'string') return markHandle({ name: noted, kind: '', from: markHandle([]) });
   const [name = '', kind = '', ...from] = noted;
-  return { name, kind, from };
+  return markHandle({ name, kind, from: markHandle(from) });
 }
 
 type HostNote = readonly [
@@ -61,10 +63,10 @@ export function updateHostSiteNotes(element: Element, anchor: Text, props: Recor
     const node = kind === 'text' ? anchor : element;
     let own = notes.get(node);
     if (own === undefined) {
-      own = [];
+      own = markHandle([]);
       notes.set(node, own);
     }
-    own.push({ node, kind, name, code, reads: reads.map(readOf), writes, calls });
+    own.push(note({ node, kind, name, code, reads: reads.map(readOf), writes, calls }));
   }
 }
 
@@ -73,10 +75,24 @@ export function noteSite(
   reads: readonly NotedRead[] = [], writes: readonly string[] = [], calls: readonly string[] = [],
 ): void {
   let list = notes.get(node);
-  if (list === undefined) notes.set(node, list = []);
+  if (list === undefined) notes.set(node, list = markHandle([]));
   // A node mounted again keeps one note per thing it writes.
   if (list.some((note) => note.kind === kind && note.name === name)) return;
-  list.push({ kind, name, code, reads: reads.map(readOf), writes, calls, node });
+  list.push(note({ kind, name, code, reads: reads.map(readOf), writes, calls, node }));
+}
+
+/**
+ * A note is the framework's development record, made once and never changed, and so are its
+ * lists: a handle (`handles.ts`), which no mutation walk follows. The devtools read every note on
+ * the page, and in a program with foreign code each one came back from the runtime as something
+ * foreign code could change: every boundary of the app's code compared thousands of them, and the
+ * page slowed down while the devtools were on (2026-12-06).
+ */
+function note(value: { -readonly [K in keyof SiteNote]: SiteNote[K] }): SiteNote {
+  markHandle(value.reads as SiteRead[]);
+  markHandle(value.writes as string[]);
+  markHandle(value.calls as string[]);
+  return markHandle(value);
 }
 
 /** The sites noted on `node` itself. */

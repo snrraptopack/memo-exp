@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { constructedProxy, mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
+import { callHanded, constructedProxy, methodOf, mutationTarget, observeMutation, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -247,4 +247,53 @@ it('a proxy the program made, whose target reaches it again, is walked once', ()
     touchedByForeign(proxy);
   });
   expect(traps).toBeLessThanOrEqual(2);
+});
+
+/** `collection.method(...args)` as compiled where the callee may be foreign code: handed, observed. */
+function handedCall(collection: object, method: string, args: unknown[]): unknown {
+  return callHanded(methodOf(collection, method), args, true, true, () => observeMutation([() => collection, ...args.map((arg) => () => arg)], [() => {}, ...args.map(() => () => {})], [], 2));
+}
+
+it('hands nothing over through the language\'s own Map method on a map foreign code cannot reach', () => {
+  application(() => {
+    // The devtools' recorder put a few thousand notes into such maps; treated as foreign code,
+    // each call compared every touchable object first (2026-12-06).
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    const map = new Map<string, object>();
+    boundary(() => { handedCall(map, 'set', ['state', state]); });
+    const before = row.notices;
+    // Nothing foreign holds `state` now, so a later change is not compared at a boundary: only
+    // the program can make one, and compiled code reports its own edits.
+    boundary(() => { state.count++; });
+    expect(row.notices).toBe(before);
+  });
+});
+
+it('still hands over what a touchable map stores', () => {
+  application(() => {
+    const state = { count: 0 };
+    const row = owner('row', () => state);
+    const map = new Map<string, object>();
+    boundary(() => handOver(map));
+    boundary(() => { handedCall(map, 'set', ['state', state]); });
+    const before = row.notices;
+    boundary(() => { state.count++; });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('reports an observed call\'s edit of a touchable set once', () => {
+  application(() => {
+    // An effect adding a new listener to a module's set ran again forever: the add was reported
+    // by the call and again by the next check, from outside the effect (2026-12-06).
+    const listeners = new Set<() => void>();
+    const reader = owner('reader', () => listeners);
+    boundary(() => handOver(listeners));
+    const before = reader.notices;
+    boundary(() => { handedCall(listeners, 'add', [() => {}]); });
+    expect(reader.notices).toBe(before + 1);
+    boundary(() => {});
+    expect(reader.notices).toBe(before + 1);
+  });
 });

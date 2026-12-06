@@ -119,6 +119,32 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
 - Selecting Docs content could also stall while the inspector indexed the page twice. The hot
   runtime's `siteRelations` gathers the page's notes once for both related listeners and server
   reads. A selection with no recorded reads skips the page traversal.
+- Before merging (2026-12-06): five Vite tests failed on the branch and passed on `main`. The
+  client entry started the devtools with `import()`, and any dynamic import puts each module whose
+  state others read behind a facade (`./label.ts` re-exporting `./label.aw.ts`); an edit to that
+  module then reloaded the page instead of updating it. The startup is now a static import and a
+  call (`compiler/src/project/devtools.ts`), with a compiler test that fails on the old one. The
+  devtools tests are now part of `bun run test`.
+- Also before merging: the routed browser test (lazy routes, refs, effects, a package import)
+  hung with the devtools on: about 1,750 devtools renders in 4 seconds. A framework bug, on `main`
+  too: in a program with foreign code, an effect adding a new listener to a module's `Set` ran
+  again forever (the devtools' server listener is one). The runtime reported the add twice, once
+  from the call's observation and again from the next check of objects foreign code can touch,
+  which woke the effect from outside it. An observed call's report now keeps that snapshot current
+  (`runtime/src/mutation.ts`); a case in `handlers.foreign-values.test.ts` fails without it
+  (the effect ran 21 times, capped).
+- The website was slow with the devtools on and recording froze it (the user, 2026-12-06). In
+  headless Chrome on `/docs`: starting a recording took 13.3 s, and a click while recording did
+  not finish. Three framework costs, all from a program with foreign code (the website imports
+  packages): the recorder's `Map.set` and `getBoundingClientRect` calls were treated as foreign
+  calls, each comparing every touchable object first; and every site note the runtime handed the
+  devtools became touchable, so every boundary compared thousands of them. The runtime now treats
+  the language's own collection methods on untouchable collections and script-free page reads
+  as plain calls, and its site notes as handles (`wiki/compiler/handlers.md`, tests in
+  `runtime/tests/foreign-code.test.ts` and `handles.test.ts`). Now: starting a recording 0.23 s, a
+  click on the docs page while recording about 0.5 s, a scroll 0.3 s, stopping 0.07 s. Each turn
+  still compares every site on the page (`record.ts`, `read`); reading only the parts that
+  rendered would cut that further.
 
 ## Next
 

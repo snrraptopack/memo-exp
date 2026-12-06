@@ -62,3 +62,19 @@ it('still reports an edit of the data next to them', () => {
   observeMutation([() => settings], [() => { notified++; }]).finish(settings.names.push('b'));
   expect(notified).toBe(1);
 });
+
+it('hands the devtools the runtime\'s site notes as handles', async () => {
+  // In a program with foreign code each note came back from the runtime as something foreign code
+  // could change, and every boundary compared thousands of them (2026-12-06).
+  const { noteSite, notesOf } = await import('../src/site-notes');
+  const { sitesUnder } = await import('../src/hot');
+  const root = document.createElement('div');
+  const text = document.createTextNode('');
+  root.append(text);
+  noteSite(text, 'text', 'textContent', 'count', ['count', ['double', 'derived', 'count']]);
+  const [note] = notesOf(text);
+  expect(isHandle(note!)).toBe(true);
+  expect(isHandle(note!.reads as object)).toBe(true);
+  expect(isHandle(note!.reads[1]!)).toBe(true);
+  expect(isHandle(sitesUnder(root))).toBe(true);
+});
