@@ -253,9 +253,10 @@ function sectionWithList(items: readonly string[], row: (item: string) => RowEnt
   return { host, list: () => list, show(next: number) { index = next; region.update(); } };
 }
 
-it('disposes the rows of a list whose branch goes away, and removes only the branch', () => {
-  // The rows leave with the section that holds them (a thousand rows were cleared one call
-  // before the section was removed again, `navigate` in the application benchmark).
+it('disposes the rows of a list whose branch goes away, and clears it in one call once off the page', () => {
+  // A thousand rows were cleared row by row while still on the page, before the section was
+  // removed again (`navigate` in the application benchmark). The list clears after the section
+  // has gone, in one call; it still clears, whatever code moved it meanwhile (`23bab886` review).
   const disposed: string[] = [];
   const { host, list, show } = sectionWithList(['a', 'b', 'c'], (item) => {
     const node = document.createElement('li');
@@ -263,13 +264,17 @@ it('disposes the rows of a list whose branch goes away, and removes only the bra
     return { node, update() {}, dispose() { disposed.push(item); } };
   });
   const inner = list();
-  const removeChild = spyOn(inner, 'removeChild');
-  const replaceChildren = spyOn(inner, 'replaceChildren');
+  let connectedWhenCleared: boolean | null = null;
+  const replaceChildren = spyOn(inner, 'replaceChildren').mockImplementation(function (this: Element, ...nodes) {
+    connectedWhenCleared = this.isConnected;
+    Element.prototype.replaceChildren.apply(this, nodes);
+  });
   show(1);
   expect(disposed).toEqual(['a', 'b', 'c']);
   expect(host.querySelector('section')).toBeNull();
-  expect(removeChild).not.toHaveBeenCalled();
-  expect(replaceChildren).not.toHaveBeenCalled();
+  expect(replaceChildren).toHaveBeenCalledTimes(1);
+  expect(connectedWhenCleared).toBe(false);
+  expect(inner.children).toHaveLength(0);
 });
 
 it('keeps the rows inside a branch that leaves with an animation, until it has left', async () => {
@@ -500,4 +505,58 @@ it('removes the rows when the list is moved out of a branch while it leaves', as
   await settle();
   expect(host.querySelector('section')).toBeNull();
   expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});
+
+it('removes the rows of every list once a leaving branch has left, whatever moved them meanwhile', async () => {
+  // A review of `23bab886`: as the exit finished, removing one list ran a custom element's
+  // `disconnectedCallback`, which put the other list, already passed over, back on the page with
+  // its disposed rows. Waiting removals always run now, after the branch has left.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  document.body.append(host, parking);
+  let first!: HTMLUListElement;
+  // Its list is moved out during the exit (a disconnect and reconnect); only its removal acts.
+  let disconnects = 0;
+  customElements.define('x-bring-list-back', class extends HTMLElement {
+    disconnectedCallback() { if (++disconnects === 2) parking.append(first); }
+  });
+  const list = (parent: Element, items: string[], row: (item: string) => Node) => {
+    const ul = document.createElement('ul');
+    parent.append(ul);
+    const anchor = document.createTextNode('');
+    ul.append(anchor);
+    const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => ({ node: row(String(item)), update() {} }));
+    rows.map(items);
+    return { ul, rows };
+  };
+  let index = 0;
+  let section!: HTMLElement;
+  let second!: { ul: HTMLUListElement };
+  let exit!: () => void;
+  const elsewhere = document.createElement('div');
+  document.body.append(elsewhere);
+  const region = createCondRegion(host, 'two-lists', () => index, [
+    () => {
+      section = document.createElement('section');
+      const a = list(section, ['a', 'b'], (item) => Object.assign(document.createElement('li'), { textContent: item }));
+      first = a.ul;
+      const b = second = list(section, ['c'], () => {
+        const li = document.createElement('li');
+        li.append(document.createElement('x-bring-list-back'));
+        return li;
+      });
+      setLeave(section, () => new Promise<void>((resolve) => { exit = resolve; }));
+      return { nodes: [section], update() {}, dispose() { a.rows.dispose(); b.rows.dispose(); } };
+    },
+    null,
+  ]);
+  index = 1;
+  region.update();
+  expect(first.children).toHaveLength(2);
+  elsewhere.append(second.ul);
+  exit();
+  await settle();
+  expect(host.querySelector('section')).toBeNull();
+  expect(parking.querySelector('ul')!.children).toHaveLength(0);
+  expect(elsewhere.querySelector('ul')!.children).toHaveLength(0);
 });

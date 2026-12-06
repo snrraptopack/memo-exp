@@ -212,26 +212,20 @@ server either.
   `removeChild`, so pages without it pay nothing; a row list that would clear its parent in one call
   (`replaceChildren`) takes the per-row path only when a removed row stays to leave.
 - A region that removes nodes first disposes what they hold inside `disposeBeforeRemoving`, and a
-  region inside one of them takes none of its own nodes out (`removedWithEnclosing`): its rows, its
-  branch, its value leave with the node that holds them. A branch holding a list of a thousand rows
-  was cleared row list first, then removed again as a whole; the application benchmark's `navigate`
-  costs 11 to 19 % less without that (`wiki3/measurements.md`). Inside an element that stays to
-  leave, the content stays with it until it has left, as an element inside a removed one does.
-  Whether a node leaves with an enclosing one is decided once that region has disposed everything
-  it holds and removed its nodes (`disposeBeforeRemoving` takes both): until then a nested
-  region's removal waits (`removeUnlessEnclosed`). Then it is dropped only if its node is inside a
-  root that left (no parent now); inside an enclosing region's root still in place, that region
-  decides; inside a root staying to leave, it is decided again once that root has left; anywhere
-  else it runs. A removal that runs can move a list another one left behind, so those are looked
-  at again until none runs. Code that moves a list out of what is being removed: a row's own ref
-  cleanup, a later sibling's, a custom element's `disconnectedCallback` during the removal or
-  during another waiting removal, an author's code while the branch leaves (reviews of
-  `a12c9402`, `4027dee3` and `1868042f`; the disposed rows stayed visible). A list moved out after
-  its branch has fully left keeps its rows: that branch is gone, and nothing of it runs again.
-  Roots are looked up in a map, made only when a nested region asks, so a stored list of a
-  thousand rows asks once per row; rows with nothing to dispose clear without a frame. One waiting
-  removal that throws does not stop the others: every one is decided, and the errors are thrown
-  together, the cleanup's own first.
+  region inside one of them (`removedWithEnclosing`) takes its own nodes out only after the
+  enclosing region has removed its nodes (`removeUnlessEnclosed`), or after they have left when
+  they stay to leave. A branch holding a list of a thousand rows was cleared row by row while still
+  on the page, then removed again as a whole; the application benchmark's `navigate` costs 11 to
+  19 % less without that (`wiki3/measurements.md`). By the time the list clears, it is usually out
+  of the page and clears its parent in one call, which measures the same as not clearing it at
+  all. It always clears, though: whether it could be skipped depended on where code run meanwhile
+  had moved it (a row's ref cleanup, a later sibling's, a custom element's `disconnectedCallback`
+  during the removal or another region's, an author's code during an exit), and four reviews
+  (`a12c9402`, `4027dee3`, `1868042f`, `23bab886`) each found one more such moment that left
+  disposed rows visible. Inside an element that stays to leave, the content stays with it until it
+  has left. Each waiting removal runs once; one that throws does not stop the others, and the
+  errors are thrown together, the cleanup's own first. Roots are looked up in a map, made only
+  when a nested region asks; rows with nothing to dispose clear without one.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

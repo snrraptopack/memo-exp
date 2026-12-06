@@ -79,18 +79,19 @@ export function staysToLeave(node: Node): boolean {
 
 /**
  * Nodes a region is about to remove whole, while it disposes what they hold (`disposeBeforeRemoving`).
- * A region inside one of them does not take its own nodes out first: they leave with the node that
- * holds them, as an element inside a removed one does above. A list of a thousand rows whose
- * branch goes away was cleared row by row, then the branch removed again (`navigate` in the
- * application benchmark).
+ * A region inside one of them takes its own nodes out only after those nodes have gone: a list of
+ * a thousand rows whose branch goes away was cleared row by row while still on the page, then the
+ * branch removed again (`navigate` in the application benchmark).
  *
  * Until its region has disposed everything and removed its nodes, a nested removal waits
- * (`removeUnlessEnclosed`): any code that runs meanwhile can move a list, a row or a root out of
- * what is being removed (a cleanup, a later sibling's, a custom element's `disconnectedCallback`;
- * reviews of `a12c9402`, `4027dee3` and `1868042f`). Then a waiting removal is dropped only when
- * its node is inside a root that left: detached now. Inside a root that stays to leave, it is
- * decided again once that root has left (`whenLeft`). Anywhere else it runs, and since running it
- * can move a list another removal left behind, those are looked at again until none runs.
+ * (`removeUnlessEnclosed`), and then it always runs: on nodes already out of the page it costs
+ * little (a list clears its parent in one call), and it holds whatever code moved a list out of
+ * what was being removed, at any point (a cleanup, a later sibling's, a custom element's
+ * `disconnectedCallback`, an author's code during an exit; reviews of `a12c9402`, `4027dee3`,
+ * `1868042f` and `23bab886`). Deciding whether it could be skipped had to be repeated after every
+ * piece of code that could run, and each review found one more. Inside an enclosing region's root
+ * still in place, that region runs it after its own removal; inside a root that stays to leave, it
+ * runs once that root has left.
  */
 interface Waiting {
   readonly probe: Node;
@@ -138,32 +139,18 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
   }
   try { remove?.(); } catch (error) { errors.push(error); }
   const outer = removing.length === 0 ? null : removing[removing.length - 1]!;
-  let pending = frame.waiting;
-  while (pending.length > 0) {
-    const left: Waiting[] = [];
-    let ran = false;
-    for (const entry of pending) {
-      try {
-        // Still inside an enclosing region's node that has not left: that region decides.
-        if (outer !== null && insideInPlace(entry.probe, removing)) {
-          outer.waiting.push(entry);
-          continue;
-        }
-        const root = enclosingRoot(entry.probe, frame);
-        if (root !== null && root.parentNode === null) {
-          left.push(entry);
-        } else if (root !== null && isLeaving(root)) {
-          whenLeft(root, () => decideAfterLeaving(entry, root));
-        } else {
-          ran = true;
-          entry.remove();
-        }
-      } catch (error) {
-        errors.push(error);
+  for (const entry of frame.waiting) {
+    try {
+      if (outer !== null && insideInPlace(entry.probe, removing)) {
+        outer.waiting.push(entry);
+        continue;
       }
+      const root = enclosingRoot(entry.probe, frame);
+      if (root !== null && isLeaving(root)) whenLeft(root, entry.remove);
+      else entry.remove();
+    } catch (error) {
+      errors.push(error);
     }
-    // A removal that ran can have moved a list one of these left behind.
-    pending = ran ? left : [];
   }
   rethrow(errors);
 }
@@ -179,17 +166,6 @@ function enclosingRoot(node: Node, frame: Removing): Node | null {
     if (rootIndex(frame, current) !== -1) return current;
   }
   return null;
-}
-
-/** A removal that waited inside a root staying to leave: dropped if it left with that root. */
-function decideAfterLeaving(entry: Waiting, root: Node): void {
-  for (let current: Node | null = entry.probe; current !== null; current = current.parentNode) {
-    if (current === root) {
-      if (root.parentNode === null) return;
-      break;
-    }
-  }
-  entry.remove();
 }
 
 /** Whether `node` is inside a root of `frames` that still has the parent it had. */
@@ -211,7 +187,7 @@ export function removedWithEnclosing(node: Node): boolean {
 /**
  * Run `remove`, which takes a region's nodes out, unless `probe` is inside a node a region is
  * disposing in order to remove it: then `remove` waits until that region has disposed everything
- * and removed its nodes, and runs only if `probe` did not leave with them (`disposeBeforeRemoving`).
+ * and removed its nodes, or until they have left (`disposeBeforeRemoving`).
  */
 export function removeUnlessEnclosed(probe: Node, remove: () => void): void {
   if (!removedWithEnclosing(probe)) {

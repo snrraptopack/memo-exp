@@ -249,7 +249,15 @@ export function createRowList(
     if (removedWithEnclosing(anchor)) {
       for (const row of removed) disposeRow(row);
       removeUnlessEnclosed(anchor, () => {
-        for (const row of removed) detach(row);
+        const parent = anchor.parentNode;
+        // By now the list is usually out of the page: one call clears it.
+        if (remaining === 0 && parent !== null && parent.lastChild === anchor
+          && parent.childNodes.length === removed.length + 1
+          && !(leaveInUse() && removed.some((row) => staysToLeave(row.entry.node)))) {
+          (parent as ParentNode).replaceChildren(anchor);
+        } else {
+          for (const row of removed) detach(row);
+        }
       });
       return;
     }
