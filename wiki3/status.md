@@ -81,14 +81,36 @@ Branch `architecture/write-barriers`, from `3b92329`.
   with it. `navigate` 11 to 19 % less, heap per `inspect` a quarter to a third less. Per-row
   costs are below Solid's everywhere measured; a fixed cost per interaction remains.
 
-- **Step 2 prototype** (`plan.md`, `decisions.md`): recording every member read made the
-  application benchmark three to six times slower; not taken. The walk stays.
+- **Step 2 prototype, then tuned** (`plan.md`, `decisions.md`): recording every member read made
+  the application benchmark three to six times slower; the tuned version (reads recorded only for
+  keys written in place) brought memory back but stayed 1.5 to 2 times slower, and was correct
+  without the walk only after redesigning how updates are decided. Not taken; no code kept.
+- **List teardown, five reviews** (`decisions.md`, `wiki/compiler/conditionals-and-lists.md`):
+  skipping a list's clear inside a removed branch could not be made safe, since code run at any
+  point could move the list. A nested removal now always runs, once, after the enclosing nodes
+  have gone (or have left), and clears its parent in one call only when it holds exactly the
+  rows going. `navigate` keeps its gain. Each finding has a test failing at the commit it was
+  found on.
+- **The contract for outside DOM changes** (`docs-next/refs.md`, `wiki/compiler/refs.md`): what a
+  ref may do, an empty element as a library's, and what teardown keeps when a container moves.
+  Two cases check the library promise.
+- **The walk, measured** (`plan.md`): in-place `bulk-update` walks the tickets about twice per
+  run, not once per component; reading each object's fields once per lookup cut the walk's
+  descriptors a fifth and changed no timing. Not kept.
 
-## Next
+## Closed (2026-12-06)
 
-- Step 2 in `plan.md`, reads subscribing to objects, which replaces the reach index; then step 3
-  (one effect summary per function, replacing the shape-specific proofs) and step 4's update
-  units. Step 2c is folded into step 2: shared walks stop mattering once there are no walks.
+The branch closes here. What is left is not certain enough to pursue on it:
+
+- Steps 3 and 4 in `plan.md` (one effect summary per function; update units and the fixed cost
+  per interaction that keeps Solid ahead on `inspect` and `triage`) want their own branch, each
+  starting from a measurement.
+- The walk costs at most about half a millisecond of an in-place interaction at 1,000 tickets,
+  and only on the first edit after the data is replaced; not worth a cache.
+- Not promised yet: no crash when outside code rewrites Auwla's nodes (an extension, a
+  translator). Untested.
+- A dev-mode warning when a list finds nodes it does not own among its rows: optional.
+- The user's run of Octane at `--samples=20` in both orders would settle `run` and `clear`.
 - Two Vite tests fail in this container and at `3b92329`, for reasons recorded in
   `decisions.md` and `measurements.md`; on the user's Windows machine they may pass.
 - The corpus replay where its `CORPUS` directory exists.

@@ -132,6 +132,13 @@ nested data is edited (a derived copy `[...b]` stopped following `b[0]`; a modul
 again and reset the store). Correct without the index means redesigning how updates are decided,
 not tuning. Discarded; no code kept.
 
+**The walk, measured (2026-12-06).** In-place `bulk-update` at 1,000 tickets walks the tickets
+about twice per run, not once per component as assumed; the other walks are of small values. A
+cache reading each object's fields once per alias lookup cut the walk's descriptor garbage by a
+fifth (384 → 303 KB per run) and changed no timing beyond noise; reverted. The benchmark resets
+to a new state before each run, so it measures the first edit after all the data was replaced,
+the one edit that must walk; the walk is at most about a fifth of that interaction.
+
 What this leaves for in-place edits is making the walk itself cheaper or rarer, not replacing it:
 fewer property descriptors allocated per object (most of the garbage), walking only roots that
 can hold the edited object, or keeping a walk of a value across a reset when the new value shares
