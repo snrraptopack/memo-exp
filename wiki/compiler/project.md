@@ -196,7 +196,12 @@ attributes the author never wrote (`data-aw-s-…`) and parentheses around the w
 Host elements rendered from props carry the same notes through the source presentation path on a
 symbol key. The host renderer attaches them to the element and replaces them when it reuses that
 element for different markup (`core/emit/site-notes.ts`, `runtime/src/components.ts`).
-The runtime's hook
+For recording, a hot build also calls `noteWrite(id, name)` at each update of a state binding's
+version (`noteStateChanges` in `core/emit/dom.ts`: an assignment, an edit of its data, or a derived
+value computed again), which `onWrite(listener)` passes on with the application; `onRender(listener)`
+reports each entity rendering again (the kernel's `onEntityRender`, which can now be removed);
+`sitesUnder(root)` lists every site noted under a node, whichever component made it, and
+`sitesOn(node)` those on one node. The runtime's hook
 `onCommit(listener)` calls back after each
 update an application finishes, with its runtime, so the devtools re-read what they show and skip
 their own updates. Only a development build has the records.

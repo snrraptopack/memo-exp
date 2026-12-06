@@ -1,7 +1,8 @@
 /**
- * The devtools, as an Auwla application of their own (`wiki4/`). Slice 1: a corner button turns
- * them on (`Alt A`; `Esc` turns them off), the part under the pointer is outlined and named, and a
- * click selects it and opens the Inspect panel.
+ * The devtools, as an Auwla application of their own (`wiki4/`). A corner button turns them on
+ * (`Alt A`; `Esc` turns them off), the part under the pointer is outlined and named, and a click
+ * selects it and opens the Inspect panel. Record (`R`) lets the page have its clicks and lists each
+ * turn in the Turns tab (`record.ts`), lighting up what changed.
  *
  * They run in a separate application runtime, inside a shadow root (`index.ts`): the page's
  * updates and theirs never share a batch, and the page's styles and theirs never meet. Looking at
@@ -9,6 +10,8 @@
  */
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
+import { elementOf, current, named, where } from './sites';
+import { record, type Change, type Turn } from './record';
 import { settings } from './settings';
 
 interface Box {
@@ -81,14 +84,48 @@ export function Devtools() {
   // Moves on scroll, on resize and after each update of the page, so every box is measured and
   // every component read again: the panel follows the page.
   let frame = 0;
+  // Recording (`record.ts`): while it runs, clicks go to the page, and each turn is listed.
+  let recording = false;
+  let turns = [] as readonly Turn[];
+  let tab = 'inspect' as 'inspect' | 'turns';
+  // What the last turn changed, lit up on the page for a moment.
+  let lit = [] as readonly Element[];
+  let stopRecording = null as (() => void) | null;
 
+  const stop = () => {
+    stopRecording?.();
+    stopRecording = null;
+    recording = false;
+  };
+  const startRecording = () => {
+    selected = null;
+    tab = 'turns';
+    recording = true;
+    stopRecording = record((turn) => {
+      turns = [turn, ...turns].slice(0, 100);
+      const changed = turn.changes.flatMap((change) => change.element === null ? [] : [change.element]);
+      lit = changed;
+      setTimeout(() => {
+        if (lit === changed) lit = [];
+      }, 1500);
+    });
+  };
+  const toggleRecording = () => {
+    if (recording) stop();
+    else startRecording();
+  };
   const turnOn = () => { on = true; };
   const turnOff = () => {
+    stop();
     on = false;
     hovered = null;
     selected = null;
   };
   const clear = () => { selected = null; };
+  const close = () => {
+    if (tab === 'turns') tab = 'inspect';
+    else clear();
+  };
 
   /** The page element an event happened on, or `null` when it was on the devtools themselves. */
   const pageTarget = (event: Event): Element | null => {
@@ -105,13 +142,15 @@ export function Devtools() {
       if (on) hovered = pageTarget(event);
     };
     const onClick = (event: Event) => {
-      if (!on) return;
+      // While recording, using the page is the point: its clicks are its own.
+      if (!on || recording) return;
       const target = pageTarget(event);
       if (target === null) return;
       // Selecting is not using the page: the app does not see this click.
       event.preventDefault();
       event.stopPropagation();
       selected = target;
+      tab = 'inspect';
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && event.code === 'KeyA') {
@@ -120,9 +159,24 @@ export function Devtools() {
         else turnOn();
         return;
       }
-      if (!on || event.key !== 'Escape') return;
+      if (!on) return;
+      // `R` records and stops, `V` selects, unless the person is typing into the page.
+      const target = event.target as Element | null;
+      const typing = target !== null && (target.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
+      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'r' || event.key === 'R')) {
+        event.preventDefault();
+        toggleRecording();
+        return;
+      }
+      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'v' || event.key === 'V')) {
+        event.preventDefault();
+        stop();
+        return;
+      }
+      if (event.key !== 'Escape') return;
       event.preventDefault();
-      if (selected !== null) clear();
+      if (recording) stop();
+      else if (selected !== null) clear();
       else turnOff();
     };
     const onMove = () => { frame++; };
@@ -135,6 +189,7 @@ export function Devtools() {
     view.addEventListener('scroll', onMove, true);
     view.addEventListener('resize', onMove);
     return () => {
+      stop();
       stopFollowing();
       document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('click', onClick, true);
@@ -164,6 +219,7 @@ export function Devtools() {
           <div class="box parent" style={place(around(hoveredComponent, frame))}></div>
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
+          {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
               {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
@@ -174,20 +230,36 @@ export function Devtools() {
       ) : null}
       {on ? (
         <div class="toolbar" role="toolbar" aria-label="Auwla Devtools">
-          <button class="mode" type="button" aria-pressed="true">Select <span class="key">V</span></button>
+          <button class="mode" type="button" aria-pressed={recording ? 'false' : 'true'} onClick={stop}>Select <span class="key">V</span></button>
+          <button class={recording ? 'mode recording' : 'mode'} type="button" aria-pressed={recording ? 'true' : 'false'} onClick={toggleRecording}>
+            {recording ? 'Stop' : 'Record'} <span class="key">R</span>
+          </button>
         </div>
       ) : null}
       {on ? (
         <div class="tip" role="status">
-          {chosen === null ? (
-            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">Esc</span> leave</span>
+          {recording ? (
+            <span class="line"><span class="dot"></span>Recording: use the page <span class="key">R</span> stop</span>
+          ) : chosen === null ? (
+            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">Esc</span> leave</span>
           ) : (
             <span class="line">{`${selectedComponent?.name ?? chosen.localName} selected`} <span class="key">Esc</span> clear</span>
           )}
         </div>
       ) : null}
-      {chosen !== null && selectedBox !== null ? (
-        <Inspect element={chosen} component={selectedComponent} box={selectedBox} onClose={clear} />
+      {on && ((chosen !== null && selectedBox !== null) || tab === 'turns') ? (
+        <aside class="panel" aria-label="Devtools panel">
+          <nav aria-label="Panels">
+            <button class="tab" type="button" aria-current={tab === 'inspect' ? 'page' : 'false'} onClick={() => { tab = 'inspect'; }}>Inspect</button>
+            <button class="tab" type="button" aria-current={tab === 'turns' ? 'page' : 'false'} onClick={() => { tab = 'turns'; }}>
+              {turns.length === 0 ? 'Turns' : `Turns ${turns.length}`}
+            </button>
+            <button class="close" type="button" onClick={close}>Close</button>
+          </nav>
+          {tab === 'turns' ? <Turns turns={turns} recording={recording} />
+            : chosen !== null && selectedBox !== null ? <Inspect element={chosen} component={selectedComponent} box={selectedBox} />
+            : <div class="body"><div class="empty">Select a part of the page</div></div>}
+        </aside>
       ) : null}
     </div>
   );
@@ -202,45 +274,6 @@ interface EditorNotice {
   location: string;
   message: string;
   vscode: string | null;
-}
-
-/** The element a site writes into: itself, or the parent of its text or comment node. */
-function elementOf(note: SiteNote): Element | null {
-  return note.node.nodeType === 1 ? note.node as Element : note.node.parentElement;
-}
-
-/** A short name for an element a person can find on the page: its tag, and its label or text. */
-function named(element: Element | null): string {
-  if (element === null) return 'the page';
-  // What a person sees first: a field's placeholder, else its text, else its accessible name.
-  const visible = (element.getAttribute('placeholder') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const text = visible !== '' ? visible : (element.getAttribute('aria-label') ?? '').trim();
-  return text === '' ? `<${element.localName}>` : `<${element.localName}> ${quoted(text, 24)}`;
-}
-
-function quoted(text: string, length = 40): string {
-  return `"${text.length > length ? `${text.slice(0, length - 1)}…` : text}"`;
-}
-
-/** What is there now, read from the page (never by running app code): `"coun 10"`, `false`. */
-function current(note: SiteNote): string {
-  const element = elementOf(note);
-  if (note.kind === 'text') return note.node.nodeType === 8 ? '' : quoted((note.node.textContent ?? '').replace(/\s+/g, ' ').trim());
-  if (element === null || (note.kind !== 'attribute' && note.kind !== 'property')) return '';
-  const property = note.name in element ? (element as unknown as Record<string, unknown>)[note.name] : undefined;
-  if (typeof property === 'string') return quoted(property);
-  if (typeof property === 'boolean' || typeof property === 'number') return String(property);
-  const attribute = element.getAttribute(note.name);
-  return attribute === null ? 'not set' : quoted(attribute);
-}
-
-/** Where a site writes, in words: `text of <p>`, `disabled of <button>`, `what shows in <ul>`. */
-function where(note: SiteNote): string {
-  const tag = `<${elementOf(note)?.localName ?? 'page'}>`;
-  if (note.kind === 'conditional') return `which part shows in ${tag}`;
-  // A comment marks a place that shows markup or a list; a text node or an element shows text.
-  if (note.kind === 'text') return note.node.nodeType === 8 ? `what shows in ${tag}` : `text of ${tag}`;
-  return `${note.name} of ${tag}`;
 }
 
 interface Target { readonly where: string; readonly now: string; readonly code: string }
@@ -276,7 +309,7 @@ function listensIn(notes: readonly SiteNote[]): Listen[] {
   return listens;
 }
 
-function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
+function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
   // Read again whenever the panel updates, which every page update makes it do (`frame`).
@@ -309,11 +342,6 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
     opening = false;
   };
   return (
-    <aside class="panel" aria-label="Devtools panel">
-      <nav aria-label="Panels">
-        <span aria-current="page">Inspect</span>
-        <button class="close" type="button" onClick={props.onClose}>Close</button>
-      </nav>
       <div class="body">
         {names.length === 0 ? null : (
           <div class="crumbs mono">
@@ -388,6 +416,49 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
           </div>
         </section>
       </div>
-    </aside>
+  );
+}
+
+/** How a change reads: `"coun 10" → "coun 11"`, or that a part was added or removed. */
+function values(change: Change): string {
+  if (change.kind === 'added') return change.after === '' ? 'added' : `added ${change.after}`;
+  if (change.kind === 'removed') return change.before === '' ? 'removed' : `removed (was ${change.before})`;
+  return `${change.before} → ${change.after}`;
+}
+
+/** The recorded turns, newest first: what started each, what changed, what ran, what the page shows. */
+function Turns(props: { turns: readonly Turn[]; recording: boolean }) {
+  return (
+    <div class="body">
+      {props.turns.length === 0 ? (
+        <div class="empty">{props.recording ? 'Use the page: each change it makes is listed here.' : 'Press Record (R), then use the page.'}</div>
+      ) : props.turns.map((turn) => (
+        <section class="turn">
+          <div class="turn-head">
+            <span class="trigger">{turn.trigger}</span>
+            {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
+          </div>
+          {turn.runs === null ? null : <div class="mono sub runs">{`runs ${turn.runs}`}</div>}
+          <div class="card">
+            <div class="line">
+              <span class="label">State</span>
+              <span class="mono">{turn.changed.length === 0 ? 'nothing changed' : turn.changed.map((entry) => `${entry.name} (${entry.component})`).join(', ')}</span>
+            </div>
+            <div class="line">
+              <span class="label">Ran again</span>
+              <span>{turn.reran.length === 0 ? 'nothing' : turn.reran.join(', ')}</span>
+            </div>
+            {turn.changes.length === 0 ? (
+              <div class="line"><span class="label">Page</span><span>nothing changed</span></div>
+            ) : turn.changes.map((change) => (
+              <div class="change">
+                <div><span class="mono name">{change.reads}</span>{` → ${change.where}`}</div>
+                <div class="mono values">{values(change)}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }

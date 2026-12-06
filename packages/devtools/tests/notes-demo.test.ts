@@ -124,5 +124,51 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(rows(panel, 'What it listens to')).toEqual(['click on <button> "Increment 10" | runs () => count++']);
   panel = await select(document.querySelector('p')!);
   expect(rows(panel, 'What this part reads')).toEqual(['count | → text of <p> "coun 10"']);
+
+  // Slice 5: recording. \`R\` starts it; clicks then go to the page, and each turn is listed.
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
+  await settle();
+  expect(shadow.querySelector('.tip')!.textContent).toContain('Recording');
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Use the page: each change it makes is listed here.');
+  const increment = document.querySelectorAll('button')[1] as HTMLElement;
+  increment.click();
+  await settle();
+  expect(increment.textContent).toBe('Increment 11');
+  expect(turns(shadow)).toEqual([[
+    'click on <button> "Increment 10"',
+    'runs () => count++',
+    'State count (Notes)',
+    'Ran again Notes',
+    'count → text of <p> "coun 10" → "coun 11"',
+    'count → text of <button> "Increment 10" → "Increment 11"',
+  ]]);
+  // What the turn changed is lit up on the page.
+  expect(shadow.querySelectorAll('.box.lit').length).toBe(2);
+
+  // A double click removes a note: the list's part is removed, and the state named.
+  (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await settle();
+  const removal = turns(shadow)[0]!;
+  expect(removal.slice(0, 4)).toEqual(['dblclick on <li> "First note"', 'runs () => remove(note.id)', 'State notes (Notes)', 'Ran again Notes']);
+  expect(removal).toContain('note.text → text of <li> removed (was "First note")');
+  expect(document.querySelector('li')).toBeNull();
+
+  // Stopping keeps the turns; clicks select again.
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
+  await settle();
+  expect(turns(shadow).length).toBe(2);
+  increment.click();
+  await settle();
+  expect(increment.textContent).toBe('Increment 11');
   devtools.dispose();
-});
+  // Many steps over a compiled app in happy-dom: past the default five seconds here.
+}, 30_000);
+
+/** Each recorded turn, newest first, as its lines. */
+function turns(shadow: ShadowRoot): string[][] {
+  return [...shadow.querySelectorAll('.turn')].map((turn) => [
+    turn.querySelector('.trigger')!.textContent!,
+    ...[...turn.querySelectorAll('.runs')].map((line) => line.textContent!),
+    ...[...turn.querySelectorAll('.line, .change')].map((line) => [...line.children].map((cell) => cell.textContent).join(' ')),
+  ]);
+}

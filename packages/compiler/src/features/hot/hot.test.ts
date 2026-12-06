@@ -108,6 +108,19 @@ it('leaves markup out of what a part reads, and the scoping attributes out of th
   expect(readableCode('(a) + (b)')).toBe('(a) + (b)');
 });
 
+it('tells the runtime which state changed, for recording, only in a development build', () => {
+  const source = `export function App() {
+    let count = 0;
+    let items = [1];
+    return <main><button onClick={() => { count++; items.push(count); }}>{count}</button><p>{items.length}</p></main>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
+  expect(hot).toMatch(/\.noteWrite\(_id, "count"\), _countVersion\+\+/);
+  expect(hot).toMatch(/\.noteWrite\(_id, "items"\), _itemsVersion\+\+/);
+  const built = compileModules({ './main.tsx': MAIN, './App.tsx': source }, { entries: ['./main.tsx'] })['./App.tsx']!;
+  expect(built).not.toContain('noteWrite');
+});
+
 it('notes input bindings and handlers inside an .auwla markup value', () => {
   const source = `export function App() {
     let text = '';

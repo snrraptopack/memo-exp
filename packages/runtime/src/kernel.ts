@@ -377,8 +377,12 @@ const entityDisposeHooks: EntityDisposeHook[] = [];
 const entityRenderHooks: Array<(entity: Entity) => void> = [];
 
 /** @internal Let lifecycle features acknowledge work at the actual render boundary. */
-export function onEntityRender(hook: (entity: Entity) => void): void {
+export function onEntityRender(hook: (entity: Entity) => void): () => void {
   entityRenderHooks.push(hook);
+  return () => {
+    const index = entityRenderHooks.indexOf(hook);
+    if (index !== -1) entityRenderHooks.splice(index, 1);
+  };
 }
 
 function notifyEntityRender(entity: Entity): void {

@@ -30,6 +30,12 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   what it runs. Markup and scoping attributes no longer appear as reads. Checked against the
   real demo's dev build, counter included.
 
+- Slice 5: recording a turn (`plan.md`). Over the compiled Notes demo, clicking Increment while
+  recording lists `click on <button> "Increment 10"`, `runs () => count++`, `count (Notes)`
+  changed, `Notes` ran again, and both places that show `count` with before and after; a double
+  click on a note lists `notes` and the removed row. Devtools tests 12, hot unit tests 13,
+  runtime 274, data 219, compiler 2,415 (one fails here without a network, as before).
+
 ## Next
 
-- Slice 5 in `plan.md`: recording a turn.
+- Slice 6 in `plan.md`: asking the person to act.

@@ -6,6 +6,7 @@ import {
   markDirtySubtree,
   onCommitFinished,
   onEntityDispose,
+  onEntityRender,
   registerEntity,
   registeredIds,
   unregisterSubtree,
@@ -13,7 +14,7 @@ import {
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
-import { notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
+import { listenWrites, notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
 import { installComponentHooks, type ComponentMount } from './components';
 import { mountStore } from './mount-core';
 
@@ -290,6 +291,20 @@ export function onCommit(listener: (application: ApplicationRuntime) => void): (
 }
 
 /**
+ * Call `listener` when a state binding of a mounted component changes, with the component's id,
+ * the binding's name and the application it belongs to (`site-notes.ts`, `noteWrite`). One
+ * listener at a time. Development only: the devtools' recording.
+ */
+export function onWrite(listener: (id: EntityId, name: string, application: ApplicationRuntime) => void): () => void {
+  return listenWrites((id, name) => listener(id, name, getActiveApplicationRuntime()));
+}
+
+/** Call `listener` before an entity renders again in a commit, with the application rendering it. */
+export function onRender(listener: (id: EntityId, application: ApplicationRuntime) => void): () => void {
+  return onEntityRender((entity) => listener(entity.id, getActiveApplicationRuntime()));
+}
+
+/**
  * The sites noted inside `element` (`site-notes.ts`): on it and below it, leaving out what another
  * mounted component made, which is that component's to show. Development only.
  */
@@ -305,6 +320,25 @@ export function sitesWithin(element: Node): SiteNote[] {
   };
   visit(element);
   return found;
+}
+
+/**
+ * Every site noted under `root`, whichever component made it: the whole page, for the devtools'
+ * recording to compare what the page shows before and after a change. Development only.
+ */
+export function sitesUnder(root: Node): SiteNote[] {
+  const found: SiteNote[] = [];
+  const visit = (node: Node): void => {
+    found.push(...notesOf(node));
+    for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
+/** The sites noted on `node` itself. */
+export function sitesOn(node: Node): readonly SiteNote[] {
+  return notesOf(node);
 }
 
 export type { SiteNote } from './site-notes';

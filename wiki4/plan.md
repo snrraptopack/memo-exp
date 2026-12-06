@@ -38,8 +38,17 @@ the first unchecked one.
   there now (`→ text of <p> "coun 10"`, read from the page, never by running app code), the code
   on hover; each listener names the element a person would use (`click on <button> "Increment
   10"`) and what it runs.
-- [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the
-  handler, writes, re-runs and DOM writes; changed parts lit up on the page; the timeline.
+- [x] **5. Recording a turn.** Record (`R`, or the toolbar) and Stop; while recording, clicks go
+  to the page. A turn starts at an event an element listens to (its listener noted by the
+  compiler) or at a change no event started, and ends when the page's update finishes
+  (`devtools/src/record.ts`). The Turns tab lists each, newest first: what started it and the
+  code it ran, the state that changed by name and component (a development build calls
+  `noteWrite(id, name)` at each version update: `noteStateChanges` in `compiler/src/core/emit/dom.ts`),
+  the components that ran again (`onRender`), the time from the event to the end of the update,
+  and what the page shows differently: every noted site on the page is read before and after, so
+  an input's value counts too, which a DOM observer would miss. What changed lights up on the
+  page for a moment. Not yet: the listener's source line, a change "from the server" (slice 7),
+  and the timeline to step through (slice 8).
 - [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the
   selection), marks on the page, "Do it for me".
 - [ ] **7. Server.** Server function calls and live messages in the Server tab and in turns;

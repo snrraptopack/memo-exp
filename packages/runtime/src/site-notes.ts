@@ -55,3 +55,22 @@ export function noteSite(node: Node, kind: string, name: string, code: string, r
 export function notesOf(node: Node): readonly SiteNote[] {
   return notes.get(node) ?? [];
 }
+
+/**
+ * A state binding of component `id` changed (an assignment, an edit of its data, or a derived value
+ * computed again): a development build calls this from each version update
+ * (`compiler/src/core/emit/dom.ts`, `noteStateChanges`). The devtools record it while recording.
+ */
+let writeListener: ((id: string, name: string) => void) | null = null;
+
+export function noteWrite(id: string, name: string): void {
+  if (writeListener !== null) writeListener(id, name);
+}
+
+/** Listen to `noteWrite`; one listener at a time (`hot.ts`, `onWrite`). Returns a function that stops. */
+export function listenWrites(listener: (id: string, name: string) => void): () => void {
+  writeListener = listener;
+  return () => {
+    if (writeListener === listener) writeListener = null;
+  };
+}

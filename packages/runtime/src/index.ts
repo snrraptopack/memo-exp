@@ -117,5 +117,5 @@ export {
   defineComponent, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';
-export { hostSiteNotes, noteSite } from './site-notes';
+export { hostSiteNotes, noteSite, noteWrite } from './site-notes';
 export { noteCodeFromText, publishGlobal, trackGlobal } from './globals';

@@ -12,6 +12,14 @@ export interface Inspector {
   sitesWithin(element: Node): SiteNote[];
   /** Call `listener` after each update an application finishes, with its runtime; returns the way to stop. */
   onCommit(listener: (application: unknown) => void): () => void;
+  /** Every site noted under `root`, whichever component made it (recording). */
+  sitesUnder(root: Node): SiteNote[];
+  /** The sites noted on `node` itself (recording: which element listens to an event). */
+  sitesOn(node: Node): readonly SiteNote[];
+  /** Call `listener` when a component's state changes: its id, the binding's name, its runtime. */
+  onWrite(listener: (id: string, name: string, application: unknown) => void): () => void;
+  /** Call `listener` before an entity renders again, with its runtime. */
+  onRender(listener: (id: string, application: unknown) => void): () => void;
 }
 
 export interface Settings {

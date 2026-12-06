@@ -5,6 +5,7 @@ import { findAll } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
 import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
+import type { BindingNode } from '../graph';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names } from './names';
@@ -612,7 +613,40 @@ function emitComponent(
 
   body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
   body.push(...returnNodes(plan, slots, names, document));
+  if (notes !== undefined) noteStateChanges(body, state.versions, id, runtime);
   return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);
+}
+
+/**
+ * In a development build, every change of a state binding's version also tells the runtime which
+ * binding changed (`noteWrite(id, name)`), for the devtools' recording: an assignment, an edit of
+ * its data, or a derived value computed again. The version update keeps its value.
+ */
+function noteStateChanges(body: Node[], versions: ReadonlyMap<BindingNode, string>, id: string, runtime: string): void {
+  const named = new Map([...versions].map(([binding, version]) => [version, binding.binding.name]));
+  const visit = (node: unknown): unknown => {
+    if (Array.isArray(node)) {
+      for (let index = 0; index < node.length; index++) node[index] = visit(node[index]);
+      return node;
+    }
+    if (typeof node !== 'object' || node === null || typeof (node as { type?: unknown }).type !== 'string') return node;
+    const record = node as Record<string, unknown> & { type: string };
+    for (const key of Object.keys(record)) {
+      const child = record[key];
+      if (typeof child === 'object' && child !== null) record[key] = visit(child);
+    }
+    if (record.type === 'UpdateExpression' && is.Identifier(record.argument as Node)) {
+      const name = named.get((record.argument as { name: string }).name);
+      if (name !== undefined) {
+        return b.SequenceExpression({ expressions: [
+          expression('$$runtime.noteWrite($$id, $$name)', { runtime, id, name: stringLiteral(name) }),
+          record as unknown as Expression,
+        ] });
+      }
+    }
+    return node;
+  };
+  visit(body);
 }
 
 /**

@@ -16,6 +16,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .box.hover { border: 1.5px solid #a43812; background: rgb(164 56 18 / .05); }
 .box.parent { border: 1px dashed #d08a6a; }
 .box.selected { border: 2px solid #a43812; }
+.box.lit { border: 2px solid #c98a16; background: rgb(240 180 40 / .18); border-radius: 3px; }
 .tag { position: fixed; display: none; gap: 6px; padding: 2px 8px; border-radius: 6px; background: #a43812; color: #fff; font: 500 11px "Geist Mono", ui-monospace, monospace; white-space: nowrap; }
 .tag .dim { opacity: .75; }
 .toolbar { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 4px; border: 1px solid #e4d8cc; border-radius: 11px; background: #faf8f4; box-shadow: 0 12px 32px -18px rgb(51 36 30 / .4); z-index: 2147483646; }
@@ -23,12 +24,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .toolbar .mode[aria-pressed="true"] { background: #fdfcf9; color: #33241e; font-weight: 500; box-shadow: 0 1px 2px rgb(51 36 30 / .14); }
 .toolbar .key, .tip .key { font: 500 11px "Geist Mono", ui-monospace, monospace; }
 .toolbar .key { color: #7a685e; }
+.toolbar .mode.recording { background: #a43812; color: #fff; font-weight: 500; }
+.toolbar .mode.recording .key { color: rgb(255 255 255 / .75); }
+.tip .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #f2895c; }
+.turn { display: flex; flex-direction: column; gap: 4px; }
+.turn-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.turn .runs { overflow-wrap: anywhere; }
+.turn .line { display: flex; gap: 10px; padding: 6px 10px; border-bottom: 1px solid #e4d8cc; }
+.turn .label { flex: none; width: 72px; color: #7a685e; }
+.turn .change { padding: 6px 10px; border-bottom: 1px solid #e4d8cc; }
+.turn .change:last-child, .turn .line:last-child { border-bottom: 0; }
+.turn .change .name { font-weight: 600; color: #a43812; }
+.turn .change .values { color: #7a685e; overflow-wrap: anywhere; }
 .tip { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 99px; background: #33241e; color: #f4f1ea; box-shadow: 0 12px 32px -12px rgb(51 36 30 / .5); z-index: 2147483646; }
 .tip .key { padding: 1px 6px; border-radius: 5px; background: rgb(244 241 234 / .18); }
 .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); display: flex; flex-direction: column; background: #faf8f4; border-left: 1px solid #e4d8cc; box-shadow: -12px 0 32px -24px rgb(51 36 30 / .4); z-index: 2147483646; }
 .panel nav { display: flex; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid #e4d8cc; }
-.panel nav span { padding: 8px 10px; color: #4a3a32; }
-.panel nav span[aria-current="page"] { color: #33241e; font-weight: 600; border-bottom: 2px solid #a43812; }
+.panel nav .tab { padding: 8px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #4a3a32; }
+.panel nav .tab[aria-current="page"] { color: #33241e; font-weight: 600; border-bottom-color: #a43812; }
 .panel .body { padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
 .crumbs { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; color: #7a685e; }
 .crumbs .here { color: #a43812; }
@@ -62,10 +75,13 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .target { color: #ddd3c8; }
   .target .now, .target .runs { color: #ab9d91; }
   .read .name { color: #f2895c; }
-  .kv .value, .panel nav span, .toolbar .mode { color: #ddd3c8; }
+  .kv .value, .panel nav .tab, .toolbar .mode { color: #ddd3c8; }
   .sub, h2, .crumbs, .empty, .launcher .mono, .toolbar .key { color: #ab9d91; }
   .panel nav { border-color: #33291f; }
-  .panel nav span[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
+  .panel nav .tab[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
+  .turn .line, .turn .change { border-color: #33291f; }
+  .turn .label, .turn .change .values { color: #ab9d91; }
+  .turn .change .name { color: #f2895c; }
   .crumbs .here, .element .attr { color: #f2895c; }
 }
 `;
