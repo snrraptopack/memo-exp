@@ -40,6 +40,16 @@ function around(component: InspectedComponent | null, frame: number): Box | null
   return left === Infinity ? null : { left, top, width: right - left, height: bottom - top };
 }
 
+/** `element`, while it is on the page. `frame` is read so a page update looks again. */
+function present(element: Element | null, _frame: number): Element | null {
+  return element !== null && element.isConnected ? element : null;
+}
+
+/** The component that made `element`, read again at each `frame`. */
+function inspect(element: Element | null, _frame: number): InspectedComponent | null {
+  return element === null ? null : settings.inspector.componentAt(element);
+}
+
 function place(box: Box | null): string {
   return box === null ? 'display: none'
     : `display: block; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
@@ -68,7 +78,8 @@ export function Devtools() {
   // Written by the page-wide listeners below: typed wide, as TypeScript sees no write here.
   let hovered = null as Element | null;
   let selected = null as Element | null;
-  // Moves on scroll and resize, so every box is measured again.
+  // Moves on scroll, on resize and after each update of the page, so every box is measured and
+  // every component read again: the panel follows the page.
   let frame = 0;
 
   const turnOn = () => { on = true; };
@@ -115,12 +126,16 @@ export function Devtools() {
       else turnOff();
     };
     const onMove = () => { frame++; };
+    const stopFollowing = settings.inspector.onCommit((application) => {
+      if (application !== settings.application) onMove();
+    });
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKeyDown, true);
     view.addEventListener('scroll', onMove, true);
     view.addEventListener('resize', onMove);
     return () => {
+      stopFollowing();
       document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('keydown', onKeyDown, true);
@@ -129,10 +144,13 @@ export function Devtools() {
     };
   };
 
-  const hoverBox = on ? measure(hovered, frame) : null;
-  const hoveredComponent = on && hovered !== null ? settings.inspector.componentAt(hovered) : null;
-  const selectedComponent = on && selected !== null ? settings.inspector.componentAt(selected) : null;
-  const selectedBox = on ? measure(selected, frame) : null;
+  // A part the page removed is no longer there to show.
+  const target = on ? present(hovered, frame) : null;
+  const chosen = on ? present(selected, frame) : null;
+  const hoverBox = measure(target, frame);
+  const hoveredComponent = inspect(target, frame);
+  const selectedComponent = inspect(chosen, frame);
+  const selectedBox = measure(chosen, frame);
 
   return (
     <div class="root" ref={listen}>
@@ -146,10 +164,10 @@ export function Devtools() {
           <div class="box parent" style={place(around(hoveredComponent, frame))}></div>
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
-          {hovered !== null && hoverBox !== null ? (
+          {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
               {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
-              <span class="dim">{size(hovered, hoverBox)}</span>
+              <span class="dim">{size(target, hoverBox)}</span>
             </div>
           ) : null}
         </div>
@@ -161,15 +179,15 @@ export function Devtools() {
       ) : null}
       {on ? (
         <div class="tip" role="status">
-          {selected === null ? (
+          {chosen === null ? (
             <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">Esc</span> leave</span>
           ) : (
-            <span class="line">{`${selectedComponent?.name ?? selected.localName} selected`} <span class="key">Esc</span> clear</span>
+            <span class="line">{`${selectedComponent?.name ?? chosen.localName} selected`} <span class="key">Esc</span> clear</span>
           )}
         </div>
       ) : null}
-      {on && selected !== null && selectedBox !== null ? (
-        <Inspect element={selected} component={selectedComponent} box={selectedBox} onClose={clear} />
+      {chosen !== null && selectedBox !== null ? (
+        <Inspect element={chosen} component={selectedComponent} box={selectedBox} onClose={clear} />
       ) : null}
     </div>
   );

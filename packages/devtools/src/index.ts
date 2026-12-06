@@ -6,7 +6,7 @@
  * theirs never share a batch and the page's styles never reach them.
  */
 import { createApplicationRuntime, mount, runWithApplicationRuntime } from '@auwla/runtime';
-import { componentAt, inspectComponent } from '@auwla/runtime/hot';
+import { componentAt, inspectComponent, onCommit } from '@auwla/runtime/hot';
 import { Devtools } from './Devtools';
 import { settings, type Inspector } from './settings';
 import { styles } from './theme';
@@ -45,9 +45,10 @@ export function startDevtools(options: DevtoolsOptions = {}): StartedDevtools {
 
   settings.document = document;
   settings.host = host;
-  settings.inspector = options.inspector ?? { componentAt, inspectComponent };
+  settings.inspector = options.inspector ?? { componentAt, inspectComponent, onCommit };
 
   const runtime = createApplicationRuntime(undefined, { document });
+  settings.application = runtime;
   const application = runWithApplicationRuntime(runtime, () => mount(container, Devtools));
   const devtools = {
     dispose() {

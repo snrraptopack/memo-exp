@@ -11,7 +11,9 @@ the first unchecked one.
   from the development records in `hot.ts` (`componentAt`, `inspectComponent`). Tests compile the
   sources with the compiler and run them over a page in happy-dom (`tests/devtools.test.ts`).
   Found on the way: `ref={observe}` with a `const` was planned as an assignment, which does not
-  compile; fixed in the compiler (`wiki/compiler/refs.md`).
+  compile; fixed in the compiler (`wiki/compiler/refs.md`). The panel follows the page: after
+  each update of the page (`onCommit` in `hot.ts`, the devtools' own skipped) it reads the
+  selection again, and a part the page removed is dropped.
 - [x] **2. Served in development.** The compiler adds the inspector to the development browser
   entry. `auwla dev` enables it automatically. The Bun plugin enables it with `hot: true`.
   The demo also shows how to import it explicitly in development. Both startup paths share one

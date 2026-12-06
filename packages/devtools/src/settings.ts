@@ -8,6 +8,8 @@ import type { InspectedComponent } from '@auwla/runtime/hot';
 export interface Inspector {
   componentAt(node: Node | null): InspectedComponent | null;
   inspectComponent(id: string): InspectedComponent | null;
+  /** Call `listener` after each update an application finishes, with its runtime; returns the way to stop. */
+  onCommit(listener: (application: unknown) => void): () => void;
 }
 
 export interface Settings {
@@ -16,10 +18,13 @@ export interface Settings {
   /** The element the devtools live in; events inside it are the devtools' own. */
   host: Element;
   inspector: Inspector;
+  /** The devtools' own application runtime: its updates are not the page's. */
+  application: unknown;
 }
 
 export const settings: Settings = {
   document: undefined as unknown as Document,
   host: undefined as unknown as Element,
   inspector: undefined as unknown as Inspector,
+  application: undefined,
 };

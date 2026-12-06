@@ -389,8 +389,12 @@ function notifyEntityRender(entity: Entity): void {
 
 /** @internal Observe the end of a scheduled render drain, including failure. */
 const commitFinishedListeners: Array<(failed: boolean, error?: unknown) => void> = [];
-export function onCommitFinished(listener: (failed: boolean, error?: unknown) => void): void {
+export function onCommitFinished(listener: (failed: boolean, error?: unknown) => void): () => void {
   commitFinishedListeners.push(listener);
+  return () => {
+    const index = commitFinishedListeners.indexOf(listener);
+    if (index !== -1) commitFinishedListeners.splice(index, 1);
+  };
 }
 
 export function onEntityDispose(fn: EntityDisposeHook): void {

@@ -284,7 +284,7 @@ behaves('refs: a library fills an empty element, and updates around it leave its
   steps: [{ click: 'button' }, { click: 'button' }],
   check(container, observation) {
     const host = container.querySelector('main > div')!;
-    expect(host.className).toBe(['light', 'dark', 'light'][observation]);
+    expect(host.className).toBe(['light', 'dark', 'light'][observation]!);
     expect(host.querySelectorAll('canvas[data-chart="sales"]')).toHaveLength(1);
   },
 });
@@ -310,7 +310,7 @@ behaves('refs: reordering keyed rows moves the content a library put in each', {
     expect(rows).toEqual([
       ['one=editor:one', 'two=editor:two', 'three=editor:three'],
       ['three=editor:three', 'one=editor:one', 'two=editor:two'],
-    ][observation]);
+    ][observation]!);
     expect(container.querySelectorAll('.editor')).toHaveLength(3);
   },
 });

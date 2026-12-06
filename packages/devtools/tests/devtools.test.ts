@@ -8,11 +8,11 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { Window } from 'happy-dom';
 import { compileModules } from '../../compiler/src';
-import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, setScheduler, type ApplicationRuntime } from '../../runtime/src/kernel';
+import { createApplicationRuntime, invalidateEntity, registerEntity, runWithApplicationRuntime, setScheduler, type ApplicationRuntime } from '../../runtime/src/kernel';
 import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
 import { createValueSlot } from '../../runtime/src/render-value';
 import { mount } from '../../runtime/src/mount';
-import { componentAt, inspectComponent } from '../../runtime/src/hot';
+import { componentAt, inspectComponent, onCommit } from '../../runtime/src/hot';
 import { describe as describeValue, fields } from '../src/describe';
 
 const window = new Window({ url: 'http://localhost:3000' });
@@ -46,9 +46,14 @@ afterEach(() => {
 
 let nextKey = 0;
 
-/** A page: `TodoList` holding one `TodoItem` with a checkbox; the item's clicks are counted. */
-function page(): { host: HTMLElement; clicks: () => number } {
+/**
+ * A page: `TodoList` holding one `TodoItem` with a checkbox; the item's clicks are counted, and
+ * `rename` updates the page with new props for the item.
+ */
+function page(): { host: HTMLElement; clicks: () => number; rename: (text: string) => void } {
   let clicks = 0;
+  let text = 'Write release notes';
+  let listId = '';
   function TodoItem(id: string, parent: string | null, props: PropsCell) {
     const item = document.createElement('li');
     const box = document.createElement('input');
@@ -64,10 +69,12 @@ function page(): { host: HTMLElement; clicks: () => number } {
     const list = document.createElement('ul');
     const anchor = document.createTextNode('');
     list.append(anchor);
-    const entity = { id, parent: parentId, render() {} };
+    listId = id;
+    const entity = { id, parent: parentId, render: () => show() };
     registerEntity(entity);
     const slot = createValueSlot(anchor, { id, entity, batch: null });
-    slot.write(createCompiledValue(item, { text: 'Write release notes', done: false, onToggle: function toggle() {} }));
+    const show = () => slot.write(createCompiledValue(item, { text, done: false, onToggle: function toggle() {} }));
+    show();
     return list;
   }
   const n = nextKey++;
@@ -81,7 +88,11 @@ function page(): { host: HTMLElement; clicks: () => number } {
     setScheduler((run) => run());
     mount(host, TodoList as never);
   });
-  return { host, clicks: () => clicks };
+  const rename = (next: string) => {
+    text = next;
+    runWithApplicationRuntime(runtime, () => invalidateEntity(listId));
+  };
+  return { host, clicks: () => clicks, rename };
 }
 
 /** The devtools update in their own application, after the event that changed them. */
@@ -89,7 +100,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Start the devtools; their page-wide listeners attach when their root's ref mounts. */
 async function start(): Promise<ShadowRoot> {
-  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent } }));
+  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit } }));
   await settle();
   return document.querySelector('auwla-devtools')!.shadowRoot!;
 }
@@ -158,6 +169,23 @@ it('selects on click without the app seeing the click, and inspects the componen
   await key({ key: 'Escape' });
   expect(shadow.querySelector('.panel')).toBeNull();
   expect(shadow.querySelector('.toolbar')).not.toBeNull();
+});
+
+it('follows the page: the panel shows the props after an update, and drops a part that left', async () => {
+  const { host, rename } = page();
+  const shadow = await start();
+  await key({ code: 'KeyA', altKey: true });
+  await click(host.querySelector('li')!);
+  expect(shadow.querySelector('.panel .kv')!.textContent).toBe('text"Write release notes"');
+
+  rename('Ship the devtools');
+  await settle();
+  expect(shadow.querySelector('.panel .kv')!.textContent).toBe('text"Ship the devtools"');
+
+  host.querySelector('li')!.remove();
+  rename('Gone');
+  await settle();
+  expect(shadow.querySelector('.panel')).toBeNull();
 });
 
 it('lets the app have its clicks when off, and ignores its own controls', async () => {

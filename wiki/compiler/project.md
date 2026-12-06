@@ -182,7 +182,9 @@ The old compiler's mechanism (`registerHotComponent` inside every factory) stays
 
 The same records answer the devtools (`../../wiki4/`): `componentAt(node)` names the innermost
 mounted component whose root nodes hold `node`, with its key, props and parent, and
-`inspectComponent(id)` describes one by its id. Only a development build has them.
+`inspectComponent(id)` describes one by its id, and `onCommit(listener)` calls back after each
+update an application finishes, with its runtime, so the devtools re-read what they show and skip
+their own updates. Only a development build has the records.
 
 ## Mount in a component's file
 

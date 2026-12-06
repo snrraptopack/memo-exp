@@ -1,12 +1,15 @@
 /** Dev-only ownership and replacement for compiler-emitted component roots. */
 export { traceEvent, traceUpdate, traceWrite, traceBinding, traceDom, traceText } from './diagnostics';
 import {
+  getActiveApplicationRuntime,
   getEntity,
   markDirtySubtree,
+  onCommitFinished,
   onEntityDispose,
   registerEntity,
   registeredIds,
   unregisterSubtree,
+  type ApplicationRuntime,
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
@@ -261,6 +264,14 @@ export function componentAt(node: Node | null): InspectedComponent | null {
     if (record !== undefined && componentsById.get(record.mount.id) === record) return inspected(record);
   }
   return null;
+}
+
+/**
+ * Call `listener` after each update an application finishes, with that application's runtime: the
+ * devtools re-read what they show, and skip their own updates. Returns the way to stop.
+ */
+export function onCommit(listener: (application: ApplicationRuntime) => void): () => void {
+  return onCommitFinished(() => listener(getActiveApplicationRuntime()));
 }
 
 /** The mounted component with this id, as `componentAt` describes it. */
