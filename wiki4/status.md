@@ -116,6 +116,9 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   cannot make its internal changes observable to foreign mutation tracking (`handles.test.ts`).
   Verified direct Docs loads and Docs-to-DevTools navigation in Firefox. Navigating into Docs
   while recording can still spend several seconds taking the page-wide snapshot.
+- Selecting Docs content could also stall while the inspector indexed the page twice. The hot
+  runtime's `siteRelations` gathers the page's notes once for both related listeners and server
+  reads. A selection with no recorded reads skips the page traversal.
 
 ## Next
 

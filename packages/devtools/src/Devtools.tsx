@@ -11,7 +11,7 @@
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
-import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
+import { act, selectionFor, type Changer, type ServerRead } from './changers';
 import { record, report, type Change, type Turn } from './record';
 import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerEvent } from './server';
 import { settings } from './settings';
@@ -328,8 +328,7 @@ export function Devtools() {
   const selectedComponent = inspect(chosen, frame);
   const selectedBox = measure(chosen, frame);
   // What can change the selected part, marked on the page, read again as the page changes.
-  const changers = changersOf(chosen, frame, traffic);
-  const serverReads = serverReadsFor(chosen, frame, traffic);
+  const { changers, serverReads } = selectionFor(chosen, frame, traffic);
   // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
   // the new values, and the Turns tab counts each turn (the selection used to be dropped).
   const askToRecord = () => { recording = true; };
