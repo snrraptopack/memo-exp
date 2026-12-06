@@ -7,7 +7,7 @@
  * updates and theirs never share a batch, and the page's styles and theirs never meet. Looking at
  * the page never runs its code (`describe.ts`).
  */
-import type { InspectedComponent } from '@auwla/runtime/hot';
+import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { settings } from './settings';
 
@@ -204,9 +204,34 @@ interface EditorNotice {
   vscode: string | null;
 }
 
+/** Where a site writes, in words: `text in <span>`, `class on <li>`, `click on <button>`. */
+function target(note: SiteNote): string {
+  const element = note.node.nodeType === 1 ? note.node as Element : note.node.parentElement;
+  const tag = element === null ? '' : ` ${note.kind === 'text' ? 'in' : 'on'} <${element.localName}>`;
+  if (note.kind === 'text') return `text${tag}`;
+  if (note.kind === 'conditional') return 'which part shows';
+  return `${note.name}${tag}`;
+}
+
+/** The sites of `kind` (`events`, or everything else), one row per piece of code. */
+function grouped(notes: readonly SiteNote[], events: boolean): { readonly code: string; readonly where: string }[] {
+  const byCode = new Map<string, string[]>();
+  for (const note of notes) {
+    if ((note.kind === 'event') !== events) continue;
+    const where = byCode.get(note.code) ?? [];
+    if (!where.includes(target(note))) where.push(target(note));
+    byCode.set(note.code, where);
+  }
+  return [...byCode].map(([code, where]) => ({ code, where: where.join(', ') }));
+}
+
 function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
+  // Read again whenever the panel updates, which every page update makes it do (`frame`).
+  const notes = settings.inspector.sitesWithin(props.element);
+  const reads = grouped(notes, false);
+  const listens = grouped(notes, true);
   let opening = false;
   let editorNotice = null as EditorNotice | null;
   const notice = editorNotice?.location === (props.component === null ? null : location(props.component)) ? editorNotice : null;
@@ -269,6 +294,24 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
             ))}
           </div>
         </section>
+        <section>
+          <h2>What this part reads</h2>
+          <div class="card">
+            {reads.length === 0 ? <div class="empty">Nothing here changes with state</div> : reads.map((read) => (
+              <div class="kv"><span class="mono">{read.code}</span><span class="value">{read.where}</span></div>
+            ))}
+          </div>
+        </section>
+        {listens.length === 0 ? null : (
+          <section>
+            <h2>What it listens to</h2>
+            <div class="card">
+              {listens.map((listen) => (
+                <div class="kv"><span class="value">{listen.where}</span><span class="mono">{listen.code}</span></div>
+              ))}
+            </div>
+          </section>
+        )}
         <section>
           <h2>Element</h2>
           <div class="card mono element">

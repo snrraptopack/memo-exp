@@ -62,6 +62,11 @@ export interface SitesContext {
   follows?(previous: number, next: number): boolean;
   /** The module's lazy route components, by local name, read from the router once printed. */
   readonly routeReads?: RouteReads;
+  /**
+   * In a development build, the module's text. Each site then notes on its node what it shows and
+   * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki4/`).
+   */
+  readonly notes?: string;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -148,6 +153,12 @@ export function emitSites(
       continue;
     }
     const node = context.ref(site.node);
+    const note = context.notes === undefined ? null : siteNote(site, context.notes);
+    if (note !== null) {
+      mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code);', {
+        runtime, node, kind: stringLiteral(note.kind), name: stringLiteral(note.name), code: stringLiteral(note.code),
+      }));
+    }
     if (site.kind === 'ref') {
       // Refs mount once with the element and leave with that exact branch/row.
       // A new wrapper on an unrelated render must not remount a callback ref.
@@ -598,6 +609,18 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     generator: false,
     expression: false,
   });
+}
+
+/** What a site shows, in words the devtools print: its kind, the name it writes, its code. */
+function siteNote(site: Site, source: string): { kind: string; name: string; code: string } | null {
+  if (site.kind === 'key' || site.kind === 'ref') return null;
+  // A site that never changes reads nothing worth naming; a handler is noted either way.
+  if (!site.reactive && site.kind !== 'event') return null;
+  const { start, end } = site.expression as { start?: number; end?: number };
+  if (typeof start !== 'number' || typeof end !== 'number' || end > source.length || end <= start) return null;
+  const code = source.slice(start, end).replace(/\s+/g, ' ').trim();
+  const name = site.kind === 'attribute' || site.kind === 'property' ? site.name : site.kind === 'event' ? site.event : '';
+  return { kind: site.kind, name, code: code.length > 120 ? `${code.slice(0, 119)}…` : code };
 }
 
 function siteKey(site: Site): string {

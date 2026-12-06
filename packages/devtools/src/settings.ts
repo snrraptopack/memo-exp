@@ -2,12 +2,14 @@
  * What the devtools application needs from the page it runs over, set by `startDevtools` before
  * it mounts (`index.ts`).
  */
-import type { InspectedComponent } from '@auwla/runtime/hot';
+import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 
 /** How the devtools find the component that made a node: the runtime's development records. */
 export interface Inspector {
   componentAt(node: Node | null): InspectedComponent | null;
   inspectComponent(id: string): InspectedComponent | null;
+  /** The sites noted inside `element`, leaving out other components' (development builds). */
+  sitesWithin(element: Node): SiteNote[];
   /** Call `listener` after each update an application finishes, with its runtime; returns the way to stop. */
   onCommit(listener: (application: unknown) => void): () => void;
 }

@@ -185,6 +185,9 @@ mounted component whose root nodes hold `node`, with its key, props and parent, 
 `inspectComponent(id)` describes one by its id, with its file and the line it starts on (a hot
 build calls `componentSource(key, line)` for each keyed component, after the hot runtime's import:
 `features/hot/emit.ts`; keys stay names, so an edit above a component does not change its key),
+`sitesWithin(element)` lists what each site inside an element shows and its code (a hot build has
+each component's mount call `noteSite(node, kind, name, code)` for every site that changes, and
+for every listener: `core/emit/sites.ts`, `runtime/src/site-notes.ts`),
 and `onCommit(listener)` calls back after each
 update an application finishes, with its runtime, so the devtools re-read what they show and skip
 their own updates. Only a development build has the records.

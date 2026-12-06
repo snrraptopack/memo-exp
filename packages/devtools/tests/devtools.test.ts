@@ -12,7 +12,8 @@ import { createApplicationRuntime, invalidateEntity, registerEntity, runWithAppl
 import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
 import { createValueSlot } from '../../runtime/src/render-value';
 import { mount } from '../../runtime/src/mount';
-import { componentAt, componentSource, inspectComponent, onCommit } from '../../runtime/src/hot';
+import { componentAt, componentSource, inspectComponent, onCommit, sitesWithin } from '../../runtime/src/hot';
+import { noteSite } from '../../runtime/src/site-notes';
 import { describe as describeValue, fields } from '../src/describe';
 
 const window = new Window({ url: 'http://localhost:3000' });
@@ -62,6 +63,10 @@ function page(): { host: HTMLElement; clicks: () => number; rename: (text: strin
     text.textContent = String((props.value as { text: string }).text);
     item.append(box, text);
     item.addEventListener('click', () => clicks++);
+    // As a development build notes them (`compiler/src/core/emit/sites.ts`).
+    noteSite(box, 'property', 'checked', 'todo.done');
+    noteSite(box, 'event', 'click', '() => onToggle(todo)');
+    noteSite(text, 'text', '', 'todo.text');
     registerEntity({ id, parent, render() {} });
     return item;
   }
@@ -101,7 +106,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Start the devtools; their page-wide listeners attach when their root's ref mounts. */
 async function start(): Promise<ShadowRoot> {
-  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit } }));
+  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit, sitesWithin } }));
   await settle();
   return document.querySelector('auwla-devtools')!.shadowRoot!;
 }
@@ -163,9 +168,13 @@ it('selects on click without the app seeing the click, and inspects the componen
   const panel = shadow.querySelector('.panel')!;
   expect(panel.querySelector('h1')!.textContent).toBe('TodoItem');
   expect(panel.querySelector('.crumbs')!.textContent).toBe('TodoList› TodoItem');
-  const props = [...panel.querySelectorAll('.kv')].map((row) => row.textContent);
+  const section = (title: string) => [...panel.querySelectorAll('section')]
+    .find((entry) => entry.querySelector('h2')!.textContent === title)!;
+  const props = [...section('Props').querySelectorAll('.kv')].map((row) => row.textContent);
   expect(props).toEqual(['text"Write release notes"', 'donefalse', 'onToggleƒ toggle']);
   expect(shadow.querySelector('.tip')!.textContent).toContain('TodoItem selected');
+  // Selecting the text shows what it reads, not the checkbox beside it.
+  expect([...section('What this part reads').querySelectorAll('.kv')].map((row) => row.textContent)).toEqual(['todo.texttext in <span>']);
 
   await key({ key: 'Escape' });
   expect(shadow.querySelector('.panel')).toBeNull();

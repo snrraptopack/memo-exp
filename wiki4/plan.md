@@ -24,8 +24,14 @@ the first unchecked one.
   and hand its absolute path and line to Vite's editor launcher. The panel shows whether the
   request reached the launcher and offers a direct VS Code link. Lines of sites (events,
   regions) come with recording (slice 5), where turns name them.
-- [ ] **4. What a part reads.** The selected component's computations and the bindings behind
-  their dependencies, with which attribute or text each drives.
+- [x] **4. What a part reads.** A development build (`hot`) notes each site on its node: what it
+  writes (text, an attribute, a property, a listener, a conditional) and its code
+  (`noteSite`, `compiler/src/core/emit/sites.ts`, `runtime/src/site-notes.ts`). The panel lists
+  "What this part reads" (`todo.done → checked on <input>`) and "What it listens to" for the
+  selected element and below it, leaving out child components' (`sitesWithin` in `hot.ts`), read
+  again after each page update. A site that never changes is not listed. Shown as code, not yet
+  as the runtime's live dependencies: recording (slice 5) ties a turn's writes to these sites.
+  Stored JSX values (`render-value.ts`) note nothing yet.
 - [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the
   handler, writes, re-runs and DOM writes; changed parts lit up on the page; the timeline.
 - [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the

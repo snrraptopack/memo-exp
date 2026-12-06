@@ -57,6 +57,21 @@ export function App() {
   expect(output['./App.tsx']!.indexOf('componentSource')).toBeLessThan(output['./App.tsx']!.indexOf('defineComponent'));
 });
 
+it('notes what each site shows, for the devtools, only in a development build', () => {
+  const source = `export function App() {
+    let done = false;
+    return <label class={done ? 'done' : ''}><input type="checkbox" checked={done} onClick={() => { done = !done; }} />{done ? 'Done' : 'Open'}<b>static</b></label>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
+  expect(hot).toContain(`.noteSite(`);
+  expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''"`);
+  expect(hot).toContain(`"property", "checked", "done"`);
+  expect(hot).toContain(`"event", "click", "() => { done = !done; }"`);
+  expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'"`);
+  const built = compileModules({ './main.tsx': MAIN, './App.tsx': source }, { entries: ['./main.tsx'] })['./App.tsx']!;
+  expect(built).not.toContain('noteSite');
+});
+
 it('the entry, and a module exporting anything else, let the update reach their importers', () => {
   const output = compileHot({
     './main.tsx': MAIN,

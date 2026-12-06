@@ -13,6 +13,7 @@ import {
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
+import { notesOf, type SiteNote } from './site-notes';
 import { installComponentHooks, type ComponentMount } from './components';
 import { mountStore } from './mount-core';
 
@@ -287,6 +288,26 @@ export function componentAt(node: Node | null): InspectedComponent | null {
 export function onCommit(listener: (application: ApplicationRuntime) => void): () => void {
   return onCommitFinished(() => listener(getActiveApplicationRuntime()));
 }
+
+/**
+ * The sites noted inside `element` (`site-notes.ts`): on it and below it, leaving out what another
+ * mounted component made, which is that component's to show. Development only.
+ */
+export function sitesWithin(element: Node): SiteNote[] {
+  const found: SiteNote[] = [];
+  const visit = (node: Node): void => {
+    if (node !== element) {
+      const record = owners.get(node);
+      if (record !== undefined && componentsById.get(record.mount.id) === record) return;
+    }
+    found.push(...notesOf(node));
+    for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
+  };
+  visit(element);
+  return found;
+}
+
+export type { SiteNote } from './site-notes';
 
 /** The mounted component with this id, as `componentAt` describes it. */
 export function inspectComponent(id: EntityId): InspectedComponent | null {

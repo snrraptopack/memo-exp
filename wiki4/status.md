@@ -18,6 +18,11 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
 - Slice 3: each component's line in the panel, and "Open in editor". Devtools tests 9, runtime
   274, hot unit tests 7, Vite adapter and HMR browser tests 16.
 
+- Slice 4: what a selected part reads and listens to, from the compiler's development notes.
+  Devtools tests 10 (one over a real compiled app: the app built with `hot` and the devtools,
+  sharing one runtime), hot unit tests 8, runtime 274, cases 1,015, Vite adapter, HMR and editor
+  tests 19.
+
 ## Next
 
-- Slice 4 in `plan.md`: what the selected part reads.
+- Slice 5 in `plan.md`: recording a turn.

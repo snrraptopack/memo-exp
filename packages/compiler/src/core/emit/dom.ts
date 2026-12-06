@@ -270,7 +270,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         blocked: sourceFlow.blockedSteps,
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
-      }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads);
+      }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads,
+      options.hot === true ? module.source : undefined);
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });
@@ -357,6 +358,8 @@ function emitComponent(
   staleKey?: string,
   /** The module's lazy route components, by local name (`route-runs.ts`). */
   routeReads?: RouteReads,
+  /** In a development build, the module's text: each site notes what it shows (`SitesContext.notes`). */
+  notes?: string,
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -542,7 +545,7 @@ function emitComponent(
 
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
-    ref: slots.ref, follows: slots.follows, routeReads, once, namespace, rowComponents,
+    ref: slots.ref, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });
