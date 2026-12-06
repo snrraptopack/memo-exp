@@ -70,7 +70,7 @@ it('notes what each site shows, for the devtools, only in a development build', 
   // under; a listener reads none.
   expect(hot).toContain(`"attribute", "class", "done ? 'done' : ''", [["done", "state"]]`);
   expect(hot).toContain(`"property", "checked", "done", [["done", "state"]]`);
-  expect(hot).toContain(`"event", "click", "() => { done = !done; }", []`);
+  expect(hot).toContain(`"event", "click", "() => { done = !done; }", [], ["done"]`);
   expect(hot).toContain(`"text", "", "done ? 'Done' : 'Open'", [["done", "state"]]`);
   const built = compileModules({ './main.tsx': MAIN, './App.tsx': source }, { entries: ['./main.tsx'] })['./App.tsx']!;
   expect(built).not.toContain('noteSite');
@@ -180,7 +180,8 @@ it('carries authored sites through a form using source values', () => {
   expect(hot).toContain('.hostSiteNotes');
   // Each with what it reads by name; a listener reads none.
   expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
-  expect(hot).toContain('["event", "input", "updateText", []]');
+  // A listener notes the state its code writes: what can change the parts that read it.
+  expect(hot).toContain('["event", "input", "updateText", [], ["text"]]');
   expect(hot).toContain('["attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]]');
   expect(hot).not.toContain('["attribute", "placeholder"');
 

@@ -12,7 +12,7 @@ import { createApplicationRuntime, invalidateEntity, registerEntity, runWithAppl
 import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
 import { createValueSlot } from '../../runtime/src/render-value';
 import { mount } from '../../runtime/src/mount';
-import { componentAt, componentSource, inspectComponent, onCommit, sitesWithin } from '../../runtime/src/hot';
+import { componentAt, componentSource, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } from '../../runtime/src/hot';
 import { noteSite } from '../../runtime/src/site-notes';
 import { describe as describeValue, fields } from '../src/describe';
 
@@ -106,7 +106,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Start the devtools; their page-wide listeners attach when their root's ref mounts. */
 async function start(): Promise<ShadowRoot> {
-  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit, sitesWithin } }));
+  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } }));
   await settle();
   return document.querySelector('auwla-devtools')!.shadowRoot!;
 }

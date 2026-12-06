@@ -49,8 +49,14 @@ the first unchecked one.
   an input's value counts too, which a DOM observer would miss. What changed lights up on the
   page for a moment. Not yet: the listener's source line, a change "from the server" (slice 7),
   and the timeline to step through (slice 8).
-- [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the
-  selection), marks on the page, "Do it for me".
+- [x] **6. Asking the person to act.** "What can change it" lists the controls on the page whose
+  listeners write the state the selection reads, or what it is derived from (a development build
+  notes, with each listener, the state its code writes, in its own code and in the functions it
+  names: `writesOf` in `compiler/src/core/emit/site-notes.ts`; only sure writes, not a value
+  handed to a function or a reading method). Each is numbered and marked on the page; "Do it for
+  me" starts recording and uses it (a click, a double click, a submit; typing is left to the
+  person), and "Start recording" asks the person to use a marked control. Live channels come
+  with the server (slice 7).
 - [ ] **7. Server.** Server function calls and live messages in the Server tab and in turns;
   "Simulate message" to this tab only.
 - [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.

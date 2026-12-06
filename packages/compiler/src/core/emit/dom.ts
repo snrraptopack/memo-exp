@@ -6,7 +6,7 @@ import type { CompileModulesOptions } from '../../options';
 import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
 import type { BindingNode } from '../graph';
-import { bindingKinds, type SiteNotes } from './site-notes';
+import { siteNotes, type SiteNotes } from './site-notes';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names } from './names';
@@ -223,7 +223,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       replacements.set(call, expression('$$runtime.mountOnce($$key, () => $$call)', { runtime, key, call }));
     }
   });
-  const notes = options.hot === true ? { source: module.source, kinds: bindingKinds(plan) } : undefined;
+  const notes = options.hot === true ? siteNotes(plan, module.source) : undefined;
   for (const call of plan.calls) {
     if (plan.sourceFlow?.groups.includes(call)) {
       continue;

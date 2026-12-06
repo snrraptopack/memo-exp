@@ -11,6 +11,7 @@
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
+import { act, changersOf, type Changer } from './changers';
 import { record, type Change, type Turn } from './record';
 import { settings } from './settings';
 
@@ -58,6 +59,11 @@ function place(box: Box | null): string {
     : `display: block; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
 }
 
+/** A numbered mark at the top right of a control. */
+function pin(box: Box | null): string {
+  return box === null ? 'display: none' : `display: flex; left: ${Math.max(0, box.left + box.width - 10)}px; top: ${Math.max(0, box.top - 10)}px`;
+}
+
 function size(element: Element, box: Box): string {
   return `${element.localName} · ${Math.round(box.width)} × ${Math.round(box.height)}`;
 }
@@ -95,8 +101,15 @@ export function Devtools() {
   let panel = false;
   let floating = null as { left: number; top: number } | null;
   let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
+  // Asking the person to act (slice 6): the controls marked on the page while recording, and the
+  // one "Do it for me" fires once the recorder listens.
+  let asking = [] as readonly Changer[];
+  let action = null as Changer | null;
 
-  const stop = () => { recording = false; };
+  const stop = () => {
+    recording = false;
+    asking = [];
+  };
   const startRecording = () => {
     selected = null;
     tab = 'turns';
@@ -222,6 +235,14 @@ export function Devtools() {
     return record(recorded);
   });
 
+  // "Do it for me": the control is used once the recorder above listens, so its turn is recorded.
+  $effect(() => {
+    if (!recording || action === null) return;
+    const chosenAction = action;
+    action = null;
+    act(chosenAction);
+  });
+
   // What the last turn changed stays lit for a moment.
   $effect(() => {
     if (lit.length === 0) return;
@@ -256,6 +277,18 @@ export function Devtools() {
   const hoveredComponent = inspect(target, frame);
   const selectedComponent = inspect(chosen, frame);
   const selectedBox = measure(chosen, frame);
+  // What can change the selected part, marked on the page; while recording, what was asked.
+  const changers = recording ? [] : changersOf(chosen, frame);
+  const marks = recording ? asking : changers;
+  const askToRecord = () => {
+    asking = changers;
+    startRecording();
+  };
+  const doIt = (changer: Changer) => {
+    asking = changers;
+    action = changer;
+    startRecording();
+  };
 
   return (
     <div class="root">
@@ -270,6 +303,7 @@ export function Devtools() {
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
+          {marks.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
               {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
@@ -290,7 +324,7 @@ export function Devtools() {
       {on ? (
         <div class="tip" role="status">
           {recording ? (
-            <span class="line"><span class="dot"></span>Recording: use the page <span class="key">R</span> stop</span>
+            <span class="line"><span class="dot"></span>{asking.length === 0 ? 'Recording: use the page' : 'Recording: use a marked control'} <span class="key">R</span> stop</span>
           ) : chosen === null ? (
             <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
           ) : (
@@ -309,7 +343,9 @@ export function Devtools() {
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
           {tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
-            : chosen !== null && selectedBox !== null ? <Inspect element={chosen} component={selectedComponent} box={selectedBox} />
+            : chosen !== null && selectedBox !== null ? (
+              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} onAct={doIt} onRecord={askToRecord} />
+            )
             : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
         </aside>
       ) : null}
@@ -363,7 +399,10 @@ function listensIn(notes: readonly SiteNote[]): Listen[] {
   return listens.map(({ on, events }) => ({ on, events }));
 }
 
-function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box }) {
+function Inspect(props: {
+  element: Element; component: InspectedComponent | null; box: Box;
+  changers: readonly Changer[]; onAct: (changer: Changer) => void; onRecord: () => void;
+}) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
   // Read again whenever the panel updates, which every page update makes it do (`frame`).
@@ -446,6 +485,24 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
               </div>
             ))}
           </div>
+        </section>
+        <section>
+          <h2>What can change it</h2>
+          <div class="card">
+            {props.changers.length === 0 ? (
+              <div class="empty">Nothing on the page changes it: it may change from the server or a timer.</div>
+            ) : props.changers.map((changer, index) => (
+              <div class="changer">
+                <span class="pin">{String(index + 1)}</span>
+                <div class="what">
+                  <div>{changer.label}</div>
+                  <div class="mono sub">{`on${changer.event} · changes ${changer.changes.join(', ')}`}</div>
+                </div>
+                {changer.doable ? <button class="do" type="button" onClick={() => props.onAct(changer)}>Do it for me</button> : null}
+              </div>
+            ))}
+          </div>
+          <button class="record-now" type="button" onClick={props.onRecord}>Start recording, then use the page</button>
         </section>
         {listens.length === 0 ? null : (
           <section>

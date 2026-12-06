@@ -17,9 +17,79 @@ export interface ReadKind {
 export interface SiteNotes {
   readonly source: string;
   readonly kinds: ReadonlyMap<string, ReadKind>;
+  /** Where the module writes each binding: an assignment, an update, a `delete` or an edit. */
+  readonly writes: readonly { readonly start: number; readonly end: number; readonly name: string }[];
+  /** Where each named function of the module is: what a listener that names it runs. */
+  readonly functions: ReadonlyMap<string, readonly Span[]>;
+}
+
+interface Span { readonly start: number; readonly end: number }
+
+/** The notes context for a module built with `hot`. */
+export function siteNotes(plan: ModulePlan, source: string): SiteNotes {
+  const writes: { start: number; end: number; name: string }[] = [];
+  for (const [binding, sites] of plan.module.writes) {
+    for (const site of sites) {
+      // What surely changes it: not handing it to a function (`remove(note.id)`), nor a method
+      // known to only read (`notes.filter(…)`), which the compiler counts as changes in case.
+      if (site.kind === 'argument' || (site.kind === 'call' && typeof site.method === 'string' && READING_METHODS.has(site.method))) continue;
+      writes.push({ start: site.node.start, end: site.node.end, name: binding.name });
+    }
+  }
+  // Each function a name holds: a declaration, `const name = () => …`, and `const form = $forms(fn)`,
+  // whose `form.submit` runs `fn`.
+  const functions = new Map<string, Span[]>();
+  const add = (name: string, node: Node) => {
+    const spans = functions.get(name) ?? [];
+    spans.push({ start: node.start, end: node.end });
+    functions.set(name, spans);
+  };
+  visit(plan.module.module.program, (node) => {
+    if (node.type === 'FunctionDeclaration' && isNode(node.id) && node.id.type === 'Identifier') add(node.id.name as string, node as unknown as Node);
+    if (node.type !== 'VariableDeclarator' || !isNode(node.id) || node.id.type !== 'Identifier' || !isNode(node.init)) return;
+    const init = unwrap(node.init as unknown as Node);
+    if (is.ArrowFunctionExpression(init) || is.FunctionExpression(init)) add(node.id.name as string, init);
+    else if (is.CallExpression(init)) for (const argument of init.arguments) {
+      if (is.ArrowFunctionExpression(argument) || is.FunctionExpression(argument)) add(node.id.name as string, argument);
+    }
+  });
+  return { source, kinds: bindingKinds(plan), writes, functions };
+}
+
+/**
+ * The bindings a listener writes, by name: in its own code and in the functions it names (`save`,
+ * `() => remove(id)`, `form.submit`), and the functions those name, so a person can be told which
+ * control changes what they selected.
+ */
+export function writesOf(expression: Node, notes: SiteNotes): string[] {
+  const spans: Span[] = [{ start: expression.start, end: expression.end }];
+  const named = new Set<string>();
+  for (let index = 0; index < spans.length && index < 64; index++) {
+    const span = spans[index]!;
+    const code = notes.source.slice(span.start, span.end);
+    for (const [name, found] of notes.functions) {
+      if (named.has(name) || !new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}([^\\w$]|$)`).test(code)) continue;
+      named.add(name);
+      for (const next of found) if (!(next.start >= span.start && next.end <= span.end)) spans.push(next);
+    }
+  }
+  const written: string[] = [];
+  for (const write of notes.writes) {
+    if (!spans.some((span) => write.start >= span.start && write.end <= span.end)) continue;
+    if (!written.includes(write.name)) written.push(write.name);
+  }
+  return written;
 }
 
 const SOURCE_CALLS = new Set(['$fetch', '$read', '$forms']);
+
+/** Methods of arrays, strings, maps and sets that only read their receiver. */
+const READING_METHODS = new Set([
+  'at', 'concat', 'entries', 'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'flat', 'flatMap',
+  'forEach', 'get', 'has', 'includes', 'indexOf', 'join', 'keys', 'lastIndexOf', 'map', 'reduce', 'reduceRight', 'slice',
+  'some', 'toLocaleString', 'toReversed', 'toSorted', 'toSpliced', 'toString', 'values', 'with', 'trim', 'split',
+  'startsWith', 'endsWith', 'toLowerCase', 'toUpperCase', 'padStart', 'padEnd', 'replace', 'replaceAll', 'charAt',
+]);
 
 const KIND_WORDS: Partial<Record<BindingNode['kind'], string>> = { State: 'state', Derived: 'derived', Prop: 'prop', Source: 'source' };
 
@@ -147,7 +217,9 @@ function dynamicNote(node: Node, notes: SiteNotes, kind: string, name: string): 
   const code = siteCode(node, notes.source);
   if (code === null) return null;
   const reads = kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(node, notes.kinds);
-  return b.ArrayExpression({ elements: [...[kind, name, code].map(stringLiteral), reads] });
+  const elements: Expression[] = [...[kind, name, code].map(stringLiteral), reads];
+  if (kind === 'event') elements.push(b.ArrayExpression({ elements: writesOf(node, notes).map(stringLiteral) }));
+  return b.ArrayExpression({ elements });
 }
 
 /** Globals a site may call or read that are not the application's state. */

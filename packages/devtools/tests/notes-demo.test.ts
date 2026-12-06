@@ -198,6 +198,36 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   await settle();
   expect(turns(shadow)).toEqual([]);
   expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Press Record (R), then use the page.');
+
+  // Slice 6: what can change a part, marked on the page, and "Do it for me".
+  const changers = () => [...shadow.querySelectorAll('.changer')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
+  panel = await select(document.querySelectorAll('p')[1]!);
+  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 33"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
+  panel = await select(document.querySelector('p')!);
+  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
+  expect(shadow.querySelectorAll('.mark').length).toBe(1);
+  (shadow.querySelector('.changer .do') as HTMLElement).click();
+  await settle();
+  await settle();
+  expect(increment.textContent).toBe('Increment 12');
+  expect(shadow.querySelector('.tip')!.textContent).toContain('Recording: use a marked control');
+  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 11"', 'state count in Notes']);
+  // The mark stays while recording; stopping clears it.
+  expect(shadow.querySelectorAll('.mark').length).toBe(1);
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
+  await settle();
+  expect(shadow.querySelectorAll('.mark').length).toBe(0);
+
+  // A part the list shows: adding a note, removing one, or typing (which can't be done for you).
+  panel = await select(document.querySelector('ul')!);
+  expect(changers()).toEqual([
+    '1 | <form> "Add"onsubmit · changes notes | Do it for me',
+    '2 | <li> "Milk"ondblclick · changes notes | Do it for me',
+  ]);
+  panel = await select(document.querySelector('input')!);
+  // Typing can't be done for you: no button, and the field is listed for you to use.
+  expect(changers()).toEqual(['1 | <form> "Add"onsubmit · changes text | Do it for me', '2 | <input> "Write a note"oninput · changes text']);
   devtools.dispose();
 });
 

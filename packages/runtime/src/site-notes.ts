@@ -11,6 +11,8 @@ export interface SiteNote {
   readonly code: string;
   /** What its code reads, by name (`form.pending`), with what each is (none for a listener). */
   readonly reads: readonly SiteRead[];
+  /** For a listener: the state its code writes, by name (`count`), so the devtools can say what changes what. */
+  readonly writes: readonly string[];
   /** The node it writes: the element, or the text or comment node marking its place. */
   readonly node: Node;
 }
@@ -39,7 +41,7 @@ function readOf(noted: NotedRead): SiteRead {
   return { name, kind, from };
 }
 
-type HostNote = readonly [kind: string, name: string, code: string, reads?: readonly NotedRead[]];
+type HostNote = readonly [kind: string, name: string, code: string, reads?: readonly NotedRead[], writes?: readonly string[]];
 
 /** Host programs reuse an element across values of the same tag, so replace its notes. */
 export function updateHostSiteNotes(element: Element, anchor: Text, props: Record<PropertyKey, unknown>): void {
@@ -51,23 +53,25 @@ export function updateHostSiteNotes(element: Element, anchor: Text, props: Recor
     return;
   }
 
-  for (const [kind, name, code, reads = []] of entries) {
+  for (const [kind, name, code, reads = [], writes = []] of entries) {
     const node = kind === 'text' ? anchor : element;
     let own = notes.get(node);
     if (own === undefined) {
       own = [];
       notes.set(node, own);
     }
-    own.push({ node, kind, name, code, reads: reads.map(readOf) });
+    own.push({ node, kind, name, code, reads: reads.map(readOf), writes });
   }
 }
 
-export function noteSite(node: Node, kind: string, name: string, code: string, reads: readonly NotedRead[] = []): void {
+export function noteSite(
+  node: Node, kind: string, name: string, code: string, reads: readonly NotedRead[] = [], writes: readonly string[] = [],
+): void {
   let list = notes.get(node);
   if (list === undefined) notes.set(node, list = []);
   // A node mounted again keeps one note per thing it writes.
   if (list.some((note) => note.kind === kind && note.name === name)) return;
-  list.push({ kind, name, code, reads: reads.map(readOf), node });
+  list.push({ kind, name, code, reads: reads.map(readOf), writes, node });
 }
 
 /** The sites noted on `node` itself. */

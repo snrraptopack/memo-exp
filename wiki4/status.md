@@ -62,7 +62,12 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   turn is its event on top with a timeline below (state, then derived, then what ran, then each
   change on the page), and Clear empties the turns. Checked in headless Chrome with a derived
   value added to the demo. Devtools tests 13, hot unit tests 14.
+- Slice 6: asking the person to act (`plan.md`). Over the compiled Notes demo, selecting the
+  `double` paragraph lists the Increment button (it changes `count`, which `double` is derived
+  from), marked 1 on the page; "Do it for me" records its turn. The list shows the form and each
+  row for notes, and the field and the form for the text. Checked in headless Chrome against the
+  demo. Devtools tests 13, hot unit tests 14.
 
 ## Next
 
-- Slice 6 in `plan.md`: asking the person to act.
+- Slice 7 in `plan.md`: the server.

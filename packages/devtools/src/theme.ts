@@ -33,6 +33,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip { padding: 0 6px; border: 1px solid #e4d8cc; border-radius: 5px; background: #faf8f4; font-size: 11px; color: #4a3a32; }
 .panel nav { cursor: grab; user-select: none; }
 .panel.floating { right: auto; bottom: auto; height: min(640px, calc(100vh - 32px)); border: 1px solid #e4d8cc; border-radius: 12px; box-shadow: 0 18px 48px -20px rgb(51 36 30 / .5); overflow: hidden; }
+.mark { position: fixed; display: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #a43812; color: #fff; font: 600 11px "Geist Mono", ui-monospace, monospace; box-shadow: 0 0 0 2px #fff, 0 4px 10px -2px rgb(51 36 30 / .5); }
+.changer { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
+.changer:last-child { border-bottom: 0; }
+.changer .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pin { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #a43812; color: #fff; font: 600 11px "Geist Mono", ui-monospace, monospace; }
+.do, .record-now { flex: none; height: 28px; padding: 0 10px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; font-weight: 500; }
+.record-now { width: 100%; margin-top: 8px; height: 32px; background: #a43812; border-color: #a43812; color: #fff; }
 .name-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .kind { flex: none; padding: 0 6px; border-radius: 5px; background: #f1e7dc; color: #7a4a30; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .from { color: #7a685e; }
@@ -97,6 +104,8 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .panel nav .tab[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
   .turn .line, .turn .change, .chip, .panel.floating, .step, .clear { border-color: #33291f; }
   .kind { background: #33291f; color: #f2b18f; }
+  .changer { border-color: #33291f; }
+  .do { background: #241d18; border-color: #33291f; color: #f3ece3; }
   .clear, .step::before { background: #241d18; }
   .from, .step .values { color: #ab9d91; }
   .chip { background: #1e1814; color: #ddd3c8; }

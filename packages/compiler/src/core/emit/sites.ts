@@ -14,7 +14,7 @@ import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
-import { readsNoted, siteCode, type SiteNotes } from './site-notes';
+import { readsNoted, siteCode, writesOf, type SiteNotes } from './site-notes';
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -156,9 +156,9 @@ export function emitSites(
     const node = context.ref(site.node);
     const note = context.notes === undefined ? null : siteNote(site, context.notes);
     if (note !== null) {
-      mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads);', {
+      mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads, $$writes);', {
         runtime, node, kind: stringLiteral(note.kind), name: stringLiteral(note.name), code: stringLiteral(note.code),
-        reads: note.reads,
+        reads: note.reads, writes: note.writes,
       }));
     }
     if (site.kind === 'ref') {
@@ -614,7 +614,7 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
 }
 
 /** What a site shows, in words the devtools print: its kind, the name it writes, its code. */
-function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; code: string; reads: Expression } | null {
+function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; code: string; reads: Expression; writes: Expression } | null {
   if (site.kind === 'key' || site.kind === 'ref') return null;
   // A site that never changes reads nothing worth naming; a handler is noted either way.
   if (!site.reactive && site.kind !== 'event') return null;
@@ -624,7 +624,11 @@ function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; c
   const code = siteCode(site.expression, notes.source);
   if (code === null) return null;
   const name = site.kind === 'attribute' || site.kind === 'property' ? site.name : site.kind === 'event' ? site.event : '';
-  return { kind: site.kind, name, code, reads: site.kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(site.expression, notes.kinds) };
+  return {
+    kind: site.kind, name, code,
+    reads: site.kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(site.expression, notes.kinds),
+    writes: b.ArrayExpression({ elements: site.kind === 'event' ? writesOf(site.expression, notes).map((written) => stringLiteral(written)) : [] }),
+  };
 }
 
 function isMarkup(node: Node): boolean {

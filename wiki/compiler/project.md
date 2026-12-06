@@ -193,7 +193,8 @@ what each is: `["count", "state"]`, `["double", "derived", "count"]`, `["props.t
 `["form.pending", "source", "$forms"]` (`bindingKinds`, from the graph's binding kinds; a binding
 initialised by `$fetch`, `$read` or `$forms` is a source whatever the graph computes it as). The
 names are found by
-`readsOf` in `core/emit/site-notes.ts`: a function it calls, a name it declares and a
+`readsOf` in `core/emit/site-notes.ts`; a listener also notes the state its code writes (`writesOf`:
+in its own code and in the functions it names, counting only sure writes): a function it calls, a name it declares and a
 global are left out, so the panel lists each piece of state with where it shows. A site whose code
 is markup is not noted (its markup's own sites are), and the code drops the style-scoping
 attributes the author never wrote (`data-aw-s-…`) and parentheses around the whole of it.
