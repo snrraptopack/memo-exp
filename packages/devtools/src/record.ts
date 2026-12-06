@@ -153,7 +153,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
-      detail: turn.event ? null : turn.live.length > 0 ? 'The server sent a new value to a live read.'
+      detail: turn.event ? null : turn.live.some((update) => !update.first) ? 'The server sent a new value to a live read.'
+        : turn.live.length > 0 ? 'The page started following a live read, and the server sent its value.'
         : 'No click or key started it: a reply from the server, a timer or a promise.',
       server: [...turn.server.values()],
       live: turn.live,
@@ -218,7 +219,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   });
   const stopServer = listenServer((event) => {
     if (event.type === 'live') {
-      (pending ?? begin('Live update from the server', false, null)).live.push(event);
+      (pending ?? begin(event.first ? 'First value from the server' : 'Live update from the server', false, null)).live.push(event);
       return;
     }
     if (event.type === 'server') {

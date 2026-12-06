@@ -54,6 +54,7 @@ function keysOverlap(left: string, right: string): boolean {
 /** Protects the whole source, not one optimistic ID; buffers only the newest snapshot. */
 export class LiveProtection {
   stamp: LiveStamp | undefined;
+  private first = false;
   private readonly required = new Map<string, LiveStamp>();
   private pending = 0;
   private buffered: { value: unknown; stamp: LiveStamp } | undefined;
@@ -81,6 +82,9 @@ export class LiveProtection {
       });
       return;
     }
+    // Whether this is the read's first frame: the value the server sends when a page starts
+    // following its key, not a change (`snapshot-applied`, for the devtools).
+    this.first = this.stamp === undefined;
     this.stamp = stamp;
     // Before the first frame, acknowledgements are retained by mutation key.
     // Once the query key is known, fold overlapping cursors into its boundary.
@@ -160,7 +164,7 @@ export class LiveProtection {
     }
     this.buffered = undefined;
     this.apply(snapshot.value);
-    if (liveDiagnosticsEnabled()) this.report('snapshot-applied', { stamp: snapshot.stamp });
+    if (liveDiagnosticsEnabled()) this.report('snapshot-applied', { stamp: snapshot.stamp, first: this.first });
   }
   /** A lost bus message mustn't hold the read back: after `OTHER_INSTANCE_WAIT`, the newest value shows. */
   private waitForOtherInstance(key: string): void {

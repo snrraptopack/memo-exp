@@ -25,6 +25,20 @@ describe('live delivery diagnostics', () => {
       if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
     }
   });
+  it('says which applied frame is the read\'s first: what the server sends a page that starts following', () => {
+    const previous = process.env.NODE_ENV; process.env.NODE_ENV = 'development';
+    const debug = spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const protection = new LiveProtection(() => {}, { source: 'getNotes', method: 'GET' });
+      protection.receive(['a'], stamp(2));
+      protection.receive(['a', 'b'], stamp(3));
+      const applied = debug.mock.calls.filter(call => call[0] === '[auwla:live] snapshot-applied').map(call => (call[1] as { first: boolean }).first);
+      expect(applied).toEqual([true, false]);
+    } finally {
+      debug.mockRestore();
+      if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
+    }
+  });
   it('explains pending holds, stale confirmations, unrelated keys, new epochs, and successful delivery without logging payloads', () => {
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'development';
@@ -53,7 +67,8 @@ describe('live delivery diagnostics', () => {
       }]);
       expect(calls.some(call => call[0] === '[auwla:live] snapshot-rejected')).toBe(true);
       expect(calls.some(call => call[0] === '[auwla:live] confirmation-epoch-changed')).toBe(true);
-      expect(calls.at(-1)).toEqual(['[auwla:live] snapshot-applied', { stamp: stamp(0, 'new-instance') }]);
+      // Not the read's first frame: the devtools tell a first value from a change.
+      expect(calls.at(-1)).toEqual(['[auwla:live] snapshot-applied', { stamp: stamp(0, 'new-instance'), first: false }]);
       expect(JSON.stringify(calls)).not.toContain('payload');
     } finally {
       debug.mockRestore();

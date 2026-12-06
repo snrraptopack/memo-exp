@@ -13,7 +13,7 @@ import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
 import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, type Change, type Turn } from './record';
-import { callHint, callKind, callText, listenServer, stepText, type ServerEvent } from './server';
+import { callHint, callKind, callText, listenServer, liveText, stepText, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -600,7 +600,7 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
             {turn.live.map((update) => (
               <li class="step">
                 <span class="kind">live</span>
-                <span class="what"><span><span class="mono name">{update.key}</span><span class="sub">{` sent to ${update.name}`}</span></span></span>
+                <span class="what"><span>{liveText(update).what}</span></span>
               </li>
             ))}
             {turn.changed.map((entry) => (
@@ -665,8 +665,8 @@ function ServerRow(props: { event: ServerEvent; traffic: readonly ServerEvent[] 
       <div class="server-row">
         <span class="kind">live</span>
         <span class="what">
-          <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>
-          {event.revision === null ? null : <span class="sub">{`revision ${event.revision}`}</span>}
+          <span>{liveText(event).what}</span>
+          {liveText(event).detail === '' ? null : <span class="sub">{liveText(event).detail}</span>}
         </span>
       </div>
     );

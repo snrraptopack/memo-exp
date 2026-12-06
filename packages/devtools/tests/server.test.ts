@@ -3,7 +3,7 @@
  * sink, pass it on to a sink that was there before, and put the previous one back when done.
  */
 import { afterEach, expect, it } from 'bun:test';
-import { callHint, callKind, callText, listenServer, type ServerCall, type ServerEvent } from '../src/server';
+import { callHint, callKind, callText, listenServer, liveText, type ServerCall, type ServerEvent } from '../src/server';
 
 const key = Symbol.for('auwla:diagnostics:v1');
 const realm = globalThis as typeof globalThis & { [key: symbol]: { emit(domain: string, event: string, details: unknown): void } | undefined };
@@ -41,7 +41,7 @@ it('says what kind of server function a call was, and when a write leaves live r
   const call = (facts: Partial<ServerCall>): ServerCall => ({
     type: 'call', id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 3, failed: false, updates: [], ...facts,
   });
-  const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2 };
+  const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2, first: false };
   expect(callKind(call({ updates: ['notes'] }), [])).toBe('update');
   expect(callKind(call({ name: 'getNotes', method: 'GET' }), [live])).toBe('live');
   expect(callKind(call({ name: 'search', method: 'GET' }), [live])).toBe('call');
@@ -56,11 +56,26 @@ it('words what the dev server passes on of the server\'s own live steps', () => 
   const sink = realm[key]!;
   sink.emit('live-server', 'invalidate', { key: '["notes"]', revision: 2, matchedKeys: ['["notes"]'], subscribers: 1, reason: 'matched' });
   sink.emit('live-server', 'query-started', { source: 'getNotes', stamp: { key: '["notes"]', revision: 2 } });
+  sink.emit('live-server', 'query-started', { source: 'getNotes', stamp: { key: '["notes"]', revision: 1 } });
   sink.emit('live-server', 'invalidate', { key: '["tags"]', revision: 5, subscribers: 0, reason: 'no-active-match' });
   expect(seen.map((event) => event.type === 'server' ? event.text : '')).toEqual([
     'notes changed → revision 2 (1 page follows it)',
-    'ran getNotes again for notes revision 2',
+    'ran getNotes for notes revision 2',
+    'ran getNotes for a page that started following notes (revision 1)',
     'tags changed → revision 5, no page follows it',
+  ]);
+  stop();
+});
+
+it('tells the first value a page gets from a read from a change, and says what the revision counts', () => {
+  const seen: ServerEvent[] = [];
+  const stop = listenServer((event) => seen.push(event));
+  const sink = realm[key]!;
+  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 2 } });
+  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 3 } });
+  expect(seen.map((event) => event.type === 'live' ? liveText(event) : null)).toEqual([
+    { what: 'first value of tags for getTags', detail: "revision 2 (the server's count of changes to tags since it started)" },
+    { what: 'tags changed: new value sent to getTags', detail: 'revision 3' },
   ]);
   stop();
 });

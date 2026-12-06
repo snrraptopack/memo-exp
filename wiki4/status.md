@@ -86,6 +86,12 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   with every package rebuilt.
 - "Simulate message" was built and taken out again (the user, 2026-12-06: it doesn't make
   sense). The design's step 6 no longer has it.
+- Opening the page showed `notes sent to getNotes, revision 2` and `ran getNotes again` before a
+  single note was added (the user, 2026-12-06). That was the value the server sends a page when it
+  starts following a key, and 2 is the server's count of changes since it started, not this
+  page's. The data runtime now says which live frame is a read's first (`snapshot-applied`,
+  `first`); the devtools call it the read's first value, and a read the server runs for a revision
+  no change made is "for a page that started following" the key. No "again".
 
 ## Next
 

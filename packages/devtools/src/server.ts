@@ -30,7 +30,13 @@ export interface LiveUpdate {
   readonly name: string;
   /** What changed on the server: `notes`. */
   readonly key: string;
+  /** The server's count of changes to the key since it started: not this page's. */
   readonly revision: number | null;
+  /**
+   * The first value this page got from the read: what the server sends when a page starts
+   * following a key, not a change (opening the page showed "revision 2" as if notes had changed).
+   */
+  readonly first: boolean;
 }
 
 /** What the server itself did, as the dev server passes it on: a key changed, a read ran again. */
@@ -55,6 +61,10 @@ const SINK = Symbol.for('auwla:diagnostics:v1');
 const listeners = new Set<Listener>();
 let installed: { previous: Sink | undefined; sink: Sink } | null = null;
 let liveSequence = 0;
+/** The live reads this page got a value from already. */
+const followed = new Set<string>();
+/** The revisions a change made, by key: a read run for another revision is for a page opening. */
+const changed = new Set<string>();
 let serverSequence = 0;
 
 function pages(count: unknown): string {
@@ -67,6 +77,7 @@ function serverText(event: string, facts: Record<string, unknown>): { text: stri
   const key = keyText(facts.key ?? stamp.key);
   const revision = facts.revision ?? stamp.revision;
   const source = String(facts.source ?? '');
+  if (event === 'invalidate') changed.add(`${key}@${String(revision)}`);
   if (event === 'subscribe') return { key, text: `a page started following ${key} (${pages(facts.subscribers)})` };
   if (event === 'unsubscribe') return { key, text: `a page stopped following ${key} (${pages(facts.subscribers)})` };
   if (event === 'invalidate') {
@@ -74,8 +85,18 @@ function serverText(event: string, facts: Record<string, unknown>): { text: stri
       ? `${key} changed → revision ${String(revision)}, no page follows it`
       : `${key} changed → revision ${String(revision)} (${pages(facts.subscribers)})` };
   }
-  if (event === 'query-started') return { key, text: `ran ${source} again for ${key} revision ${String(revision)}` };
-  if (event === 'query-delivered') return { key, text: `sent ${source} for ${key} revision ${String(revision)}` };
+  // A read run for a revision no change made: a page started following the key.
+  const opening = !changed.has(`${key}@${String(revision)}`);
+  if (event === 'query-started') {
+    return { key, text: opening
+      ? `ran ${source} for a page that started following ${key} (revision ${String(revision)})`
+      : `ran ${source} for ${key} revision ${String(revision)}` };
+  }
+  if (event === 'query-delivered') {
+    return { key, text: opening
+      ? `sent ${source}'s first value to that page`
+      : `sent ${source}'s result for ${key} revision ${String(revision)}` };
+  }
   if (event === 'query-discarded') return { key, text: `dropped a ${source} result older than ${key} revision ${String(revision)}` };
   return null;
 }
@@ -123,12 +144,18 @@ function receive(domain: string, event: string, details: unknown): void {
     };
   } else if (domain === 'live' && event === 'snapshot-applied') {
     const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
+    const name = String(facts.source ?? '');
+    // The data runtime says whether it is the read's first frame; the devtools may have started
+    // after it, so their own count of reads seen is only a fallback.
+    const first = typeof facts.first === 'boolean' ? facts.first : !followed.has(name);
+    followed.add(name);
     reported = {
       type: 'live',
       id: ++liveSequence,
-      name: String(facts.source ?? ''),
+      name,
       key: keyText(stamp.key),
       revision: typeof stamp.revision === 'number' ? stamp.revision : null,
+      first,
     };
   } else if (domain === 'live-server') {
     const words = serverText(event, facts);
@@ -199,4 +226,12 @@ export function addStep(steps: readonly ServerSide[], step: ServerSide): ServerS
 /** A server step as the panel words it: `ran getNotes again for notes revision 2 (×2)`. */
 export function stepText(step: ServerSide): string {
   return step.count === 1 ? step.text : `${step.text} (×${step.count})`;
+}
+
+/** A live update as the panel words it: the first value a page gets, or a change. */
+export function liveText(update: LiveUpdate): { what: string; detail: string } {
+  const revision = update.revision === null ? '' : `revision ${update.revision}`;
+  return update.first
+    ? { what: `first value of ${update.key} for ${update.name}`, detail: revision === '' ? '' : `${revision} (the server's count of changes to ${update.key} since it started)` }
+    : { what: `${update.key} changed: new value sent to ${update.name}`, detail: revision };
 }
