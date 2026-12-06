@@ -35,11 +35,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .panel.floating { right: auto; bottom: auto; height: min(640px, calc(100vh - 32px)); border: 1px solid #e4d8cc; border-radius: 12px; box-shadow: 0 18px 48px -20px rgb(51 36 30 / .5); overflow: hidden; }
 .mark { position: fixed; display: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #a43812; color: #fff; font: 600 11px "Geist Mono", ui-monospace, monospace; box-shadow: 0 0 0 2px #fff, 0 4px 10px -2px rgb(51 36 30 / .5); }
 .hint { color: #9a5b00; font-size: 12px; }
-.server-row { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
-.server-row:last-child { border-bottom: 0; }
-.server-row .kind { align-self: flex-start; width: 56px; text-align: center; }
-.server-row .what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-.server-row .name { color: #a43812; font-weight: 600; }
 .changer { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #e4d8cc; }
 .changer:last-child { border-bottom: 0; }
 .changer .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -49,6 +44,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .name-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .kind { flex: none; padding: 0 6px; border-radius: 5px; background: #f1e7dc; color: #7a4a30; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .from { color: #7a685e; }
+.exchange + .exchange { padding-top: 12px; border-top: 1px solid #e4d8cc; }
 .turns-head { display: flex; justify-content: space-between; align-items: center; }
 .clear { height: 26px; padding: 0 10px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; }
 .timeline { margin: 0; padding: 0 0 0 4px; list-style: none; }
@@ -110,7 +106,7 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .panel nav .tab[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
   .turn .line, .turn .change, .chip, .panel.floating, .step, .clear { border-color: #33291f; }
   .kind { background: #33291f; color: #f2b18f; }
-  .changer, .server-row { border-color: #33291f; }
+  .changer, .exchange + .exchange { border-color: #33291f; }
   .hint { color: #e8b04a; }
   .do { background: #241d18; border-color: #33291f; color: #f3ece3; }
   .clear, .step::before { background: #241d18; }

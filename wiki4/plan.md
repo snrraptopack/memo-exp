@@ -69,10 +69,11 @@ the first unchecked one.
   listener calls a server function seen updating one of those keys (a listener notes the imported
   functions it calls: `callsOf`). Each call is named for what the browser can tell of it: an
   `update` (its answer names the keys it changed), a `live` read (it gets live updates), or a plain
-  `call`; a write that announced no keys says no live read refreshes. The dev server passes on the
-  server's own live work (a key changed, a read ran again for each page following it), which shows
-  in the Server tab and in turns (`forwardServerDiagnostics`, `vite/src/dev-recovery.ts`; the
-  client entry's devtools bootstrap hands it to the devtools). "Simulate message" was left out
+  `call`; a write that announced no keys says no live read refreshes. The Server tab shows one
+  exchange per action, newest first, each a short timeline: an update and the live reads it
+  refreshed (`getNotes got the new notes`), a read loading, or a change from another page or the
+  server; what the server does inside (re-running a read for each page) is left out, as the user
+  asked (2026-12-06). "Simulate message" was left out
   (the user, 2026-12-06).
 - [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.

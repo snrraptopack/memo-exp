@@ -13,7 +13,7 @@ import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
 import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, type Change, type Turn } from './record';
-import { callHint, callKind, callText, listenServer, liveText, stepText, type ServerEvent } from './server';
+import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -228,13 +228,6 @@ export function Devtools() {
 
   // The page's requests and live updates, for as long as the devtools run.
   $effect(() => listenServer((event) => {
-    // The server's page-following steps (other tabs opening and closing) are not this page's traffic.
-    if (event.type === 'server' && (event.event === 'subscribe' || event.event === 'unsubscribe')) return;
-    const newest = traffic[0];
-    if (event.type === 'server' && newest?.type === 'server' && newest.text === event.text) {
-      traffic = [{ ...newest, count: newest.count + 1 }, ...traffic.slice(1)];
-      return;
-    }
     const known = event.type === 'call' && traffic.some((entry) => entry.type === 'call' && entry.id === event.id);
     traffic = known
       ? traffic.map((entry) => entry.type === 'call' && entry.id === event.id ? event : entry)
@@ -594,13 +587,10 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
                 </span>
               </li>
             ))}
-            {turn.backend.map((step) => (
-              <li class="step"><span class="kind">server</span><span class="what"><span>{stepText(step)}</span></span></li>
-            ))}
             {turn.live.map((update) => (
               <li class="step">
                 <span class="kind">live</span>
-                <span class="what"><span>{liveText(update).what}</span></span>
+                <span class="what"><span>{liveText(update)}</span></span>
               </li>
             ))}
             {turn.changed.map((entry) => (
@@ -636,58 +626,58 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
   );
 }
 
-/** What the page and its server said to each other, newest first: calls, live updates, the server. */
+/**
+ * What happened with the server, newest first: one exchange per action, each a short timeline. An
+ * update, then the live reads it refreshed; a live read loading, or refreshed from another page or
+ * the server itself; a plain call. What the server does inside is left out.
+ */
 function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
+  const list = exchanges(props.traffic);
   return (
     <div class="body">
-      {props.traffic.length === 0 ? (
-        <div class="empty">No requests yet. Calls to server functions and live updates show here.</div>
+      {list.length === 0 ? (
+        <div class="empty">Nothing yet. Updates, live reads and calls to server functions show here.</div>
       ) : (
         <div class="turns-head">
-          <span class="sub">{props.traffic.length === 1 ? '1 message' : `${props.traffic.length} messages`}</span>
+          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges`}</span>
           <button class="clear" type="button" onClick={props.onClear}>Clear</button>
         </div>
       )}
-      {props.traffic.length === 0 ? null : (
-        <div class="card">
-          {props.traffic.map((event) => <ServerRow event={event} traffic={props.traffic} />)}
-        </div>
-      )}
+      {list.map((exchange) => (
+        <section class="turn exchange">
+          <ol class="timeline">
+            <ServerStep event={exchange.lead} traffic={props.traffic} lead={true} />
+            {exchange.follow.map((update) => <ServerStep event={update} traffic={props.traffic} lead={false} />)}
+          </ol>
+        </section>
+      ))}
     </div>
   );
 }
 
-/** One message: an update, a live read or a plain call; a live update the page got; the server's own step. */
-function ServerRow(props: { event: ServerEvent; traffic: readonly ServerEvent[] }) {
+/** One step of an exchange: an update or a call, or a live read loading or getting a new value. */
+function ServerStep(props: { event: ServerEvent; traffic: readonly ServerEvent[]; lead: boolean }) {
   const event = props.event;
   if (event.type === 'live') {
     return (
-      <div class="server-row">
+      <li class="step">
         <span class="kind">live</span>
         <span class="what">
-          <span>{liveText(event).what}</span>
-          {liveText(event).detail === '' ? null : <span class="sub">{liveText(event).detail}</span>}
+          <span>{liveText(event)}</span>
+          {props.lead && !event.first ? <span class="sub">changed by another page, or by the server</span> : null}
         </span>
-      </div>
-    );
-  }
-  if (event.type === 'server') {
-    return (
-      <div class="server-row">
-        <span class="kind">server</span>
-        <span class="what"><span>{stepText(event)}</span></span>
-      </div>
+      </li>
     );
   }
   const hint = callHint(event);
   return (
-    <div class="server-row">
-      <span class="kind">{event.transport === 'call' ? callKind(event, props.traffic) : event.transport}</span>
+    <li class="step">
+      <span class="kind">{callKind(event, props.traffic)}</span>
       <span class="what">
         <span class="mono">{callText(event)}</span>
-        {event.updates.length === 0 ? null : <span class="sub">{`updates ${event.updates.join(', ')}`}</span>}
+        {event.updates.length === 0 ? null : <span class="sub">{`changed ${event.updates.join(', ')}`}</span>}
         {hint === null ? null : <span class="hint">{hint}</span>}
       </span>
-    </div>
+    </li>
   );
 }

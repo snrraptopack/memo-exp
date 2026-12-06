@@ -39,20 +39,7 @@ export interface LiveUpdate {
   readonly first: boolean;
 }
 
-/** What the server itself did, as the dev server passes it on: a key changed, a read ran again. */
-export interface ServerSide {
-  readonly type: 'server';
-  readonly id: number;
-  /** `subscribe`, `unsubscribe`, `invalidate`, `query-started`, `query-delivered`, `query-discarded`. */
-  readonly event: string;
-  /** In words: `notes changed → revision 2 (1 page follows it)`. */
-  readonly text: string;
-  readonly key: string;
-  /** How many times in a row the server did the same: once for each page following a key. */
-  readonly count: number;
-}
-
-export type ServerEvent = ServerCall | LiveUpdate | ServerSide;
+export type ServerEvent = ServerCall | LiveUpdate;
 
 type Sink = { emit?: (domain: string, event: string, details: unknown) => void };
 type Listener = (event: ServerEvent) => void;
@@ -63,44 +50,6 @@ let installed: { previous: Sink | undefined; sink: Sink } | null = null;
 let liveSequence = 0;
 /** The live reads this page got a value from already. */
 const followed = new Set<string>();
-/** The revisions a change made, by key: a read run for another revision is for a page opening. */
-const changed = new Set<string>();
-let serverSequence = 0;
-
-function pages(count: unknown): string {
-  return count === 1 ? '1 page follows it' : `${typeof count === 'number' ? count : 0} pages follow it`;
-}
-
-/** What the server did, in words, from what it reports (`server/src/live.ts`). */
-function serverText(event: string, facts: Record<string, unknown>): { text: string; key: string } | null {
-  const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
-  const key = keyText(facts.key ?? stamp.key);
-  const revision = facts.revision ?? stamp.revision;
-  const source = String(facts.source ?? '');
-  if (event === 'invalidate') changed.add(`${key}@${String(revision)}`);
-  if (event === 'subscribe') return { key, text: `a page started following ${key} (${pages(facts.subscribers)})` };
-  if (event === 'unsubscribe') return { key, text: `a page stopped following ${key} (${pages(facts.subscribers)})` };
-  if (event === 'invalidate') {
-    return { key, text: facts.reason === 'no-active-match'
-      ? `${key} changed → revision ${String(revision)}, no page follows it`
-      : `${key} changed → revision ${String(revision)} (${pages(facts.subscribers)})` };
-  }
-  // A read run for a revision no change made: a page started following the key.
-  const opening = !changed.has(`${key}@${String(revision)}`);
-  if (event === 'query-started') {
-    return { key, text: opening
-      ? `ran ${source} for a page that started following ${key} (revision ${String(revision)})`
-      : `ran ${source} for ${key} revision ${String(revision)}` };
-  }
-  if (event === 'query-delivered') {
-    return { key, text: opening
-      ? `sent ${source}'s first value to that page`
-      : `sent ${source}'s result for ${key} revision ${String(revision)}` };
-  }
-  if (event === 'query-discarded') return { key, text: `dropped a ${source} result older than ${key} revision ${String(revision)}` };
-  return null;
-}
-
 /** `["notes"]` as the framework writes a key, as words: `notes`. */
 function keyText(key: unknown): string {
   if (typeof key !== 'string') return '';
@@ -157,9 +106,6 @@ function receive(domain: string, event: string, details: unknown): void {
       revision: typeof stamp.revision === 'number' ? stamp.revision : null,
       first,
     };
-  } else if (domain === 'live-server') {
-    const words = serverText(event, facts);
-    if (words !== null) reported = { type: 'server', id: ++serverSequence, event, ...words, count: 1 };
   }
   if (reported === null) return;
   for (const listener of listeners) {
@@ -216,22 +162,36 @@ export function callHint(call: ServerCall): string | null {
   return 'announced no keys: no live read refreshes (no `updates` on it)';
 }
 
-/** The same step again (one for each page following a key) counts on the step before. */
-export function addStep(steps: readonly ServerSide[], step: ServerSide): ServerSide[] {
-  const last = steps.at(-1);
-  if (last !== undefined && last.text === step.text) return [...steps.slice(0, -1), { ...last, count: last.count + step.count }];
-  return [...steps, step];
+/** A live update as the panel words it: `getNotes loaded notes`, `getNotes got the new notes`. */
+export function liveText(update: LiveUpdate): string {
+  return update.first ? `${update.name} loaded ${update.key}` : `${update.name} got the new ${update.key}`;
 }
 
-/** A server step as the panel words it: `ran getNotes again for notes revision 2 (×2)`. */
-export function stepText(step: ServerSide): string {
-  return step.count === 1 ? step.text : `${step.text} (×${step.count})`;
+/** One thing that happened with the server, and what followed from it. */
+export interface Exchange {
+  readonly lead: ServerEvent;
+  /** The live reads an update refreshed. */
+  readonly follow: readonly LiveUpdate[];
 }
 
-/** A live update as the panel words it: the first value a page gets, or a change. */
-export function liveText(update: LiveUpdate): { what: string; detail: string } {
-  const revision = update.revision === null ? '' : `revision ${update.revision}`;
-  return update.first
-    ? { what: `first value of ${update.key} for ${update.name}`, detail: revision === '' ? '' : `${revision} (the server's count of changes to ${update.key} since it started)` }
-    : { what: `${update.key} changed: new value sent to ${update.name}`, detail: revision };
+/**
+ * What happened with the server, one exchange per action, newest first: an update and the live
+ * reads it refreshed; a live read loading or refreshed from elsewhere; a plain call. `traffic` is
+ * newest first, as the Server tab keeps it.
+ */
+export function exchanges(traffic: readonly ServerEvent[]): Exchange[] {
+  const found: { lead: ServerEvent; follow: LiveUpdate[] }[] = [];
+  for (const event of [...traffic].reverse()) {
+    if (event.type === 'call') {
+      // The live channel's own requests and streamed reads are how live updates travel: not actions.
+      if (event.transport === 'call') found.push({ lead: event, follow: [] });
+      continue;
+    }
+    // A refresh follows the newest update that changed its key and has not refreshed this read yet.
+    const cause = event.first ? undefined : [...found].reverse().find((exchange) => exchange.lead.type === 'call'
+      && exchange.lead.updates.includes(event.key) && !exchange.follow.some((update) => update.name === event.name));
+    if (cause !== undefined) cause.follow.push(event);
+    else found.push({ lead: event, follow: [] });
+  }
+  return found.reverse();
 }

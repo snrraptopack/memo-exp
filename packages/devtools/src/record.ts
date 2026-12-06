@@ -6,7 +6,7 @@
  * such as an input's value counts too, which a DOM observer would miss. Never runs the app's code.
  */
 import type { SiteNote, SiteRead } from '@auwla/runtime/hot';
-import { addStep, listenServer, type LiveUpdate, type ServerCall, type ServerSide } from './server';
+import { listenServer, type LiveUpdate, type ServerCall } from './server';
 import { settings } from './settings';
 import { current, elementOf, named, where } from './sites';
 
@@ -46,8 +46,6 @@ export interface Turn {
   readonly server: readonly ServerCall[];
   /** The live updates the server sent during it. */
   readonly live: readonly LiveUpdate[];
-  /** What the server itself did meanwhile: a key changed, a read ran again (dev server only). */
-  readonly backend: readonly ServerSide[];
   readonly changes: readonly Change[];
 }
 
@@ -73,7 +71,6 @@ interface Pending {
   quiet: ReturnType<typeof setTimeout> | null;
   server: Map<number, ServerCall>;
   live: LiveUpdate[];
-  backend: ServerSide[];
   /** Calls not answered yet: the turn waits for them, and for the update their answers make. */
   waiting: Set<number>;
   /** When the page last finished an update in this turn: where its time ends. */
@@ -112,7 +109,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   }
 
   const begin = (trigger: string, event: boolean, started: number | null): Pending => {
-    pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], backend: [], waiting: new Set(), updated: null };
+    pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
     return pending;
   };
   // An update the page made on its own: a server's answer, a timer, a promise settling.
@@ -148,8 +145,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       }
     }
     shown = after;
-    if (!turn.event && changes.length === 0 && turn.changed.length === 0 && turn.server.size === 0 && turn.live.length === 0
-      && turn.backend.length === 0) return;
+    if (!turn.event && changes.length === 0 && turn.changed.length === 0 && turn.server.size === 0 && turn.live.length === 0) return;
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
@@ -158,7 +154,6 @@ export function record(onTurn: (turn: Turn) => void): () => void {
         : 'No click or key started it: a reply from the server, a timer or a promise.',
       server: [...turn.server.values()],
       live: turn.live,
-      backend: turn.backend,
       ms: turn.started === null ? null : Math.round(((turn.updated ?? now()) - turn.started) * 10) / 10,
       // State first, then what was derived from it.
       changed: turn.changed
@@ -220,17 +215,6 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   const stopServer = listenServer((event) => {
     if (event.type === 'live') {
       (pending ?? begin(event.first ? 'First value from the server' : 'Live update from the server', false, null)).live.push(event);
-      return;
-    }
-    if (event.type === 'server') {
-      // A key changing, and the reads it runs again, start what reaches this page; a page following
-      // or leaving a key is the server's bookkeeping.
-      if (event.event === 'subscribe' || event.event === 'unsubscribe') return;
-      // Only a key changing starts a turn: a read run again for another page that just opened is
-      // that page's, and joins a turn only one already under way.
-      if (pending === null && event.event !== 'invalidate') return;
-      const turn = pending ?? begin('Live update from the server', false, null);
-      turn.backend = addStep(turn.backend, event);
       return;
     }
     // The live channel's own requests and streamed reads stay open: not a turn's calls.

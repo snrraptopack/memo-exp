@@ -1,14 +1,19 @@
 /**
  * `server.ts`: the devtools receive what the framework reports to the development diagnostics
- * sink, pass it on to a sink that was there before, and put the previous one back when done.
+ * sink, pass it on to a sink that was there before, put the previous one back when done, and group
+ * what happened into exchanges: an update and the live reads it refreshed.
  */
 import { afterEach, expect, it } from 'bun:test';
-import { callHint, callKind, callText, listenServer, liveText, type ServerCall, type ServerEvent } from '../src/server';
+import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerCall, type ServerEvent } from '../src/server';
 
 const key = Symbol.for('auwla:diagnostics:v1');
 const realm = globalThis as typeof globalThis & { [key: symbol]: { emit(domain: string, event: string, details: unknown): void } | undefined };
 
 afterEach(() => { delete realm[key]; });
+
+const call = (facts: Partial<ServerCall>): ServerCall => ({
+  type: 'call', id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 3, failed: false, updates: [], ...facts,
+});
 
 it('turns requests and live updates into calls and updates, and passes them on', () => {
   const before: string[] = [];
@@ -22,13 +27,13 @@ it('turns requests and live updates into calls and updates, and passes them on',
     id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 12.5,
     updates: JSON.stringify([{ epoch: 'e', key: '["notes"]', revision: 3 }]),
   });
-  sink.emit('live', 'snapshot-applied', { source: 'getNotes', method: 'GET', stamp: { epoch: 'e', key: '["notes"]', revision: 3 } });
+  sink.emit('live', 'snapshot-applied', { source: 'getNotes', method: 'GET', stamp: { epoch: 'e', key: '["notes"]', revision: 3 }, first: false });
   sink.emit('trace', 'event-started', {});
 
-  expect(seen.map((event) => event.type === 'call' ? callText(event) : event.type === 'live' ? `${event.key} sent to ${event.name} (${event.revision})` : event.text)).toEqual([
+  expect(seen.map((event) => event.type === 'call' ? callText(event) : liveText(event))).toEqual([
     'POST addNote · waiting…',
     'POST addNote · 200 · 12.5 ms',
-    'notes sent to getNotes (3)',
+    'getNotes got the new notes',
   ]);
   expect(seen[1]!.type === 'call' && seen[1]!.updates).toEqual(['notes']);
   expect(before).toEqual(['server:request-started', 'server:request-finished', 'live:snapshot-applied', 'trace:event-started']);
@@ -38,9 +43,6 @@ it('turns requests and live updates into calls and updates, and passes them on',
 });
 
 it('says what kind of server function a call was, and when a write leaves live reads stale', () => {
-  const call = (facts: Partial<ServerCall>): ServerCall => ({
-    type: 'call', id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 3, failed: false, updates: [], ...facts,
-  });
   const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2, first: false };
   expect(callKind(call({ updates: ['notes'] }), [])).toBe('update');
   expect(callKind(call({ name: 'getNotes', method: 'GET' }), [live])).toBe('live');
@@ -50,32 +52,29 @@ it('says what kind of server function a call was, and when a write leaves live r
   expect(callHint(call({ method: 'GET' }))).toBeNull();
 });
 
-it('words what the dev server passes on of the server\'s own live steps', () => {
-  const seen: ServerEvent[] = [];
-  const stop = listenServer((event) => seen.push(event));
-  const sink = realm[key]!;
-  sink.emit('live-server', 'invalidate', { key: '["notes"]', revision: 2, matchedKeys: ['["notes"]'], subscribers: 1, reason: 'matched' });
-  sink.emit('live-server', 'query-started', { source: 'getNotes', stamp: { key: '["notes"]', revision: 2 } });
-  sink.emit('live-server', 'query-started', { source: 'getNotes', stamp: { key: '["notes"]', revision: 1 } });
-  sink.emit('live-server', 'invalidate', { key: '["tags"]', revision: 5, subscribers: 0, reason: 'no-active-match' });
-  expect(seen.map((event) => event.type === 'server' ? event.text : '')).toEqual([
-    'notes changed → revision 2 (1 page follows it)',
-    'ran getNotes for notes revision 2',
-    'ran getNotes for a page that started following notes (revision 1)',
-    'tags changed → revision 5, no page follows it',
+it('groups what happened: a read loading, an update and the read it refreshed, a change from elsewhere', () => {
+  // Newest first, as the Server tab keeps it.
+  const traffic: ServerEvent[] = [
+    { type: 'live', id: 3, name: 'getNotes', key: 'notes', revision: 2, first: false },
+    { type: 'live', id: 2, name: 'getNotes', key: 'notes', revision: 1, first: false },
+    call({ id: 7, updates: ['notes'] }),
+    call({ id: 6, name: 'live', transport: 'channel' }),
+    { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 0, first: true },
+  ];
+  const words = (event: ServerEvent) => event.type === 'call' ? callText(event) : liveText(event);
+  expect(exchanges(traffic).map((exchange) => [words(exchange.lead), ...exchange.follow.map(words)])).toEqual([
+    ['getNotes got the new notes'],
+    ['POST addNote · 200 · 3 ms', 'getNotes got the new notes'],
+    ['getNotes loaded notes'],
   ]);
-  stop();
 });
 
-it('tells the first value a page gets from a read from a change, and says what the revision counts', () => {
+it('tells the first value a page gets from a read from a change', () => {
   const seen: ServerEvent[] = [];
   const stop = listenServer((event) => seen.push(event));
   const sink = realm[key]!;
-  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 2 } });
-  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 3 } });
-  expect(seen.map((event) => event.type === 'live' ? liveText(event) : null)).toEqual([
-    { what: 'first value of tags for getTags', detail: "revision 2 (the server's count of changes to tags since it started)" },
-    { what: 'tags changed: new value sent to getTags', detail: 'revision 3' },
-  ]);
+  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 2 }, first: true });
+  sink.emit('live', 'snapshot-applied', { source: 'getTags', stamp: { key: '["tags"]', revision: 3 }, first: false });
+  expect(seen.map((event) => event.type === 'live' ? liveText(event) : null)).toEqual(['getTags loaded tags', 'getTags got the new tags']);
   stop();
 });

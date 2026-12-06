@@ -92,6 +92,11 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   page's. The data runtime now says which live frame is a read's first (`snapshot-applied`,
   `first`); the devtools call it the read's first value, and a read the server runs for a revision
   no change made is "for a page that started following" the key. No "again".
+- Simpler server view (the user, 2026-12-06: "showing unnecessary things", "run, run again" read
+  as if it ran more than once). The server's inner steps and their forwarding by the dev server
+  are taken out again; the Server tab is one timeline per action: `UPDATE addNote · changed
+  notes`, then `LIVE getNotes got the new notes`; a change from another tab is its own exchange.
+  Checked in headless Chrome against the demo.
 
 ## Next
 

@@ -8,8 +8,7 @@ import type { FullstackPluginApi } from './fullstack';
 import { openEditorEndpoint } from './open-editor';
 import { developmentCookies } from './dev-cookies';
 import {
-  DEVELOPMENT_RENDER_FAILURE, developmentError, forwardServerDiagnostics, isDocumentRequest, recoveryDocument, renderFailureOverlay,
-  serverUpdateEvent,
+  DEVELOPMENT_RENDER_FAILURE, developmentError, isDocumentRequest, recoveryDocument, renderFailureOverlay, serverUpdateEvent,
 } from './dev-recovery';
 
 interface Backend {
@@ -121,8 +120,6 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
   let loading: Promise<Generation> | undefined;
   // The backend runs in this process, so the server finds how to show a failed render here.
   const showRenderFailure = renderFailureOverlay(vite);
-  // The backend's live work, for the devtools in the browser.
-  const stopForwarding = forwardServerDiagnostics(vite);
   Reflect.set(globalThis, DEVELOPMENT_RENDER_FAILURE, showRenderFailure);
   const forgetRenderFailure = () => {
     if (Reflect.get(globalThis, DEVELOPMENT_RENDER_FAILURE) === showRenderFailure) Reflect.deleteProperty(globalThis, DEVELOPMENT_RENDER_FAILURE);
@@ -304,7 +301,6 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
       vite, origin, runtime: bun ? 'bun' : 'node',
       async close() {
         forgetRenderFailure();
-        stopForwarding();
         for (const generation of generations) await generation.module.default.closeSockets?.();
         if (bun) await bun.stop(true);
         if (node) { node.closeAllConnections(); await new Promise<void>(done => node!.close(() => done())); }
@@ -315,7 +311,6 @@ export async function createDevServer(inline: InlineConfig = {}): Promise<Native
     };
   } catch (error) {
     forgetRenderFailure();
-    stopForwarding();
     await runner.close();
     await vite.close();
     for (const generation of generations) { generation.retired = true; await dispose(generation); }
