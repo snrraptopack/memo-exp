@@ -13,7 +13,7 @@ import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
 import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, type Change, type Turn } from './record';
-import { callHint, callKind, callText, listenServer, stepText, type ServerEvent } from './server';
+import { callHint, callKind, callText, draftOf, listenServer, liveReads, simulate, stepText, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -353,7 +353,7 @@ export function Devtools() {
             <button class="tab" type="button" aria-current={tab === 'server' ? 'page' : 'false'} onClick={() => { tab = 'server'; }}>Server</button>
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
-          {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
+          {tab === 'server' ? <Server traffic={traffic} frame={frame} onClear={() => { traffic = []; }} />
             : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} onClear={clearTurns} />
             : chosen !== null && selectedBox !== null ? (
               <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
@@ -600,7 +600,11 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
             {turn.live.map((update) => (
               <li class="step">
                 <span class="kind">live</span>
-                <span class="what"><span><span class="mono name">{update.key}</span><span class="sub">{` sent to ${update.name}`}</span></span></span>
+                <span class="what">
+                  {update.simulated
+                    ? <span><span class="mono name">made-up value</span><span class="sub">{` sent to ${update.name}, this page only`}</span></span>
+                    : <span><span class="mono name">{update.key}</span><span class="sub">{` sent to ${update.name}`}</span></span>}
+                </span>
               </li>
             ))}
             {turn.changed.map((entry) => (
@@ -637,9 +641,52 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: rea
 }
 
 /** What the page and its server said to each other, newest first: calls, live updates, the server. */
-function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
+function Server(props: { traffic: readonly ServerEvent[]; frame: number; onClear: () => void }) {
+  // "Simulate message": the live read being edited, its draft, and what went wrong sending it.
+  let editing = null as string | null;
+  let draft = '';
+  let problem = null as string | null;
+  const reads = readsNow(props.frame);
+  const edit = (name: string) => {
+    const read = reads.find((candidate) => candidate.name === name);
+    editing = name;
+    draft = read === undefined ? 'null' : draftOf(read);
+    problem = null;
+  };
+  const type = (event: Event) => { draft = (event.currentTarget as HTMLTextAreaElement).value; };
+  const send = () => {
+    if (editing === null) return;
+    problem = simulate(editing, draft);
+    if (problem === null) editing = null;
+  };
   return (
     <div class="body">
+      {reads.length === 0 ? null : (
+        <section>
+          <h2>Simulate message</h2>
+          <div class="card">
+            {reads.map((read) => (
+              <div class="simulate">
+                <div class="changer">
+                  <span class="kind">live</span>
+                  <div class="what"><div class="mono">{read.name}</div><div class="sub">A made-up value, to this page only</div></div>
+                  <button class="do" type="button" onClick={() => edit(read.name)}>Simulate…</button>
+                </div>
+                {editing === read.name ? (
+                  <div class="draft">
+                    <textarea class="mono" spellcheck={false} value={draft} onInput={type}></textarea>
+                    {problem === null ? null : <div class="hint">{problem}</div>}
+                    <div class="draft-actions">
+                      <button class="do" type="button" onClick={() => { editing = null; }}>Cancel</button>
+                      <button class="record-now send" type="button" onClick={send}>Send to this page</button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {props.traffic.length === 0 ? (
         <div class="empty">No requests yet. Calls to server functions and live updates show here.</div>
       ) : (
@@ -648,11 +695,18 @@ function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void })
           <button class="clear" type="button" onClick={props.onClear}>Clear</button>
         </div>
       )}
-      <div class="card">
-        {props.traffic.map((event) => <ServerRow event={event} traffic={props.traffic} />)}
-      </div>
+      {props.traffic.length === 0 ? null : (
+        <div class="card">
+          {props.traffic.map((event) => <ServerRow event={event} traffic={props.traffic} />)}
+        </div>
+      )}
     </div>
   );
+}
+
+/** The live reads on the page, read again at each `frame`. */
+function readsNow(_frame: number) {
+  return liveReads();
 }
 
 /** One message: an update, a live read or a plain call; a live update the page got; the server's own step. */
@@ -663,7 +717,9 @@ function ServerRow(props: { event: ServerEvent; traffic: readonly ServerEvent[] 
       <div class="server-row">
         <span class="kind">live</span>
         <span class="what">
-          <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>
+          {event.simulated
+            ? <span><span class="mono name">made-up value</span><span class="sub">{` sent to ${event.name}, this page only`}</span></span>
+            : <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>}
           {event.revision === null ? null : <span class="sub">{`revision ${event.revision}`}</span>}
         </span>
       </div>

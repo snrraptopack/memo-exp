@@ -72,7 +72,10 @@ the first unchecked one.
   `call`; a write that announced no keys says no live read refreshes. The dev server passes on the
   server's own live work (a key changed, a read ran again for each page following it), which shows
   in the Server tab and in turns (`forwardServerDiagnostics`, `vite/src/dev-recovery.ts`; the
-  client entry's devtools bootstrap hands it to the devtools). Not yet: "Simulate message".
+  client entry's devtools bootstrap hands it to the devtools). "Simulate message": in development
+  each live read offers itself to the devtools (`offerLiveSimulation`, `data/src/live-diagnostics.ts`);
+  the Server tab lists them, opens the current value as JSON to edit, and sends it to that read in
+  this page only, which records a "Simulated message" turn.
 - [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.
 - [ ] **10. Leaf rows.** Rows compiled as leaf rows named and inspectable like components.

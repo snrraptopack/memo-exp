@@ -31,6 +31,8 @@ export interface LiveUpdate {
   /** What changed on the server: `notes`. */
   readonly key: string;
   readonly revision: number | null;
+  /** A made-up value the devtools sent this page ("Simulate message"), not the server. */
+  readonly simulated: boolean;
 }
 
 /** What the server itself did, as the dev server passes it on: a key changed, a read ran again. */
@@ -121,6 +123,8 @@ function receive(domain: string, event: string, details: unknown): void {
       failed: event === 'request-failed',
       updates: updatedKeys(facts.updates),
     };
+  } else if (domain === 'live' && event === 'snapshot-simulated') {
+    reported = { type: 'live', id: ++liveSequence, name: String(facts.source ?? ''), key: '', revision: null, simulated: true };
   } else if (domain === 'live' && event === 'snapshot-applied') {
     const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
     reported = {
@@ -129,6 +133,7 @@ function receive(domain: string, event: string, details: unknown): void {
       name: String(facts.source ?? ''),
       key: keyText(stamp.key),
       revision: typeof stamp.revision === 'number' ? stamp.revision : null,
+      simulated: false,
     };
   } else if (domain === 'live-server') {
     const words = serverText(event, facts);
@@ -199,4 +204,42 @@ export function addStep(steps: readonly ServerSide[], step: ServerSide): ServerS
 /** A server step as the panel words it: `ran getNotes again for notes revision 2 (×2)`. */
 export function stepText(step: ServerSide): string {
   return step.count === 1 ? step.text : `${step.text} (×${step.count})`;
+}
+
+/** A live read in this page the devtools can hand a made-up value (`@auwla/data`, `offerLiveSimulation`). */
+export interface LiveRead {
+  readonly name: string;
+  value(): unknown;
+  apply(value: unknown): void;
+}
+
+/** The live reads in this page now, one per name. */
+export function liveReads(): LiveRead[] {
+  const reads = (globalThis as typeof globalThis & { [key: symbol]: Set<LiveRead> | undefined })[Symbol.for('auwla:live-reads:v1')];
+  const found: LiveRead[] = [];
+  for (const read of reads ?? []) if (!found.some((other) => other.name === read.name)) found.push(read);
+  return found;
+}
+
+/** A live read's value as text to edit, or why it can't be. */
+export function draftOf(read: LiveRead): string {
+  try {
+    return JSON.stringify(read.value(), null, 2) ?? 'null';
+  } catch {
+    return 'null';
+  }
+}
+
+/** Send `text`, as JSON, to the live read named `name` in this page. Returns what went wrong, if anything. */
+export function simulate(name: string, text: string): string | null {
+  const read = liveReads().find((candidate) => candidate.name === name);
+  if (read === undefined) return `${name} is not on this page any more.`;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return `Not JSON: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  read.apply(value);
+  return null;
 }

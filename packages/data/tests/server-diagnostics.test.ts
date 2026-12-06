@@ -44,3 +44,25 @@ it('leaves the request as it came without a sink', () => {
   const implementation = async () => new Response('');
   expect(withServerDiagnostics(implementation)).toBe(implementation);
 });
+
+it('offers a live read to the devtools in development, and takes it back', async () => {
+  process.env.NODE_ENV = 'development';
+  const { offerLiveSimulation } = await import('../src/live-diagnostics');
+  const reads = Symbol.for('auwla:live-reads:v1');
+  // The offer is for a page: this test stands in one.
+  const hadWindow = 'window' in globalThis;
+  if (!hadWindow) Reflect.set(globalThis, 'window', globalThis);
+  try {
+    let held: unknown = [1];
+    const release = offerLiveSimulation({ name: 'getNotes', value: () => held, apply: (value) => { held = value; } });
+    const offered = [...(realm[reads] as Set<{ name: string; apply(value: unknown): void }>)];
+    expect(offered.map((read) => read.name)).toEqual(['getNotes']);
+    offered[0]!.apply([2]);
+    expect(held).toEqual([2]);
+    release();
+    expect((realm[reads] as Set<unknown>).size).toBe(0);
+  } finally {
+    if (!hadWindow) Reflect.deleteProperty(globalThis, 'window');
+    delete realm[reads];
+  }
+});

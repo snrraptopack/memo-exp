@@ -108,3 +108,29 @@ export function withServerDiagnostics<T extends Fetch>(implementation: T): T {
     });
   }) as T;
 }
+
+/** A live read in this page that the devtools can hand a made-up value ("Simulate message"). */
+export interface SimulatedLiveRead {
+  /** The read's name: `getNotes`. */
+  readonly name: string;
+  /** What it holds now. */
+  value(): unknown;
+  /** Apply `value` as if the server had sent it, in this page only. */
+  apply(value: unknown): void;
+}
+
+/**
+ * In development, keep each live read where the devtools find it (`Symbol.for('auwla:live-reads:v1')`):
+ * "Simulate message" hands it a made-up value, in this page only. Nothing in production. Returns
+ * the way to remove it, when the read is disposed.
+ */
+export function offerLiveSimulation(read: SimulatedLiveRead): () => void {
+  if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return () => {};
+  if (!liveDiagnosticsEnabled() || typeof window === 'undefined') return () => {};
+  try {
+    const realm = globalThis as typeof globalThis & { [key: symbol]: Set<SimulatedLiveRead> | undefined };
+    const reads = realm[Symbol.for('auwla:live-reads:v1')] ??= new Set();
+    reads.add(read);
+    return () => { try { reads.delete(read); } catch { /* Ignore tooling tampering. */ } };
+  } catch { return () => {}; }
+}
