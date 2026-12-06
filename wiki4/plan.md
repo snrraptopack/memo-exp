@@ -12,9 +12,10 @@ the first unchecked one.
   sources with the compiler and run them over a page in happy-dom (`tests/devtools.test.ts`).
   Found on the way: `ref={observe}` with a `const` was planned as an assignment, which does not
   compile; fixed in the compiler (`wiki/compiler/refs.md`).
-- [ ] **2. Served in development.** The CLI's dev server and the Bun plugin add the devtools to
-  every page they serve in development, never to a build (`wiki/rules.md`, rule 17: what to add is
-  decided in the compiler's project code, the tools only serve it).
+- [x] **2. Served in development.** The compiler adds the inspector to the development browser
+  entry. `auwla dev` enables it automatically. The Bun plugin enables it with `hot: true`.
+  The demo also shows how to import it explicitly in development. Both startup paths share one
+  inspector. A production build keeps the inspector out of its output.
 - [ ] **3. Source lines and "Open in editor".** Components and sites carry their line in
   development; "Open in editor" asks the dev server to open the file.
 - [ ] **4. What a part reads.** The selected component's computations and the bindings behind

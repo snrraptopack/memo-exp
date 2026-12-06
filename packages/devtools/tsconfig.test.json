@@ -5,7 +5,8 @@
     "noEmit": true,
     "types": [
       "bun",
-      "node"
+      "node",
+      "@auwla/jsx-plus/types"
     ]
   },
   "include": [

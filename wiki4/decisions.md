@@ -4,6 +4,7 @@ Newest first. Each says what it trades and what would reverse it.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-06 | **The compiler appends the inspector's startup to the development browser entry.** | Vite's dev server and Bun's `hot` builds use the same source graph and runtime records. The app and an explicit import share one inspector per document. |
 | 2026-12-06 | **The devtools run over the app in the page, not in a separate window or an editor.** | The approved design: hover the real page, act on it, watch it change. A separate window would lose the hover and the marks on the page. |
 | 2026-12-06 | **The devtools are an Auwla application, in a separate application runtime, rendered into a shadow root.** Supersedes a first version in plain DOM. | The user's choice: the panel will grow (recording, timeline, server stream) and is far easier to grow in Auwla, and it tests Auwla on a real app. A runtime of their own keeps their updates out of the page's batches; the shadow root keeps the styles apart. What they record must still skip their own work: later slices filter by application runtime. Their page-wide listeners attach when their root's ref mounts, just after mount. |
 | 2026-12-06 | **The runtime's development records are the source of truth for "which component made this node"** (`hot.ts`). | They already exist for hot replacement, hold the definition key, the instance and its nodes, and are absent from production. A second registry would drift from them. |

@@ -3,6 +3,27 @@ import type { SourceLanguage } from '../core/parse/languages';
 import type { ProjectHost } from '../project/host';
 import { createApplication, declarationFiles, GENERATED } from './application';
 
+it('loads DevTools from the development client entry only', async () => {
+  const host = memoryHost({
+    './main.ts': 'console.log("client");',
+    './server.ts': 'console.log("server");',
+    './devtools/index.ts': 'export function startDevtools() {}',
+  });
+  host.resolve = (specifier) => specifier === '@auwla/devtools' ? './devtools/index.ts' : undefined;
+  const options = { client: './main.ts', server: { entry: './server.ts' }, host };
+  const development = await createApplication({ ...options, developmentDevtools: true }).build();
+  const production = await createApplication(options).build();
+
+  if (!development.client.ok || !development.server?.ok || !production.client.ok) {
+    throw new Error('The development and production fixtures should compile');
+  }
+
+  expect(development.client.output['./main.ts']).toContain('startDevtools');
+  expect(development.client.modules).toContain('./devtools/index.ts');
+  expect(development.server.modules).not.toContain('./devtools/index.ts');
+  expect(production.client.modules).not.toContain('./devtools/index.ts');
+});
+
 /** A host over an editable set of files, which lists folders too. */
 function memoryHost(files: Record<string, string>): ProjectHost {
   return {

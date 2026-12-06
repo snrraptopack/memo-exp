@@ -25,9 +25,16 @@ export interface StartedDevtools {
   dispose(): void;
 }
 
+const started = new WeakMap<Document, StartedDevtools>();
+
 /** Start the devtools on the page: the corner button shows, and they wait to be turned on. */
 export function startDevtools(options: DevtoolsOptions = {}): StartedDevtools {
   const document = options.document ?? globalThis.document;
+  const existing = started.get(document);
+  if (existing !== undefined) {
+    return existing;
+  }
+
   const host = document.createElement('auwla-devtools');
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
@@ -42,11 +49,18 @@ export function startDevtools(options: DevtoolsOptions = {}): StartedDevtools {
 
   const runtime = createApplicationRuntime(undefined, { document });
   const application = runWithApplicationRuntime(runtime, () => mount(container, Devtools));
-  return {
+  const devtools = {
     dispose() {
+      if (started.get(document) !== devtools) {
+        return;
+      }
+
+      started.delete(document);
       runWithApplicationRuntime(runtime, () => application.unmount());
       runtime.dispose();
       host.remove();
     },
   };
+  started.set(document, devtools);
+  return devtools;
 }

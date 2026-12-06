@@ -25,7 +25,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
+  BUILD_REPORT_FILE, DEVTOOLS_PACKAGE, buildReport, checkBudget, clearBuiltServer, compilerDevtoolsSource, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
   initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, SETUP_ERRORS,
   standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeLinkedTypes, writeVercelOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
@@ -42,7 +42,7 @@ import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
-const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router'];
+const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', DEVTOOLS_PACKAGE];
 
 /**
  * What a built server imports from the framework, left as imports: installed where it runs, one copy
@@ -231,11 +231,16 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       // must be allowed to serve. TypeScript finds a linked one's imports through files written here.
       const root = resolve(userConfig.root ?? process.cwd());
       const native = nativePackages(root);
+      const inspector = command === 'serve' ? compilerDevtoolsSource() : undefined;
+      const linkedDirectories = [...native.linkedDirectories];
+      if (inspector !== undefined) {
+        linkedDirectories.push(dirname(inspector));
+      }
       nativeNames = native.names;
       writeLinkedTypes(native.linkedImports);
       return {
-        ...(native.linkedDirectories.length === 0 ? {} : {
-          server: { fs: { allow: [searchForWorkspaceRoot(root), ...native.linkedDirectories] } },
+        ...(linkedDirectories.length === 0 ? {} : {
+          server: { fs: { allow: [searchForWorkspaceRoot(root), ...linkedDirectories] } },
         }),
         ...(nativeNames.length === 0 ? {} : { ssr: { noExternal: [...nativeNames] } }),
         ...(serverEntry === undefined ? {} : { appType: 'custom' as const }),
@@ -289,6 +294,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
         ...(resolved.base.startsWith('/') && resolved.base !== '/' ? { base: resolved.base } : {}),
         sourceMaps: true,
         hot: resolved.command === 'serve',
+        developmentDevtools: resolved.command === 'serve',
         client: normalizeProjectPath(clientEntry),
         ...(serverEntry === undefined ? {} : {
           server: {

@@ -25,6 +25,7 @@ import { languageExtensions, moduleText, type SourceLanguage } from '../core/par
 import { importCandidates, relativeModule } from '../core/resolve/imports';
 import type { CompileModulesOptions } from '../options';
 import { isSourcePath } from '../project/collect';
+import { devtoolsBootstrap } from '../project/devtools';
 import { normalizeProjectPath, type ProjectHost } from '../project/host';
 import { createProject, type ProjectBuild } from '../project/project';
 import { analyzeServerFunctions, type ServerFunctionModule } from './functions';
@@ -44,6 +45,8 @@ export interface ApplicationOptions extends CompileModulesOptions {
   /** The server, for an application rendered on the server. */
   readonly server?: ServerOptions;
   readonly host: ProjectHost;
+  /** Automatically load the browser inspector in a development session. */
+  readonly developmentDevtools?: boolean;
 }
 
 /**
@@ -134,7 +137,7 @@ export const GENERATED = {
 const HYDRATE = "\nimport '@auwla/runtime/hydrate';\n";
 
 export function createApplication(options: ApplicationOptions): Application {
-  const { client, server, host, ...compile } = options;
+  const { client, server, host, developmentDevtools, ...compile } = options;
   // Modules a source language owns (`.auwla`) are server code like `.ts` ones: functions,
   // services, `#server/` modules (`core/parse/languages.ts`).
   const { languages } = compile;
@@ -228,12 +231,20 @@ export function createApplication(options: ApplicationOptions): Application {
             : `${value}\nexport { ${classes.join(', ')} } from ${JSON.stringify(source)};\n`);
         }
         // Appended, so the entry's authored offsets stay in place for its source map.
-        if (side === 'client' && path === clientEntry && serverEntry !== undefined) {
+        if (side === 'client' && path === clientEntry && (serverEntry !== undefined || developmentDevtools)) {
           // Pages the server rendered into the document are bound before the entry mounts.
           const pages = generated.texts.client.has(PAGES.hydration)
             ? `import ${JSON.stringify(relativeModule(clientEntry, PAGES.hydration))};\n`
             : '';
-          return Promise.resolve(text).then((value) => (value === undefined ? undefined : value + HYDRATE + pages));
+          return Promise.resolve(text).then(async (value) => {
+            if (value === undefined) {
+              return undefined;
+            }
+
+            const hydration = serverEntry === undefined ? '' : HYDRATE + pages;
+            const devtools = developmentDevtools ? await devtoolsBootstrap(host, clientEntry) : '';
+            return value + hydration + devtools;
+          });
         }
         return text;
       },

@@ -259,6 +259,31 @@ describe('fullstack browser integration', () => {
       .toBe('rgb(12, 34, 56)');
     expect(await page.$eval('[data-panel]', element => element.textContent))
       .toBe('Activity panel');
+    await page.waitForFunction(
+      () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.launcher'),
+    );
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('KeyA');
+    await page.keyboard.up('Alt');
+    await page.waitForFunction(
+      () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.toolbar'),
+      { timeout: 5_000 },
+    );
+    await page.click('li span');
+    await page.waitForFunction(
+      () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.panel h1'),
+      { timeout: 5_000 },
+    );
+    const inspected = await page.evaluate(
+      () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.panel')?.textContent,
+    );
+    expect(inspected).toContain('./App.tsx#App');
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('KeyA');
+    await page.keyboard.up('Alt');
+    await page.waitForFunction(
+      () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.launcher'),
+    );
     documentRequests.length = 0;
 
     await page.click('[data-tab="board"]');

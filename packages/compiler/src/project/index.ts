@@ -6,6 +6,7 @@ export { createProject } from './project';
 export type { CompiledProject, FailedProject, Project, ProjectBuild, ProjectOptions, ProjectUpdate } from './project';
 export { fileSystemHost, normalizeProjectPath, projectPath } from './host';
 export type { ProjectHost } from './host';
+export { compilerDevtoolsSource, DEVTOOLS_PACKAGE } from './devtools';
 export { isSourcePath } from './collect';
 export { initialPage } from './page';
 /** What a build ships, by route, package and module, and its budget (`wiki/compiler/project.md`, "Build report"). */

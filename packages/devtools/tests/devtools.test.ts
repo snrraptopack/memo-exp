@@ -178,6 +178,14 @@ it('leaves the page when disposed', async () => {
   expect(document.querySelector('auwla-devtools')).toBeNull();
 });
 
+it('shares one inspector when development startup and the app both start it', async () => {
+  page();
+  const first = await start();
+  const second = await start();
+  expect(first).toBe(second);
+  expect(document.querySelectorAll('auwla-devtools')).toHaveLength(1);
+});
+
 it('describes values without running the app’s code', () => {
   let ran = false;
   const value = { get secret() { ran = true; return 1; }, list: [1, 2, 3], name: 'x'.repeat(80) };
