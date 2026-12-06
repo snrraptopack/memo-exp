@@ -5,6 +5,27 @@ nothing else running, except the first section, from the user's benchmark VM. Co
 one table, not with another machine. The user's VM is the reference for speed claims
 (`../wiki/rules.md`, 13).
 
+## Step 2 prototype: recording every member read (container, 2026-12-06)
+
+Every authored member read of data in browser modules read its object through `readFrom`, and
+every observed edit notified the readers (`wroteTo`), beside the reach index. Same method as the
+tables below; mean ms of 40 runs and heap allocated per run, two rounds.
+
+| Scenario, tickets | index only | index + recorded reads |
+| --- | ---: | ---: |
+| load, 1,000 | 4.81–5.10 ms, 1.1 MB | 6.20–6.54 ms, 2.1 MB |
+| load, 3,000 | 14.1–14.7 ms, 3.3 MB | 20.4–20.5 ms, 6.1 MB |
+| inspect, 1,000 | 0.71–1.05 ms, 0.24 MB | 2.42–2.46 ms, 1.19 MB |
+| inspect, 3,000 | 1.43–1.54 ms, 0.62 MB | 8.13–9.54 ms, 3.44 MB |
+| triage, 1,000 | 0.75–0.82 ms | 2.35–2.44 ms |
+| bulk-update, 3,000 | 1.41–1.49 ms | 9.63–9.95 ms |
+| navigate, 1,000 | 1.30–1.39 ms | 1.58–1.61 ms |
+| in place: triage, 1,000 | 1.56–1.60 ms | 3.28–3.49 ms |
+| in place: bulk-update, 1,000 | 1.81–2.02 ms | 3.69–4.26 ms |
+
+The in-place rows still walk (the index was not removed), so they show the cost of recording on
+top of it, not the saving.
+
 ## Edits in place, and a shared walk that did not help (container, 2026-12-05)
 
 The adapter's variant from step 2b again (not committed): `triage` and `bulk-update` change the

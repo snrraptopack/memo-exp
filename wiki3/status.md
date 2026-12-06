@@ -81,6 +81,9 @@ Branch `architecture/write-barriers`, from `3b92329`.
   with it. `navigate` 11 to 19 % less, heap per `inspect` a quarter to a third less. Per-row
   costs are below Solid's everywhere measured; a fixed cost per interaction remains.
 
+- **Step 2 prototype** (`plan.md`, `decisions.md`): recording every member read made the
+  application benchmark three to six times slower; not taken. The walk stays.
+
 ## Next
 
 - Step 2 in `plan.md`, reads subscribing to objects, which replaces the reach index; then step 3

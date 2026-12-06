@@ -109,6 +109,22 @@ Nothing is walked: the cost follows what was read and what was written.
 - **2i. Measure.** The application benchmark, its in-place variant, Octane in both orders, memory
   per operation, and the bundle.
 
+**Prototype result (2026-12-06): recording every read costs far more than the walk saves.**
+2d (`readFrom`, `wroteTo` from `stamp`) and a first 2e (every authored member read of data
+recorded, behind a flag, beside the index) were built and measured; the suite passed with it on.
+On the application benchmark the recording alone made `inspect`, `triage` and `bulk-update`
+three times slower at 1,000 tickets (0.7 → 2.4 ms) and six times at 3,000 (1.4 → 9 ms), with four
+to five times the memory, and `load` 30 % slower (`measurements.md`). The cause is the app's own
+shape, which is common: a derivation (`visibleTickets`) reads every ticket on every run, so it
+records and re-subscribes thousands of objects each time, where today reads are free and only
+the first in-place edit after a new state pays a walk. Removing the index (2h) could not win this
+back for the immutable scenarios, which never walk. Reverted, code kept outside the branch.
+
+What this leaves for in-place edits is making the walk itself cheaper or rarer, not replacing it:
+fewer property descriptors allocated per object (most of the garbage), walking only roots that
+can hold the edited object, or keeping a walk of a value across a reset when the new value shares
+most of the old one's objects. Steps 3 and 4 do not depend on removing the walk.
+
 **Costs and risks to watch.**
 
 - A read now costs a call and a set operation in a tracked context. A list of 1,000 rows that each
