@@ -25,6 +25,8 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
   `wiki/compiler/`, with one page per group of related files.
 - An architecture rework, "cost follows change", is on `architecture/write-barriers`. Its
   findings, plan, decisions and measurements are in `wiki3/`; start at `wiki3/README.md`.
+- The browser devtools are on `devtools`, in `packages/devtools`, built with Auwla. The
+  approved design, plan and decisions are in `wiki4/`; start at `wiki4/README.md`.
 - JSX+ authoring is being explored on `prototype/jsx-plus`. `dx.md` holds the
   design discussion; `wiki2/` maps the prototype, decisions, checks and next slice.
   Keep new syntax work in the separate `packages/jsx-plus` package. It normalizes

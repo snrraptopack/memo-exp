@@ -1,0 +1,189 @@
+/**
+ * Slice 1 of `wiki4/plan.md`: turn on, hover, select, inspect. The devtools' sources are compiled
+ * with the Auwla compiler, as an application that uses them would compile them, and run over a
+ * page whose components are the runtime's own development records (`runtime/src/hot.ts`).
+ */
+import { afterEach, beforeAll, expect, it } from 'bun:test';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Window } from 'happy-dom';
+import { compileModules } from '../../compiler/src';
+import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, setScheduler, type ApplicationRuntime } from '../../runtime/src/kernel';
+import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
+import { createValueSlot } from '../../runtime/src/render-value';
+import { mount } from '../../runtime/src/mount';
+import { componentAt, inspectComponent } from '../../runtime/src/hot';
+import { describe as describeValue, fields } from '../src/describe';
+
+const window = new Window({ url: 'http://localhost:3000' });
+const document = window.document as unknown as Document;
+const runtimes: ApplicationRuntime[] = [];
+const started: { dispose(): void }[] = [];
+type Start = (options: object) => { dispose(): void };
+let startDevtools: Start;
+
+beforeAll(async () => {
+  // Compile every source file together, as one application would, into `tests/.out`.
+  const source = join(import.meta.dir, '../src');
+  const modules: Record<string, string> = {};
+  for (const file of readdirSync(source)) modules[`./src/${file}`] = readFileSync(join(source, file), 'utf8');
+  const compiled = compileModules(modules, { runtimePath: '@auwla/runtime' });
+  const out = join(import.meta.dir, '.out');
+  rmSync(out, { recursive: true, force: true });
+  for (const [id, code] of Object.entries(compiled)) {
+    const file = join(out, id);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, code);
+  }
+  ({ startDevtools } = await import(join(out, 'src/index.ts')) as { startDevtools: Start });
+});
+
+afterEach(() => {
+  for (const devtools of started.splice(0)) devtools.dispose();
+  for (const runtime of runtimes.splice(0)) runtime.dispose();
+  document.body.replaceChildren();
+});
+
+let nextKey = 0;
+
+/** A page: `TodoList` holding one `TodoItem` with a checkbox; the item's clicks are counted. */
+function page(): { host: HTMLElement; clicks: () => number } {
+  let clicks = 0;
+  function TodoItem(id: string, parent: string | null, props: PropsCell) {
+    const item = document.createElement('li');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    const text = document.createElement('span');
+    text.textContent = String((props.value as { text: string }).text);
+    item.append(box, text);
+    item.addEventListener('click', () => clicks++);
+    registerEntity({ id, parent, render() {} });
+    return item;
+  }
+  function TodoList(id: string, parentId: string | null) {
+    const list = document.createElement('ul');
+    const anchor = document.createTextNode('');
+    list.append(anchor);
+    const entity = { id, parent: parentId, render() {} };
+    registerEntity(entity);
+    const slot = createValueSlot(anchor, { id, entity, batch: null });
+    slot.write(createCompiledValue(item, { text: 'Write release notes', done: false, onToggle: function toggle() {} }));
+    return list;
+  }
+  const n = nextKey++;
+  const item = defineComponent(TodoItem, `./TodoItem${n}.tsx#TodoItem`);
+  defineComponent(TodoList, `./TodoList${n}.tsx#TodoList`);
+  const host = document.createElement('main');
+  document.body.append(host);
+  const runtime = createApplicationRuntime(undefined, { document });
+  runtimes.push(runtime);
+  runWithApplicationRuntime(runtime, () => {
+    setScheduler((run) => run());
+    mount(host, TodoList as never);
+  });
+  return { host, clicks: () => clicks };
+}
+
+/** The devtools update in their own application, after the event that changed them. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Start the devtools; their page-wide listeners attach when their root's ref mounts. */
+async function start(): Promise<ShadowRoot> {
+  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent } }));
+  await settle();
+  return document.querySelector('auwla-devtools')!.shadowRoot!;
+}
+
+
+async function key(init: { code?: string; key?: string; altKey?: boolean }): Promise<void> {
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, ...init }) as unknown as Event);
+  await settle();
+}
+
+async function hover(element: Element): Promise<void> {
+  element.dispatchEvent(new window.PointerEvent('pointermove', { bubbles: true, composed: true }) as unknown as Event);
+  await settle();
+}
+
+async function click(element: Element): Promise<void> {
+  (element as HTMLElement).click();
+  await settle();
+}
+
+it('waits in a corner until turned on, with Alt A or the button, and Esc turns it off', async () => {
+  page();
+  const shadow = await start();
+  expect(shadow.querySelector('.launcher')).not.toBeNull();
+  expect(shadow.querySelector('.toolbar')).toBeNull();
+
+  await key({ code: 'KeyA', altKey: true });
+  expect(shadow.querySelector('.launcher')).toBeNull();
+  expect(shadow.querySelector('.toolbar')).not.toBeNull();
+  expect(shadow.querySelector('.tip')!.textContent).toContain('Hover to see the parts of the page');
+
+  await key({ key: 'Escape' });
+  expect(shadow.querySelector('.toolbar')).toBeNull();
+
+  await click(shadow.querySelector('.launcher')!);
+  expect(shadow.querySelector('.toolbar')).not.toBeNull();
+});
+
+it('names the component under the pointer, with its element', async () => {
+  const { host } = page();
+  const shadow = await start();
+  await key({ code: 'KeyA', altKey: true });
+  await hover(host.querySelector('span')!);
+  const tag = shadow.querySelector('.tag')!;
+  expect(tag.textContent).toContain('TodoItem');
+  expect(tag.textContent).toContain('span');
+
+  await hover(host.querySelector('ul')!);
+  expect(shadow.querySelector('.tag')!.textContent).toContain('TodoList');
+});
+
+it('selects on click without the app seeing the click, and inspects the component', async () => {
+  const { host, clicks } = page();
+  const shadow = await start();
+  await key({ code: 'KeyA', altKey: true });
+  await click(host.querySelector('span')!);
+  expect(clicks()).toBe(0);
+
+  const panel = shadow.querySelector('.panel')!;
+  expect(panel.querySelector('h1')!.textContent).toBe('TodoItem');
+  expect(panel.querySelector('.crumbs')!.textContent).toBe('TodoList› TodoItem');
+  const props = [...panel.querySelectorAll('.kv')].map((row) => row.textContent);
+  expect(props).toEqual(['text"Write release notes"', 'donefalse', 'onToggleƒ toggle']);
+  expect(shadow.querySelector('.tip')!.textContent).toContain('TodoItem selected');
+
+  await key({ key: 'Escape' });
+  expect(shadow.querySelector('.panel')).toBeNull();
+  expect(shadow.querySelector('.toolbar')).not.toBeNull();
+});
+
+it('lets the app have its clicks when off, and ignores its own controls', async () => {
+  const { host, clicks } = page();
+  const shadow = await start();
+  await click(host.querySelector('span')!);
+  expect(clicks()).toBe(1);
+
+  await key({ code: 'KeyA', altKey: true });
+  await click(shadow.querySelector('.toolbar .mode')!);
+  expect(shadow.querySelector('.panel')).toBeNull();
+});
+
+it('leaves the page when disposed', async () => {
+  page();
+  await start();
+  started.pop()!.dispose();
+  expect(document.querySelector('auwla-devtools')).toBeNull();
+});
+
+it('describes values without running the app’s code', () => {
+  let ran = false;
+  const value = { get secret() { ran = true; return 1; }, list: [1, 2, 3], name: 'x'.repeat(80) };
+  expect(fields(value).map((field) => `${field.name}=${field.text}`)).toEqual([
+    'secret=getter', 'list=Array(3)', `name="${'x'.repeat(59)}…"`,
+  ]);
+  expect(describeValue({ a: 1, b: 2, c: 3, d: 4, e: 5 })).toBe('{ a, b, c, d, … }');
+  expect(ran).toBe(false);
+});

@@ -314,3 +314,15 @@ behaves('refs: reordering keyed rows moves the content a library put in each', {
     expect(container.querySelectorAll('.editor')).toHaveLength(3);
   },
 });
+
+behaves('refs: a const callback passed by name is called, never assigned', {
+  source: `
+    export function App() {
+      let tag = 'none';
+      const observe = (node) => { tag = node.tagName.toLowerCase(); return () => {}; };
+      return <main><section ref={observe} /><p>{tag}</p></main>;
+    }`,
+  check(container) {
+    expect(container.querySelector('p')?.textContent).toBe('section');
+  },
+});

@@ -218,6 +218,55 @@ function rememberComponent(record: ComponentRecord): void {
   ensureDisposeHook();
   ensureDisposable(record.mount.id, record.mount.parent);
   componentsById.set(record.mount.id, record);
+  for (const node of record.nodes) owners.set(node, record);
+}
+
+/** The record whose output each root node was: a node an older record held points at it still. */
+const owners = new WeakMap<Node, ComponentRecord>();
+
+/** What the devtools show of a mounted component (`packages/devtools`, `wiki4/design.md`). */
+export interface InspectedComponent {
+  readonly id: EntityId;
+  readonly parent: EntityId | null;
+  /** Its definition key: the module and the component, `./App.tsx#App`. */
+  readonly key: string;
+  /** The component's name, from its key. */
+  readonly name: string;
+  /** The props object it holds now. */
+  readonly props: unknown;
+  /** Its root nodes. */
+  readonly nodes: readonly Node[];
+}
+
+function inspected(record: ComponentRecord): InspectedComponent {
+  const hash = record.key.lastIndexOf('#');
+  return {
+    id: record.mount.id,
+    parent: record.mount.parent,
+    key: record.key,
+    name: hash === -1 ? record.key : record.key.slice(hash + 1),
+    props: record.mount.cell.value,
+    nodes: record.nodes,
+  };
+}
+
+/**
+ * The innermost mounted component that made `node`: the nearest node, from `node` up, that was a
+ * root node of a component still mounted. `null` outside any component, as for the devtools' own
+ * nodes. Development only: the records exist only where hot replacement is loaded.
+ */
+export function componentAt(node: Node | null): InspectedComponent | null {
+  for (let current = node; current !== null; current = current.parentNode) {
+    const record = owners.get(current);
+    if (record !== undefined && componentsById.get(record.mount.id) === record) return inspected(record);
+  }
+  return null;
+}
+
+/** The mounted component with this id, as `componentAt` describes it. */
+export function inspectComponent(id: EntityId): InspectedComponent | null {
+  const record = componentsById.get(id);
+  return record === undefined ? null : inspected(record);
 }
 
 installComponentHooks({

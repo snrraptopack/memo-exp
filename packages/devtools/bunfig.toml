@@ -1,0 +1,7 @@
+# Leave `import.meta.env.DEV` undefined under `bun test`, as `bun run` does: see the root
+# `bunfig.toml`. These tests switch `NODE_ENV` to check that diagnostics stay quiet.
+[define]
+"import.meta.env.DEV" = "undefined"
+
+[test]
+root = "./tests"

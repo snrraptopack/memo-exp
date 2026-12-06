@@ -1,0 +1,30 @@
+# Plan
+
+Slices, each usable on its own and checked in a browser-like test before the next. Continue at
+the first unchecked one.
+
+- [x] **1. On, hover, select, inspect.** `@auwla/devtools` (`src/Devtools.tsx`, an Auwla
+  application of its own): the corner button, `Alt A` and `Esc`, the toolbar, hover outlines with
+  a tag (component, element, size), the dashed outline of the enclosing component, click to select
+  (the app does not see that click), and the Inspect panel with the component's lineage, its
+  definition key, its props and the element. The runtime answers "which component made this node"
+  from the development records in `hot.ts` (`componentAt`, `inspectComponent`). Tests compile the
+  sources with the compiler and run them over a page in happy-dom (`tests/devtools.test.ts`).
+  Found on the way: `ref={observe}` with a `const` was planned as an assignment, which does not
+  compile; fixed in the compiler (`wiki/compiler/refs.md`).
+- [ ] **2. Served in development.** The CLI's dev server and the Bun plugin add the devtools to
+  every page they serve in development, never to a build (`wiki/rules.md`, rule 17: what to add is
+  decided in the compiler's project code, the tools only serve it).
+- [ ] **3. Source lines and "Open in editor".** Components and sites carry their line in
+  development; "Open in editor" asks the dev server to open the file.
+- [ ] **4. What a part reads.** The selected component's computations and the bindings behind
+  their dependencies, with which attribute or text each drives.
+- [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the
+  handler, writes, re-runs and DOM writes; changed parts lit up on the page; the timeline.
+- [ ] **6. Asking the person to act.** "What can change it" (listeners and live channels in the
+  selection), marks on the page, "Do it for me".
+- [ ] **7. Server.** Server function calls and live messages in the Server tab and in turns;
+  "Simulate message" to this tab only.
+- [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
+- [ ] **9. Performance.** Update counts on the page, cost per turn, hints.
+- [ ] **10. Leaf rows.** Rows compiled as leaf rows named and inspectable like components.

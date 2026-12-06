@@ -41,6 +41,10 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   state. Its assignment uses the member's receiver and key even when source
   readiness wraps the ref expression as a read. `reach.test.ts` covers static
   and computed member refs on a prop.
+- A `const` passed by name (`ref={observe}` with `const observe = (node) => …`) is a callback,
+  never an assignment target: nothing can assign a `const`, and the assignment the runtime's ref
+  contract would carry does not even compile (`features/refs/classify.ts`, found building the
+  devtools, 2026-12-06).
 - A callback ref (`ref={n => …}`) is a handler: state it writes updates its
   readers. If it reads state, it re-runs when that state changes, running its
   cleanup first (roadmap).
@@ -64,7 +68,7 @@ Makes element refs reactive, so a user never needs a ref plus an effect
 
 ## Cases to test
 
-In `packages/compiler/tests/cases/refs.test.ts`: 21 reference comparisons,
+In `packages/compiler/tests/cases/refs.test.ts`: 22 reference comparisons,
 also run with optimizations disabled. They cover:
 
 - a ref used in a handler;
@@ -82,6 +86,7 @@ also run with optimizations disabled. They cover:
 - generic spread hosts, exported refs read by another module and imported-object
   member refs feeding a derivation;
 - DOM edits preserving imperative text and not rerunning an identity-only effect;
+- a `const` callback passed by name;
 - a library filling an empty element, kept through updates around it and through
   delivery (the server sends it empty), and keyed rows carrying such content when
   they reorder.

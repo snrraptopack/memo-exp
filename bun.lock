@@ -87,6 +87,13 @@
         "@auwla/runtime": "workspace:*",
       },
     },
+    "packages/devtools": {
+      "name": "@auwla/devtools",
+      "version": "0.0.1",
+      "peerDependencies": {
+        "@auwla/runtime": "workspace:*",
+      },
+    },
     "packages/editor-vscode": {
       "name": "auwla-vscode",
       "version": "0.1.0",
@@ -256,6 +263,8 @@
     "@auwla/compiler": ["@auwla/compiler@workspace:packages/compiler"],
 
     "@auwla/data": ["@auwla/data@workspace:packages/data"],
+
+    "@auwla/devtools": ["@auwla/devtools@workspace:packages/devtools"],
 
     "@auwla/example-octopulse": ["@auwla/example-octopulse@workspace:examples/octopulse"],
 

@@ -1,0 +1,33 @@
+{
+  "name": "@auwla/devtools",
+  "version": "0.0.1",
+  "description": "Browser devtools for auwla applications, in development: inspect, record and trace changes",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/src/index.ts"
+    }
+  },
+  "auwla": {
+    "source": true
+  },
+  "scripts": {
+    "build": "node ../vite/dist/cli.js package",
+    "test": "bun test --isolate ./tests && bun check -p tsconfig.test.json"
+  },
+  "peerDependencies": {
+    "@auwla/runtime": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

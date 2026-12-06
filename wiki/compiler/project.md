@@ -175,6 +175,10 @@ gives it to the client build only), the compiler's output works with any dev ser
 The old compiler's mechanism (`registerHotComponent` inside every factory) stays in
 `runtime/src/hot.ts` until that compiler is deleted.
 
+The same records answer the devtools (`../../wiki4/`): `componentAt(node)` names the innermost
+mounted component whose root nodes hold `node`, with its key, props and parent, and
+`inspectComponent(id)` describes one by its id. Only a development build has them.
+
 ## Mount in a component's file
 
 The user asked (2026-11-14) to stop needing a separate `main.ts`: `mount` may be written in the root

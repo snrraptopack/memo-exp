@@ -29,7 +29,11 @@ export function refTargets(resolved: Resolved): RefTarget[] {
       while (is.MemberExpression(value)) value = value.object;
       if (!is.Identifier(value)) return;
       const binding = module.referenceOf(value)?.binding;
-      if (binding !== null && binding !== undefined) targets.push({ expression, binding });
+      if (binding === null || binding === undefined) return;
+      // `ref={listen}` with `const listen = () => …` can only be a callback: nothing can assign a
+      // `const`, and an assignment to one does not even compile (the devtools, 2026-12-06).
+      if (expression === value && declaredConst(module, binding)) return;
+      targets.push({ expression, binding });
     };
     for (const attribute of findAll(module.program, 'JSXAttribute')) {
       if (!is.JSXIdentifier(attribute.name) || attribute.name.name !== 'ref') continue;
@@ -39,6 +43,15 @@ export function refTargets(resolved: Resolved): RefTarget[] {
     }
   }
   return targets;
+}
+
+/** Whether `binding` is a `const` (or `using`) declaration, which no ref can assign. */
+function declaredConst(module: Resolved['modules'][number]['module'], binding: Binding): boolean {
+  if (binding.declarations.length !== 1) return false;
+  const declarator = module.parentOf(binding.declarations[0]!);
+  if (!is.VariableDeclarator(declarator) || declarator.id !== binding.declarations[0]) return false;
+  const declaration = module.parentOf(declarator);
+  return is.VariableDeclaration(declaration) && declaration.kind !== 'let' && declaration.kind !== 'var';
 }
 
 export function classifyRefs(initial: ReadonlyMap<Binding, BindingFacts>, targets: readonly RefTarget[]) {

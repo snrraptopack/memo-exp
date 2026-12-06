@@ -1,0 +1,223 @@
+/**
+ * The devtools, as an Auwla application of their own (`wiki4/`). Slice 1: a corner button turns
+ * them on (`Alt A`; `Esc` turns them off), the part under the pointer is outlined and named, and a
+ * click selects it and opens the Inspect panel.
+ *
+ * They run in a separate application runtime, inside a shadow root (`index.ts`): the page's
+ * updates and theirs never share a batch, and the page's styles and theirs never meet. Looking at
+ * the page never runs its code (`describe.ts`).
+ */
+import type { InspectedComponent } from '@auwla/runtime/hot';
+import { describe, fields } from './describe';
+import { settings } from './settings';
+
+interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where `element` is on screen now. `frame` is read so a scroll or a resize measures again. */
+function measure(element: Element | null, _frame: number): Box | null {
+  if (element === null) return null;
+  const rect = element.getBoundingClientRect();
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+/** The box around a component's root elements. */
+function around(component: InspectedComponent | null, frame: number): Box | null {
+  if (component === null) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const node of component.nodes) {
+    if (node.nodeType !== 1) continue;
+    const box = measure(node as Element, frame)!;
+    left = Math.min(left, box.left);
+    top = Math.min(top, box.top);
+    right = Math.max(right, box.left + box.width);
+    bottom = Math.max(bottom, box.top + box.height);
+  }
+  return left === Infinity ? null : { left, top, width: right - left, height: bottom - top };
+}
+
+function place(box: Box | null): string {
+  return box === null ? 'display: none'
+    : `display: block; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
+}
+
+function size(element: Element, box: Box): string {
+  return `${element.localName} · ${Math.round(box.width)} × ${Math.round(box.height)}`;
+}
+
+/** The names from the root component down to `component`. */
+function lineage(component: InspectedComponent | null): string[] {
+  const names: string[] = [];
+  for (let current = component; current !== null && names.length < 12;) {
+    names.unshift(current.name);
+    current = current.parent === null ? null : settings.inspector.inspectComponent(current.parent);
+  }
+  return names;
+}
+
+function attributes(element: Element): { readonly name: string; readonly value: string }[] {
+  return [...element.attributes].slice(0, 8).map((attribute) => ({ name: attribute.name, value: describe(attribute.value) }));
+}
+
+export function Devtools() {
+  let on = false;
+  // Written by the page-wide listeners below: typed wide, as TypeScript sees no write here.
+  let hovered = null as Element | null;
+  let selected = null as Element | null;
+  // Moves on scroll and resize, so every box is measured again.
+  let frame = 0;
+
+  const turnOn = () => { on = true; };
+  const turnOff = () => {
+    on = false;
+    hovered = null;
+    selected = null;
+  };
+  const clear = () => { selected = null; };
+
+  /** The page element an event happened on, or `null` when it was on the devtools themselves. */
+  const pageTarget = (event: Event): Element | null => {
+    if (event.composedPath().includes(settings.host)) return null;
+    const target = event.target as Node | null;
+    return target !== null && target.nodeType === 1 ? target as Element : null;
+  };
+
+  /** The page-wide listeners, for as long as the devtools are mounted. */
+  const listen = () => {
+    const document = settings.document;
+    const view = document.defaultView!;
+    const onPointerMove = (event: Event) => {
+      if (on) hovered = pageTarget(event);
+    };
+    const onClick = (event: Event) => {
+      if (!on) return;
+      const target = pageTarget(event);
+      if (target === null) return;
+      // Selecting is not using the page: the app does not see this click.
+      event.preventDefault();
+      event.stopPropagation();
+      selected = target;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey && event.code === 'KeyA') {
+        event.preventDefault();
+        if (on) turnOff();
+        else turnOn();
+        return;
+      }
+      if (!on || event.key !== 'Escape') return;
+      event.preventDefault();
+      if (selected !== null) clear();
+      else turnOff();
+    };
+    const onMove = () => { frame++; };
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    view.addEventListener('scroll', onMove, true);
+    view.addEventListener('resize', onMove);
+    return () => {
+      document.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      view.removeEventListener('scroll', onMove, true);
+      view.removeEventListener('resize', onMove);
+    };
+  };
+
+  const hoverBox = on ? measure(hovered, frame) : null;
+  const hoveredComponent = on && hovered !== null ? settings.inspector.componentAt(hovered) : null;
+  const selectedComponent = on && selected !== null ? settings.inspector.componentAt(selected) : null;
+  const selectedBox = on ? measure(selected, frame) : null;
+
+  return (
+    <div class="root" ref={listen}>
+      {on ? null : (
+        <button class="launcher" type="button" title="Auwla Devtools (Alt A)" onClick={turnOn}>
+          Devtools <span class="mono">Alt A</span>
+        </button>
+      )}
+      {on ? (
+        <div class="layer" aria-hidden="true">
+          <div class="box parent" style={place(around(hoveredComponent, frame))}></div>
+          <div class="box hover" style={place(hoverBox)}></div>
+          <div class="box selected" style={place(selectedBox)}></div>
+          {hovered !== null && hoverBox !== null ? (
+            <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
+              {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
+              <span class="dim">{size(hovered, hoverBox)}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {on ? (
+        <div class="toolbar" role="toolbar" aria-label="Auwla Devtools">
+          <button class="mode" type="button" aria-pressed="true">Select <span class="key">V</span></button>
+        </div>
+      ) : null}
+      {on ? (
+        <div class="tip" role="status">
+          {selected === null ? (
+            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">Esc</span> leave</span>
+          ) : (
+            <span class="line">{`${selectedComponent?.name ?? selected.localName} selected`} <span class="key">Esc</span> clear</span>
+          )}
+        </div>
+      ) : null}
+      {on && selected !== null && selectedBox !== null ? (
+        <Inspect element={selected} component={selectedComponent} box={selectedBox} onClose={clear} />
+      ) : null}
+    </div>
+  );
+}
+
+function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
+  const names = lineage(props.component);
+  const shown = fields(props.component?.props);
+  return (
+    <aside class="panel" aria-label="Devtools panel">
+      <nav aria-label="Panels">
+        <span aria-current="page">Inspect</span>
+        <button class="close" type="button" onClick={props.onClose}>Close</button>
+      </nav>
+      <div class="body">
+        {names.length === 0 ? null : (
+          <div class="crumbs mono">
+            {names.map((name, index) => (
+              <span class={index === names.length - 1 ? 'here' : ''}>{index === 0 ? name : `› ${name}`}</span>
+            ))}
+          </div>
+        )}
+        <div>
+          <h1>{props.component?.name ?? 'Not part of a component'}</h1>
+          {props.component === null ? null : <div class="sub mono">{props.component.key}</div>}
+        </div>
+        <section>
+          <h2>Props</h2>
+          <div class="card mono">
+            {shown.length === 0 ? <div class="empty">No props</div> : shown.map((field) => (
+              <div class="kv"><span>{field.name}</span><span class="value">{field.text}</span></div>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h2>Element</h2>
+          <div class="card mono element">
+            <div>
+              {`<${props.element.localName}`}
+              {attributes(props.element).map((attribute) => (
+                <span> <span class="attr">{attribute.name}</span>={attribute.value}</span>
+              ))}
+              {'>'}
+            </div>
+            <div class="sub">{`${Math.round(props.box.width)} × ${Math.round(props.box.height)}`}</div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  );
+}
