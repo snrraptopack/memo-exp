@@ -1,21 +1,29 @@
-import { PageHead } from './PageHead.auwla';
-
 const SCREENSHOT = '/devtools-turn.webp';
 
-export function DevTools() {
+export function DevToolsSection() {
   return (
-    <main class="devtools-page">
-      <PageHead
-        title="DevTools · Auwla"
-        description="Inspect what a part of your Auwla app reads and trace an update from a browser event or a live server message to the DOM."
-        path="/devtools"
-      />
-
-      <section class="wide overview" aria-labelledby="devtools-title">
+    <section id="devtools" class="ruled" aria-labelledby="devtools-title">
+      <div class="wide overview">
         <div class="introduction">
-          <h1 id="devtools-title">"Auwla DevTools"</h1>
+          <h2 id="devtools-title">"Auwla DevTools"</h2>
           <p class="lead">"Pick a part of your page to see what it reads. Record an action to follow the change through your JavaScript, server functions, and the DOM."</p>
-          <a class="button-link" href="#try-devtools">"Try it in your app"</a>
+
+          <dl>
+            <div>
+              <dt>"Inspect a part"</dt>
+              <dd>"Find its component, its props, and the state or server data it reads."</dd>
+            </div>
+            <div>
+              <dt>"Record a turn"</dt>
+              <dd>"See the state that changed, what ran, and which parts of the page updated."</dd>
+            </div>
+            <div>
+              <dt>"Follow live data"</dt>
+              <dd>"See which keys a server function updated and which live reads refreshed."</dd>
+            </div>
+          </dl>
+
+          <p class="shortcut">"Run " <code>"auwla dev"</code> " and press " <kbd>"Alt"</kbd> " + " <kbd>"A"</kbd> " to open the inspector. Press " <kbd>"R"</kbd> " to record."</p>
         </div>
 
         <figure class="preview">
@@ -24,74 +32,70 @@ export function DevTools() {
               src={SCREENSHOT}
               width="1120"
               height="480"
+              loading="lazy"
               alt="The Notes demo after clicking Increment. The DevTools Turns panel shows count and double changing, and outlines mark the parts that updated."
             />
           </a>
-          <figcaption>"A recorded click in the Notes demo. The Turns tab shows what changed, and the outlines show where it changed on the page."</figcaption>
+          <figcaption>"A recorded click in the Notes demo. The outlines show which parts of the page changed."</figcaption>
         </figure>
-      </section>
-
-      <section class="ruled" aria-label="What you can debug">
-        <div class="wide workflows">
-          <article>
-            <h2>"Inspect a part"</h2>
-            <p>"Hover an element to find its component. Select it to see its props, the state or server data it reads, and the controls that can change it. Open the component in your editor from the panel."</p>
-          </article>
-          <article>
-            <h2>"Record a turn"</h2>
-            <p>"Click a button or submit a form while recording. The Turns tab shows the state that changed, what ran, and what appeared on the page. Select a turn to outline the affected elements or copy a report to share."</p>
-          </article>
-          <article>
-            <h2>"Follow live data"</h2>
-            <p>"Use the Server tab to see which keys a server function updated and which live reads received fresh values. With recording on, an update from another tab appears as its own turn."</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="ruled" aria-labelledby="try-devtools">
-        <div class="wide setup">
-          <h2 id="try-devtools">"Try it in your app"</h2>
-          <div>
-            <p>"Run " <code>"auwla dev"</code> " and open your app. Click DevTools in the corner or press " <kbd>"Alt"</kbd> " + " <kbd>"A"</kbd> ". Press " <kbd>"R"</kbd> " to start or stop recording, and " <kbd>"P"</kbd> " to toggle the panel."</p>
-            <p>"The inspector is in preview and runs only in development."</p>
-          </div>
-        </div>
-      </section>
-    </main>
+      </div>
+    </section>
   );
 }
 
 <style>
   .overview {
-    padding-block: clamp(2.75rem, 6vw, 5.5rem) clamp(2.75rem, 5vw, 4.5rem);
-  }
-
-  h1, h2 {
-    margin: 0;
-    color: var(--ink);
-    font-family: var(--serif);
-    font-weight: 400;
-    line-height: 1.05;
-    letter-spacing: -.025em;
-  }
-
-  h1 {
-    font-size: clamp(3.25rem, 7vw, 6.25rem);
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.5fr);
+    align-items: center;
+    gap: clamp(1.75rem, 4vw, 3.5rem);
+    padding-block: clamp(2.75rem, 6vw, 5rem);
   }
 
   h2 {
-    font-size: clamp(1.65rem, 3vw, 2.35rem);
+    margin: 0;
+    font: 400 clamp(2rem, 4vw, 3rem)/1.05 var(--serif);
   }
 
-  .lead {
-    max-width: 58ch;
-    margin: .85rem 0 1.55rem;
-    font-size: clamp(1rem, 1.6vw, 1.23rem);
+  .lead, dd, .shortcut, figcaption {
     color: var(--muted);
   }
 
+  .lead {
+    margin: .65rem 0 1.2rem;
+    font-size: 1.05rem;
+  }
+
+  dl {
+    display: grid;
+    gap: .8rem;
+    margin: 0;
+  }
+
+  dt {
+    font-weight: 650;
+  }
+
+  dd {
+    margin: .15rem 0 0;
+    font-size: .92rem;
+  }
+
+  .shortcut {
+    margin: 1.2rem 0 0;
+    font-size: .9rem;
+  }
+
+  .shortcut code {
+    padding: .12rem .3rem;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font: .9em var(--mono);
+  }
+
   .preview {
-    margin: clamp(1.85rem, 4vw, 3.25rem) 0 0;
+    margin: 0;
   }
 
   .capture {
@@ -101,6 +105,7 @@ export function DevTools() {
     border-radius: var(--radius-lg);
     background: var(--surface);
     box-shadow: var(--shadow-md);
+    cursor: zoom-in;
   }
 
   .capture img {
@@ -110,56 +115,13 @@ export function DevTools() {
   }
 
   figcaption {
-    margin-top: .8rem;
-    font-size: .87rem;
-    color: var(--muted);
+    margin-top: .6rem;
+    font-size: .82rem;
   }
 
-  .workflows, .setup {
-    display: grid;
-    gap: clamp(1.5rem, 4vw, 3rem);
-    padding-block: clamp(2.5rem, 5vw, 4rem);
-  }
-
-  .workflows {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .workflows article + article {
-    padding-inline-start: clamp(1.5rem, 4vw, 3rem);
-    border-inline-start: 1px solid var(--line);
-  }
-
-  .workflows p, .setup p {
-    margin: .65rem 0 0;
-    color: var(--muted);
-  }
-
-  .setup {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  }
-
-  .setup p:first-child {
-    margin-top: 0;
-  }
-
-  .setup code {
-    padding: .12rem .3rem;
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    color: var(--ink);
-    font: .9em var(--mono);
-  }
-
-  @media (max-width: 43rem) {
-    .workflows, .setup {
+  @media (max-width: 48rem) {
+    .overview {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .workflows article + article {
-      padding: 1.5rem 0 0;
-      border-inline-start: 0;
-      border-top: 1px solid var(--line);
     }
   }
 </style>

@@ -1,4 +1,5 @@
 import { getHomeSamples } from '#server-functions';
+import { DevToolsSection } from './DevTools.auwla';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
 import { PageHead } from './PageHead.auwla';
@@ -162,6 +163,8 @@ export function Home() {
           </div>
         </div>
       </section>
+
+      <DevToolsSection />
 
       <section class="ruled closing">
         <div class="hero-field" aria-hidden="true" />
