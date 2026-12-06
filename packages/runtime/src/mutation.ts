@@ -1423,7 +1423,14 @@ export function observeMutation(
       const changed = new Set<object>();
       for (const [object, prior] of objects) {
         const after = snapshot(object);
-        if (differs(prior, after) && !reportedElsewhere(object)) changed.add(object);
+        if (differs(prior, after) && !reportedElsewhere(object)) {
+          changed.add(object);
+          // Reported here, as the program's edit: the next check of touchable objects must not
+          // report it again as foreign code's. Reported again from outside the computation that
+          // made it, it woke that computation, whose next run edited it again: an effect adding
+          // a new listener to a module's `Set` re-ran forever (found by the devtools, 2026-12-06).
+          if (baselines.has(object)) baselines.set(object, after);
+        }
         objects.set(object, after);
       }
       // Stamp before notifying: a notified owner can update synchronously.

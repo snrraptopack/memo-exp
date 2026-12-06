@@ -992,3 +992,32 @@ behaves('timers: after an await, a library call then a state write', {
   steps: goThenWait,
   check: counts('0', '0', '11'),
 });
+
+// Found by the devtools (2026-12-06): in a program with foreign code, an effect adding a new
+// listener to a module's `Set` ran again forever. `Set.prototype.add` hands the listener over, so
+// the set became touchable with its contents before the add; the call's observation reported the
+// add, and the next check of touchable objects reported it again, from outside the effect, which
+// woke the effect, whose cleanup and next run edited the set again. The page counts the effect's
+// runs where the compiler does not look (the `<output>`'s own text), and stops it at 20.
+behaves('foreign values: an effect adding a new listener to a module set runs once', {
+  source: `
+    const listeners = new Set();
+    function listen(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; }
+    const make = new Function('return {}');
+    export function App() {
+      let count = 0;
+      const box = make();
+      $effect(() => {
+        const runs = document.querySelector('output');
+        runs.textContent = String(Number(runs.textContent) + 1);
+        if (Number(runs.textContent) > 20) return;
+        return listen(() => { count++; });
+      });
+      return <main><p>{count}</p><output>0</output><button onClick={() => { for (const fn of listeners) fn(); }}>go</button></main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check: (root, index) => {
+    expect(root.querySelector('p')!.textContent).toBe(['0', '1', '2'][index]!);
+    expect(root.querySelector('output')!.textContent).toBe('1');
+  },
+});
