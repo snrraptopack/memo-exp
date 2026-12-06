@@ -41,8 +41,8 @@ the first unchecked one.
 - [x] **5. Recording a turn.** Record (`R`, or the toolbar) and Stop; while recording, clicks go
   to the page. A turn starts at an event an element listens to (its listener noted by the
   compiler) or at a change no event started, and ends when the page's update finishes
-  (`devtools/src/record.ts`). The Turns tab lists each, newest first: what started it and the
-  code it ran, the state that changed by name and component (a development build calls
+  (`devtools/src/record.ts`). The Turns tab lists each, newest first: what started it (the
+  event and the element, not the handler's code), the state that changed by name and component (a development build calls
   `noteWrite(id, name)` at each version update: `noteStateChanges` in `compiler/src/core/emit/dom.ts`),
   the components that ran again (`onRender`), the time from the event to the end of the update,
   and what the page shows differently: every noted site on the page is read before and after, so

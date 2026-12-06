@@ -23,10 +23,10 @@ export interface Change {
 
 export interface Turn {
   readonly id: number;
-  /** `click on <button> "Increment 10"`, or that no event started it. */
+  /** `click on <button> "Increment 10"`, or that the page updated on its own. */
   readonly trigger: string;
-  /** The listener's code, when an event started it. */
-  readonly runs: string | null;
+  /** A line saying more, for an update no event started. */
+  readonly detail: string | null;
   /** From the event to the end of the update, in milliseconds; `null` without an event. */
   readonly ms: number | null;
   /** State that changed: `count` in `App`. */
@@ -50,7 +50,8 @@ interface Shown {
 
 interface Pending {
   trigger: string;
-  runs: string | null;
+  /** Whether an event the page listens to started it. */
+  event: boolean;
   started: number | null;
   changed: { name: string; component: string }[];
   reran: string[];
@@ -82,12 +83,12 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     return values;
   }
 
-  const begin = (trigger: string, runs: string | null, started: number | null): Pending => {
-    pending = { trigger, runs, started, changed: [], reran: [], quiet: null };
+  const begin = (trigger: string, event: boolean, started: number | null): Pending => {
+    pending = { trigger, event, started, changed: [], reran: [], quiet: null };
     return pending;
   };
   // An update the page made on its own: a server's answer, a timer, a promise settling.
-  const ongoing = (): Pending => pending ?? begin('Update without an event (a server answer, a timer or a promise)', null, null);
+  const ongoing = (): Pending => pending ?? begin('The page updated on its own', false, null);
 
   /** End the turn: what the page shows now, against what it showed before. */
   const finish = () => {
@@ -117,11 +118,11 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       }
     }
     shown = after;
-    if (turn.runs === null && changes.length === 0 && turn.changed.length === 0) return;
+    if (!turn.event && changes.length === 0 && turn.changed.length === 0) return;
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
-      runs: turn.runs,
+      detail: turn.event ? null : 'No click or key started it: a reply from the server, a timer or a promise.',
       ms: turn.started === null ? null : Math.round((now() - turn.started) * 10) / 10,
       changed: turn.changed,
       reran: turn.reran,
@@ -137,7 +138,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       const listener = inspector.sitesOn(node as Node).find((note) => note.kind === 'event' && note.name === event.type);
       if (listener === undefined) continue;
       finish();
-      const turn = begin(`${event.type} on ${named(elementOf(listener))}`, listener.code, now());
+      const turn = begin(`${event.type} on ${named(elementOf(listener))}`, true, now());
       // A listener that changes nothing ends its turn without an update.
       turn.quiet = setTimeout(() => {
         if (pending === turn) finish();

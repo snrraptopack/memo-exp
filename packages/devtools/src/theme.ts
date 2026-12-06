@@ -29,7 +29,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tip .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #f2895c; }
 .turn { display: flex; flex-direction: column; gap: 4px; }
 .turn-head { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
-.turn .runs { overflow-wrap: anywhere; }
+.events { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { padding: 0 6px; border: 1px solid #e4d8cc; border-radius: 5px; background: #faf8f4; font-size: 11px; color: #4a3a32; }
+.panel nav { cursor: grab; user-select: none; }
+.panel.floating { right: auto; bottom: auto; height: min(640px, calc(100vh - 32px)); border: 1px solid #e4d8cc; border-radius: 12px; box-shadow: 0 18px 48px -20px rgb(51 36 30 / .5); overflow: hidden; }
 .turn .line { display: flex; gap: 10px; padding: 6px 10px; border-bottom: 1px solid #e4d8cc; }
 .turn .label { flex: none; width: 72px; color: #7a685e; }
 .turn .change { padding: 6px 10px; border-bottom: 1px solid #e4d8cc; }
@@ -79,7 +82,8 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
   .sub, h2, .crumbs, .empty, .launcher .mono, .toolbar .key { color: #ab9d91; }
   .panel nav { border-color: #33291f; }
   .panel nav .tab[aria-current="page"] { color: #f3ece3; border-color: #f2895c; }
-  .turn .line, .turn .change { border-color: #33291f; }
+  .turn .line, .turn .change, .chip, .panel.floating { border-color: #33291f; }
+  .chip { background: #1e1814; color: #ddd3c8; }
   .turn .label, .turn .change .values { color: #ab9d91; }
   .turn .change .name { color: #f2895c; }
   .crumbs .here, .element .attr { color: #f2895c; }

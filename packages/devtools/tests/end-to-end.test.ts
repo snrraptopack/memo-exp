@@ -107,7 +107,7 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
     'todo.done | → class of <li> "" | → checked of <input> false',
     'todo.text | → text of <span> "Write release notes"',
   ]);
-  expect(rows(panel, 'What it listens to')).toEqual(['click on <input> | runs () => toggle(todo)']);
+  expect(rows(panel, 'What it listens to')).toEqual(['<input> | click']);
 
   // Selecting is the devtools'; toggling is the page's, with the devtools off.
   document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
@@ -136,7 +136,7 @@ it('shows the reads and listener on an input rendered through a form source', as
 
     const panel = shadow.querySelector('.panel')!;
     expect(rows(panel, 'What this part reads')).toEqual(['text | → value of <input> ""']);
-    expect(rows(panel, 'What it listens to')).toEqual(['input on <input> | runs updateText']);
+    expect(rows(panel, 'What it listens to')).toEqual(['<input> | input']);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
     await settle();

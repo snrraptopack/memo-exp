@@ -198,7 +198,37 @@ it('follows the page: the panel shows the props after an update, and drops a par
   host.querySelector('li')!.remove();
   rename('Gone');
   await settle();
+  // The panel stays where the person put it, and says the part left.
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('The part you selected is no longer on the page.');
+  expect(shadow.querySelector('.box.selected')!.getAttribute('style')).toBe('display: none;');
+});
+
+it('opens and closes the panel from the toolbar or P, and moves it by its tabs bar', async () => {
+  page();
+  const shadow = await start();
+  await key({ code: 'KeyA', altKey: true });
   expect(shadow.querySelector('.panel')).toBeNull();
+  const toggle = [...shadow.querySelectorAll('.toolbar button')].find((button) => button.textContent!.startsWith('Panel'))! as HTMLElement;
+  toggle.click();
+  await settle();
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Click a part of the page to inspect it.');
+  await key({ key: 'p' });
+  expect(shadow.querySelector('.panel')).toBeNull();
+  await key({ key: 'p' });
+
+  const nav = shadow.querySelector('.panel nav')! as HTMLElement;
+  nav.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 20 }) as unknown as Event);
+  window.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 300, clientY: 120 }));
+  window.dispatchEvent(new window.PointerEvent("pointerup", {}));
+  await settle();
+  const panel = shadow.querySelector('.panel')!;
+  expect(panel.className).toBe('panel floating');
+  // Where the pointer took it: 290 from the left (300, less the 10 it was grabbed at), 100 down.
+  expect(panel.getAttribute('style')).toBe('left: 290px; top: 100px;');
+  // A double click puts it back along the right side.
+  nav.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }) as unknown as Event);
+  await settle();
+  expect(shadow.querySelector('.panel')!.className).toBe('panel');
 });
 
 it('names the line a component starts on, and asks the dev server to open it', async () => {

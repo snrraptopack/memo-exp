@@ -42,6 +42,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   outside of. The Add button, which the runtime builds again at each update, was listed as
   removed and added on every turn: sites are now compared by node and what they write. The test
   builds the devtools with `hot`, as the dev server does, so it shows both.
+- The user's second try (2026-12-06): the panel is opened and closed from the toolbar (Panel) or
+  `P`, and can be dragged by its tabs bar anywhere on the page (a double click puts it back along
+  the right side). Listeners are shown by event name only (`<button> "Increment 10"` · `click`),
+  in Inspect and in turns, not the code a handler runs, which can be long. A turn no event started
+  reads "The page updated on its own", with a line saying it was a server reply, a timer or a
+  promise. Checked in headless Chrome against the demo's dev server: one turn per click, no
+  devtools state in it, the panel dragged and reopened with `P`. Devtools tests 13.
 
 ## Next
 

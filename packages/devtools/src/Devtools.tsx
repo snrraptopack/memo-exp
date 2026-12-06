@@ -91,6 +91,9 @@ export function Devtools() {
   // What the last turn changed, lit up on the page for a moment.
   let lit = [] as readonly Element[];
   let stopRecording = null as (() => void) | null;
+  // The panel: open or not, and where it was dragged to (`null`: along the right side).
+  let panel = false;
+  let floating = null as { left: number; top: number } | null;
 
   const stop = () => {
     stopRecording?.();
@@ -100,6 +103,7 @@ export function Devtools() {
   const startRecording = () => {
     selected = null;
     tab = 'turns';
+    panel = true;
     recording = true;
     stopRecording = record((turn) => {
       turns = [turn, ...turns].slice(0, 100);
@@ -120,12 +124,39 @@ export function Devtools() {
     on = false;
     hovered = null;
     selected = null;
+    panel = false;
   };
-  const clear = () => { selected = null; };
+  const clear = () => {
+    selected = null;
+    if (tab === 'inspect') panel = false;
+  };
   const close = () => {
-    if (tab === 'turns') tab = 'inspect';
-    else clear();
+    selected = null;
+    panel = false;
   };
+  const togglePanel = () => { panel = !panel; };
+  /** Drag the panel by its tabs bar; a double click puts it back along the right side. */
+  const drag = (event: PointerEvent) => {
+    if ((event.target as Element).closest('button') !== null) return;
+    const aside = (event.currentTarget as Element).closest('.panel')!;
+    const box = aside.getBoundingClientRect();
+    const view = settings.document.defaultView!;
+    const offsetX = event.clientX - box.left;
+    const offsetY = event.clientY - box.top;
+    const move = (moved: PointerEvent) => {
+      const left = Math.min(Math.max(0, moved.clientX - offsetX), Math.max(0, view.innerWidth - box.width));
+      const top = Math.min(Math.max(0, moved.clientY - offsetY), Math.max(0, view.innerHeight - 48));
+      floating = { left, top };
+    };
+    const up = () => {
+      view.removeEventListener('pointermove', move);
+      view.removeEventListener('pointerup', up);
+    };
+    view.addEventListener('pointermove', move);
+    view.addEventListener('pointerup', up);
+    event.preventDefault();
+  };
+  const dock = () => { floating = null; };
 
   /** The page element an event happened on, or `null` when it was on the devtools themselves. */
   const pageTarget = (event: Event): Element | null => {
@@ -151,6 +182,7 @@ export function Devtools() {
       event.stopPropagation();
       selected = target;
       tab = 'inspect';
+      panel = true;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && event.code === 'KeyA') {
@@ -171,6 +203,11 @@ export function Devtools() {
       if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'v' || event.key === 'V')) {
         event.preventDefault();
         stop();
+        return;
+      }
+      if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'p' || event.key === 'P')) {
+        event.preventDefault();
+        togglePanel();
         return;
       }
       if (event.key !== 'Escape') return;
@@ -234,6 +271,7 @@ export function Devtools() {
           <button class={recording ? 'mode recording' : 'mode'} type="button" aria-pressed={recording ? 'true' : 'false'} onClick={toggleRecording}>
             {recording ? 'Stop' : 'Record'} <span class="key">R</span>
           </button>
+          <button class="mode" type="button" aria-pressed={panel ? 'true' : 'false'} onClick={togglePanel}>Panel <span class="key">P</span></button>
         </div>
       ) : null}
       {on ? (
@@ -241,15 +279,16 @@ export function Devtools() {
           {recording ? (
             <span class="line"><span class="dot"></span>Recording: use the page <span class="key">R</span> stop</span>
           ) : chosen === null ? (
-            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">Esc</span> leave</span>
+            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
           ) : (
             <span class="line">{`${selectedComponent?.name ?? chosen.localName} selected`} <span class="key">Esc</span> clear</span>
           )}
         </div>
       ) : null}
-      {on && ((chosen !== null && selectedBox !== null) || tab === 'turns') ? (
-        <aside class="panel" aria-label="Devtools panel">
-          <nav aria-label="Panels">
+      {on && panel ? (
+        <aside class={floating === null ? 'panel' : 'panel floating'} aria-label="Devtools panel"
+          style={floating === null ? '' : `left: ${floating.left}px; top: ${floating.top}px`}>
+          <nav aria-label="Panels" title="Drag to move the panel; double-click to put it back" onPointerDown={drag} onDoubleClick={dock}>
             <button class="tab" type="button" aria-current={tab === 'inspect' ? 'page' : 'false'} onClick={() => { tab = 'inspect'; }}>Inspect</button>
             <button class="tab" type="button" aria-current={tab === 'turns' ? 'page' : 'false'} onClick={() => { tab = 'turns'; }}>
               {turns.length === 0 ? 'Turns' : `Turns ${turns.length}`}
@@ -258,7 +297,7 @@ export function Devtools() {
           </nav>
           {tab === 'turns' ? <Turns turns={turns} recording={recording} />
             : chosen !== null && selectedBox !== null ? <Inspect element={chosen} component={selectedComponent} box={selectedBox} />
-            : <div class="body"><div class="empty">Select a part of the page</div></div>}
+            : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
         </aside>
       ) : null}
     </div>
@@ -278,7 +317,7 @@ interface EditorNotice {
 
 interface Target { readonly where: string; readonly now: string; readonly code: string }
 interface Read { readonly name: string; readonly targets: readonly Target[] }
-interface Listen { readonly on: string; readonly runs: string }
+interface Listen { readonly on: string; readonly events: readonly string[] }
 
 /**
  * The state the sites read, one row per name (`count`, `form.pending`), each with where it shows
@@ -298,15 +337,17 @@ function readsIn(notes: readonly SiteNote[]): Read[] {
   return [...byName].map(([name, targets]) => ({ name, targets }));
 }
 
-/** The listeners, each with the element a person would use and the code it runs. */
+/** The elements that listen, each with the events it listens to (not the code a listener runs). */
 function listensIn(notes: readonly SiteNote[]): Listen[] {
-  const listens: Listen[] = [];
+  const listens: { element: Element | null; on: string; events: string[] }[] = [];
   for (const note of notes) {
     if (note.kind !== 'event') continue;
-    const on = `${note.name} on ${named(elementOf(note))}`;
-    if (!listens.some((other) => other.on === on && other.runs === note.code)) listens.push({ on, runs: note.code });
+    const element = elementOf(note);
+    let entry = listens.find((other) => other.element === element);
+    if (entry === undefined) listens.push(entry = { element, on: named(element), events: [] });
+    if (!entry.events.includes(note.name)) entry.events.push(note.name);
   }
-  return listens;
+  return listens.map(({ on, events }) => ({ on, events }));
 }
 
 function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box }) {
@@ -396,7 +437,7 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
               {listens.map((listen) => (
                 <div class="read">
                   <div>{listen.on}</div>
-                  <div class="target"><span class="mono runs">{`runs ${listen.runs}`}</span></div>
+                  <div class="target"><span class="events">{listen.events.map((name) => <span class="chip mono">{name}</span>)}</span></div>
                 </div>
               ))}
             </div>
@@ -438,7 +479,7 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean }) {
             <span class="trigger">{turn.trigger}</span>
             {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
           </div>
-          {turn.runs === null ? null : <div class="mono sub runs">{`runs ${turn.runs}`}</div>}
+          {turn.detail === null ? null : <div class="sub detail">{turn.detail}</div>}
           <div class="card">
             <div class="line">
               <span class="label">State</span>
