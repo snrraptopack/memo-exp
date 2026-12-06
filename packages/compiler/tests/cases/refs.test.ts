@@ -261,3 +261,56 @@ behaves('DOM edits through a ref do not rebind it or rerun an effect reading its
   steps: [{ click: 'button' }, { click: 'button' }],
   check(container) { expect(container.querySelector('p')?.textContent).toBe('1'); },
 });
+
+// The contract for outside DOM changes (docs-next/refs.md, "What a library may change"): an
+// element with no children in the JSX is a library's to fill, and Auwla leaves its children alone.
+behaves('refs: a library fills an empty element, and updates around it leave its content', {
+  source: `
+    export function App() {
+      let theme = 'light';
+      let clicks = 0;
+      function mountChart(element) {
+        const canvas = document.createElement('canvas');
+        canvas.dataset.chart = 'sales';
+        element.append(canvas);
+        return () => canvas.remove();
+      }
+      return <main>
+        <div class={theme} ref={mountChart} />
+        <p>{clicks}</p>
+        <button onClick={() => { theme = theme === 'light' ? 'dark' : 'light'; clicks++; }}>toggle</button>
+      </main>;
+    }`,
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    const host = container.querySelector('main > div')!;
+    expect(host.className).toBe(['light', 'dark', 'light'][observation]);
+    expect(host.querySelectorAll('canvas[data-chart="sales"]')).toHaveLength(1);
+  },
+});
+
+behaves('refs: reordering keyed rows moves the content a library put in each', {
+  source: `
+    export function App() {
+      let items = [{ id: 1, name: 'one' }, { id: 2, name: 'two' }, { id: 3, name: 'three' }];
+      function mountEditor(element, name) {
+        const editor = document.createElement('span');
+        editor.className = 'editor';
+        editor.textContent = 'editor:' + name;
+        element.append(editor);
+      }
+      return <main>
+        <ul>{items.map((item) => <li key={item.id}><b>{item.name}</b><div ref={(element) => mountEditor(element, item.name)} /></li>)}</ul>
+        <button onClick={() => { items = [items[2], items[0], items[1]]; }}>rotate</button>
+      </main>;
+    }`,
+  steps: [{ click: 'button' }],
+  check(container, observation) {
+    const rows = [...container.querySelectorAll('li')].map((row) => row.querySelector('b')!.textContent + '=' + row.querySelector('.editor')?.textContent);
+    expect(rows).toEqual([
+      ['one=editor:one', 'two=editor:two', 'three=editor:three'],
+      ['three=editor:three', 'one=editor:one', 'two=editor:two'],
+    ][observation]);
+    expect(container.querySelectorAll('.editor')).toHaveLength(3);
+  },
+});
