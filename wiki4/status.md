@@ -84,10 +84,8 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   page; repeated steps count (`×2`), and only a key changing starts a turn. Devtools tests 16.
   Nine Vite tests fail in this container; the four checked fail the same at the slice 4 commit
   with every package rebuilt.
-- "Simulate message" (slice 7). In headless Chrome against the demo: the Server tab lists
-  `getNotes`, opens its value (`[]`) to edit, and sending `[{"id": 99, "text": "A made-up note"}]`
-  shows the row in this page only, recorded as a "Simulated message (this page only)" turn. Data
-  tests 223, devtools 16.
+- "Simulate message" was built and taken out again (the user, 2026-12-06: it doesn't make
+  sense). The design's step 6 no longer has it.
 
 ## Next
 

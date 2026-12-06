@@ -16,8 +16,7 @@ type follow the website (`website/src/theme.auwla`): paper `#f4f1ea`, ink `#3324
    what can change it. It ends with "Start recording".
 4. **Record: your turn.** The devtools ask the person to act: a tip ("Now use the page: tick it,
    rename it, or wait for the server"), marks on the page next to what can be used, and the same
-   list in the panel with "Do it for me" (fires the real event) and "Simulate message" (a made-up
-   server message to this tab only).
+   list in the panel with "Do it for me" (fires the real event).
 5. **A change is traced.** Everything that changed lights up, inside the selection and outside
    it. The panel traces the turn: the event, the handler and its source line, the writes, server
    calls, what re-ran and how long it took, what changed on the page.

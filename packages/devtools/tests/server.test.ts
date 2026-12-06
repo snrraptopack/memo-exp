@@ -41,7 +41,7 @@ it('says what kind of server function a call was, and when a write leaves live r
   const call = (facts: Partial<ServerCall>): ServerCall => ({
     type: 'call', id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 3, failed: false, updates: [], ...facts,
   });
-  const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2, simulated: false };
+  const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2 };
   expect(callKind(call({ updates: ['notes'] }), [])).toBe('update');
   expect(callKind(call({ name: 'getNotes', method: 'GET' }), [live])).toBe('live');
   expect(callKind(call({ name: 'search', method: 'GET' }), [live])).toBe('call');

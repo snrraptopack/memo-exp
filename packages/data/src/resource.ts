@@ -9,7 +9,7 @@ import {
 import { SnapshotNotifier } from './notifications';
 import { dispatchResourceWrite } from './resource-write-capability';
 import { LiveProtection, updateStamps, type LiveStamp } from './live-protocol';
-import { liveDiagnosticName, liveDiagnosticId, liveDiagnosticsEnabled, offerLiveSimulation, reportLiveDiagnostic, withServerDiagnostics } from './live-diagnostics';
+import { liveDiagnosticName, liveDiagnosticId, withServerDiagnostics } from './live-diagnostics';
 import {
   disposeFormSource,
   formSourceOperationId,
@@ -175,27 +175,7 @@ class FetchEntry {
     readonly descriptor: FetchDescriptor,
   ) {
     this.cache = descriptor.cache === false ? 'active' : descriptor.cache;
-    // In development, a live read the devtools can hand a made-up value ("Simulate message").
-    if (descriptor.stream === 'live' && liveDiagnosticsEnabled()) {
-      const name = liveDiagnosticName(descriptor.url);
-      this.releaseSimulation = offerLiveSimulation({
-        name,
-        value: () => this.snapshot.data,
-        apply: (value) => {
-          this.snapshot.data = value;
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-          this.snapshot.status = 'success';
-          this.snapshot.error = null;
-          this.hasData = true;
-          reportLiveDiagnostic('snapshot-simulated', { source: name, method: descriptor.method, sourceId: this.diagnosticId ?? this.operationId });
-          this.emit();
-        },
-      });
-    }
   }
-
-  private releaseSimulation: (() => void) | undefined;
 
   add(controller: ResourceController<unknown>): void {
     this.consumers.add(controller);
@@ -395,8 +375,6 @@ class FetchEntry {
   }
 
   dispose(resetConsumers = false, reason?: unknown): void {
-    this.releaseSimulation?.();
-    this.releaseSimulation = undefined;
     this.cancelRequest(reason);
     for (const consumer of [...this.consumers]) {
       consumer.detachFrom(this, resetConsumers);
