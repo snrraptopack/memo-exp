@@ -76,11 +76,12 @@ the first unchecked one.
   asked (2026-12-06). "Simulate message" was left out
   (the user, 2026-12-06).
 - [x] **8. Review.** Pick a turn in the Turns tab, or step with ← →, and the parts it changed are
-  outlined on the page with a tag under each, `"coun 11" → "coun 12"`. Parts it removed are
-  not on the page any more, so they are only in the list. Escape stops looking. A turn started by
-  an event that can be done for you has Replay: it does the event again on the same element, on
-  the page as it is now, and records the result as a new turn. Nothing is rewound: a recording
-  holds what changed, not the whole page, so a page "as it was" would be a guess. Copy report puts
+  outlined on the page with a tag under each, `"coun 11" → "coun 12"`. A part that is off the
+  page now (a note the turn removed, or one it added that was removed later) is outlined dashed
+  where it was when last seen, tagged `removed (was "Jam")` or `added "Jam", gone now`. Escape
+  stops looking. Nothing is rewound: a recording holds what changed, not the whole page, so a page
+  "as it was" would be a guess. Replay was built and taken out again (the user, 2026-12-06: it
+  brought unexpected behaviour). Copy report puts
   the recording on the clipboard, oldest first, in the panel's words (`devtools/src/record.ts`,
   `report`). A frozen copy of the page was proposed as an option and not built.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.

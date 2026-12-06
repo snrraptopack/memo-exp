@@ -18,8 +18,21 @@ export interface Change {
   readonly where: string;
   readonly before: string;
   readonly after: string;
-  /** The element to light up; `null` once it left the page. */
+  /** The element to light up; for a removed part, the element it was in, now off the page. */
   readonly element: Element | null;
+  /**
+   * Where it was on the page when it was last seen, in page coordinates (scroll included): where to
+   * point once it is gone (a note removed, or added and removed later). `null` when not shown.
+   */
+  readonly was: Place | null;
+}
+
+/** A box in page coordinates: a viewport box plus the scroll at the time. */
+export interface Place {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface Changed {
@@ -34,9 +47,6 @@ export interface Turn {
   readonly id: number;
   /** `click on <button> "Increment 10"`, or that the page updated on its own. */
   readonly trigger: string;
-  /** The element whose listener the event reached, and the event, to replay it; `null` without one. */
-  readonly target: Element | null;
-  readonly event: string | null;
   /** A line saying more, for an update no event started. */
   readonly detail: string | null;
   /** From the event to the end of the update, in milliseconds; `null` without an event. */
@@ -62,12 +72,21 @@ interface Shown {
   readonly note: SiteNote;
   readonly where: string;
   readonly value: string;
+  readonly element: Element | null;
+  readonly was: Place | null;
+}
+
+/** Where `element` is on the page now, scroll included; `null` when it takes no room. */
+function placeOf(element: Element | null): Place | null {
+  if (element === null) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
+  const view = element.ownerDocument.defaultView!;
+  return { left: rect.left + view.scrollX, top: rect.top + view.scrollY, width: rect.width, height: rect.height };
 }
 
 interface Pending {
   trigger: string;
-  target: Element | null;
-  eventType: string | null;
   /** Whether an event the page listens to started it. */
   event: boolean;
   started: number | null;
@@ -108,13 +127,14 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       for (const read of note.reads) if (read.kind !== '') kinds.set(read.name.split('.')[0]!, read);
       let sites = values.get(note.node);
       if (sites === undefined) values.set(note.node, sites = new Map());
-      sites.set(`${note.kind}:${note.name}`, { note, where: where(note), value: current(note) });
+      const element = elementOf(note);
+      sites.set(`${note.kind}:${note.name}`, { note, where: where(note), value: current(note), element, was: placeOf(element) });
     }
     return values;
   }
 
   const begin = (trigger: string, event: boolean, started: number | null): Pending => {
-    pending = { trigger, target: null, eventType: null, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
+    pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
     return pending;
   };
   // An update the page made on its own: a server's answer, a timer, a promise settling.
@@ -136,16 +156,16 @@ export function record(onTurn: (turn: Turn) => void): () => void {
         if (before === undefined) {
           // An empty text node a list or a slot adds to mark its place shows nothing.
           if (now.value === '""') continue;
-          changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: elementOf(note) });
+          changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: now.element, was: now.was });
         } else if (before.value !== now.value) {
-          changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: elementOf(note) });
+          changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: now.element, was: now.was });
         }
       }
     }
     for (const [node, sites] of shown) {
       for (const [site, before] of sites) {
         if (after.get(node)?.has(site) !== true && before.value !== '""') {
-          changes.push({ kind: 'removed', reads: label(before.note), where: before.where, before: before.value, after: '', element: null });
+          changes.push({ kind: 'removed', reads: label(before.note), where: before.where, before: before.value, after: '', element: before.element, was: before.was });
         }
       }
     }
@@ -154,8 +174,6 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     onTurn({
       id: ++turns,
       trigger: turn.trigger,
-      target: turn.target,
-      event: turn.eventType,
       detail: turn.event ? null : turn.live.some((update) => !update.first) ? 'The server sent a new value to a live read.'
         : turn.live.length > 0 ? 'The page started following a live read, and the server sent its value.'
         : 'No click or key started it: a reply from the server, a timer or a promise.',
@@ -180,8 +198,6 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       if (listener === undefined) continue;
       finish();
       const turn = begin(`${event.type} on ${named(elementOf(listener))}`, true, now());
-      turn.target = elementOf(listener);
-      turn.eventType = event.type;
       // A listener that changes nothing ends its turn without an update, unless it waits for the server.
       turn.quiet = setTimeout(() => {
         if (pending === turn && turn.waiting.size === 0) finish();

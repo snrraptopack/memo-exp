@@ -129,6 +129,13 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   panel = await select(document.querySelector('p')!);
   expect(rows(panel, 'What this part reads')).toEqual(['state count | → text of <p> "coun 10"']);
 
+  // happy-dom lays nothing out: the notes get a place on the page, as in a browser, so a removed
+  // note can be shown where it was.
+  Object.defineProperty(window.HTMLLIElement.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ x: 20, y: 120, left: 20, top: 120, right: 220, bottom: 140, width: 200, height: 20, toJSON: () => ({}) }),
+  });
+
   // Slice 5: recording. \`R\` starts it; clicks then go to the page, and each turn is listed.
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
   await settle();
@@ -194,17 +201,36 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
   await settle();
   expect(shadow.querySelector('.review-bar')!.textContent).toContain('Turn 2 of 4');
+  // A removed part is off the page: its place, the list it was in, is outlined (dashed) and tagged.
+  const reviewBoxes = () => [...shadow.querySelectorAll('.box.review')].map((box) => box.className);
+  expect(tags()).toEqual(['removed (was "First note")']);
+  expect(reviewBoxes()).toEqual(['box review gone']);
+  expect(shadow.querySelector('.box.review.gone')!.getAttribute('style')).toBe('display: block; left: 20px; top: 120px; width: 200px; height: 20px;');
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
   await settle();
   expect(tags()).toEqual([]);
 
-  // Replay does the turn's event again, on the page as it is now: Increment goes to 12.
-  const incrementTurn = [...shadow.querySelectorAll('.turn')].find((turn) => turn.querySelector('.trigger')!.textContent === 'click on <button> "Increment 10"')!;
-  (incrementTurn.querySelector('.head-actions .clear') as HTMLElement).click();
+  // A note added and removed later: looking at the turn that added it still shows where it went.
+  (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await settle();
+  expect(document.querySelector('li')).toBeNull();
+  trigger('submit on <form> "Add"').click();
+  await settle();
+  expect(tags().sort()).toEqual(['"Milk" → ""', 'added "Milk", gone now']);
+  expect(reviewBoxes().sort()).toEqual(['box review', 'box review gone']);
+  trigger('dblclick on <li> "Milk"').click();
+  await settle();
+  expect(tags()).toEqual(['removed (was "Milk")']);
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+  await settle();
+  // Milk again, for what follows.
+  field.value = 'Milk';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await settle();
   await settle();
-  expect(increment.textContent).toBe('Increment 12');
-  expect(turns(shadow)[0]![0]).toBe('click on <button> "Increment 11"');
+  expect(document.querySelector('li')!.textContent).toBe('Milk');
 
   // Copy report puts the recording, oldest first, on the clipboard.
   let copiedText = '';
@@ -212,7 +238,7 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   ([...shadow.querySelectorAll('.head-actions .clear')].find((button) => button.textContent === 'Copy report') as HTMLElement).click();
   await settle();
   const reported = copiedText.split('\n');
-  expect(reported.slice(0, 2)).toEqual(['Auwla devtools recording: 5 turns, oldest first', '']);
+  expect(reported.slice(0, 2)).toEqual(['Auwla devtools recording: 7 turns, oldest first', '']);
   expect(reported[2]).toMatch(/^1\. click on <button> "Increment 10" \([\d.]+ ms\)$/);
   expect(copiedText).toContain('   - state: count (Notes)');
   expect(copiedText).toContain('   - page: text of <p> (count): "coun 10" → "coun 11"');
@@ -221,10 +247,10 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   // Stopping keeps the turns; clicks select again.
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
   await settle();
-  expect(turns(shadow).length).toBe(5);
+  expect(turns(shadow).length).toBe(7);
   increment.click();
   await settle();
-  expect(increment.textContent).toBe('Increment 12');
+  expect(increment.textContent).toBe('Increment 11');
   // Clear, in the Turns tab (the click selected the button, which showed Inspect), empties the list.
   ([...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement).click();
   await settle();
@@ -236,25 +262,25 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   // Slice 6: what can change a part, marked on the page, and "Do it for me".
   const changers = () => [...shadow.querySelectorAll('.changer')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
   panel = await select(document.querySelectorAll('p')[1]!);
-  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 36"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
+  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 33"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
   panel = await select(document.querySelector('p')!);
-  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
+  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
   expect(shadow.querySelectorAll('.mark').length).toBe(1);
   (shadow.querySelector('.changer .do') as HTMLElement).click();
   await settle();
   await settle();
-  expect(increment.textContent).toBe('Increment 13');
+  expect(increment.textContent).toBe('Increment 12');
   expect(shadow.querySelector('.tip')!.textContent).toContain('Recording: use a marked control');
   // The selection stays selected and Inspect stays open, with the new value (the user, 2026-12-06).
   expect(shadow.querySelector('.box.selected')!.getAttribute('style')).not.toContain('display: none');
-  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 13"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 13"onclick · changes count | Do it for me']);
+  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 12"']);
+  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
   const turnsTab = [...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement;
   expect(turnsTab.textContent).toBe('Turns 1');
   turnsTab.click();
   await settle();
-  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 12"', 'state count in Notes']);
+  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 11"', 'state count in Notes']);
   // The mark stays as long as the part is selected, recording or not.
   expect(shadow.querySelectorAll('.mark').length).toBe(1);
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));

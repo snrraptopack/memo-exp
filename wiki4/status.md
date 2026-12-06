@@ -103,8 +103,12 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   an update shown after its live refresh, was about steps inside one exchange, and those stay in
   order.
 - Slice 8, review: picking or stepping through turns outlines what each changed on the page,
-  Replay does a turn's event again on the page as it is now, Copy report copies the recording.
-  Checked in headless Chrome against the demo, including the clipboard.
+  and Copy report copies the recording. Checked in headless Chrome against the demo, including the
+  clipboard.
+- Replay taken out (the user, 2026-12-06: unexpected behaviour). Looking at a turn that removed a
+  note showed nothing on the page, and nor did the turn that added it once it was removed (the
+  user, 2026-12-06). The recorder now keeps where each part was on the page; a part that is gone
+  is outlined dashed there, `removed (was "Jam")`, `added "Jam", gone now`.
 
 ## Next
 

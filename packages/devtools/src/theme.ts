@@ -55,7 +55,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .turn .trigger { padding: 0; border: 0; background: transparent; font-weight: 600; text-align: left; }
 .turn.reviewed { border-left: 3px solid #a43812; padding-left: 8px; }
 .box.review { border: 2px solid #2f6db3; background: rgb(47 109 179 / .1); border-radius: 3px; }
-.review-tag { position: fixed; display: none; padding: 2px 8px; border-radius: 6px; background: #2f6db3; color: #fff; font: 500 11px "Geist Mono", ui-monospace, monospace; white-space: nowrap; }
+.box.review.gone { border-style: dashed; background: rgb(47 109 179 / .05); }
+.review-tag { position: fixed; display: none; padding: 2px 8px; border-radius: 6px; background: #2f6db3; color: #fff; font: 500 11px/1.5 "Geist Mono", ui-monospace, monospace; white-space: pre; }
 .turns-head { display: flex; justify-content: space-between; align-items: center; }
 .clear { height: 26px; padding: 0 10px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; }
 .timeline { margin: 0; padding: 0 0 0 4px; list-style: none; }

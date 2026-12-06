@@ -11,7 +11,7 @@
 import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
 import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
-import { act, changersOf, doable, serverReadsFor, type Changer, type ServerRead } from './changers';
+import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, report, type Change, type Turn } from './record';
 import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerEvent } from './server';
 import { settings } from './settings';
@@ -110,7 +110,7 @@ export function Devtools() {
   let floating = null as { left: number; top: number } | null;
   let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
   // Asking the person to act (slice 6): the control "Do it for me" uses once the recorder listens.
-  let action = null as { readonly element: Element; readonly event: string } | null;
+  let action = null as Changer | null;
   // Review (slice 8): the turn being looked at, its changes shown on the page; what copying said.
   let reviewing = null as number | null;
   let copied = null as string | null;
@@ -158,12 +158,6 @@ export function Devtools() {
     const next = at === -1 ? (by < 0 ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + by));
     reviewing = order[next]!.id;
   };
-  /** Do a turn's event again, on the page as it is now, and record what it does. */
-  const replay = (turn: Turn) => {
-    if (turn.target === null || turn.event === null || !turn.target.isConnected) return;
-    action = { element: turn.target, event: turn.event };
-    recording = true;
-  };
   const copy = async () => {
     const view = settings.document.defaultView!;
     try {
@@ -184,7 +178,7 @@ export function Devtools() {
   /** Each turn, newest first; what it changed is lit up. */
   const recorded = (turn: Turn) => {
     turns = [turn, ...turns].slice(0, 100);
-    lit = turn.changes.flatMap((change) => change.element === null ? [] : [change.element]);
+    lit = turn.changes.flatMap((change) => change.kind === 'removed' || change.element === null ? [] : [change.element]);
   };
 
   /** The page element an event happened on, or `null` when it was on the devtools themselves. */
@@ -329,7 +323,7 @@ export function Devtools() {
   const askToRecord = () => { recording = true; };
   // The turn being looked at, and its changes still on the page.
   const reviewed = turns.find((turn) => turn.id === reviewing) ?? null;
-  const shown = reviewed === null ? [] : reviewed.changes.filter((change) => present(change.element, frame) !== null);
+  const shown = reviewed === null ? [] : spots(reviewed.changes, frame);
   const doIt = (changer: Changer) => {
     action = changer;
     recording = true;
@@ -348,8 +342,8 @@ export function Devtools() {
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
-          {shown.map((change) => <div class="box review" style={place(measure(present(change.element, frame), frame))}></div>)}
-          {shown.map((change) => <div class="review-tag" style={label(measure(present(change.element, frame), frame))}>{values(change)}</div>)}
+          {shown.map((spot) => <div class={spot.gone ? 'box review gone' : 'box review'} style={place(spot.box)}></div>)}
+          {shown.map((spot) => <div class="review-tag" style={label(spot.box)}>{spot.tags.join('\n')}</div>)}
           {changers.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
@@ -392,7 +386,7 @@ export function Devtools() {
           </nav>
           {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
             : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} reviewing={reviewing} copied={copied}
-              onClear={clearTurns} onReview={review} onStep={step} onReplay={replay} onCopy={copy} />
+              onClear={clearTurns} onReview={review} onStep={step} onCopy={copy} />
             : chosen !== null && selectedBox !== null ? (
               <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
                 onAct={doIt} onRecord={askToRecord} />
@@ -596,6 +590,38 @@ function Inspect(props: {
 }
 
 /** How a change reads: `"coun 10" → "coun 11"`, or that a part was added or removed. */
+/** Where a looked-at turn's changes are shown on the page, and what each tag says. */
+interface Spot {
+  readonly box: Box;
+  /** The part is off the page: the box is where it was (dashed). */
+  readonly gone: boolean;
+  readonly tags: string[];
+}
+
+/**
+ * Each change at its place on the page: the part where it is now, or, once it is gone (a note
+ * removed, or added and removed later), where it was when it was last seen. Changes to one part
+ * share a tag, a line each.
+ */
+function spots(changes: readonly Change[], frame: number): Spot[] {
+  const view = settings.document.defaultView!;
+  const byPart = new Map<Element | Change, Spot>();
+  for (const change of changes) {
+    const here = change.kind === 'removed' ? null : present(change.element, frame);
+    const box = here !== null ? measure(here, frame)
+      : change.was === null ? null
+      : { left: change.was.left - view.scrollX, top: change.was.top - view.scrollY, width: change.was.width, height: change.was.height };
+    if (box === null) continue;
+    const gone = here === null;
+    const text = !gone || change.kind === 'removed' ? values(change) : `${values(change)}, gone now`;
+    const key = change.element ?? change;
+    const spot = byPart.get(key);
+    if (spot === undefined) byPart.set(key, { box, gone, tags: [text] });
+    else spot.tags.push(text);
+  }
+  return [...byPart.values()];
+}
+
 function values(change: Change): string {
   if (change.kind === 'added') return change.after === '' ? 'added' : `added ${change.after}`;
   if (change.kind === 'removed') return change.before === '' ? 'removed' : `removed (was ${change.before})`;
@@ -604,12 +630,12 @@ function values(change: Change): string {
 
 /**
  * The recorded turns, newest first: each its event, and below it, in order, what followed. A turn
- * can be looked at (its changes shown on the page; ← → step through them), done again on the page
- * as it is now, and the whole recording copied as a report.
+ * can be looked at (its changes shown on the page; ← → step through them), and the whole
+ * recording copied as a report.
  */
 function Turns(props: {
   turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; reviewing: number | null; copied: string | null;
-  onClear: () => void; onReview: (id: number | null) => void; onStep: (by: number) => void; onReplay: (turn: Turn) => void; onCopy: () => void;
+  onClear: () => void; onReview: (id: number | null) => void; onStep: (by: number) => void; onCopy: () => void;
 }) {
   let body = undefined as HTMLDivElement | undefined;
   // A new turn comes at the top: keep it in view.
@@ -654,9 +680,6 @@ function Turns(props: {
           <div class="turn-head">
             <button class="trigger" type="button" title="Show what it changed on the page" onClick={() => props.onReview(turn.id)}>{turn.trigger}</button>
             <span class="head-actions">
-              {turn.target !== null && turn.event !== null && doable(turn.event) ? (
-                <button class="clear" type="button" title="Do it again, on the page as it is now" onClick={() => props.onReplay(turn)}>Replay</button>
-              ) : null}
               {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
             </span>
           </div>
