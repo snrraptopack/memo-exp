@@ -2,6 +2,7 @@ import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auw
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { Home } from './Home.auwla';
 import { Docs } from './Docs.auwla';
+import { DevTools } from './DevTools.auwla';
 import { DocSearch } from './DocSearch.auwla';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
@@ -36,6 +37,7 @@ export function App() {
           </a>
           <nav class="site-nav" aria-label="Main navigation">
             <a route-to="/docs">"Docs"</a>
+            <a route-to="/devtools">"DevTools"</a>
             <DocsLink path="/docs/reference/server">"Reference"</DocsLink>
           </nav>
           <div class="header-tools">
@@ -52,6 +54,7 @@ export function App() {
         <Transition id="content" name="site-page" change={page}>
           <Home route="/" />
           <Docs route="/docs" />
+          <DevTools route="/devtools" />
           <main class="wide missing" route="/*" route-status={404}>
             <head><title>"Page not found · Auwla"</title></head>
             <h1>"Page not found"</h1>
@@ -274,13 +277,26 @@ export function App() {
   }
 
   @media (max-width: 34rem) {
-    .header-inner {
-      gap: .75rem;
-      width: calc(100% - 1.5rem);
+    :root {
+      --header-height: 5.5rem;
     }
 
-    .site-nav a:last-child {
-      display: none;
+    .header-inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: .15rem .75rem;
+      width: calc(100% - 1.5rem);
+      padding: .45rem .4rem .25rem;
+    }
+
+    .site-nav {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .header-tools {
+      grid-column: 2;
+      grid-row: 1;
     }
 
     .site-nav a {
