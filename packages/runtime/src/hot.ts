@@ -196,6 +196,8 @@ interface ComponentRecord {
   readonly definition: Function;
   readonly mount: ComponentMount;
   readonly nodes: Node[];
+  /** The application it was mounted in: its writes and renders are that application's. */
+  readonly application: ApplicationRuntime;
 }
 
 type CompiledComponent = (
@@ -296,12 +298,21 @@ export function onCommit(listener: (application: ApplicationRuntime) => void): (
  * listener at a time. Development only: the devtools' recording.
  */
 export function onWrite(listener: (id: EntityId, name: string, application: ApplicationRuntime) => void): () => void {
-  return listenWrites((id, name) => listener(id, name, getActiveApplicationRuntime()));
+  return listenWrites((id, name) => listener(id, name, applicationOf(id)));
 }
 
 /** Call `listener` before an entity renders again in a commit, with the application rendering it. */
 export function onRender(listener: (id: EntityId, application: ApplicationRuntime) => void): () => void {
-  return onEntityRender((entity) => listener(entity.id, getActiveApplicationRuntime()));
+  return onEntityRender((entity) => listener(entity.id, applicationOf(entity.id)));
+}
+
+/**
+ * The application a component belongs to: the one it was mounted in. Not the active one, which a
+ * write from a page-wide listener (the devtools' pointer, a commit callback) runs outside of: the
+ * devtools' own `hovered` and `frame` were recorded as the page's (2026-12-06).
+ */
+function applicationOf(id: EntityId): ApplicationRuntime {
+  return componentsById.get(id)?.application ?? getActiveApplicationRuntime();
 }
 
 /**
@@ -362,7 +373,9 @@ installComponentHooks({
     // A module that was not evaluated again still holds the old function: it gets the new one.
     const definition = key === undefined ? component : newestDefinitions.get(key)!;
     const output = (definition as CompiledComponent)(mount.id, mount.parent, mount.cell, mount.namespace);
-    if (key !== undefined) rememberComponent({ key, definition, mount, nodes: outputNodes(output) });
+    if (key !== undefined) {
+      rememberComponent({ key, definition, mount, nodes: outputNodes(output), application: getActiveApplicationRuntime() });
+    }
     return output;
   },
 });
@@ -409,7 +422,7 @@ function replaceComponent(record: ComponentRecord, definition: Function): void {
   for (const node of record.nodes) node.parentNode?.removeChild(node);
   for (const node of nodes) host.insertBefore(node, anchor);
   anchor.remove();
-  rememberComponent({ key: record.key, definition, mount: record.mount, nodes });
+  rememberComponent({ key: record.key, definition, mount: record.mount, nodes, application: record.application });
 
   // An application root: unmounting it removes its nodes, which are now these.
   const application = parent === null ? mountStore().mountedRoots.get(id) : undefined;

@@ -42,6 +42,12 @@ const EVENTS = ['click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'ke
 /** How long an event may wait for an update before its turn ends with nothing changed. */
 const QUIET_MS = 300;
 
+interface Shown {
+  readonly note: SiteNote;
+  readonly where: string;
+  readonly value: string;
+}
+
 interface Pending {
   trigger: string;
   runs: string | null;
@@ -60,12 +66,18 @@ export function record(onTurn: (turn: Turn) => void): () => void {
   let pending: Pending | null = null;
   let shown = read();
 
-  /** What each noted site on the page shows now. */
-  function read(): Map<SiteNote, { where: string; value: string }> {
-    const values = new Map<SiteNote, { where: string; value: string }>();
+  /**
+   * What each noted site on the page shows now, by its node and what it writes there: an element
+   * the runtime builds from props gets new notes at each update, which are still the same site
+   * (the Add button was "removed" and "added" on every turn).
+   */
+  function read(): Map<Node, Map<string, Shown>> {
+    const values = new Map<Node, Map<string, Shown>>();
     for (const note of inspector.sitesUnder(document.body)) {
       if (note.kind === 'event') continue;
-      values.set(note, { where: where(note), value: current(note) });
+      let sites = values.get(note.node);
+      if (sites === undefined) values.set(note.node, sites = new Map());
+      sites.set(`${note.kind}:${note.name}`, { note, where: where(note), value: current(note) });
     }
     return values;
   }
@@ -74,7 +86,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     pending = { trigger, runs, started, changed: [], reran: [], quiet: null };
     return pending;
   };
-  const ongoing = (): Pending => pending ?? begin('A change no event started (a server answer or a timer)', null, null);
+  // An update the page made on its own: a server's answer, a timer, a promise settling.
+  const ongoing = (): Pending => pending ?? begin('Update without an event (a server answer, a timer or a promise)', null, null);
 
   /** End the turn: what the page shows now, against what it showed before. */
   const finish = () => {
@@ -85,16 +98,23 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     const after = read();
     const changes: Change[] = [];
     const label = (note: SiteNote) => note.reads.length === 0 ? note.code : note.reads.join(', ');
-    for (const [note, now] of after) {
-      const before = shown.get(note);
-      if (before === undefined) {
-        changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: elementOf(note) });
-      } else if (before.value !== now.value) {
-        changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: elementOf(note) });
+    for (const [node, sites] of after) {
+      for (const [site, now] of sites) {
+        const before = shown.get(node)?.get(site);
+        const { note } = now;
+        if (before === undefined) {
+          changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: elementOf(note) });
+        } else if (before.value !== now.value) {
+          changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: elementOf(note) });
+        }
       }
     }
-    for (const [note, before] of shown) {
-      if (!after.has(note)) changes.push({ kind: 'removed', reads: label(note), where: before.where, before: before.value, after: '', element: null });
+    for (const [node, sites] of shown) {
+      for (const [site, before] of sites) {
+        if (after.get(node)?.has(site) !== true) {
+          changes.push({ kind: 'removed', reads: label(before.note), where: before.where, before: before.value, after: '', element: null });
+        }
+      }
     }
     shown = after;
     if (turn.runs === null && changes.length === 0 && turn.changed.length === 0) return;

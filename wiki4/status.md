@@ -35,6 +35,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   changed, `Notes` ran again, and both places that show `count` with before and after; a double
   click on a note lists `notes` and the removed row. Devtools tests 12, hot unit tests 13,
   runtime 274, data 219, compiler 2,415 (one fails here without a network, as before).
+- Recording fixes (the user's first try, 2026-12-06): the devtools' own state (`frame`,
+  `hovered`, `stopRecording`) was recorded as the page's, which made a second turn of its own and
+  counted twice. A component's writes and renders now belong to the application it was mounted in
+  (`applicationOf` in `runtime/src/hot.ts`), not the active one, which a page-wide listener runs
+  outside of. The Add button, which the runtime builds again at each update, was listed as
+  removed and added on every turn: sites are now compared by node and what they write. The test
+  builds the devtools with `hot`, as the dev server does, so it shows both.
 
 ## Next
 

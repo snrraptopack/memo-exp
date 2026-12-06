@@ -64,7 +64,9 @@ beforeAll(() => {
   const source = join(import.meta.dir, '../src');
   const devtools: Record<string, string> = {};
   for (const file of readdirSync(source)) devtools[`./devtools/${file}`] = readFileSync(join(source, file), 'utf8');
-  write(compileModules(devtools, { runtimePath: '@auwla/runtime' }));
+  // Built as the dev server builds them, in the app's graph with \`hot\`: their own state changes
+  // are noted too, and must not be recorded as the page's (2026-12-06).
+  write(compileModules(devtools, { hot: true, runtimePath: '@auwla/runtime' }));
 });
 
 afterAll(async () => {
@@ -153,10 +155,37 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(removal).toContain('note.text → text of <li> removed (was "First note")');
   expect(document.querySelector('li')).toBeNull();
 
+  // Adding a note: the submit is one turn; what its async action changes later is another.
+  const field = document.querySelector('input')!;
+  field.value = 'Milk';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  await settle();
+  // Each site once: the Add button the runtime builds again is not "removed" and "added".
+  expect(turns(shadow).slice(0, 2)).toEqual([
+    [
+      'submit on <form> "Add"',
+      'runs form.submit',
+      'State notes (Notes), text (Notes)',
+      'Ran again Notes',
+      'text → value of <input> "Milk" → ""',
+      'note.text → text of <li> added "Milk"',
+    ],
+    [
+      'input on <input> "Write a note"',
+      'runs updateText',
+      'State text (Notes)',
+      'Ran again Notes',
+      'text → value of <input> "Buy milk" → "Milk"',
+    ],
+  ]);
+
   // Stopping keeps the turns; clicks select again.
   document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
   await settle();
-  expect(turns(shadow).length).toBe(2);
+  expect(turns(shadow).length).toBe(4);
   increment.click();
   await settle();
   expect(increment.textContent).toBe('Increment 11');
