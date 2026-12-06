@@ -435,3 +435,69 @@ it('runs every waiting removal when one fails, and keeps the cleanup error first
   expect(thrown).toBeInstanceOf(AggregateError);
   expect((thrown as AggregateError).errors[0]).toBe(cleanup);
 });
+
+it('removes the rows when a later removal moves the list out, after it was left with its branch', () => {
+  // A review of `1868042f`: a custom element holding the list moved it out while another waiting
+  // removal ran, after the list's own removal had been dropped. Removals left behind are looked
+  // at again whenever one runs.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  const elsewhere = document.createElement('aside');
+  document.body.append(host, parking, elsewhere);
+  let list!: HTMLUListElement;
+  // Moving the box disconnects and reconnects it: only its removal moves the list.
+  let moves = 0;
+  customElements.define('x-move-list-later', class extends HTMLElement {
+    disconnectedCallback() { if (++moves === 2) parking.append(list); }
+  });
+  let index = 0;
+  const region = createCondRegion(host, 'later', () => index, [
+    () => {
+      const section = document.createElement('section');
+      list = document.createElement('ul');
+      const box = document.createElement('div');
+      section.append(list, box);
+      const anchor = document.createTextNode('');
+      list.append(anchor);
+      const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+        const node = document.createElement('li');
+        node.textContent = String(item);
+        return { node, update() {} };
+      });
+      rows.map(['a', 'b']);
+      const inner = createCondRegion(box, 'inner', () => 0, [
+        () => ({ nodes: [document.createElement('x-move-list-later')], update() {}, dispose() {} }),
+      ]);
+      return { nodes: [section], update() {}, dispose() { rows.dispose(); inner.dispose(); elsewhere.append(box); } };
+    },
+    null,
+  ]);
+  index = 1;
+  region.update();
+  expect(host.querySelector('section')).toBeNull();
+  expect(elsewhere.querySelector('x-move-list-later')).toBeNull();
+  expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});
+
+it('removes the rows when the list is moved out of a branch while it leaves', async () => {
+  // A review of `1868042f`: the list was moved out during the branch's exit, and its disposed
+  // rows stayed visible after the branch left. A removal waiting inside a root that stays to leave
+  // is decided again once it has left.
+  const parking = document.createElement('aside');
+  document.body.append(parking);
+  const { host, list, show } = sectionWithList(['a', 'b'], (item) => {
+    const node = document.createElement('li');
+    node.textContent = item;
+    return { node, update() {} };
+  });
+  const section = host.querySelector('section')!;
+  let exit!: () => void;
+  setLeave(section, () => new Promise<void>((resolve) => { exit = resolve; }));
+  show(1);
+  expect(list().children).toHaveLength(2);
+  parking.append(list());
+  exit();
+  await settle();
+  expect(host.querySelector('section')).toBeNull();
+  expect(parking.querySelector('ul')!.children).toHaveLength(0);
+});

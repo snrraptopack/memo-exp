@@ -25,6 +25,8 @@ export const LEAVE_LIMIT = 5_000;
 
 const leaves = new WeakMap<Element, LeaveValue>();
 const leaving = new WeakSet<Node>();
+/** What runs once an element that stays to leave has left (`whenLeft`). */
+const afterLeaving = new WeakMap<Node, (() => void)[]>();
 /** No element has had `leave`: every removal is immediate, without a lookup. */
 let anyLeave = false;
 
@@ -82,25 +84,35 @@ export function staysToLeave(node: Node): boolean {
  * branch goes away was cleared row by row, then the branch removed again (`navigate` in the
  * application benchmark).
  *
- * Whether they do leave with it is decided after the region has disposed everything it holds and
- * removed its nodes: any cleanup of the branch, a later sibling's included, can move a list, a
- * row or the enclosing node itself out of what is being removed, and so can the removal itself (a
- * custom element's `disconnectedCallback`; three reviews of `a12c9402`). Until then a nested
- * removal waits (`removeUnlessEnclosed`). Then it is dropped if its node is inside a root that left
- * (no parent now) or stays where it was (staying to leave, or removed later by an enclosing region,
- * which then decides); otherwise it runs. Each root is looked up in a map: a stored list of a
- * thousand rows asked about each row once, not once per row per row.
+ * Until its region has disposed everything and removed its nodes, a nested removal waits
+ * (`removeUnlessEnclosed`): any code that runs meanwhile can move a list, a row or a root out of
+ * what is being removed (a cleanup, a later sibling's, a custom element's `disconnectedCallback`;
+ * reviews of `a12c9402`, `4027dee3` and `1868042f`). Then a waiting removal is dropped only when
+ * its node is inside a root that left: detached now. Inside a root that stays to leave, it is
+ * decided again once that root has left (`whenLeft`). Anywhere else it runs, and since running it
+ * can move a list another removal left behind, those are looked at again until none runs.
  */
 interface Waiting {
   readonly probe: Node;
   readonly remove: () => void;
 }
 interface Removing {
-  /** Each root, and the parent it had when its region began disposing it. */
-  readonly parents: Map<Node, Node | null>;
+  readonly roots: readonly Node[];
+  /** The parent each root had when its region began disposing it. */
+  readonly parents: readonly (Node | null)[];
+  /** `roots` by node, made at the first lookup: a frame no nested region asks about makes none. */
+  index: Map<Node, number> | null;
   readonly waiting: Waiting[];
 }
 const removing: Removing[] = [];
+
+function rootIndex(frame: Removing, node: Node): number {
+  if (frame.index === null) {
+    frame.index = new Map();
+    for (let index = 0; index < frame.roots.length; index++) frame.index.set(frame.roots[index]!, index);
+  }
+  return frame.index.get(node) ?? -1;
+}
 
 /**
  * Dispose what `roots` hold (`dispose`), remove them (`remove`, when the region removes them now),
@@ -115,8 +127,7 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
     rethrow(errors);
     return;
   }
-  const frame: Removing = { parents: new Map(), waiting: [] };
-  for (const root of roots) frame.parents.set(root, root.parentNode);
+  const frame: Removing = { roots, parents: roots.map((root) => root.parentNode), index: null, waiting: [] };
   removing.push(frame);
   try {
     dispose();
@@ -127,14 +138,32 @@ export function disposeBeforeRemoving(roots: readonly Node[], dispose: () => voi
   }
   try { remove?.(); } catch (error) { errors.push(error); }
   const outer = removing.length === 0 ? null : removing[removing.length - 1]!;
-  for (const entry of frame.waiting) {
-    try {
-      // Still inside an enclosing region's node that has not left: that region decides.
-      if (outer !== null && insideInPlace(entry.probe, removing)) outer.waiting.push(entry);
-      else if (!leavesWith(entry.probe, frame)) entry.remove();
-    } catch (error) {
-      errors.push(error);
+  let pending = frame.waiting;
+  while (pending.length > 0) {
+    const left: Waiting[] = [];
+    let ran = false;
+    for (const entry of pending) {
+      try {
+        // Still inside an enclosing region's node that has not left: that region decides.
+        if (outer !== null && insideInPlace(entry.probe, removing)) {
+          outer.waiting.push(entry);
+          continue;
+        }
+        const root = enclosingRoot(entry.probe, frame);
+        if (root !== null && root.parentNode === null) {
+          left.push(entry);
+        } else if (root !== null && isLeaving(root)) {
+          whenLeft(root, () => decideAfterLeaving(entry, root));
+        } else {
+          ran = true;
+          entry.remove();
+        }
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    // A removal that ran can have moved a list one of these left behind.
+    pending = ran ? left : [];
   }
   rethrow(errors);
 }
@@ -144,22 +173,32 @@ function rethrow(errors: readonly unknown[]): void {
   if (errors.length > 1) throw new AggregateError(errors, '[auwla] removal failed');
 }
 
+/** The root of `frame` that holds `node`, the nearest one. */
+function enclosingRoot(node: Node, frame: Removing): Node | null {
+  for (let current: Node | null = node; current !== null; current = current.parentNode) {
+    if (rootIndex(frame, current) !== -1) return current;
+  }
+  return null;
+}
+
+/** A removal that waited inside a root staying to leave: dropped if it left with that root. */
+function decideAfterLeaving(entry: Waiting, root: Node): void {
+  for (let current: Node | null = entry.probe; current !== null; current = current.parentNode) {
+    if (current === root) {
+      if (root.parentNode === null) return;
+      break;
+    }
+  }
+  entry.remove();
+}
+
 /** Whether `node` is inside a root of `frames` that still has the parent it had. */
 function insideInPlace(node: Node, frames: readonly Removing[]): boolean {
   for (let current: Node | null = node; current !== null; current = current.parentNode) {
     for (const frame of frames) {
-      const parent = frame.parents.get(current);
-      if (parent !== undefined && current.parentNode === parent) return true;
+      const index = rootIndex(frame, current);
+      if (index !== -1 && current.parentNode === frame.parents[index]) return true;
     }
-  }
-  return false;
-}
-
-/** Whether `node` is inside a root of `frame` that left, or stays where it was. */
-function leavesWith(node: Node, frame: Removing): boolean {
-  for (let current: Node | null = node; current !== null; current = current.parentNode) {
-    const parent = frame.parents.get(current);
-    if (parent !== undefined && (current.parentNode === null || current.parentNode === parent)) return true;
   }
   return false;
 }
@@ -180,6 +219,17 @@ export function removeUnlessEnclosed(probe: Node, remove: () => void): void {
     return;
   }
   removing[removing.length - 1]!.waiting.push({ probe, remove });
+}
+
+/** Run `run` once `node` has left, when it stays to leave; otherwise now. */
+function whenLeft(node: Node, run: () => void): void {
+  if (!(anyLeave && leaving.has(node))) {
+    run();
+    return;
+  }
+  let waiting = afterLeaving.get(node);
+  if (waiting === undefined) afterLeaving.set(node, waiting = []);
+  waiting.push(run);
 }
 
 /** Remove `node` from `parent`, or, when it has `leave`, once it has left. */
@@ -215,6 +265,12 @@ function start(parent: Node, element: Element, value: LeaveValue): void {
     leaving.delete(element);
     // Moved elsewhere meanwhile, by the author: it isn't the region's to remove any more.
     if (element.parentNode === parent) parent.removeChild(element);
+    const waiting = afterLeaving.get(element);
+    afterLeaving.delete(element);
+    for (const run of waiting ?? []) {
+      // Settling a promise: an error here would be unhandled, and stop the rest.
+      try { run(); } catch (error) { console.error(error); }
+    }
   };
   timer = setTimeout(finish, LEAVE_LIMIT);
 

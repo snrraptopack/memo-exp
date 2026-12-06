@@ -263,13 +263,18 @@ export function createRowList(
       return;
     }
     // A disposal can move nodes; then the rows leave one by one.
-    const nodes = removed.map((row) => row.entry.node);
-    disposeBeforeRemoving(nodes, () => {
-      for (const row of removed) row.entry.dispose?.call(row.entry);
-    }, () => {
+    const clear = () => {
       if (whole()) (parent as ParentNode).replaceChildren(anchor);
       else for (const row of removed) detach(row);
-    });
+    };
+    // Rows with nothing to dispose hold no region: no frame, and no lookup of their nodes.
+    if (!removed.some((row) => row.entry.dispose !== undefined)) {
+      clear();
+      return;
+    }
+    disposeBeforeRemoving(removed.map((row) => row.entry.node), () => {
+      for (const row of removed) row.entry.dispose?.call(row.entry);
+    }, clear);
   }
 
   /**
