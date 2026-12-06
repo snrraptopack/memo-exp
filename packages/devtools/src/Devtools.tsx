@@ -193,9 +193,25 @@ export function Devtools() {
   );
 }
 
+/** `./src/App.tsx:12`, or the file alone when the line is not known. */
+function location(component: InspectedComponent): string {
+  return component.line === null ? component.file : `${component.file}:${component.line}`;
+}
+
 function Inspect(props: { element: Element; component: InspectedComponent | null; box: Box; onClose: () => void }) {
   const names = lineage(props.component);
   const shown = fields(props.component?.props);
+  // `idle`, `opening`, or why it could not open.
+  let opening = 'idle';
+  /** Ask the dev server to open the component's file at its line in the editor. */
+  const openInEditor = async () => {
+    const component = props.component;
+    if (component === null) return;
+    opening = 'opening';
+    const view = settings.document.defaultView!;
+    const response = await view.fetch(`/__open-in-editor?file=${encodeURIComponent(location(component))}`).catch(() => null);
+    opening = response !== null && response.ok ? 'idle' : 'This dev server can\'t open files in an editor.';
+  };
   return (
     <aside class="panel" aria-label="Devtools panel">
       <nav aria-label="Panels">
@@ -210,10 +226,16 @@ function Inspect(props: { element: Element; component: InspectedComponent | null
             ))}
           </div>
         )}
-        <div>
-          <h1>{props.component?.name ?? 'Not part of a component'}</h1>
-          {props.component === null ? null : <div class="sub mono">{props.component.key}</div>}
+        <div class="heading">
+          <div>
+            <h1>{props.component?.name ?? 'Not part of a component'}</h1>
+            {props.component === null ? null : <div class="sub mono">{location(props.component)}</div>}
+          </div>
+          {props.component === null ? null : (
+            <button class="open" type="button" disabled={opening === 'opening'} onClick={openInEditor}>Open in editor</button>
+          )}
         </div>
+        {opening === 'idle' || opening === 'opening' ? null : <div class="sub" role="status">{opening}</div>}
         <section>
           <h2>Props</h2>
           <div class="card mono">

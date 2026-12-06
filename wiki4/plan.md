@@ -18,8 +18,11 @@ the first unchecked one.
   entry. `auwla dev` enables it automatically. The Bun plugin enables it with `hot: true`.
   The demo also shows how to import it explicitly in development. Both startup paths share one
   inspector. A production build keeps the inspector out of its output.
-- [ ] **3. Source lines and "Open in editor".** Components and sites carry their line in
-  development; "Open in editor" asks the dev server to open the file.
+- [x] **3. Source lines and "Open in editor".** A hot build notes each keyed component's line
+  (`componentSource`, `compiler/src/features/hot/emit.ts`); the panel shows `./src/App.tsx:12`,
+  and "Open in editor" asks the dev server's `/__open-in-editor` to open the file at that line
+  (Vite's, inside `auwla dev`). Where a dev server has no such endpoint, the panel says so. Lines
+  of sites (events, regions) come with recording (slice 5), where turns name them.
 - [ ] **4. What a part reads.** The selected component's computations and the bindings behind
   their dependencies, with which attribute or text each drives.
 - [ ] **5. Recording a turn.** Record and Stop; each turn traced from its event through the

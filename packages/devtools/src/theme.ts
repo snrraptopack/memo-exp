@@ -43,11 +43,13 @@ h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; 
 .element { padding: 10px; line-height: 1.7; }
 .element .attr { color: #a43812; }
 .close { margin-left: auto; height: 28px; padding: 0 10px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; }
+.heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.open { flex: none; height: 32px; padding: 0 12px; border: 1px solid #d6c6b7; border-radius: 7px; background: #fdfcf9; font-weight: 500; }
 [hidden] { display: none !important; }
 @media (prefers-color-scheme: dark) {
   .launcher, .toolbar, .panel { background: #1e1814; border-color: #33291f; color: #f3ece3; }
   .root { color: #f3ece3; }
-  .card, .close, .toolbar .mode[aria-pressed="true"] { background: #241d18; border-color: #33291f; color: #f3ece3; }
+  .card, .close, .open, .toolbar .mode[aria-pressed="true"] { background: #241d18; border-color: #33291f; color: #f3ece3; }
   .kv { border-color: #33291f; }
   .kv .value, .panel nav span, .toolbar .mode { color: #ddd3c8; }
   .sub, h2, .crumbs, .empty, .launcher .mono, .toolbar .key { color: #ab9d91; }

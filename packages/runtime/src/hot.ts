@@ -224,6 +224,14 @@ function rememberComponent(record: ComponentRecord): void {
   for (const node of record.nodes) owners.set(node, record);
 }
 
+/** Where each component key is written: its line, from the compiler (`features/hot/emit.ts`). */
+const sourceLines = new Map<string, number>();
+
+/** The compiler's note, in a development build, of the line `key`'s component starts on. */
+export function componentSource(key: string, line: number): void {
+  sourceLines.set(key, line);
+}
+
 /** The record whose output each root node was: a node an older record held points at it still. */
 const owners = new WeakMap<Node, ComponentRecord>();
 
@@ -235,6 +243,10 @@ export interface InspectedComponent {
   readonly key: string;
   /** The component's name, from its key. */
   readonly name: string;
+  /** The file its key names, relative to the project (`./src/App.tsx`). */
+  readonly file: string;
+  /** The line it starts on, when the compiler noted it. */
+  readonly line: number | null;
   /** The props object it holds now. */
   readonly props: unknown;
   /** Its root nodes. */
@@ -248,6 +260,8 @@ function inspected(record: ComponentRecord): InspectedComponent {
     parent: record.mount.parent,
     key: record.key,
     name: hash === -1 ? record.key : record.key.slice(hash + 1),
+    file: hash === -1 ? record.key : record.key.slice(0, hash),
+    line: sourceLines.get(record.key) ?? null,
     props: record.mount.cell.value,
     nodes: record.nodes,
   };

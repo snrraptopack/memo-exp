@@ -182,7 +182,10 @@ The old compiler's mechanism (`registerHotComponent` inside every factory) stays
 
 The same records answer the devtools (`../../wiki4/`): `componentAt(node)` names the innermost
 mounted component whose root nodes hold `node`, with its key, props and parent, and
-`inspectComponent(id)` describes one by its id, and `onCommit(listener)` calls back after each
+`inspectComponent(id)` describes one by its id, with its file and the line it starts on (a hot
+build calls `componentSource(key, line)` for each keyed component, after the hot runtime's import:
+`features/hot/emit.ts`; keys stay names, so an edit above a component does not change its key),
+and `onCommit(listener)` calls back after each
 update an application finishes, with its runtime, so the devtools re-read what they show and skip
 their own updates. Only a development build has the records.
 

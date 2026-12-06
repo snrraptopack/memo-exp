@@ -6,7 +6,7 @@
 import type { Node, Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
-import { statement, stringLiteral } from '../../core/emit/quote';
+import { numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 
 const DEFAULT_HOT_RUNTIME_PATH = '@auwla/runtime/hot';
 const MODULE_EFFECTS = 'aw:effects:';
@@ -18,6 +18,8 @@ export interface HotModule {
   readonly definesComponents: boolean;
   /** The module accepts its own update (`boundary.ts`). */
   readonly accepts: boolean;
+  /** Each keyed component's line in its file, for the devtools (`wiki4/`). */
+  readonly sources?: readonly { readonly key: string; readonly line: number }[];
 }
 
 /**
@@ -25,7 +27,8 @@ export interface HotModule {
  * - before each module-scope effect scope its top level makes, `moduleEvaluating(path)`, which
  *   stops the effects of the module's previous evaluation. Placed there, not first: a companion
  *   module can make the scope of the module importing it, and evaluates before it;
- * - the hot runtime's import, first, so its hooks see every definition that follows;
+ * - the hot runtime's import, first, so its hooks see every definition that follows, then where
+ *   each component is written (`componentSource`), for the devtools;
  * - for a module that accepts its own update, the boundary, last.
  */
 export function addHotRuntime(tree: Program, module: HotModule, hotRuntimePath = DEFAULT_HOT_RUNTIME_PATH): void {
@@ -50,6 +53,12 @@ export function addHotRuntime(tree: Program, module: HotModule, hotRuntimePath =
   if (module.accepts) {
     // A dev server finds `import.meta.hot.accept(` in the code to know the module accepts itself.
     body.push(statement('if (import.meta.hot) import.meta.hot.accept(() => $$hot.acceptComponents());', { hot }));
+  }
+  // Where each component is written, so the devtools can name its line and open it.
+  for (const source of [...(module.sources ?? [])].reverse()) {
+    body.unshift(statement('$$hot.componentSource($$key, $$line);', {
+      hot, key: stringLiteral(source.key), line: numberLiteral(source.line),
+    }));
   }
   body.unshift(statement(`import * as $$hot from ${JSON.stringify(hotRuntimePath)};`, { hot }));
   tree.body = body as typeof tree.body;

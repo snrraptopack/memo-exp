@@ -12,7 +12,7 @@ import { createApplicationRuntime, invalidateEntity, registerEntity, runWithAppl
 import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
 import { createValueSlot } from '../../runtime/src/render-value';
 import { mount } from '../../runtime/src/mount';
-import { componentAt, inspectComponent, onCommit } from '../../runtime/src/hot';
+import { componentAt, componentSource, inspectComponent, onCommit } from '../../runtime/src/hot';
 import { describe as describeValue, fields } from '../src/describe';
 
 const window = new Window({ url: 'http://localhost:3000' });
@@ -78,6 +78,7 @@ function page(): { host: HTMLElement; clicks: () => number; rename: (text: strin
     return list;
   }
   const n = nextKey++;
+  componentSource(`./TodoItem${n}.tsx#TodoItem`, 7);
   const item = defineComponent(TodoItem, `./TodoItem${n}.tsx#TodoItem`);
   defineComponent(TodoList, `./TodoList${n}.tsx#TodoList`);
   const host = document.createElement('main');
@@ -186,6 +187,34 @@ it('follows the page: the panel shows the props after an update, and drops a par
   rename('Gone');
   await settle();
   expect(shadow.querySelector('.panel')).toBeNull();
+});
+
+it('names the line a component starts on, and asks the dev server to open it', async () => {
+  const { host } = page();
+  const shadow = await start();
+  const asked: string[] = [];
+  const fetch = window.fetch;
+  let answer = true;
+  (window as unknown as { fetch: unknown }).fetch = async (url: string) => {
+    asked.push(url);
+    return { ok: answer };
+  };
+  try {
+    await key({ code: 'KeyA', altKey: true });
+    await click(host.querySelector('li')!);
+    const sub = shadow.querySelector('.panel .sub')!.textContent!;
+    expect(sub).toMatch(/^\.\/TodoItem\d+\.tsx:7$/);
+
+    await click(shadow.querySelector('.panel .open')!);
+    expect(asked).toEqual([`/__open-in-editor?file=${encodeURIComponent(sub)}`]);
+    expect(shadow.querySelector('.panel [role="status"]')).toBeNull();
+
+    answer = false;
+    await click(shadow.querySelector('.panel .open')!);
+    expect(shadow.querySelector('.panel [role="status"]')!.textContent).toContain('can\'t open files');
+  } finally {
+    (window as unknown as { fetch: unknown }).fetch = fetch;
+  }
 });
 
 it('lets the app have its clicks when off, and ignores its own controls', async () => {

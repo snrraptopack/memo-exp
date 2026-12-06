@@ -13,7 +13,7 @@ import { createCompiledValue, defineComponent, type PropsCell } from '../src/com
 import { createValueSlot } from '../src/render-value';
 import { mount } from '../src/mount';
 import {
-  acceptComponents, applyHotUpdate, componentAt, heldInstances, inspectComponent, moduleEvaluating, registerHotComponent,
+  acceptComponents, applyHotUpdate, componentAt, componentSource, heldInstances, inspectComponent, moduleEvaluating, registerHotComponent,
   type HotComponentFactory,
 } from '../src/hot';
 
@@ -322,6 +322,7 @@ it('forgets a record of the factory API once its parent goes, after a failed upd
 it('names the innermost component that made a node, and follows a replacement', () => application(() => {
   // The devtools ask this on hover (`wiki4/design.md`).
   const labelKey = freshKey('Label');
+  componentSource(labelKey, 12);
   const { Parent } = parent(defineComponent(label('v1'), labelKey));
   const parentKey = freshKey('Parent');
   defineComponent(Parent, parentKey);
@@ -332,7 +333,9 @@ it('names the innermost component that made a node, and follows a replacement', 
   expect(inner?.name).toBe('Label');
   expect(inner?.key).toBe(labelKey);
   expect(inner?.props).toEqual({ label: 'one' });
+  expect([inner?.file, inner?.line]).toEqual([labelKey.slice(0, labelKey.indexOf('#')), 12]);
   expect(componentAt(host.querySelector('h1'))?.key).toBe(parentKey);
+  expect(componentAt(host.querySelector('h1'))?.line).toBeNull();
   expect(componentAt(host)).toBeNull();
   expect(inspectComponent(inner!.parent!)?.key).toBe(parentKey);
 

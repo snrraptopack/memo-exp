@@ -39,6 +39,24 @@ it('a module exporting only components accepts its own update', () => {
   expect(output['./Card.tsx']).toContain('"./Card.tsx#Card"');
 });
 
+it('notes the line each component starts on, for the devtools', () => {
+  const output = compileHot({
+    './main.tsx': MAIN,
+    './App.tsx': `import { Card } from './Card';
+
+export function App() {
+  return <main><Card /></main>;
+}
+`,
+    './Card.tsx': `export const Card = () => <p>card</p>;`,
+  });
+  expect(output['./App.tsx']).toContain('__aw_hot.componentSource("./App.tsx#App", 3);');
+  expect(output['./Card.tsx']).toContain('__aw_hot.componentSource("./Card.tsx#Card", 1);');
+  // After the hot runtime's import, before any definition.
+  expect(output['./App.tsx']!.indexOf(HOT_IMPORT)).toBeLessThan(output['./App.tsx']!.indexOf('componentSource'));
+  expect(output['./App.tsx']!.indexOf('componentSource')).toBeLessThan(output['./App.tsx']!.indexOf('defineComponent'));
+});
+
 it('the entry, and a module exporting anything else, let the update reach their importers', () => {
   const output = compileHot({
     './main.tsx': MAIN,

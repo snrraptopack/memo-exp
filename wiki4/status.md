@@ -15,6 +15,9 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   part the page removed. Devtools tests 8, runtime 274. Two type errors in the refs cases (index
   access under `noUncheckedIndexedAccess`) fixed.
 
+- Slice 3: each component's line in the panel, and "Open in editor". Devtools tests 9, runtime
+  274, hot unit tests 7, Vite adapter and HMR browser tests 16.
+
 ## Next
 
-- Slice 3 in `plan.md`: source lines and opening a selected component in the editor.
+- Slice 4 in `plan.md`: what the selected part reads.
