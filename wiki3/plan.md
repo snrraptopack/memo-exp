@@ -62,6 +62,67 @@ notifies that object's subscribers. Cost then follows what was read and what was
   `bulk-update` stays at 2.8 ms (immutable: 0.9). Share one walk among roots that hold the same
   value: holders would name a group of slots, not each slot.
 
+### Step 2 design (2026-12-06, for review before any code)
+
+**What it replaces, and why.** Today a write through a barrier (`mutationTarget`, `editArray`,
+`deleteMutation`, an opaque call's observation, the foreign registry) asks which component roots
+can see the changed object (`notifyAliases`). It answers from an index built by walking each root's
+value: every object it reaches is a membership of that root (`holders`). Reads cost nothing; the
+first edit after a root holds a new value pays a walk of everything that value reaches, once per
+root. In-place `triage` at 1,000 tickets is 1.4 ms against 0.6 immutable, nearly all of it five
+such walks (`measurements.md`). The walk is also what step 3 and the update units would have to
+reason around.
+
+**The idea.** The compiler sees most reads. A read of a member of data inside a computation (a
+render site, a memo, an effect, and a compiled function they call) records the object it read
+from, on that computation. A write notifies the computations that read from the object it changed.
+Nothing is walked: the cost follows what was read and what was written.
+
+**Pieces, in order. Each keeps the case suite at its baseline and is measured.**
+
+- **2d. Runtime: object subscriptions** (`computation.ts`). `readFrom(object)` records `object` on
+  the running computation, at most once per pass (the frame's own set); a computation drops its
+  subscriptions when it begins again and when it is disposed. `wroteTo(object)` marks every
+  computation that read from it, through the batch it belongs to, as a version change does today.
+  Primitives and objects the runtime knows are not data (DOM nodes, the compiler's `props`
+  objects) are not recorded.
+- **2e. Compiler: record reads** (`core/emit`). At a member read of possibly mutable data in a
+  tracked context, `obj.k` becomes `readFrom(obj).k`, and a computed or optional read likewise.
+  Not where the object cannot be edited in place by anything the program does (a fresh literal
+  never stored, a value only ever replaced, the `owned-objects.ts` proof), not for `props` and
+  `state` themselves, which keep their bindings' versions, and once per object per straight-line
+  block where the same object is read again. A compiled plain function emits the same reads, which
+  record on its caller's computation.
+- **2f. Reads the compiler cannot see.** A value handed to code the compiler does not compile (a
+  package, foreign code, a host function that reads deeply such as `JSON.stringify`) is read whole:
+  the computation subscribes to everything it reaches, by the walk used today, kept for that
+  computation only and released with it. This is where the reach index survives, scoped to the
+  values that need it.
+- **2g. Writes.** Every barrier calls `wroteTo` on the object it changed; an opaque call's
+  observation and the foreign registry call it on each object they found changed. A store that
+  replaces a value notifies the container's readers, which read again and record the new object.
+  Assigning a binding keeps its version, as now.
+- **2h. Remove the index.** Once 2d to 2g hold the suite and the generators: `walk`, `reachable`
+  for roots, `holders`, `notifyAliases`' root search, `checkMutationRoots`, and what keeps reaches
+  in step. `mutatedSince` stays for compiled calls (`observeCompiled`) unless the subscriptions make
+  it redundant there too.
+- **2i. Measure.** The application benchmark, its in-place variant, Octane in both orders, memory
+  per operation, and the bundle.
+
+**Costs and risks to watch.**
+
+- A read now costs a call and a set operation in a tracked context. A list of 1,000 rows that each
+  read one ticket records 1,000 subscriptions on mount, as signals do in Solid; an edit of one
+  ticket then wakes one row. The once-per-pass set and the "cannot be edited" proofs keep it down;
+  if mount slows, rows can record on the row's own update unit instead (step 4).
+- A missed read is a stale page, so the fallback (2f) must cover every read the compiler cannot
+  see. The generators and the foreign-code cases are the guard; the reach index stays until they
+  pass with it removed.
+- Memory moves from one membership per object per root to one per object per reading
+  computation: usually fewer, since a root's walk took everything below it, read or not.
+- Order of work: 2d and 2e can run beside the index (both notify), which lets the suite compare the
+  two before 2h removes the old one.
+
 ## Step 3. One effect summary per function
 
 Replaces the shape-specific proofs (read-only helpers, closed lists, called functions,
