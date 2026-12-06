@@ -1,3 +1,10 @@
+# Bun's canary defines `import.meta.env.DEV` under `bun test`, fixed when the run starts. The
+# development checks prefer it to `NODE_ENV` (`packages/runtime/src/diagnostics.ts`), so tests
+# that switch `NODE_ENV` to production still saw development. Leave it undefined, as `bun run`
+# and Bun 1.4.5 do (`wiki3/decisions.md`, 2026-12-05).
+[define]
+"import.meta.env.DEV" = "undefined"
+
 [test]
 root = "./tests"
 preload = ["./test-support/dom.ts"]

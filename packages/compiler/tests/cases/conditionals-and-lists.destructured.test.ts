@@ -276,6 +276,21 @@ rows('no key, and the list shrinks and grows', `
     </main>;
   }`, [{ click: '#cut' }, { click: '#add' }], ['12', '2', '23']);
 
+// A leaf row may read its props through a call the method facts know reads (`String`, `join`).
+rows('a leaf row converting its props, with a selection and an edit', `
+  function Row(props) {
+    return <li class={props.selected ? 'on' : ''} data-id={String(props.item.id)}>
+      {props.selected ? '*' : ''}{String(props.item.id)}:{props.item.tags.join('+')}|</li>;
+  }
+  export function App() {
+    let state = { selected: 1, rows: [{ id: 1, tags: ['a'] }, { id: 2, tags: ['b'] }] };
+    return <main>
+      <button id="pick" onClick={() => { state = { ...state, selected: 2 }; }}>pick</button>
+      <button id="tag" onClick={() => { state.rows[1].tags.push('c'); }}>tag</button>
+      <ul>{state.rows.map((item) => <Row key={item.id} item={item} selected={item.id === state.selected} />)}</ul>
+    </main>;
+  }`, [{ click: '#pick' }, { click: '#tag' }], ['*1:a|2:b|', '1:a|*2:b|', '1:a|*2:b+c|']);
+
 rows('a row that shows itself, removed', `
   function Row({ item }) { return <li>{item.id}<ul>{item.kids.map((kid) => <Row key={kid.id} item={kid} />)}</ul></li>; }
   export function App() {

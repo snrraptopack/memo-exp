@@ -45,6 +45,17 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   readers. If it reads state, it re-runs when that state changes, running its
   cleanup first (roadmap).
 - An effect first runs after its owner's refs have mounted.
+- **The contract for outside DOM changes** (`docs-next/refs.md`, "What a library may change";
+  `../../wiki3/decisions.md`, 2026-12-06). Auwla owns the nodes it renders: rows are added,
+  removed and reordered by changing the data. Through a ref, code may read, measure, focus,
+  scroll and listen; an attribute, class or text Auwla also sets is overwritten at its next
+  update. Removing, replacing or moving single nodes Auwla made is unsupported: the page can be
+  left wrong. An element with no children in the JSX is a library's to fill (a chart, an editor):
+  Auwla never touches its children, its content moves with it when keyed rows reorder, and it goes
+  with the element. If a whole list container is moved while its region is torn down, by a
+  cleanup, a custom element's callback or code during an exit, Auwla still removes its own rows
+  and keeps nodes it does not own (`runtime/tests/leave.test.ts`). Moving live components between
+  parents is not promised.
 
 ## Inputs and outputs
 
@@ -53,7 +64,7 @@ Makes element refs reactive, so a user never needs a ref plus an effect
 
 ## Cases to test
 
-In `packages/compiler/tests/cases/refs.test.ts`: 19 reference comparisons,
+In `packages/compiler/tests/cases/refs.test.ts`: 21 reference comparisons,
 also run with optimizations disabled. They cover:
 
 - a ref used in a handler;
@@ -70,7 +81,10 @@ also run with optimizations disabled. They cover:
 - connected callback refs before the first effect and callback cleanup exactly once;
 - generic spread hosts, exported refs read by another module and imported-object
   member refs feeding a derivation;
-- DOM edits preserving imperative text and not rerunning an identity-only effect.
+- DOM edits preserving imperative text and not rerunning an identity-only effect;
+- a library filling an empty element, kept through updates around it and through
+  delivery (the server sends it empty), and keyed rows carrying such content when
+  they reorder.
 
 The old compiler fails the added case that logs ref identities to a module array
 inside an effect: mutating that array re-triggers the effect until the runtime's

@@ -153,7 +153,7 @@ The navigation waits for it, and the previous page stays on screen meanwhile.
 | `params` | Path parameters |
 | `query` | Query parameters |
 | `url` | The full URL |
-| `routeState` | An object kept between visits to this route |
+| `routeState` | Mutable, in-memory cache object for this route definition and loader in the current router |
 | `signal` | Aborted when the navigation is cancelled |
 | `request` | The request. Server only |
 | `state` | The server's per-request state. Server only |
@@ -163,6 +163,12 @@ The navigation waits for it, and the previous page stays on screen meanwhile.
 Reading `request`, `state`, `services` or `platform`, or importing from `#server/`,
 makes it run on the server. The function is moved out of the component, so it
 can't use the component's variables.
+
+Each time the router prepares the route, the loader can read and write the same
+`routeState` object. Use keys for the parameters or query values that affect the
+result. A new document gets a fresh router. SSR can seed the router with the
+prepared result and JSON-serializable `routeState` from the initial HTML.
+See [Caching data between visits](../routing.md#caching-data-between-visits).
 
 | It returns | Then |
 | --- | --- |

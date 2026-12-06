@@ -299,6 +299,47 @@ const post = $routed(async ({ params }) => {
 If your app has a server, a `$routed` function can run there instead and read
 cookies and request data. See [Server rendering](./server-rendering.md#loading-route-data-on-the-server).
 
+### Caching data between visits
+
+Use `routeState` to keep data from one visit for the next. When the router
+prepares the same route again, it runs the loader with the same mutable object.
+The loader decides whether to reuse an entry or fetch fresh data.
+
+```tsx
+import { loadPost } from './api';
+
+function PostPage() {
+  const post = $routed(async ({ params, routeState }) => {
+    const key = params.slug;
+    const cached = routeState[key] as Awaited<ReturnType<typeof loadPost>> | undefined;
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const loaded = await loadPost(key);
+    routeState[key] = loaded;
+    return loaded;
+  });
+
+  return <h1>post.title</h1>;
+}
+```
+
+For `/posts/:slug`, opening `/posts/first` saves the post under `first`. Opening
+`/posts/second` adds a separate entry. Returning to `/posts/first` reads the saved
+post and skips `loadPost`. The router keeps one object for each pair of route
+definition and `$routed` loader. Values such as `params.slug` and `query` are yours
+to include in the key. Include the relevant query values if they change the result.
+
+The cache lives in the browser router's memory while the current document is open.
+A new tab or a hard refresh starts with its own cache. The compiled route manifest
+contains route patterns and loader IDs. On a server-rendered page, the response's
+[hydration payload can seed the cache](./server-rendering.md#reusing-public-route-data).
+
+If data can go stale, store an expiry with the value and check it in the loader
+before reusing the entry. `reloadData()` runs the current page's loaders again
+with their existing `routeState` objects, so your cache-hit logic still applies.
+
 ## When a page can't show
 
 When there's nothing to show, a story that doesn't exist or a page the reader may

@@ -29,6 +29,7 @@ import type { Module } from '../core/syntax';
 import type { ComponentPlan, ModulePlan, MutationPlan, SharedOwnerPlan } from '../core/plan/model';
 import { alwaysPrimitive } from '../core/plan/template';
 import { importedDefinition } from '../core/resolve';
+import { holdsForeignValue } from '../features/handlers/foreign-values';
 import { effectFree } from './effects';
 import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
@@ -295,6 +296,9 @@ function lowered(module: Module, plans: readonly MutationPlan[], cache: Map<Node
   let changed = false;
   const next = plans.map((plan): MutationPlan => {
     if (plan.kind !== 'call' || plan.method !== undefined || !isProvenCall(module, plan.operation, cache)) return plan;
+    // Given a value foreign code made, the call stays observed: that value's own state may sit in a
+    // closure only a hidden read notifies (`features/handlers/foreign-values.ts`).
+    if (plan.targets.some((target) => holdsForeignValue(target.binding.binding))) return plan;
     changed = true;
     return { ...plan, method: { kind: 'read' } };
   });

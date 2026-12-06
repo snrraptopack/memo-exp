@@ -245,10 +245,24 @@ describe('graph assembly', () => {
     expect(node.writes[0]!.owner).toBe(node.owner);
     expect(node.writes[1]!.site.timing).toBe('later');
     expect(node.writes[1]!.owner.runner?.type).toBe('ArrowFunctionExpression');
-    expect(node.writes[2]!.site.path).toEqual([null]);
+    // A literal key names its property, as a read's does (`memberKey`, since `3b92329`).
+    expect(node.writes[2]!.site.path).toEqual(['0']);
     const logicalAssignment = node.writes[3]!.site.node;
     expect(is.AssignmentExpression(logicalAssignment) && logicalAssignment.operator).toBe('||=');
     expect(node.kind).toBe('Derived');
+  });
+
+  it('names a write\'s computed key only when it is a literal', () => {
+    const input = fixture({
+      './App.tsx': `
+        function App() {
+          let items = [];
+          let key = 'a';
+          register(() => { items[0] = 1; items['label'] = 2; items[key] = 3; items.list[1].done = true; });
+        }`,
+    });
+    const node = input.build().bindings.get(input.binding('items'))!;
+    expect(node.writes.map((edge) => edge.site.path)).toEqual([['0'], ['label'], [null], ['list', '1', 'done']]);
   });
 
   it('keeps class execution and factory closure writes attached to their owners', () => {

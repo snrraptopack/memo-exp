@@ -70,6 +70,7 @@ interface Optimization {
 | `route-regions.ts` (built) | A component's route region is one value slot, not a three-branch conditional (`routes.md`, "Files") |
 | `text-fusion.ts` (built) | Adjacent static text and read-only `{expression}` children share one text node, and expand into one slot per part if a part turns out to be an object at runtime |
 | `closed-lists.ts` (built) | Proves nothing but compiled code can reach a list's items, then skips rows that kept their item, stores without an alias lookup, and writes row text directly ("Closed lists" below) |
+| `owned-objects.ts` (built) | A store directly into an object only its own name reaches (`store.state = next`: a plain literal, never reassigned, exported, passed, stored or called as a method) walks no other root before its alias lookup (`ownedTarget`); `wiki3/decisions.md`, 2026-12-05. Tests: `owned-objects.test.ts`, `tests/cases/handlers.owned-objects.test.ts` |
 | `handler-reads.ts` (built) | Reads in an event handler are the plain variable: no computation is running there, so `trackRead` has nothing to tell. Nested functions that may be stored stay tracked |
 | `keyed-map.ts` | keyed `.map` over state reuses rows |
 | `array-ops.ts` | `push`, `splice`, `sort` update only the rows they touch |
@@ -200,17 +201,23 @@ it for each `receiver.name(…)` that would otherwise be observed:
 
 | Call | Emitted |
 | --- | --- |
-| A known read, with no callback or an inline one that edits no object | The call as written, with no observation |
+| A known read, with no callback, an inline one that edits no object, or an inline compiled one, which reports its own edits (`handlers.md`, "Self-reporting calls") | The call as written, with no observation |
 | `map` shown by a row list, or with reusable rows | `list.map(receiver)` or `mapRows(receiver, cache, callback)` |
 | `Array.from(items, row)`, likewise (`mapping-calls.ts`; lowered from the host-global path, not a method fact) | `list.from(items)` or `fromRows(items, cache, callback)` |
 | A known edit (`push`, `splice`, `sort`, …) | `editArray(receiver, "push", [args], notify)`: the native call, then the root is reported |
-| A callback that can edit, a named callback, an unknown name | The general `observeMutation` (`handlers.md`) |
+| A known edit of an array literal (`[...items].sort(f)`) | The call as written: the literal is a new array each time, so no name's data changes, whatever its elements read |
+| A named callback, an async or generator callback, one in server-only code, an unknown name | The general `observeMutation` (`handlers.md`) |
 
 `editArray` reports only an actual change: `push`, `pop`, `shift` and `unshift`
 change an array exactly when its length changes, and the others compare a shallow
 copy, which their own O(n) work already costs. `[].pop()` re-runs nothing (source
 generator seed 600622771 pins this). A receiver that is not an array has its own
 method and is always reported, so `stack.push(x)` on a custom class still updates.
+
+An array literal's edit was once planned as an edit of the names its elements read. In a
+render, `[...items].sort(f)` then reported `items` while the render ran: the copy is sorted
+anew each time, so it always changed, and inside a `Group` the component rendered without end.
+The source generator found it (seed 7, run 138), and `handlers.fresh-receivers.test.ts` pins it.
 
 `effects.ts` judges callbacks: a callback is effect-free when it stores nothing
 outside its own locals, deletes nothing and does not suspend. Calls are allowed
@@ -223,8 +230,10 @@ it reads can change and it reads only `STABLE_GLOBALS` (`pureOwnFunction`,
 
 Observation asks a narrower question: can this call edit an object? So it also accepts
 writes to plain names (`nameWrites`): `items.forEach((i) => { total += i.price; })`
-stores a number, edits no object, and that write reports itself. `row.n = 2`,
-`[row.n] = [2]`, `delete row.n` and a call it cannot judge stay observed. Row reuse and
+stores a number, edits no object, and that write reports itself. Since 2026-12-05
+(`wiki3/plan.md`, step 1) `row.n = 2`, `[row.n] = [2]` and `delete row.n` in an inline
+callback report themselves too, through the barriers, and a call it cannot judge is observed
+inside the callback; the method call is then plain (`callbacksAccountedFor`). Row reuse and
 "does this call build its value?" keep the strict question, because skipping or
 replaying such a callback would lose the write. Cases:
 `tests/cases/handlers.unchanged.test.ts`, "a callback writing a name".
@@ -248,7 +257,9 @@ and no item or array of items reaches anything unproven. The proof follows value
 `#kindOf` says what an expression produces (`scalar`, `item`, `fresh` or `view`),
 and `#use` follows where a value goes, through every reference of every alias, into
 the program's own functions and across modules. A use it does not know rejects the
-list, which then takes the general path.
+list, which then takes the general path. So does a list that may hold what foreign code
+made or had stored into it (`handlers/foreign-values.ts`, `holdsForeignValue`), checked
+before the proof starts: that code may hold its items too.
 
 A row list over the root is the one use that hands the items to rows. Both spellings
 of it count (`#rowsOver`, through `mappingCall` in `mapping-calls.ts`):
@@ -450,10 +461,12 @@ since. So an edit during the update, for example by a child's setup, still takes
 the full path.
 
 Component state and props read inside a callback are already emitted as tracked
-reads (`ComponentPlan.trackedReads`, `trackRead(() => version, …)`). Row reuse
-accepts exactly those reads. `keyed-comparisons.ts` also keys
-`x === e` at such a read: the emitter in `core/emit/dom.ts` writes
-`trackEquals(x, e, () => x, () => version, key)`. A selection then rebuilds only
+reads (`ComponentPlan.trackedReads`, `trackRead(readVersion, …)`, with one
+`const _readVersion = () => version` per binding, so a read in a row makes no
+closure per row per pass and the runtime's same-reader check matches; step 4b,
+`wiki3/plan.md`). Row reuse accepts exactly those reads. `keyed-comparisons.ts`
+also keys `x === e` at such a read: the emitter in `core/emit/dom.ts` writes
+`trackEquals(x, e, () => x, readVersion, key)`. A selection then rebuilds only
 the rows whose comparison flips. The site still re-runs on the version change
 and checks each row on this general reuse path. Compiled row lists additionally
 route eligible selection changes without re-running `map` (below).
@@ -548,7 +561,10 @@ A row can also be `<Row key={…} a={…} />` for a **leaf component**: a
 module-level declaration, never reassigned, with at most one parameter, either a
 plain name or a plain destructuring of it (`{ item, active: on }`), no setup
 statements, local state, derivations, writes, edits, takeovers or refs, and one
-element root. Its instance does nothing but show its props, so
+element root. A call the method facts lowered to a plain read is not an edit
+(`String(props.item.id)`, `props.tags.join('+')`; since 2026-12-05, `wiki3/decisions.md`), but
+a mapping call that renders rows is: a leaf has no list of its own. Its instance does nothing
+but show its props, so
 `RowComponents` (`core/emit/row-list.ts`) compiles its template once more at
 module level as `function _Row_row(props, owner)`, where its names resolve as
 written.

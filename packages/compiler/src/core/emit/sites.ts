@@ -13,6 +13,7 @@ import { emitNodes } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
+import { holdsForeignValue } from '../../features/handlers/foreign-values';
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -83,6 +84,7 @@ export function emitSites(
   const dispose: Statement[] = [];
   let owner = context.owner;
   let group: SiteGroup | null = null;
+  let shownWatch: string | null = null;
   const slotOwner = (): string => {
     if (owner === undefined) {
       owner = names.fresh('_slotOwner');
@@ -257,7 +259,16 @@ export function emitSites(
       const version = versions.get(binding);
       if (version !== undefined && inputs.has(version)) whileShown.add(version);
     }
-    const updates = !rowLiteral && (inputs.size > 0 || computation !== null || replays);
+    // A site reading a value foreign code made reads state no snapshot sees, so it runs on each
+    // update of its owner, which updates after any call that may change that state
+    // (`runtime`, `watchShown`; `handlers/foreign-values.ts`).
+    const opaque = !replays && !rowLiteral && batch !== null && bindings.some((binding) => holdsForeignValue(binding.binding));
+    if (opaque && shownWatch === null) {
+      shownWatch = names.fresh('_unwatchShown');
+      mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
+      dispose.push(statement('$$watch();', { watch: shownWatch }));
+    }
+    const updates = !rowLiteral && (inputs.size > 0 || computation !== null || replays || opaque);
     const eventBatch = batch === null ? buildExpression('null') : buildExpression(batch);
     if (site.kind === 'event' && used && rowLiteral && batch !== null) {
       mount.push(statement('$$runtime.setRowListener($$node, $$event, $$expression, $$batch);', {
@@ -408,7 +419,7 @@ export function emitSites(
     // Consecutive sites with the same inputs share one version check. The first
     // site's snapshot is the earliest, so a write while a later one mounts still
     // re-runs the whole group.
-    const groupKey = computation === null && !replays && !routed && inputs.size > 0 && whileShown.size === 0
+    const groupKey = computation === null && !replays && !opaque && !routed && inputs.size > 0 && whileShown.size === 0
       ? [...inputs].sort().join() : null;
     const open: SiteGroup | null = group;
     const joined: SiteGroup | null = groupKey !== null && open?.key === groupKey ? open : null;
@@ -461,7 +472,7 @@ export function emitSites(
         conditions.push(`${computation}.changed()`);
       }
       if (routed) conditions.push(`${rowList.list}.changed()`);
-      if (replays) {
+      if (replays || opaque) {
         update.push(...body);
       } else {
         update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));

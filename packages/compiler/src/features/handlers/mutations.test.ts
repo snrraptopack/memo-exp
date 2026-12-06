@@ -50,8 +50,11 @@ it("marks the reads holding a package's value, here or through an import, and no
     './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   });
   const app = output['./App.tsx']!;
-  expect(app).toMatch(/observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\]\)\.finish\(store\.setState/);
-  expect(app).toMatch(/observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\]\)\.finish\(alias\.setState/);
+  // A call on a package's value also says it runs foreign code (`, 2`: it hands over what it names).
+  // The runtime makes that call once its arguments are evaluated, and starts the observation there
+  // (`foreign-crossings.ts`, `callHanded`).
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
   expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
 });
 
@@ -70,6 +73,21 @@ async function compile(body: string, handlers: string) {
   const root = module.App('mutations', null) as HTMLElement;
   return { root, module };
 }
+
+it('keeps the receiver of a parenthesized optional method foreign code is handed through', async () => {
+  // `(sdk?.methods.send)(…)` calls `send` on `sdk.methods` when the chain does not stop, and when
+  // it stops still evaluates the arguments before failing: the call stays the program's own, its
+  // arguments registered once evaluated (`foreign-crossings.ts`, `mayShortCircuit`). The case
+  // harness's reference drops this receiver, so it is checked here.
+  const { root } = await compile(`const item = { count: 0 };
+    const sdk = new Function('return { methods: { tag: 7, send(value) { return this.tag; } } };')();
+    const none = new Function('return null;')();`,
+    `let reached = 0;
+     try { (none?.methods.send)(reached++); } catch { }
+     item.count = (sdk?.methods.send)(item) + reached;`);
+  root.querySelector('button')!.click();
+  expect(root.querySelector('p')!.textContent).toBe('8:-');
+});
 
 it('does not make an effect depend on state it only edits', async () => {
   // The effect pushes to `log` through a helper; a click elsewhere pushes again. Reading `log` to

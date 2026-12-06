@@ -5,10 +5,11 @@
  * keys `compileModules` takes. The host turns those paths into text. A bundler plugin gives a
  * host backed by its own resolver and file cache; `fileSystemHost` reads a folder on disk.
  */
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, relative, sep } from 'node:path';
 import { nativePackageResolver } from './packages/native';
+import { isDirectory, isFile } from './paths';
 
 export interface ProjectHost {
   /** The text of the file at a project path, or undefined when there is none. */
@@ -49,13 +50,13 @@ export function fileSystemHost(root: string): ProjectHost {
     },
     readFile(path) {
       const file = join(root, path);
-      // A missing file, or a folder, is "no such module", which the probing rule expects.
-      const stats = statSync(file, { throwIfNoEntry: false });
-      return stats?.isFile() === true ? readFileSync(file, 'utf8') : undefined;
+      // A missing file, a folder, or a path through a file (`logo.svg/index.ts`) is "no such
+      // module", which the probing rule expects.
+      return isFile(file) ? readFileSync(file, 'utf8') : undefined;
     },
     list(folder) {
       const directory = join(root, folder);
-      if (statSync(directory, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
+      if (!isDirectory(directory)) return [];
       return readdirSync(directory, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => projectPath(root, join(entry.parentPath, entry.name)))

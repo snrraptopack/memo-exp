@@ -13,6 +13,8 @@ import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
+import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
+import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
 import { emitSites } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
@@ -81,6 +83,18 @@ function writeOperations(plan: ModulePlan): Node[] {
   ];
 }
 
+/**
+ * Calls an observation takes over (`mutations.ts`): it copies the call itself, and wraps what
+ * crosses there (`observedCrossing`), so no wrapper of the module's goes on it. Not a known
+ * method's call, nor a compiled one, which the observation does not copy that way.
+ */
+function observedCalls(plan: ModulePlan): Set<Node> {
+  const owners = [...plan.components.values(), ...plan.sharedOwners];
+  return new Set([...owners.flatMap((owner) => [...owner.mutations, ...owner.replayMutations]), ...plan.importedMutations ?? []]
+    .filter((mutation) => mutation.kind === 'call' && mutation.method === undefined && mutation.compiled !== true)
+    .map((mutation) => mutation.operation));
+}
+
 /** Preserve module syntax and exports, replacing planned functions on a fresh tree. */
 export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeSplits: readonly RouteSplitRead[] = []): Node {
   const module = plan.module.module;
@@ -97,7 +111,16 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const serverState = options.routedEnvironment === 'server' ? plan.requestOwned : undefined;
   // A value taken once reads through the runtime, untracked (`features/state/snapshot.ts`).
   const snapshots = snapshotCalls(module).length > 0;
-  const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText;
+  // What the module's package imports and unhosted globals hold is foreign code's: the runtime
+  // compares it at each boundary (`foreign-values.ts`, `watchedSources`). Not on the server, where
+  // a render runs once, nor in server-only code.
+  const watched = options.routedEnvironment === 'server' || plan.serverOnly === true || !inForeignProgram(module)
+    ? null : watchedSources(module);
+  const watches = watched !== null && (watched.imports.length > 0 || watched.globals.length > 0);
+  // Where values cross to and from foreign code (`foreign-crossings.ts`).
+  const crossings = watched === null ? [] : planForeignCrossings(module, observedCalls(plan));
+  const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText
+    || watches || crossings.length > 0;
   if (!usesRuntime && !readsImportedState(plan)) {
     return copy(module.program);
   }
@@ -143,12 +166,26 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(access.node, expression(template, { runtime, name, value: access.node }));
   }
   if (plan.globals.codeFromText) hoisted.push(statement('$$runtime.noteCodeFromText();', { runtime }));
+  if (watches) {
+    // Read again at each check: a package's `let` export, or a global a script defines later. A
+    // global is read without running its getter (`globalData`), and by its own name only where
+    // the module reads it so, which nothing in the module shadows (`WatchedGlobal`).
+    const read = [
+      ...watched.imports.map((binding) => binding.name),
+      ...watched.globals.map(({ name, bare }) => bare
+        ? `${runtime}.globalData(${JSON.stringify(name)}, () => typeof ${name} === "undefined" ? void 0 : ${name})`
+        : `${runtime}.globalData(${JSON.stringify(name)})`),
+    ];
+    hoisted.push(statement(`$$runtime.watchForeign(() => [${read.join(', ')}]);`, { runtime }));
+  }
   // A function that writes state and is handed to other code commits as it returns. Registered
   // before any component is composed, so every copy of the function gets it. A component's body,
   // and the body of a function holding its own state (`emitShared` completes its returns), are
   // composed by their own emitters.
   const composed = new Set<Node>([...plan.components.keys(), ...plan.sharedOwners.flatMap((owner) => owner.fn ?? [])]);
   emitCallbackBoundaries(planCallbackBoundaries(module, writeOperations(plan), composed), names, runtime, replacements);
+  const trailing: Statement[] = [];
+  for (const crossing of crossings) crossing({ runtime, names, replacements, trailing });
   for (const reference of module.references) {
     if (reference.isWrite || reference.inTypePosition) {
       continue;
@@ -274,6 +311,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     insertion++;
   }
   output.body.splice(insertion, 0, ...hoisted);
+  output.body.push(...trailing as typeof output.body);
   // The `try` and `await` boundaries call the runtime, so they follow `guardsWrites` exactly as
   // the import does. Server-only code that renders nothing gets neither, even when it reads
   // shared state, which still brings it here for its readers with no runtime import at all.
@@ -363,6 +401,18 @@ function emitComponent(
   }) : undefined;
   const takeovers = emitTakeovers(plan.takeovers, state.versions, names, runtime, scope, batch!, new Map(), readiness.taken, beforeAssignment);
   const trackKeys = new Map<import('../graph').BindingNode, string>();
+  // One function per binding gives its version: a read in a row runs once per row, so an inline
+  // `() => version` there was a closure made per row per pass, and the runtime's same-reader check
+  // (`trackRead`, `existing.read === version`) never matched it (step 4b, `wiki3/plan.md`).
+  const trackVersions = new Map<import('../graph').BindingNode, string>();
+  const versionOf = (binding: import('../graph').BindingNode): string => {
+    let reader = trackVersions.get(binding);
+    if (reader === undefined) {
+      reader = names.fresh('_readVersion');
+      trackVersions.set(binding, reader);
+    }
+    return reader;
+  };
   const readonly = new Map([
     ...external,
     ...props.replacements,
@@ -372,9 +422,9 @@ function emitComponent(
   for (const read of plan.trackedReads) {
     const key = trackKeys.get(read.binding) ?? names.fresh('_readKey');
     trackKeys.set(read.binding, key);
-    readonly.set(read.node, expression('$$runtime.trackRead(() => $$version, $$binding, $$key)', {
+    readonly.set(read.node, expression('$$runtime.trackRead($$version, $$binding, $$key)', {
       runtime,
-      version: state.versions.get(read.binding)!,
+      version: versionOf(read.binding),
       binding: copy(read.node, readonly),
       key,
     }));
@@ -383,8 +433,8 @@ function emitComponent(
   // `x` is read first, then `e`, as written (`optimize/keyed-comparisons.ts`).
   for (const [node, binding] of plan.keyedComparisons ?? []) {
     if (!is.BinaryExpression(node)) continue;
-    const equals = expression('$$runtime.trackEquals($$binding, $$other, () => $$binding, () => $$version, $$key)', {
-      runtime, binding: binding.binding.name, other: node.right, version: state.versions.get(binding)!,
+    const equals = expression('$$runtime.trackEquals($$binding, $$other, () => $$binding, $$version, $$key)', {
+      runtime, binding: binding.binding.name, other: node.right, version: versionOf(binding),
       key: trackKeys.get(binding)!,
     });
     readonly.set(node, node.operator === '!==' ? expression('!$$equals', { equals }) : equals);
@@ -436,6 +486,9 @@ function emitComponent(
     ...reached.map((flag) => statement('let $$flag = false;', { flag })),
     ...state.declarations,
     ...[...trackKeys.values()].map((key) => statement('const $$key = {};', { key })),
+    ...[...trackVersions].map(([binding, reader]) => statement('const $$reader = () => $$version;', {
+      reader, version: state.versions.get(binding)!,
+    })),
     ...takeovers.declarations,
     ...readiness.storage,
     ...mutations.declarations,

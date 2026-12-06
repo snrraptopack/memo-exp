@@ -141,8 +141,7 @@ import { reloadData } from '@auwla/data';
 reloadData(): void
 ```
 
-Call it after signing in or out. Everything on the page loads again as the person
-signed in now:
+Call it after signing in or out to reload data for the current user.
 
 - Every read on screen, live ones included, drops its data and shows its loading
   state until the new answer arrives. Nothing shows the previous person's data
@@ -151,6 +150,9 @@ signed in now:
 - The page shown prepares its `$routed` data again and is built anew at the same
   URL, so state in it, such as a half-typed form, starts over. What's outside every
   route, like a header above them, keeps its state but loads its data again.
+- A `$routed` loader still receives its existing `routeState` object. If it caches
+  data that depends on the signed-in user, make a change of user a cache miss.
+  See [Caching data between visits](../routing.md#caching-data-between-visits).
 
 ## `RequestError`
 

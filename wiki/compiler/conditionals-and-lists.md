@@ -211,6 +211,24 @@ server either.
   `render-value.ts` (`clear`). Until some element has had `leave`, `removeNode` is one flag check and
   `removeChild`, so pages without it pay nothing; a row list that would clear its parent in one call
   (`replaceChildren`) takes the per-row path only when a removed row stays to leave.
+- A region that removes nodes first disposes what they hold inside `disposeBeforeRemoving`, and a
+  region inside one of them (`removedWithEnclosing`) takes its own nodes out only after the
+  enclosing region has removed its nodes (`removeUnlessEnclosed`), or after they have left when
+  they stay to leave. A branch holding a list of a thousand rows was cleared row by row while still
+  on the page, then removed again as a whole; the application benchmark's `navigate` costs 11 to
+  19 % less without that (`wiki3/measurements.md`). By the time the list clears, it is usually out
+  of the page and clears its parent in one call, which measures the same as not clearing it at
+  all. That call is made only when, at that moment, the parent holds exactly the rows being
+  removed and the anchor last: a cleanup can have moved a row out or put a node the list does not
+  own in its place, which one call would delete (a review of `ab37edf4`); otherwise the rows go
+  one by one. It always clears, though: whether it could be skipped depended on where code run meanwhile
+  had moved it (a row's ref cleanup, a later sibling's, a custom element's `disconnectedCallback`
+  during the removal or another region's, an author's code during an exit), and four reviews
+  (`a12c9402`, `4027dee3`, `1868042f`, `23bab886`) each found one more such moment that left
+  disposed rows visible. Inside an element that stays to leave, the content stays with it until it
+  has left. Each waiting removal runs once; one that throws does not stop the others, and the
+  errors are thrown together, the cleanup's own first. Roots are looked up in a map, made only
+  when a nested region asks; rows with nothing to dispose clear without one.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

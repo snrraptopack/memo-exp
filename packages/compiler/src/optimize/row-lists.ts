@@ -203,8 +203,13 @@ function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: M
   // (`core/emit/row-list.ts`). Nothing may edit them while the row renders.
   const inHandler = (operation: Node) => [...module.ancestors(operation)]
     .some((ancestor) => ancestor !== fn && is.Function(ancestor) && ancestor.start >= fn.start && ancestor.end <= fn.end);
-  const handlerEdits = plan.mutations.every((mutation) => inHandler(mutation.operation)
-    && mutation.targets.every((target) => target.binding.kind === 'Prop' && plan.state.includes(target.binding)));
+  // A call the method facts lowered to a plain read (`String(props.ticket.id)`, `props.tags.join(',')`)
+  // edits nothing it is given, wherever it runs (`methods.ts`, which runs before this pass). Not a
+  // mapping call that renders rows: a leaf has one element and no list of its own.
+  const plainRead = (mutation: MutationPlan) => mutation.method?.kind === 'read'
+    && mutation.method.rowReuse === undefined && mutation.method.rowList !== true;
+  const handlerEdits = plan.mutations.every((mutation) => plainRead(mutation) || (inHandler(mutation.operation)
+    && mutation.targets.every((target) => target.binding.kind === 'Prop' && plan.state.includes(target.binding))));
   const idle = plan.setup.length === 0 && plan.deferred.size === 0 && plan.memos.length === 0
     && plan.writes.length === 0 && plan.replayWrites.length === 0 && handlerEdits
     && plan.replayMutations.length === 0 && plan.takeovers.length === 0 && plan.readonlyBindings.length === 0

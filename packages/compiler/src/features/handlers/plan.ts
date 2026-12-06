@@ -12,6 +12,7 @@ import { frameworkPackage, isValueImport } from '../../core/resolve/exports';
 import { editedUseOfResult } from '../../optimize/aliased-results';
 import { callOnlyReads } from '../../optimize/effects';
 import { methodFact } from '../../optimize/method-facts';
+import { reportsThroughParameters } from './compiled-calls';
 
 export function planReadonlyBindings(bindings: readonly BindingNode[]): readonly BindingNode[] {
   return bindings.filter((target) => {
@@ -121,9 +122,10 @@ function isFreshLocal(binding: Binding): boolean {
  * names are not state, but what they hold can be: such an edit reports through the
  * alias index, which finds the state holding the object, as an imported value's does.
  *
- * Not included: a value the function just allocated, which nothing else holds yet;
- * a plain function's parameter, whose caller observes the call; and a handler's own
- * parameter, the event.
+ * A function's parameters are included, so that compiled code reports what it edits
+ * through them and its callers need no snapshot (`compiled-calls.ts`, `wiki3/plan.md`
+ * step 1). Not included: a value the function just allocated, which nothing else holds
+ * yet; and an event listener's parameter, the event.
  */
 function aliasBindings(graph: SemanticGraph, entry: ResolvedModule, tracked: ReadonlySet<BindingNode>): readonly BindingNode[] {
   const module = entry.module;
@@ -136,7 +138,11 @@ function aliasBindings(graph: SemanticGraph, entry: ResolvedModule, tracked: Rea
 
     const name = binding.declarations[0];
     const parent = name === undefined ? null : module.parentOf(patternRoot(module, name));
-    if (is.VariableDeclarator(parent) || (is.Function(parent) && containsJsx(parent))) aliases.push(node);
+    if (is.VariableDeclarator(parent)) {
+      aliases.push(node);
+    } else if (parent !== null && is.Function(parent) && (containsJsx(parent) || reportsThroughParameters(module, parent))) {
+      aliases.push(node);
+    }
   }
   return aliases;
 }

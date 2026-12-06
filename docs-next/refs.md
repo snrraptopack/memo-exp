@@ -212,6 +212,43 @@ Reopening creates a new element and a new observer. Use a variable ref when
 other code needs to read the element. Use a callback ref when the setup and
 cleanup belong to that element itself.
 
+## What a library may change
+
+Auwla owns the elements it renders. To add, remove or reorder rows, change
+the data; Auwla moves the elements. Through a ref you may read and measure an
+element, focus it, scroll to it and listen to its events. If you change an
+attribute, a class or some text that Auwla also sets, Auwla puts its own value
+back the next time it updates it.
+
+Don't remove, replace or move single elements Auwla made. Auwla doesn't
+expect it, and the page can end up wrong.
+
+To hand part of the page to a library, give it an element with nothing inside
+it in your markup:
+
+```auwla
+import { createChart } from 'some-chart-library';
+
+export function SalesChart({ points }) {
+  function mountChart(element: HTMLDivElement) {
+    const chart = createChart(element, points);
+    return () => chart.destroy();
+  }
+
+  return <div class="chart" ref=mountChart />;
+}
+```
+
+Auwla never touches what the library puts inside that element. The content
+moves with the element when keyed rows are reordered, and it goes away with
+the element, so clean up in the ref's cleanup. A page rendered on the server
+sends the element empty, and the library fills it in the browser.
+
+If a whole list's container is moved somewhere else while Auwla is removing
+it, Auwla still removes its own rows and leaves anything else in the
+container alone. Moving parts of the page that are still showing from one
+parent to another isn't supported.
+
 ## Passing a ref to a component
 
 A component can take `ref` as a prop and put it on one of its elements:

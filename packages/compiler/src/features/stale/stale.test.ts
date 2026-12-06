@@ -75,6 +75,7 @@ async function mountApp(app: string): Promise<HTMLElement> {
     let kept = null;
     export function keep(value) { kept = value; }
     export function editKept() { kept[0].done = true; }
+    export function editLater() { setTimeout(() => { kept[0].done = true; }, 0); }
   `);
   setScheduler((run) => run());
   const module = await import(pathToFileURL(join(directory, 'App.tsx')).href);
@@ -89,7 +90,9 @@ function checksDone(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 1500));
 }
 
-it('reports a derived value an unseen edit left out of date', async () => {
+// Uncompiled code that keeps the rows and edits them while a handler calls it is seen: the data
+// handed to foreign code is compared around each foreign call (`handlers/foreign-values.ts`).
+it('shows an edit uncompiled code makes, during a call, to data it kept', async () => {
   const host = await mountApp(`
     import { mount } from '@auwla/runtime/testing';
     import { keep, editKept } from './outside.js';
@@ -99,6 +102,29 @@ it('reports a derived value an unseen edit left out of date', async () => {
       keep(rows);
       const open = rows.filter((row) => !row.done);
       return <main><button onClick={() => { editKept(); clicks++; }}>{clicks}</button><p>{open.length}</p></main>;
+    }
+    export function start(host) { return mount(host, App); }
+  `);
+
+  host.querySelector('button')!.click();
+  expect(host.querySelector('p')!.textContent).toBe('1');
+  await checksDone();
+  expect(warnings).toHaveLength(0);
+  host.remove();
+});
+
+// One it makes later on its own, with no compiled code running, is out of every observation's
+// reach: the check reports the value it left out of date.
+it('reports a derived value an unseen edit left out of date', async () => {
+  const host = await mountApp(`
+    import { mount } from '@auwla/runtime/testing';
+    import { keep, editLater } from './outside.js';
+    export function App() {
+      const rows = [{ id: 1, done: false }, { id: 2, done: false }];
+      let clicks = 0;
+      keep(rows);
+      const open = rows.filter((row) => !row.done);
+      return <main><button onClick={() => { editLater(); clicks++; }}>{clicks}</button><p>{open.length}</p></main>;
     }
     export function start(host) { return mount(host, App); }
   `);

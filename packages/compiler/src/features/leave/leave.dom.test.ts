@@ -145,3 +145,38 @@ it.each(modes)('takes leave from a spread too ($mode)', async ({ optimize }) => 
   await settle();
   expect(host.querySelector('p')).toBeNull();
 });
+
+// Two reviews of `a12c9402`: nodes inside a closing branch leave with it, unless a cleanup of the
+// branch moves them out first, a later sibling's included. The case harness's reference renderer
+// keeps the moved rows, so the compiled app is checked here.
+it.each(modes)('removes the rows when a later sibling ref cleanup moves their list out of the closing branch ($mode)', async ({ optimize }) => {
+  const { host } = await mount(`
+    function List() {
+      const items = ['a', 'b'];
+      return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+    }
+    function Toolbar() {
+      function moveList(node) {
+        return () => {
+          const list = node.closest('section')?.querySelector('ul');
+          if (list) document.querySelector('#parking').append(list);
+        };
+      }
+      return <div ref={moveList} />;
+    }
+    export function App() {
+      let show = true;
+      return <main>
+        <aside id="parking"></aside>
+        {show && <section><List /><Toolbar /></section>}
+        <button onClick={() => show = false}>close</button>
+      </main>;
+    }
+  `, optimize);
+  expect(host.querySelectorAll('li')).toHaveLength(2);
+  click(host, 'button');
+  await settle();
+  expect(host.querySelector('section')).toBeNull();
+  expect(host.querySelector('#parking ul')).not.toBeNull();
+  expect(host.querySelectorAll('li')).toHaveLength(0);
+});

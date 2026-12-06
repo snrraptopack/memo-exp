@@ -8,9 +8,10 @@
  * is, optionally through `satisfies`/`as`, or a `const` holding one.
  */
 import { join, relative, resolve, sep } from 'node:path';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import { parse } from 'yuku';
 import { CompileError, type Explanation } from '../../core/diagnostics';
+import { isDirectory, isFile } from '../paths';
 
 export interface LibraryConfig {
   /** The file exporting the public API: the package's `.` import. */
@@ -137,7 +138,7 @@ export function publicEntries(directory: string, config: LibraryConfig, configFi
 
   for (const folder of config.subpaths ?? []) {
     const base = resolve(directory, folder);
-    if (statSync(base, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    if (!isDirectory(base)) {
       fail(configMistake(
         `The \`subpaths\` folder '${folder}' doesn't exist`,
         'Each source file in a `subpaths` folder becomes an import of its own, so the folder has to be there.',
@@ -160,7 +161,7 @@ type Node = { readonly type: string; readonly [field: string]: unknown };
 const SOURCE_EXTENSION = /\.(?:ts|tsx|js|jsx|tsrx)$/;
 
 function isSourceFile(file: string): boolean {
-  return SOURCE_EXTENSION.test(file) && !file.endsWith('.d.ts') && statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+  return SOURCE_EXTENSION.test(file) && !file.endsWith('.d.ts') && isFile(file);
 }
 
 /** Every source file under a folder, sorted, leaving out `node_modules` and `.git`. */

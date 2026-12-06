@@ -28,6 +28,7 @@ describe('a handed-out callback keeps what other features put in its body', () =
       expect(declared).toBeGreaterThan(-1);
       expect(output.indexOf(name)).toBe(declared + 'const '.length);
     }
-    expect(output).toContain('enterCallback()');
+    // Foreign code calls it, so the boundary also takes what that code passes (`foreign-values.ts`).
+    expect(output).toContain('enterCallback(state, read)');
   });
 });

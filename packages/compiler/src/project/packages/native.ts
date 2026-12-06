@@ -16,10 +16,11 @@
  * package two packages share through one hoisted copy is one. An ordinary package is never
  * followed, because the project never reads its files.
  */
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { publicEntries, readLibraryConfig, type PublicEntry } from './library-config';
+import { isFile } from '../paths';
 
 /** A dependency found from some folder: what kind of package it is, and its public imports. */
 interface FoundPackage {
@@ -170,7 +171,7 @@ function exportedEntries(directory: string, manifest: PackageManifest): Map<stri
     const file = exportTarget(target);
     if (file === undefined) return;
     const absolute = resolve(directory, file);
-    if (statSync(absolute, { throwIfNoEntry: false })?.isFile() === true) {
+    if (isFile(absolute)) {
       entries.set(path, realpathSync.native(absolute));
     }
   }

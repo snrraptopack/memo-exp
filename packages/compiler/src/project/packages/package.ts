@@ -10,11 +10,12 @@
  * `packageLibrary` is the whole command; the command line (`cli.ts package`) and the old Vite
  * plugin's `auwla package` both call it.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { compileModules } from '../../pipeline';
 import { importSpecifiers } from '../collect';
+import { isFile } from '../paths';
 import { emitDeclarations } from './declarations';
 import type { Explanation } from '../../core/diagnostics';
 import { configMistake, libraryError, publicEntries, readLibraryConfig, type LibraryConfig, type PublicEntry } from './library-config';
@@ -397,7 +398,7 @@ function localFile(importer: string, specifier: string): string | null {
   const candidates = ['', ...EXTENSIONS, ...EXTENSIONS.map((extension) => `/index${extension}`)].map((suffix) => base + suffix);
   const dot = base.lastIndexOf('.');
   for (const source of OUTPUT_SOURCES[base.slice(dot)] ?? []) candidates.push(base.slice(0, dot) + source);
-  const found = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile() === true);
+  const found = candidates.find(isFile);
   return found === undefined ? null : realpathSync.native(found);
 }
 

@@ -22,7 +22,7 @@ import { buildInScope, reserveCreationScope } from './adoption';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
-import { leaveInUse, removeNode, staysToLeave } from './leave';
+import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {
@@ -222,6 +222,16 @@ export function createRowList(
    * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
    * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
    */
+  /**
+   * A row's disposal, then its node's removal (`remove`; none when an enclosing region removes it):
+   * what the row holds leaves with it.
+   */
+  function disposeRow(row: Row, remove?: () => void): void {
+    const dispose = row.entry.dispose;
+    if (dispose !== undefined) disposeBeforeRemoving([row.entry.node], () => dispose.call(row.entry), remove);
+    else remove?.();
+  }
+
   function detach(row: Row): void {
     const node = row.entry.node;
     const parent = node.parentNode;
@@ -229,29 +239,54 @@ export function createRowList(
   }
 
   /**
+   * Whether the anchor's parent holds exactly `removed` and the anchor, last, so one call clears
+   * it. Checked when the clear happens: code run since (a cleanup, a sibling's `ref` cleanup) can
+   * have moved a row out or put a node the list does not own in its place (a review of
+   * `ab37edf4`). A row staying to leave would be cut short.
+   */
+  function holdsOnly(removed: readonly Row[], remaining: number): boolean {
+    const parent = anchor.parentNode;
+    if (remaining !== 0 || parent === null || parent.lastChild !== anchor
+      || parent.childNodes.length !== removed.length + 1) return false;
+    for (const row of removed) {
+      if (row.entry.node.parentNode !== parent) return false;
+      if (leaveInUse() && staysToLeave(row.entry.node)) return false;
+    }
+    return true;
+  }
+
+  /** Take `removed` out: in one call when the parent holds only them, otherwise one by one. */
+  function takeOut(removed: readonly Row[], remaining: number): void {
+    if (holdsOnly(removed, remaining)) (anchor.parentNode as ParentNode).replaceChildren(anchor);
+    else for (const row of removed) detach(row);
+  }
+
+  /**
    * Dispose and detach `removed` in the given order. With no row left, a parent
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
-    const parent = anchor.parentNode;
-    const whole = (): boolean => remaining === 0 && parent !== null && parent.lastChild === anchor
-      && parent.childNodes.length === removed.length + 1;
-    // Clearing the parent in one call would cut short a row leaving with `leave`.
-    const leaves = leaveInUse() && removed.some((row) => staysToLeave(row.entry.node));
-    if (leaves || !whole() || !removed.every((row) => row.entry.node.parentNode === parent)) {
-      for (const row of removed) {
-        row.entry.dispose?.();
-        detach(row);
-      }
+    // Inside a node an enclosing region removes, the rows go after that node has gone, by then
+    // usually off the page (`removeUnlessEnclosed`).
+    if (removedWithEnclosing(anchor)) {
+      for (const row of removed) disposeRow(row);
+      removeUnlessEnclosed(anchor, () => takeOut(removed, remaining));
       return;
     }
-    for (const row of removed) row.entry.dispose?.();
-    // A disposal can move nodes; then the rows leave one by one.
-    if (whole()) {
-      (parent as ParentNode).replaceChildren(anchor);
-    } else {
-      for (const row of removed) detach(row);
+    if (!holdsOnly(removed, remaining)) {
+      for (const row of removed) disposeRow(row, () => detach(row));
+      return;
     }
+    // Rows with nothing to dispose hold no region and run no code: no frame, and the check just
+    // made still holds.
+    if (!removed.some((row) => row.entry.dispose !== undefined)) {
+      (anchor.parentNode as ParentNode).replaceChildren(anchor);
+      return;
+    }
+    // A disposal can move nodes: `takeOut` checks again.
+    disposeBeforeRemoving(removed.map((row) => row.entry.node), () => {
+      for (const row of removed) row.entry.dispose?.call(row.entry);
+    }, () => takeOut(removed, remaining));
   }
 
   /**
@@ -292,8 +327,7 @@ export function createRowList(
     pending = null;
     for (const row of created) {
       forget(row);
-      row.entry.dispose?.();
-      row.entry.node.parentNode?.removeChild(row.entry.node);
+      disposeRow(row, () => row.entry.node.parentNode?.removeChild(row.entry.node));
     }
   }
 
@@ -453,10 +487,7 @@ export function createRowList(
     }
     if (removed.length > 0) removeRows(removed, next.length);
     // A value slot writes its rows after the unmatched ones are removed.
-    for (const [old] of replaced) {
-      old.entry.dispose?.();
-      detach(old);
-    }
+    for (const [old] of replaced) disposeRow(old, () => detach(old));
   }
 
   /** Insert new rows and move retained ones, keeping the longest ordered run in place. */

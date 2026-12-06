@@ -20,10 +20,20 @@ export function setTextData(node: Text, value: unknown): void {
   if (node.data !== next) node.data = next;
 }
 
+/** The handler an installed listener forwards to, which a later value replaces in place. */
+const forwarded = new WeakMap<EventListener, { handler: EventListener }>();
+
 /**
- * The compiler's event site: replace `previous` with the authored value,
- * wrapped so its writes commit as one batch. A value that is not a function
- * installs nothing. Returns what is installed, the next call's `previous`.
+ * The compiler's event site: install the authored value, wrapped so its writes
+ * commit as one batch. A value that is not a function installs nothing.
+ * Returns what is installed, the next call's `previous`.
+ *
+ * A new function for a site that already has a listener replaces the handler
+ * the installed listener forwards to (`wiki3/decisions.md`). A parent that
+ * passes `onPick={() => pick(id)}` makes a new function on every update, and
+ * removing and adding the native listener for each of a thousand rows was most
+ * of what such an update cost. The listener keeps its place among the element's
+ * listeners, as it would if the function had stayed the same.
  */
 export function setListener(
   node: Node,
@@ -32,9 +42,22 @@ export function setListener(
   value: unknown,
   batch: WriteBatch | null,
 ): EventListener | undefined {
-  if (previous !== undefined) node.removeEventListener(event, previous);
+  if (previous !== undefined) {
+    const target = forwarded.get(previous);
+    if (target !== undefined && typeof value === 'function') {
+      target.handler = value as EventListener;
+      return previous;
+    }
+    node.removeEventListener(event, previous);
+  }
   if (typeof value !== 'function') return undefined;
-  const listener = batch === null ? batchlessListener(value as EventListener) : batch.listener(value as EventListener);
+
+  const target = { handler: value as EventListener };
+  const forward = function (this: unknown, ...args: unknown[]) {
+    return Reflect.apply(target.handler, this, args);
+  } as EventListener;
+  const listener = batch === null ? batchlessListener(forward) : batch.listener(forward);
+  forwarded.set(listener, target);
   node.addEventListener(event, listener);
   return listener;
 }
