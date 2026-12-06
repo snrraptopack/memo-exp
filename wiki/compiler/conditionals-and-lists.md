@@ -218,7 +218,10 @@ server either.
   on the page, then removed again as a whole; the application benchmark's `navigate` costs 11 to
   19 % less without that (`wiki3/measurements.md`). By the time the list clears, it is usually out
   of the page and clears its parent in one call, which measures the same as not clearing it at
-  all. It always clears, though: whether it could be skipped depended on where code run meanwhile
+  all. That call is made only when, at that moment, the parent holds exactly the rows being
+  removed and the anchor last: a cleanup can have moved a row out or put a node the list does not
+  own in its place, which one call would delete (a review of `ab37edf4`); otherwise the rows go
+  one by one. It always clears, though: whether it could be skipped depended on where code run meanwhile
   had moved it (a row's ref cleanup, a later sibling's, a custom element's `disconnectedCallback`
   during the removal or another region's, an author's code during an exit), and four reviews
   (`a12c9402`, `4027dee3`, `1868042f`, `23bab886`) each found one more such moment that left

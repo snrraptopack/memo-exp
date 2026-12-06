@@ -560,3 +560,59 @@ it('removes the rows of every list once a leaving branch has left, whatever move
   expect(parking.querySelector('ul')!.children).toHaveLength(0);
   expect(elsewhere.querySelector('ul')!.children).toHaveLength(0);
 });
+
+it('keeps a node the list does not own when a cleanup put it among the rows', () => {
+  // A review of `ab37edf4`: a sibling's cleanup replaced the first row with an outside <li> and
+  // moved the list out; the list then cleared its parent in one call, the outside node with it.
+  const host = document.createElement('main');
+  const parking = document.createElement('aside');
+  document.body.append(host, parking);
+  const outside = document.createElement('li');
+  outside.textContent = 'outside';
+  let list!: HTMLUListElement;
+  let index = 0;
+  const region = createCondRegion(host, 'outside', () => index, [
+    () => {
+      const section = document.createElement('section');
+      list = document.createElement('ul');
+      section.append(list);
+      const anchor = document.createTextNode('');
+      list.append(anchor);
+      const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+        const node = document.createElement('li');
+        node.textContent = String(item);
+        return { node, update() {} };
+      });
+      rows.map(['a', 'b']);
+      return { nodes: [section], update() {}, dispose() {
+        rows.dispose();
+        list.replaceChild(outside, list.firstChild!);
+        parking.append(list);
+      } };
+    },
+    null,
+  ]);
+  index = 1;
+  region.update();
+  expect([...parking.querySelector('ul')!.children].map((node) => node.textContent)).toEqual(['outside']);
+});
+
+it('keeps a node the list does not own when a row cleanup put it among the rows of a list clearing alone', () => {
+  // The same check when the list clears on its own: a row's disposal can run code too.
+  const host = document.createElement('ul');
+  document.body.append(host);
+  const anchor = document.createTextNode('');
+  host.append(anchor);
+  const outside = document.createElement('li');
+  outside.textContent = 'outside';
+  const nodes = new Map<string, HTMLLIElement>();
+  const rows = createRowList(anchor, { id: 'rows', entity: undefined, batch: null } as never, (item) => item, (item): RowEntry => {
+    const node = document.createElement('li');
+    node.textContent = String(item);
+    nodes.set(String(item), node);
+    return { node, update() {}, dispose() { if (item === 'a') host.replaceChild(outside, nodes.get('b')!); } };
+  });
+  rows.map(['a', 'b']);
+  rows.map([]);
+  expect([...host.children].map((node) => node.textContent)).toEqual(['outside']);
+});
