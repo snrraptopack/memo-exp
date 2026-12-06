@@ -3,7 +3,7 @@
  * sink, pass it on to a sink that was there before, and put the previous one back when done.
  */
 import { afterEach, expect, it } from 'bun:test';
-import { callText, listenServer, type ServerEvent } from '../src/server';
+import { callHint, callKind, callText, listenServer, type ServerCall, type ServerEvent } from '../src/server';
 
 const key = Symbol.for('auwla:diagnostics:v1');
 const realm = globalThis as typeof globalThis & { [key: symbol]: { emit(domain: string, event: string, details: unknown): void } | undefined };
@@ -25,7 +25,7 @@ it('turns requests and live updates into calls and updates, and passes them on',
   sink.emit('live', 'snapshot-applied', { source: 'getNotes', method: 'GET', stamp: { epoch: 'e', key: '["notes"]', revision: 3 } });
   sink.emit('trace', 'event-started', {});
 
-  expect(seen.map((event) => event.type === 'call' ? callText(event) : `${event.key} sent to ${event.name} (${event.revision})`)).toEqual([
+  expect(seen.map((event) => event.type === 'call' ? callText(event) : event.type === 'live' ? `${event.key} sent to ${event.name} (${event.revision})` : event.text)).toEqual([
     'POST addNote · waiting…',
     'POST addNote · 200 · 12.5 ms',
     'notes sent to getNotes (3)',
@@ -35,4 +35,32 @@ it('turns requests and live updates into calls and updates, and passes them on',
 
   stop();
   expect(realm[key]).toBe(previous);
+});
+
+it('says what kind of server function a call was, and when a write leaves live reads stale', () => {
+  const call = (facts: Partial<ServerCall>): ServerCall => ({
+    type: 'call', id: 1, name: 'addNote', method: 'POST', transport: 'call', status: 200, ms: 3, failed: false, updates: [], ...facts,
+  });
+  const live: ServerEvent = { type: 'live', id: 1, name: 'getNotes', key: 'notes', revision: 2 };
+  expect(callKind(call({ updates: ['notes'] }), [])).toBe('update');
+  expect(callKind(call({ name: 'getNotes', method: 'GET' }), [live])).toBe('live');
+  expect(callKind(call({ name: 'search', method: 'GET' }), [live])).toBe('call');
+  expect(callHint(call({}))).toBe('announced no keys: no live read refreshes (no `updates` on it)');
+  expect(callHint(call({ updates: ['notes'] }))).toBeNull();
+  expect(callHint(call({ method: 'GET' }))).toBeNull();
+});
+
+it('words what the dev server passes on of the server\'s own live steps', () => {
+  const seen: ServerEvent[] = [];
+  const stop = listenServer((event) => seen.push(event));
+  const sink = realm[key]!;
+  sink.emit('live-server', 'invalidate', { key: '["notes"]', revision: 2, matchedKeys: ['["notes"]'], subscribers: 1, reason: 'matched' });
+  sink.emit('live-server', 'query-started', { source: 'getNotes', stamp: { key: '["notes"]', revision: 2 } });
+  sink.emit('live-server', 'invalidate', { key: '["tags"]', revision: 5, subscribers: 0, reason: 'no-active-match' });
+  expect(seen.map((event) => event.type === 'server' ? event.text : '')).toEqual([
+    'notes changed → revision 2 (1 page follows it)',
+    'ran getNotes again for notes revision 2',
+    'tags changed → revision 5, no page follows it',
+  ]);
+  stop();
 });

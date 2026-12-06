@@ -33,7 +33,20 @@ export interface LiveUpdate {
   readonly revision: number | null;
 }
 
-export type ServerEvent = ServerCall | LiveUpdate;
+/** What the server itself did, as the dev server passes it on: a key changed, a read ran again. */
+export interface ServerSide {
+  readonly type: 'server';
+  readonly id: number;
+  /** `subscribe`, `unsubscribe`, `invalidate`, `query-started`, `query-delivered`, `query-discarded`. */
+  readonly event: string;
+  /** In words: `notes changed → revision 2 (1 page follows it)`. */
+  readonly text: string;
+  readonly key: string;
+  /** How many times in a row the server did the same: once for each page following a key. */
+  readonly count: number;
+}
+
+export type ServerEvent = ServerCall | LiveUpdate | ServerSide;
 
 type Sink = { emit?: (domain: string, event: string, details: unknown) => void };
 type Listener = (event: ServerEvent) => void;
@@ -42,6 +55,30 @@ const SINK = Symbol.for('auwla:diagnostics:v1');
 const listeners = new Set<Listener>();
 let installed: { previous: Sink | undefined; sink: Sink } | null = null;
 let liveSequence = 0;
+let serverSequence = 0;
+
+function pages(count: unknown): string {
+  return count === 1 ? '1 page follows it' : `${typeof count === 'number' ? count : 0} pages follow it`;
+}
+
+/** What the server did, in words, from what it reports (`server/src/live.ts`). */
+function serverText(event: string, facts: Record<string, unknown>): { text: string; key: string } | null {
+  const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
+  const key = keyText(facts.key ?? stamp.key);
+  const revision = facts.revision ?? stamp.revision;
+  const source = String(facts.source ?? '');
+  if (event === 'subscribe') return { key, text: `a page started following ${key} (${pages(facts.subscribers)})` };
+  if (event === 'unsubscribe') return { key, text: `a page stopped following ${key} (${pages(facts.subscribers)})` };
+  if (event === 'invalidate') {
+    return { key, text: facts.reason === 'no-active-match'
+      ? `${key} changed → revision ${String(revision)}, no page follows it`
+      : `${key} changed → revision ${String(revision)} (${pages(facts.subscribers)})` };
+  }
+  if (event === 'query-started') return { key, text: `ran ${source} again for ${key} revision ${String(revision)}` };
+  if (event === 'query-delivered') return { key, text: `sent ${source} for ${key} revision ${String(revision)}` };
+  if (event === 'query-discarded') return { key, text: `dropped a ${source} result older than ${key} revision ${String(revision)}` };
+  return null;
+}
 
 /** `["notes"]` as the framework writes a key, as words: `notes`. */
 function keyText(key: unknown): string {
@@ -93,6 +130,9 @@ function receive(domain: string, event: string, details: unknown): void {
       key: keyText(stamp.key),
       revision: typeof stamp.revision === 'number' ? stamp.revision : null,
     };
+  } else if (domain === 'live-server') {
+    const words = serverText(event, facts);
+    if (words !== null) reported = { type: 'server', id: ++serverSequence, event, ...words, count: 1 };
   }
   if (reported === null) return;
   for (const listener of listeners) {
@@ -128,4 +168,35 @@ export function listenServer(listener: Listener): () => void {
 export function callText(call: ServerCall): string {
   const status = call.failed ? 'failed' : call.status === null ? 'waiting…' : String(call.status);
   return [`${call.method} ${call.name}`, status, call.ms === null ? null : `${call.ms} ms`].filter((part) => part !== null).join(' · ');
+}
+
+/**
+ * What kind of server function a call was, as the browser can tell: an `update` names the keys it
+ * changed in its answer; a `live` read gets live updates; anything else is a plain `call`.
+ */
+export function callKind(call: ServerCall, traffic: readonly ServerEvent[]): 'update' | 'live' | 'call' {
+  if (call.updates.length > 0) return 'update';
+  if (traffic.some((event) => event.type === 'live' && event.name === call.name)) return 'live';
+  return 'call';
+}
+
+/**
+ * Why a call may leave the page stale: a write that announced no keys refreshes no live read
+ * (a server function without `updates`).
+ */
+export function callHint(call: ServerCall): string | null {
+  if (call.transport !== 'call' || call.method === 'GET' || call.status === null || call.failed || call.updates.length > 0) return null;
+  return 'announced no keys: no live read refreshes (no `updates` on it)';
+}
+
+/** The same step again (one for each page following a key) counts on the step before. */
+export function addStep(steps: readonly ServerSide[], step: ServerSide): ServerSide[] {
+  const last = steps.at(-1);
+  if (last !== undefined && last.text === step.text) return [...steps.slice(0, -1), { ...last, count: last.count + step.count }];
+  return [...steps, step];
+}
+
+/** A server step as the panel words it: `ran getNotes again for notes revision 2 (×2)`. */
+export function stepText(step: ServerSide): string {
+  return step.count === 1 ? step.text : `${step.text} (×${step.count})`;
 }

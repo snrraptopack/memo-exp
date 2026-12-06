@@ -2,6 +2,38 @@ import type { ViteDevServer } from 'vite';
 
 export const serverUpdateEvent = 'auwla:server-update';
 
+/** The server's own live steps, passed on to the browser for the devtools (`forwardServerDiagnostics`). */
+export const serverDiagnosticEvent = 'auwla:server-diagnostic';
+
+/** What `@auwla/server` reports of its live work (`server/src/live.ts`): no payloads. */
+const SERVER_LIVE_EVENTS = new Set(['subscribe', 'unsubscribe', 'invalidate', 'query-started', 'query-delivered', 'query-discarded']);
+
+/**
+ * In development, the backend runs in this process and reports its live work (a key changed, a read
+ * ran again) to the diagnostics sink. Pass those reports on to the browser over Vite's own
+ * connection, where the client entry hands them to the devtools (`compiler/src/project/devtools.ts`).
+ * A sink that was there before still gets everything. Returns the way to stop.
+ */
+export function forwardServerDiagnostics(vite: ViteDevServer): () => void {
+  type Sink = { emit?: (domain: string, event: string, details: unknown) => void };
+  const key = Symbol.for('auwla:diagnostics:v1');
+  const realm = globalThis as typeof globalThis & { [key: symbol]: Sink | undefined };
+  const previous = realm[key];
+  const sink: Sink = {
+    emit(domain, event, details) {
+      previous?.emit?.(domain, event, details);
+      if (domain !== 'live' || !SERVER_LIVE_EVENTS.has(event)) return;
+      try {
+        vite.ws.send({ type: 'custom', event: serverDiagnosticEvent, data: { event, details } });
+      } catch { /* A closed connection must not change the server's work. */ }
+    },
+  };
+  realm[key] = sink;
+  return () => {
+    if (realm[key] === sink) realm[key] = previous;
+  };
+}
+
 export function isDocumentRequest(request: Request): boolean {
   const destination = request.headers.get('sec-fetch-dest');
   return (request.method === 'GET' || request.method === 'HEAD') &&

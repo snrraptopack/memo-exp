@@ -13,7 +13,7 @@ import { describe, fields } from './describe';
 import { elementOf, current, named, where } from './sites';
 import { act, changersOf, serverReadsFor, type Changer, type ServerRead } from './changers';
 import { record, type Change, type Turn } from './record';
-import { callText, listenServer, type ServerEvent } from './server';
+import { callHint, callKind, callText, listenServer, stepText, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -228,6 +228,13 @@ export function Devtools() {
 
   // The page's requests and live updates, for as long as the devtools run.
   $effect(() => listenServer((event) => {
+    // The server's page-following steps (other tabs opening and closing) are not this page's traffic.
+    if (event.type === 'server' && (event.event === 'subscribe' || event.event === 'unsubscribe')) return;
+    const newest = traffic[0];
+    if (event.type === 'server' && newest?.type === 'server' && newest.text === event.text) {
+      traffic = [{ ...newest, count: newest.count + 1 }, ...traffic.slice(1)];
+      return;
+    }
     const known = event.type === 'call' && traffic.some((entry) => entry.type === 'call' && entry.id === event.id);
     traffic = known
       ? traffic.map((entry) => entry.type === 'call' && entry.id === event.id ? event : entry)
@@ -347,7 +354,7 @@ export function Devtools() {
             <button class="close" type="button" onClick={close}>Close</button>
           </nav>
           {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
-            : tab === 'turns' ? <Turns turns={turns} recording={recording} onClear={clearTurns} />
+            : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} onClear={clearTurns} />
             : chosen !== null && selectedBox !== null ? (
               <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
                 onAct={doIt} onRecord={askToRecord} />
@@ -558,7 +565,7 @@ function values(change: Change): string {
 }
 
 /** The recorded turns, newest first: the event on top, and below it, in order, what followed. */
-function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () => void }) {
+function Turns(props: { turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; onClear: () => void }) {
   return (
     <div class="body">
       {props.turns.length === 0 ? (
@@ -579,12 +586,16 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () 
           <ol class="timeline">
             {turn.server.map((call) => (
               <li class="step">
-                <span class="kind">server</span>
+                <span class="kind">{callKind(call, [...turn.live, ...props.traffic])}</span>
                 <span class="what">
                   <span class="mono">{callText(call)}</span>
                   {call.updates.length === 0 ? null : <span class="sub">{`updates ${call.updates.join(', ')}`}</span>}
+                  {callHint(call) === null ? null : <span class="hint">{callHint(call)}</span>}
                 </span>
               </li>
+            ))}
+            {turn.backend.map((step) => (
+              <li class="step"><span class="kind">server</span><span class="what"><span>{stepText(step)}</span></span></li>
             ))}
             {turn.live.map((update) => (
               <li class="step">
@@ -625,7 +636,7 @@ function Turns(props: { turns: readonly Turn[]; recording: boolean; onClear: () 
   );
 }
 
-/** What the page and its server said to each other, newest first: calls and live updates. */
+/** What the page and its server said to each other, newest first: calls, live updates, the server. */
 function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
   return (
     <div class="body">
@@ -638,24 +649,43 @@ function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void })
         </div>
       )}
       <div class="card">
-        {props.traffic.map((event) => event.type === 'call' ? (
-          <div class="server-row">
-            <span class="kind">{event.transport === 'call' ? 'call' : event.transport}</span>
-            <span class="what">
-              <span class="mono">{callText(event)}</span>
-              {event.updates.length === 0 ? null : <span class="sub">{`updates ${event.updates.join(', ')}`}</span>}
-            </span>
-          </div>
-        ) : (
-          <div class="server-row">
-            <span class="kind">live</span>
-            <span class="what">
-              <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>
-              {event.revision === null ? null : <span class="sub">{`revision ${event.revision}`}</span>}
-            </span>
-          </div>
-        ))}
+        {props.traffic.map((event) => <ServerRow event={event} traffic={props.traffic} />)}
       </div>
+    </div>
+  );
+}
+
+/** One message: an update, a live read or a plain call; a live update the page got; the server's own step. */
+function ServerRow(props: { event: ServerEvent; traffic: readonly ServerEvent[] }) {
+  const event = props.event;
+  if (event.type === 'live') {
+    return (
+      <div class="server-row">
+        <span class="kind">live</span>
+        <span class="what">
+          <span><span class="mono name">{event.key}</span><span class="sub">{` sent to ${event.name}`}</span></span>
+          {event.revision === null ? null : <span class="sub">{`revision ${event.revision}`}</span>}
+        </span>
+      </div>
+    );
+  }
+  if (event.type === 'server') {
+    return (
+      <div class="server-row">
+        <span class="kind">server</span>
+        <span class="what"><span>{stepText(event)}</span></span>
+      </div>
+    );
+  }
+  const hint = callHint(event);
+  return (
+    <div class="server-row">
+      <span class="kind">{event.transport === 'call' ? callKind(event, props.traffic) : event.transport}</span>
+      <span class="what">
+        <span class="mono">{callText(event)}</span>
+        {event.updates.length === 0 ? null : <span class="sub">{`updates ${event.updates.join(', ')}`}</span>}
+        {hint === null ? null : <span class="hint">{hint}</span>}
+      </span>
     </div>
   );
 }

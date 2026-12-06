@@ -67,7 +67,12 @@ the first unchecked one.
   started is a turn "Live update from the server". "What can change it" names the reads from the
   server a part shows (`getNotes`, and the keys it gets live updates for), and a control whose
   listener calls a server function seen updating one of those keys (a listener notes the imported
-  functions it calls: `callsOf`). Not yet: "Simulate message".
+  functions it calls: `callsOf`). Each call is named for what the browser can tell of it: an
+  `update` (its answer names the keys it changed), a `live` read (it gets live updates), or a plain
+  `call`; a write that announced no keys says no live read refreshes. The dev server passes on the
+  server's own live work (a key changed, a read ran again for each page following it), which shows
+  in the Server tab and in turns (`forwardServerDiagnostics`, `vite/src/dev-recovery.ts`; the
+  client entry's devtools bootstrap hands it to the devtools). Not yet: "Simulate message".
 - [ ] **8. Review.** Step through turns, show the page as it was, replay a turn, copy a bug report.
 - [ ] **9. Performance.** Update counts on the page, cost per turn, hints.
 - [ ] **10. Leaf rows.** Rows compiled as leaf rows named and inspectable like components.

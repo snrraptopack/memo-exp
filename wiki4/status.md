@@ -77,6 +77,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   "Live update from the server" turn with the new row; selecting the list names `getNotes` as live
   for `notes` and the form as changing it through `addNote`. Devtools tests 14, data 222, hot unit
   tests 15. "Simulate message" is left for later: it needs a way to hand a read a made-up value.
+- Server functions named as the user does (2026-12-06): `update`, `live` or `call`, a hint when a
+  write announces no keys, and the server's own steps forwarded by the dev server. In headless
+  Chrome against the demo: adding a note reads `UPDATE addNote`, `notes changed → revision 1 (1
+  page follows it)`, `ran getNotes again`, `sent getNotes`, `LIVE notes sent to getNotes`, then the
+  page; repeated steps count (`×2`), and only a key changing starts a turn. Devtools tests 16.
+  Nine Vite tests fail in this container; the four checked fail the same at the slice 4 commit
+  with every package rebuilt.
 
 ## Next
 
