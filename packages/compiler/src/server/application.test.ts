@@ -5,7 +5,9 @@ import { createApplication, declarationFiles, GENERATED } from './application';
 
 it('loads DevTools from the development client entry only', async () => {
   const host = memoryHost({
-    './main.ts': 'console.log("client");',
+    './main.ts': 'import { mount } from "@auwla/runtime";\nimport { App } from "./App";\nmount("root", App);',
+    './App.tsx': 'import { label } from "./label";\nexport function App() {\n  let count = 0;\n  return <button onClick={() => count++}>{label} {count}</button>;\n}\n',
+    './label.ts': 'export let label = "Count";\nexport function rename(next: string) { label = next; }\n',
     './server.ts': 'console.log("server");',
     './devtools/index.ts': 'export function startDevtools() {}',
   });
@@ -22,6 +24,9 @@ it('loads DevTools from the development client entry only', async () => {
   expect(development.client.modules).toContain('./devtools/index.ts');
   expect(development.server.modules).not.toContain('./devtools/index.ts');
   expect(production.client.modules).not.toContain('./devtools/index.ts');
+  // Started by a static import: an `import()` puts a module whose state a component reads behind
+  // a facade (`./label.aw.ts`), and an edit to `./label.ts` then reloads the page in development.
+  expect(Object.keys(development.client.output).filter((path) => path.includes('.aw.'))).toEqual([]);
 });
 
 /** A host over an editable set of files, which lists folders too. */

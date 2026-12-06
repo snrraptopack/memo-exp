@@ -277,7 +277,9 @@ describe('fullstack browser integration', () => {
     const inspected = await page.evaluate(
       () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.panel')?.textContent,
     );
-    expect(inspected).toContain('./App.tsx#App');
+    // The panel names the component and where it is defined (the definition key gave way to its
+    // source line in slice 3).
+    expect(inspected).toMatch(/App\.\/App\.tsx:\d+Open in editor/);
     await page.keyboard.down('Alt');
     await page.keyboard.press('KeyA');
     await page.keyboard.up('Alt');

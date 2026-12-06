@@ -102,10 +102,13 @@ in place, keeping the state that can be kept. With `hot: true` (a compiler optio
 gives it to the client build only), the compiler's output works with any dev server that has
 `import.meta.hot` (Vite, and Bun's):
 
-The development application also gives the client entry a dynamic import of `@auwla/devtools`
-(`project/devtools.ts`). It resolves as native source in the same graph, so the inspector reads
-the application's hot records. `auwla dev` enables this in Vite, and the Bun plugin enables it
-with `hot: true`. The production and server entries do not get the import.
+The development application also appends to the client entry an import of `@auwla/devtools` and
+a call starting it (`project/devtools.ts`). It resolves as native source in the same graph, so the
+inspector reads the application's hot records. `auwla dev` enables this in Vite, and the Bun
+plugin enables it with `hot: true`. The production and server entries do not get the import. The
+import is static: an `import()` anywhere puts each module whose state others read behind a facade
+(`link/modules.ts`), and an edit to such a module then reloaded the page instead of updating it
+(five Vite tests caught it before the devtools merged, 2026-12-06).
 
 - **The runtime watches instances.** Importing `@auwla/runtime/hot` installs hooks
   (`installComponentHooks`, `runtime/src/components.ts`) at the two places a compiled component is
