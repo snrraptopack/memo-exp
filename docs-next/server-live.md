@@ -280,6 +280,11 @@ See [data another service changes](./server-integrations.md#data-another-service
 for webhooks, change notifications, and scheduled checks. If you run several
 server instances, see [Several server instances](./server-instances.md).
 
+The live function returns the current result when it runs again. Auwla can send a patch
+if it is smaller than the full result, so adding one item to a list can send a small
+update even though the query returned the list. On Cloudflare, see
+[how live readers share a host](./server-instances.md#cloudflare-workers).
+
 ## Optimistic changes to live data
 
 The [optimistic update](./data.md#optimistic-updates) in Data changed a value

@@ -672,6 +672,43 @@ wait); `server/live-cloudflare.app.test.ts` (the built Worker as two workers in 
 isolate making a change isn't the live host's: the live host serves the reads, a mutation and a
 webhook's `define.invalidate` on the front reach it, its stamps cover the mutation's).
 
+### Cloudflare live delivery and capacity
+
+`AUWLA_LIVE` is one coordination object per application. A normal POST saves data
+wherever the app stores it. The Worker publishes a key and a stamp to the live host,
+which wakes the affected reads and delivers their results over SSE. Ember stores history
+in a separate SQLite Durable Object per room. Those room objects spread storage work
+across rooms, while their live streams still share the app's live host.
+
+The subscription descriptor is small. Each open session also holds stream state, and
+each read can retain its previous result for patch encoding. For a busy key, count query
+work, encoding work and bytes sent to its readers separately. Compatible readers can
+share a query result where the host and request scopes allow it. Each reader still needs
+a delivery. Auwla can send a smaller patch after the first snapshot and sends the full
+result when the patch is unavailable or larger. The query still returns the current
+result even when the next wire frame is small.
+
+Ember's latest-100 query illustrates why the shape of a change matters. In a synthetic
+encoder check with 120-character messages, appending the 100th row sent a 372-byte
+patch. Appending the 101st row shifted the full window and sent a 20,419-byte snapshot.
+These counts are SSE frame bytes before compression. The local workerd test checked
+that another browser received 16 concurrent sends and that a retried send appeared once.
+Production capacity remains unmeasured.
+
+The same workload questions apply to feeds, dashboards and collaborative views. To
+size a deployment, vary the number of open sessions, change rate and result size.
+Compare write-to-visible latency for a busy key and a quiet key sharing the host, along
+with query counts, memory, frame bytes, reconnects and overload errors. If independent
+groups interfere, partitioning the live host is a candidate. It needs to preserve
+hierarchical invalidation across partitions, per-reader access checks, session controls
+and reconnects, and optimistic confirmation stamps.
+
+Cloudflare's Hibernation API keeps WebSockets connected while a Durable Object sleeps.
+The current live host uses SSE, and the separate Auwla WebSocket adapter uses standard
+sockets to preserve the handlers' closures. Hibernation would require adapter work.
+See [Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
+and [WebSocket APIs](https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
+
 ## WebSocket server functions
 
 `define.function({ live, websocket })` uses the server-function registry and

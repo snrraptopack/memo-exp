@@ -1,6 +1,10 @@
 # Status
 
-Last updated: 2026-12-02.
+Last updated: 2026-12-07.
+
+The Cloudflare live-host decision records how the shared Durable Object is sized,
+using Ember's room storage and SSE frames as examples. The browser checks ran in
+local workerd. See [Cloudflare live delivery and capacity](compiler/server.md#cloudflare-live-delivery-and-capacity).
 
 Elements removed by a branch, list or value slot can use `leave` with a CSS class
 or a callback. The runtime keeps the element inert until the exit finishes.

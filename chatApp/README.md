@@ -51,5 +51,11 @@ history to subscribed browsers using server-sent events (SSE). Browsers submit n
 with HTTP POST. The guest identity comes from an HTTP-only cookie. Display names are stored
 in the browser and appear on new messages.
 
+Room storage scales separately from live delivery. All channels use the same Auwla live
+host. A send wakes the readers of its own channel, and each browser receives either a
+patch or a snapshot of the latest result. Local workerd checks covered 16 concurrent
+sends and a duplicate retry. Capacity on a deployed Worker remains unmeasured.
+
 See [Live data](../docs-next/server-live.md), [Services](../docs-next/server-services.md),
-and [Deploying to Cloudflare](../docs-next/deploying.md#cloudflare-workers).
+[Deploying to Cloudflare](../docs-next/deploying.md#cloudflare-workers), and the
+[live delivery design notes](../wiki/compiler/server.md#cloudflare-live-delivery-and-capacity).

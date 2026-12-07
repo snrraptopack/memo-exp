@@ -169,9 +169,16 @@ don't write them in `wrangler.jsonc`. Deploy with that generated file: with anot
 that lacks the binding, the server warns that live readers hear only of changes made in
 their own copy.
 
-Durable Objects are on Cloudflare's free plan, and one costs nothing while no one reads
-live data. See [Cloudflare Workers](./deploying.md#cloudflare-workers) for the rest of a
-Cloudflare deployment.
+The shared object holds the open live streams. For example, a chat app can have its own
+Durable Object for each room's history. A write to one room refreshes that room's readers,
+while their streams and the other rooms' streams still go through the same live host.
+A subscription is small. The work grows with the number of open streams, how often the
+watched data changes, and how much each query returns and sends. An idle room and a busy
+room with the same number of viewers put different loads on the host.
+
+See [Cloudflare Workers](./deploying.md#cloudflare-workers) for deployment and
+[Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
+for sizing a busy deployment.
 
 ## What a bus doesn't do
 
@@ -181,8 +188,9 @@ Cloudflare deployment.
   [WebSockets](./server-streaming.md#websockets), differs on each instance.
 - **It doesn't store messages.** An instance that was down when a change was sent reads its
   readers' data again when they reconnect, as after any lost connection.
-- **Each instance reads for its own readers.** A change costs one read on each instance
-  that has readers of it, not one per reader.
+- **Each instance reads for its own readers.** Readers can share a data query when their
+  results can be shared safely. Different inputs or request context can require separate
+  reads. Every matching reader receives its own update.
 
 When a browser's live reads land on different instances, each read gets its own
 connection. Over HTTP/1, browsers allow six per site, so serve a page with many live reads
