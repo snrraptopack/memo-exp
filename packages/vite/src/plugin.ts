@@ -44,7 +44,7 @@ import { viteHost, type ViteResolver } from './host';
 import { openEditor, openEditorEndpoint } from './open-editor';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
-const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/devtools'];
+const STATEFUL_PACKAGES = ['@auwla/runtime', '@auwla/data', '@auwla/router', '@auwla/devtools', '@auwla/server'];
 
 /**
  * What a built server imports from the framework, left as imports: installed where it runs, one copy

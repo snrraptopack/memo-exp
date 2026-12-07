@@ -4,7 +4,7 @@ import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
 import { PageHead } from './PageHead.auwla';
 
-const INSTALL = 'npm create auwla@latest';
+const INSTALL = 'npx auwla-create@0.1.0';
 
 const FEATURES = [
   {

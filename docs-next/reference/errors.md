@@ -844,7 +844,8 @@ plugins: [auwla({ clientEntry: 'src/main.tsx', serverEntry: 'server.ts', runtime
 
 The server keeps each request's context with `AsyncLocalStorage`, which a
 Worker has only with Node compatibility. Remove `no_nodejs_compat` from
-`compatibility_flags`.
+`compatibilityFlags` in `cloudflare.config.ts` or `compatibility_flags` in
+`wrangler.jsonc`.
 
 ### AW-P005
 
@@ -891,6 +892,13 @@ Run `auwla build` before `auwla start`, and rebuild after switching the runtime.
 **The standalone compiler needs Wrangler to start a built Cloudflare Worker.**
 
 Install `wrangler` in the project and run `auwla start` again.
+
+### AW-P010
+
+**The Cloudflare Vite plugin version needs to match the project config.**
+
+Use v2 with `cloudflare.config.ts` and the `cf` CLI. Use v1 with `wrangler.jsonc` and
+Wrangler. See [Cloudflare Workers](../deploying.md#cloudflare-workers) for the two build flows.
 
 ## Syntax and TypeScript
 

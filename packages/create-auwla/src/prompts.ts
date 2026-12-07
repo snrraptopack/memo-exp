@@ -1,5 +1,5 @@
 /**
- * The questions `npm create auwla` asks in a terminal: a menu chosen with the arrow keys and
+ * The questions `auwla-create` asks in a terminal: a menu chosen with the arrow keys and
  * Enter, and a line of text. Node's own `readline`, so the starter installs nothing to ask.
  * What a key does and what a menu shows are plain functions (`move`, `drawMenu`), tested without
  * a terminal; `select` connects them to one.

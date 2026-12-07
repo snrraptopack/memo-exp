@@ -22,17 +22,18 @@ export function Counter() {
 `count` is a normal variable. Clicking changes it, and the text updates. `doubled` is
 worked out from `count`, so it follows. The component runs once.
 
-> **Status: pre-release.** Auwla isn't published yet, and its APIs may still change.
+> **Status: early preview.** The framework packages are on npm, and their APIs may still change.
 > Versions stay `0.x` until it is ready for production.
 
 ## Start a project
 
 ```bash
-npm create auwla@latest
+npx auwla-create@0.1.0
 ```
 
 It asks whether your app has a server and where it runs (Node, Bun or Cloudflare
-Workers), then sets everything up. `bun create auwla` and `pnpm create auwla` work too.
+Workers), then sets everything up. Use `bunx auwla-create@0.1.0` with Bun or
+`pnpm dlx auwla-create@0.1.0` with pnpm.
 
 ```bash
 cd my-app
@@ -84,7 +85,7 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 
 | Package | What it is |
 | --- | --- |
-| `create-auwla` | `npm create auwla`: a new project |
+| `auwla-create` | `npx auwla-create@0.1.0` creates a new project |
 | `@auwla/vite` | The Vite plugin, and the `auwla` command |
 | `@auwla/compiler` | The compiler the plugin and the command use |
 | `@auwla/jsx-plus` | The `.auwla` language |

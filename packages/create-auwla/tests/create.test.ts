@@ -71,18 +71,18 @@ describe('createProject', () => {
   it('writes a full-stack app whose runtime files replace the shared ones', async () => {
     const directory = await folder('worker');
     const files = await createProject(templates, { directory, template: 'fullstack', runtime: 'cloudflare', packageManager: 'npm', versions });
-    expect(files).toEqual(['.dev.vars.example', '.gitignore', '.vscode/extensions.json', 'README.md', 'index.html',
+    expect(files).toEqual(['.dev.vars.example', '.gitignore', '.vscode/extensions.json', 'README.md', 'cloudflare.config.ts', 'index.html',
       'package.json', 'server.ts', 'server/define.ts', 'server/functions/notes.ts', 'server/services/notes.ts',
-      'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts', 'wrangler.jsonc']);
+      'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
     expect(await readFile(join(directory, 'server/services/notes.ts'), 'utf8')).toContain("from 'cloudflare:workers'");
     expect(await readFile(join(directory, '.gitignore'), 'utf8')).toContain('.dev.vars');
-    expect(await readFile(join(directory, 'wrangler.jsonc'), 'utf8')).toContain('"name": "worker"');
+    expect(await readFile(join(directory, 'cloudflare.config.ts'), 'utf8')).toContain("name: 'worker'");
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts.start).toBe('auwla start');
     expect(manifest.scripts.preview).toBe('auwla start');
-    expect(manifest.scripts.deploy).toBe('auwla build && wrangler deploy --config dist/ssr/wrangler.json');
+    expect(manifest.scripts.deploy).toBe('auwla build && cf deploy --prebuilt');
     expect(manifest.dependencies).toEqual({ '@auwla/data': '^0.0.5', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3' });
-    expect(Object.keys(manifest.devDependencies)).toEqual(['@auwla/jsx-plus', '@auwla/vite', '@cloudflare/vite-plugin', 'typescript', 'vite', 'wrangler']);
+    expect(Object.keys(manifest.devDependencies)).toEqual(['@auwla/jsx-plus', '@auwla/vite', '@cloudflare/vite-plugin', 'cf', 'typescript', 'vite']);
   });
 
   it.each(['bun', 'node'] as const)('keeps the %s production start independent of the build tools', async (runtime) => {
@@ -106,7 +106,7 @@ describe('createProject', () => {
 });
 
 describe('the command', () => {
-  // The built command, as `npm create auwla` runs it (`bun run build` first).
+  // The built command, as `npx auwla-create` runs it (`bun run build` first).
   const command = resolve(import.meta.dirname, '../dist/index.js');
 
   function create(cwd: string, ...args: string[]) {
@@ -136,7 +136,7 @@ describe('the command', () => {
     for (const args of [['--bogus'], ['app', '--runtime', 'deno'], ['one', 'two']]) {
       const result = create(cwd, ...args);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('Usage: npm create auwla');
+      expect(result.stderr).toContain('Usage: auwla-create');
       expect(result.stderr).not.toContain('    at ');
     }
   });

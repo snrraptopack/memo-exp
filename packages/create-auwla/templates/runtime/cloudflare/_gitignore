@@ -2,8 +2,8 @@ node_modules
 dist
 # Written by `auwla dev`, `auwla build` and `auwla types`.
 .auwla/
-# Wrangler's local state: the development copy of the KV namespace, and its cache.
-.wrangler/
+# Cloudflare's local state, generated types and deployment output.
+.cloudflare/
 *.log
 .env
 .env.*

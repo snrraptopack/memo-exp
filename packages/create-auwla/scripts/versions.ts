@@ -15,4 +15,4 @@ for (const entry of await readdir(packages, { withFileTypes: true })) {
   if (name.startsWith('@auwla/') && unpublished !== true) versions[name] = version;
 }
 await writeFile(new URL('../dist/versions.json', import.meta.url), `${JSON.stringify(versions, null, 2)}\n`);
-console.log(`create-auwla: ${Object.keys(versions).length} package versions written to dist/versions.json`);
+console.log(`auwla-create: ${Object.keys(versions).length} package versions written to dist/versions.json`);

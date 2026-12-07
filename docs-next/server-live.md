@@ -15,7 +15,7 @@ The full-stack starter gives you a working notes app. Start it and open its URL
 in two tabs connected to the same server.
 
 ```bash
-npm create auwla@latest live-notes -- --template fullstack --runtime bun
+npx auwla-create@0.1.0 live-notes --template fullstack --runtime bun
 cd live-notes
 npm run dev
 ```

@@ -41,7 +41,7 @@
     "magic-string": "0.30.21"
   },
   "peerDependencies": {
-    "@cloudflare/vite-plugin": "^1.63.1",
+    "@cloudflare/vite-plugin": "^1.63.1 || ^2.0.0-rc.10",
     "@auwla/runtime": "workspace:*",
     "vite": "^8.3.8"
   },

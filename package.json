@@ -27,6 +27,7 @@
     "test:create": "bun run --cwd packages/create-auwla test",
     "test:packed": "bun run --cwd packages/create-auwla test:packed",
     "release:pack": "bun run ./scripts/pack-release.ts",
+    "release:publish": "bun run ./scripts/publish-release.ts",
     "test:server": "bun run --cwd packages/server test",
     "test:language-service": "bun run --cwd packages/language-service test",
     "test:bench": "bun run --cwd bench/frameworks test",

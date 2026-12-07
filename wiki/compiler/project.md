@@ -381,6 +381,29 @@ development (both on hold; FINALIZE). They go in the project or application laye
 only connecting them. An edit that moves code without changing output (a comment) leaves that
 module's source map stale until its next real change.
 
+### Cloudflare build output
+
+`runtime: 'cloudflare'` selects the Worker target. The compiler project layer in
+`src/project/cloudflare.ts` configures the client assets and live Durable Object for
+`cloudflare.config.ts`, and records the artifact for `auwla start`. The Vite adapter
+passes that configuration to Cloudflare Vite plugin v2. The plugin writes the Worker,
+client assets and `.cloudflare/output/v1/config.json`. `cf deploy --prebuilt` consumes
+that output. The starter's deploy script runs `auwla build` first so the project
+generates its server functions and SSR delivery.
+
+Wrangler projects still use Cloudflare Vite plugin v1. Its Worker assets come from
+Vite's emitted chunk metadata. Auwla copies any assets still in the server directory
+to the client output, including assets imported only by the Worker. This also works
+with v1 versions that transfer assets themselves and omit `.vite/manifest.json`.
+The recorded entry is `dist/ssr/wrangler.json` on that path. The native compiler CLI's
+standalone Cloudflare build also produces Wrangler output.
+
+The packed starter test installs the Cloudflare template outside the monorepo, where
+it resolves the v2 peer independently of the workspace's v1 tests. It checks generated
+types, the Build Output file and delivery through a workerd preview. The Vite optimizer
+leaves `@auwla/server` and its subpaths in the same module graph so the generated Worker
+and the app's `define` share one server definition registry during development.
+
 ## Package build
 
 The compiler builds to `dist/` like the other packages (`bun run --cwd packages/compiler

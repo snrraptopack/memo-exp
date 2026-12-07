@@ -2,7 +2,7 @@ import { createDefine } from '@auwla/server';
 
 type RequestState = Record<string, never>;
 
-/** What the Worker was called with. `Env` is the bindings in wrangler.jsonc, from `npm run cf-typegen`. */
+/** What the Worker was called with. `Env` is generated from cloudflare.config.ts. */
 type Platform = {
   env: Env;
   executionCtx: ExecutionContext;

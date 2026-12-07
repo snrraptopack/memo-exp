@@ -658,9 +658,11 @@ request (`/_aw/live`, or `x-aw-stream: live`) to one Durable Object, `AuwlaLiveH
 (`cloudflareBus`): publishing is Durable Object RPC (`publish`), which no HTTP request can call,
 and the live host hands each message to the app's hub as any bus delivers one, stamps included.
 The live host calls the app with two arguments, so what it answers is never sent on again. Every
-Worker app's `wrangler.json` declares the live host (`AUWLA_LIVE`, migration `auwla-live-v1`) before
-the WebSocket host, so an app adding sockets later only appends a migration. Without the binding
-(a hand-written config), a warning says live readers hear only their own isolate's changes.
+Worker build declares the live host (`AUWLA_LIVE`). The Wrangler output records `auwla-live-v1`
+before the WebSocket host, so an app adding sockets later only appends a migration. With `cf`,
+the project adds the binding to `worker.env` and the `AuwlaLiveHost` SQLite entry to `worker.exports`,
+preserving the app's existing declarations. Without the binding, a warning says live readers hear only their
+own isolate's changes. See [Cloudflare build output](project.md#cloudflare-build-output).
 
 Tests: `server/tests/live-bus.test.ts` (two instances with separate definitions and hubs: a
 mutation and `define.invalidate` reach the other's reader, nothing without a bus, one read for an

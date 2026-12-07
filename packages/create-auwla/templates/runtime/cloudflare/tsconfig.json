@@ -17,6 +17,5 @@
   "contentMappers": [
     { "package": "@auwla/jsx-plus", "extensions": [".auwla"] }
   ],
-  // worker-configuration.d.ts: the Worker's runtime and `Env`, written by `npm run cf-typegen`.
-  "include": ["src", "server", "server.ts", "vite.config.ts", ".auwla/**/*.d.ts", "worker-configuration.d.ts"]
+  "include": ["src", "server", "server.ts", "vite.config.ts", "cloudflare.config.ts", ".auwla/**/*.d.ts", ".cloudflare/types/**/*.d.ts"]
 }

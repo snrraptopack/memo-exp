@@ -12,9 +12,9 @@ Support for `.auwla` files, the component language of [Auwla](https://github.com
 ## Setup
 
 1. Install this extension and **TypeScript 7** (`TypeScriptTeam.native-preview`). A project made
-   with `npm create auwla` suggests both when you open it.
+   with `npx auwla-create` suggests both when you open it.
 2. Open your project's folder. It needs `@auwla/jsx-plus` installed, as a project from
-   `npm create auwla` has, and Node on your `PATH`: TypeScript runs the project's `.auwla` checker
+   `auwla-create` has, and Node on your `PATH`: TypeScript runs the project's `.auwla` checker
    with it.
 3. Run **TypeScript: Select TypeScript Version… → Use Workspace Version** from the Command Palette
    (Ctrl+Shift+P), so the editor uses the project's TypeScript 7.1 or later.
@@ -23,7 +23,7 @@ Highlighting and the CSS help work without TypeScript 7; the extension says so i
 the **Auwla** output channel. If the TypeScript 7 output says it is disabled, run **TypeScript:
 Enable TypeScript 7**.
 
-The same checks run from the command line: `npm run check` in a project from `npm create auwla`
+The same checks run from the command line: `npm run check` in a project from `auwla-create`
 (`tsc --runExternalCode`).
 
 ## Working on this extension
@@ -38,7 +38,7 @@ bun check
 bun test         # simulated editor API, and the built extension loaded in Node outside the checkout
 ```
 
-`create-auwla`'s packed test (`bun run test:packed` at the root) also activates the built extension
+`auwla-create`'s packed test (`bun run test:packed` at the root) also activates the built extension
 in a starter installed outside the repository and runs the `.auwla` checker it registers.
 
 To try it in a development host:

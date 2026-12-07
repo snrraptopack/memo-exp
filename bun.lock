@@ -93,10 +93,10 @@
       },
     },
     "packages/create-auwla": {
-      "name": "create-auwla",
+      "name": "auwla-create",
       "version": "0.1.0",
       "bin": {
-        "create-auwla": "./dist/index.js",
+        "auwla-create": "./dist/index.js",
       },
     },
     "packages/data": {
@@ -203,7 +203,7 @@
       },
       "peerDependencies": {
         "@auwla/runtime": "workspace:*",
-        "@cloudflare/vite-plugin": "^1.63.1",
+        "@cloudflare/vite-plugin": "^1.63.1 || ^2.0.0-rc.10",
         "vite": "^8.3.8",
       },
       "optionalPeers": [
@@ -708,6 +708,8 @@
 
     "argparse": ["argparse@3.0.4", "", {}, "sha512-fwWK3Zq22l4XJJjx5mcBHGikIk+hJqO+32dPm0Jur7+rtG5x1scOjSfdT9ZKeWHPpsya/l0HHK4tDImBkTrtvA=="],
 
+    "auwla-create": ["auwla-create@workspace:packages/create-auwla"],
+
     "auwla-sync-board": ["auwla-sync-board@workspace:sync-board"],
 
     "auwla-vscode": ["auwla-vscode@workspace:packages/editor-vscode"],
@@ -741,8 +743,6 @@
     "comma-separated-tokens": ["comma-separated-tokens@2.0.3", "", {}, "sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg=="],
 
     "cookie": ["cookie@1.1.1", "", {}, "sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ=="],
-
-    "create-auwla": ["create-auwla@workspace:packages/create-auwla"],
 
     "cross-spawn": ["cross-spawn@7.1.2", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg=="],
 

@@ -163,11 +163,11 @@ With a bus, WebSocket rooms reach members on every instance too. See
 ### Cloudflare Workers
 
 There's nothing to set. Every live read goes to one Durable Object, `AuwlaLiveHost`, which
-runs your app, and a change made in any copy of your Worker reaches it. The build adds its
-binding (`AUWLA_LIVE`) and migration (`auwla-live-v1`) to `dist/ssr/wrangler.json`, so you
-don't write them in `wrangler.jsonc`. Deploy with that generated file: with another config
-that lacks the binding, the server warns that live readers hear only of changes made in
-their own copy.
+runs your app, and a change made in any copy of your Worker reaches it. The build adds the
+`AUWLA_LIVE` binding and its SQLite class declaration to the generated deployment output.
+For a Wrangler project, this is the binding and `auwla-live-v1` migration in
+`dist/ssr/wrangler.json`. A Worker deployed without the binding warns that live readers hear
+only of changes made in their own copy.
 
 The shared object holds the open live streams. For example, a chat app can have its own
 Durable Object for each room's history. A write to one room refreshes that room's readers,

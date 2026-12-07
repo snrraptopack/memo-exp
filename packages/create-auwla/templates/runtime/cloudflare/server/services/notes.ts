@@ -8,7 +8,7 @@ type Note = {
 
 /**
  * The notes, as a service read by server functions as `context.services.notes`. They are kept as
- * one JSON list under the key `notes` in the NOTES KV namespace (wrangler.jsonc). `env` is the
+ * one JSON list under the key `notes` in the NOTES KV namespace (cloudflare.config.ts). `env` is the
  * Worker's bindings, typed by `npm run cf-typegen`; in a server function the same bindings are
  * `context.platform.env`.
  */

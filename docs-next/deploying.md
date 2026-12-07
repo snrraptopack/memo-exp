@@ -220,12 +220,12 @@ WebSocket upgrade. See [WebSockets on Vercel](https://vercel.com/docs/functions/
 
 ### Cloudflare Workers
 
-`npm create auwla@latest -- --template fullstack --runtime cloudflare` sets all of this
-up, with a KV binding, typed bindings and a `deploy` script. To add Cloudflare to an
-existing app, install the Cloudflare Vite plugin and Wrangler:
+`npx auwla-create@0.1.0 --template fullstack --runtime cloudflare` sets all of this
+up, with a KV binding, typed bindings and a `deploy` script. To add the `cf` workflow
+to an existing Auwla app, install the same versions as the starter:
 
 ```bash
-npm install -D @cloudflare/vite-plugin wrangler
+npm install -D @cloudflare/vite-plugin@2.0.0-rc.10 cf@1.0.0-rc.7
 ```
 
 Add Auwla's `cloudflare()` plugin and set the runtime:
@@ -250,32 +250,37 @@ export default defineConfig({
 });
 ```
 
-Add a Wrangler config that points at your server entry:
+Add a `cloudflare.config.ts` that points at your server entry:
 
-```jsonc
-// wrangler.jsonc
-{
-  "name": "my-app",
-  "main": "server.ts",
-  "compatibility_date": "2026-09-01"
-}
+```ts
+// cloudflare.config.ts
+import { defineConfig } from 'cf/config';
+
+export default defineConfig({
+  worker: {
+    name: 'my-app',
+    entrypoint: './server.ts',
+    compatibilityDate: '2026-10-01',
+    compatibilityFlags: ['nodejs_compat'],
+  },
+});
 ```
 
 Build and deploy:
 
 ```bash
+npx cf auth login
 npm run build
-npx wrangler deploy --config dist/ssr/wrangler.json
+npx cf deploy --prebuilt
 ```
 
-The build writes `dist/ssr/wrangler.json`, which uploads the browser's files as the
-Worker's static assets and turns on what the server needs. `auwla dev` runs
-your app in Cloudflare's local runtime, so bindings work the same as in production.
+With a `build` script that runs `auwla build`, the Cloudflare plugin writes the Worker
+and its assets to `.cloudflare/output/v1/`. `cf deploy --prebuilt` uploads that build.
+`auwla dev` runs the Worker locally with your bindings, and `auwla start` previews
+the last successful build.
 
-**Live data across Workers.** Cloudflare runs your Worker as many copies at once. Live
-data works across them with nothing for you to set: the build adds a Durable Object that
-holds the live readers, with its binding (`AUWLA_LIVE`) and migration, to
-`dist/ssr/wrangler.json`. Deploy with that generated file. See
+**Live data across Workers.** Auwla adds the `AUWLA_LIVE` Durable Object binding and its
+SQLite class declaration when it builds the Worker. See
 [Cloudflare Workers](./server-instances.md#cloudflare-workers) in Several server instances.
 
 Your Worker's bindings, like KV namespaces and D1 databases, are on
@@ -289,10 +294,10 @@ export const getSettings = define.function({
 });
 ```
 
-Declare the type of `platform` with `createDefine<RequestState, Platform>()`. Wrangler
-writes the type of your bindings: run `npx wrangler types` (again after each change to
-`wrangler.jsonc` or `.dev.vars`), add `worker-configuration.d.ts` to your tsconfig's
-`include`, and use its `Env`:
+Declare the type of `platform` with `createDefine<RequestState, Platform>()`. The Cloudflare
+plugin writes `.cloudflare/types/index.d.ts` during development and builds. To generate these
+types separately, run `npx cf workers types`. Include `.cloudflare/types/**/*.d.ts` in
+`tsconfig.json` and use its `Env`:
 
 ```ts
 // server/define.ts
@@ -321,8 +326,20 @@ export const settings = define.service('settings', () => ({
 }));
 ```
 
-Secrets for development go in `.dev.vars` (keep it out of git). In production, set each
-one with `npx wrangler secret put NAME`.
+Secrets for development go in `.dev.vars`. To upload a production secrets file with a new
+version, pass `--secrets-file` to `cf deploy --prebuilt`.
+
+#### Existing Wrangler projects
+
+Projects with `wrangler.jsonc` can continue to use Cloudflare Vite plugin v1. Build with
+`auwla build` and deploy with `npx wrangler deploy --config dist/ssr/wrangler.json`. The build
+adds the live-host binding and its `auwla-live-v1` migration to the deployment config.
+
+When migrating a deployed Worker to `cf`, use Cloudflare's migration guide and review
+the resulting bindings. Keep the Worker name and the existing Durable Object class names.
+In `worker.exports`, declare each live class with the storage engine it already uses. This
+includes `AuwlaLiveHost` and app classes such as `ChatRoom`. The migration tool leaves these
+declarations for you to review. [Cloudflare’s Durable Object migration reference](https://developers.cloudflare.com/cf/wrangler/reference/#convert-durable-object-migrations)
 
 ## Inside another server
 

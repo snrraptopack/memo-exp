@@ -24,7 +24,7 @@ is put inside the code instead of being a separate file.
 Give an image its `width` and `height`, so the page doesn't move when it loads.
 
 TypeScript knows these imports through `vite/client` in your `tsconfig.json`, which
-`npm create auwla` adds.
+`auwla-create` adds.
 
 ## Fonts
 

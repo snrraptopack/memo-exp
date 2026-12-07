@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `npm create auwla [folder] [-- options]`: asks what it needs that the options don't say, writes
+ * `auwla-create [folder] [options]`: asks what it needs that the options don't say, writes
  * the project (`create.ts`), then installs its dependencies and starts a git repository if the
  * person agrees. Without a terminal to ask in, it takes the defaults.
  */
@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { createProject, type PackageManager, type Runtime, type Template } from './create';
 import { select, text, type Option } from './prompts';
 
-const USAGE = `Usage: npm create auwla [folder] -- [options]
+const USAGE = `Usage: auwla-create [folder] [options]
 
 Options:
   --template browser|fullstack     A browser-only app, or one with a server
@@ -50,7 +50,7 @@ const TEMPLATE_OPTIONS: readonly Option<Template>[] = [
 const RUNTIME_OPTIONS: readonly Option<Runtime>[] = [
   { value: 'node', label: 'Node', hint: 'node dist/server.js, Node 24.11 or later' },
   { value: 'bun', label: 'Bun', hint: 'bun dist/server.js' },
-  { value: 'cloudflare', label: 'Cloudflare Workers', hint: 'KV, typed bindings, wrangler deploy' },
+  { value: 'cloudflare', label: 'Cloudflare Workers', hint: 'KV, typed bindings, cf deploy' },
 ];
 
 const YES_NO: readonly Option<boolean>[] = [{ value: true, label: 'Yes' }, { value: false, label: 'No' }];

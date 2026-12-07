@@ -3,6 +3,11 @@
 Each file in `server/functions` exports functions made with `define.function`. The
 handler you define determines how callers receive the result.
 
+Declare HTTP server-function handlers with `async`, even when they return a value
+without awaiting anything. To yield results as they become available, use an async
+generator such as `async *get`. Key functions such as `live` and `updates` run
+synchronously.
+
 | To do this | Define this handler |
 | --- | --- |
 | Read a value | `async get` |

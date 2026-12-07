@@ -1,8 +1,10 @@
 import { cloudflare as workerRuntime, type PluginConfig } from '@cloudflare/vite-plugin';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { liveHostConfig, SETUP_ERRORS, writeBuiltServer } from '@auwla/compiler';
+import {
+  configureCloudflareProject, finishCloudflareBuild, liveHostConfig, SETUP_ERRORS, usesCloudflareBuildOutput,
+  type CloudflareProjectConfig,
+} from '@auwla/compiler';
 import type { FullstackPluginApi } from './fullstack';
 
 /** Configure the official Worker host while Auwla owns frontend delivery. */
@@ -10,10 +12,13 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
   let binding = 'ASSETS';
   let root = process.cwd();
   let entry: string | undefined;
+  let modern = false;
+  const workerAssets = new Set<string>();
   const integration: Plugin = {
     name: 'auwla:cloudflare', enforce: 'pre',
     config(config) {
       root = resolve(config.root ?? root);
+      modern = usesCloudflareBuildOutput(root);
       const plugin = ((config.plugins as unknown[] | undefined)?.flat(Infinity) as Plugin[] | undefined)?.find(plugin => plugin?.name === 'auwla');
       const api = plugin?.api as FullstackPluginApi | undefined;
       entry = api?.serverEntry;
@@ -31,21 +36,33 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
       api.nativeDevelopment = true;
       api.cloudflareAssetsBinding = binding;
     },
+  };
+  const output: Plugin = {
+    name: 'auwla:cloudflare-output', enforce: 'post',
+    writeBundle(_options, bundle) {
+      if (modern || this.environment.name !== 'ssr') {
+        return;
+      }
+      workerAssets.clear();
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === 'chunk') {
+          for (const asset of chunk.viteMetadata?.importedAssets ?? []) {
+            workerAssets.add(asset);
+          }
+        }
+      }
+    },
     buildApp: {
       order: 'post',
       async handler(builder) {
         const worker = builder.environments.ssr;
         const client = builder.environments.client;
-        if (!worker?.isBuilt || !client?.isBuilt) return;
+        if (!worker?.isBuilt || !client?.isBuilt) {
+          return;
+        }
         const workerDirectory = resolve(root, worker.config.build.outDir);
         const clientDirectory = resolve(root, client.config.build.outDir);
-        const manifest = JSON.parse(await readFile(join(workerDirectory, '.vite/manifest.json'), 'utf8')) as Record<string, { assets?: string[] }>;
-        for (const asset of new Set(Object.values(manifest).flatMap(chunk => chunk.assets ?? []))) {
-          const target = join(clientDirectory, asset);
-          await mkdir(dirname(target), { recursive: true });
-          await copyFile(join(workerDirectory, asset), target);
-        }
-        await writeBuiltServer(root, 'cloudflare', join(workerDirectory, 'wrangler.json'));
+        await finishCloudflareBuild({ root, modern, workerDirectory, clientDirectory, workerAssets });
       },
     },
   };
@@ -53,6 +70,21 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
     ...options,
     viteEnvironment: { ...options.viteEnvironment, name: 'ssr' },
     config(config) {
+      if (modern) {
+        if (!('worker' in config)) {
+          throw SETUP_ERRORS.cloudflarePluginVersion(true);
+        }
+        // v1 and v2 share the npm package name. This build is typed with the legacy peer, while
+        // the app supplies the v2 peer and its parsed Cloudflare project config when it uses cf.
+        const customize = options.config as ((input: CloudflareProjectConfig) => CloudflareProjectConfig) | undefined;
+        const input = config as unknown as CloudflareProjectConfig;
+        const configured = configureCloudflareProject(typeof customize === 'function' ? customize(input) : input, entry);
+        binding = configured.assetsBinding;
+        return configured.config as unknown as typeof config;
+      }
+      if ('worker' in config) {
+        throw SETUP_ERRORS.cloudflarePluginVersion(false);
+      }
       // The plugin merges what this returns into the Wrangler file's config with `defu`, which
       // joins arrays, so it returns only what changes: the author's own `config` and Auwla's
       // settings. Returning the whole config listed every binding and flag twice in the built
@@ -80,7 +112,7 @@ export function cloudflare(options: PluginConfig = {}): Plugin[] {
         assets: { ...customized.assets, binding, run_worker_first: true, html_handling: 'none', not_found_handling: 'none' },
       };
     },
-  })];
+  }), output];
 }
 
 export default cloudflare;

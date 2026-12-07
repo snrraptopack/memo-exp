@@ -31,7 +31,7 @@ const TEMPLATE_NAME = 'auwla-app';
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: '.gitignore' };
 
 /** Text files that name the project, where the template's name is replaced. */
-const NAMED = new Set(['README.md', 'index.html', 'wrangler.jsonc', 'src/App.auwla']);
+const NAMED = new Set(['README.md', 'index.html', 'cloudflare.config.ts', 'src/App.auwla']);
 
 /** The template folders a project is made of, first to last. */
 export function layersOf(template: Template, runtime: Runtime): string[] {

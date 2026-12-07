@@ -8,10 +8,10 @@ Auwla also compiles standard `.tsx` components, and you can use both in one app.
 ## Create a project
 
 ```bash
-npm create auwla@latest
+npx auwla-create@0.1.0
 ```
 
-With Bun or pnpm: `bun create auwla`, `pnpm create auwla`.
+Use `bunx auwla-create@0.1.0` with Bun or `pnpm dlx auwla-create@0.1.0` with pnpm.
 
 It asks a few questions. Move with the arrow keys and press Enter:
 
@@ -23,7 +23,7 @@ It asks a few questions. Move with the arrow keys and press Enter:
 ? Where will the server run? (↑/↓, Enter)
 ❯ Node — node dist/server.js, Node 24.11 or later
   Bun — bun dist/server.js
-  Cloudflare Workers — KV, typed bindings, wrangler deploy
+  Cloudflare Workers — KV, typed bindings, cf deploy
 ? Install dependencies with npm? (↑/↓, Enter)
 ? Start a git repository? (↑/↓, Enter)
 ```
@@ -39,15 +39,18 @@ npm run dev
 | --- | --- |
 | Browser only | A counter and a task list. Builds to static files any host can serve. |
 | Full-stack | A notes app. The page is rendered on the server, a form adds a note, and every open tab shows it through a live read. Notes are kept in a service in `server/services/`. |
-| Full-stack on Cloudflare | The same notes app as a Worker. Notes are kept in a KV namespace, bindings are typed from `wrangler.jsonc` (`npm run cf-typegen`), secrets for development go in `.dev.vars`, and `npm run deploy` deploys it. |
+| Full-stack on Cloudflare | The same notes app as a Worker. Notes are kept in a KV namespace, bindings are typed from `cloudflare.config.ts` (`npm run cf-typegen`), secrets for development go in `.dev.vars`, and `npm run deploy` deploys it. |
 
 Every starter has `npm run dev`, `npm run build` and `npm run check`, and its README
 lists the rest.
 
+For Cloudflare, `npm run cf-typegen` regenerates the binding types after you
+edit `cloudflare.config.ts`. The build and type-check commands also generate them.
+
 To answer the questions up front, for a script or CI, pass them as options:
 
 ```bash
-npm create auwla@latest my-app -- --template fullstack --runtime cloudflare --no-git
+npx auwla-create@0.1.0 my-app --template fullstack --runtime cloudflare --no-git
 ```
 
 | Option | Meaning |
@@ -76,8 +79,8 @@ npm pkg set type=module
 Install Auwla, Vite and TypeScript:
 
 ```bash
-npm install @auwla/runtime
-npm install -D @auwla/vite @auwla/jsx-plus vite typescript@7.1.0-beta
+npm install @auwla/runtime@0.1.0
+npm install -D @auwla/vite@0.1.0 @auwla/jsx-plus@0.1.0 vite@8 typescript@7.1.0-beta
 ```
 
 - `@auwla/runtime` is the small library your compiled app runs on.

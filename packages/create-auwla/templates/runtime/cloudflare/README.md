@@ -7,26 +7,26 @@ Worker.
 | --- | --- |
 | `npm run dev` | Runs the app in workerd, Cloudflare's runtime, with local bindings; edits update the page in place. |
 | `npm run check` | Checks types, `.auwla` files included. |
-| `npm run build` | Builds the Worker and its static files into `dist/`. |
+| `npm run build` | Builds the Worker and its static assets into `.cloudflare/output/v1/`. |
 | `npm run preview` | Runs the built Worker locally through `auwla start`. |
 | `npm run deploy` | Builds and deploys to your Cloudflare account. |
-| `npm run cf-typegen` | Writes the types of the bindings in `wrangler.jsonc` and `.dev.vars`. Run it after changing either. |
+| `npm run cf-typegen` | Generates types for your Cloudflare config in `.cloudflare/types/`. |
 
 ## Bindings
 
-The bindings in `wrangler.jsonc` are on `context.platform.env` in server functions and
-middleware, typed from `worker-configuration.d.ts` (written by `npm run cf-typegen`).
+The bindings in `cloudflare.config.ts` are on `context.platform.env` in server functions and
+middleware. The Cloudflare Vite plugin generates their types during development and builds.
 
-- `NOTES`, a KV namespace, holds the notes (`server/services/notes.ts`). In development it is a local copy
-  in `.wrangler/`. The first `npm run deploy` creates it in your account.
-- Secrets: copy `.dev.vars.example` to `.dev.vars` for development (git ignores it), and set
-  each one in production with `npx wrangler secret put NAME`.
+- `NOTES`, a KV namespace, holds the notes (`server/services/notes.ts`). Development uses local
+  storage. The first `npm run deploy` provisions the namespace in your account.
+- `.dev.vars` holds local secrets. Copy `.dev.vars.example` to create it. For a deployment,
+  pass the production secrets file to `cf deploy --prebuilt --secrets-file <path>`.
 
 ## Deploying
 
-`npm run deploy` signs you in to Cloudflare the first time (`npx wrangler login`), builds, and
-deploys `dist/ssr/wrangler.json`, which the build writes: the Worker, with the browser's files as
-its static assets.
+Sign in with `npx cf auth login`. Then `npm run deploy` builds with Auwla and uploads the
+result with `cf deploy --prebuilt`. The deployment includes the Worker, the browser's static
+assets and Auwla's live-read Durable Object.
 
 ## Files
 

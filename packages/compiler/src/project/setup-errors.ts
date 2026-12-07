@@ -58,13 +58,15 @@ export const SETUP_ERRORS = {
   }, 'the Bun build options'),
 
   /** A Wrangler config with `no_nodejs_compat` (AW-P004). */
-  cloudflareWithoutNode: (): CompileError => new CompileError({
+  cloudflareWithoutNode: (format: 'wrangler' | 'cf' = 'wrangler'): CompileError => new CompileError({
     what: 'The Worker\'s config turns off Node compatibility (`no_nodejs_compat`)',
     why: 'The server keeps each request\'s context with `AsyncLocalStorage`, which a Worker has only with Node compatibility.',
-    fix: 'Remove `no_nodejs_compat` from the Worker\'s `compatibility_flags`.',
-    example: { before: 'compatibility_flags: ["no_nodejs_compat"]', after: 'compatibility_flags: []' },
+    fix: `Remove \`no_nodejs_compat\` from the Worker's \`${format === 'cf' ? 'compatibilityFlags' : 'compatibility_flags'}\`.`,
+    example: format === 'cf'
+      ? { before: 'compatibilityFlags: ["no_nodejs_compat"]', after: 'compatibilityFlags: []' }
+      : { before: 'compatibility_flags: ["no_nodejs_compat"]', after: 'compatibility_flags: []' },
     code: 'AW-P004',
-  }, 'the Wrangler config'),
+  }, format === 'cf' ? 'cloudflare.config.ts' : 'the Wrangler config'),
 
   /** The runtime the app runs on isn't installed (AW-P005). */
   runtimeMissing: (runtime: string): CompileError => new CompileError({
@@ -112,5 +114,12 @@ export const SETUP_ERRORS = {
     why: 'A built Cloudflare Worker needs the local Workers runtime to run.',
     fix: 'Install `wrangler` in the project and run `auwla start` again.',
     code: 'AW-P009',
+  }, 'package.json'),
+
+  cloudflarePluginVersion: (modern: boolean): CompileError => new CompileError({
+    what: modern ? 'The Cloudflare Vite plugin does not support cloudflare.config.ts' : 'Cloudflare Vite plugin v2 could not find cloudflare.config.ts',
+    why: 'The Cloudflare Vite plugin must match the project configuration format.',
+    fix: modern ? 'Install @cloudflare/vite-plugin v2.' : 'Use @cloudflare/vite-plugin v1 with Wrangler or migrate the project to cloudflare.config.ts.',
+    code: 'AW-P010',
   }, 'package.json'),
 } as const;

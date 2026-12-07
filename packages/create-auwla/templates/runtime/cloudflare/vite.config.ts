@@ -11,7 +11,7 @@ export default defineConfig({
       server: 'server',
       runtime: 'cloudflare',
     }),
-    // Runs the server in workerd, Cloudflare's runtime, with the bindings in wrangler.jsonc.
+    // Runs the server in workerd with the bindings in cloudflare.config.ts.
     cloudflare(),
   ],
 });

@@ -396,6 +396,12 @@ A reload or a shared link then shows the same page. See
 
 ## Server
 
+### Declare HTTP server-function handlers with `async`
+
+Use `async get`, `async post`, `async put`, `async patch` or `async delete`, even
+when the handler returns a plain value. Use `async *get` when it yields a stream of
+results. See [Server functions](./server-functions.md).
+
 ### Call your server through server functions
 
 Prefer server functions for reads and writes initiated by your Auwla components.

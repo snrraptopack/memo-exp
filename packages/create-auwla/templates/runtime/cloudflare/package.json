@@ -1,11 +1,11 @@
 {
   "scripts": {
     "start": "auwla start",
-    "deploy": "auwla build && wrangler deploy --config dist/ssr/wrangler.json",
-    "cf-typegen": "wrangler types"
+    "deploy": "auwla build && cf deploy --prebuilt",
+    "cf-typegen": "cf workers types"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.63.1",
-    "wrangler": "^4.149.0"
+    "@cloudflare/vite-plugin": "2.0.0-rc.10",
+    "cf": "1.0.0-rc.7"
   }
 }

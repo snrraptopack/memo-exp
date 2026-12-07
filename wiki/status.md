@@ -2,10 +2,19 @@
 
 Last updated: 2026-12-07.
 
+The Cloudflare starter uses `cloudflare.config.ts` and `cf deploy --prebuilt`.
+Wrangler projects use the existing delivery path with asset metadata from the
+bundle. See [Cloudflare build output](compiler/project.md#cloudflare-build-output).
+
 `bun run release:pack` prepares npm tarballs for selected framework packages and
 versions. It uses Bun's pack list, applies version overrides in the staged
 tarballs, and updates the starter's version map in the release. The workspace
-keeps its local links. See [Prepare npm packages](../CONTRIBUTING.md#prepare-npm-packages).
+keeps its local links. `bun run release:publish` checks and publishes a selected batch,
+with the starter last. See [Prepare npm packages](../CONTRIBUTING.md#prepare-npm-packages).
+
+The npm starter and its executable are now named `auwla-create`. The source is
+in `packages/create-auwla`. A starter-only pack can reuse published dependency
+versions from an earlier batch with `release:pack --versions-from`.
 
 The Cloudflare live-host decision records how the shared Durable Object is sized,
 using Ember's room storage and SSE frames as examples. The browser checks ran in

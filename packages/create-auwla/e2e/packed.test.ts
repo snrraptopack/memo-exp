@@ -1,7 +1,7 @@
 /**
  * Gate 1's test (FINALIZE G1.2): Auwla as someone outside this repository gets it. Every package
  * the starter needs is packed (`bun pm pack`, which writes real versions for `workspace:*`) into a
- * folder outside the repository. `create-auwla` runs from its own tarball, as `npm create auwla`
+ * folder outside the repository. `auwla-create` runs from its own tarball, as `npx auwla-create`
  * runs it, and the project installs from the tarballs: with npm for a Node server, with Bun for a
  * Bun server. Each is type-checked and built, its built server runs where it is deployed (`dist/`,
  * `package.json` and the lockfile, production dependencies installed), and the page is used in a browser for over a minute (`expectNotesFlow`): rendered on the server, a form
@@ -53,11 +53,11 @@ afterAll(async () => {
 }, 120_000);
 
 /**
- * `npm create auwla` from the tarball, then the project's `@auwla/*` dependencies pointed at the
+ * `npx auwla-create` from the tarball, then the project's `@auwla/*` dependencies pointed at the
  * tarballs: directly for its own, through `overrides` for those its packages depend on.
  */
-async function createStarter(name: string, runtime: 'node' | 'bun'): Promise<string> {
-  run(root, 'npm', ['exec', '--yes', `--package=${tarballs['create-auwla']}`, '--', 'create-auwla', name,
+async function createStarter(name: string, runtime: 'node' | 'bun' | 'cloudflare'): Promise<string> {
+  run(root, 'npm', ['exec', '--yes', `--package=${tarballs['auwla-create']}`, '--', 'auwla-create', name,
     '--template', 'fullstack', '--runtime', runtime, '--no-install', '--no-git']);
   const directory = join(root, name);
   const manifestPath = join(directory, 'package.json');
@@ -176,6 +176,28 @@ describe('the packed full-stack starter', () => {
     run(directory, 'bun', ['run', 'build']);
     const built = await serve(await deploy(directory, 'bun'), 'bun', ['dist/server.js'], await freePort());
     await expectNotesFlow(built, { stayOpen: STAY_OPEN });
+    built.stop();
+  }, 900_000);
+
+  it('on Cloudflare: builds cf output from a fresh install and serves it in workerd', async () => {
+    const directory = await createStarter('cloudflare-app', 'cloudflare');
+    run(directory, 'bun', ['install'], 600_000);
+    run(directory, 'bun', ['run', 'cf-typegen']);
+    run(directory, 'bun', ['run', 'check']);
+
+    const devPort = await freePort();
+    const development = await serve(directory, 'bun', ['run', 'dev', '--port', String(devPort)], devPort);
+    const page = await fetch(development.origin);
+    expect(page.ok).toBe(true);
+    expect(await page.text()).toContain('This page was rendered on the server.');
+    development.stop();
+
+    run(directory, 'bun', ['run', 'build']);
+    expect(existsSync(join(directory, '.cloudflare/output/v1/config.json'))).toBe(true);
+    run(directory, 'bun', ['x', '--no-install', 'cf', 'deploy', '--prebuilt', '--dry-run']);
+    const port = await freePort();
+    const built = await serve(directory, 'bun', ['run', 'start', '--port', String(port)], port);
+    await expectNotesFlow(built);
     built.stop();
   }, 900_000);
 });

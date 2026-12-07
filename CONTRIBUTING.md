@@ -55,31 +55,63 @@ bun run lint
 
 ## Prepare npm packages
 
-From the repository root, plan a release and then pack the selected versions. The
-example versions below are selectable values. Use the versions chosen for the release.
+From the repository root, build the workspace and open the release picker:
+
+```powershell
+bun run build
+bun run release:pack
+```
+
+Choose the packages, include local dependencies if needed, and set the versions
+for this release. The command shows the plan before it writes tarballs. Use
+`bun run release:pack --dry-run` to open the picker and only print the plan.
+
+For CI or a repeatable release, pass package names and versions on the command
+line. Use the versions chosen for the release in place of the examples below.
 
 ```powershell
 bun run release:pack --dry-run --with-deps vite@0.0.10 runtime@0.0.10
-bun run build
 bun run release:pack --with-deps vite@0.0.10 runtime@0.0.10
 ```
 
 Use a folder name such as `vite` or an npm name such as `@auwla/vite`. Without
 `@version`, the command uses the version in that package's manifest. `--all`
-selects all public framework packages, including `create-auwla`. `--with-deps`
+selects all public framework packages, including `auwla-create`. `--with-deps`
 also packs local runtime and peer dependencies for a partial release. Pass a
 version for each dependency you want to bump in the same batch.
 
-The command uses Bun and the system `tar`. It prints the path to a new directory
-under `.auwla/releases/`, or under the directory passed to `--out`. The tarballs
-contain registry versions for workspace dependencies. The `create-auwla` tarball
-uses the same selected versions for its generated starters. Workspace manifests
-and the lockfile keep their development versions.
+The command uses Bun and the system `tar`. It packs the files each selected
+package ships, including its existing `dist/` build and any source files included
+by its package manifest. It creates a folder such as `pack-2026-12-07-0` under
+`.auwla/releases/`, or under the directory passed to `--out`. Additional batches
+on the same day get `-1`, `-2`, and so on. The tarballs contain registry versions
+for workspace dependencies. The `auwla-create` tarball uses the selected versions
+for its generated starters. Workspace manifests and the lockfile keep their
+development versions.
 
-Inspect and test the tarballs before publishing. For a preview release, publish
-each chosen tarball with `bun publish <tarball> --access public --tag next` and
-test installation once all of its unpublished dependencies are available. Auwla
-app deployments from this repository can continue to use the local workspaces.
+To release the starter on its own, reuse the framework versions from a batch
+you've already published:
+
+```powershell
+bun run release:pack auwla-create@0.1.0 --versions-from .auwla/releases/pack-2026-12-07-0
+```
+
+Inspect and test the tarballs before publishing. The publish command lets you pick
+a release folder, prints the upload plan, and asks before publishing:
+
+```powershell
+bun run release:publish --dry-run
+npm login
+bun run release:publish
+```
+
+Pass the folder path to select a batch directly. The publisher checks each new batch's
+tarballs against its `release.json`. The command publishes to public npm
+with the `latest` tag by default. Pass `--tag next` to select that tag. It checks that
+the batch or npm supplies the required Auwla dependencies, publishes `auwla-create`
+last, and skips byte-identical uploads when you resume a partially published batch.
+Test installation once the batch is available. Auwla app deployments from this
+repository can continue to use the local workspaces.
 
 ## The rules
 
