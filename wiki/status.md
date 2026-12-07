@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-07.
 
+The [app agent rules](../docs-next/best-practices.md#rules-for-your-agentsmd)
+lead with reading the relevant guide, using Auwla's APIs, organizing code by
+feature, and writing readable code. `docs-next/llms.txt` links to the rules.
+
 The Cloudflare starter uses `cloudflare.config.ts` and `cf deploy --prebuilt`.
 Wrangler projects use the existing delivery path with asset metadata from the
 bundle. See [Cloudflare build output](compiler/project.md#cloudflare-build-output).

@@ -14,28 +14,60 @@ Copy this block into an Auwla app's `AGENTS.md`.
 ```markdown
 ## Writing Auwla code
 
-1. Use ordinary `let` and `const`. Update objects and arrays in place when
-   changing their contents.
-2. Declare derived values as calculations. Use `$effect` for work outside the
-   rendered page, such as storage or a chart library.
-3. In `.auwla`, quote literal text, write child values bare, and use bare names
-   for single-name attributes such as `onClick=save`.
-4. Use `if` and `for` directly in `.auwla` markup. Give list rows stable keys
-   from the data.
-5. Keep reusable calculations, validation and parsing in `.ts` modules. Put
-   `<style>` blocks after the component code.
-6. Use `$fetch` for HTTP reads and `Group` for loading and error states. Use
-   `$forms` when a submission needs pending state or validation errors.
-7. Use `route-to` for internal route links and `navigate()` from code. Use
-   `href` for external URLs and same-page anchors.
-8. Prefer `define.function` in `server/functions/` for calls from the app. Put
-   reusable helpers in `server/helpers/`. Use custom routes for URLs that other
-   systems call.
-9. Use middleware for shared access checks. Put shared resources in
-   `server/services/` and explicitly export each `define.service` from its file.
-10. Use matching `live` and `updates` keys to keep reads up to date across
-    browsers. Use the live read's `refresh` when the server needs to check for
-    outside changes.
+1. **Read the guide before you implement.** Read the Auwla docs for the
+   feature you’re building. Check what the framework already handles and
+   use its API directly. If the docs leave a behavior unclear, inspect the
+   installed API or make a small reproduction before adding a helper.
+
+2. **Write code people can read.** Use descriptive names, one statement per
+   line, and blank lines between logical steps. Write `if`, `else`, and loop
+   bodies as full blocks. Give multi-step event handlers names and keep them
+   above the markup. Use named steps for logic that would otherwise need
+   nested ternaries. Put `<style>` blocks after the component code.
+
+3. **Organize the app by feature.** Keep a feature’s components, state, and
+   helpers together. Give each component a clear responsibility and each
+   substantial component its own file. Keep the root focused on composing
+   routes and layouts. Move validation, parsing, and reusable calculations
+   into `.ts` files alongside the feature that uses them.
+
+4. **Keep state with its owner.** Use ordinary `let` and `const`. Group
+   fields that belong to the same part of the feature. Update owned objects
+   and arrays in place. Declare derived values as calculations, read route
+   state from the router, and use `$effect` for side effects such as writing
+   to storage or connecting a browser API. Clean up listeners and resources
+   with the component that owns them.
+
+5. **Use Auwla’s markup conventions.** In `.auwla` files, quote literal text,
+   write child values bare, and use bare names for single-name attributes
+   such as `onClick=save`. Use `if` and `for` directly in markup and give
+   list rows stable keys from the data.
+
+6. **Use the built-in data and routing APIs.** Use `$fetch` for HTTP reads,
+   `Group` for loading and error UI, and `$forms` for submissions that need
+   pending state or validation errors. Use `route-to` for internal links and
+   `navigate()` for navigation from code. Use `href` for external links,
+   downloads, and same-page anchors.
+
+7. **Choose the live API that matches the job.** Use live reads and matching
+   `updates` keys to keep server query results current across browsers.
+   Auwla manages SSE for those reads. Use `async *get` to stream progress
+   from one request. Use a `websocket` server function for two-way messaging
+   and `$track(room).status` for connection state. Use the live read’s
+   `refresh` when the server needs to check for outside changes.
+
+8. **Keep server functions thin.** Put app-facing calls in
+   `server/functions/` and declare HTTP handlers with `async`. Use
+   middleware for shared access checks, `server/helpers/` for reusable
+   logic, and `server/services/` for shared resources. Explicitly export
+   each `define.service` from its file. Use custom routes for URLs called
+   by other systems.
+
+9. **Verify the behavior through the app.** Type-check the project and
+   exercise the flow you changed. For example, confirm a rejected invite
+   stays out of the inbox, a disconnect updates the connection indicator,
+   and a send acknowledgement preserves any new draft the user typed
+   while waiting.
 ```
 
 The sections below explain the rules with examples.
