@@ -1,0 +1,154 @@
+import type { Channel, Message } from '../../shared/chat';
+import { messageRows } from '../chat/presentation';
+import { MessageItem } from './MessageItem.auwla';
+
+export function MessageTimeline({ channel, messages, guestId }: { channel: Channel; messages: Message[]; guestId: string }) {
+  let viewport: HTMLDivElement | undefined;
+  let following = true;
+  let seen = 0;
+  const newest = messages.at(-1)?.id ?? 0;
+  const rows = messageRows(messages);
+
+  function reachedBottom() {
+    if (viewport === undefined) {
+      return;
+    }
+
+    following = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 64;
+    if (following) {
+      seen = newest;
+    }
+  }
+
+  function jumpToLatest() {
+    following = true;
+    if (viewport !== undefined) {
+      viewport.scrollTop = viewport.scrollHeight;
+      seen = newest;
+    }
+  }
+
+  $effect(() => {
+    if (viewport !== undefined && following) {
+      viewport.scrollTop = viewport.scrollHeight;
+      seen = newest;
+    }
+  });
+
+  return (
+    <div class="thread">
+      <div class="viewport" ref=viewport onScroll=reachedBottom tabindex={0} aria-label="Message history">
+        if (rows.length === 0) {
+          <div class="empty">
+            <span class="empty-mark" aria-hidden="true">"#"</span>
+            <h2>"Welcome to {channel.title}"</h2>
+            <p>"Start this channel with a message."</p>
+          </div>
+        } else {
+          <ol class="messages" aria-label="Messages">
+            for (const row of rows) {
+              <li key={row.message.id}>
+                if (row.day !== '') {
+                  <p class="day"><span>row.day</span></p>
+                }
+                <MessageItem message={row.message} grouped={row.grouped} own={row.message.authorId === guestId} />
+              </li>
+            }
+          </ol>
+        }
+      </div>
+      if (!following && newest > seen) {
+        <button class="jump" type="button" onClick=jumpToLatest>"Jump to latest ↓"</button>
+      }
+    </div>
+  );
+}
+
+<style>
+  .thread {
+    position: relative;
+    min-height: 0;
+    background: radial-gradient(ellipse at 45% 12%, color-mix(in srgb, var(--channel-color) 5%, transparent), transparent 65%);
+  }
+
+  .viewport {
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .viewport:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .messages {
+    display: grid;
+    align-content: end;
+    min-height: 100%;
+    margin: 0;
+    padding: .75rem clamp(.65rem, 2vw, 1.5rem) 1.25rem;
+    list-style: none;
+  }
+
+  .day {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: 1rem 0 .65rem;
+    color: var(--muted);
+    font: 500 .7rem/1.4 var(--mono);
+  }
+
+  .day::before, .day::after {
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+    content: '';
+  }
+
+  .empty {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-height: 100%;
+    padding: 2rem 1rem;
+    text-align: center;
+  }
+
+  .empty-mark {
+    display: grid;
+    place-items: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    margin-bottom: 1.05rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 1rem;
+    background: var(--surface);
+    color: var(--channel-color);
+    font: 500 1.6rem var(--mono);
+  }
+
+  .empty h2 {
+    margin: 0;
+    font: 400 clamp(1.9rem, 4vw, 3.1rem)/1 var(--serif);
+    letter-spacing: -.035em;
+  }
+
+  .empty p {
+    margin: .45rem 0 0;
+    color: var(--muted);
+  }
+
+  .jump {
+    position: absolute;
+    right: 1rem;
+    bottom: .6rem;
+    padding: .45rem .8rem;
+    border: 1px solid var(--accent-line);
+    border-radius: 2rem;
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-size: .8rem;
+  }
+</style>

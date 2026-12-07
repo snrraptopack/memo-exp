@@ -1,0 +1,89 @@
+import type { Channel, Message } from '../../shared/chat';
+import { recentParticipants } from '../chat/presentation';
+import { Avatar } from './Avatar.auwla';
+
+export function RoomDetails({ channel, messages }: { channel: Channel; messages: Message[] }) {
+  const participants = recentParticipants(messages);
+
+  return (
+    <div class="details-content">
+      <section aria-labelledby="channel-about">
+        <h2 id="channel-about">"About this channel"</h2>
+        <p class="channel-name">"#{channel.id}"</p>
+        <p>channel.purpose</p>
+      </section>
+
+      <section aria-labelledby="channel-people">
+        <h2 id="channel-people">"Recent participants"</h2>
+        if (participants.length === 0) {
+          <p>"People appear here after they send a message."</p>
+        } else {
+          <ul>
+            for (const person of participants) {
+              <li key={person.id}>
+                <Avatar name={person.name} />
+                <span>person.name</span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      <p class="history">"Shows the latest 100 messages. Times are in UTC."</p>
+    </div>
+  );
+}
+
+<style>
+  .details-content {
+    display: grid;
+    gap: 1.5rem;
+    padding: 1.45rem 1.15rem;
+  }
+
+  section + section {
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+
+  h2 {
+    margin: 0;
+    color: var(--faint);
+    font: 500 .71rem/1.4 var(--mono);
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+
+  p {
+    margin: .45rem 0 0;
+    color: var(--muted);
+    font-size: .84rem;
+  }
+
+  .channel-name {
+    margin-top: .75rem;
+    color: var(--channel-color);
+    font-weight: 650;
+  }
+
+  ul {
+    display: grid;
+    gap: .65rem;
+    margin: .8rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    font-size: .85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .history {
+    border-top: 1px solid var(--line);
+    padding-top: .85rem;
+    font-size: .75rem;
+  }
+</style>

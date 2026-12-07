@@ -1,0 +1,18 @@
+import { route } from '@auwla/router';
+import { channelFor } from '../../shared/chat';
+import { ChatChannel } from './ChatChannel.auwla';
+import { MissingChannel } from './MissingChannel.auwla';
+
+export function ChannelRoute({ guestId, name }: { guestId: string; name: string }) {
+  const channel = channelFor(route.params.channel ?? 'lobby');
+
+  return (
+    <>
+      if (channel === undefined) {
+        <MissingChannel />
+      } else {
+        <ChatChannel channel=channel guestId=guestId name=name />
+      }
+    </>
+  );
+}

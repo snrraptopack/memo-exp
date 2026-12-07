@@ -1,0 +1,163 @@
+import { sendMessage } from '#server-functions';
+import { MAX_MESSAGE_LENGTH, type Channel } from '../../shared/chat';
+
+export function MessageComposer({ channel, name }: { channel: Channel; name: string }) {
+  let draft = '';
+  let nonce = '';
+  const blank = draft.trim() === '';
+  const remaining = MAX_MESSAGE_LENGTH - draft.length;
+
+  const form = $forms(async () => {
+    if (nonce === '') {
+      nonce = crypto.randomUUID();
+    }
+
+    const sent = await sendMessage(channel.id, name, draft, nonce);
+    draft = '';
+    nonce = '';
+    return sent;
+  });
+
+  function updateDraft(event: InputEvent) {
+    draft = (event.currentTarget as HTMLTextAreaElement).value;
+    nonce = '';
+  }
+
+  function sendOnEnter(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!blank && !form.pending) {
+      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    }
+  }
+
+  return (
+    <div class="composer">
+      <form class="draft" onSubmit={form.submit}>
+        <textarea
+          name="message"
+          aria-label={"Message #" + channel.id}
+          placeholder={"Message #" + channel.id}
+          maxlength=MAX_MESSAGE_LENGTH
+          rows={2}
+          value=draft
+          readonly={form.pending}
+          onInput=updateDraft
+          onKeyDown=sendOnEnter
+          required
+        ></textarea>
+        <div class="actions">
+          <span class="hint">"Enter to send · Shift+Enter for a new line"</span>
+          if (remaining < 150) {
+            <span class="remaining" aria-label="Characters remaining">remaining</span>
+          }
+          <button type="submit" disabled=(blank || form.pending)>
+            form.pending ? "Sending…" : "Send"
+          </button>
+        </div>
+      </form>
+      for (const failure of form.errors) {
+        <p class="error" role="alert">failure.message</p>
+      }
+    </div>
+  );
+}
+
+<style>
+  .composer {
+    padding: .65rem clamp(.75rem, 2vw, 1.65rem) max(1rem, env(safe-area-inset-bottom));
+    background: var(--paper);
+  }
+
+  .draft {
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: .8rem;
+    background: var(--surface);
+  }
+
+  .draft:focus-within {
+    border-color: var(--accent-line);
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 3.25rem;
+    max-height: 9rem;
+    resize: vertical;
+    padding: .8rem .8rem 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+  }
+
+  textarea::placeholder {
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: .65rem;
+    padding: .45rem .55rem .55rem .8rem;
+  }
+
+  .hint, .remaining {
+    color: var(--muted);
+    font-size: .72rem;
+  }
+
+  .hint {
+    margin-inline-end: auto;
+  }
+
+  .remaining {
+    font-family: var(--mono);
+  }
+
+  button {
+    min-width: 4.5rem;
+    min-height: 2.2rem;
+    padding: .3rem .8rem;
+    border: 0;
+    border-radius: .48rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: .83rem;
+    font-weight: 750;
+  }
+
+  button:not(:disabled):hover {
+    background: var(--accent-hover);
+  }
+
+  button:disabled {
+    background: var(--surface-raised);
+    color: var(--muted);
+  }
+
+  .error {
+    margin: .4rem .1rem 0;
+    color: var(--accent-hover);
+    font-size: .8rem;
+  }
+
+  @media (max-width: 36rem) {
+    .composer {
+      padding-block-start: .4rem;
+    }
+
+    .hint {
+      display: none;
+    }
+
+    textarea {
+      font-size: 16px;
+    }
+  }
+</style>

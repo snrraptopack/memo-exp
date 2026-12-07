@@ -1,0 +1,170 @@
+import { Group } from '@auwla/data';
+import { getMessages } from '#server-functions';
+import type { Channel } from '../../shared/chat';
+import { MessageTimeline } from './MessageTimeline.auwla';
+import { MessageComposer } from './MessageComposer.auwla';
+import { RoomDetails } from './RoomDetails.auwla';
+import { LoadingChat } from './LoadingChat.auwla';
+import { ChatError } from './ChatError.auwla';
+
+export function ChatChannel({ channel, guestId, name }: { channel: Channel; guestId: string; name: string }) {
+  const history = getMessages(channel.id);
+  const messages = Array.from(history);
+
+  return (
+    <div class="channel" data-color={channel.color}>
+      <head>
+        <title>"{channel.title} · Ember Chat"</title>
+      </head>
+
+      <section class="room" aria-label={channel.title}>
+        <header class="header">
+          <span class="symbol" aria-hidden="true">"#"</span>
+          <div class="header-copy">
+            <h1>channel.title</h1>
+            <p>channel.purpose</p>
+          </div>
+          <span class="live"><span aria-hidden="true" />"Live chat"</span>
+        </header>
+
+        <Group pending=LoadingChat error=ChatError>
+          <MessageTimeline channel=channel messages=messages guestId=guestId suspend />
+        </Group>
+
+        <MessageComposer channel=channel name=name />
+      </section>
+
+      <aside class="details" aria-label="Channel details">
+        <Group pending=LoadingChat error=ChatError>
+          <RoomDetails channel=channel messages=messages suspend />
+        </Group>
+      </aside>
+    </div>
+  );
+}
+
+<style>
+  .channel {
+    --channel-color: var(--accent);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16rem;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .channel[data-color="sage"] {
+    --channel-color: var(--sage);
+  }
+
+  .channel[data-color="gold"] {
+    --channel-color: var(--gold);
+  }
+
+  .room {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    min-width: 0;
+    padding: .95rem clamp(.8rem, 2vw, 1.6rem);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .symbol {
+    display: grid;
+    flex: 0 0 2.6rem;
+    place-items: center;
+    height: 2.6rem;
+    border: 1px solid color-mix(in srgb, var(--channel-color), transparent 72%);
+    border-radius: .65rem;
+    background: color-mix(in srgb, var(--channel-color) 9%, var(--surface));
+    color: var(--channel-color);
+    font: 500 1.35rem var(--mono);
+  }
+
+  .header-copy {
+    min-width: 0;
+  }
+
+  .header h1 {
+    margin: 0;
+    font: 500 1.9rem/1 var(--serif);
+    letter-spacing: -.025em;
+  }
+
+  .header p {
+    overflow: hidden;
+    margin: .15rem 0 0;
+    color: var(--muted);
+    font-size: .84rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .live {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: .4rem;
+    margin-inline-start: auto;
+    color: var(--sage);
+    font: 500 .68rem var(--mono);
+  }
+
+  .live span {
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: var(--sage);
+    box-shadow: 0 0 0 .18rem color-mix(in srgb, var(--sage) 12%, transparent);
+  }
+
+  .details {
+    min-height: 0;
+    overflow: auto;
+    border-inline-start: 1px solid var(--line);
+    background: var(--paper-deep);
+  }
+
+  @media (max-width: 64rem) {
+    .channel {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .details {
+      display: none;
+    }
+  }
+
+  @media (max-width: 36rem) {
+    .header {
+      gap: .55rem;
+      padding-block: .65rem;
+    }
+
+    .symbol {
+      flex-basis: 2rem;
+      height: 2rem;
+      font-size: 1rem;
+    }
+
+    .header h1 {
+      font-size: 1.55rem;
+    }
+
+    .header p {
+      font-size: .73rem;
+    }
+
+    .live {
+      display: none;
+    }
+  }
+</style>

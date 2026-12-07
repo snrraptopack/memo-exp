@@ -1,0 +1,125 @@
+import { cleanName, MAX_NAME_LENGTH } from '../../shared/chat';
+
+interface ProfileEditorProps {
+  name: string;
+  onSave: (name: string) => void;
+  onDismiss: () => void;
+}
+
+export function ProfileEditor({ name, onSave, onDismiss }: ProfileEditorProps) {
+  let value = $snapshot(name);
+  let dialog: HTMLDialogElement | undefined;
+  const cleaned = cleanName(value);
+
+  $effect(() => {
+    if (dialog !== undefined && !dialog.open) {
+      dialog.showModal();
+    }
+  });
+
+  function changeName(event: InputEvent) {
+    value = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (cleaned.length >= 2 && cleaned.length <= MAX_NAME_LENGTH) {
+      onSave(cleaned);
+    }
+  }
+
+  function cancel() {
+    dialog?.close();
+  }
+
+  return (
+    <dialog class="dialog" ref=dialog onClose=onDismiss aria-labelledby="profile-title">
+      <form onSubmit=submit>
+        <h2 id="profile-title">"Edit your display name"</h2>
+        <p>"New messages will use this name."</p>
+        <label>
+          "Display name"
+          <input name="name" value=value onInput=changeName minlength={2} maxlength=MAX_NAME_LENGTH required autofocus />
+        </label>
+        <div class="buttons">
+          <button class="cancel" type="button" onClick=cancel>"Cancel"</button>
+          <button class="save" type="submit" disabled=(cleaned.length < 2)>"Save"</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+<style>
+  .dialog {
+    width: min(27rem, calc(100% - 2rem));
+    padding: 1.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .9rem;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1.4rem 4rem #0009;
+  }
+
+  .dialog::backdrop {
+    background: #0009;
+    backdrop-filter: blur(3px);
+  }
+
+  h2 {
+    margin: 0;
+    font: 400 2rem/1.05 var(--serif);
+    letter-spacing: -.025em;
+  }
+
+  p {
+    margin: .45rem 0 1.2rem;
+    color: var(--muted);
+    font-size: .86rem;
+  }
+
+  label {
+    display: grid;
+    gap: .35rem;
+    font-size: .85rem;
+    font-weight: 550;
+  }
+
+  input {
+    width: 100%;
+    padding: .6rem .7rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .5rem;
+    background: var(--paper);
+    font-size: 16px;
+  }
+
+  .buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: .45rem;
+    margin-top: 1.25rem;
+  }
+
+  button {
+    padding: .43rem .8rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .5rem;
+    font-size: .85rem;
+  }
+
+  .cancel {
+    background: var(--surface-raised);
+  }
+
+  .save {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 650;
+  }
+
+  .save:disabled {
+    opacity: .55;
+  }
+</style>

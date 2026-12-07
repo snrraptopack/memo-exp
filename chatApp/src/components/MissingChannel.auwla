@@ -1,0 +1,27 @@
+export function MissingChannel() {
+  return (
+    <section class="missing">
+      <h1>"Channel not found"</h1>
+      <a route-to="/">"Back to the lobby"</a>
+    </section>
+  );
+}
+
+<style>
+  .missing {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    height: 100%;
+    padding: 2rem;
+  }
+
+  h1 {
+    margin: 0 0 .75rem;
+    font: 400 2.8rem/1 var(--serif);
+  }
+
+  a {
+    color: var(--accent);
+  }
+</style>

@@ -1,0 +1,78 @@
+@font-face {
+  font-family: 'Geist Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Newsreader Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+  --paper: #17120f;
+  --paper-deep: #130f0c;
+  --surface: #1e1814;
+  --surface-raised: #241d18;
+  --ink: #f3ece3;
+  --ink-soft: #ddd3c8;
+  --muted: #ab9d91;
+  --faint: #a18f81;
+  --line: #33291f;
+  --line-strong: #44382c;
+  --accent: #f2895c;
+  --accent-hover: #f7a37f;
+  --accent-ink: #1b1110;
+  --accent-soft: #2b1d15;
+  --accent-line: #5a3827;
+  --sage: #a7b99a;
+  --gold: #dec18c;
+  --sans: 'Geist Variable', system-ui, sans-serif;
+  --serif: 'Newsreader Variable', Georgia, serif;
+  --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font: 15px/1.55 var(--sans);
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button, input, textarea {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--accent-line);
+  color: var(--ink);
+}

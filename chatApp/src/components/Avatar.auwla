@@ -1,0 +1,30 @@
+import { initials } from '../chat/presentation';
+
+export function Avatar({ name, own = false }: { name: string; own?: boolean }) {
+  const letters = initials(name);
+
+  return (
+    <span class="avatar" data-own=own aria-hidden="true">letters</span>
+  );
+}
+
+<style>
+  .avatar {
+    display: inline-grid;
+    flex: 0 0 2.2rem;
+    place-items: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .65rem;
+    background: var(--surface-raised);
+    color: var(--gold);
+    font: 600 .72rem var(--mono);
+  }
+
+  .avatar[data-own="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+</style>

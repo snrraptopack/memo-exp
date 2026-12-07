@@ -1,0 +1,87 @@
+import type { Message } from '../../shared/chat';
+import { messageTime } from '../chat/presentation';
+import { Avatar } from './Avatar.auwla';
+
+export function MessageItem({ message, grouped, own }: { message: Message; grouped: boolean; own: boolean }) {
+  const time = messageTime(message.sentAt);
+  const timestamp = new Date(message.sentAt).toISOString();
+
+  return (
+    <article class="message" data-grouped=grouped>
+      if (!grouped) {
+        <Avatar name={message.author} own=own />
+      }
+      <div class="content">
+        if (!grouped) {
+          <header>
+            <strong>message.author</strong>
+            if (own) {
+              <span class="you">"you"</span>
+            }
+            <time datetime=timestamp title="Time in UTC">time</time>
+          </header>
+        }
+        <p>message.text</p>
+      </div>
+    </article>
+  );
+}
+
+<style>
+  .message {
+    display: grid;
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+    align-items: start;
+    column-gap: .75rem;
+    padding: .52rem .55rem;
+    border-radius: .55rem;
+  }
+
+  .message:hover {
+    background: color-mix(in srgb, var(--surface-raised) 65%, transparent);
+  }
+
+  .message[data-grouped="true"] {
+    padding-block: .2rem;
+  }
+
+  .content {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .1rem .65rem;
+    line-height: 1.2;
+  }
+
+  strong {
+    color: var(--ink);
+    font-size: .88rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+
+  time, .you {
+    color: var(--muted);
+    font: 500 .69rem var(--mono);
+  }
+
+  .you {
+    color: var(--accent);
+  }
+
+  p {
+    margin: .25rem 0 0;
+    color: var(--ink-soft);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .message[data-grouped="true"] p {
+    margin-top: 0;
+  }
+</style>

@@ -1,0 +1,30 @@
+{
+  "name": "chatapp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "auwla types && tsc --runExternalCode",
+    "preview": "auwla start",
+    "start": "auwla start",
+    "deploy": "auwla build && wrangler deploy --config dist/ssr/wrangler.json",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "@auwla/data": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/server": "workspace:*",
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/newsreader": "5.3.0"
+  },
+  "devDependencies": {
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/vite": "workspace:*",
+    "@cloudflare/vite-plugin": "^1.63.1",
+    "typescript": "7.1.0-beta",
+    "vite": "^8.3.8",
+    "wrangler": "^4.149.0"
+  }
+}

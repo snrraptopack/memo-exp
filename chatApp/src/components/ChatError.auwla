@@ -1,0 +1,30 @@
+import type { ErrorPolicyComponentProps } from '@auwla/data';
+
+export function ChatError({ retry }: ErrorPolicyComponentProps) {
+  return (
+    <div class="failed" role="alert">
+      <p>"Chat could not load."</p>
+      <button type="button" onClick=retry>"Try again"</button>
+    </div>
+  );
+}
+
+<style>
+  .failed {
+    align-self: center;
+    padding: 1.25rem;
+    text-align: center;
+  }
+
+  p {
+    margin: 0 0 .55rem;
+    color: var(--muted);
+  }
+
+  button {
+    padding: .4rem .75rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .5rem;
+    background: var(--surface-raised);
+  }
+</style>

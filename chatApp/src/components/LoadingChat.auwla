@@ -1,0 +1,14 @@
+export function LoadingChat() {
+  return (
+    <p class="loading" role="status">"Loading chat…"</p>
+  );
+}
+
+<style>
+  .loading {
+    align-self: center;
+    padding: 1rem;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>

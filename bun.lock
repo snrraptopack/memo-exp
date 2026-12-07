@@ -32,6 +32,25 @@
         "yuku": "0.28.1",
       },
     },
+    "chatApp": {
+      "name": "chatapp",
+      "dependencies": {
+        "@auwla/data": "workspace:*",
+        "@auwla/router": "workspace:*",
+        "@auwla/runtime": "workspace:*",
+        "@auwla/server": "workspace:*",
+        "@fontsource-variable/geist": "5.3.0",
+        "@fontsource-variable/newsreader": "5.3.0",
+      },
+      "devDependencies": {
+        "@auwla/jsx-plus": "workspace:*",
+        "@auwla/vite": "workspace:*",
+        "@cloudflare/vite-plugin": "^1.63.1",
+        "typescript": "7.1.0-beta",
+        "vite": "^8.3.8",
+        "wrangler": "^4.149.0",
+      },
+    },
     "examples/octopulse": {
       "name": "@auwla/example-octopulse",
       "dependencies": {
@@ -712,6 +731,8 @@
     "character-entities-html4": ["character-entities-html4@2.1.0", "", {}, "sha512-1v7fgQRj6hnSwFpq1Eu0ynr/CDEw0rXo2B61qXrLNdHZmPKgb7fqS1a2JwF0rISo9q77jDI8VMEHoApn8qDoZA=="],
 
     "character-entities-legacy": ["character-entities-legacy@3.0.0", "", {}, "sha512-RpPp0asT/6ufRm//AJVwpViZbGM/MkjQFxJccQRHmISF/22NBtsHqAWmL+/pmkPWoIUJdWyeVleTl1wydHATVQ=="],
+
+    "chatapp": ["chatapp@workspace:chatApp"],
 
     "chromium-bidi": ["chromium-bidi@16.0.1", "", { "dependencies": { "mitt": "^3.0.1", "zod": "^3.24.1" }, "peerDependencies": { "devtools-protocol": "*" } }, "sha512-J63PGu/9PpeCwLIcKYyzWP6yaVL5pxuBc0shlYCYM8BaAkmlwiQboXO1iNbOgSDbVklEyYFfNEcHD8oOAWacUA=="],
 

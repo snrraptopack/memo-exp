@@ -1,0 +1,91 @@
+import { Group } from '@auwla/data';
+import { getGuest } from '#server-functions';
+import { cleanName, MAX_NAME_LENGTH } from '../shared/chat';
+import { ChannelSidebar } from './components/ChannelSidebar.auwla';
+import { ChannelRoute } from './components/ChannelRoute.auwla';
+import { LoadingChat } from './components/LoadingChat.auwla';
+import { ChatError } from './components/ChatError.auwla';
+import { ProfileEditor } from './components/ProfileEditor.auwla';
+import { MissingChannel } from './components/MissingChannel.auwla';
+
+const DISPLAY_NAME_KEY = 'ember.display-name';
+
+export function App() {
+  const guest = getGuest();
+  let savedName = '';
+  let editing = false;
+  const displayName = savedName || guest.name;
+
+  $effect(() => {
+    try {
+      const stored = localStorage.getItem(DISPLAY_NAME_KEY);
+      if (stored !== null) {
+        const name = cleanName(stored);
+        if (name.length >= 2 && name.length <= MAX_NAME_LENGTH) {
+          savedName = name;
+        }
+      }
+    } catch {
+      // Chat still works with the guest name when browser storage is disabled.
+    }
+  });
+
+  function editProfile() {
+    editing = true;
+  }
+
+  function dismissProfile() {
+    editing = false;
+  }
+
+  function saveName(name: string) {
+    savedName = name;
+    editing = false;
+
+    try {
+      localStorage.setItem(DISPLAY_NAME_KEY, name);
+    } catch {
+      // The chosen name can still be used in this tab.
+    }
+  }
+
+  return (
+    <div class="workspace">
+      <Group pending=LoadingChat error=ChatError>
+        <ChannelSidebar name=displayName onEdit=editProfile />
+
+        <main class="conversation">
+          <ChannelRoute route="/" guestId={guest.id} name=displayName />
+          <ChannelRoute route="/channels/:channel" guestId={guest.id} name=displayName />
+          <MissingChannel route="/*" route-status={404} />
+        </main>
+
+        if (editing) {
+          <ProfileEditor name=displayName onSave=saveName onDismiss=dismissProfile />
+        }
+      </Group>
+    </div>
+  );
+}
+
+<style>
+  .workspace {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .conversation {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  @media (max-width: 48rem) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+  }
+</style>

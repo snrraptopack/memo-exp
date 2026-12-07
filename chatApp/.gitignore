@@ -1,0 +1,15 @@
+node_modules
+dist
+# Written by `auwla dev`, `auwla build` and `auwla types`.
+.auwla/
+# Wrangler's local Durable Object data, cache and generated types.
+.wrangler/
+worker-configuration.d.ts
+*.log
+.env
+.env.*
+!.env.example
+# Local secrets. Commit .dev.vars.example instead.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

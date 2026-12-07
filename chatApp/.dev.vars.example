@@ -1,0 +1,4 @@
+# Secrets for `npm run dev`. Copy this file to .dev.vars (which git ignores), set the values,
+# and run `npm run cf-typegen` so they appear on `context.platform.env`.
+# In production, set each one with `npx wrangler secret put NAME`.
+API_TOKEN=change-me

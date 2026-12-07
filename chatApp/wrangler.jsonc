@@ -1,0 +1,16 @@
+// The Worker's configuration. After changing a binding, run `npm run cf-typegen` so
+// `context.platform.env` has its type (worker-configuration.d.ts).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chatapp",
+  "main": "server.ts",
+  "compatibility_date": "2026-10-01",
+  // Server code keeps per-request state in AsyncLocalStorage, which needs Node compatibility.
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "CHAT_ROOMS", "class_name": "ChatRoom" }]
+  },
+  "migrations": [
+    { "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }
+  ]
+}
