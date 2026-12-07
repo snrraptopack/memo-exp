@@ -53,6 +53,34 @@ bun run lint
 - If you touch lists or rendering, run the benchmark checks in `bench/`. A change must
   not make the output slower or larger.
 
+## Prepare npm packages
+
+From the repository root, plan a release and then pack the selected versions. The
+example versions below are selectable values. Use the versions chosen for the release.
+
+```powershell
+bun run release:pack --dry-run --with-deps vite@0.0.10 runtime@0.0.10
+bun run build
+bun run release:pack --with-deps vite@0.0.10 runtime@0.0.10
+```
+
+Use a folder name such as `vite` or an npm name such as `@auwla/vite`. Without
+`@version`, the command uses the version in that package's manifest. `--all`
+selects all public framework packages, including `create-auwla`. `--with-deps`
+also packs local runtime and peer dependencies for a partial release. Pass a
+version for each dependency you want to bump in the same batch.
+
+The command uses Bun and the system `tar`. It prints the path to a new directory
+under `.auwla/releases/`, or under the directory passed to `--out`. The tarballs
+contain registry versions for workspace dependencies. The `create-auwla` tarball
+uses the same selected versions for its generated starters. Workspace manifests
+and the lockfile keep their development versions.
+
+Inspect and test the tarballs before publishing. For a preview release, publish
+each chosen tarball with `bun publish <tarball> --access public --tag next` and
+test installation once all of its unpublished dependencies are available. Auwla
+app deployments from this repository can continue to use the local workspaces.
+
 ## The rules
 
 These come from [`wiki/rules.md`](./wiki/rules.md), which has the full list and the

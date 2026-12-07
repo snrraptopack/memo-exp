@@ -124,7 +124,8 @@ renders on the server, submits a form and shows a live read, built and in develo
 - [ ] **D33â€“D34. Bytes.** The router split cost 0.4 KB; sending no code for static components would
   save about 2.2 of Triaxis's 61 KB, since most bytes are the shared runtime. **Decide after P9.**
 - [ ] **D35. Release:** license (**MIT**), the `@auwla` npm scope, and publishing from a clean
-  repository without Triaxis and its history.
+  repository without Triaxis and its history. The workspace can prepare versioned tarballs with
+  [`release:pack`](CONTRIBUTING.md#prepare-npm-packages).
 - [ ] **D36. What we promise.** **`0.x` until gate 2,** a changelog per release, breaking changes in
   minor versions with a note; Node 24.11+, Bun 1.4.3+, Vite 8, the last two versions of each browser.
 - [ ] **D37. CI on every push:** build, types and package tests on Linux, macOS and Windows; slow suites

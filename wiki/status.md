@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-07.
 
+`bun run release:pack` prepares npm tarballs for selected framework packages and
+versions. It uses Bun's pack list, applies version overrides in the staged
+tarballs, and updates the starter's version map in the release. The workspace
+keeps its local links. See [Prepare npm packages](../CONTRIBUTING.md#prepare-npm-packages).
+
 The Cloudflare live-host decision records how the shared Durable Object is sized,
 using Ember's room storage and SSE frames as examples. The browser checks ran in
 local workerd. See [Cloudflare live delivery and capacity](compiler/server.md#cloudflare-live-delivery-and-capacity).
