@@ -3,30 +3,17 @@ import type { SourceLanguage } from '../core/parse/languages';
 import type { ProjectHost } from '../project/host';
 import { createApplication, declarationFiles, GENERATED } from './application';
 
-it('loads DevTools from the development client entry only', async () => {
+it('leaves the devtools to the app: a development build adds no import of them', async () => {
+  // They were appended to the development client entry; an app now imports `@auwla/devtools` and
+  // calls `startDevtools()` itself, where it chooses (the user, 2026-12-07).
   const host = memoryHost({
     './main.ts': 'import { mount } from "@auwla/runtime";\nimport { App } from "./App";\nmount("root", App);',
-    './App.tsx': 'import { label } from "./label";\nexport function App() {\n  let count = 0;\n  return <button onClick={() => count++}>{label} {count}</button>;\n}\n',
-    './label.ts': 'export let label = "Count";\nexport function rename(next: string) { label = next; }\n',
+    './App.tsx': 'export function App() {\n  let count = 0;\n  return <button onClick={() => count++}>{count}</button>;\n}\n',
     './server.ts': 'console.log("server");',
-    './devtools/index.ts': 'export function startDevtools() {}',
   });
-  host.resolve = (specifier) => specifier === '@auwla/devtools' ? './devtools/index.ts' : undefined;
-  const options = { client: './main.ts', server: { entry: './server.ts' }, host };
-  const development = await createApplication({ ...options, developmentDevtools: true }).build();
-  const production = await createApplication(options).build();
-
-  if (!development.client.ok || !development.server?.ok || !production.client.ok) {
-    throw new Error('The development and production fixtures should compile');
-  }
-
-  expect(development.client.output['./main.ts']).toContain('startDevtools');
-  expect(development.client.modules).toContain('./devtools/index.ts');
-  expect(development.server.modules).not.toContain('./devtools/index.ts');
-  expect(production.client.modules).not.toContain('./devtools/index.ts');
-  // Started by a static import: an `import()` puts a module whose state a component reads behind
-  // a facade (`./label.aw.ts`), and an edit to `./label.ts` then reloads the page in development.
-  expect(Object.keys(development.client.output).filter((path) => path.includes('.aw.'))).toEqual([]);
+  const development = await createApplication({ client: './main.ts', server: { entry: './server.ts' }, host, hot: true }).build();
+  if (!development.client.ok) throw new Error('The fixture should compile');
+  expect(development.client.output['./main.ts']).not.toContain('devtools');
 });
 
 /** A host over an editable set of files, which lists folders too. */

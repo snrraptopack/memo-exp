@@ -14,10 +14,10 @@ the first unchecked one.
   compile; fixed in the compiler (`wiki/compiler/refs.md`). The panel follows the page: after
   each update of the page (`onCommit` in `hot.ts`, the devtools' own skipped) it reads the
   selection again, and a part the page removed is dropped.
-- [x] **2. Served in development.** The compiler adds the inspector to the development browser
-  entry. `auwla dev` enables it automatically. The Bun plugin enables it with `hot: true`.
-  The demo also shows how to import it explicitly in development. Both startup paths share one
-  inspector. A production build keeps the inspector out of its output.
+- [x] **2. Served in development.** An app imports `@auwla/devtools` and calls `startDevtools()`
+  in its client entry, behind `import.meta.env.DEV`; a production build drops the call and the
+  package (`packages/devtools/README.md`). Until 2026-12-07 the compiler appended this to the
+  development entry by itself; the user wanted it left to the app.
 - [x] **3. Source lines and "Open in editor".** A hot build notes each keyed component's line
   (`componentSource`, `compiler/src/features/hot/emit.ts`); the panel shows `./src/App.tsx:12`,
   and "Open in editor" asks the development host to resolve the file against the browser build

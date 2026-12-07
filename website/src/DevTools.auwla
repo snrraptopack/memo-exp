@@ -23,7 +23,7 @@ export function DevToolsSection() {
             </div>
           </dl>
 
-          <p class="shortcut">"Run " <code>"auwla dev"</code> " and press " <kbd>"Alt"</kbd> " + " <kbd>"A"</kbd> " to open the inspector. Press " <kbd>"R"</kbd> " to record."</p>
+          <p class="shortcut">"Add " <code>"if (import.meta.env.DEV) startDevtools();"</code> " to your client entry, run " <code>"auwla dev"</code> ", and press " <kbd>"Alt"</kbd> " + " <kbd>"A"</kbd> " to open the inspector. Press " <kbd>"R"</kbd> " to record."</p>
         </div>
 
         <figure class="preview">

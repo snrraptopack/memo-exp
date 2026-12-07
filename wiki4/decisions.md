@@ -4,6 +4,7 @@ Newest first. Each says what it trades and what would reverse it.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-07 | **An app starts the devtools itself; nothing loads them automatically.** Reverses the 2026-12-06 decision below. | The user's choice: a site decides whether and where it gets them. The app imports `@auwla/devtools` and calls `startDevtools()` behind its bundler's development flag; the package has no side effects, so a production build drops it. Would reverse if setting it up proves a common stumble for new apps (then `create-auwla` could write the two lines). |
 | 2026-12-06 | **The development host handles the inspector's editor request before app routing.** | In native development, the old request returned the app's HTML with HTTP 200. The host resolves a source from the browser build and hands its absolute path to Vite's launcher. Vite acknowledges the request before it knows whether the editor opened, so the panel reports the handoff and offers a direct VS Code link. |
 | 2026-12-06 | **The compiler appends the inspector's startup to the development browser entry.** | Vite's dev server and Bun's `hot` builds use the same source graph and runtime records. The app and an explicit import share one inspector per document. |
 | 2026-12-06 | **The devtools run over the app in the page, not in a separate window or an editor.** | The approved design: hover the real page, act on it, watch it change. A separate window would lose the hover and the marks on the page. |

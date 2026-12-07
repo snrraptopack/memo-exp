@@ -95,6 +95,22 @@ describe('readiness reach', () => {
     expect(output).toMatch(/readSourceValue\(box\)/);
   });
 
+  it('never takes what the bundler gives a module for a source', () => {
+    // Wrapped as `readSourceValue(import.meta.env).DEV`, the development check could not be folded
+    // away, and a production build kept the devtools (2026-12-07).
+    const output = compile(`
+      import { $read } from '@auwla/data';
+      export function App() {
+        const boxes = [$read(Promise.resolve({ name: 'Ada' }))];
+        const dev = import.meta.env.DEV;
+        return <p>{boxes.map((box) => box.name).join(',')}{dev ? 'dev' : ''}</p>;
+      }`);
+
+    expect(output).toMatch(/readSourceValue\(box\)/);
+    expect(output).toContain('import.meta.env.DEV');
+    expect(output).not.toMatch(/readSourceValue\(import\.meta/);
+  });
+
   describe('mount', () => {
     // A component that waits, and a call this proof cannot see into. If something unknown
     // could run the component, that call could wait too, and every such call is guarded.

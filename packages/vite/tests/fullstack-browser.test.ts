@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
@@ -176,11 +176,16 @@ describe('fullstack browser integration', () => {
         return <article>{story?.title ?? 'Missing'}</article>;
       }
     `);
+    // The app starts the devtools itself, as an app installing `@auwla/devtools` does.
+    await mkdir(resolve(fixture, 'node_modules/@auwla'), { recursive: true });
+    await symlink(resolve(repository, 'packages/devtools'), resolve(fixture, 'node_modules/@auwla/devtools'), 'dir');
     await writeFile(resolve(fixture, 'main.ts'), `
       import { mount } from '@auwla/runtime';
+      import { startDevtools } from '@auwla/devtools';
       import { App } from './App';
       import './styles.css';
       mount('root', App);
+      if (import.meta.env.DEV) startDevtools();
     `);
     await writeFile(resolve(fixture, 'server.ts'), `
       import { serve } from '@auwla/server';

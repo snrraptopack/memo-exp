@@ -38,6 +38,13 @@ type CallNode = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;
 
 const FUNCTION_TYPES = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'] as const;
 
+/** `import.meta.…`: a property chain read from the module's own `import.meta`. */
+function fromImportMeta(member: Node): boolean {
+  let object: Node = member;
+  while (is.MemberExpression(object)) object = unwrap(object.object as Expression);
+  return is.MetaProperty(object) && object.meta.name === 'import';
+}
+
 /** How a function value can be invoked. */
 interface Invocations {
   readonly module: Module;
@@ -761,6 +768,14 @@ export class SourceReach {
   }
 
   #member(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
+    // What the bundler gives a module (`import.meta.env.DEV`, `import.meta.hot`) holds no source.
+    // Counted as unknown code, `if (import.meta.env.DEV) startDevtools()` became
+    // `readSourceValue(import.meta.env).DEV`, which a production build cannot fold away, and the
+    // devtools stayed in the website's bundle (2026-12-07).
+    if (fromImportMeta(member)) {
+      return false;
+    }
+
     const object = unwrap(member.object as Expression);
     const binding = is.Identifier(object) ? module.referenceOf(object)?.binding ?? null : null;
     const key = !member.computed && is.Identifier(member.property) ? member.property.name : null;

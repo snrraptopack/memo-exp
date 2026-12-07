@@ -97,7 +97,6 @@ export function auwlaApplication(options: Omit<BunPluginOptions, 'target'>): Bun
   const source = extensions.length === 0 ? SOURCE : new RegExp(`${SOURCE.source}|(?:${extensions.map(escapeRegExp).join('|')})$`);
   const create = (): Application => createApplication({
     ...compile,
-    developmentDevtools: compile.hot === true,
     sourceMaps: true,
     client,
     ...(server === undefined ? {} : { server: delivery === undefined ? server : { ...server, delivery: DELIVERY } }),

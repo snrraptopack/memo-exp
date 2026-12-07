@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@auwla/data": "workspace:*",
+    "@auwla/devtools": "workspace:*",
     "@auwla/jsx-plus": "workspace:*",
     "@auwla/router": "workspace:*",
     "@auwla/runtime": "workspace:*",

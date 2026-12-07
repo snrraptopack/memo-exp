@@ -146,6 +146,13 @@ Branch `devtools`, from `main` at `86b43223` (the merge of `architecture/write-b
   still compares every site on the page (`record.ts`, `read`); reading only the parts that
   rendered would cut that further.
 
+- The devtools no longer load automatically (the user, 2026-12-07). An app imports
+  `@auwla/devtools` and calls `startDevtools()` behind `import.meta.env.DEV`; the demo and the
+  website do. A production build of the website kept the devtools at first: the compiler
+  wrapped `import.meta.env` as a possible data source (`readSourceValue(import.meta.env).DEV`),
+  which a bundler cannot fold. `import.meta.…` now never counts as one
+  (`compiler/src/features/sources/reach.ts`); neither production build has the devtools now.
+
 ## Next
 
 - Slice 9 in `plan.md`: performance.

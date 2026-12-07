@@ -8,7 +8,6 @@
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, relative, sep } from 'node:path';
-import { compilerDevtoolsSource, DEVTOOLS_PACKAGE } from './devtools';
 import { nativePackageResolver } from './packages/native';
 import { isDirectory, isFile } from './paths';
 
@@ -44,8 +43,7 @@ export function fileSystemHost(root: string): ProjectHost {
       // Settled here, so a bundler's resolver is never asked: Vite's, from the client build,
       // warns about every server module's `node:fs` as if it were bound for the browser.
       if (runtimeBuiltin(specifier)) return false;
-      const file = packages.resolve(specifier, join(root, importer))
-        ?? (specifier === DEVTOOLS_PACKAGE ? compilerDevtoolsSource() : undefined);
+      const file = packages.resolve(specifier, join(root, importer));
       if (file === undefined) return undefined;
       realRoot ??= realpathSync.native(root);
       return projectPath(realRoot, file);
