@@ -16,6 +16,10 @@ The npm starter and its executable are now named `auwla-create`. The source is
 in `packages/create-auwla`. A starter-only pack can reuse published dependency
 versions from an earlier batch with `release:pack --versions-from`.
 
+The [editor setup guide](../docs-next/getting-started.md#editor-support) describes
+how to select TypeScript 7.1 beta for `.auwla` in VS Code and how to use standard
+JSX in `.tsx` with TypeScript 5.7 through 6.
+
 The Cloudflare live-host decision records how the shared Durable Object is sized,
 using Ember's room storage and SSE frames as examples. The browser checks ran in
 local workerd. See [Cloudflare live delivery and capacity](compiler/server.md#cloudflare-live-delivery-and-capacity).

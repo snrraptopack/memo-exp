@@ -1,6 +1,6 @@
 # Auwla for VS Code
 
-Support for `.auwla` files, the component language of [Auwla](https://github.com/amiheretheophilus/auwla) apps.
+Support for `.auwla` files, the component language of [Auwla](https://github.com/snrraptopack/memo-exp) apps.
 
 - **Highlighting** for markup, expressions and `<style>` blocks.
 - **TypeScript in `.auwla`:** errors, completion, hover, go to definition, rename and auto-imports,
@@ -11,13 +11,13 @@ Support for `.auwla` files, the component language of [Auwla](https://github.com
 
 ## Setup
 
-1. Install this extension and **TypeScript 7** (`TypeScriptTeam.native-preview`). A project made
-   with `npx auwla-create` suggests both when you open it.
-2. Open your project's folder. It needs `@auwla/jsx-plus` installed, as a project from
-   `auwla-create` has, and Node on your `PATH`: TypeScript runs the project's `.auwla` checker
-   with it.
-3. Run **TypeScript: Select TypeScript Version… → Use Workspace Version** from the Command Palette
-   (Ctrl+Shift+P), so the editor uses the project's TypeScript 7.1 or later.
+1. Install **Auwla** (`amiheretheophilus.auwla-vscode`) and **TypeScript 7**
+   (`TypeScriptTeam.native-preview`). A project made with `npx auwla-create` suggests both.
+2. Open your project's folder. Use `typescript@7.1.0-beta` and `@auwla/jsx-plus`
+   in your project, as the starter does. Keep Node on your `PATH` so TypeScript
+   can run the project's `.auwla` checker.
+3. Run **TypeScript: Select TypeScript Version… → Use Workspace Version** from
+   the Command Palette so VS Code uses the project's TypeScript 7.1 beta.
 
 Highlighting and the CSS help work without TypeScript 7; the extension says so in a message and in
 the **Auwla** output channel. If the TypeScript 7 output says it is disabled, run **TypeScript:
@@ -25,6 +25,9 @@ Enable TypeScript 7**.
 
 The same checks run from the command line: `npm run check` in a project from `auwla-create`
 (`tsc --runExternalCode`).
+
+For standard JSX in `.tsx` files, use your editor's regular TypeScript support.
+Projects written entirely in `.tsx` can use TypeScript 5.7 through 6.
 
 ## Working on this extension
 

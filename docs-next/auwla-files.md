@@ -5,6 +5,10 @@ markup is ordinary TypeScript: imports, types, functions, classes. Inside the
 markup, a few things work differently from JSX, so that text, values, conditions
 and loops all read the same way.
 
+Use TypeScript 7.1 beta for type checking in `.auwla` files. If you want to use
+your current TypeScript version, use standard JSX in `.tsx` files.
+See [Editor support](./getting-started.md#editor-support) for both setups.
+
 ## Text and values
 
 Text is written in quotes. A value is written on its own.

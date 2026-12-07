@@ -4,7 +4,7 @@
   "description": "The .auwla language for Auwla apps: highlighting, TypeScript checking, completion and closing tags, and CSS help in style blocks.",
   "version": "0.1.0",
   "publisher": "amiheretheophilus",
-  "repository": { "type": "git", "url": "https://github.com/amiheretheophilus/auwla", "directory": "packages/editor-vscode" },
+  "repository": { "type": "git", "url": "https://github.com/snrraptopack/memo-exp", "directory": "packages/editor-vscode" },
   "private": true,
   "engines": { "vscode": "^1.126.0" },
   "categories": ["Programming Languages"],

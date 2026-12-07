@@ -2,8 +2,10 @@
 
 You'll need Node 24.11 or newer. Bun 1.4.3 or newer works too.
 
-The starter uses `.auwla`, the component syntax we prefer in these guides.
-Auwla also compiles standard `.tsx` components, and you can use both in one app.
+The starter and these guides use `.auwla`. For type checking and editor features
+in `.auwla` files, use **TypeScript 7.1 beta**. If you prefer to stay on your
+current TypeScript version, write components in standard JSX in `.tsx` files.
+Both formats compile with Auwla and can be used in the same app.
 
 ## Create a project
 
@@ -264,11 +266,39 @@ the build locally, run `npx vite preview`.
 
 ## Editor support
 
-`.auwla` support in VS Code comes from the Auwla extension. It uses TypeScript 7's
-language server, so install the **TypeScript 7** extension
-(`TypeScriptTeam.native-preview`) as well. Then run **TypeScript: Select TypeScript
-Version… → Use Workspace Version** from the command palette, so the editor uses the
-TypeScript you installed.
+### For `.auwla` files
+
+1. Install **Auwla** (`amiheretheophilus.auwla-vscode`) and **TypeScript 7**
+   (`TypeScriptTeam.native-preview`) in VS Code. You can also
+   [build and install the Auwla extension from source](https://github.com/snrraptopack/memo-exp/tree/main/packages/editor-vscode#working-on-this-extension).
+2. Use `typescript@7.1.0-beta` in your project. The starter already pins this
+   version and installs `@auwla/jsx-plus`, which provides the mapper that lets
+   TypeScript read `.auwla` files.
+3. In the Command Palette, run **TypeScript: Enable TypeScript 7** if needed.
+   Then run **TypeScript: Select TypeScript Version… → Use Workspace Version**.
+
+Run `npm run check` to check the project from the terminal. It uses
+`tsc --runExternalCode` to load the same mapper.
+
+### For standard JSX
+
+Use `.tsx` and your editor's normal TypeScript support. A project written
+entirely in `.tsx` can use TypeScript 5.7 through 6 for type checking. Use JSX
+braces for expressions and attributes:
+
+```tsx
+export function Counter() {
+  let count = 0;
+
+  function increment() {
+    count++;
+  }
+
+  return <button onClick={increment}>Count: {count}</button>;
+}
+```
+
+Keep the TypeScript 7.1 beta setup if the project also includes `.auwla` files.
 
 ## Next
 
