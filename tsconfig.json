@@ -1,0 +1,68 @@
+{
+  "compilerOptions": {
+    // Environment setup & latest features
+    "lib": ["ESNext","DOM","DOM.Iterable"],
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleDetection": "force",
+    "jsx": "preserve",
+    "allowJs": true,
+    "types": ["bun","node"],
+
+    "plugins": [
+      {
+       "name": "@auwla/language-service"
+      }
+    ],
+
+    // Bundler mode
+    "moduleResolution": "bundler",
+    // Generated client facade declarations (written by the Vite adapter's
+    // dev server / build into each example's .auwla/ directory).
+    "paths": {
+      "@auwla/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
+      "#server/*": ["./examples/fullstack/server/*"],
+      "#server-functions": ["./examples/fullstack/.auwla/server-functions.d.ts"]
+    },
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+
+    // Best practices
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+
+    // Some stricter flags (disabled by default)
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noPropertyAccessFromIndexSignature": false,
+
+    // TS7 native compiler: cache cross-run type information.
+    "incremental": true,
+    "tsBuildInfoFile": "./.cache/tsconfig.tsbuildinfo"
+  },
+
+  "include": [
+    "packages/*/src",
+    "examples",
+    "examples/fullstack/.auwla/**/*.d.ts",
+    "bench/router",
+    "globals.d.ts"
+  ],
+  "exclude": [
+    "**/dist",
+    "**/generated",
+    "tests/fixtures/**",
+    "examples/stress-lab/out",
+    "bench/frameworks",
+    // Apps with a tsconfig of their own, checked by it (`bun check -p examples/conduit`): in one
+    // program, one app's `Register` types would apply to the others.
+    "examples/fieldnotes",
+    "examples/server-pages",
+    "examples/conduit",
+    "examples/common-ground"
+  ]
+}
