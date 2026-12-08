@@ -6,7 +6,7 @@
  * mutation changed (`x-aw-updates`). A WebSocket function prepares its room instead.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
+import { generatorResponse, liveHub, liveQueryRejection, liveResponse, scopedLiveKey, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
 import { busOf, currentLivePartition } from './live-bus';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
@@ -113,7 +113,7 @@ export function createServerFunctionRoutes<
 
           // Endpoints can have different message types even when using the same key.
           const hub = liveHub(context.services);
-          const key = hub.key(definition.live(context, ...args));
+          const key = hub.key(scopedLiveKey(definition.live(context, ...args), currentLivePartition()));
           const access = liveAccessOf(context);
           capture.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
           return new Response(null, { status: 204 });
@@ -159,14 +159,14 @@ export function createServerFunctionRoutes<
           const update = (): LiveStamp[] => {
             if (definition.updates === undefined) return [];
             const changed = definition.updates(context, ...args);
-            const stamp = hub.invalidate(changed);
+            const stamp = hub.invalidate(changed, undefined, partition);
             // The stamp goes along: a page whose stream is on another instance confirms against it.
             busOf(hub)?.publish([{ key: changed, stamp }], partition);
             return [stamp];
           };
           const mode = context.request.headers.get('x-aw-stream');
           if (key !== undefined && mode === 'live') {
-            const liveKey = hub.key(key);
+            const liveKey = hub.key(scopedLiveKey(key, partition));
             // A timer's check can run for any reader. This reader's own reads, and the checks it
             // shares with readers whose request is equal, run in the scope its middleware set up.
             // A check for readers whose requests differ runs outside all of them: the handler
@@ -243,7 +243,7 @@ export function createServerFunctionRoutes<
           // Snapshot reads need the same key-local cursor tracking as SSE reads.
           // Otherwise an unsubscribed key follows the global revision and retries
           // whenever an unrelated query family changes.
-          const snapshotKey = key === undefined ? undefined : hub.key(key);
+          const snapshotKey = key === undefined ? undefined : hub.key(scopedLiveKey(key, partition));
           const releaseSnapshot = snapshotKey === undefined ? undefined : hub.subscribe(snapshotKey, () => {});
           // A handler may ignore its signal or finish much later than the client.
           if (releaseSnapshot) context.request.signal.addEventListener('abort', releaseSnapshot, { once: true });

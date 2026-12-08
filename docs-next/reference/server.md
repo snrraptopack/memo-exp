@@ -109,7 +109,7 @@ export default app;
 | `platform(request)` | Creates `context.platform` |
 | `render` | Default `RenderPolicy` for every `app.ssr` |
 | `bus` | Shares invalidations across [server instances](../server-instances.md): `postgresBus`, `pgBus`, `redisBus` or your own |
-| `live` | Optional scaling settings: `{ shards }` for Cloudflare `AuwlaLiveHost` sharding (default `1`), and `{ partition(request) }` to isolate live traffic per tenant/workspace across Cloudflare DOs and partitioned buses |
+| `live` | Optional scaling settings: `{ shards }` for Cloudflare `AuwlaLiveHost` sharding (default `1`), `{ partition(request) }` to isolate live traffic per tenant/workspace across Cloudflare DOs and partitioned buses (including local hubs), and `{ socketHost }` (`'single' \| 'per-room' \| (request) => string`) for distributing `MemoizedWebSocketHost` Durable Objects on Cloudflare |
 | `onError(error, context)` | Builds the response for an error thrown by a handler |
 | `onRender(report, context)` | Called after each page render, with how it went |
 | `onTrace(event)` | Called for every request, server function call, page render and live read, with `kind`, `name`, `requestId`, `startTime`, `durationMs`, `outcome`, and `status` or `error`. Nothing is timed without it |

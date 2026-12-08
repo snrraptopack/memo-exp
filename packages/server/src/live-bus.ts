@@ -106,6 +106,8 @@ interface LiveBusMessage {
   readonly aw: 1;
   /** The connection that sent it, which ignores its own messages when the bus echoes them. */
   readonly origin: string;
+  /** Optional tenant/workspace partition so even unpartitioned buses isolate local hubs. */
+  readonly partition?: string;
   readonly keys: readonly LiveKey[];
   /** Beside `keys`, one for each: its stamp, or null. */
   readonly stamps?: readonly (LiveBusStamp | null)[];
@@ -198,7 +200,7 @@ export class LiveBusConnection {
       let stopped = false;
       let unsubscribe: (() => void) | undefined;
       const start = Promise.resolve()
-        .then(() => this.bus.subscribePartition!(clean, (message) => this.#receive(message)))
+        .then(() => this.bus.subscribePartition!(clean, (message) => this.#receive(message, clean)))
         .then((handle) => {
           if (typeof handle === 'function') {
             if (stopped) {
@@ -245,7 +247,7 @@ export class LiveBusConnection {
    */
   publish(changes: readonly LiveBusChange[], partition?: string): void {
     const target = resolveLivePartition(partition);
-    for (const message of liveBusMessages(this.origin, changes)) {
+    for (const message of liveBusMessages(this.origin, changes, target)) {
       const sent = Promise.resolve().then(() => this.bus.publish(message, target)).then(undefined, report);
       if (!beforeAnswer(sent)) after(() => sent);
     }
@@ -286,7 +288,7 @@ export class LiveBusConnection {
     });
   }
 
-  #receive(message: string): void {
+  #receive(message: string, channelPartition?: string): void {
     let parsed: Partial<LiveBusMessage>;
     try {
       parsed = JSON.parse(message) as Partial<LiveBusMessage>;
@@ -308,6 +310,7 @@ export class LiveBusConnection {
     if (!Array.isArray(parsed.keys)) {
       return;
     }
+    const targetPartition = channelPartition ?? (typeof parsed.partition === 'string' ? parsed.partition : undefined);
     const stamps = Array.isArray(parsed.stamps) ? parsed.stamps : [];
     parsed.keys.forEach((key, index) => {
       try {
@@ -316,7 +319,7 @@ export class LiveBusConnection {
         return;
       }
       const from = busStamp(stamps[index]);
-      for (const hub of this.#hubs) hub.invalidate(key, from);
+      for (const hub of this.#hubs) hub.invalidate(key, from, targetPartition);
     });
   }
 }
@@ -332,16 +335,17 @@ export function busOf(hub: LiveHub): LiveBusConnection | undefined {
  * The changes as messages, each under `LIVE_BUS_MESSAGE_LIMIT` bytes, a key and its stamp always in
  * the same one. A key too long for a message is left out, and said.
  */
-export function liveBusMessages(origin: string, changes: readonly LiveBusChange[]): string[] {
+export function liveBusMessages(origin: string, changes: readonly LiveBusChange[], partition?: string): string[] {
   const encoder = new TextEncoder();
-  const empty = encoder.encode(JSON.stringify({ aw: 1, origin, keys: [], stamps: [] })).length;
+  const partitionField = partition === undefined ? '' : `,"partition":${JSON.stringify(partition)}`;
+  const empty = encoder.encode(`{"aw":1,"origin":${JSON.stringify(origin)}${partitionField},"keys":[],"stamps":[]}`).length;
   const messages: string[] = [];
   let keys: string[] = [];
   let stamps: string[] = [];
   let size = empty;
   const flush = () => {
     if (keys.length === 0) return;
-    messages.push(`{"aw":1,"origin":${JSON.stringify(origin)},"keys":[${keys.join(',')}],"stamps":[${stamps.join(',')}]}`);
+    messages.push(`{"aw":1,"origin":${JSON.stringify(origin)}${partitionField},"keys":[${keys.join(',')}],"stamps":[${stamps.join(',')}]}`);
     keys = [];
     stamps = [];
     size = empty;

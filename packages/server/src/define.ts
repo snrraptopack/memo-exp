@@ -421,7 +421,7 @@ export function createDefine<
     invalidate(key: LiveKey, options?: { readonly partition?: string }) {
       const partition = options?.partition ?? currentLivePartition();
       // Readers on this instance, then the app's other instances through its bus (`live-bus.ts`).
-      for (const hub of runtime.hubs) hub.invalidate(key);
+      for (const hub of runtime.hubs) hub.invalidate(key, undefined, partition);
       for (const bus of runtime.buses) bus.publish([{ key }], partition);
     },
     middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(

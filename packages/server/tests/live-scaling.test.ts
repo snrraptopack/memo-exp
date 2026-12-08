@@ -12,6 +12,7 @@ import {
 } from '../src/live-cloudflare';
 import { attachBunSockets } from '../src/websocket/ws-bun';
 import { socketHost } from '../src/websocket/host';
+import { cloudflareSocketHostName, forwardCloudflareSocket } from '../src/websocket/ws-cloudflare';
 import { createServerFunctionRoutes } from '../src/http-router';
 import type { LiveBus } from '../src/live-bus';
 
@@ -116,6 +117,62 @@ async function readEvent(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe('partitioned live bus (cross-runtime)', () => {
+  it('isolates two tenants with identical live keys on the same single process', async () => {
+    const partition = (request: Request) => request.headers.get('x-tenant') ?? undefined;
+    const single = makeApp({ partition, initialCount: 1 });
+
+    const abortAcme = new AbortController();
+    const abortGlobex = new AbortController();
+
+    const resAcme = await single.app.fetch(new Request('http://app.test/_aw/live', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', 'x-tenant': 'acme' },
+      body: JSON.stringify({ version: 1, revision: 1, subscribe: [{ id: 's1', url: '/_fn/count', page: false }], unsubscribe: [] }),
+      signal: abortAcme.signal,
+    }));
+    const resGlobex = await single.app.fetch(new Request('http://app.test/_aw/live', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', 'x-tenant': 'globex' },
+      body: JSON.stringify({ version: 1, revision: 1, subscribe: [{ id: 's1', url: '/_fn/count', page: false }], unsubscribe: [] }),
+      signal: abortGlobex.signal,
+    }));
+
+    const readerAcme = resAcme.body!.getReader();
+    const readerGlobex = resGlobex.body!.getReader();
+    await readEvent(readerAcme, 'value');
+    await readEvent(readerGlobex, 'value');
+    expect(single.getCalls()).toBe(2);
+
+    // Mutation in 'acme' on this same process invalidates ONLY 'acme' (+1 call, not +2).
+    const bumpRes = await single.app.fetch(new Request('http://app.test/_fn/bump', {
+      method: 'POST',
+      headers: { origin: 'http://app.test', 'x-tenant': 'acme' },
+    }));
+    expect(bumpRes.status).toBe(200);
+    await readEvent(readerAcme, ['value', 'patch']);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(single.getCalls()).toBe(3);
+
+    // Explicit define.invalidate with partition invalidates ONLY 'globex' (+1 call).
+    single.setCount(50);
+    single.define.invalidate(['count'], { partition: 'globex' });
+    await readEvent(readerGlobex, ['value', 'patch']);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(single.getCalls()).toBe(4);
+
+    // Global define.invalidate (no partition) notifies BOTH tenants (+2 calls).
+    single.setCount(99);
+    single.define.invalidate(['count']);
+    await readEvent(readerAcme, ['value', 'patch']);
+    await readEvent(readerGlobex, ['value', 'patch']);
+    expect(single.getCalls()).toBe(6);
+
+    abortAcme.abort();
+    abortGlobex.abort();
+    await readerAcme.cancel().catch(() => {});
+    await readerGlobex.cancel().catch(() => {});
+  });
+
   it('routes partitioned invalidations only to instances with active readers in that partition', async () => {
     const bus = memoryBus();
     const partition = (request: Request) => request.headers.get('x-tenant') ?? undefined;
@@ -368,13 +425,24 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     }
 
     const originalPair = Reflect.get(globalThis, 'WebSocketPair');
+    const originalAutoPair = Reflect.get(globalThis, 'WebSocketRequestResponsePair');
+    const originalSetInterval = globalThis.setInterval;
     const originalResponse = globalThis.Response;
     let lastServerSocket: FakeSocket | undefined;
+    let autoResponsePair: { request: string; response: string } | undefined;
+    let intervalCount = 0;
 
     Reflect.set(globalThis, 'WebSocketPair', class {
       0 = new FakeSocket();
       1 = (lastServerSocket = new FakeSocket());
     });
+    Reflect.set(globalThis, 'WebSocketRequestResponsePair', class {
+      constructor(readonly request: string, readonly response: string) {}
+    });
+    (globalThis as Record<string, unknown>).setInterval = ((...args: Parameters<typeof setInterval>) => {
+      intervalCount++;
+      return originalSetInterval(...args);
+    }) as typeof setInterval;
     // Node/Bun's Response rejects status 101; stub minimally to capture status & webSocket.
     (globalThis as Record<string, unknown>).Response = class extends originalResponse {
       readonly webSocket?: unknown;
@@ -394,6 +462,9 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
       const HostClass = cloudflareLiveHost(BaseDO as never, (req, platform) => app.fetch(req, { platform }));
       const hibernatedSocket = new FakeSocket();
       const state = {
+        setWebSocketAutoResponse(pair: { request: string; response: string }) {
+          autoResponsePair = pair;
+        },
         acceptWebSocket(ws: FakeSocket, tags: readonly string[] = []) {
           accepted.push({ ws, tags });
         },
@@ -408,6 +479,9 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
         publish(message: string): void;
       };
 
+      // Cloudflare edge auto-response is registered so pings don't wake a hibernated DO.
+      expect(autoResponsePair).toEqual({ request: '{"event":"ping"}', response: '{"event":"pong"}' });
+
       const upgradeRes = await host.fetch(new Request('https://app.test/_aw/live', {
         method: 'GET',
         headers: { upgrade: 'websocket', origin: 'https://app.test' },
@@ -415,7 +489,15 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
       expect(upgradeRes.status).toBe(101);
       expect(accepted).toHaveLength(1);
       expect(accepted[0]!.tags).toEqual(['auwla-live']);
-      expect(JSON.parse(lastServerSocket!.sent[0]!).event).toBe('session');
+      // Zero server-side setInterval heartbeat timers created inside a hibernatable DO.
+      expect(intervalCount).toBe(0);
+      const sessionMsg = JSON.parse(lastServerSocket!.sent[0]!) as { event: string; data: Record<string, unknown> };
+      expect(sessionMsg.event).toBe('session');
+      expect(sessionMsg.data.clientPing).toBe(true);
+
+      // Ping handled cleanly when awake too.
+      host.webSocketMessage(lastServerSocket!, '{"event":"ping"}');
+      expect(lastServerSocket!.sent.at(-1)).toBe('{"event":"pong"}');
 
       // Subscribe over WebSocket control message and receive live value.
       host.webSocketMessage(lastServerSocket!, JSON.stringify({
@@ -442,8 +524,42 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
       host.webSocketClose(lastServerSocket!);
     } finally {
       Reflect.set(globalThis, 'WebSocketPair', originalPair);
+      Reflect.set(globalThis, 'WebSocketRequestResponsePair', originalAutoPair);
+      globalThis.setInterval = originalSetInterval;
       globalThis.Response = originalResponse;
     }
+  });
+
+  it('routes MemoizedWebSocketHost per partition, per room, or by custom key instead of forcing one singleton', async () => {
+    const reqA = new Request('https://app.test/_fn/chat?b=2&a=1', { headers: { 'x-tenant': 'acme' } });
+    const reqASame = new Request('https://app.test/_fn/chat?a=1&b=2', { headers: { 'x-tenant': 'acme' } });
+    const reqB = new Request('https://app.test/_fn/chat?a=9&b=2', { headers: { 'x-tenant': 'globex' } });
+    const partition = (r: Request) => r.headers.get('x-tenant') ?? undefined;
+
+    expect(cloudflareSocketHostName(reqA)).toBe('application');
+    expect(cloudflareSocketHostName(reqA, { partition })).toBe('p:acme');
+    expect(cloudflareSocketHostName(reqB, { partition })).toBe('p:globex');
+    expect(cloudflareSocketHostName(reqA, { socketHost: 'per-room' })).toBe('ws:/_fn/chat?a=1&b=2');
+    expect(cloudflareSocketHostName(reqASame, { socketHost: 'per-room' })).toBe('ws:/_fn/chat?a=1&b=2');
+    expect(cloudflareSocketHostName(reqA, { partition, socketHost: 'per-room' })).toBe('ws:acme:/_fn/chat?a=1&b=2');
+    expect(cloudflareSocketHostName(reqB, { socketHost: (r) => new URL(r.url).searchParams.get('a') ?? undefined })).toBe('ws:9');
+
+    const routed: string[] = [];
+    const env = {
+      AUWLA_WEBSOCKETS: {
+        getByName(name: string) {
+          return {
+            async fetch() {
+              routed.push(name);
+              return new Response('ok');
+            },
+          };
+        },
+      },
+    };
+    await forwardCloudflareSocket(reqA, env, 'AUWLA_WEBSOCKETS', { partition, socketHost: 'per-room' });
+    await forwardCloudflareSocket(reqB, env, 'AUWLA_WEBSOCKETS', { partition, socketHost: 'per-room' });
+    expect(routed).toEqual(['ws:acme:/_fn/chat?a=1&b=2', 'ws:globex:/_fn/chat?a=9&b=2']);
   });
 });
 

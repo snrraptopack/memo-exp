@@ -293,9 +293,10 @@ By default, every live read in a Worker app goes to one `AuwlaLiveHost` Durable
 Object, with no external bus to set up:
 
 - **Hibernatable WebSockets:** `/_aw/live` connections automatically upgrade to
-  WebSockets using Cloudflare's Hibernatable WebSockets API so idle Durable
-  Objects can hibernate between updates (with automatic SSE fallback if
-  WebSockets are blocked).
+  WebSockets using Cloudflare's Hibernatable WebSockets API with
+  `setWebSocketAutoResponse`, so keep-alive pings are answered at the edge with
+  zero server-side timers and idle Durable Objects actually hibernate between
+  updates (falling back to SSE if WebSockets are blocked).
 - **Shared query execution:** Compatible live readers inside the same
   `AuwlaLiveHost` share one query execution per change or `refresh` tick rather
   than running the query once per tab.
@@ -305,8 +306,8 @@ Object, with no external bus to set up:
   ~13.5 KB per tab) so an object stays safely below 128 MB instead of crashing
   with an OOM.
 
-To scale past 5,000 concurrent tabs—or isolate tenants in a multi-tenant app—set
-`live.shards` and/or `live.partition` on `serve()`:
+To scale past 5,000 concurrent tabs—or isolate tenants and WebSocket rooms—set
+`live` on `serve()`:
 
 ```ts
 // server.ts
@@ -315,6 +316,7 @@ const app = serve({
   live: {
     shards: 8,
     partition: (request) => new URL(request.url).hostname.split('.')[0],
+    socketHost: 'per-room',
   },
 });
 ```
@@ -323,11 +325,18 @@ const app = serve({
   partition (`8 × 5,000 = 40,000` concurrent tabs) and fans out invalidations to
   all 8 shards in parallel via Durable Object RPC—no changes to your `live` or
   `updates` functions required.
-- **`partition`** gives each tenant or workspace its own Durable Object (or
-  shard pool). When invalidating outside a tenant request, pass the partition
-  explicitly: `define.invalidate(['messages'], { partition: 'acme' })`. See
-  [Partitioning by tenant or workspace](../server-instances.md#partitioning-by-tenant-or-workspace)
-  and [Cloudflare's Durable Object capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/).
+- **`partition`** gives each tenant or workspace its own `AuwlaLiveHost` and
+  `MemoizedWebSocketHost` Durable Objects. When invalidating outside a tenant
+  request, pass the partition explicitly:
+  `define.invalidate(['messages'], { partition: 'acme' })`. See
+  [Partitioning by tenant or workspace](../server-instances.md#partitioning-by-tenant-or-workspace).
+- **`socketHost`** controls how explicit `websocket` server functions
+  (`MemoizedWebSocketHost`) are distributed across Durable Objects: `'single'`
+  (default, one per partition), `'per-room'` (one Durable Object per endpoint
+  and argument set so thousands of chat/signaling rooms scale independently), or
+  a custom `(request) => string | undefined` key function.
+
+See [Cloudflare's Durable Object capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/).
 
 ## Secrets, build and deploy
 

@@ -20,6 +20,13 @@ export const LIVE_SHARD_HEADER = 'x-aw-live-shard';
 export interface LiveSocketPeer {
   send(text: string): void;
   close(code?: number, reason?: string): void;
+  /**
+   * True when the host supports WebSocket hibernation (Cloudflare Durable Objects).
+   * Disables server-side `setInterval` heartbeats so the Durable Object holds no pending
+   * timers while idle and can actually hibernate, relying on client-initiated pings answered
+   * via `setWebSocketAutoResponse`.
+   */
+  readonly hibernatable?: boolean;
 }
 
 /** Active WebSocket live session hooks driven by the runtime's socket events. */
@@ -261,7 +268,7 @@ export function createLiveSessions(
       this.releasePartition = acquirePartition?.(request) ?? (() => {});
       this.stopRequest = () => this.stop();
       request.signal.addEventListener('abort', this.stopRequest, { once: true });
-      if (peer !== undefined) {
+      if (peer !== undefined && peer.hibernatable !== true) {
         this.socketHeartbeat = setInterval(() => {
           if (this.abort.signal.aborted) return;
           if (this.slots.size === 0 && this.revision > 0) {
@@ -560,13 +567,22 @@ export function createLiveSessions(
           const session = new Session(request, platform, undefined, peer);
           sessions.set(session.id, session);
           try {
-            peer.send(encodeLiveSocketMessage('session', { version: 1, session: session.id, heartbeat: interval }));
+            peer.send(encodeLiveSocketMessage('session', {
+              version: 1,
+              session: session.id,
+              heartbeat: interval,
+              ...(peer.hibernatable === true ? { clientPing: true } : {}),
+            }));
           } catch {
             session.stop();
           }
           return {
             onMessage(text: string) {
               if (session.abort.signal.aborted) return;
+              if (text === '{"event":"ping"}') {
+                try { peer.send('{"event":"pong"}'); } catch { session.stop(); }
+                return;
+              }
               if (utf8Encoder.encode(text).byteLength > MAX_BODY) {
                 session.stop('Invalid live controls');
                 return;

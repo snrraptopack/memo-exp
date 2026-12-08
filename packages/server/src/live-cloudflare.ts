@@ -197,9 +197,12 @@ type SocketPair = new () => { 0: WebSocket; 1: WorkerSocket };
 interface HibernatableState {
   acceptWebSocket?(ws: WebSocket, tags?: readonly string[]): void;
   getWebSockets?(tag?: string): WebSocket[];
+  setWebSocketAutoResponse?(pair: unknown): void;
 }
 
 const LIVE_WS_TAG = 'auwla-live';
+const PING_FRAME = '{"event":"ping"}';
+const PONG_FRAME = '{"event":"pong"}';
 const RECONNECT_FRAME = '{"event":"reconnect","data":{}}';
 
 /**
@@ -223,6 +226,13 @@ export function cloudflareLiveHost(
       // The object's state keeps it running for work after a response (`after`), as a Worker's
       // `executionCtx` does.
       this.#platform = { env, executionCtx: state };
+      // Let Cloudflare answer keep-alive pings at the edge without waking a hibernated DO.
+      const AutoPair = Reflect.get(globalThis, 'WebSocketRequestResponsePair') as
+        | (new (request: string, response: string) => unknown)
+        | undefined;
+      if (typeof this.#state.setWebSocketAutoResponse === 'function' && typeof AutoPair === 'function') {
+        this.#state.setWebSocketAutoResponse(new AutoPair(PING_FRAME, PONG_FRAME));
+      }
     }
 
     async fetch(request: Request): Promise<Response> {
@@ -245,6 +255,7 @@ export function cloudflareLiveHost(
             const controller = attach({
               send: (text) => server.send(text),
               close: (code, reason) => server.close(code, reason),
+              hibernatable,
             });
             this.#sockets.set(server, controller);
             if (!hibernatable) {

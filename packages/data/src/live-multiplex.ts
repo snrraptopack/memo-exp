@@ -433,8 +433,13 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
         let receivedSession = false;
         let planned = false;
         let silence: { heard(): void; stop(): void } | undefined;
+        let pingTimer: ReturnType<typeof setInterval> | undefined;
 
         const cleanup = () => {
+          if (pingTimer !== undefined) {
+            clearInterval(pingTimer);
+            pingTimer = undefined;
+          }
           silence?.stop();
           silence = undefined;
           controller.signal.removeEventListener('abort', onAbort);
@@ -492,7 +497,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             return;
           }
           const name = typeof parsed.event === 'string' ? parsed.event : '';
-          if (name === 'heartbeat' || name === 'ack') return;
+          if (name === 'heartbeat' || name === 'ack' || name === 'pong') return;
           if (name === 'reconnect') {
             planned = true;
             try { ws.close(1000, 'Reconnecting live session'); } catch {}
@@ -509,7 +514,16 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             receivedSession = true;
             this.connectionDiagnostic('connected');
             const heartbeat = typeof data.heartbeat === 'number' ? data.heartbeat : 0;
-            if (heartbeat > 0) silence = watchHeartbeatSilence(heartbeat, controller);
+            if (heartbeat > 0) {
+              silence = watchHeartbeatSilence(heartbeat, controller);
+              if (data.clientPing === true) {
+                pingTimer = setInterval(() => {
+                  if (ws.readyState === 1) {
+                    try { ws.send('{"event":"ping"}'); } catch {}
+                  }
+                }, heartbeat);
+              }
+            }
           }
           try {
             this.receive(name, data, raw.length, generation, controller.signal);
