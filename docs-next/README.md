@@ -115,9 +115,14 @@ components and helpers when you need to share them across apps.
 - [Best practices](./best-practices.md)
 - [Security](./security.md)
 - [Deploying](./deploying.md)
-- [Full-stack Cloudflare Workers](./cloudflare.md)
 - [Several server instances](./server-instances.md)
 - [Publishing packages](./packages.md)
+
+### Targets
+
+Platform-specific guides for running and deploying Auwla apps.
+
+- [Cloudflare Workers](./targets/cloudflare.md)
 
 ### Further reading
 

@@ -283,7 +283,7 @@ the last successful build.
 binding and its SQLite class declaration when it builds the Worker, and automatically adds
 `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`) whenever the app defines any `websocket` server
 function. See [Cloudflare Workers](./server-instances.md#cloudflare-workers) in Several server
-instances, and [Full-stack Cloudflare Workers](./cloudflare.md) for an end-to-end D1, R2, KV,
+instances, and [Full-stack Cloudflare Workers](./targets/cloudflare.md) for an end-to-end D1, R2, KV,
 and WebSocket recipe.
 
 Your Worker's bindings, like KV namespaces and D1 databases, are on

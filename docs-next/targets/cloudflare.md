@@ -2,7 +2,7 @@
 
 This guide puts together a full-stack real-time app on Cloudflare Workers using
 D1, R2, KV, live server functions, and WebSocket rooms. For initial setup and
-deployment commands, see [Cloudflare Workers](./deploying.md#cloudflare-workers).
+deployment commands, see [Cloudflare Workers](../deploying.md#cloudflare-workers).
 
 ## 1. Declare bindings in `cloudflare.config.ts`
 
@@ -58,7 +58,7 @@ export interface Platform {
 export const define = createDefine<RequestState, Platform>();
 ```
 
-Wrap D1 or KV queries in a [service](./server-services.md) reading `env` from
+Wrap D1 or KV queries in a [service](../server-services.md) reading `env` from
 `cloudflare:workers`. During `auwla dev`, editing a service file reloads that
 service and any services depending on it without restarting the dev server:
 
