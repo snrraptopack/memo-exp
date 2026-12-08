@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { matchesSocket, socketHost } from './host';
 import { MAX_MESSAGE_BYTES } from './room';
+import { isLiveSocketUpgrade } from '../live-session';
 
 interface Application {
   fetch(request: Request, options?: { platform?: unknown }): Promise<Response>;
@@ -15,7 +16,7 @@ export function attachNodeSockets<T extends Application>(application: T, endpoin
   const paths = new Set(endpoints);
 
   async function handleUpgrade(request: Request, incoming: IncomingMessage, socket: Duplex, head: Buffer, platform: unknown = { incoming, socket }): Promise<void> {
-    if (!matchesSocket(request, paths)) {
+    if (!matchesSocket(request, paths) && !isLiveSocketUpgrade(request)) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }

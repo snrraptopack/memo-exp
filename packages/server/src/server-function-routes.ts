@@ -8,7 +8,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
-import { busOf } from './live-bus';
+import { busOf, currentLivePartition } from './live-bus';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { liveAccessOf } from './live-access';
 import { traceOf } from './trace';
@@ -154,13 +154,14 @@ export function createServerFunctionRoutes<
           }
           const hub = liveHub(context.services);
           const key = definition.live?.(context, ...args);
+          const partition = currentLivePartition();
           // Readers here, then the app's other instances through its bus (`live-bus.ts`).
           const update = (): LiveStamp[] => {
             if (definition.updates === undefined) return [];
             const changed = definition.updates(context, ...args);
             const stamp = hub.invalidate(changed);
             // The stamp goes along: a page whose stream is on another instance confirms against it.
-            busOf(hub)?.publish([{ key: changed, stamp }]);
+            busOf(hub)?.publish([{ key: changed, stamp }], partition);
             return [stamp];
           };
           const mode = context.request.headers.get('x-aw-stream');
@@ -205,10 +206,36 @@ export function createServerFunctionRoutes<
               hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
               access,
             ));
-            return shared ?? liveResponse(
+            if (shared !== undefined) return shared;
+            const releasePartition = busOf(hub)?.acquirePartition(partition);
+            const response = liveResponse(
               hub, liveKey, context.request, query, report,
               Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh, access,
             );
+            if (releasePartition === undefined) return response;
+            context.request.signal.addEventListener('abort', releasePartition, { once: true });
+            const body = response.body;
+            if (body === null) {
+              releasePartition();
+              return response;
+            }
+            const reader = body.getReader();
+            const tracked = new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                const next = await reader.read();
+                if (next.done) {
+                  releasePartition();
+                  controller.close();
+                  return;
+                }
+                controller.enqueue(next.value);
+              },
+              async cancel(reason) {
+                releasePartition();
+                await reader.cancel(reason);
+              },
+            });
+            return new Response(tracked, { status: response.status, statusText: response.statusText, headers: response.headers });
           }
           let cancellation = new AbortController();
           let value: unknown;

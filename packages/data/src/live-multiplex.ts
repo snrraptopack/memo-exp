@@ -12,7 +12,8 @@ import { abortable } from './request';
 import { liveStamp } from './live-protocol';
 import { LiveBaseline } from './live-baseline';
 import { readStreamFrames, StreamProtocolError, LivePatchBaselineError } from './stream-frames';
-import { reconnectDelay, waitToReconnect, watchSilence } from './live-reconnect';
+import { reconnectDelay, waitToReconnect, watchHeartbeatSilence, watchSilence } from './live-reconnect';
+import { serverRequestURL } from './server-base';
 import { validateValue } from './schema';
 import { responseStreamDecoder } from './response-decoder';
 import { notifyDataRuntimeProgress, registerDataRuntimeProvider } from './runtime-lifetime';
@@ -66,8 +67,18 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
   const channels = new Map<string, Channel>();
   /** Origins that answered the shared endpoint with 404 or 405: every read there goes direct. */
   const unsupported = new Set<string>();
+  /** Origins whose `/_aw/live` WebSocket upgrade didn't open: use SSE `POST /_aw/live` there. */
+  const wsUnsupported = new Set<string>();
   /** Paths the server sent to their own stream (`fallback`): later reads of them go direct too. */
   const bypass = new Set<string>();
+
+  const resolveSocket = (): typeof WebSocket | undefined => {
+    if (environment.webSocket !== undefined) return environment.webSocket;
+    if (environment.nativeFetch === true && typeof location !== 'undefined' && typeof WebSocket === 'function') {
+      return WebSocket;
+    }
+    return undefined;
+  };
 
   class Channel {
     readonly slots = new Map<string, Slot>();
@@ -75,6 +86,8 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     readonly retrying = new Set<Slot>();
     readonly lifetime = new AbortController();
     controller?: AbortController;
+    /** Active WebSocket when connected over WS `/_aw/live`; undefined on SSE transport. */
+    socket?: WebSocket;
     /** The session id the server gave this connection, once its first frame arrives. */
     token?: string;
     /** Subscription ids the server has been told about. */
@@ -254,6 +267,22 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
     /** Tell the server which reads joined or left, until it knows them all. */
     async controls(): Promise<void> {
       if (this.controlling || !this.token || !this.controller) return;
+      if (this.socket !== undefined) {
+        if (this.socket.readyState !== 1) return;
+        const subscribe = this.descriptors([...this.slots.keys()].filter((id) => !this.remote.has(id)));
+        const unsubscribe = [...this.remote].filter((id) => !this.slots.has(id));
+        if (!subscribe.length && !unsubscribe.length) return;
+        try {
+          this.revision++;
+          this.socket.send(JSON.stringify({ version: 1, revision: this.revision, subscribe, unsubscribe }));
+          for (const id of unsubscribe) this.remote.delete(id);
+          for (const item of subscribe) this.remote.add(item.id);
+        } catch (error) {
+          this.reconnectReason = error;
+          this.controller.abort();
+        }
+        return;
+      }
       this.controlling = true;
       const controller = this.controller;
       const generation = this.generation;
@@ -262,8 +291,10 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           const subscribe = this.descriptors([...this.slots.keys()].filter((id) => !this.remote.has(id)));
           const unsubscribe = [...this.remote].filter((id) => !this.slots.has(id));
           if (!subscribe.length && !unsubscribe.length) return;
+          const headers = this.requestHeaders();
+          headers.set('x-aw-session', this.token);
           const response = await environment.fetch()(this.origin + endpoint, {
-            method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
+            method: 'POST', headers, signal: controller.signal,
             body: JSON.stringify({ version: 1, session: this.token, revision: this.revision + 1, subscribe, unsubscribe }),
           }).then(undefined, rejectedTransport);
           await response.body?.cancel();
@@ -381,6 +412,126 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
       });
     }
 
+    /** Run one WebSocket-backed `/_aw/live` connection; returns `'fallback'` if upgrade fails before handshake. */
+    runWebSocket(
+      Socket: typeof WebSocket,
+      controller: AbortController,
+      generation: number,
+      subscribe: { id: string; url: string; page: boolean }[],
+    ): Promise<'fallback' | 'rotate' | 'closed'> {
+      return new Promise((resolve, reject) => {
+        const httpUrl = serverRequestURL(new URL(endpoint, this.origin));
+        const wsUrl = `${httpUrl.protocol === 'https:' ? 'wss:' : 'ws:'}//${httpUrl.host}${httpUrl.pathname}${httpUrl.search}`;
+        let ws: WebSocket;
+        try {
+          ws = new Socket(wsUrl);
+        } catch {
+          resolve('fallback');
+          return;
+        }
+        let settled = false;
+        let receivedSession = false;
+        let planned = false;
+        let silence: { heard(): void; stop(): void } | undefined;
+
+        const cleanup = () => {
+          silence?.stop();
+          silence = undefined;
+          controller.signal.removeEventListener('abort', onAbort);
+          if (this.socket === ws) this.socket = undefined;
+        };
+        const done = (outcome: 'fallback' | 'rotate' | 'closed') => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(outcome);
+        };
+        const failWith = (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try { ws.close(); } catch {}
+          reject(error);
+        };
+        const onAbort = () => {
+          try { ws.close(1000, 'Live session closed'); } catch {}
+          done(planned ? 'rotate' : 'closed');
+        };
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+
+        ws.addEventListener('open', () => {
+          if (settled || controller.signal.aborted) {
+            try { ws.close(); } catch {}
+            return;
+          }
+          this.socket = ws;
+          try {
+            ws.send(JSON.stringify({
+              version: 1,
+              revision: 1,
+              subscribe,
+              unsubscribe: [],
+              contentType: this.headers.get('content-type') ?? undefined,
+            }));
+          } catch {
+            if (!receivedSession) done('fallback');
+            else done('closed');
+          }
+        });
+
+        ws.addEventListener('message', (event) => {
+          if (settled || controller.signal.aborted) return;
+          silence?.heard();
+          const raw = typeof event.data === 'string' ? event.data : '';
+          if (raw === '') return;
+          let parsed: { event?: unknown; data?: unknown };
+          try {
+            parsed = JSON.parse(raw) as { event?: unknown; data?: unknown };
+          } catch (error) {
+            failWith(error);
+            return;
+          }
+          const name = typeof parsed.event === 'string' ? parsed.event : '';
+          if (name === 'heartbeat' || name === 'ack') return;
+          if (name === 'reconnect') {
+            planned = true;
+            try { ws.close(1000, 'Reconnecting live session'); } catch {}
+            done('rotate');
+            return;
+          }
+          const data = parsed.data && typeof parsed.data === 'object' ? parsed.data as Record<string, unknown> : {};
+          if (name === 'session-error' && data.code === 'missing-function') {
+            void reloadForMissingFunction()?.catch(() => {});
+            failWith(new RequestError('Live session rejected', { kind: 'http', status: 400 }));
+            return;
+          }
+          if (name === 'session') {
+            receivedSession = true;
+            this.connectionDiagnostic('connected');
+            const heartbeat = typeof data.heartbeat === 'number' ? data.heartbeat : 0;
+            if (heartbeat > 0) silence = watchHeartbeatSilence(heartbeat, controller);
+          }
+          try {
+            this.receive(name, data, raw.length, generation, controller.signal);
+          } catch (error) {
+            failWith(error);
+          }
+        });
+
+        ws.addEventListener('error', () => {
+          if (!receivedSession) done('fallback');
+        });
+
+        ws.addEventListener('close', () => {
+          if (!receivedSession) {
+            done('fallback');
+            return;
+          }
+          done(planned ? 'rotate' : 'closed');
+        });
+      });
+    }
+
     /** Hold the connection open, reconnecting with backoff, while any read is subscribed. */
     async run(): Promise<void> {
       let failures = 0;
@@ -388,6 +539,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
         while (this.slots.size && !this.lifetime.signal.aborted) {
           const controller = new AbortController();
           this.controller = controller;
+          this.socket = undefined;
           this.token = undefined;
           this.reconnectReason = undefined;
           this.generation++;
@@ -406,36 +558,50 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
           let failure: unknown;
           let rotate = false;
           try {
-            const response = await environment.fetch()(this.origin + endpoint, {
-              method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
-              body: JSON.stringify({ version: 1, revision: 1, subscribe, unsubscribe: [], contentType: this.headers.get('content-type') ?? undefined }),
-            }).then(undefined, rejectedTransport);
-            if ([404, 405].includes(response.status)) {
-              await response.body?.cancel();
-              unsupported.add(this.origin);
-              for (const slot of Array.from(this.slots.values())) this.fallback(slot, 'multiplex-unavailable');
-              return;
+            const Socket = resolveSocket();
+            let usedWebSocket = false;
+            if (Socket !== undefined && !wsUnsupported.has(this.origin) && [...this.headers].length === 0) {
+              const outcome = await this.runWebSocket(Socket, controller, generation, subscribe);
+              if (outcome === 'fallback') {
+                wsUnsupported.add(this.origin);
+              } else {
+                usedWebSocket = true;
+                rotate = outcome === 'rotate' && this.token !== undefined;
+                failure = new Error('Live connection disconnected');
+              }
             }
-            if (!response.ok) {
-              await response.body?.cancel();
-              // A read of a live function the server no longer has (`deploy-skew.ts`).
-              if (missingFunction(response)) await reloadForMissingFunction();
-              throw new RequestError('Live session rejected', { kind: 'http', status: response.status });
+            if (!usedWebSocket) {
+              const response = await environment.fetch()(this.origin + endpoint, {
+                method: 'POST', headers: this.requestHeaders(), signal: controller.signal,
+                body: JSON.stringify({ version: 1, revision: 1, subscribe, unsubscribe: [], contentType: this.headers.get('content-type') ?? undefined }),
+              }).then(undefined, rejectedTransport);
+              if ([404, 405].includes(response.status)) {
+                await response.body?.cancel();
+                unsupported.add(this.origin);
+                for (const slot of Array.from(this.slots.values())) this.fallback(slot, 'multiplex-unavailable');
+                return;
+              }
+              if (!response.ok) {
+                await response.body?.cancel();
+                // A read of a live function the server no longer has (`deploy-skew.ts`).
+                if (missingFunction(response)) await reloadForMissingFunction();
+                throw new RequestError('Live session rejected', { kind: 'http', status: response.status });
+              }
+              if (response.headers.get('x-aw-multiplex') !== '1') {
+                await response.body?.cancel();
+                throw new StreamProtocolError('Unsupported live multiplex protocol');
+              }
+              this.connectionDiagnostic('connected');
+              const silence = watchSilence(response, controller);
+              let planned = false;
+              await readStreamFrames(response, controller.signal, (event, frame, size) => this.receive(event, frame, size, generation, controller.signal), {
+                heard: silence.heard,
+                retry: (milliseconds) => { this.retryAfter = milliseconds; },
+                reconnect: () => { planned = true; },
+              }).finally(silence.stop);
+              rotate = planned && this.token !== undefined;
+              failure = new Error('Live connection disconnected');
             }
-            if (response.headers.get('x-aw-multiplex') !== '1') {
-              await response.body?.cancel();
-              throw new StreamProtocolError('Unsupported live multiplex protocol');
-            }
-            this.connectionDiagnostic('connected');
-            const silence = watchSilence(response, controller);
-            let planned = false;
-            await readStreamFrames(response, controller.signal, (event, frame, size) => this.receive(event, frame, size, generation, controller.signal), {
-              heard: silence.heard,
-              retry: (milliseconds) => { this.retryAfter = milliseconds; },
-              reconnect: () => { planned = true; },
-            }).finally(silence.stop);
-            rotate = planned && this.token !== undefined;
-            failure = new Error('Live connection disconnected');
           } catch (error) {
             failure = this.reconnectReason ?? error;
           } finally {
@@ -443,6 +609,7 @@ export function multiplexTransport(environment: FetchEnvironment, runtime: CoreD
             // its controls were refused, keeps it: the next one may be refused as well.
             if (this.token !== undefined && this.reconnectReason === undefined) failures = 0;
             controller.abort();
+            this.socket = undefined;
             this.token = undefined;
           }
           if (!this.slots.size || this.lifetime.signal.aborted) return;

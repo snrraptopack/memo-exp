@@ -158,6 +158,7 @@ export {
 } from './document';
 export {
   serve,
+  type LiveScalingOptions,
   type RenderPolicy,
   type RenderReport,
   type ServeOptions,

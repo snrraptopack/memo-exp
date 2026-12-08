@@ -77,6 +77,13 @@ export type ServerRouteHandler<
   context: ServerRouteContext<TPath, TLocals, TPlatform, TServices>,
 ) => ServerHandlerResult | Promise<ServerHandlerResult>;
 
+export interface LiveScalingOptions {
+  /** Number of `AuwlaLiveHost` Durable Object shards per partition on Cloudflare Workers (default `1`). */
+  readonly shards?: number;
+  /** Optional tenant/workspace partition derived from each request. */
+  readonly partition?: (request: Request) => string | undefined;
+}
+
 export interface ServeOptions<
   TLocals extends object = RegisteredServerState,
   TPlatform = RegisteredServerPlatform,
@@ -104,6 +111,13 @@ export interface ServeOptions<
    * A tab over the limit is told to wait, and keeps trying. Each session holds memory and a connection.
    */
   readonly maxLiveSessions?: number;
+  /**
+   * Optional scaling and isolation for live data:
+   * - `shards`: number of `AuwlaLiveHost` Durable Objects per partition on Cloudflare Workers (default `1`).
+   * - `partition`: derives a tenant/workspace partition from each request, routing both Cloudflare DOs
+   *   and partitioned `LiveBus` channels (`redisBus`, `postgresBus`, `pgBus`, `memoryBus`) per partition.
+   */
+  readonly live?: LiveScalingOptions;
   /**
    * For an app that runs as several instances (processes behind a load balancer, a cluster,
    * replicas): the service they share, through which a change made on one reaches the live readers
@@ -281,9 +295,11 @@ export function serve<
     dirty = true;
   };
 
+  const busConnection = options.bus === undefined ? undefined : new LiveBusConnection(options.bus);
+  const livePartition = options.live?.partition;
   const resolveDefinedServices = createServiceResolver(
     options.define,
-    options.bus === undefined ? undefined : new LiveBusConnection(options.bus),
+    busConnection,
     invalidate,
   );
 
@@ -338,6 +354,10 @@ export function serve<
         maxBodySize,
         trustProxy: options.trustProxy === true,
         maxLiveSessions,
+        ...(livePartition === undefined ? {} : { livePartition }),
+        ...(busConnection === undefined || livePartition === undefined ? {} : {
+          acquireLivePartition: (request: Request) => busConnection.acquirePartition(livePartition(request)),
+        }),
         requestTimeout,
         render: options.render,
         onRender: options.onRender,

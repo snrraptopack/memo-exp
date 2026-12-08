@@ -237,6 +237,8 @@ export interface ServerRouterOptions<
   readonly trustedOrigins?: ReadonlySet<string>;
   /** Live sessions open at a time, one per tab. Default 5,000. */
   readonly maxLiveSessions?: number;
+  /** Acquire/release a bus partition subscription while a live session is active. */
+  readonly acquireLivePartition?: (request: Request) => () => void;
   /** Told about every request, server function call and live read (`trace.ts`). */
   readonly onTrace?: TraceHook;
   readonly onError?: (
@@ -397,7 +399,7 @@ export function createServerRouter<
   const livePaths=new Set<string>();
   const liveSessions=createLiveSessions(path=>livePaths.has(path),(request,platform)=>dispatch(request,
     platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins,
-    resolveMaxLiveSessions(options.maxLiveSessions));
+    resolveMaxLiveSessions(options.maxLiveSessions),options.acquireLivePartition);
 
   for (let routeIndex = 0; routeIndex < options.routes.length; routeIndex++) {
     const declared = options.routes[routeIndex]!;

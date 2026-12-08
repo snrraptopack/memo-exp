@@ -72,6 +72,8 @@ function createRequestId(): string {
 export interface FetchEnvironment {
   stream?: (descriptor: FetchDescriptor, signal: AbortSignal, delivery: StreamDelivery) => Promise<unknown>;
   readonly fetch: () => NonNullable<import('./types').DataRuntimeOptions['fetch']>;
+  readonly nativeFetch?: boolean;
+  readonly webSocket?: typeof WebSocket;
   readonly baseURL: string | URL | undefined;
   prepareBody?: (input: unknown, headers: Headers) => PreparedRequestBody;
   transferIdentity?: typeof fetchTransferIdentity;
@@ -993,10 +995,13 @@ function resolveBaseURL(baseURL: string | URL | null | undefined): string | URL 
 export function createFetchEnvironment(
   fetcher: import('./types').DataRuntimeOptions['fetch'],
   baseURL: string | URL | null | undefined,
+  webSocket?: typeof WebSocket,
 ): FetchEnvironment {
   const resolvedBaseURL = resolveBaseURL(baseURL);
   return {
     baseURL: resolvedBaseURL,
+    nativeFetch: fetcher === undefined,
+    ...(webSocket === undefined ? {} : { webSocket }),
     fetch() {
       const implementation = fetcher ?? globalThis.fetch;
       if (implementation === undefined) {

@@ -162,21 +162,43 @@ With a bus, WebSocket rooms reach members on every instance too. See
 
 ### Cloudflare Workers
 
-There's nothing to set. Every live read goes to one Durable Object, `AuwlaLiveHost`, which
-runs your app, and a change made in any copy of your Worker reaches it. The build adds the
-`AUWLA_LIVE` binding and its SQLite class declaration to the generated deployment output.
-For a Wrangler project, this is the binding and `auwla-live-v1` migration in
-`dist/ssr/wrangler.json`. A Worker deployed without the binding warns that live readers hear
-only of changes made in their own copy.
+There's nothing to set. Every live read goes to `AuwlaLiveHost`, a SQLite Durable
+Object that runs your app, and changes made in any Worker isolate reach it via
+Durable Object RPC. The build always adds the `AUWLA_LIVE` binding and its
+SQLite class declaration (`auwla-live-v1` migration for Wrangler), covering
+`live`, `updates`, `define.invalidate` and `refresh` with no dev restart needed.
+A Worker deployed without the binding warns that live readers hear only of
+changes made in their own isolate.
 
-The shared object holds the open live streams. For example, a chat app can have its own
-Durable Object for each room's history. A write to one room refreshes that room's readers,
-while their streams and the other rooms' streams still go through the same live host.
-A subscription is small. The work grows with the number of open streams, how often the
-watched data changes, and how much each query returns and sends. An idle room and a busy
-room with the same number of viewers put different loads on the host.
+Live `/_aw/live` connections automatically upgrade to WebSockets (using
+Cloudflare's Hibernatable WebSockets API so idle Durable Objects can hibernate
+between updates) and fall back to SSE if WebSockets are blocked.
 
-See [Cloudflare Workers](./deploying.md#cloudflare-workers) for deployment and
+To scale beyond one `AuwlaLiveHost` (~5,000 concurrent tabs per object), set
+`live` on `serve()`:
+
+```ts
+// server.ts
+const app = serve({
+  define,
+  live: {
+    shards: 8,
+    partition: (request) => new URL(request.url).hostname.split('.')[0],
+  },
+});
+```
+
+- **`shards`** spreads tabs across `N` Durable Objects per partition and fans
+  out invalidations to all `N` shards in parallel, multiplying tab capacity
+  without changing any `live` or `updates` code.
+- **`partition`** routes each tenant or workspace to its own Durable Object (or
+  shard pool). On Bun, Node and Vercel with `redisBus`, `postgresBus` or
+  `pgBus`, `partition` also scopes pub/sub channels per tenant so replicas only
+  subscribe to partitions with active local readers. When invalidating outside a
+  request, pass the partition explicitly:
+  `define.invalidate(['notes'], { partition: 'acme' })`.
+
+See [Cloudflare Workers](./targets/cloudflare.md) for full deployment setup and
 [Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
 for sizing a busy deployment.
 

@@ -66,14 +66,20 @@ export default defineConfig({
 You do not need to declare Auwla's internal Durable Objects yourself. During
 dev and builds, Auwla automatically adds:
 
-- `AUWLA_LIVE` (`AuwlaLiveHost`, SQLite Durable Object) for live reads and
-  cross-isolate invalidation.
-- `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`, SQLite Durable Object) whenever
-  `server/functions/` defines at least one `websocket` server function.
+- `AUWLA_LIVE` (`AuwlaLiveHost`, SQLite Durable Object) — **always added** so
+  the entire live API (`live`, `updates`, `define.invalidate`, and `refresh`)
+  works across isolates right away with no dev restart or extra migration. Idle
+  Durable Objects cost nothing, and `/_aw/live` WebSockets use Cloudflare's
+  Hibernatable WebSockets API. For high concurrency or multi-tenant isolation,
+  configure `serve({ live: { shards, partition } })` (see
+  [Several server instances](../server-instances.md#cloudflare-workers)).
+- `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`, SQLite Durable Object) — added
+  whenever `server/functions/` defines at least one `websocket` server function.
 
 > If you add your first `websocket` server function while `auwla dev` is already
 > running, restart `auwla dev` once so the local Worker picks up the new
-> `AUWLA_WEBSOCKETS` binding.
+> `AUWLA_WEBSOCKETS` binding. Adding your first `live` function needs no
+> restart.
 
 ## Typing bindings and services
 

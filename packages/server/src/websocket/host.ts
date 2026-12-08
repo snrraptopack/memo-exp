@@ -1,14 +1,27 @@
 import type { Hooks, Peer } from 'crossws';
 import { createSocketRooms, type Connection } from './room';
 import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upgrade';
+import {
+  isLiveSocketUpgrade,
+  prepareLiveSocket,
+  type LiveSocketController,
+  type LiveSocketPeer,
+} from '../live-session';
 
 export type SocketDispatch<Platform = unknown> = (request: Request, platform?: Platform) => Promise<Response>;
 
-interface SocketContext {
-  prepared: PreparedSocket | undefined;
-  rooms: ReturnType<typeof createSocketRooms<Peer>>;
-  connection?: Connection<Peer>;
-}
+type SocketContext =
+  | {
+    readonly kind: 'room';
+    prepared: PreparedSocket | undefined;
+    rooms: ReturnType<typeof createSocketRooms<Peer>>;
+    connection?: Connection<Peer>;
+  }
+  | {
+    readonly kind: 'live';
+    attach: ((peer: LiveSocketPeer) => LiveSocketController) | undefined;
+    controller?: LiveSocketController;
+  };
 
 function socketContext(peer: Peer): SocketContext {
   return peer.context as unknown as SocketContext;
@@ -23,16 +36,33 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       const platform = platforms.get(request);
       platforms.delete(request);
       const openingGeneration = generation;
+      if (isLiveSocketUpgrade(request)) {
+        const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, platform));
+        if (openingGeneration !== generation) {
+          throw new Response('Live WebSocket upgrade interrupted by a reload', { status: 503 });
+        }
+        return { context: { kind: 'live', attach } satisfies SocketContext };
+      }
       const { prepared, headers } = await prepareSocket(request, incoming => dispatch(incoming, platform));
       if (openingGeneration !== generation) {
         await discardPreparedSocket(prepared);
         throw new Response('WebSocket upgrade interrupted by a reload', { status: 503 });
       }
 
-      return { context: { prepared, rooms } satisfies SocketContext, headers };
+      return { context: { kind: 'room', prepared, rooms } satisfies SocketContext, headers };
     },
     open(peer) {
       const context = socketContext(peer);
+      if (context.kind === 'live') {
+        const attach = context.attach;
+        if (attach === undefined) return;
+        context.attach = undefined;
+        context.controller = attach({
+          send: (text) => peer.send(text),
+          close: (code, reason) => peer.close(code, reason),
+        });
+        return;
+      }
       const prepared = context.prepared;
       if (prepared === undefined) return;
 
@@ -40,7 +70,14 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       context.connection = context.rooms.open(prepared, peer, prepared.bus);
     },
     message(peer, message) {
-      const { connection, rooms } = socketContext(peer);
+      const context = socketContext(peer);
+      if (context.kind === 'live') {
+        if (context.controller === undefined) return;
+        if (typeof message.rawData === 'string') context.controller.onMessage(message.rawData);
+        else peer.close(1003, 'Live messages must be JSON text');
+        return;
+      }
+      const { connection, rooms } = context;
       if (connection !== undefined) {
         if (typeof message.rawData === 'string') rooms.message(connection, message.rawData);
         else peer.close(1003, 'WebSocket messages must be JSON text');
@@ -48,6 +85,11 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
     },
     close(peer) {
       const context = socketContext(peer);
+      if (context.kind === 'live') {
+        context.controller?.onClose();
+        context.controller = undefined;
+        return;
+      }
       if (context.connection !== undefined) {
         context.rooms.close(context.connection);
         context.connection = undefined;
@@ -55,7 +97,13 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
     },
     error(peer, error) {
       console.error('[auwla] WebSocket transport failed', error);
-      const { connection, rooms } = socketContext(peer);
+      const context = socketContext(peer);
+      if (context.kind === 'live') {
+        context.controller?.onClose();
+        context.controller = undefined;
+        return;
+      }
+      const { connection, rooms } = context;
       if (connection !== undefined) {
         rooms.close(connection);
       }

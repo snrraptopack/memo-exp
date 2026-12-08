@@ -14,17 +14,71 @@
  * Messages are fire and forget. A reader that missed one (its instance was down) reads again when it
  * reconnects, as it does after any lost connection.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { liveKeyText, type LiveHub, type LiveKey } from './live';
 import { after, beforeAnswer } from './application-handler';
 import { warn } from './warning';
 
 /**
+ * Current request's live partition (`serve({ live: { partition } })`), so `updates` and
+ * `define.invalidate()` inside a request automatically target the same partition.
+ */
+const activeLivePartition = new AsyncLocalStorage<string | undefined>();
+
+/** Run a request handler with a resolved live partition in scope. */
+export function runWithLivePartition<T>(partition: string | undefined, work: () => T): T {
+  return partition === undefined ? work() : activeLivePartition.run(partition, work);
+}
+
+/** The active request's live partition, if `serve({ live: { partition } })` set one. */
+export function currentLivePartition(): string | undefined {
+  return activeLivePartition.getStore();
+}
+
+const PARTITION_PATTERN = /^[a-zA-Z0-9._:-]{1,64}$/;
+
+/** Validate an optional live partition name; empty/undefined means the default global scope. */
+export function resolveLivePartition(value: string | undefined): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (!PARTITION_PATTERN.test(value)) {
+    throw new TypeError(
+      `auwla: live partition "${value}" must be 1–64 characters of letters, digits, ".", "_", ":", or "-"`,
+    );
+  }
+  return value;
+}
+
+/** Deterministic 32-bit FNV-1a hex hash for shortening long Postgres channel names. */
+function hashPartition(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Derive a valid lowercase Postgres `LISTEN`/`NOTIFY` channel (<= 63 chars) for a partition. */
+export function pgPartitionChannel(base: string, partition: string): string {
+  const safe = partition.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  const direct = `${base}_${safe}`;
+  if (direct.length <= 63 && safe === partition.toLowerCase()) return direct;
+  const suffix = hashPartition(partition);
+  const head = safe.slice(0, Math.max(1, 63 - base.length - 1 - suffix.length - 1));
+  return `${base}_${head}_${suffix}`.slice(0, 63);
+}
+
+/**
  * What the app needs from the service its instances share: send a text message to every instance,
  * and receive the others' messages. `publish` and `subscribe` may return promises.
+ *
+ * Buses that implement `subscribePartition` can isolate traffic per tenant/workspace so replicas
+ * only hear invalidations for partitions with active local readers.
  */
 export interface LiveBus {
-  publish(message: string): unknown;
+  publish(message: string, partition?: string): unknown;
   subscribe(receive: (message: string) => void): unknown;
+  subscribePartition?(partition: string, receive: (message: string) => void): unknown;
 }
 
 /**
@@ -81,6 +135,7 @@ export class LiveBusConnection {
   #origin: string | undefined;
   readonly #hubs = new Set<LiveHub>();
   readonly #rooms = new Map<string, Set<(frame: string) => void>>();
+  readonly #partitions = new Map<string, { count: number; stop: () => void }>();
   #subscription: Promise<boolean> | undefined;
 
   get origin(): string {
@@ -132,13 +187,66 @@ export class LiveBusConnection {
   }
 
   /**
+   * Keep this instance subscribed to one partition channel while at least one local live reader
+   * belongs to it. Buses without `subscribePartition` already deliver all messages globally.
+   */
+  acquirePartition(partition: string | undefined): () => void {
+    const clean = resolveLivePartition(partition);
+    if (clean === undefined || this.bus.subscribePartition === undefined) return () => {};
+    let entry = this.#partitions.get(clean);
+    if (entry === undefined) {
+      let stopped = false;
+      let unsubscribe: (() => void) | undefined;
+      const start = Promise.resolve()
+        .then(() => this.bus.subscribePartition!(clean, (message) => this.#receive(message)))
+        .then((handle) => {
+          if (typeof handle === 'function') {
+            if (stopped) {
+              void Promise.resolve().then(() => (handle as () => unknown)()).catch(() => {});
+            } else {
+              unsubscribe = () => {
+                void Promise.resolve().then(() => (handle as () => unknown)()).catch(() => {});
+              };
+            }
+          }
+        }, (error: unknown) => {
+          console.error(`[auwla] The live bus could not subscribe to partition '${clean}'`, error);
+        });
+      void start;
+      entry = {
+        count: 0,
+        stop: () => {
+          stopped = true;
+          unsubscribe?.();
+          unsubscribe = undefined;
+        },
+      };
+      this.#partitions.set(clean, entry);
+    }
+    entry.count++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const current = this.#partitions.get(clean);
+      if (current === undefined) return;
+      current.count--;
+      if (current.count <= 0) {
+        this.#partitions.delete(clean);
+        current.stop();
+      }
+    };
+  }
+
+  /**
    * Sends the changes to the app's other instances. In a request, its answer waits for them
    * (`beforeAnswer`): a host that freezes an instance once it has answered would cut the send.
    * Outside one (a job), the host keeps running for them as for other work (`after`).
    */
-  publish(changes: readonly LiveBusChange[]): void {
+  publish(changes: readonly LiveBusChange[], partition?: string): void {
+    const target = resolveLivePartition(partition);
     for (const message of liveBusMessages(this.origin, changes)) {
-      const sent = Promise.resolve().then(() => this.bus.publish(message)).then(undefined, report);
+      const sent = Promise.resolve().then(() => this.bus.publish(message, target)).then(undefined, report);
       if (!beforeAnswer(sent)) after(() => sent);
     }
   }
@@ -264,17 +372,40 @@ export function liveBusMessages(origin: string, changes: readonly LiveBusChange[
 
 /**
  * A bus inside one process: several apps in one process, and tests. Each `memoryBus()` is its own
- * channel; every app given the same one hears the others.
+ * channel; every app given the same one hears the others. Partitioned publishes reach only that
+ * partition's subscribers; unpartitioned publishes reach every subscriber on the bus.
  */
 export function memoryBus(): LiveBus {
-  const receivers = new Set<(message: string) => void>();
+  const globalReceivers = new Set<(message: string) => void>();
+  const partitionReceivers = new Map<string, Set<(message: string) => void>>();
   return {
-    publish(message) {
-      for (const receive of [...receivers]) queueMicrotask(() => receive(message));
+    publish(message, partition) {
+      if (partition !== undefined) {
+        const receivers = partitionReceivers.get(partition);
+        if (receivers !== undefined) {
+          for (const receive of [...receivers]) queueMicrotask(() => receive(message));
+        }
+        return;
+      }
+      for (const receive of [...globalReceivers]) queueMicrotask(() => receive(message));
     },
     subscribe(receive) {
-      receivers.add(receive);
-      return () => receivers.delete(receive);
+      globalReceivers.add(receive);
+      return () => globalReceivers.delete(receive);
+    },
+    subscribePartition(partition, receive) {
+      let set = partitionReceivers.get(partition);
+      if (set === undefined) {
+        set = new Set();
+        partitionReceivers.set(partition, set);
+      }
+      set.add(receive);
+      return () => {
+        set!.delete(receive);
+        if (set!.size === 0 && partitionReceivers.get(partition) === set) {
+          partitionReceivers.delete(partition);
+        }
+      };
     },
   };
 }
@@ -283,6 +414,7 @@ export function memoryBus(): LiveBus {
 interface RedisLike {
   publish(channel: string, message: string): unknown;
   subscribe(channel: string, listener: (message: string, channel: string) => void): unknown;
+  unsubscribe?(channel: string, listener?: (message: string, channel: string) => void): unknown;
 }
 
 /**
@@ -292,9 +424,16 @@ interface RedisLike {
  */
 export function redisBus(options: { publisher: RedisLike; subscriber: RedisLike; channel?: string }): LiveBus {
   const channel = options.channel ?? 'auwla:live';
+  const channelFor = (partition?: string) => partition === undefined ? channel : `${channel}:${partition}`;
   return {
-    publish: (message) => options.publisher.publish(channel, message),
+    publish: (message, partition) => options.publisher.publish(channelFor(partition), message),
     subscribe: (receive) => options.subscriber.subscribe(channel, (message) => receive(message)),
+    async subscribePartition(partition, receive) {
+      const target = channelFor(partition);
+      const listener = (message: string) => receive(message);
+      await options.subscriber.subscribe(target, listener);
+      return () => options.subscriber.unsubscribe?.(target, listener);
+    },
   };
 }
 
@@ -310,9 +449,14 @@ interface PostgresLike {
  */
 export function postgresBus(sql: PostgresLike, options: { channel?: string } = {}): LiveBus {
   const channel = options.channel ?? 'auwla_live';
+  const channelFor = (partition?: string) => partition === undefined ? channel : pgPartitionChannel(channel, partition);
   return {
-    publish: (message) => sql.notify(channel, message),
+    publish: (message, partition) => sql.notify(channelFor(partition), message),
     subscribe: (receive) => sql.listen(channel, receive),
+    async subscribePartition(partition, receive) {
+      const handle = await sql.listen(channelFor(partition), receive) as { unlisten?: () => unknown } | undefined;
+      return () => handle?.unlisten?.();
+    },
   };
 }
 
@@ -349,11 +493,14 @@ export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; 
     throw new Error(`auwla: pgBus can't use the channel "${channel}". Postgres channel names given to pgBus use lowercase letters, digits and underscores, start with a letter or an underscore, and are at most 63 characters, like "shop_live".`);
   }
   let receive: ((message: string) => void) | undefined;
+  const partitionListeners = new Map<string, Set<(message: string) => void>>();
   let active: PgListener | undefined;
   let connecting: Promise<void> | undefined;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+
+  const channelFor = (partition?: string) => partition === undefined ? channel : pgPartitionChannel(channel, partition);
 
   const ended = new WeakSet<PgListener>();
   const end = async (client: PgListener): Promise<void> => {
@@ -388,8 +535,14 @@ export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; 
       }
     };
     client.on('notification', (notification: { channel?: string; payload?: string }) => {
-      if (notification.channel === channel && typeof notification.payload === 'string') {
+      if (typeof notification.payload !== 'string' || typeof notification.channel !== 'string') return;
+      if (notification.channel === channel) {
         receive?.(notification.payload);
+        return;
+      }
+      const handlers = partitionListeners.get(notification.channel);
+      if (handlers !== undefined) {
+        for (const handler of [...handlers]) handler(notification.payload);
       }
     });
     client.on('error', close);
@@ -397,6 +550,9 @@ export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; 
     try {
       await client.connect();
       await client.query(`LISTEN ${channel}`);
+      for (const partChannel of partitionListeners.keys()) {
+        await client.query(`LISTEN ${partChannel}`);
+      }
     } catch (error) {
       closed = true;
       end(client);
@@ -419,10 +575,32 @@ export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; 
   };
 
   return {
-    publish: (message) => options.pool.query('SELECT pg_notify($1, $2)', [channel, message]),
+    publish: (message, partition) => options.pool.query('SELECT pg_notify($1, $2)', [channelFor(partition), message]),
     subscribe(receiver) {
       receive = receiver;
       return active === undefined ? listen() : undefined;
+    },
+    async subscribePartition(partition, receiver) {
+      const target = channelFor(partition);
+      let set = partitionListeners.get(target);
+      const isNew = set === undefined;
+      if (set === undefined) {
+        set = new Set();
+        partitionListeners.set(target, set);
+      }
+      set.add(receiver);
+      if (isNew && active !== undefined) {
+        await active.query(`LISTEN ${target}`);
+      }
+      return async () => {
+        set!.delete(receiver);
+        if (set!.size === 0 && partitionListeners.get(target) === set) {
+          partitionListeners.delete(target);
+          if (active !== undefined) {
+            await Promise.resolve().then(() => active?.query(`UNLISTEN ${target}`)).catch(() => {});
+          }
+        }
+      };
     },
     /** Stops listening and ends the listener client, without connecting again. The pool stays yours. */
     async close() {
@@ -431,6 +609,7 @@ export function pgBus(options: { pool: PgQueryable; listener: () => PgListener; 
       timer = undefined;
       const client = active;
       active = undefined;
+      partitionListeners.clear();
       if (client !== undefined) await end(client);
     },
   };

@@ -211,6 +211,10 @@ export function createApplication(options: ApplicationOptions): Application {
         .map((fn) => fn.path));
     }
 
+    function hasLiveFunctions(): boolean {
+      return generated.modules.some(({ module }) => module.functions.some((fn) => fn.live === true));
+    }
+
     return {
       readFile(path) {
         const facade = generated.facades[side].get(path);
@@ -225,7 +229,7 @@ export function createApplication(options: ApplicationOptions): Application {
         if (side === 'server' && path === GENERATED.server) {
           // A relative delivery module is relative to the project, and the wrapper is in `.auwla/`.
           const specifier = delivery.startsWith('.') ? relativeModule(GENERATED.server, normalizeProjectPath(delivery), true) : delivery;
-          return serverApplication(specifier, nativeServerRuntime(server?.runtime ?? 'bun'), socketPaths());
+          return serverApplication(specifier, nativeServerRuntime(server?.runtime ?? 'bun'), socketPaths(), hasLiveFunctions());
         }
         if (side === 'server' && path === GENERATED.durableObjects && serverEntry !== undefined) {
           return durableObjectsModule(serverEntry, socketPaths());
@@ -545,31 +549,32 @@ async function serverModule(
  * `fetch(request, env, ctx)`. That call becomes `{ platform: { env, executionCtx } }`. A call with
  * two arguments (`app.fetch(request, { platform })`, from a Hono backend) passes through as it is.
  */
-function serverApplication(delivery: string, runtime: 'bun' | 'node' | 'cloudflare', sockets: readonly string[]): string {
-  const socketImport = (sockets.length === 0 ? '' : socketHostImport(runtime, sockets)) + (runtime === 'cloudflare'
+function serverApplication(delivery: string, runtime: 'bun' | 'node' | 'cloudflare', sockets: readonly string[], live: boolean): string {
+  const attachNativeSockets = runtime !== 'cloudflare' && (sockets.length > 0 || live);
+  const socketImport = (sockets.length > 0 || attachNativeSockets ? socketHostImport(runtime, sockets) : '') + (runtime === 'cloudflare'
     ? `import { env as __aw_env } from 'cloudflare:workers';
 import { cloudflareBus as __aw_cloudflareBus, forwardLiveRequest as __aw_forwardLive, isLiveRequest as __aw_isLive } from '@auwla/server/live-cloudflare';
 `
     : '');
   const application = '__aw_integrate(__aw_serve(options), __aw_integration)';
-  const attach = sockets.length === 0 ? application : `__aw_sockets(${application}, ${JSON.stringify(sockets)})`;
+  const attach = attachNativeSockets ? `__aw_sockets(${application}, ${JSON.stringify(sockets)})` : application;
   // On Cloudflare the live host is the bus, and the Worker sends it every live request
   // (`@auwla/server/live-cloudflare`). The live host calls the app with two arguments, so what it
   // dispatches is answered there and never sent on again.
   const serve = runtime === 'cloudflare'
     ? `export function serve(options) {
-  const bus = options.bus ?? __aw_cloudflareBus(__aw_env, ${JSON.stringify(LIVE_BINDING)});
+  const bus = options.bus ?? __aw_cloudflareBus(__aw_env, ${JSON.stringify(LIVE_BINDING)}, options.live);
   const application = __aw_integrate(__aw_serve(bus === undefined ? options : { ...options, bus }), __aw_integration);
   const dispatch = application.fetch;
-  application.fetch = (request, options, executionCtx) => {
+  application.fetch = (request, options2, executionCtx) => {
     if (executionCtx !== undefined) {
-      ${sockets.length === 0 ? '' : `if (__aw_isSocket(request)) return __aw_forwardSocket(request, options, ${JSON.stringify(SOCKET_BINDING)});
+      ${sockets.length === 0 ? '' : `if (__aw_isSocket(request)) return __aw_forwardSocket(request, options2, ${JSON.stringify(SOCKET_BINDING)});
       `}if (__aw_isLive(request)) {
-        const forwarded = __aw_forwardLive(request, options, ${JSON.stringify(LIVE_BINDING)});
+        const forwarded = __aw_forwardLive(request, options2, ${JSON.stringify(LIVE_BINDING)}, options.live);
         if (forwarded !== null) return forwarded;
       }
     }
-    return dispatch(request, executionCtx === undefined ? options : { platform: { env: options, executionCtx } });
+    return dispatch(request, executionCtx === undefined ? options2 : { platform: { env: options2, executionCtx } });
   };
   return application;
 }`

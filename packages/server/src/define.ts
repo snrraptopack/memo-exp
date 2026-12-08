@@ -11,7 +11,7 @@ import {
 
 export type { LiveRefresh } from './live';
 import type { ServerSocketSession } from './websocket/definition';
-import type { LiveBusConnection } from './live-bus';
+import { currentLivePartition, type LiveBusConnection } from './live-bus';
 import type {
   RegisteredServerServices,
   ServerContext,
@@ -272,7 +272,7 @@ export interface ServerDefinition<
   };
   readonly function: DefineServerFunction<TState, TPlatform, TServices>;
   /** Invalidate a dependency and its active ancestor/descendant queries after external changes. */
-  invalidate(key: LiveKey): void;
+  invalidate(key: LiveKey, options?: { readonly partition?: string }): void;
   middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
     middleware: TMiddleware,
   ): TMiddleware;
@@ -418,10 +418,11 @@ export function createDefine<
   return Object.freeze({
     [SERVER_DEFINITION]: runtime,
     function: createFunctionDefinition<TState, TPlatform, TServices>(),
-    invalidate(key: LiveKey) {
+    invalidate(key: LiveKey, options?: { readonly partition?: string }) {
+      const partition = options?.partition ?? currentLivePartition();
       // Readers on this instance, then the app's other instances through its bus (`live-bus.ts`).
       for (const hub of runtime.hubs) hub.invalidate(key);
-      for (const bus of runtime.buses) bus.publish([{ key }]);
+      for (const bus of runtime.buses) bus.publish([{ key }], partition);
     },
     middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
       middleware: TMiddleware,

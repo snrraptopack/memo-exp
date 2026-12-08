@@ -44,6 +44,7 @@ import { answerInTime } from './request-timeout';
 import { startAfterWork, type AfterWork } from './after';
 import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
+import { resolveLivePartition, runWithLivePartition } from './live-bus';
 import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
@@ -144,6 +145,10 @@ export interface ApplicationHandlerOptions<
   readonly trustProxy?: boolean;
   /** Live sessions open at a time, one per tab. */
   readonly maxLiveSessions?: number;
+  /** Optional tenant/workspace partition derived from each incoming request. */
+  readonly livePartition?: (request: Request) => string | undefined;
+  /** Acquire/release a bus partition subscription while a live session is active. */
+  readonly acquireLivePartition?: (request: Request) => () => void;
   /** How long a request may take to start its answer, in milliseconds; `0` for no limit (`request-timeout.ts`). */
   readonly requestTimeout?: number;
   /** Told about every request, server function call, page render and live read (`trace.ts`). */
@@ -638,6 +643,7 @@ export function createApplicationHandler<
     liveHeartbeatInterval: options.liveHeartbeatInterval,
     ...(options.trustedOrigins === undefined ? {} : { trustedOrigins: options.trustedOrigins }),
     ...(options.maxLiveSessions === undefined ? {} : { maxLiveSessions: options.maxLiveSessions }),
+    ...(options.acquireLivePartition === undefined ? {} : { acquireLivePartition: options.acquireLivePartition }),
     fallback: async context => {
       const asset = await options.resolveAsset?.(context.request, context.platform);
       return asset ?? renderPage(context, options, router, template, nativeFormPaths);
@@ -659,11 +665,14 @@ export function createApplicationHandler<
   return async (received, dispatchOptions) => {
     const proxied = options.trustProxy === true ? forwardedRequest(received) : received;
     const request = options.base === undefined ? proxied : belowBase(proxied, options.base);
-    const answer = limitedDispatch(request, dispatchOptions);
-    const response = await (options.requestTimeout === undefined ? answer : answerInTime(request, answer, options.requestTimeout));
-    if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
-      return enhancedFormResponse(request, response);
-    }
-    return response;
+    const partition = options.livePartition === undefined ? undefined : resolveLivePartition(options.livePartition(request));
+    return runWithLivePartition(partition, async () => {
+      const answer = limitedDispatch(request, dispatchOptions);
+      const response = await (options.requestTimeout === undefined ? answer : answerInTime(request, answer, options.requestTimeout));
+      if (request.method === 'POST' && isFormRequest(request) && nativeFormPaths.has(new URL(request.url).pathname)) {
+        return enhancedFormResponse(request, response);
+      }
+      return response;
+    });
   };
 }

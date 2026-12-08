@@ -7,18 +7,61 @@
  * request's subscription can't be written to another request's stream. A Durable Object can, which
  * is how WebSocket rooms already work (`websocket/ws-cloudflare.ts`). So:
  *
- * - The Worker sends every live request (`isLiveRequest`) to one Durable Object, `AuwlaLiveHost`,
- *   which runs the same app: every live reader is there.
+ * - The Worker sends every live request (`isLiveRequest`) to `AuwlaLiveHost`, which runs the same
+ *   app: every live reader in that shard/partition is there.
+ * - By default, one object (`'application'`) handles the app with zero configuration. Apps can scale
+ *   horizontally with `serve({ live: { shards: N } })` (fanning invalidations across `N` shards in
+ *   parallel) and/or isolate tenants with `serve({ live: { partition: (req) => ... } })`.
+ * - Live `/_aw/live` WebSocket connections use Cloudflare's Hibernatable WebSockets API when
+ *   available (`state.acceptWebSocket`), allowing idle Durable Objects to hibernate between updates.
  * - The app's bus is `cloudflareBus`: an isolate that changes data publishes by Durable Object RPC,
  *   which no HTTP request can call, and the live host hands the message to the app's hub as any bus
  *   delivers it, stamps included, so a page confirms its own change (`LiveHub.covers`).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { LiveBus } from './live-bus';
+import { resolveLivePartition, type LiveBus } from './live-bus';
+import {
+  isLiveSocketUpgrade,
+  LIVE_SHARD_HEADER,
+  prepareLiveSocket,
+  type LiveSocketController,
+} from './live-session';
 import { warn } from './warning';
 
-/** The one live host of an app: every isolate reaches the same object by this name. */
+/** The default single live host of an app: every isolate reaches the same object by this name. */
 export const LIVE_HOST_NAME = 'application';
+
+export interface CloudflareLiveOptions {
+  /** Number of `AuwlaLiveHost` Durable Object shards per partition (default `1`). */
+  readonly shards?: number;
+  /** Optional tenant/workspace partition derived from each incoming request. */
+  readonly partition?: (request: Request) => string | undefined;
+}
+
+/** Validate `shards` (positive whole number; defaults to `1`). */
+export function resolveLiveShards(value: number = 1): number {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 1024) {
+    throw new RangeError('auwla: live.shards must be a whole number between 1 and 1024');
+  }
+  return value;
+}
+
+/** Stable Durable Object name for a `(partition, shard, shards)` tuple. */
+export function liveHostName(partition: string | undefined, shard: number, shards: number): string {
+  if (partition === undefined) {
+    return shards === 1 ? LIVE_HOST_NAME : `${LIVE_HOST_NAME}:${shard}`;
+  }
+  return shards === 1 ? `p:${partition}` : `p:${partition}:${shard}`;
+}
+
+/** Parse the shard index stamped into a sharded live session id (`aw<shard>-<uuid>`). */
+function shardFromSessionHeader(token: string | null, shards: number): number | undefined {
+  if (token === null) return undefined;
+  const match = /^aw(\d{1,4})-/.exec(token);
+  if (match === null) return undefined;
+  const shard = Number(match[1]);
+  return Number.isSafeInteger(shard) && shard >= 0 && shard < shards ? shard : undefined;
+}
 
 interface LiveHostStub {
   fetch(request: Request): Promise<Response>;
@@ -35,37 +78,70 @@ function namespaceOf(env: unknown, binding: string): LiveNamespace | undefined {
   return typeof namespace?.getByName === 'function' ? namespace : undefined;
 }
 
-function liveHostOf(env: unknown, binding: string): LiveHostStub | undefined {
-  return namespaceOf(env, binding)?.getByName(LIVE_HOST_NAME);
-}
-
 /** The bus subscribers in this isolate: the live host hands them what other isolates publish. */
 const receivers = new Set<(message: string) => void>();
 
-/** Set while the live host runs: what it publishes needs no trip, its readers are here. */
-const insideLiveHost = new AsyncLocalStorage<true>();
+/**
+ * Set while a live host DO is executing: holds that DO's name (when known) or `true`,
+ * so it skips RPC back to itself while still publishing to peer shards.
+ */
+const insideLiveHost = new AsyncLocalStorage<string | true>();
+
+/** Round-robin cursor for distributing new sharded live sessions across shards. */
+let nextShard = 0;
 
 /**
- * A request the live host must answer: the shared session's stream and its control requests
- * (`/_aw/live`, below the app's base path too), and a read the browser streams live
+ * A request the live host must answer: the shared session's stream, WebSocket upgrade, and control
+ * requests (`/_aw/live`, below the app's base path too), and a read the browser streams live
  * (`x-aw-stream: live`).
  */
 export function isLiveRequest(request: Request): boolean {
   return request.headers.get('x-aw-stream') === 'live' || new URL(request.url).pathname.endsWith('/_aw/live');
 }
 
-/** Sends a live request to the live host; null without the binding, when this isolate answers it. */
-export function forwardLiveRequest(request: Request, env: unknown, binding: string): Promise<Response> | null {
-  return liveHostOf(env, binding)?.fetch(request) ?? null;
+/**
+ * Sends a live request to the appropriate live host shard/partition; returns null without the
+ * binding, in which case the current isolate answers it directly.
+ */
+export function forwardLiveRequest(
+  request: Request,
+  env: unknown,
+  binding: string,
+  options?: CloudflareLiveOptions,
+): Promise<Response> | null {
+  const namespace = namespaceOf(env, binding);
+  if (namespace === undefined) return null;
+  const shards = resolveLiveShards(options?.shards);
+  const partition = resolveLivePartition(options?.partition?.(request));
+  let shard = 0;
+  let forwarded = request;
+  if (shards > 1) {
+    const existing = shardFromSessionHeader(request.headers.get('x-aw-session'), shards);
+    shard = existing ?? (nextShard++ % shards);
+    if (existing === undefined) {
+      const headers = new Headers(request.headers);
+      headers.set(LIVE_SHARD_HEADER, String(shard));
+      forwarded = new Request(request, { headers });
+    }
+  }
+  const hostName = liveHostName(partition, shard, shards);
+  const headers = new Headers(forwarded.headers);
+  headers.set('x-aw-live-host', hostName);
+  const target = shards === 1 && partition === undefined ? forwarded : new Request(forwarded, { headers });
+  return namespace.getByName(hostName).fetch(target);
 }
 
 let warnedMissing = false;
 
 /**
- * The app's bus on Workers, through its live host. Undefined without the binding (a `wrangler.json`
+ * The app's bus on Workers, through its live host(s). Undefined without the binding (a `wrangler.json`
  * written by hand): a live reader then hears only of changes made in its own isolate.
  */
-export function cloudflareBus(env: unknown, binding: string): LiveBus | undefined {
+export function cloudflareBus(
+  env: unknown,
+  binding: string,
+  options?: CloudflareLiveOptions,
+): LiveBus | undefined {
   // `serve()` runs at the Worker's global scope: only look for the binding here.
   if (namespaceOf(env, binding) === undefined) {
     if (!warnedMissing) {
@@ -79,10 +155,24 @@ export function cloudflareBus(env: unknown, binding: string): LiveBus | undefine
     }
     return undefined;
   }
+  const shards = resolveLiveShards(options?.shards);
   return {
-    publish(message) {
-      if (insideLiveHost.getStore() === true) return;
-      return liveHostOf(env, binding)!.publish(message);
+    publish(message, partition) {
+      const namespace = namespaceOf(env, binding)!;
+      const clean = resolveLivePartition(partition);
+      const current = insideLiveHost.getStore();
+      if (shards === 1) {
+        const name = liveHostName(clean, 0, 1);
+        if (current === true || current === name) return;
+        return namespace.getByName(name).publish(message);
+      }
+      const sends: Promise<void>[] = [];
+      for (let shard = 0; shard < shards; shard++) {
+        const name = liveHostName(clean, shard, shards);
+        if (current === name) continue;
+        sends.push(namespace.getByName(name).publish(message));
+      }
+      return sends.length === 0 ? undefined : Promise.all(sends).then(() => undefined);
     },
     subscribe(receive) {
       receivers.add(receive);
@@ -98,9 +188,23 @@ interface Platform {
   readonly executionCtx: unknown;
 }
 
+interface WorkerSocket extends WebSocket {
+  accept(): void;
+}
+
+type SocketPair = new () => { 0: WebSocket; 1: WorkerSocket };
+
+interface HibernatableState {
+  acceptWebSocket?(ws: WebSocket, tags?: readonly string[]): void;
+  getWebSockets?(tag?: string): WebSocket[];
+}
+
+const LIVE_WS_TAG = 'auwla-live';
+const RECONNECT_FRAME = '{"event":"reconnect","data":{}}';
+
 /**
- * The live host's class, built on Workers' `DurableObject` so that `publish` is an RPC method.
- * `dispatch` runs the app.
+ * The live host's class, built on Workers' `DurableObject` so that `publish` is an RPC method
+ * and `/_aw/live` WebSockets can hibernate between updates. `dispatch` runs the app.
  */
 export function cloudflareLiveHost(
   Base: DurableObjectBase,
@@ -108,23 +212,118 @@ export function cloudflareLiveHost(
 ): new (state: unknown, env: unknown) => object {
   const Host = Base as unknown as new (state: unknown, env: unknown) => object;
   return class AuwlaLiveHost extends Host {
+    readonly #state: HibernatableState;
     readonly #platform: Platform;
+    readonly #sockets = new WeakMap<WebSocket, LiveSocketController>();
+    #hostName: string | true = true;
 
     constructor(state: unknown, env: unknown) {
       super(state, env);
+      this.#state = (state ?? {}) as HibernatableState;
       // The object's state keeps it running for work after a response (`after`), as a Worker's
       // `executionCtx` does.
       this.#platform = { env, executionCtx: state };
     }
 
-    fetch(request: Request): Promise<Response> {
-      return insideLiveHost.run(true, () => dispatch(request, this.#platform));
+    async fetch(request: Request): Promise<Response> {
+      const hostTag = request.headers.get('x-aw-live-host');
+      if (hostTag) this.#hostName = hostTag;
+
+      if (isLiveSocketUpgrade(request)) {
+        return insideLiveHost.run(this.#hostName, async () => {
+          try {
+            const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, this.#platform));
+            const Pair = Reflect.get(globalThis, 'WebSocketPair') as SocketPair;
+            const pair = new Pair();
+            const server = pair[1];
+            const hibernatable = typeof this.#state.acceptWebSocket === 'function';
+            if (hibernatable) {
+              this.#state.acceptWebSocket!(server, [LIVE_WS_TAG]);
+            } else {
+              server.accept();
+            }
+            const controller = attach({
+              send: (text) => server.send(text),
+              close: (code, reason) => server.close(code, reason),
+            });
+            this.#sockets.set(server, controller);
+            if (!hibernatable) {
+              server.addEventListener('message', (event) => {
+                if (typeof event.data === 'string') controller.onMessage(event.data);
+                else server.close(1003, 'Live messages must be JSON text');
+              });
+              server.addEventListener('close', () => {
+                this.#sockets.delete(server);
+                controller.onClose();
+              });
+              server.addEventListener('error', () => {
+                this.#sockets.delete(server);
+                controller.onClose();
+                try { server.close(1011, 'Live transport failed'); } catch {}
+              });
+            }
+            const init: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0] };
+            return new Response(null, init);
+          } catch (error) {
+            if (error instanceof Response) return error;
+            console.error('[auwla] Live WebSocket upgrade failed', error);
+            return new Response('Live WebSocket upgrade failed', { status: 500 });
+          }
+        });
+      }
+
+      return insideLiveHost.run(this.#hostName, () => dispatch(request, this.#platform));
+    }
+
+    webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+      insideLiveHost.run(this.#hostName, () => {
+        const controller = this.#sockets.get(ws);
+        if (controller === undefined) {
+          // Woken from hibernation after in-memory subscriptions were evicted: tell the client to
+          // reconnect immediately with zero backoff so it restores full baselines cleanly.
+          try {
+            ws.send(RECONNECT_FRAME);
+            ws.close(1012, 'Live host woke from hibernation');
+          } catch {}
+          return;
+        }
+        if (typeof message === 'string') controller.onMessage(message);
+        else {
+          this.#sockets.delete(ws);
+          controller.onClose();
+          try { ws.close(1003, 'Live messages must be JSON text'); } catch {}
+        }
+      });
+    }
+
+    webSocketClose(ws: WebSocket): void {
+      const controller = this.#sockets.get(ws);
+      this.#sockets.delete(ws);
+      controller?.onClose();
+    }
+
+    webSocketError(ws: WebSocket): void {
+      const controller = this.#sockets.get(ws);
+      this.#sockets.delete(ws);
+      controller?.onClose();
+      try { ws.close(1011, 'Live transport failed'); } catch {}
     }
 
     /** A message another isolate published: to the app's hub, as any bus delivers one. */
     publish(message: string): void {
-      insideLiveHost.run(true, () => {
+      insideLiveHost.run(this.#hostName, () => {
         for (const receive of [...receivers]) receive(message);
+        // Wake any sockets that survived DO hibernation so they re-subscribe and receive updates.
+        if (typeof this.#state.getWebSockets === 'function') {
+          for (const ws of this.#state.getWebSockets(LIVE_WS_TAG)) {
+            if (!this.#sockets.has(ws)) {
+              try {
+                ws.send(RECONNECT_FRAME);
+                ws.close(1012, 'Live host woke from hibernation');
+              } catch {}
+            }
+          }
+        }
       });
     }
   };

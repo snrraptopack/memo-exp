@@ -64,8 +64,7 @@ export class LiveConnectionSilent extends Error {}
  * like a laptop's after sleep or a phone's that changed network. A server that says nothing of its
  * heartbeat (`x-aw-heartbeat`) isn't watched. A tab shown again checks at once.
  */
-export function watchSilence(response: Response, controller: AbortController): { heard(): void; stop(): void } {
-  const heartbeat = Number(response.headers.get('x-aw-heartbeat'));
+export function watchHeartbeatSilence(heartbeat: number, controller: AbortController): { heard(): void; stop(): void } {
   if (!Number.isSafeInteger(heartbeat) || heartbeat < 1) return { heard() {}, stop() {} };
   const limit = heartbeat * 3;
   const page = typeof document === 'undefined' ? undefined : document;
@@ -98,4 +97,8 @@ export function watchSilence(response: Response, controller: AbortController): {
     },
     stop,
   };
+}
+
+export function watchSilence(response: Response, controller: AbortController): { heard(): void; stop(): void } {
+  return watchHeartbeatSilence(Number(response.headers.get('x-aw-heartbeat')), controller);
 }
