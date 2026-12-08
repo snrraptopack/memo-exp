@@ -301,10 +301,12 @@ server instances, see [Several server instances](./server-instances.md).
   reader. Each reader still runs its own initial read and middleware checks.
 - **Session cap and horizontal scaling:** Each server process or Cloudflare
   Durable Object defaults to `5,000` concurrent live tabs (`maxLiveSessions` on
-  `serve()`), keeping memory predictable (~70 MB at 5,000 tabs). Raise
-  `maxLiveSessions` on Bun or Node when you have more memory, add replicas with
-  a bus, or scale Cloudflare Workers with
-  [`live.shards` and `live.partition`](./server-instances.md#cloudflare-workers).
+  `serve()`), keeping memory predictable (~70 MB at 5,000 tabs). See your
+  target's guide for raising `maxLiveSessions` on
+  [Bun](./targets/bun.md#live-data-and-websockets) or
+  [Node.js](./targets/node.md#live-data-and-websockets), running multiple
+  instances on [Several server instances](./server-instances.md), or sharding
+  Durable Objects on [Cloudflare Workers](./targets/cloudflare.md#scaling-live-data).
 
 ## Optimistic changes to live data
 

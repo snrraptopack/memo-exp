@@ -189,53 +189,36 @@ define.invalidate(['notes'], { partition: 'acme' });
 
 ## Hosts
 
+For platform-specific scaling options, limits, and Durable Object or Function
+settings, see your target's guide:
+
+### Bun and Node
+
+Pass a bus (`postgresBus`, `pgBus`, or `redisBus`) to `serve()` when running
+multiple processes or container replicas. Each process defaults to `5,000`
+concurrent live sessions (`maxLiveSessions`), which you can raise on hosts with
+more RAM. See [Bun](./targets/bun.md#live-data-and-websockets) or
+[Node.js](./targets/node.md#live-data-and-websockets).
+
 ### Vercel
 
-Vercel runs your Function as several instances and freezes one once it has answered. Give
-`serve` a bus, as above. A change is sent on the bus before the request that made it
-answers, so a frozen instance can't cut the send off. If the bus takes longer than two
-seconds, the answer goes and the send carries on.
-
+Vercel runs your Function as several instances and freezes one once it has
+answered. Give `serve` a bus, as above. A change is sent on the bus before the
+request that made it answers, so a frozen instance can't cut the send off (if
+the bus takes longer than two seconds, the answer goes and the send carries on).
 With a bus, WebSocket rooms reach members on every instance too. See
-[Vercel](./deploying.md#vercel) for the rest of a Vercel deployment.
+[Vercel](./targets/vercel.md#live-data-and-websockets) for stream rotation,
+Fluid compute WebSockets, and deployment details.
 
 ### Cloudflare Workers
 
-There's nothing to set. Every live read goes to `AuwlaLiveHost`, a SQLite Durable
-Object that runs your app, and changes made in any Worker isolate reach it via
-Durable Object RPC. The build always adds the `AUWLA_LIVE` binding and its
-SQLite class declaration (`auwla-live-v1` migration for Wrangler), covering
-`live`, `updates`, `define.invalidate` and `refresh` with no dev restart needed.
-A Worker deployed without the binding warns that live readers hear only of
-changes made in their own isolate.
-
-Live `/_aw/live` connections automatically upgrade to WebSockets using
-Cloudflare's Hibernatable WebSockets API (so idle Durable Objects can hibernate
-between updates) and fall back to SSE if WebSockets are blocked.
-
-One `AuwlaLiveHost` defaults to `5,000` concurrent tabs (`maxLiveSessions`),
-keeping memory well within Cloudflare's 128 MB Durable Object limit. To scale
-beyond one object, set `live.shards` (and optionally
-[`live.partition`](#partitioning-by-tenant-or-workspace)) on `serve()`:
-
-```ts
-// server.ts
-const app = serve({
-  define,
-  live: {
-    shards: 8,
-    partition: (request) => new URL(request.url).hostname.split('.')[0],
-  },
-});
-```
-
-`shards` spreads tabs across `N` Durable Objects per partition and fans out
-invalidations to all `N` shards in parallel, multiplying tab capacity with zero
-changes to your `live` or `updates` code.
-
-See [Cloudflare Workers](./targets/cloudflare.md) for full deployment setup and
-[Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
-for sizing a busy deployment.
+Cloudflare Workers needs no external bus: Auwla automatically wires `AUWLA_LIVE`
+(`AuwlaLiveHost`, a SQLite Durable Object) so live reads and invalidations fan
+out across isolates over Durable Object RPC, using Cloudflare's Hibernatable
+WebSockets API for `/_aw/live`. See
+[Cloudflare Workers](./targets/cloudflare.md#scaling-live-data) for sharding
+beyond one Durable Object (`live.shards`), Cloudflare's 128 MB Durable Object
+memory limit, and full deployment setup.
 
 ## What a bus doesn't do
 

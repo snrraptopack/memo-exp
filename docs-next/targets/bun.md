@@ -51,10 +51,25 @@ without restarting the dev server.
 ## Live data and WebSockets
 
 - **Single process:** Live reads (`live` / `updates`) and `websocket` rooms work
-  out of the box with no extra infrastructure.
+  out of the box with no extra infrastructure. Each tab multiplexes its live
+  reads over one WebSocket (`/_aw/live`), falling back automatically to SSE if
+  WebSockets are blocked.
+- **Raising concurrent tabs on one server:** Auwla caps live sessions at `5,000`
+  per process by default (~70 MB of session state at ~13.5 KB per tab) to
+  protect memory. On a Bun host with more RAM, raise `maxLiveSessions` on
+  `serve()`:
+
+```ts
+const app = serve({
+  define,
+  maxLiveSessions: 20_000,
+});
+```
+
 - **Multiple processes or replicas:** Pass a live bus (such as Postgres or
   Redis) to `serve()` so changes on one instance reach browsers connected to
-  another. See [Several server instances](../server-instances.md).
+  another, and optionally set `live.partition` to isolate pub/sub traffic per
+  tenant. See [Several server instances](../server-instances.md).
 
 ## Production settings
 

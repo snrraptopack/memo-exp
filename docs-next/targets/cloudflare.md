@@ -70,9 +70,8 @@ dev and builds, Auwla automatically adds:
   the entire live API (`live`, `updates`, `define.invalidate`, and `refresh`)
   works across isolates right away with no dev restart or extra migration. Idle
   Durable Objects cost nothing, and `/_aw/live` WebSockets use Cloudflare's
-  Hibernatable WebSockets API. For high concurrency or multi-tenant isolation,
-  configure `serve({ live: { shards, partition } })` (see
-  [Several server instances](../server-instances.md#cloudflare-workers)).
+  Hibernatable WebSockets API. See [Scaling live data](#scaling-live-data) to
+  scale past one Durable Object with `live.shards` and `live.partition`.
 - `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`, SQLite Durable Object) — added
   whenever `server/functions/` defines at least one `websocket` server function.
 
@@ -288,9 +287,47 @@ export function RoomPresence({ room }: { room: { id: string; name: string } }) {
 }
 ```
 
-See [Cloudflare Workers](../server-instances.md#cloudflare-workers) in Several
-server instances for how `AUWLA_LIVE` and `AUWLA_WEBSOCKETS` fan out across
-isolates.
+## Scaling live data
+
+By default, every live read in a Worker app goes to one `AuwlaLiveHost` Durable
+Object, with no external bus to set up:
+
+- **Hibernatable WebSockets:** `/_aw/live` connections automatically upgrade to
+  WebSockets using Cloudflare's Hibernatable WebSockets API so idle Durable
+  Objects can hibernate between updates (with automatic SSE fallback if
+  WebSockets are blocked).
+- **Shared query execution:** Compatible live readers inside the same
+  `AuwlaLiveHost` share one query execution per change or `refresh` tick rather
+  than running the query once per tab.
+- **Why the 5,000-tab default cap matters here:** Each Durable Object has a hard
+  **128 MB** memory limit from Cloudflare. Auwla caps each `AuwlaLiveHost` at
+  `5,000` concurrent tabs (`maxLiveSessions`, roughly 70 MB of session state at
+  ~13.5 KB per tab) so an object stays safely below 128 MB instead of crashing
+  with an OOM.
+
+To scale past 5,000 concurrent tabs—or isolate tenants in a multi-tenant app—set
+`live.shards` and/or `live.partition` on `serve()`:
+
+```ts
+// server.ts
+const app = serve({
+  define,
+  live: {
+    shards: 8,
+    partition: (request) => new URL(request.url).hostname.split('.')[0],
+  },
+});
+```
+
+- **`shards: 8`** distributes tabs across 8 `AuwlaLiveHost` Durable Objects per
+  partition (`8 × 5,000 = 40,000` concurrent tabs) and fans out invalidations to
+  all 8 shards in parallel via Durable Object RPC—no changes to your `live` or
+  `updates` functions required.
+- **`partition`** gives each tenant or workspace its own Durable Object (or
+  shard pool). When invalidating outside a tenant request, pass the partition
+  explicitly: `define.invalidate(['messages'], { partition: 'acme' })`. See
+  [Partitioning by tenant or workspace](../server-instances.md#partitioning-by-tenant-or-workspace)
+  and [Cloudflare's Durable Object capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/).
 
 ## Secrets, build and deploy
 

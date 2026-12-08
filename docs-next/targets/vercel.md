@@ -34,13 +34,16 @@ Vercel runs your Function across multiple instances:
 - **Live bus required:** Pass a bus (such as Postgres `LISTEN`/`NOTIFY` or
   Redis) to `serve()` so writes on one instance update live readers on others.
   With Postgres, use a **direct** connection rather than a transaction-pooled
-  URL. See [Vercel](../server-instances.md#vercel) in Several server instances.
+  URL. For large multi-tenant apps, add `live.partition` so each instance only
+  subscribes to partitions with active local tabs. See
+  [Several server instances](../server-instances.md#partitioning-by-tenant-or-workspace).
 - **Stream rotation:** The generated Function has a 300-second duration. Auwla
   closes each live stream shortly before the deadline so browsers reconnect
   cleanly and stay in sync.
-- **WebSockets:** WebSocket server functions use the native Bun or Node upgrade
-  handler and require Fluid compute. Note that Vercel's Bun runtime omits custom
-  response headers on the WebSocket upgrade. See
+- **WebSockets:** Both `websocket` server functions and `/_aw/live` WebSocket
+  upgrades use the native Bun or Node upgrade handler and require Fluid compute
+  (`/_aw/live` falls back automatically to SSE otherwise). Note that Vercel's
+  Bun runtime omits custom response headers on the WebSocket upgrade. See
   [WebSockets on Vercel](https://vercel.com/docs/functions/websockets).
 
 ## Background work
