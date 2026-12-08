@@ -230,10 +230,10 @@ app-wide limit with `serve({ define, maxBodySize: '25mb' })`.
 
 ### Sending files and blobs from code
 
-For uploads that do not come from an HTML form — voice notes from `MediaRecorder`,
-clipboard paste, drag-and-drop, or a cropped canvas — pass a `File` or `Blob`
-directly to any `post`, `put`, `patch`, or `delete` server function. You can pass
-it as a positional parameter, in an array, or inside an object validated by an
+When an upload comes from browser code—a voice note from `MediaRecorder`, a
+pasted image, drag-and-drop, or a cropped canvas—pass the `File` or `Blob`
+directly to any `post`, `put`, `patch` or `delete` server function. It works as
+a positional parameter, inside an array, or inside an object validated by an
 `input` schema:
 
 ```ts
@@ -242,15 +242,12 @@ import { error } from '@auwla/server';
 import { define } from '../define';
 
 export const uploadVoiceNote = define.function({
-  async post({ platform, state }, roomId: string, durationMs: number, clip: Blob) {
+  async post({ services, state }, roomId: string, durationMs: number, clip: Blob) {
     if (!state.user) return error({ message: 'Sign in first' }, { status: 401 });
 
     const key = `voice/${roomId}/${crypto.randomUUID()}.webm`;
-    await platform.env.MEDIA.put(key, clip.stream(), {
-      httpMetadata: { contentType: clip.type || 'audio/webm' },
-    });
-
-    return { url: `/api/media/${key}`, durationMs };
+    const url = await services.media.save(key, clip);
+    return { url, durationMs };
   },
   updates: (_context, roomId) => ['messages', roomId],
 });
@@ -276,10 +273,10 @@ export function VoiceNote({ roomId }: { roomId: string }) {
 }
 ```
 
-When a call includes a `File` or `Blob`, Auwla automatically switches that request
-to a multipart `FormData` envelope and restores the binary parts on the server
-while keeping numbers, booleans, arrays, and nested objects typed. Calls without
-files still send plain JSON.
+When a call includes a `File` or `Blob`, Auwla automatically encodes the request
+as multipart `FormData` and restores the binary parts on the server while
+keeping numbers, booleans, arrays and nested objects typed. Calls without binary
+values continue to send plain JSON.
 
 `get` and `websocket` server functions cannot take files or blobs because their
 arguments travel in the URL. The same `maxBodySize` limit (`10mb` by default)

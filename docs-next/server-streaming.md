@@ -80,6 +80,8 @@ export const joinChat = define.function({
   in the room, the sender included.
 - An optional `close` runs when someone leaves. What it returns is sent to the
   others.
+- Return `error(body, { status })` from `websocket` to reject an unauthorized or
+  invalid upgrade without changing the client socket's TypeScript type.
 
 The compiler gives the browser a `joinChat` import in `#server-functions`.
 Calling `joinChat('lobby')` starts a WebSocket connection to the server and
@@ -163,12 +165,21 @@ message from that reply.
 | `onMessage(fn)` | Run `fn` for the initial snapshot, reconnect snapshots, and room broadcasts |
 | `close()` | Leave the room |
 
-`$track(room).status` is `'connecting'`, `'open'`, `'closed'` or `'error'`. If the
-connection drops, it reconnects on its own, however long the server is away: it
-waits a quarter of a second, then twice as long each time, up to 30 seconds. After
-a reconnect, `onMessage` receives
-a fresh copy of what `initial` returns, so the chat above replaces its lines when
-it gets one.
+`$track(room).status` is `'connecting'`, `'open'`, `'closed'` or `'error'`.
+
+- **Reconnecting:** If the connection drops, it reconnects on its own, however
+  long the server is away: it waits a quarter of a second, then twice as long
+  each time, up to 30 seconds. After a reconnect, `onMessage` receives a fresh
+  copy of what `initial` returns, so the chat above replaces its lines when it
+  gets one.
+- **Stable arguments:** When a component calls `joinChat(roomId)` reactively
+  (for example, derived from a route or state value), Auwla keeps the open
+  socket if the arguments stay equal, and switches sockets only when they
+  change.
+- **Early listeners and sends:** If the `initial` snapshot arrives before your
+  first `onMessage` listener is registered (for instance inside an `$effect`),
+  that listener still receives it. `send()` calls made while `status` is
+  `'connecting'` are queued briefly and flushed as soon as the socket opens.
 
 The chat keeps its history in the server's memory, which is enough for one server
 process. If your app runs as several instances, keep the history in a database and see

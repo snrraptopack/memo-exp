@@ -1,11 +1,14 @@
 # Bun
 
-Bun is Auwla's default server runtime. It runs SSR, server functions, live SSE
-reads, and native WebSockets from one built file (`dist/server.js`). See
-[Deploying](../deploying.md#bun-and-node) for general deployment and proxy
-settings.
+Bun is Auwla's default server runtime. It runs SSR, server functions, live reads
+and native WebSockets from one built entry (`dist/server.js`). See
+[Deploying](../deploying.md#bun-and-node) for shared settings like `base`,
+health checks, proxies and request limits.
 
-## 1. Configure `vite.config.ts`
+## Setup
+
+Set `runtime: 'bun'` in `vite.config.ts` (or omit it, since `'bun'` is the
+default):
 
 ```ts
 // vite.config.ts
@@ -24,10 +27,10 @@ export default defineConfig({
 });
 ```
 
-## 2. Database and services (`bun:sqlite` or Postgres)
+## Storage and services
 
-Server modules inside `server/` run directly on Bun, so you can use `bun:sqlite`
-or any driver inside a [service](../server-services.md):
+Server code inside `server/` runs directly on Bun, so you can use `bun:sqlite`,
+Postgres, or local file storage inside a [service](../server-services.md):
 
 ```ts
 // server/services/db.ts
@@ -41,8 +44,25 @@ export const db = define.service('db', () => {
 });
 ```
 
-Export a `dispose()` function from `server.ts` so `SIGTERM` / `SIGINT` closes
-open database handles after in-flight requests and `after()` work finish:
+Every handler receives `services.db` with full types. During `auwla dev`,
+editing a service file reloads that service and any services depending on it
+without restarting the dev server.
+
+## Live data and WebSockets
+
+- **Single process:** Live reads (`live` / `updates`) and `websocket` rooms work
+  out of the box with no extra infrastructure.
+- **Multiple processes or replicas:** Pass a live bus (such as Postgres or
+  Redis) to `serve()` so changes on one instance reach browsers connected to
+  another. See [Several server instances](../server-instances.md).
+
+## Production settings
+
+Bun closes idle HTTP connections after 120 seconds by default, which stays above
+the keep-alive interval of a live read. Tune `idleTimeout` (in seconds),
+`shutdownTimeout`, `hostname` and `port` on the default export of `server.ts`,
+and export `dispose()` to close database handles cleanly on `SIGTERM` /
+`SIGINT`:
 
 ```ts
 // server.ts
@@ -63,24 +83,32 @@ export default Object.assign(app, {
   idleTimeout: 120,
   shutdownTimeout: 15_000,
 });
+
+export async function dispose() {
+  // Close database handles or background connections on shutdown.
+}
 ```
 
-## 3. Build and run
-
-```bash
-bun run build
-bun install --production --frozen-lockfile
-PORT=8080 bun dist/server.js
-```
-
-To raise the 16 KB combined URL and header limit on Bun:
+To raise Bun's 16 KB combined URL and header limit, pass the CLI flag when
+starting the server:
 
 ```bash
 bun --max-http-header-size=32768 dist/server.js
 ```
 
-- **One process:** Live reads and WebSocket rooms work out of the box with zero
-  extra configuration.
-- **Several processes or replicas:** Pass a live bus to `serve()` so updates
-  propagate across instances. See
-  [Several server instances](../server-instances.md).
+## Build and deploy
+
+Build and preview locally:
+
+```bash
+bun run build
+auwla start
+```
+
+On your server or container, copy `dist/`, `package.json` and `bun.lock`,
+install production dependencies, and run the built entry:
+
+```bash
+bun install --production --frozen-lockfile
+PORT=8080 bun dist/server.js
+```

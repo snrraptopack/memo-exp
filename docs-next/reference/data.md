@@ -106,7 +106,7 @@ See [server-function forms](../server-functions.md#forms).
 
 | Prop | Type | Meaning |
 | --- | --- | --- |
-| `pending` | component or `() => markup` | Shown where data is read, while it loads |
+| `pending` | component, `() => markup`, or markup | Shown where data is read, while it loads |
 | `error` | component receiving `{ error, retry }` | Shown where data is read, if loading failed |
 | `suspend` | `true` | Hold everything inside until all of it has loaded |
 

@@ -132,7 +132,8 @@ makes a screen reader say "Loading dashboard…" when it appears.
 `Group` adds nothing to the page. It only sets what to show while data is
 pending and if it fails, for everything inside it:
 
-- `pending`: a component, or a function returning markup.
+- `pending`: a component, a function returning markup, or direct markup such as
+  `<Group pending={<p role="status">"Loading…"</p>}>`.
 - `error`: a component that receives `{ error, retry }`.
 
 Both are optional. A `Group` inside another one replaces only the settings it

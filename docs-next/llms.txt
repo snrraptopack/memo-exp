@@ -44,6 +44,13 @@ Important for code generation:
 - [What Auwla doesn't do yet](limits.md): current limits, each with a way around it.
 - [Coming from Next.js](coming-from-nextjs.md): Next.js patterns and their Auwla equivalents.
 
+## Targets
+
+- [Bun](targets/bun.md): `bun:sqlite`, production settings, header limits and running `dist/server.js`.
+- [Node.js](targets/node.md): Node 24.11+ setup, database pools, keep-alive timeouts and deployment.
+- [Cloudflare Workers](targets/cloudflare.md): `cloudflare.config.ts`, typed D1/R2/KV bindings, services, media streaming, WebSocket rooms and Wrangler migration.
+- [Vercel](targets/vercel.md): `vercel-bun` and `vercel-node`, `.vercel/output`, `waitUntil`, live stream rotation and Fluid compute WebSockets.
+
 ## Reference
 
 - [Runtime](reference/runtime.md): `@auwla/runtime`, `mount` and what compiled code runs on.

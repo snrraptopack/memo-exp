@@ -1,11 +1,13 @@
 # Node.js
 
-Auwla supports Node.js 24.11+ with SSR, server functions, live SSE reads, and
+Auwla supports Node.js 24.11+ with SSR, server functions, live reads and
 WebSockets from one built entry (`dist/server.js`). See
-[Deploying](../deploying.md#bun-and-node) for general deployment and base-path
-settings.
+[Deploying](../deploying.md#bun-and-node) for shared settings like `base`,
+health checks, proxies and request limits.
 
-## 1. Configure `vite.config.ts`
+## Setup
+
+Set `runtime: 'node'` in `vite.config.ts`:
 
 ```ts
 // vite.config.ts
@@ -24,12 +26,43 @@ export default defineConfig({
 });
 ```
 
-## 2. Configure `server.ts` for production
+## Storage and services
 
-Set `trustProxy: true` when running behind Nginx, Caddy, Fly.io, or a cloud load
-balancer. On Node, connections default to a 65-second `keepAliveTimeout` (above
-the common 60-second proxy idle timeout). Tune `keepAliveTimeout`,
-`headersTimeout`, `maxHeaderSize`, and `shutdownTimeout` on the default export:
+Keep shared resources like a Postgres pool or SQLite connection in a
+[service](../server-services.md) under `server/services/`:
+
+```ts
+// server/services/db.ts
+import pg from 'pg';
+import { define } from '../define';
+
+export const db = define.service('db', () => {
+  return new pg.Pool({ connectionString: process.env.DATABASE_URL });
+});
+```
+
+Every server function reads `services.db` with full types. During `auwla dev`,
+editing a service file reloads that service and any services depending on it
+without restarting the dev server.
+
+## Live data and WebSockets
+
+- **Single process:** Live reads (`live` / `updates`) and `websocket` rooms work
+  out of the box.
+- **Multiple processes (containers, PM2 cluster, replicas):** Pass a live bus
+  (such as Postgres or Redis) to `serve()` so updates reach browsers on every
+  instance. See [Several server instances](../server-instances.md).
+
+## Production settings
+
+Set `trustProxy: true` when running behind Nginx, Caddy, Fly.io or a cloud load
+balancer.
+
+By default, Auwla sets Node's `keepAliveTimeout` to 65 seconds—longer than the
+60-second idle timeout used by most load balancers—so the server does not close
+a socket while the balancer is sending the next request (which would cause a
+502). If your balancer uses a longer timeout, raise `keepAliveTimeout` and keep
+`headersTimeout` one second higher:
 
 ```ts
 // server.ts
@@ -59,18 +92,19 @@ export async function dispose() {
 }
 ```
 
-## 3. Build and run
+## Build and deploy
 
-Copy `dist/`, `package.json`, and `package-lock.json` to your host, install
-production dependencies, and run `dist/server.js`:
+Build and preview locally:
 
 ```bash
 npm run build
+auwla start
+```
+
+Copy `dist/`, `package.json` and `package-lock.json` to your host, install
+production dependencies, and start the server:
+
+```bash
 npm ci --omit=dev
 PORT=8080 node dist/server.js
 ```
-
-- **One process:** Live reads and WebSocket rooms work out of the box.
-- **Several processes (containers, PM2 cluster, replicas):** Pass a live bus to
-  `serve()` so changes reach every instance. See
-  [Several server instances](../server-instances.md).
