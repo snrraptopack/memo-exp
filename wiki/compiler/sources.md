@@ -136,14 +136,23 @@ To keep emitted source-flow code compact without sacrificing soundness:
 - `flow-dom.ts` skips `memberObjects` already present in `payloadReads` so
   member accesses never emit nested `readSourceValue(readSourceValue(x))`.
 - `reach.ts` treats unshadowed ECMAScript/Web built-ins (`Date.now()`, `new Map()`,
-  `Math.*`, `console.*`, `setTimeout`, etc.) as non-source values and skips
+  `Math.*`, `console.*`, `setTimeout`, etc.) and pure `@auwla/router` `route`
+  fields (`pathname`, `params`, `params.*`, `query`, `query.*`, `href`, `search`,
+  `hash`, `matched`, `pending`, `signal`) as non-source values and skips
   zero-argument/primitive-only quiet built-ins and static namespace member reads
   in `#mayWait` even when `#unknown` / `#unknownWaits` are true.
 - `flow-plan.ts` lifts `testInputs` out of branchless conditionals/logical
   expressions (whose arms have no source inputs) instead of emitting
   `sourceBranchInputs`, `sourceChoice`, and `_sourceChoices` IIFEs; skips
   zero-wait `whenSourceInputs` around `retainSourceValue`; and ignores bare
-  identifier props forwarded raw to components in `openingElementWaits`.
+  identifier props forwarded raw to components (and already-guarded component
+  props) in `openingElementWaits`.
+- `flow-dom.ts` (`allElementAttributesGuarded`) skips wrapping
+  `createSourceComponentValue` in a redundant outer
+  `presentSourceValue(whenSourceInputs(() => [], () => ...))` when the element
+  has no tag/spread inputs and every dynamic attribute is already guarded (or a
+  literal/function/identifier), while keeping intrinsic elements in `elements`
+  so their waiting attributes still go through `createSourceComponentValue`.
 - `flow-dom.ts` (`unwrapNestedBranchTests` / `detachNestedBranchTests`) avoids
   nesting a duplicate `whenSourceInputs` on a branch test already covered by an
   enclosing conditional's `whenSourceInputs`, while leaving `replacements`

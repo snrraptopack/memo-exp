@@ -81,6 +81,14 @@ export function emitSourceFlow(
       return value;
     }
 
+    // `createSourceComponentValue` already consumes every prop's `WaitingSourceInputs` and
+    // presents pending/error UI. When the element itself has no tag/spread inputs and every
+    // dynamic attribute is already guarded (or a function/literal/identifier), an outer
+    // `presentSourceValue(whenSourceInputs(() => [], () => ...))` is redundant.
+    if (inputs.reads.length === 0 && inputs.branches.length === 0 && allElementAttributesGuarded(node, flow!)) {
+      return value;
+    }
+
     const guarded = sourceInputs(inputs, names, data, replacements, (input) => finishCopy(copy(input as Expression, initial)));
     const result = expression('$$data.whenSourceInputs(() => $$inputs, () => $$value)', {
       data,
@@ -633,6 +641,31 @@ function boundPromiseInitializer(module: Module, call: Extract<Node, { type: 'Ca
 
 function withChoices(cache: string | null, value: Expression): Expression {
   return cache === null ? value : expression('(($$cache) => $$value)([])', { cache, value });
+}
+
+function allElementAttributesGuarded(
+  element: Extract<Node, { type: 'JSXElement' }>,
+  flow: NonNullable<ModulePlan['sourceFlow']>,
+): boolean {
+  for (const attribute of element.openingElement.attributes) {
+    if (is.JSXSpreadAttribute(attribute)) {
+      return false;
+    }
+    if (!is.JSXAttribute(attribute) || !is.JSXExpressionContainer(attribute.value)
+      || is.JSXEmptyExpression(attribute.value.expression)) {
+      continue;
+    }
+    const name = is.JSXIdentifier(attribute.name) ? attribute.name.name : null;
+    if (name !== null && ['pending', 'error', 'suspend'].includes(name)) {
+      continue;
+    }
+    const expr = attribute.value.expression;
+    if (flow.guards.has(expr) || is.Literal(expr) || is.Function(expr) || is.Identifier(expr)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 /**

@@ -315,8 +315,8 @@ export function planSourceFlow(
     });
 
     // The element's guard also collects waiting reported by its attributes, skipping bare
-    // identifier props forwarded raw to a component (`<Child data={data} />`).
-    if ((intrinsic === null || dynamicAttribute) && openingElementWaits(module, element, intrinsic, reach)) {
+    // identifier props forwarded raw to a component and attributes already guarded individually.
+    if ((intrinsic === null || dynamicAttribute) && openingElementWaits(module, element, intrinsic, reach, guards)) {
       const parts = intrinsic === null ? [inputPlan(element.openingElement.name)] : [];
 
       for (const attribute of element.openingElement.attributes) {
@@ -626,6 +626,7 @@ function openingElementWaits(
   element: Extract<Node, { type: 'JSXElement' }>,
   intrinsic: string | null,
   reach: SourceReach,
+  guards: ReadonlyMap<Expression, SourceInputPlan>,
 ): boolean {
   if (intrinsic === null && reach.waits(module, element.openingElement.name)) {
     return true;
@@ -649,13 +650,24 @@ function openingElementWaits(
       continue;
     }
 
+    const expr = attribute.value.expression;
+
     // Component props that forward a bare identifier (`<ChatInfo chat={chat} />`) pass the
     // handle/marker through raw without unwrapping or waiting at the parent site.
-    if (intrinsic === null && name !== 'key' && is.Identifier(attribute.value.expression)) {
+    if (intrinsic === null && name !== 'key' && is.Identifier(expr)) {
       continue;
     }
 
-    if (reach.waits(module, attribute.value.expression)) {
+    // On a component call (`intrinsic === null`), `createSourceComponentValue` is always emitted
+    // and consumes every prop's `WaitingSourceInputs`, so attributes already in `guards` do not
+    // need a second outer `whenSourceInputs(() => [], () => createSourceComponentValue(...))`.
+    // Intrinsic elements (`intrinsic !== null`) stay in `elements` so dynamic waiting attributes
+    // go through `createSourceComponentValue` rather than a static template setter.
+    if (intrinsic === null && guards.has(expr)) {
+      continue;
+    }
+
+    if (reach.waits(module, expr)) {
       return true;
     }
   }

@@ -298,4 +298,29 @@ describe("a suspension's inputs", () => {
     expect(clickSection).not.toContain('sourceBuilderWaiting');
     expect(clickSection).toContain('readSourceValue(user)');
   });
+
+  it('keeps pure @auwla/router route fields native and avoids redundant outer element whenSourceInputs', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import 'some-external-lib';
+        import { $fetch } from '@auwla/data';
+        import { route } from '@auwla/router';
+        export function App() {
+          const chatId = route.params.id;
+          const path = route.pathname;
+          const user = $fetch<{ cls: string }>('/user/' + chatId);
+          return <div class={user.cls} data-path={path}>{chatId}</div>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    // Pure route fields do not emit readSourceValue(route.params) or whenSourceInputs on chatId/path.
+    expect(code).not.toContain('readSourceValue(route.params)');
+    expect(code).toContain('let chatId = route.params.id;');
+    expect(code).toContain('let path = route.pathname;');
+    // Intrinsic element with waiting dynamic attribute still uses createSourceComponentValue,
+    // without an outer empty whenSourceInputs(() => [], () => createSourceComponentValue(...)).
+    expect(code).toContain('_data.createSourceComponentValue("div"');
+    expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue("div"');
+  });
 });

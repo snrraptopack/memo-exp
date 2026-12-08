@@ -133,9 +133,9 @@ function isQuietBuiltinCall(module: Module, call: CallNode): boolean {
   return false;
 }
 
-/** Static property read on an unshadowed built-in namespace (`Date.now`, `Math.PI`, `import.meta.env`). */
+/** Static property read on an unshadowed built-in namespace (`Date.now`, `Math.PI`, `import.meta.env`) or pure `@auwla/router` `route` field. */
 function isQuietStaticMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
-  if (fromImportMeta(member)) {
+  if (fromImportMeta(member) || fromPureRouteMember(module, member)) {
     return true;
   }
   if (member.computed || !is.Identifier(member.object) || module.referenceOf(member.object)?.binding != null) {
@@ -149,6 +149,38 @@ function fromImportMeta(member: Node): boolean {
   let object: Node = member;
   while (is.MemberExpression(object)) object = unwrap(object.object as Expression);
   return is.MetaProperty(object) && object.meta.name === 'import';
+}
+
+/**
+ * Pure URL/location properties of `route` imported from `@auwla/router`: strings, booleans,
+ * `AbortSignal`, and plain string maps (`params`, `query`). None can ever hold a `FetchResource`
+ * handle or `WaitingSourceInputs` marker, or invoke a user getter.
+ */
+const PURE_ROUTE_FIELDS = new Set([
+  'href', 'pathname', 'search', 'hash', 'navigationType', 'matched', 'pending', 'signal', 'params', 'query',
+]);
+const PURE_ROUTE_MAPS = new Set(['params', 'query']);
+
+function isRouterRouteBinding(module: Module, node: Node): boolean {
+  const inner = unwrap(node as Expression);
+  if (!is.Identifier(inner)) return false;
+  const binding = module.referenceOf(inner)?.binding ?? null;
+  const imported = binding === null ? undefined : importOf(binding);
+  return imported !== undefined && !imported.typeOnly
+    && (imported.specifier === '@auwla/router' || imported.specifier === '@auwla/router/internal')
+    && imported.name === 'route';
+}
+
+function fromPureRouteMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
+  const object = unwrap(member.object as Expression);
+  if (!member.computed && is.Identifier(member.property) && isRouterRouteBinding(module, object)) {
+    return PURE_ROUTE_FIELDS.has(member.property.name);
+  }
+  if (is.MemberExpression(object) && !object.computed && is.Identifier(object.property)
+    && PURE_ROUTE_MAPS.has(object.property.name) && isRouterRouteBinding(module, object.object)) {
+    return true;
+  }
+  return false;
 }
 
 /** How a function value can be invoked. */
@@ -888,7 +920,7 @@ export class SourceReach {
     // Counted as unknown code, `if (import.meta.env.DEV) startDevtools()` became
     // `readSourceValue(import.meta.env).DEV`, which a production build cannot fold away, and the
     // devtools stayed in the website's bundle (2026-12-07).
-    if (fromImportMeta(member)) {
+    if (fromImportMeta(member) || fromPureRouteMember(module, member)) {
       return false;
     }
 

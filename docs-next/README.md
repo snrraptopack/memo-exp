@@ -122,7 +122,10 @@ components and helpers when you need to share them across apps.
 
 Platform-specific guides for running and deploying Auwla apps.
 
+- [Bun](./targets/bun.md)
+- [Node.js](./targets/node.md)
 - [Cloudflare Workers](./targets/cloudflare.md)
+- [Vercel](./targets/vercel.md)
 
 ### Further reading
 
