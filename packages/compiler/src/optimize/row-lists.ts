@@ -401,6 +401,8 @@ export const rowLists: Optimization = {
       for (const mutation of owner.mutations) calls.set(mutation.operation, mutation);
     }
     const found = new Set<Node>();
+    const replacedCallbacks = new Set<Node>();
+    const replacedBodies = new Set<Node>();
     const routed = new Map<Node, BindingNode>();
     const leaves = new Set<FunctionNode>();
     const rowElements = new Set<Node>();
@@ -412,6 +414,10 @@ export const rowLists: Optimization = {
       const plan = (site: Site) => {
         const rows = rowList(site, general, values, calls);
         if (rows === null) return null;
+        replacedCallbacks.add(rows.callback);
+        if (is.BlockStatement(rows.callback.body)) {
+          replacedBodies.add(rows.callback.body);
+        }
         if (rows.row.kind === 'component') {
           leaves.add(rows.row.component);
           rowElements.add(rowShape(rows.callback)!.body);
@@ -435,10 +441,16 @@ export const rowLists: Optimization = {
       const mutations = markCalls(component.mutations, found);
       if (mutations !== component.mutations) components.set(fn, { ...component, mutations });
     }
-    const sharedOwners = general.sharedOwners.map((owner) => {
-      const mutations = markCalls(owner.mutations, found);
-      return mutations === owner.mutations ? owner : { ...owner, mutations };
-    });
+    // Drop shared-owner plans belonging to replaced row callbacks: `observesDeclared` already
+    // proved their `const` bindings are plain primitives, and keeping the dead owner would leave
+    // dangling `_read_<name>()` calls inside the compiled row where no reader is emitted.
+    const sharedOwners = general.sharedOwners
+      .filter((owner) => !((owner.fn !== null && replacedCallbacks.has(owner.fn))
+        || (owner.block !== null && replacedBodies.has(owner.block))))
+      .map((owner) => {
+        const mutations = markCalls(owner.mutations, found);
+        return mutations === owner.mutations ? owner : { ...owner, mutations };
+      });
     const module = general.module.module;
     const rowOnly = new Set([...leaves].filter((fn) => shownOnlyAsRows(module, fn, rowElements)));
     return {
