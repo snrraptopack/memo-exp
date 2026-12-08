@@ -148,6 +148,14 @@ To keep emitted source-flow code compact without sacrificing soundness:
   nesting a duplicate `whenSourceInputs` on a branch test already covered by an
   enclosing conditional's `whenSourceInputs`, while leaving `replacements`
   intact for `selectSourceBranch`.
+- `reach.ts` (`outsideRender`) computes the greatest fixed point of
+  non-component functions that can never run synchronously inside a render
+  source computation (DOM `on*` listeners, `ref` callbacks, lifecycle hooks,
+  `$forms` actions, unshadowed timer/microtask callbacks, `$effect` cleanup
+  returns, and helpers called exclusively by them). `flow-plan.ts` skips dead
+  `whenSourceInputs` guards and `callbackStatements` (`sourceBuilderWaiting`)
+  inside those functions while keeping `readSourceValue` unwrapping and JSX
+  guards intact.
 
 Phase 8 is built (2026-10-27). General source flow (module, helper and callback
 creation, reassignment, patterns, lazy statements and branches, builders,

@@ -204,6 +204,12 @@ export function planSourceFlow(
       continue;
     }
 
+    // Imperative handlers (DOM listeners, effects, forms, timers) always run outside render build
+    // scopes (`isSourceComputation() === false`), so `whenSourceInputs` there is a runtime no-op.
+    if (owner !== null && is.Function(owner) && reach.outsideRender(owner)) {
+      continue;
+    }
+
     if (owner !== null || source === null) {
       guard(declaration.init);
     }
@@ -212,7 +218,8 @@ export function planSourceFlow(
   for (const returned of findAll(module.program, 'ReturnStatement')) {
     const owner = runnerOf(module, returned);
 
-    if (owner === null || !is.Function(owner) || components.has(owner) || owner.async || owner.generator) {
+    if (owner === null || !is.Function(owner) || components.has(owner) || owner.async || owner.generator
+      || reach.outsideRender(owner)) {
       continue;
     }
 
@@ -222,13 +229,13 @@ export function planSourceFlow(
   }
 
   for (const fn of findAll(module.program, 'ArrowFunctionExpression')) {
-    if (!is.BlockStatement(fn.body) && !components.has(fn) && !fn.async) {
+    if (!is.BlockStatement(fn.body) && !components.has(fn) && !fn.async && !reach.outsideRender(fn)) {
       guard(fn.body);
     }
   }
 
   for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
-    if (components.has(fn) || !is.BlockStatement(fn.body)) {
+    if (components.has(fn) || !is.BlockStatement(fn.body) || reach.outsideRender(fn)) {
       continue;
     }
 

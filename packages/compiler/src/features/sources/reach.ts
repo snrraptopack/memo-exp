@@ -160,6 +160,8 @@ interface Invocations {
   readonly elements: { readonly module: Module; readonly element: JsxElement }[];
   /** Unknown code can call it with any arguments, and receives its result. */
   unknown: boolean;
+  /** Unknown code may call it synchronously during a render computation. */
+  syncUnknown: boolean;
   /** Code outside this graph can call it with any arguments. */
   exported: boolean;
 }
@@ -203,6 +205,8 @@ export class SourceReach {
   readonly #held = new Set<Binding>();
   readonly #returning = new Set<FunctionNode>();
   readonly #waiting = new Set<FunctionNode>();
+  /** Non-component functions proven never to execute synchronously inside a render computation. */
+  readonly #outsideRender = new Set<FunctionNode>();
   /** Values from unknown code may hold a handle or a marker. */
   #unknown = false;
   /** Unknown code may run one of this graph's functions that waits. */
@@ -296,6 +300,12 @@ export class SourceReach {
     }
 
     this.#solve();
+    this.#computeOutsideRender();
+  }
+
+  /** Whether `fn` is proven to run only outside render/source computations (e.g. DOM listeners, effects, forms, timers). */
+  outsideRender(fn: Node): boolean {
+    return !this.#everything && this.#outsideRender.has(fn as FunctionNode);
   }
 
   /** Whether `binding` may hold a source handle or a pending-input marker. */
@@ -1020,6 +1030,39 @@ export class SourceReach {
     return this.#exported.some((binding) => this.#held.has(binding));
   }
 
+  /**
+   * Greatest fixed point of non-component functions that can never execute synchronously inside a
+   * source computation (`isSourceComputation() === false` at every call site). Readiness guards
+   * (`whenSourceInputs`, `sourceBuilderWaiting`) inside these functions are runtime no-ops.
+   */
+  #computeOutsideRender(): void {
+    if (this.#everything) {
+      return;
+    }
+
+    for (const [fn, invocations] of this.#invocations) {
+      if (!this.#components.has(fn) && !invocations.exported && !invocations.syncUnknown
+        && invocations.elements.length === 0) {
+        this.#outsideRender.add(fn);
+      }
+    }
+
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const fn of [...this.#outsideRender]) {
+        const invocations = this.#invocations.get(fn)!;
+        const calledDuringRender = invocations.calls.some(({ module, call }) => {
+          const caller = enclosingFunction(module, call);
+          return caller === null || !this.#outsideRender.has(caller);
+        });
+        if (calledDuringRender) {
+          this.#outsideRender.delete(fn);
+          changed = true;
+        }
+      }
+    }
+  }
+
   /** Positions that hand a value to code this proof does not follow. */
   #findEscapes(module: Module): void {
     const add = (value: Node | null | undefined, raw = false): void => {
@@ -1072,7 +1115,7 @@ export class SourceReach {
   // ---- Invocations ----
 
   #invocationsOf(module: Module, fn: FunctionNode): Invocations {
-    const invocations: Invocations = { module, calls: [], elements: [], unknown: false, exported: false };
+    const invocations: Invocations = { module, calls: [], elements: [], unknown: false, syncUnknown: false, exported: false };
     const visited = new Set<Binding>();
     let position: Node = fn;
     let parent = module.parentOf(fn);
@@ -1208,7 +1251,17 @@ export class SourceReach {
       }
     }
 
+    // Unshadowed timer/microtask callbacks (`setTimeout`, `setInterval`, `requestAnimationFrame`,
+    // `queueMicrotask`) and `$effect` cleanup returns always run asynchronously outside any render
+    // build frame. Keep `unknown = true` so `#parameter` stays conservative, without marking `syncUnknown`.
+    if ((is.CallExpression(parent) && parent.arguments[0] === position && isDeferredTimerCall(module, parent))
+      || (is.ReturnStatement(parent) && parent.argument === position && isEffectCleanupReturn(module, parent))) {
+      invocations.unknown = true;
+      return;
+    }
+
     invocations.unknown = true;
+    invocations.syncUnknown = true;
   }
 
   /** A function passed as a prop is invoked wherever the component uses that prop. */
@@ -1224,6 +1277,7 @@ export class SourceReach {
       for (const property of props.properties) {
         if (is.RestElement(property)) {
           invocations.unknown = true;
+          invocations.syncUnknown = true;
           return;
         }
 
@@ -1235,6 +1289,7 @@ export class SourceReach {
 
         if (!is.Identifier(target)) {
           invocations.unknown = true;
+          invocations.syncUnknown = true;
           return;
         }
 
@@ -1242,6 +1297,7 @@ export class SourceReach {
 
         if (binding === null) {
           invocations.unknown = true;
+          invocations.syncUnknown = true;
           return;
         }
 
@@ -1254,7 +1310,10 @@ export class SourceReach {
     const binding = is.Identifier(props) ? module?.bindingOf(props) ?? null : null;
 
     if (binding === null || visited.has(binding)) {
-      invocations.unknown ||= binding === null;
+      if (binding === null) {
+        invocations.unknown = true;
+        invocations.syncUnknown = true;
+      }
       return;
     }
 
@@ -1274,6 +1333,7 @@ export class SourceReach {
 
       if (!reference.inTypePosition) {
         invocations.unknown = true;
+        invocations.syncUnknown = true;
       }
     }
   }
@@ -1491,4 +1551,30 @@ function frameworkImport(module: Module, callee: Node): boolean {
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const specifier = binding === null ? null : frameworkPackage(binding);
   return specifier !== null && !specifier.startsWith('@auwla/data');
+}
+
+const DEFERRED_TIMERS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask']);
+
+function isDeferredTimerCall(module: Module, call: Extract<Node, { type: 'CallExpression' }>): boolean {
+  const callee = unwrap(call.callee as Expression);
+  return is.Identifier(callee) && module.referenceOf(callee)?.binding == null && DEFERRED_TIMERS.has(callee.name);
+}
+
+/** Whether `returned` is a `return cleanup` directly inside a `$effect` callback. */
+function isEffectCleanupReturn(module: Module, returned: Extract<Node, { type: 'ReturnStatement' }>): boolean {
+  const fn = enclosingFunction(module, returned);
+  if (fn === null) {
+    return false;
+  }
+  const parent = module.parentOf(fn);
+  return is.CallExpression(parent) && parent.arguments[0] === fn && lifecycleKind(module, parent) === '$effect';
+}
+
+function enclosingFunction(module: Module, node: Node): FunctionNode | null {
+  for (const ancestor of module.ancestors(node)) {
+    if (is.Function(ancestor)) {
+      return ancestor as FunctionNode;
+    }
+  }
+  return null;
 }

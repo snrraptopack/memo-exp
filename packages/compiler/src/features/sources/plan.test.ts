@@ -257,4 +257,45 @@ describe("a suspension's inputs", () => {
     // Forwarded bare-identifier prop on Child needs no outer empty whenSourceInputs around createSourceComponentValue.
     expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue(Child');
   });
+
+  it('skips dead readiness guards inside imperative handlers while keeping readSourceValue and render-helper guards', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const user = $fetch<{ name: string; role: string }>('/user');
+          let last = '';
+
+          function renderLabel() {
+            const label = user.name ?? 'Anon';
+            return label;
+          }
+
+          function recordClick() {
+            const summary = user.name + ':' + user.role;
+            last = summary;
+          }
+
+          $effect(() => {
+            const current = user.name;
+            console.log(current);
+          });
+
+          return (
+            <div>
+              <p>{renderLabel()} {last}</p>
+              <button onClick={() => recordClick()}>save</button>
+            </div>
+          );
+        }
+      `,
+    })['./App.tsx']!;
+
+    const renderSection = code.slice(code.indexOf('function renderLabel()'), code.indexOf('function recordClick()'));
+    const clickSection = code.slice(code.indexOf('function recordClick()'), code.indexOf('_data.ownedSourceEffect'));
+    expect(renderSection).toContain('whenSourceInputs');
+    expect(clickSection).not.toContain('whenSourceInputs');
+    expect(clickSection).not.toContain('sourceBuilderWaiting');
+    expect(clickSection).toContain('readSourceValue(user)');
+  });
 });

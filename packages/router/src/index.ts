@@ -9,8 +9,6 @@ import type {
 } from './types';
 import {
   activeRoute,
-  back as activeBack,
-  forward as activeForward,
   getActiveRouteRuntime as getActiveCoreRouteRuntime,
   setActiveRouteRuntime as setActiveCoreRouteRuntime,
 } from './active-runtime';
@@ -19,6 +17,7 @@ import { enableNavigationBlockers } from './navigation-blockers';
 import { enableNavigationObservers } from './navigation-observers';
 import { enableRelativeNavigation } from './relative-navigation';
 import { enableGeneralNavigation } from './general-navigation';
+import { enableHistoryControls } from './history-controls';
 import type { RouteRuntime } from './runtime';
 
 export const route = activeRoute;
@@ -60,10 +59,10 @@ export function subscribeNavigation(
   return enableNavigationObservers(getActiveCoreRouteRuntime()).subscribeNavigation(listener);
 }
 export function back() {
-  return activeBack();
+  return enableHistoryControls(getActiveCoreRouteRuntime()).back();
 }
 export function forward() {
-  return activeForward();
+  return enableHistoryControls(getActiveCoreRouteRuntime()).forward();
 }
 export { runWithRouteRuntime } from './active-runtime';
 export function getActiveRouteRuntime(): RouteRuntime {
