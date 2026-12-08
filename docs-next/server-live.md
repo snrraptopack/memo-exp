@@ -195,6 +195,12 @@ app.post('/api/import', (context) => {
 });
 ```
 
+If you scope live traffic per tenant with
+[`live.partition`](./server-instances.md#partitioning-by-tenant-or-workspace),
+invalidations inside a request inherit that request's partition automatically.
+From a background job or webhook outside a tenant request, pass the partition
+explicitly: `define.invalidate(['notes'], { partition: 'acme' })`.
+
 ## Schedule checks with `refresh`
 
 Suppose a carrier's API gives you a shipment's current status, and the carrier
@@ -280,10 +286,25 @@ See [data another service changes](./server-integrations.md#data-another-service
 for webhooks, change notifications, and scheduled checks. If you run several
 server instances, see [Several server instances](./server-instances.md).
 
-The live function returns the current result when it runs again. Auwla can send a patch
-if it is smaller than the full result, so adding one item to a list can send a small
-update even though the query returned the list. On Cloudflare, see
-[how live readers share a host](./server-instances.md#cloudflare-workers).
+### How live reads scale
+
+- **One connection per tab:** Every live read in a tab shares a single
+  multiplexed WebSocket (`/_aw/live`), with automatic fallback to SSE if
+  WebSockets are unavailable.
+- **Small patches:** When a live function reruns, Auwla compares the new result
+  against the previous one and sends a structural JSON patch whenever it is
+  smaller than the full value.
+- **Shared query execution:** When many tabs follow the same live read and the
+  handler does not depend on per-user request data (or reads matching values),
+  Auwla runs the query **once per server process or shard** when the data
+  changes or `refresh` ticks, then distributes the result to every compatible
+  reader. Each reader still runs its own initial read and middleware checks.
+- **Session cap and horizontal scaling:** Each server process or Cloudflare
+  Durable Object defaults to `5,000` concurrent live tabs (`maxLiveSessions` on
+  `serve()`), keeping memory predictable (~70 MB at 5,000 tabs). Raise
+  `maxLiveSessions` on Bun or Node when you have more memory, add replicas with
+  a bus, or scale Cloudflare Workers with
+  [`live.shards` and `live.partition`](./server-instances.md#cloudflare-workers).
 
 ## Optimistic changes to live data
 

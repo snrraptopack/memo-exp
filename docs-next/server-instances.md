@@ -24,7 +24,10 @@ changed keys on the bus. Every other instance hears them and tells its readers. 
 - what a WebSocket room's `message` returns reaches the room's members on every instance;
 - a tab that changed something sees its own change, whichever instance answered it.
 
-Your load balancer doesn't need to keep a browser on one instance.
+Your load balancer doesn't need to keep a browser on one instance. Each tab
+multiplexes its live reads over a single WebSocket (`/_aw/live`) so
+subscribe/unsubscribe controls stay on that same connection without sticky
+sessions, and falls back automatically to SSE if WebSockets aren't available.
 
 ## What to set, by host
 
@@ -148,6 +151,42 @@ on one database or one Redis without hearing each other, give each its own `chan
 `postgresBus(sql, { channel: 'shop_live' })`. A `pgBus` channel uses lowercase letters,
 digits and underscores.
 
+## Partitioning by tenant or workspace
+
+By default, every instance hears every invalidation on the bus. In a large
+multi-tenant app (for example, one with hundreds of organizations or workspaces),
+you can scope live traffic per tenant with `live.partition`:
+
+```ts
+// server.ts
+const app = serve({
+  define,
+  bus,
+  live: {
+    partition: (request) => new URL(request.url).hostname.split('.')[0],
+  },
+});
+```
+
+- **Bun, Node and Vercel (`redisBus`, `postgresBus`, `pgBus`):** Each replica
+  subscribes only to partition channels that currently have active tabs on that
+  replica, and unsubscribes when the last tab in that partition closes. Writes
+  publish only to that tenant's channel instead of broadcasting to every replica.
+- **Cloudflare Workers:** Each tenant's tabs and invalidations route to a
+  dedicated `AuwlaLiveHost` Durable Object instead of one global object.
+- **Custom buses:** Implement an optional
+  `subscribePartition(partition, receive)` method returning an unsubscribe
+  function, and accept the second `partition` argument in
+  `publish(message, partition?)`.
+
+Mutations run inside a request inherit that request's partition automatically.
+When invalidating from outside a request (a webhook or background job), pass the
+partition explicitly—or omit it to notify every instance on the global channel:
+
+```ts
+define.invalidate(['notes'], { partition: 'acme' });
+```
+
 ## Hosts
 
 ### Vercel
@@ -170,12 +209,14 @@ SQLite class declaration (`auwla-live-v1` migration for Wrangler), covering
 A Worker deployed without the binding warns that live readers hear only of
 changes made in their own isolate.
 
-Live `/_aw/live` connections automatically upgrade to WebSockets (using
-Cloudflare's Hibernatable WebSockets API so idle Durable Objects can hibernate
+Live `/_aw/live` connections automatically upgrade to WebSockets using
+Cloudflare's Hibernatable WebSockets API (so idle Durable Objects can hibernate
 between updates) and fall back to SSE if WebSockets are blocked.
 
-To scale beyond one `AuwlaLiveHost` (~5,000 concurrent tabs per object), set
-`live` on `serve()`:
+One `AuwlaLiveHost` defaults to `5,000` concurrent tabs (`maxLiveSessions`),
+keeping memory well within Cloudflare's 128 MB Durable Object limit. To scale
+beyond one object, set `live.shards` (and optionally
+[`live.partition`](#partitioning-by-tenant-or-workspace)) on `serve()`:
 
 ```ts
 // server.ts
@@ -188,15 +229,9 @@ const app = serve({
 });
 ```
 
-- **`shards`** spreads tabs across `N` Durable Objects per partition and fans
-  out invalidations to all `N` shards in parallel, multiplying tab capacity
-  without changing any `live` or `updates` code.
-- **`partition`** routes each tenant or workspace to its own Durable Object (or
-  shard pool). On Bun, Node and Vercel with `redisBus`, `postgresBus` or
-  `pgBus`, `partition` also scopes pub/sub channels per tenant so replicas only
-  subscribe to partitions with active local readers. When invalidating outside a
-  request, pass the partition explicitly:
-  `define.invalidate(['notes'], { partition: 'acme' })`.
+`shards` spreads tabs across `N` Durable Objects per partition and fans out
+invalidations to all `N` shards in parallel, multiplying tab capacity with zero
+changes to your `live` or `updates` code.
 
 See [Cloudflare Workers](./targets/cloudflare.md) for full deployment setup and
 [Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
