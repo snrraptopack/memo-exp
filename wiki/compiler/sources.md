@@ -119,6 +119,36 @@ status `idle`. Both direct and factory rebinding to null clear committed data
 without sending a request. Data regressions pin those paths, and that an
 abandoned request reports no success.
 
+Source-readiness guards (`features/sources/flow-plan.ts`, `planInputs`) track
+their outermost guard `boundary` across recursive branches so a nested branch
+whose test reads a binding declared inside `boundary` (such as a block-scoped
+`const` inside an `if`) is never pre-evaluated before its block runs. Pattern
+destructuring (`flow.patterns`) skips suspended initializers (`await`/`yield`)
+so async callbacks keep native destructuring without colliding with callback
+boundary wrapping. Indirect pending reads inside `ownedSourceEffect`
+(`packages/data/src/source-effects.ts`) catch only `sourcesNotReady` errors,
+subscribe to those sources inside the effect's computation, and wait until they
+commit. `<Group pending={...}>` accepts either a render function or a direct
+element/node (`resolvePendingPresentation`, with JSX elements wrapped lazily by
+`flow-dom.ts`).
+
+To keep emitted source-flow code compact without sacrificing soundness:
+- `flow-dom.ts` skips `memberObjects` already present in `payloadReads` so
+  member accesses never emit nested `readSourceValue(readSourceValue(x))`.
+- `reach.ts` treats unshadowed ECMAScript/Web built-ins (`Date.now()`, `new Map()`,
+  `Math.*`, `console.*`, `setTimeout`, etc.) as non-source values and skips
+  zero-argument/primitive-only quiet built-ins and static namespace member reads
+  in `#mayWait` even when `#unknown` / `#unknownWaits` are true.
+- `flow-plan.ts` lifts `testInputs` out of branchless conditionals/logical
+  expressions (whose arms have no source inputs) instead of emitting
+  `sourceBranchInputs`, `sourceChoice`, and `_sourceChoices` IIFEs; skips
+  zero-wait `whenSourceInputs` around `retainSourceValue`; and ignores bare
+  identifier props forwarded raw to components in `openingElementWaits`.
+- `flow-dom.ts` (`unwrapNestedBranchTests` / `detachNestedBranchTests`) avoids
+  nesting a duplicate `whenSourceInputs` on a branch test already covered by an
+  enclosing conditional's `whenSourceInputs`, while leaving `replacements`
+  intact for `selectSourceBranch`.
+
 Phase 8 is built (2026-10-27). General source flow (module, helper and callback
 creation, reassignment, patterns, lazy statements and branches, builders,
 effects), `Group` policies and atomic `suspend` preparation run through the

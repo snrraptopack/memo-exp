@@ -88,6 +88,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
   const api: FullstackPluginApi = {
     runtime,
+    serverFolder,
+    languages,
     get serverEntry() {
       return serverEntry === undefined || config === undefined ? serverEntry : resolve(config.root, serverEntry);
     },

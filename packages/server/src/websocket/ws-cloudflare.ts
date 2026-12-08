@@ -11,6 +11,11 @@ interface DurableNamespace {
 export function forwardCloudflareSocket(request: Request, env: unknown, binding: string): Promise<Response> {
   const namespace = (env as Record<string, DurableNamespace> | undefined)?.[binding];
   if (namespace === undefined) {
+    const pathname = new URL(request.url).pathname;
+    console.error(
+      `[auwla] WebSocket upgrade for '${pathname}' failed: missing Durable Object binding '${binding}' (MemoizedWebSocketHost). `
+        + `Bind '${binding}' in your Cloudflare configuration (or restart dev after adding your first websocket server function).`,
+    );
     return Promise.resolve(new Response(`Missing WebSocket Durable Object binding '${binding}'`, { status: 503 }));
   }
   return namespace.getByName('application').fetch(request);

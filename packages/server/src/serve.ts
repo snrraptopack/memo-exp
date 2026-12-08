@@ -274,16 +274,18 @@ export function serve<
   >[] = [];
   let documentTemplate: string | undefined;
   let integration: ServerIntegration | undefined;
-  const resolveDefinedServices = createServiceResolver(
-    options.define,
-    options.bus === undefined ? undefined : new LiveBusConnection(options.bus),
-  );
   let current: ApplicationHandler | undefined;
   let dirty = true;
 
   const invalidate = (): void => {
     dirty = true;
   };
+
+  const resolveDefinedServices = createServiceResolver(
+    options.define,
+    options.bus === undefined ? undefined : new LiveBusConnection(options.bus),
+    invalidate,
+  );
 
   const rebuildSsrMatcher = (): void => {
     validateRoutePatterns(ssr.map(entry => ({

@@ -20,6 +20,9 @@ import { socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
   bodySchemaInput,
+  isMultipartServerFunction,
+  multipartArguments,
+  multipartPayload,
   queryArguments,
   querySchemaInput,
   serverFunctionError,
@@ -130,13 +133,15 @@ export function createServerFunctionRoutes<
       middleware: definition.middleware,
       async handler(context) {
         try {
-          const form = definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
+          const multipart = definition.method !== 'GET' && isMultipartServerFunction(context.request);
+          const form = !multipart && definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
           let args: unknown[];
           if (definition.schemaInput === true) {
             const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
             if (form && fields === undefined) throw new ServerFunctionInputError('Invalid form body');
             const input = definition.method === 'GET'
               ? querySchemaInput(context.url)
+              : multipart ? await multipartPayload(context.request)
               : fields === undefined ? await bodySchemaInput(context.request) : formFields(fields);
             const validated = await validateServerFunctionArguments(definition.input!, input);
             if (validated instanceof Response) return validated;
@@ -144,6 +149,7 @@ export function createServerFunctionRoutes<
           } else {
             args = form && definition.parameters.length === 0 ? [] : definition.method === 'GET'
               ? queryArguments(context.url, definition.parameters)
+              : multipart ? await multipartArguments(context.request, definition.parameters)
               : await bodyArguments(context.request, definition.parameters);
           }
           const hub = liveHub(context.services);

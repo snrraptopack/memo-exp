@@ -32,15 +32,18 @@ export { ownedSourceEffect } from './source-effects';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';
 export { createSocketConnection } from './socket';
+export { createServerStreamingSource, createServerSocketConnection } from './server-streaming';
 export { setServerBasePath } from './server-base';
 export { createPageSource } from './page-source';
+export { createServerPageSource } from './server-page-source';
 export { applyLivePatch, LIVE_PATCH_MAX_DEPTH, LIVE_PATCH_MAX_OPERATIONS } from './live-patch';
 export type { LiveJsonValue, LivePatchOperation } from './live-patch';
 export { protectLiveSources } from './source-protection';
 export { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
 export { nextDataRuntimeSettlement } from './runtime-lifetime';
-export { jsonLoss, type JsonLoss } from './json-loss';
+export { jsonLoss, type JsonLoss, type JsonLossOptions } from './json-loss';
 export { checkServerFunctionArguments } from './server-function-arguments';
+export { serverFunctionRequest } from './server-function-body';
 export {
   disposeFetchResource,
   isFetchResource,

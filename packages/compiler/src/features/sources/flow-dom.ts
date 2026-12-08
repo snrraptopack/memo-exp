@@ -124,11 +124,16 @@ export function emitSourceFlow(
     return finishCopy(value);
   };
 
+  const payloadReadSet = new Set(flow.payloadReads);
   for (const node of flow.payloadReads) {
     replacements.set(node, expression('$$data.readSourceValue($$value)', { data, value: copy(node, initial) }));
   }
 
   for (const object of flow.memberObjects) {
+    // `flow.payloadReads` already unwrapped this identifier; avoid emitting `readSourceValue(readSourceValue(x))`.
+    if (payloadReadSet.has(object)) {
+      continue;
+    }
     replacements.set(object, expression('$$data.readSourceValue($$value)', {
       data,
       value: copy(object, replacements),
@@ -182,16 +187,24 @@ export function emitSourceFlow(
     replacements.set(call, expression('$$data.followModuleSource($$reference)', { data, reference }));
   }
 
+  const preGuard = new Map<Node, Node | undefined>();
+
   for (const [root, inputs] of flow.guards) {
     const builder = [...flow.builders.keys()].find((step) => is.VariableDeclarator(step) && step.init === root);
-    const guarded = sourceInputs(inputs, names, data, replacements, (node) => raw(node, builder));
-    const value = copy(root, guarded.replacements);
+    // When `root` is a conditional/logical expression whose test was also guarded for
+    // `selectsMarkup`, restore that test's pre-guard node inside `root`'s own `whenSourceInputs`
+    // so non-conditional slots do not nest a duplicate `whenSourceInputs` on the test, while
+    // `replacements.get(test)` stays intact for `conditionals/dom.ts` (`selectSourceBranch`).
+    const guardBase = unwrapNestedBranchTests(root, replacements, preGuard);
+    const guarded = sourceInputs(inputs, names, data, guardBase, (node) => raw(node, builder));
+    const value = detachNestedBranchTests(copy(root, guarded.replacements), preGuard);
     const body = expression('$$data.whenSourceInputs(() => $$inputs, () => $$value)', {
       data,
       inputs: guarded.inputs,
       value,
     });
 
+    preGuard.set(root, replacements.get(root));
     replacements.set(root, withChoices(guarded.cache, body));
   }
 
@@ -294,11 +307,24 @@ export function emitSourceFlow(
       if (is.JSXSpreadAttribute(attribute)) {
         properties.push(b.SpreadElement({ argument: attribute.argument }));
       } else if (is.JSXIdentifier(attribute.name) && attribute.name.name !== 'suspend') {
+        const rawValue = attribute.value === null ? expression('true')
+          : is.JSXExpressionContainer(attribute.value) ? attribute.value.expression as Expression
+          : attribute.value as Expression;
+        // Wrap direct JSX passed to `pending={<div>...</div>}` lazily so reactive expressions
+        // inside the fallback only evaluate and subscribe while the group is actually pending.
+        const value = attribute.name.name === 'pending' && (is.JSXElement(rawValue) || is.JSXFragment(rawValue))
+          ? b.ArrowFunctionExpression({
+            id: null,
+            params: [],
+            body: rawValue,
+            expression: true,
+            async: false,
+            generator: false,
+          })
+          : rawValue;
         properties.push(b.Property({
           key: stringLiteral(attribute.name.name),
-          value: attribute.value === null ? expression('true')
-            : is.JSXExpressionContainer(attribute.value) ? attribute.value.expression as Expression
-            : attribute.value as Expression,
+          value,
           kind: 'init',
           method: false,
           shorthand: false,
@@ -607,6 +633,80 @@ function boundPromiseInitializer(module: Module, call: Extract<Node, { type: 'Ca
 
 function withChoices(cache: string | null, value: Expression): Expression {
   return cache === null ? value : expression('(($$cache) => $$value)([])', { cache, value });
+}
+
+/**
+ * Restores pre-guard replacements for nested conditional/logical branch tests that are already
+ * covered by an outer `whenSourceInputs` guard on `root`, preventing duplicate nested
+ * `whenSourceInputs` wrappers while keeping `replacements` intact for `selectSourceBranch`.
+ */
+function unwrapNestedBranchTests(
+  root: Expression,
+  replacements: ReadonlyMap<Node, Node>,
+  preGuard: ReadonlyMap<Node, Node | undefined>,
+): ReadonlyMap<Node, Node> {
+  if (!is.ConditionalExpression(root) && !is.LogicalExpression(root)) {
+    return replacements;
+  }
+
+  let base: Map<Node, Node> | null = null;
+  const restore = (test: Expression): void => {
+    // Keep `ChainExpression` tests intact so `keepShortCircuits` can still rewrite them.
+    if (!preGuard.has(test) || is.ChainExpression(test)) {
+      return;
+    }
+    base ??= new Map(replacements);
+    const previous = preGuard.get(test);
+    if (previous === undefined) {
+      base.delete(test);
+    } else {
+      base.set(test, previous);
+    }
+  };
+
+  const visit = (node: Expression): void => {
+    if (is.ConditionalExpression(node)) {
+      restore(node.test);
+      visit(node.consequent);
+      visit(node.alternate);
+    } else if (is.LogicalExpression(node)) {
+      restore(node.left);
+      visit(node.right);
+    }
+  };
+
+  visit(root);
+  return base ?? replacements;
+}
+
+/**
+ * Shallow-clones copied branch tests that were unwrapped by `unwrapNestedBranchTests` so their
+ * top-level node identity is detached from `replacements.get(test)` on subsequent `copy()` passes
+ * while keeping child AST origins intact for inner rewrites (`keepShortCircuits`, etc.).
+ */
+function detachNestedBranchTests(
+  copied: Expression,
+  preGuard: ReadonlyMap<Node, Node | undefined>,
+): Expression {
+  const visit = (node: Expression): void => {
+    if (is.ConditionalExpression(node)) {
+      const origin = originOf(node.test);
+      if (preGuard.has(origin) && !is.ChainExpression(origin)) {
+        node.test = { ...node.test };
+      }
+      visit(node.consequent);
+      visit(node.alternate);
+    } else if (is.LogicalExpression(node)) {
+      const origin = originOf(node.left);
+      if (preGuard.has(origin) && !is.ChainExpression(origin)) {
+        node.left = { ...node.left };
+      }
+      visit(node.right);
+    }
+  };
+
+  visit(copied);
+  return copied;
 }
 
 function sourceInputs(

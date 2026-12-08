@@ -1,28 +1,38 @@
 import {
+  currentBuildFrame,
   getActiveApplicationRuntime,
   getActiveEnvironment,
+  isEffectInvocation,
   publishVersions,
   runWithApplicationRuntime,
   trackRead,
+  type BuildFrame,
 } from '@auwla/runtime';
 import { serverRequestURL } from './server-base';
+import {
+  registerSocketTracker,
+  trackSocketConnection,
+  type SocketConnection,
+  type SocketTracker,
+} from './socket-tracker';
 
-export interface SocketTracker {
-  readonly status: 'connecting' | 'open' | 'closed' | 'error';
-  readonly error: Error | null;
-}
-
-export interface SocketConnection<Input, Event, Result, Initial = Event> {
-  /** The first room read. Reconnects deliver a fresh read through onMessage. */
-  readonly ready: Promise<Initial>;
-  send(value: Input): Promise<Result>;
-  onMessage(listener: (value: Event) => void): () => void;
-  close(): void;
-}
+export { trackSocketConnection, type SocketConnection, type SocketTracker };
 
 interface PendingMessage {
   resolve(value: unknown): void;
   reject(error: Error): void;
+}
+
+interface QueuedMessage {
+  readonly value: unknown;
+  readonly request: PendingMessage;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+interface RetainedSocket {
+  readonly url: string;
+  readonly connection: SocketConnection<unknown, unknown, unknown>;
+  isClosed(): boolean;
 }
 
 type ServerFrame =
@@ -31,21 +41,68 @@ type ServerFrame =
   | { type: 'result'; id: number; value?: unknown }
   | { type: 'error'; id: number; message: string };
 
-const trackers = new WeakMap<object, () => SocketTracker>();
+/** Retain active sockets per component build scope (`frame.owner`) so prop identity churn with equal arguments keeps the existing connection open. */
+const retainedByScope = new WeakMap<object, Map<string, RetainedSocket>>();
+const slotCountsByFrame = new WeakMap<BuildFrame, Map<string, number>>();
 const MAX_PENDING = 64;
 const MAX_RETRY_DELAY = 30_000;
+const CONNECT_SEND_TIMEOUT = 5_000;
 
-export function trackSocketConnection(value: unknown): SocketTracker | undefined {
-  if (typeof value === 'object' && value !== null) return trackers.get(value)?.();
-  return undefined;
+function buildSocketUrl(path: string, query: Record<string, string | undefined>): URL {
+  // Below the application's base, as every call to the server's own endpoints (`server-base.ts`).
+  const url = serverRequestURL(new URL(path, location.href));
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined) url.searchParams.set(name, value);
+  }
+  return url;
+}
+
+function activeRetentionSlot(path: string): { scope: Map<string, RetainedSocket>; key: string } | null {
+  const frame = currentBuildFrame();
+  if (frame === null || isEffectInvocation()) {
+    return null;
+  }
+
+  let counts = slotCountsByFrame.get(frame);
+  if (counts === undefined) {
+    counts = new Map();
+    slotCountsByFrame.set(frame, counts);
+  }
+  const index = counts.get(path) ?? 0;
+  counts.set(path, index + 1);
+
+  let scope = retainedByScope.get(frame.owner);
+  if (scope === undefined) {
+    scope = new Map();
+    retainedByScope.set(frame.owner, scope);
+  }
+
+  return { scope, key: `${path}#${index}` };
 }
 
 /** Used by generated client facades. A socket belongs to the caller until close(). */
 export function createSocketConnection(path: string, query: Record<string, string | undefined>): SocketConnection<unknown, unknown, unknown> {
+  const isServer = getActiveEnvironment().mode.startsWith('server-') || typeof location === 'undefined';
+  const url = isServer ? undefined : buildSocketUrl(path, query);
+  const slot = isServer ? null : activeRetentionSlot(path);
+
+  if (slot !== null && url !== undefined) {
+    const existing = slot.scope.get(slot.key);
+    if (existing !== undefined && !existing.isClosed()) {
+      if (existing.url === url.href) {
+        return existing.connection;
+      }
+      // Arguments genuinely changed: close the superseded socket before opening the new one.
+      existing.connection.close();
+    }
+  }
+
   const runtime = getActiveApplicationRuntime();
   const key = {};
   const listeners = new Set<(value: unknown) => void>();
   const pending = new Map<number, PendingMessage>();
+  const queued: QueuedMessage[] = [];
   let version = 0;
   const readVersion = () => version;
   let snapshot: SocketTracker = { status: 'connecting', error: null };
@@ -55,6 +112,9 @@ export function createSocketConnection(path: string, query: Record<string, strin
   let nextId = 0;
   let ended = false;
   let opened = false;
+  let initialValue: unknown = undefined;
+  let hasInitial = false;
+  let initialDelivered = false;
   const ready = Promise.withResolvers<unknown>();
   // Callers can use onMessage and $track without awaiting ready.
   void ready.promise.catch(() => {});
@@ -65,9 +125,27 @@ export function createSocketConnection(path: string, query: Record<string, strin
     runWithApplicationRuntime(runtime, () => publishVersions([key]));
   }
 
+  function failQueued(error: Error): void {
+    for (const item of queued.splice(0)) {
+      clearTimeout(item.timer);
+      item.request.reject(error);
+    }
+  }
+
   function failPending(error: Error): void {
     for (const request of pending.values()) request.reject(error);
     pending.clear();
+  }
+
+  function deliverOne(listener: (value: unknown) => void, value: unknown): void {
+    runWithApplicationRuntime(runtime, () => {
+      try {
+        listener(value);
+      } catch (error) {
+        if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
+        else console.error(error);
+      }
+    });
   }
 
   function deliver(value: unknown): void {
@@ -83,6 +161,31 @@ export function createSocketConnection(path: string, query: Record<string, strin
     });
   }
 
+  function dispatchNow(value: unknown, request: PendingMessage): void {
+    if (socket === undefined || snapshot.status !== 'open') {
+      request.reject(new Error('WebSocket is not connected'));
+      return;
+    }
+
+    const id = ++nextId;
+    try {
+      socket.send(JSON.stringify({ id, value }));
+      pending.set(id, request);
+    } catch (error) {
+      request.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  function flushQueued(): void {
+    if (queued.length === 0 || socket === undefined || snapshot.status !== 'open') {
+      return;
+    }
+    for (const item of queued.splice(0)) {
+      clearTimeout(item.timer);
+      dispatchNow(item.value, item.request);
+    }
+  }
+
   function receive(event: MessageEvent): void {
     let frame: ServerFrame;
     try {
@@ -96,7 +199,19 @@ export function createSocketConnection(path: string, query: Record<string, strin
       retries = 0;
       state('open');
       ready.resolve(frame.value);
-      if (frame.value !== undefined) deliver(frame.value);
+      flushQueued();
+      if (frame.value !== undefined) {
+        initialValue = frame.value;
+        hasInitial = true;
+        if (listeners.size > 0) {
+          initialDelivered = true;
+          deliver(frame.value);
+        } else {
+          // Buffer the initial snapshot until the first `onMessage` listener attaches
+          // (for example, inside `$effect` after a fast localhost handshake).
+          initialDelivered = false;
+        }
+      }
     } else if (frame?.type === 'message') {
       deliver(frame.value);
     } else if (frame?.type === 'result' || frame?.type === 'error') {
@@ -107,8 +222,8 @@ export function createSocketConnection(path: string, query: Record<string, strin
     }
   }
 
-  function connect(url: URL): void {
-    const current = new WebSocket(url);
+  function connect(target: URL): void {
+    const current = new WebSocket(target);
     socket = current;
     current.addEventListener('message', (event) => {
       if (socket === current) receive(event);
@@ -122,9 +237,10 @@ export function createSocketConnection(path: string, query: Record<string, strin
       // restart), as live reads do. Closed on purpose (1000) or refused (1008), it stays closed.
       if (!ended && opened && event.code !== 1000 && event.code !== 1008) {
         state('connecting');
-        retry = setTimeout(() => connect(url), Math.min(250 * 2 ** retries++, MAX_RETRY_DELAY));
+        retry = setTimeout(() => connect(target), Math.min(250 * 2 ** retries++, MAX_RETRY_DELAY));
         return;
       }
+      failQueued(error);
       ready.reject(error);
       state(event.code === 1000 ? 'closed' : 'error', event.code === 1000 ? null : error);
     });
@@ -133,25 +249,41 @@ export function createSocketConnection(path: string, query: Record<string, strin
   const connection: SocketConnection<unknown, unknown, unknown> = {
     ready: ready.promise,
     send(value) {
-      if (socket === undefined || snapshot.status !== 'open') {
-        return Promise.reject(new Error('WebSocket is not connected'));
-      }
-      if (pending.size >= MAX_PENDING) {
+      if (pending.size + queued.length >= MAX_PENDING) {
         return Promise.reject(new Error('Too many pending WebSocket messages'));
       }
 
-      const id = ++nextId;
-      const request = Promise.withResolvers<unknown>();
-      try {
-        socket.send(JSON.stringify({ id, value }));
-        pending.set(id, request);
-      } catch (error) {
-        request.reject(error);
+      if (socket !== undefined && snapshot.status === 'open') {
+        const request = Promise.withResolvers<unknown>();
+        dispatchNow(value, request);
+        return request.promise;
       }
-      return request.promise;
+
+      // While connecting (initial handshake or brief reconnect), wait briefly for `ready`
+      // instead of failing immediately with a transient disconnect error.
+      if (!ended && snapshot.status === 'connecting') {
+        const request = Promise.withResolvers<unknown>();
+        const entry: QueuedMessage = {
+          value,
+          request,
+          timer: setTimeout(() => {
+            const index = queued.indexOf(entry);
+            if (index !== -1) queued.splice(index, 1);
+            request.reject(new Error('WebSocket is not connected'));
+          }, CONNECT_SEND_TIMEOUT),
+        };
+        queued.push(entry);
+        return request.promise;
+      }
+
+      return Promise.reject(new Error('WebSocket is not connected'));
     },
     onMessage(listener) {
       listeners.add(listener);
+      if (hasInitial && !initialDelivered && !ended) {
+        initialDelivered = true;
+        deliverOne(listener, initialValue);
+      }
       return () => { listeners.delete(listener); };
     },
     close() {
@@ -161,25 +293,24 @@ export function createSocketConnection(path: string, query: Record<string, strin
       socket = undefined;
       current?.close();
       const error = new Error('WebSocket closed');
+      failQueued(error);
       ready.reject(error);
       failPending(error);
       listeners.clear();
       state('closed');
     },
   };
-  trackers.set(connection, () => trackRead(readVersion, snapshot, key));
+  registerSocketTracker(connection, () => trackRead(readVersion, snapshot, key));
 
-  if (getActiveEnvironment().mode.startsWith('server-') || typeof location === 'undefined') {
+  if (isServer || url === undefined) {
     connection.close();
     return connection;
   }
 
-  // Below the application's base, as every call to the server's own endpoints (`server-base.ts`).
-  const url = serverRequestURL(new URL(path, location.href));
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  for (const [name, value] of Object.entries(query)) {
-    if (value !== undefined) url.searchParams.set(name, value);
+  if (slot !== null) {
+    slot.scope.set(slot.key, { url: url.href, connection, isClosed: () => ended });
   }
+
   connect(url);
   return connection;
 }

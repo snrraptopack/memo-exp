@@ -159,7 +159,8 @@ export type DataPolicyComponent<TProps = object> = (
 
 export interface GroupProps {
   readonly suspend?: true;
-  readonly pending?: DataPolicyComponent;
+  /** Render function `() => <.../>` or a direct element/node shown while sources are loading. */
+  readonly pending?: DataPolicyComponent | object | string | number | boolean | null;
   readonly error?: DataPolicyComponent<ErrorPolicyComponentProps>;
   readonly children?: unknown;
 }

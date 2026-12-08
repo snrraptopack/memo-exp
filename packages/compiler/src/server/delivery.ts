@@ -298,21 +298,47 @@ interface DurableObjectsConfig {
 }
 
 /**
- * What a Worker app's Wrangler config needs added for the live host, given the config it has: its
- * binding and its migration, each only when missing. The CLI's `workerConfig` and the Vite
- * `cloudflare()` plugin, which merges into the app's own `wrangler.jsonc`, both use it, so an app
- * built either way runs its live readers in one place (`@auwla/server/live-cloudflare`).
+ * What a Worker app's Wrangler config needs added for the live host (and the WebSocket host when
+ * `options.webSockets` is true), given the config it has: each binding and migration only when
+ * missing. The CLI's `workerConfig` and the Vite `cloudflare()` plugin, which merges into the
+ * app's own `wrangler.jsonc`, both use it, so an app built either way runs its live readers and
+ * socket rooms in one place (`@auwla/server/live-cloudflare`, `@auwla/server/ws-cloudflare`).
  */
-export function liveHostConfig(config: DurableObjectsConfig): {
+export function liveHostConfig(
+  config: DurableObjectsConfig,
+  options: { readonly webSockets?: boolean } = {},
+): {
   durable_objects?: { bindings: { name: string; class_name: string }[] };
   migrations?: { tag: string; new_sqlite_classes: string[] }[];
 } {
-  const bound = (config.durable_objects?.bindings ?? []).some((binding) => binding.name === LIVE_BINDING);
-  const migrated = (config.migrations ?? []).some((migration) =>
-    [...migration.new_sqlite_classes ?? [], ...migration.new_classes ?? []].includes(LIVE_HOST));
+  const existingBindings = config.durable_objects?.bindings ?? [];
+  const existingClasses = new Set((config.migrations ?? []).flatMap((migration) => [
+    ...migration.new_sqlite_classes ?? [],
+    ...migration.new_classes ?? [],
+  ]));
+
+  const bindings: { name: string; class_name: string }[] = [];
+  const migrations: { tag: string; new_sqlite_classes: string[] }[] = [];
+
+  if (!existingBindings.some((binding) => binding.name === LIVE_BINDING)) {
+    bindings.push({ name: LIVE_BINDING, class_name: LIVE_HOST });
+  }
+  if (!existingClasses.has(LIVE_HOST)) {
+    migrations.push({ tag: 'auwla-live-v1', new_sqlite_classes: [LIVE_HOST] });
+  }
+
+  if (options.webSockets === true) {
+    if (!existingBindings.some((binding) => binding.name === SOCKET_BINDING)) {
+      bindings.push({ name: SOCKET_BINDING, class_name: SOCKET_HOST });
+    }
+    if (!existingClasses.has(SOCKET_HOST)) {
+      migrations.push({ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] });
+    }
+  }
+
   return {
-    ...(bound ? {} : { durable_objects: { bindings: [{ name: LIVE_BINDING, class_name: LIVE_HOST }] } }),
-    ...(migrated ? {} : { migrations: [{ tag: 'auwla-live-v1', new_sqlite_classes: [LIVE_HOST] }] }),
+    ...(bindings.length === 0 ? {} : { durable_objects: { bindings } }),
+    ...(migrations.length === 0 ? {} : { migrations }),
   };
 }
 

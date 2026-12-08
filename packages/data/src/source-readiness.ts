@@ -25,8 +25,13 @@ import type { ResolvedValue, ResourceSnapshot } from './types';
 import { claimCreatedSource, isSourceComputation } from './source-scope';
 
 export interface SourcePresentation {
-  readonly pending?: () => unknown;
+  readonly pending?: unknown;
   readonly error?: (props: { error: unknown; retry: () => Promise<unknown> }) => unknown;
+}
+
+/** Pending presentation accepts either a render function `() => <.../>` or a direct element/node. */
+export function resolvePendingPresentation(pending: unknown): unknown {
+  return typeof pending === 'function' ? (pending as () => unknown)() : pending;
 }
 
 export function mergeSourcePresentation(inherited: SourcePresentation = {}, local: SourcePresentation = {}): SourcePresentation {
@@ -539,7 +544,7 @@ export function presentSourceValue(value: unknown, policy: SourcePresentation = 
 
   const replacing = value.sources.length > 0 && value.sources.every((source) => replacements.has(source as object));
 
-  return createPresentationValue(() => policy.pending?.(), replacing);
+  return createPresentationValue(() => resolvePendingPresentation(policy.pending), replacing);
 }
 
 /** A selector can itself wait before it knows which branch exists. */

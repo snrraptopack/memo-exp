@@ -1,7 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, stat } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { LIVE_BINDING, LIVE_HOST } from '../server/delivery';
+import { dirname, relative, resolve } from 'node:path';
+import type { SourceLanguage } from '../core/parse/languages';
+import { LIVE_BINDING, LIVE_HOST, SOCKET_BINDING, SOCKET_HOST } from '../server/delivery';
+import { analyzeServerFunctions } from '../server/functions';
+import { isMiddlewareFile } from '../server/registry';
+import { isSourcePath } from './collect';
 import { SETUP_ERRORS } from './setup-errors';
 import { writeBuiltServer } from './start';
 
@@ -18,12 +22,72 @@ export interface CloudflareProjectConfig {
   };
 }
 
+export interface CloudflareProjectOptions {
+  /** Whether the application defines any `websocket` server functions. */
+  readonly webSockets?: boolean;
+}
+
 export function usesCloudflareBuildOutput(root: string): boolean {
   return existsSync(resolve(root, 'cloudflare.config.ts'));
 }
 
+/**
+ * Synchronously check whether the application's server functions define any `websocket` handler,
+ * so Cloudflare configuration hooks (which run before the async build starts) can bind and export
+ * `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`) only when the Worker script exports it.
+ */
+export function hasCloudflareWebSockets(
+  root: string,
+  serverFolder = 'server',
+  languages?: readonly SourceLanguage[],
+): boolean {
+  const functionsRoot = resolve(root, serverFolder, 'functions');
+  if (!existsSync(functionsRoot)) {
+    return false;
+  }
+
+  const normalizedFunctions = `${serverFolder.replaceAll('\\', '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '')}/functions`;
+  const stack = [functionsRoot];
+
+  while (stack.length > 0) {
+    const directory = stack.pop()!;
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(absolute);
+        continue;
+      }
+
+      const projectPath = `./${relative(root, absolute).replaceAll('\\', '/')}`;
+      if (!isSourcePath(projectPath, languages) || isMiddlewareFile(projectPath)) {
+        continue;
+      }
+
+      const source = readFileSync(absolute, 'utf8');
+      if (!/\bwebsocket\b/.test(source)) {
+        continue;
+      }
+
+      try {
+        const analyzed = analyzeServerFunctions(projectPath, source, normalizedFunctions, languages);
+        if (analyzed.functions.some((fn) => fn.method === 'WEBSOCKET')) {
+          return true;
+        }
+      } catch {
+        // Ignore transient syntax errors during config startup; the build reports them properly.
+      }
+    }
+  }
+
+  return false;
+}
+
 /** Add Auwla's bindings without changing application data, object classes or trigger configuration. */
-export function configureCloudflareProject(config: CloudflareProjectConfig, entry: string | undefined): {
+export function configureCloudflareProject(
+  config: CloudflareProjectConfig,
+  entry: string | undefined,
+  options: CloudflareProjectOptions = {},
+): {
   config: CloudflareProjectConfig;
   assetsBinding: string;
 } {
@@ -36,6 +100,16 @@ export function configureCloudflareProject(config: CloudflareProjectConfig, entr
   const assetsBinding = Object.keys(env).find(name => env[name]?.type === 'assets') ?? 'ASSETS';
   env[assetsBinding] ??= { type: 'assets' };
   env[LIVE_BINDING] ??= { type: 'durable-object', worker: worker.name, exportName: LIVE_HOST };
+  if (options.webSockets === true) {
+    env[SOCKET_BINDING] ??= { type: 'durable-object', worker: worker.name, exportName: SOCKET_HOST };
+  }
+
+  const exports: Record<string, unknown> = {
+    [LIVE_HOST]: { type: 'durable-object', storage: 'sqlite' },
+    ...(options.webSockets === true ? { [SOCKET_HOST]: { type: 'durable-object', storage: 'sqlite' } } : {}),
+    ...worker.exports,
+  };
+
   return {
     assetsBinding,
     config: {
@@ -46,7 +120,7 @@ export function configureCloudflareProject(config: CloudflareProjectConfig, entr
         compatibilityFlags: flags.includes('nodejs_compat') ? flags : [...flags, 'nodejs_compat'],
         assets: { ...worker.assets, runWorkerFirst: true, htmlHandling: 'none', notFoundHandling: 'none' },
         env,
-        exports: { [LIVE_HOST]: { type: 'durable-object', storage: 'sqlite' }, ...worker.exports },
+        exports,
       },
     },
   };

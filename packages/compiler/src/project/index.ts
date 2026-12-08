@@ -18,8 +18,8 @@ export type {
 } from './report';
 export { VERCEL_HANDLER, writeVercelOutput, type VercelOutputOptions } from './vercel';
 export { clearBuiltServer, readBuiltServer, runStartChild, startBuiltServer, writeBuiltServer, type BuiltServer } from './start';
-export { CLOUDFLARE_BUILD_OUTPUT, configureCloudflareProject, finishCloudflareBuild, usesCloudflareBuildOutput } from './cloudflare';
-export type { CloudflareProjectConfig } from './cloudflare';
+export { CLOUDFLARE_BUILD_OUTPUT, configureCloudflareProject, finishCloudflareBuild, hasCloudflareWebSockets, usesCloudflareBuildOutput } from './cloudflare';
+export type { CloudflareProjectConfig, CloudflareProjectOptions } from './cloudflare';
 export { COMPILER_DIAGNOSTIC_CODE, COMPILER_DIAGNOSTIC_SOURCE, diagnoseModules } from './diagnose';
 export type { CompilerDiagnostic } from './diagnose';
 export { isStylesheetPath } from './stylesheets';

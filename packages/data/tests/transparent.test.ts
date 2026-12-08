@@ -1,7 +1,9 @@
 import { waitFor, type FetchStub } from '../../../test-support/helpers';
 import { describe, expect, it, vi } from 'bun:test';
 import { createBuildScope } from '@auwla/runtime';
+import { createApplicationRuntime, runWithApplicationRuntime, setScheduler } from '@auwla/runtime/testing';
 import { ownSourceFrame } from '../src/source-scope';
+import { ownedSourceEffect } from '../src/source-effects';
 import {
   $fetch,
   $read,
@@ -719,5 +721,52 @@ describe('transparent resolved values', () => {
 
     server.clear();
     client.clear();
+  });
+
+  it('waits in ownedSourceEffect when a pending source is read indirectly, then runs once it commits', async () => {
+    let resolve!: (response: Response) => void;
+    const dataRuntime = createDataRuntime({
+      fetch: (() => new Promise<Response>(accept => {
+        resolve = accept;
+      })) as FetchStub,
+    });
+    const appRuntime = createApplicationRuntime('effect-indirect-source', {
+      mode: 'client-create',
+      document: {} as never,
+      effects: 'run',
+      refs: 'run',
+    });
+    const seen: string[] = [];
+
+    runWithApplicationRuntime(appRuntime, () => {
+      setScheduler(run => run());
+      runWithDataRuntime(dataRuntime, () => {
+        const resource = dataRuntime.$fetch<User>('/indirect');
+        const user = resource as unknown as ResolvedValue<User>;
+        const readUser = () => readResolvedValue(user);
+
+        // `readInputs` does not list `user` directly; the effect reaches it through `readUser()`.
+        ownedSourceEffect('indirect-effect', [() => {
+          seen.push(readUser().name);
+        }], () => [], 'owner-indirect');
+      });
+    });
+
+    expect(seen).toEqual([]);
+
+    resolve(json({ id: 1, name: 'Ada' }));
+    await waitFor(() => expect(seen).toEqual(['Ada']));
+
+    appRuntime.dispose();
+    dataRuntime.clear();
+  });
+
+  it('resolves Group pending presentation for both render functions and direct elements', async () => {
+    const { resolvePendingPresentation } = await import('../src/source-readiness');
+    const element = { kind: 'loading-node' };
+    expect(resolvePendingPresentation(() => element)).toBe(element);
+    expect(resolvePendingPresentation(element)).toBe(element);
+    expect(resolvePendingPresentation('Loading...')).toBe('Loading...');
+    expect(resolvePendingPresentation(undefined)).toBeUndefined();
   });
 });

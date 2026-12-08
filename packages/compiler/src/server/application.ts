@@ -148,12 +148,20 @@ export function createApplication(options: ApplicationOptions): Application {
   const serverOnlyFolders = [...new Set([root, functionsFolder].filter((folder) => folder !== null))];
 
   /** The server folder's functions and services, found again by each build. */
-  let generated: Generated = { modules: [], services: [], define: null, facades: new Map(), pages: [], texts: { client: new Map(), server: new Map() } };
+  let generated: Generated = {
+    modules: [],
+    services: [],
+    define: null,
+    facades: { client: new Map(), server: new Map() },
+    pages: [],
+    texts: { client: new Map(), server: new Map() },
+  };
 
   async function discover(): Promise<Generated> {
     const modules: DiscoveredFunctions[] = [];
     const services: ServerService[] = [];
-    const facades = new Map<string, string>();
+    const clientFacades = new Map<string, string>();
+    const serverFacades = new Map<string, string>();
     const pages: ModulePages[] = [];
     const pageContext = { host, languages, serverModule: (rest: string) => root === null ? Promise.resolve(false as const) : serverModule(root, rest, host, languages) };
     const folders = [...new Set([root, functionsFolder].filter((folder) => folder !== null))];
@@ -168,8 +176,11 @@ export function createApplication(options: ApplicationOptions): Application {
       const module = analyzeServerFunctions(path, text, functionsFolder, languages);
       modules.push({ path, module });
       if (!isMiddlewareFile(path) && module.functions.length > 0) {
+        const target = facadePath(functionsFolder, path, languages);
         // A dev server's build (`hot`) checks each call's arguments: JSON drops a file unannounced.
-        facades.set(facadePath(functionsFolder, path, languages), serverFunctionClient(module, undefined, { checkArguments: compile.hot === true, base: compile.base }));
+        clientFacades.set(target, serverFunctionClient(module, undefined, { checkArguments: compile.hot === true, base: compile.base, side: 'client' }));
+        // Server builds use snapshot-only streaming & closed socket stubs so browser SSE/WS code never enters Workers.
+        serverFacades.set(target, serverFunctionClient(module, undefined, { checkArguments: false, base: compile.base, side: 'server' }));
       }
       // Server pages (`page-build.ts`): only a module that returns markup or names `page`.
       const hasMarkup = module.functions.some((fn) => fn.page === true);
@@ -181,14 +192,14 @@ export function createApplication(options: ApplicationOptions): Application {
     checkServices(services);
     // The module whose `define` types every request (`config-declarations.ts`).
     const define = root === null ? false : await serverModule(root, 'define', host, languages);
-    return { modules, services, define: define === false ? null : define, facades, pages, texts: pageTexts(pages) };
+    return { modules, services, define: define === false ? null : define, facades: { client: clientFacades, server: serverFacades }, pages, texts: pageTexts(pages) };
   }
 
   /** `#server-functions`: each module's functions, re-exported from its facade. */
   function barrel(): string {
     const facades = generated.modules
       .map((entry) => ({ ...entry, path: facadePath(functionsFolder ?? '', entry.path, languages) }))
-      .filter((entry) => generated.facades.has(entry.path));
+      .filter((entry) => generated.facades.client.has(entry.path));
     return serverFunctionBarrel(GENERATED.barrel, facades);
   }
 
@@ -202,7 +213,7 @@ export function createApplication(options: ApplicationOptions): Application {
 
     return {
       readFile(path) {
-        const facade = generated.facades.get(path);
+        const facade = generated.facades[side].get(path);
         if (facade !== undefined) return facade;
         // Server pages: the page modules, the browser's table, and the server's copy of a handler.
         const page = generated.texts[side].get(path);
@@ -350,7 +361,7 @@ export function createApplication(options: ApplicationOptions): Application {
     // A generated module changes with the folder it comes from.
     const folders = [root, functionsFolder].filter((folder) => folder !== null);
     const touchesServer = paths.some((path) => folders.some((folder) => normalizeProjectPath(path).startsWith(`${folder}/`)));
-    const generatedPaths = touchesServer ? [GENERATED.barrel, GENERATED.registry, ...generated.facades.keys(), ...discovered.facades.keys()] : [];
+    const generatedPaths = touchesServer ? [GENERATED.barrel, GENERATED.registry, ...generated.facades.client.keys(), ...discovered.facades.client.keys()] : [];
     if (touchesServer) {
       generatedPaths.push(GENERATED.server);
       if (server?.runtime === 'cloudflare' && serverEntry !== undefined) {
@@ -465,8 +476,8 @@ interface Generated {
   readonly services: readonly ServerService[];
   /** The server folder's `define` module, or null without one. */
   readonly define: string | null;
-  /** Facade text by its project path. */
-  readonly facades: ReadonlyMap<string, string>;
+  /** Facade text by its project path, split by build side so server builds omit browser SSE/WS transports. */
+  readonly facades: { readonly client: ReadonlyMap<string, string>; readonly server: ReadonlyMap<string, string> };
   readonly pages: readonly ModulePages[];
   /** The server pages' generated texts each build reads, by project path (`page-build.ts`). */
   readonly texts: { readonly client: ReadonlyMap<string, string>; readonly server: ReadonlyMap<string, string> };

@@ -121,7 +121,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   const watches = watched !== null && (watched.imports.length > 0 || watched.globals.length > 0);
   // Where values cross to and from foreign code (`foreign-crossings.ts`).
   const crossings = watched === null ? [] : planForeignCrossings(module, observedCalls(plan));
-  const usesRuntime = hasRenderWork || guardsWrites || snapshots || plan.globals.accesses.length > 0 || plan.globals.codeFromText
+  const hotMounts = options.hot === true && options.routedEnvironment !== 'server' && topLevelMounts(module).length > 0;
+  const usesRuntime = hasRenderWork || guardsWrites || snapshots || hotMounts
+    || plan.refs.length > 0
+    || plan.globals.accesses.length > 0 || plan.globals.codeFromText
     || watches || crossings.length > 0;
   if (!usesRuntime && !readsImportedState(plan)) {
     return copy(module.program);
@@ -152,8 +155,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   if (snapshots) emitSnapshots(module, runtime, lifecycle);
   // An id unique to the component instance (`features/ids/instance-id.ts`).
   emitInstanceIds(module, runtime, (component) => names.of(component, '_id'), lifecycle);
-  const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState);
-  if (shared.usesNamespaceReceiver && !usesRuntime) {
+  const shared = emitShared(plan, names, runtime, lifecycle, plan.sourceFlow === undefined ? undefined : data, serverState, plan.serverOnly === true && !hasRenderWork);
+  if (shared.usesRuntime && !usesRuntime) {
     hoisted.unshift(statement(`import * as $$runtime from ${runtimePath};`, { runtime }));
   }
   const sourceFlow = emitSourceFlow(plan, names, runtime, data, shared.replacements);

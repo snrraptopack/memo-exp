@@ -549,4 +549,47 @@ export const saveUser = define.function({ async post({ services }, name) { retur
     expect(broken.build.client.modules).toEqual(good.client.modules);
     expect(broken.build.server?.modules).toEqual(good.server?.modules);
   });
+
+  it('emit lightweight snapshot/stub facades on the server so browser SSE/WS transports stay out of server bundles', async () => {
+    const files = {
+      ...FILES,
+      './server/functions/realtime.ts': `
+import { define } from '@auwla/server';
+export const feed = define.function({
+  live: () => ['feed'],
+  async get() { return [{ id: '1' }]; },
+});
+export const joinRoom = define.function({
+  live: (_ctx, roomId: string) => ['room', roomId],
+  async websocket(_ctx, roomId: string) {
+    return {
+      initial: () => ({ roomId }),
+      receive: () => ({ ok: true }),
+    };
+  },
+});
+`,
+      './src/App.tsx': `
+import { feed, joinRoom } from '#server-functions';
+export function App() {
+  const items = feed();
+  const room = joinRoom('main');
+  return <main onClick={() => room.close()}>{items.length}</main>;
+}
+`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(build.client.ok).toBe(true);
+    expect(build.server?.ok).toBe(true);
+    if (!build.client.ok || !build.server?.ok) return;
+
+    const clientFacade = build.client.output['./.auwla/functions/realtime.ts']!;
+    const serverFacade = build.server.output['./.auwla/functions/realtime.ts']!;
+    expect(clientFacade).toContain('createStreamingSource');
+    expect(clientFacade).toContain('createSocketConnection');
+    expect(serverFacade).toContain('createServerStreamingSource');
+    expect(serverFacade).toContain('createServerSocketConnection');
+    expect(serverFacade).not.toContain('createStreamingSource');
+    expect(serverFacade).not.toContain('createSocketConnection');
+  });
 });

@@ -149,4 +149,187 @@ describe('createDefine', () => {
     other.get('/database', ({ services }) => services.database);
     expect(await (await other.fetch(request())).json()).toEqual({ generation: 3 });
   });
+
+  it('replaces a service and invalidates dependents during development HMR', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      interface Services {
+        database: { version: number };
+        chatDb: { fromDb: number };
+        metrics: { id: number };
+      }
+      const define = createDefine<Record<string, never>, unknown, Services>();
+      let metricsCreations = 0;
+      const database = define.service('database', () => ({ version: 1 }));
+      define.service('chatDb', {
+        dependencies: { database },
+        create: ({ database }) => ({ fromDb: database.version }),
+      });
+      define.service('metrics', () => ({ id: ++metricsCreations }));
+
+      const app = serve({ define });
+      app.get('/state', ({ services }) => ({
+        database: services.database.version,
+        chatDb: services.chatDb.fromDb,
+        metrics: services.metrics.id,
+      }));
+
+      await expect((await app.fetch(new Request('https://app.test/state'))).json())
+        .resolves.toEqual({ database: 1, chatDb: 1, metrics: 1 });
+
+      // Simulate Vite SSR HMR re-evaluating server/services/database.ts.
+      define.service('database', () => ({ version: 2 }));
+
+      await expect((await app.fetch(new Request('https://app.test/state'))).json())
+        .resolves.toEqual({ database: 2, chatDb: 2, metrics: 1 });
+      expect(metricsCreations).toBe(1);
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
+  it('still rejects duplicate service registration outside development', () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const define = createDefine();
+      define.service('database', () => ({ ok: true }));
+      expect(() => define.service('database', () => ({ ok: false })))
+        .toThrow("service 'database' is already defined");
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
+  it('logs an actionable error when a Cloudflare WebSocket binding is missing', async () => {
+    const { forwardCloudflareSocket } = await import('../src/websocket/ws-cloudflare');
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await forwardCloudflareSocket(
+        new Request('https://app.test/_fn/chat/joinRoom'),
+        {},
+        'AUWLA_WEBSOCKETS',
+      );
+      expect(response.status).toBe(503);
+      expect(await response.text()).toContain("Missing WebSocket Durable Object binding 'AUWLA_WEBSOCKETS'");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0]?.[0])).toContain('AUWLA_WEBSOCKETS');
+      expect(String(spy.mock.calls[0]?.[0])).toContain('/_fn/chat/joinRoom');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('decodes File and Blob arguments from multipart server-function calls for both positional and schema handlers', async () => {
+    const { serverFunctionRequest } = await import('@auwla/data/internal');
+    const { createServerFunctionRoutes } = await import('../src/server-function-routes');
+    const { integrateApplication } = await import('../src/integration');
+
+    const define = createDefine();
+    const uploadVoice = define.function({
+      async post(_context, roomId: string, durationMs: number, clip: Blob) {
+        return {
+          roomId,
+          durationMs,
+          text: await clip.text(),
+          type: clip.type,
+        };
+      },
+    });
+    const schema: StandardSchemaV1<{ caption: string; files: File[] }, { caption: string; files: File[] }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate(value) {
+          const v = value as { caption?: unknown; files?: unknown };
+          if (typeof v?.caption !== 'string' || !Array.isArray(v.files) || !v.files.every(f => f instanceof Blob)) {
+            return { issues: [{ message: 'Invalid files payload' }] };
+          }
+          return { value: v as { caption: string; files: File[] } };
+        },
+      },
+    };
+    const sendAttachments = define.function({
+      input: schema,
+      async post(_context, input) {
+        return {
+          caption: input.caption,
+          files: await Promise.all(input.files.map(async file => ({
+            name: file.name,
+            body: await file.text(),
+          }))),
+        };
+      },
+    });
+
+    const app = integrateApplication(serve({ define }), {
+      routes: createServerFunctionRoutes([
+        {
+          id: 'media:uploadVoice',
+          path: '/_fn/media/uploadVoice',
+          method: 'POST',
+          parameters: [
+            { name: 'roomId', optional: false },
+            { name: 'durationMs', optional: false },
+            { name: 'clip', optional: false },
+          ],
+          handler: uploadVoice.handler as never,
+        },
+        {
+          id: 'media:sendAttachments',
+          path: '/_fn/media/sendAttachments',
+          method: 'POST',
+          schemaInput: true,
+          input: schema,
+          parameters: [{ name: 'input', optional: false }],
+          handler: sendAttachments.handler as never,
+        },
+      ]),
+    });
+
+    const clip = new Blob(['voice-bytes'], { type: 'audio/webm' });
+    const voiceInit = serverFunctionRequest('POST', { roomId: 'r1', durationMs: 2500, clip });
+    const voiceResponse = await app.fetch(new Request('https://app.test/_fn/media/uploadVoice', {
+      method: voiceInit.method,
+      headers: { ...voiceInit.headers, origin: 'https://app.test' },
+      body: voiceInit.body as BodyInit,
+    }));
+    expect(voiceResponse.status).toBe(200);
+    await expect(voiceResponse.json()).resolves.toEqual({
+      roomId: 'r1',
+      durationMs: 2500,
+      text: 'voice-bytes',
+      type: 'audio/webm',
+    });
+
+    const fileA = new File(['hello'], 'a.txt', { type: 'text/plain' });
+    const fileB = new File(['world'], 'b.txt', { type: 'text/plain' });
+    const attachInit = serverFunctionRequest('POST', { caption: 'Two files', files: [fileA, fileB] }, true);
+    const attachResponse = await app.fetch(new Request('https://app.test/_fn/media/sendAttachments', {
+      method: attachInit.method,
+      headers: { ...attachInit.headers, origin: 'https://app.test' },
+      body: attachInit.body as BodyInit,
+    }));
+    expect(attachResponse.status).toBe(200);
+    await expect(attachResponse.json()).resolves.toEqual({
+      caption: 'Two files',
+      files: [
+        { name: 'a.txt', body: 'hello' },
+        { name: 'b.txt', body: 'world' },
+      ],
+    });
+
+    // Missing binary part returns 400.
+    const broken = new FormData();
+    broken.append('__aw_json', JSON.stringify({ roomId: 'r1', durationMs: 1, clip: { __aw_f: 0 } }));
+    const brokenResponse = await app.fetch(new Request('https://app.test/_fn/media/uploadVoice', {
+      method: 'POST',
+      headers: { 'x-aw-multipart': '1', origin: 'https://app.test' },
+      body: broken,
+    }));
+    expect(brokenResponse.status).toBe(400);
+  });
 });

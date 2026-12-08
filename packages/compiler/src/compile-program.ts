@@ -14,6 +14,7 @@ import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
 import { printJavaScript, printWithSourceMap } from './core/emit/print';
+import { verifyEmittedBindings } from './core/emit/verify';
 import type { SourceMap } from './core/emit/source-map';
 import type { Resolved } from './core/resolve';
 import { analyzeFrontend } from './analysis/frontend';
@@ -193,6 +194,9 @@ function compileAnalyzed(
       // A companion output (`./App.aw.tsx`) has no plan: it defines no components.
       addHotRuntime(emitted.tree, hot.get(path) ?? NO_COMPONENTS, options.hotRuntimePath);
     }
+    // Catch any unbound compiler-generated identifier (`_MD`, `_data`, `_read_*`, …) at build
+    // time rather than letting a miscompile fail at run time far from its source module.
+    verifyEmittedBindings(emitted.tree, module.module, path);
     if (maps === undefined) {
       output[path] = printJavaScript(emitted.tree, module.path, module.module.source);
       continue;

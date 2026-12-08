@@ -38,6 +38,112 @@ type CallNode = Extract<Node, { type: 'CallExpression' | 'NewExpression' }>;
 
 const FUNCTION_TYPES = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'] as const;
 
+/**
+ * Unshadowed ECMAScript and Web platform globals that are never Auwla `FetchResource` handles or
+ * `WaitingSourceInputs` markers. Excluding them keeps `Date.now()`, `Math.max(...)`, `JSON.*`,
+ * `console.*`, etc. from emitting redundant `readSourceValue(Date)` wrappers when `#unknown` is true.
+ */
+const BUILTIN_GLOBALS = new Set([
+  'undefined', 'NaN', 'Infinity',
+  'Date', 'Math', 'JSON', 'Object', 'Array', 'Number', 'String', 'Boolean', 'BigInt', 'Symbol',
+  'Promise', 'Map', 'Set', 'WeakMap', 'WeakSet', 'RegExp', 'Intl', 'Reflect', 'Proxy',
+  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'URIError', 'ReferenceError', 'EvalError',
+  'Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array', 'ArrayBuffer', 'DataView',
+  'URL', 'URLSearchParams', 'Headers', 'Request', 'Response', 'FormData', 'Blob', 'File', 'FileReader',
+  'AbortController', 'AbortSignal', 'TextEncoder', 'TextDecoder', 'ReadableStream', 'WritableStream', 'TransformStream',
+  'console', 'crypto', 'performance', 'navigator', 'location', 'history', 'document', 'window', 'globalThis',
+  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'queueMicrotask',
+  'fetch', 'structuredClone', 'atob', 'btoa', 'encodeURI', 'decodeURI', 'encodeURIComponent', 'decodeURIComponent',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite',
+]);
+
+/** Unshadowed global calls that never return a source handle or run a callback synchronously. */
+const QUIET_GLOBAL_CALLS = new Set([
+  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'queueMicrotask',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURI', 'decodeURI', 'encodeURIComponent', 'decodeURIComponent',
+  'atob', 'btoa',
+]);
+
+/** Unshadowed static method namespaces whose calls never return a source handle. */
+const QUIET_STATIC_NAMESPACES = new Set(['Math', 'Date', 'console']);
+
+/** Unshadowed constructors whose zero-argument `new C()` neither returns a source handle nor invokes user hooks. */
+const QUIET_CONSTRUCTORS = new Set([
+  'Map', 'Set', 'WeakMap', 'WeakSet', 'Date', 'FormData', 'AbortController',
+  'Headers', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'Error', 'TypeError', 'RangeError',
+]);
+
+/** Zero-argument static calls that neither return a source handle nor coerce any argument. */
+const QUIET_ZERO_ARG_STATIC: Readonly<Record<string, ReadonlySet<string>>> = {
+  Date: new Set(['now']),
+  Math: new Set(['random']),
+  performance: new Set(['now']),
+  crypto: new Set(['randomUUID']),
+};
+
+function isPrimitiveOrFunction(node: Node): boolean {
+  const inner = unwrap(node as Expression);
+  return is.Literal(inner) || is.Function(inner) || (is.Identifier(inner) && inner.name === 'undefined');
+}
+
+/** Whether `call` can never return a source handle or `WaitingSourceInputs` marker. */
+function isNonSourceBuiltinCall(module: Module, call: CallNode): boolean {
+  const callee = unwrap(call.callee as Expression);
+  if (is.NewExpression(call)) {
+    return is.Identifier(callee) && module.referenceOf(callee)?.binding == null && QUIET_CONSTRUCTORS.has(callee.name);
+  }
+  if (is.Identifier(callee)) {
+    return module.referenceOf(callee)?.binding == null && QUIET_GLOBAL_CALLS.has(callee.name);
+  }
+  if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.object)) {
+    if (module.referenceOf(callee.object)?.binding != null) return false;
+    if (QUIET_STATIC_NAMESPACES.has(callee.object.name)) return true;
+    const methods = QUIET_ZERO_ARG_STATIC[callee.object.name];
+    return methods !== undefined && is.Identifier(callee.property) && methods.has(callee.property.name);
+  }
+  return false;
+}
+
+/**
+ * Whether `call` can never synchronously invoke an escaped waiting function (via callbacks,
+ * iterators, getters, or `valueOf`/`toString` coercion) when `#unknownWaits` is true.
+ */
+function isQuietBuiltinCall(module: Module, call: CallNode): boolean {
+  const callee = unwrap(call.callee as Expression);
+  if (is.NewExpression(call)) {
+    return is.Identifier(callee) && module.referenceOf(callee)?.binding == null
+      && QUIET_CONSTRUCTORS.has(callee.name) && call.arguments.length === 0;
+  }
+  if (is.Identifier(callee)) {
+    if (module.referenceOf(callee)?.binding != null || !QUIET_GLOBAL_CALLS.has(callee.name)) {
+      return false;
+    }
+    return call.arguments.every((argument) => !is.SpreadElement(argument) && isPrimitiveOrFunction(argument));
+  }
+  if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.object) && is.Identifier(callee.property)) {
+    if (module.referenceOf(callee.object)?.binding != null) return false;
+    const zeroArg = QUIET_ZERO_ARG_STATIC[callee.object.name];
+    if (zeroArg !== undefined && zeroArg.has(callee.property.name) && call.arguments.length === 0) {
+      return true;
+    }
+    if (QUIET_STATIC_NAMESPACES.has(callee.object.name)) {
+      return call.arguments.every((argument) => !is.SpreadElement(argument) && isPrimitiveOrFunction(argument));
+    }
+  }
+  return false;
+}
+
+/** Static property read on an unshadowed built-in namespace (`Date.now`, `Math.PI`, `import.meta.env`). */
+function isQuietStaticMember(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): boolean {
+  if (fromImportMeta(member)) {
+    return true;
+  }
+  if (member.computed || !is.Identifier(member.object) || module.referenceOf(member.object)?.binding != null) {
+    return false;
+  }
+  return QUIET_STATIC_NAMESPACES.has(member.object.name) || member.object.name in QUIET_ZERO_ARG_STATIC;
+}
+
 /** `import.meta.…`: a property chain read from the module's own `import.meta`. */
 function fromImportMeta(member: Node): boolean {
   let object: Node = member;
@@ -690,7 +796,7 @@ export class SourceReach {
       const binding = module.referenceOf(value)?.binding ?? null;
 
       if (binding === null) {
-        return value.name !== 'undefined' && value.name !== 'NaN' && value.name !== 'Infinity' && this.#unknown;
+        return !BUILTIN_GLOBALS.has(value.name) && this.#unknown;
       }
 
       return this.#held.has(binding);
@@ -754,7 +860,7 @@ export class SourceReach {
       return false;
     }
 
-    if (frameworkImport(module, call.callee)) {
+    if (frameworkImport(module, call.callee) || isNonSourceBuiltinCall(module, call)) {
       return false;
     }
 
@@ -779,6 +885,10 @@ export class SourceReach {
     const object = unwrap(member.object as Expression);
     const binding = is.Identifier(object) ? module.referenceOf(object)?.binding ?? null : null;
     const key = !member.computed && is.Identifier(member.property) ? member.property.name : null;
+
+    if (binding === null && is.Identifier(object) && QUIET_STATIC_NAMESPACES.has(object.name)) {
+      return false;
+    }
 
     if (binding !== null) {
       const namespace = namespaceModule(binding);
@@ -866,7 +976,8 @@ export class SourceReach {
       }
 
       // Getters, coercion and iteration can also run an escaped function.
-      if (this.#unknownWaits && (is.MemberExpression(node) || is.TaggedTemplateExpression(node)
+      if (this.#unknownWaits && ((is.MemberExpression(node) && !isQuietStaticMember(module, node))
+        || is.TaggedTemplateExpression(node)
         || is.SpreadElement(node) || is.ForOfStatement(node) || is.ForInStatement(node)
         || (is.BinaryExpression(node) && !['===', '!==', 'in', 'instanceof'].includes(node.operator))
         || (is.TemplateLiteral(node) && node.expressions.length > 0))) {
@@ -878,10 +989,11 @@ export class SourceReach {
     return found;
   }
 
-  /** Framework calls never run an escaped function synchronously. */
+  /** Framework and quiet built-in calls never run an escaped function synchronously. */
   #quiet(module: Module, call: CallNode): boolean {
     return (is.CallExpression(call) && (dataExport(module, call.callee) !== null || lifecycleKind(module, call) !== null))
-      || frameworkImport(module, call.callee) || frameworkValueCall(module, call) || internalSourceCall(module, call.callee);
+      || frameworkImport(module, call.callee) || frameworkValueCall(module, call) || internalSourceCall(module, call.callee)
+      || isQuietBuiltinCall(module, call);
   }
 
   // ---- Unknown code ----

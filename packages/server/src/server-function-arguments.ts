@@ -7,6 +7,14 @@
  */
 import type { StandardSchemaV1 } from '@auwla/data';
 import type { ServerFunctionRouteParameter } from './http-router';
+import { BodyTooLargeError } from './request-body';
+
+const MULTIPART_HEADER = 'x-aw-multipart';
+const MULTIPART_JSON_FIELD = '__aw_json';
+const MULTIPART_FILE_PREFIX = '__aw_f_';
+const MULTIPART_FILE_MARKER = '__aw_f';
+const MULTIPART_TYPE_MARKER = '__aw_t';
+const MAX_MULTIPART_DEPTH = 32;
 
 /** Input the client sent wrong: answered with a 400 (`serverFunctionError`). */
 export class ServerFunctionInputError extends Error {}
@@ -166,4 +174,89 @@ export async function bodySchemaInput(request: Request): Promise<unknown> {
   } catch {
     return serverFunctionInputError('Request body must be valid JSON');
   }
+}
+
+/** Whether `request` carries an Auwla multipart server-function envelope (`File`/`Blob` arguments). */
+export function isMultipartServerFunction(request: Request): boolean {
+  if (request.headers.get(MULTIPART_HEADER) !== '1') {
+    return false;
+  }
+  const type = request.headers.get('content-type')?.toLowerCase() ?? '';
+  return type.includes('multipart/form-data');
+}
+
+/**
+ * Decode an Auwla multipart server-function envelope: `__aw_json` holds the JSON tree with
+ * `{ __aw_f: index }` placeholders, each rehydrated from `__aw_f_<index>` as a `File`/`Blob`.
+ */
+export async function multipartPayload(request: Request): Promise<unknown> {
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) throw error;
+    return serverFunctionInputError('Request body must be valid multipart form data');
+  }
+
+  const raw = form.get(MULTIPART_JSON_FIELD);
+  if (typeof raw !== 'string') {
+    return serverFunctionInputError('Multipart server function payload is missing');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return serverFunctionInputError('Multipart server function payload must be valid JSON');
+  }
+
+  return rehydrateMultipartValue(parsed, form, 0);
+}
+
+/** Decode positional arguments from an Auwla multipart server-function envelope. */
+export async function multipartArguments(
+  request: Request,
+  parameters: readonly ServerFunctionRouteParameter[],
+): Promise<unknown[]> {
+  return namedArguments(await multipartPayload(request), parameters);
+}
+
+function rehydrateMultipartValue(value: unknown, form: FormData, depth: number): unknown {
+  if (depth > MAX_MULTIPART_DEPTH) {
+    return serverFunctionInputError('Multipart server function payload is too deeply nested');
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => rehydrateMultipartValue(item, form, depth + 1));
+  }
+
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  const isMarker = (keys.length === 1 && keys[0] === MULTIPART_FILE_MARKER)
+    || (keys.length === 2 && Object.hasOwn(record, MULTIPART_FILE_MARKER) && Object.hasOwn(record, MULTIPART_TYPE_MARKER));
+  if (isMarker) {
+    const index = record[MULTIPART_FILE_MARKER];
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+      return serverFunctionInputError('Invalid file reference in multipart server function payload');
+    }
+    const part = form.get(`${MULTIPART_FILE_PREFIX}${index}`);
+    if (part === null || typeof part === 'string') {
+      return serverFunctionInputError(`Missing file part '${MULTIPART_FILE_PREFIX}${index}'`);
+    }
+    const declaredType = record[MULTIPART_TYPE_MARKER];
+    if (typeof declaredType === 'string' && declaredType !== '' && part.type === '') {
+      return typeof File !== 'undefined' && part instanceof File
+        ? new File([part], part.name, { type: declaredType, lastModified: part.lastModified })
+        : new Blob([part], { type: declaredType });
+    }
+    return part;
+  }
+
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    out[key] = rehydrateMultipartValue(record[key], form, depth + 1);
+  }
+  return out;
 }

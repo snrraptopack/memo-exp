@@ -279,9 +279,12 @@ and its assets to `.cloudflare/output/v1/`. `cf deploy --prebuilt` uploads that 
 `auwla dev` runs the Worker locally with your bindings, and `auwla start` previews
 the last successful build.
 
-**Live data across Workers.** Auwla adds the `AUWLA_LIVE` Durable Object binding and its
-SQLite class declaration when it builds the Worker. See
-[Cloudflare Workers](./server-instances.md#cloudflare-workers) in Several server instances.
+**Live data and WebSockets across Workers.** Auwla adds the `AUWLA_LIVE` Durable Object
+binding and its SQLite class declaration when it builds the Worker, and automatically adds
+`AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`) whenever the app defines any `websocket` server
+function. See [Cloudflare Workers](./server-instances.md#cloudflare-workers) in Several server
+instances, and [Full-stack Cloudflare Workers](./cloudflare.md) for an end-to-end D1, R2, KV,
+and WebSocket recipe.
 
 Your Worker's bindings, like KV namespaces and D1 databases, are on
 `context.platform.env` in server functions and middleware:

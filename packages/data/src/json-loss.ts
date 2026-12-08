@@ -15,7 +15,12 @@ export interface JsonLoss {
 const MAX_VISITS = 10_000;
 const MAX_DEPTH = 32;
 
-export function jsonLoss(value: unknown, root = 'result'): JsonLoss | undefined {
+export interface JsonLossOptions {
+  /** Allow `Blob` / `File` values (carried automatically via multipart on mutation server functions). */
+  readonly allowFiles?: boolean;
+}
+
+export function jsonLoss(value: unknown, root = 'result', options?: JsonLossOptions): JsonLoss | undefined {
   let visits = 0;
   const seen = new Set<object>();
   const visit = (current: unknown, path: string, depth: number): JsonLoss | undefined => {
@@ -28,7 +33,9 @@ export function jsonLoss(value: unknown, root = 'result'): JsonLoss | undefined 
     if (current instanceof Map) return { path, kind: 'a Map', instead: 'an object or an array of pairs (`Object.fromEntries(map)`)' };
     if (current instanceof Set) return { path, kind: 'a Set', instead: 'an array (`[...set]`)' };
     if (current instanceof WeakMap || current instanceof WeakSet) return { path, kind: 'a WeakMap or WeakSet', instead: 'an object or an array' };
-    if (typeof Blob !== 'undefined' && current instanceof Blob) return { path, kind: 'a file', instead: 'a link to it, or its text' };
+    if (typeof Blob !== 'undefined' && current instanceof Blob) {
+      return options?.allowFiles === true ? undefined : { path, kind: 'a file', instead: 'a link to it, or its text' };
+    }
     if (Array.isArray(current)) {
       for (let index = 0; index < current.length; index++) {
         const found = visit(current[index], `${path}[${index}]`, depth + 1);
