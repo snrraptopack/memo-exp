@@ -247,7 +247,11 @@ export interface ServiceDescriptor<
   ) => TValue | Promise<TValue>;
 }
 
-const SERVER_DEFINITION = Symbol('auwla.server-definition');
+/**
+ * Shared via `Symbol.for` so a dev-server reload or Vite SSR optimizer re-evaluation of
+ * `@auwla/server` still recognizes a `define` object created by an earlier module instance.
+ */
+const SERVER_DEFINITION: unique symbol = Symbol.for('auwla.server-definition') as never;
 
 interface ServerDefinitionRuntime {
   readonly services: Map<string, ServiceDefinition>;

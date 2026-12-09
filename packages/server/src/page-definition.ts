@@ -2,8 +2,8 @@ import { createPropsCell, valueComponent, type PageContent } from '@auwla/runtim
 import type { ServerComponent } from './root-id';
 import { projectPageInputs } from './page-inputs';
 
-const PAGE = /* @__PURE__ */ Symbol('auwla:server-page');
-const PROGRESSIVE_PAGE = Symbol('auwla:page-render');
+const PAGE: unique symbol = /* @__PURE__ */ (Symbol.for('auwla:server-page') as never);
+const PROGRESSIVE_PAGE: unique symbol = /* @__PURE__ */ (Symbol.for('auwla:page-render') as never);
 /** Internal renderer iteration, never an authored generator function. */
 export interface ServerPageUpdates extends AsyncIterable<PageContent> { readonly [PROGRESSIVE_PAGE]: true; cancel(): void }
 export function pageUpdates(iterate: () => AsyncGenerator<PageContent>, cancel: () => void): ServerPageUpdates {
