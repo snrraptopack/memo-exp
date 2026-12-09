@@ -475,6 +475,8 @@ export function cloudflareLiveHost(
     #bindingName: string | undefined;
     #activeStreams = 0;
     #registered = false;
+    /** Serializes register/unregister RPCs so a reconnect during an in-flight unregister always re-registers. */
+    #lifecycle: Promise<void> = Promise.resolve();
     #activeHosts: Set<string> | undefined;
 
     constructor(state: unknown, env: unknown) {
@@ -492,34 +494,47 @@ export function cloudflareLiveHost(
       }
     }
 
+    #isIdle(closingSocket?: WebSocket): boolean {
+      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return false;
+      if (typeof this.#state.getWebSockets === 'function') {
+        const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
+        if (remaining.length > 0) return false;
+      }
+      return true;
+    }
+
+    #enqueueLifecycle(step: () => Promise<void>): Promise<void> {
+      const next = this.#lifecycle.then(step, step);
+      this.#lifecycle = next.catch(() => {});
+      return next;
+    }
+
     async #ensureRegistered(): Promise<void> {
       if (typeof this.#hostName !== 'string' || !this.#hostName.startsWith('p:')) return;
-      if (this.#registered || this.#coordinatorName === undefined || this.#bindingName === undefined) return;
-      const coordinator = namespaceOf(this.#platform.env, this.#bindingName)?.getByName(this.#coordinatorName);
-      if (typeof coordinator?.registerHost !== 'function') return;
-      this.#registered = true;
+      if (this.#coordinatorName === undefined || this.#bindingName === undefined) return;
       const meta: HostRegistrationMeta = {
         hostName: this.#hostName,
         coordinatorName: this.#coordinatorName,
         bindingName: this.#bindingName,
       };
-      const persisted = typeof this.#state.storage?.put === 'function'
-        ? Promise.resolve(this.#state.storage.put(HOST_META_STORAGE_KEY, meta)).catch(() => {})
-        : Promise.resolve();
-      await Promise.all([
-        persisted,
-        Promise.resolve(coordinator.registerHost(this.#hostName)).catch(() => {
+      await this.#enqueueLifecycle(async () => {
+        if (this.#registered || this.#isIdle()) return;
+        const coordinator = namespaceOf(this.#platform.env, meta.bindingName)?.getByName(meta.coordinatorName);
+        if (typeof coordinator?.registerHost !== 'function') return;
+        const persisted = typeof this.#state.storage?.put === 'function'
+          ? Promise.resolve(this.#state.storage.put(HOST_META_STORAGE_KEY, meta)).catch(() => {})
+          : Promise.resolve();
+        try {
+          await Promise.all([persisted, Promise.resolve(coordinator.registerHost(meta.hostName))]);
+          this.#registered = true;
+        } catch {
           this.#registered = false;
-        }),
-      ]);
+        }
+      });
     }
 
     async #unregisterWithMeta(meta: HostRegistrationMeta, closingSocket?: WebSocket): Promise<void> {
-      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
-      if (typeof this.#state.getWebSockets === 'function') {
-        const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
-        if (remaining.length > 0) return;
-      }
+      if (!this.#isIdle(closingSocket)) return;
       const coordinator = namespaceOf(this.#platform.env, meta.bindingName)?.getByName(meta.coordinatorName);
       if (typeof coordinator?.unregisterHost !== 'function') return;
       try {
@@ -528,19 +543,19 @@ export function cloudflareLiveHost(
         // Keep persisted metadata and `#registered` intact so the next idle `publish()` retries.
         return;
       }
-      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
       this.#registered = false;
+      if (!this.#isIdle(closingSocket)) {
+        // A new reader connected while `unregisterHost` was in flight: keep persisted metadata so
+        // the queued `#ensureRegistered()` (or an immediate fallback) restores registration cleanly.
+        return;
+      }
       if (typeof this.#state.storage?.delete === 'function') {
         await Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {});
       }
     }
 
     #maybeUnregister(closingSocket?: WebSocket, force = false): void {
-      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
-      if (typeof this.#state.getWebSockets === 'function') {
-        const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
-        if (remaining.length > 0) return;
-      }
+      if (!this.#isIdle(closingSocket)) return;
 
       const inlineMeta: HostRegistrationMeta | undefined =
         typeof this.#hostName === 'string' && this.#hostName.startsWith('p:')
@@ -550,8 +565,10 @@ export function cloudflareLiveHost(
 
       // Fast path when in-memory metadata or socket attachment is available.
       if (inlineMeta !== undefined) {
-        if (!force && !this.#registered && typeof this.#hostName === 'string') return;
-        const work = this.#unregisterWithMeta(inlineMeta, closingSocket);
+        const work = this.#enqueueLifecycle(async () => {
+          if (!force && !this.#registered && typeof this.#hostName === 'string') return;
+          await this.#unregisterWithMeta(inlineMeta, closingSocket);
+        });
         this.#state.waitUntil?.(work);
         return;
       }
@@ -559,13 +576,13 @@ export function cloudflareLiveHost(
       // Woke from hibernation on a fresh DO instance with empty in-memory fields: recover
       // registration metadata from Durable Object storage before unregistering.
       if (typeof this.#state.storage?.get !== 'function') return;
-      const work = Promise.resolve(this.#state.storage.get<HostRegistrationMeta>(HOST_META_STORAGE_KEY))
-        .then(async (stored) => {
-          const meta = asHostMeta(stored);
-          if (meta === undefined) return;
-          await this.#unregisterWithMeta(meta, closingSocket);
-        })
-        .catch(() => {});
+      const work = this.#enqueueLifecycle(async () => {
+        if (!this.#isIdle(closingSocket)) return;
+        const stored = await Promise.resolve(this.#state.storage!.get<HostRegistrationMeta>(HOST_META_STORAGE_KEY)).catch(() => undefined);
+        const meta = asHostMeta(stored);
+        if (meta === undefined) return;
+        await this.#unregisterWithMeta(meta, closingSocket);
+      });
       this.#state.waitUntil?.(work);
     }
 

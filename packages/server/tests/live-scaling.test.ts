@@ -701,6 +701,35 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     // even when canonical arrives first, and middleware never ran on the Worker probe.
     expect(routed).toEqual(['p:acme', 'p:acme']);
     expect(middlewareCalls).toBe(0);
+
+    // A `'chat://'` string literal inside `live()` must never be mistaken for a `//` line comment
+    // hiding a `context.state` read later on the same line.
+    const schemeApp = serve({
+      define: createDefine(),
+      live: { partition: (r) => r.headers.get('x-tenant') ?? undefined, socketHost: 'per-room' },
+    });
+    (schemeApp as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      {
+        id: 'chat:joinScheme',
+        path: '/_fn/chat/joinScheme',
+        method: 'WEBSOCKET',
+        parameters: [{ name: 'room', optional: false, queryKind: 'string' }],
+        live: (ctx, room) => ['chat', (room as string).startsWith('chat://') ? ((ctx.state as Record<string, unknown>).canonicalRoom as string) : (room as string)],
+        handler: () => ({ message() {} }),
+      },
+    ]));
+    routed.length = 0;
+    const schemeUrl = (room: string) =>
+      `https://app.test/_fn/chat/joinScheme?args=${encodeURIComponent(JSON.stringify({ room }))}`;
+    await forwardCloudflareSocket(
+      new Request(schemeUrl('lobby'), { headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' } }),
+      env, 'AUWLA_WEBSOCKETS', options, (req) => schemeApp.fetch(req),
+    );
+    await forwardCloudflareSocket(
+      new Request(schemeUrl('chat://main'), { headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' } }),
+      env, 'AUWLA_WEBSOCKETS', options, (req) => schemeApp.fetch(req),
+    );
+    expect(routed).toEqual(['p:acme', 'p:acme']);
   });
 
   it('retains registration metadata if unregisterHost rejects and retries on the next global invalidation', async () => {
@@ -833,6 +862,139 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
       published.length = 0;
       await bus.publish('{"aw":1,"origin":"bg","keys":[["count"]]}');
       expect(published.sort()).toEqual(['application:0', 'application:1']);
+    } finally {
+      Reflect.set(globalThis, 'WebSocketPair', originalPair);
+      globalThis.Response = originalResponse;
+    }
+  });
+
+  it('re-registers cleanly when a new reader reconnects while unregistration is still in flight', async () => {
+    const { app } = makeApp({ initialCount: 1 });
+    const coordinatorStorage = new Map<string, unknown>();
+    const hostStorage = new Map<string, unknown>();
+    const pendingWaits: Promise<unknown>[] = [];
+    const published: string[] = [];
+    const unregisterStarted = Promise.withResolvers<void>();
+    const allowUnregisterToFinish = Promise.withResolvers<void>();
+
+    class FakeSocket {
+      attachment: unknown;
+      send() {}
+      close() {}
+      accept() {}
+      addEventListener() {}
+      serializeAttachment(value: unknown) { this.attachment = value; }
+      deserializeAttachment() { return this.attachment; }
+    }
+
+    const originalPair = Reflect.get(globalThis, 'WebSocketPair');
+    const originalResponse = globalThis.Response;
+    const sockets: FakeSocket[] = [];
+
+    Reflect.set(globalThis, 'WebSocketPair', class {
+      0 = new FakeSocket();
+      1 = (() => { const s = new FakeSocket(); sockets.push(s); return s; })();
+    });
+    (globalThis as Record<string, unknown>).Response = class extends originalResponse {
+      readonly webSocket?: unknown;
+      constructor(body: BodyInit | null, init?: ResponseInit & { webSocket?: unknown }) {
+        if (init?.status === 101) {
+          super(null, { status: 200 });
+          Object.defineProperty(this, 'status', { value: 101 });
+          this.webSocket = init.webSocket;
+          return;
+        }
+        super(body, init);
+      }
+    };
+
+    try {
+      class BaseDO {}
+      const HostClass = cloudflareLiveHost(BaseDO as never, (req, platform) => app.fetch(req, { platform }));
+      const coordinator = new HostClass({
+        storage: {
+          async get(key: string) { return coordinatorStorage.get(key); },
+          async put(key: string, value: unknown) { coordinatorStorage.set(key, value); },
+          async delete(key: string) { coordinatorStorage.delete(key); },
+        },
+      }, {}) as {
+        registerHost(name: string): Promise<void>;
+        unregisterHost(name: string): Promise<void>;
+        activeHosts(): Promise<string[]>;
+      };
+
+      const env = {
+        AUWLA_LIVE: {
+          getByName(host: string) {
+            return {
+              async fetch() { return new Response('ok'); },
+              async publish() { published.push(host); },
+              registerHost: host === 'application:0' ? (name: string) => coordinator.registerHost(name) : undefined,
+              unregisterHost: host === 'application:0'
+                ? async (name: string) => {
+                  unregisterStarted.resolve();
+                  await allowUnregisterToFinish.promise;
+                  await coordinator.unregisterHost(name);
+                }
+                : undefined,
+              activeHosts: host === 'application:0' ? () => coordinator.activeHosts() : undefined,
+            };
+          },
+        },
+      };
+
+      const accepted: FakeSocket[] = [];
+      const host = new HostClass({
+        acceptWebSocket(ws: FakeSocket) { accepted.push(ws); },
+        getWebSockets() { return [...accepted]; },
+        waitUntil(p: Promise<unknown>) { pendingWaits.push(p); },
+        storage: {
+          async get(key: string) { return hostStorage.get(key); },
+          async put(key: string, value: unknown) { hostStorage.set(key, value); },
+          async delete(key: string) { hostStorage.delete(key); },
+        },
+      }, env) as { fetch(req: Request): Promise<Response>; webSocketClose(ws: FakeSocket): void };
+
+      const makeUpgrade = () => new Request('https://app.test/_aw/live', {
+        method: 'GET',
+        headers: {
+          upgrade: 'websocket',
+          origin: 'https://app.test',
+          'x-aw-live-host': 'p:acme:0',
+          'x-aw-live-partition': 'acme',
+          'x-aw-live-coordinator': 'application:0',
+          'x-aw-live-binding': 'AUWLA_LIVE',
+        },
+      });
+
+      // 1. Reader 1 connects -> registered.
+      expect((await host.fetch(makeUpgrade())).status).toBe(101);
+      expect(await coordinator.activeHosts()).toEqual(['p:acme:0']);
+
+      // 2. Reader 1 disconnects -> unregisterHost starts and pauses mid-flight.
+      const firstSocket = sockets[0]!;
+      accepted.splice(0, accepted.length);
+      host.webSocketClose(firstSocket);
+      await unregisterStarted.promise;
+
+      // 3. Reader 2 reconnects BEFORE unregisterHost finishes.
+      const reconnectPromise = host.fetch(makeUpgrade());
+      await new Promise((r) => setTimeout(r, 10));
+
+      // 4. Unregister now completes; serialized lifecycle must re-register `p:acme:0` for Reader 2!
+      allowUnregisterToFinish.resolve();
+      expect((await reconnectPromise).status).toBe(101);
+      await Promise.all(pendingWaits.splice(0));
+
+      expect(await coordinator.activeHosts()).toEqual(['p:acme:0']);
+
+      // 5. Next global invalidation reaches the reconnected host.
+      const bus = cloudflareBus(env, 'AUWLA_LIVE', {
+        shards: 2,
+        partition: (r) => r.headers.get('x-tenant') ?? undefined,
+      })!;
+      await bus.publish('{"aw":1,"origin":"bg","keys":[["count"]]}');
+      expect(published.sort()).toEqual(['application:0', 'application:1', 'p:acme:0']);
     } finally {
       Reflect.set(globalThis, 'WebSocketPair', originalPair);
       globalThis.Response = originalResponse;

@@ -55,10 +55,11 @@ const SAFE_CONTEXT_PROPS = new Set(['url', 'params', 'request', 'platform', 'ser
  * aliases on the same endpoint always follow the exact same Cloudflare Durable Object routing rule.
  */
 function isStaticallyStateFreeLiveSelector(fn: (...args: never[]) => unknown): boolean {
-  const raw = Function.prototype.toString.call(fn).trim();
-  if (raw.includes('[native code]')) return false;
-  // Strip comments so a comment mentioning the context param doesn't affect classification.
-  const source = raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  const source = Function.prototype.toString.call(fn).trim();
+  if (source.includes('[native code]')) return false;
+  // Never regex-strip `//` or `/* */` comments from source: strings like `'chat://'` or template
+  // literals would be mistaken for comments and could hide a `context.state` access. Leaving
+  // comments in place is strictly conservative (can only fall back safely, never split a room).
   const header = /^(?:async\s+)?(?:function(?:\s+[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)|(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>|(?:[A-Za-z_$][\w$]*)\s*\(([^)]*)\))/.exec(source);
   if (header === null) return false;
 
