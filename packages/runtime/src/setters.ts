@@ -7,6 +7,7 @@
  * the compiler compares values at each site before writing.
  */
 
+import { consumeAdoptedAttribute } from './adoption-bridge';
 import { classValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
 import { batchlessListener, type WriteBatch } from './write-batch';
@@ -100,9 +101,10 @@ export function joinText(parts: readonly unknown[]): string {
 
 /** Attribute sites: nullish values omit; boolean and ARIA rules as below. */
 export function setAttributeValue(node: Element, name: string, value: unknown): void {
+  consumeAdoptedAttribute(node, name);
   const omitFalse = value === false && !isAriaAttribute(name);
   if (value == null || omitFalse) {
-    node.removeAttribute(name);
+    if (node.hasAttribute(name)) node.removeAttribute(name);
     return;
   }
 
@@ -117,7 +119,7 @@ export function setAttributeValue(node: Element, name: string, value: unknown): 
   } else {
     next = textValue(value);
   }
-  node.setAttribute(name, next);
+  if (node.getAttribute(name) !== next) node.setAttribute(name, next);
 }
 
 /**

@@ -17,7 +17,7 @@
  */
 import type { DocumentLike } from './environment';
 import { getActiveEnvironment, runWithRenderEnvironment } from './kernel';
-import { installAdoptionTemplateRuntime } from './adoption-bridge';
+import { installAdoptionTemplateRuntime, preserveAdoptedAttribute, setPreservedAdoptedAttributes } from './adoption-bridge';
 import type { TemplateNode } from './markup';
 import { HydrationMismatchError } from './hydration-error';
 
@@ -37,6 +37,18 @@ export interface Creations {
 }
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const RESOURCE_TAGS = new Set(['img', 'source', 'video', 'audio', 'iframe', 'embed', 'object']);
+const RESOURCE_ATTRIBUTES = new Set(['src', 'srcset', 'sizes', 'poster', 'data']);
+
+/**
+ * Resource attributes on adopted media/image elements are deferred instead of stripped upfront:
+ * removing `src` on an `<img>` immediately blanks/cancels the SSR image request per the HTML spec.
+ * If the client writes the same value, the element is untouched; if not written, `adoptRoot` strips
+ * it in `finally` so stale SSR attributes cannot survive.
+ */
+function shouldDeferAttributeRemoval(element: Element, name: string): boolean {
+  return RESOURCE_TAGS.has(element.localName) && RESOURCE_ATTRIBUTES.has(name.toLowerCase());
+}
 
 /**
  * Numbering by region. A region (a conditional's branch, a list's row, a value slot's content)
@@ -137,7 +149,14 @@ export function unnumbered(document: DocumentLike): DocumentLike {
 function emptied(node: Node, tag: string, svg: boolean): boolean {
   if (!isElement(node, tag, svg)) return false;
   const element = node as Element;
-  while (element.attributes.length > 0) element.removeAttribute(element.attributes[0]!.name);
+  for (let index = element.attributes.length - 1; index >= 0; index--) {
+    const name = element.attributes[index]!.name;
+    if (shouldDeferAttributeRemoval(element, name)) {
+      preserveAdoptedAttribute(element, name);
+    } else {
+      element.removeAttribute(name);
+    }
+  }
   while (element.firstChild !== null) element.removeChild(element.firstChild);
   return true;
 }
@@ -219,7 +238,13 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
   const attributes = template[1] === 0 ? [] : template[1];
   for (let index = element.attributes.length - 1; index >= 0; index--) {
     const name = element.attributes[index]!.name;
-    if (!attributes.some((candidate, at) => at % 2 === 0 && candidate === name)) element.removeAttribute(name);
+    if (!attributes.some((candidate, at) => at % 2 === 0 && candidate === name)) {
+      if (shouldDeferAttributeRemoval(element, name)) {
+        preserveAdoptedAttribute(element, name);
+      } else {
+        element.removeAttribute(name);
+      }
+    }
   }
   for (let index = 0; index < attributes.length; index += 2) {
     if (element.getAttribute(attributes[index]!) !== attributes[index + 1]) element.setAttribute(attributes[index]!, attributes[index + 1]!);
@@ -521,6 +546,8 @@ export function adoptRoot<T>(open: Node, end: Node, render: () => T, onMismatch?
   };
   let rendered: T;
   let mismatch: HydrationMismatchError | null = null;
+  const preserved = new Map<Element, Set<string>>();
+  const previousPreserved = setPreservedAdoptedAttributes(preserved);
   try {
     rendered = runWithRenderEnvironment(
       { document: numberedDocument(getActiveEnvironment().document, creations), creations },
@@ -528,6 +555,12 @@ export function adoptRoot<T>(open: Node, end: Node, render: () => T, onMismatch?
     );
     mismatch = adoptionMismatch(misfit, pool);
   } finally {
+    // Strip any deferred SSR resource attributes that the client render never re-affirmed.
+    for (const [element, attrs] of preserved) {
+      for (const attr of attrs) element.removeAttribute(attr);
+    }
+    preserved.clear();
+    setPreservedAdoptedAttributes(previousPreserved);
     // Compiled code keeps the numbered document, and with it `take`: server nodes no creation
     // took must not stay reachable through it.
     adopting = false;

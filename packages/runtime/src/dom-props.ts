@@ -5,6 +5,7 @@
  * explicit or spread values override earlier ones exactly as authored.
  */
 
+import { consumeAdoptedAttribute } from './adoption-bridge';
 import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
@@ -220,14 +221,13 @@ function setScalarDomValue(
   const attrName = html
     ? ATTRIBUTE_NAMES[name] ?? name
     : SVG_ATTRIBUTE_NAMES[name] ?? ATTRIBUTE_NAMES[name] ?? name;
+  consumeAdoptedAttribute(element, attrName);
   const omitFalse = value === false && !isAriaAttribute(attrName);
   if (value == null || omitFalse) {
-    element.removeAttribute(attrName);
+    if (element.hasAttribute(attrName)) element.removeAttribute(attrName);
   } else if (value === true) {
-    element.setAttribute(
-      attrName,
-      html && isHtmlBooleanAttribute(attrName) ? '' : 'true',
-    );
+    const next = html && isHtmlBooleanAttribute(attrName) ? '' : 'true';
+    if (element.getAttribute(attrName) !== next) element.setAttribute(attrName, next);
   } else if (!html && name === 'xlinkHref') {
     element.setAttributeNS(
       'http://www.w3.org/1999/xlink',
@@ -235,7 +235,8 @@ function setScalarDomValue(
       String(value),
     );
   } else {
-    element.setAttribute(attrName, String(value));
+    const next = String(value);
+    if (element.getAttribute(attrName) !== next) element.setAttribute(attrName, next);
   }
 }
 

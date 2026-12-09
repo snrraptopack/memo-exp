@@ -4,6 +4,8 @@ import { createApplicationRuntime, runWithApplicationRuntime, runWithRenderEnvir
 import { cloneTemplate, createTemplateCache, type TemplateNode } from '../src/markup';
 import type { DocumentLike } from '../src/environment';
 import { adoptRoot, numberedDocument, serverCreations } from '../src/adoption';
+import { setAttributeValue } from '../src/setters';
+import { patchDomProps } from '../src/dom-props';
 
 const document = new Window().document as unknown as Document;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -178,5 +180,56 @@ it('keeps CSS animations where they were while their elements are detached and t
     animations.uninstall();
     host.remove();
     outside.remove();
+  });
+});
+
+it('preserves matching img src during SSR adoption without removing or re-setting it, and cleans up stale src', () => {
+  runWithApplicationRuntime(createApplicationRuntime(), () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.innerHTML = '<!--aw:r:App--><!--[0--><div><img src="https://example.com/a.jpg" loading="lazy"><img src="https://example.com/old.jpg"><img src="https://example.com/stale.jpg"></div><!--/aw-->';
+    const [sameImg, changedImg, staleImg] = [...host.querySelectorAll('img')] as [HTMLImageElement, HTMLImageElement, HTMLImageElement];
+
+    const calls: string[] = [];
+    const spy = (el: HTMLImageElement, label: string) => {
+      const origSet = el.setAttribute.bind(el);
+      const origRemove = el.removeAttribute.bind(el);
+      el.setAttribute = (name: string, value: string) => {
+        calls.push(`${label}:set:${name}=${value}`);
+        return origSet(name, value);
+      };
+      el.removeAttribute = (name: string) => {
+        calls.push(`${label}:remove:${name}`);
+        return origRemove(name);
+      };
+    };
+    spy(sameImg, 'same');
+    spy(changedImg, 'changed');
+    spy(staleImg, 'stale');
+
+    const cache = createTemplateCache([['div', 0, ['img', ['loading', 'lazy']], ['img', 0], ['img', 0]]]);
+    runWithRenderEnvironment({ document: document as unknown as DocumentLike }, () => {
+      adoptRoot(host.firstChild!, host.lastChild!, () => {
+        const adopted = cloneTemplate(cache) as Element;
+        const [a, b, c] = [...adopted.querySelectorAll('img')];
+        setAttributeValue(a!, 'src', 'https://example.com/a.jpg');
+        patchDomProps(b!, { src: 'https://example.com/new.jpg' });
+        // `c` intentionally does not write `src`, simulating a stale SSR attribute.
+        void c;
+        host.append(adopted);
+      });
+    });
+
+    expect(host.querySelectorAll('img')[0]).toBe(sameImg);
+    expect(sameImg.getAttribute('src')).toBe('https://example.com/a.jpg');
+    expect(changedImg.getAttribute('src')).toBe('https://example.com/new.jpg');
+    expect(staleImg.hasAttribute('src')).toBe(false);
+    // Matching SSR image must never be stripped or re-assigned (which causes browser reload flicker).
+    expect(calls.filter((entry) => entry.startsWith('same:'))).toEqual([]);
+    // Changed SSR image updates straight to the new URL without stripping first.
+    expect(calls.filter((entry) => entry.startsWith('changed:'))).toEqual(['changed:set:src=https://example.com/new.jpg']);
+    // Unwritten stale SSR src is still cleaned up at the end of adoption.
+    expect(calls.filter((entry) => entry.startsWith('stale:'))).toEqual(['stale:remove:src']);
+    host.remove();
   });
 });

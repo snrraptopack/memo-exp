@@ -13,9 +13,41 @@ export interface AdoptionTemplateRuntime {
 }
 
 let active: AdoptionTemplateRuntime | null = null;
+/**
+ * Resource attributes (`src`, `srcset`, `sizes`, `poster`, `data`) left intact on adopted media
+ * elements during `adoptRoot` so matching SSR values never trigger a remove + reload flicker.
+ */
+let preservedAttributes: Map<Element, Set<string>> | null = null;
 
 export function installAdoptionTemplateRuntime(runtime: AdoptionTemplateRuntime): void {
   active = runtime;
+}
+
+export function setPreservedAdoptedAttributes(
+  map: Map<Element, Set<string>> | null,
+): Map<Element, Set<string>> | null {
+  const previous = preservedAttributes;
+  preservedAttributes = map;
+  return previous;
+}
+
+export function preserveAdoptedAttribute(element: Element, name: string): void {
+  if (preservedAttributes === null) return;
+  const key = name.toLowerCase();
+  let names = preservedAttributes.get(element);
+  if (names === undefined) {
+    names = new Set();
+    preservedAttributes.set(element, names);
+  }
+  names.add(key);
+}
+
+export function consumeAdoptedAttribute(element: Element, name: string): void {
+  if (preservedAttributes === null) return;
+  const names = preservedAttributes.get(element);
+  if (names === undefined) return;
+  names.delete(name.toLowerCase());
+  if (names.size === 0) preservedAttributes.delete(element);
 }
 
 export function unnumberedDocument(document: DocumentLike): DocumentLike {
