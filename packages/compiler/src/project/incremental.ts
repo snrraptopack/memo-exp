@@ -12,11 +12,13 @@
  *    own source, resolved import targets, and route splits. Any module that changed, transitively
  *    imports a changed file, or is imported by a file whose source changed is re-compiled fresh.
  */
+import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ParsedModule } from '../core/parse';
+import type { ProgramPlanFacts } from '../core/plan';
 import type { SourceMap } from '../core/emit/source-map';
 import type { Resolved } from '../core/resolve';
 import { dynamicallyImported, namespaceModule } from '../core/resolve';
-import { anonymousDefault, capturedExport } from '../core/resolve/exports';
+import { anonymousDefault, capturedExport, capturedImport, importedAnonymousDefault } from '../core/resolve/exports';
 import type { LoadTwin, PrintedRouteSplit, RouteModule } from '../features/routes';
 import type { CompileModulesOptions } from '../options';
 
@@ -31,6 +33,8 @@ export interface IncrementalCache {
   readonly parsed: Map<string, { readonly source: string; readonly module: ParsedModule }>;
   /** Previous build's raw sources by path, to identify which files actually changed. */
   previousSources: Map<string, string>;
+  /** Previous build's per-module cross-module semantic facts (sharedReads, writes, requestOwned, plain). */
+  previousExportFacts: Map<string, string>;
   /** Previous build's global program invariant signature. */
   globalSignature: string;
   /** Emitted JS + optional source map keyed by project path. */
@@ -41,6 +45,7 @@ export function createIncrementalCache(): IncrementalCache {
   return {
     parsed: new Map(),
     previousSources: new Map(),
+    previousExportFacts: new Map(),
     globalSignature: '',
     emitted: new Map(),
   };
@@ -51,7 +56,6 @@ export function programInvariantSignature(
   resolved: Resolved,
   options: CompileModulesOptions,
   foreignProgram: boolean,
-  requestOwnedCount: number,
 ): string {
   const g = resolved.globals;
   const globalsSig = `${g.any ? 1 : 0}:${g.fromText ? 1 : 0}:${[...g.names].sort().join(',')}`;
@@ -72,9 +76,63 @@ export function programInvariantSignature(
     (options.serverOnly ?? []).join(','),
     (options.entries ?? []).join(','),
     foreignProgram ? '1' : '0',
-    String(requestOwnedCount),
     globalsSig,
   ].join('|');
+}
+
+/**
+ * Per-module cross-module semantic summary. If editing module A changes any of module B's
+ * cross-module facts (e.g. a binding gains/loses `_read_*`, becomes written, or flips
+ * `requestOwned`), module B AND all of B's transitive importers are invalidated — even sibling
+ * consumers that do not import A.
+ */
+export function computeExportFacts(
+  resolved: Resolved,
+  graph: SemanticGraph,
+  facts: ProgramPlanFacts,
+): Map<string, string> {
+  const byFile = new Map<Resolved['modules'][number]['module'], BindingNode[]>();
+  for (const node of graph.bindings.values()) {
+    let list = byFile.get(node.binding.file);
+    if (list === undefined) byFile.set(node.binding.file, list = []);
+    list.push(node);
+  }
+
+  const capturedTargets = new Set<Resolved['modules'][number]['module']>();
+  for (const entry of resolved.modules) {
+    for (const binding of entry.module.bindings) {
+      const target = capturedImport(binding) ?? importedAnonymousDefault(binding);
+      if (target !== null) capturedTargets.add(target.file);
+    }
+  }
+
+  const result = new Map<string, string>();
+  for (const entry of resolved.modules) {
+    const bindings = byFile.get(entry.module) ?? [];
+    bindings.sort((a, b) => {
+      const sa = a.binding.declarations[0]?.start ?? -1;
+      const sb = b.binding.declarations[0]?.start ?? -1;
+      return sa !== sb ? sa - sb : a.binding.name.localeCompare(b.binding.name);
+    });
+    const parts: string[] = [
+      facts.requestOwned.defaults.has(entry.module) ? '1' : '0',
+      capturedTargets.has(entry.module) ? '1' : '0',
+    ];
+    for (const node of bindings) {
+      const sr = facts.sharedReads.get(node);
+      const hasWrite = node.writes.length > 0 ? '1' : '0';
+      const crossWrite = node.writes.some(({ site }) => site.runner !== node.owner.runner) ? '1' : '0';
+      const owned = facts.requestOwned.bindings.has(node.binding) ? '1' : '0';
+      const settled = facts.plain.settled(node) ? '1' : '0';
+      const replays = facts.plain.replays(node) ? '1' : '0';
+      const prim = facts.holdsPrimitive(node) ? '1' : '0';
+      parts.push(
+        `${node.binding.name}:${node.kind}:${hasWrite}${crossWrite}${owned}${settled}${replays}${prim}:${sr?.name ?? ''}:${sr?.observer ?? ''}`,
+      );
+    }
+    result.set(entry.path, parts.join(';'));
+  }
+  return result;
 }
 
 /** All resolved module targets that a module imports or re-exports from. */
@@ -116,6 +174,7 @@ export function reusableModules(
   loadTwins: ReadonlyMap<string, LoadTwin>,
   options: CompileModulesOptions,
   globalSignature: string,
+  exportFacts: ReadonlyMap<string, string>,
 ): { readonly skip: ReadonlySet<string>; readonly signatures: ReadonlyMap<string, string> } {
   const signatures = new Map<string, string>();
   for (const entry of resolved.modules) {
@@ -147,6 +206,17 @@ export function reusableModules(
     if (!(oldPath in modules)) sourceChanged.add(oldPath);
   }
 
+  // Find modules whose cross-module semantic facts changed (e.g. a binding gained/lost a shared
+  // reader `_read_*`, gained a write, or flipped `requestOwned`). Their importers must recompile
+  // even when those importers do not directly import the edited file.
+  const factChanged = new Set<string>();
+  for (const [path, fact] of exportFacts) {
+    if (cache.previousExportFacts.get(path) !== fact) factChanged.add(path);
+  }
+  for (const oldPath of cache.previousExportFacts.keys()) {
+    if (!exportFacts.has(oldPath)) factChanged.add(oldPath);
+  }
+
   // Build adjacency maps over resolved module imports and re-exports.
   const forward = new Map<string, Set<string>>(); // importer -> imports
   const reverse = new Map<string, Set<string>>(); // target -> importers
@@ -161,10 +231,10 @@ export function reusableModules(
     }
   }
 
-  const dirty = new Set<string>(sourceChanged);
+  const dirty = new Set<string>([...sourceChanged, ...factChanged]);
 
-  // 1. Any module that transitively imports a source-changed module is dirty.
-  const revStack = [...sourceChanged];
+  // 1. Any module that transitively imports a source-changed or fact-changed module is dirty.
+  const revStack = [...dirty];
   while (revStack.length > 0) {
     const current = revStack.pop()!;
     for (const importer of reverse.get(current) ?? []) {

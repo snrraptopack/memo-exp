@@ -18,7 +18,7 @@ import { verifyEmittedBindings } from './core/emit/verify';
 import type { SourceMap } from './core/emit/source-map';
 import type { Resolved } from './core/resolve';
 import { analyzeFrontend } from './analysis/frontend';
-import { planModules } from './core/plan';
+import { planModules, preparePlanFacts } from './core/plan';
 import type { CompileModulesOptions, CompileOptions } from './options';
 import { optimizeModules } from './optimize';
 import { linkModuleNamespaces, type EmittedModule } from './link/modules';
@@ -33,9 +33,8 @@ import { loadTwinTrees, reexportTree, routeModuleTrees, splitRouteImports, whole
 import { copy } from './core/emit/copy';
 import { relativeModule } from './core/resolve/imports';
 import { stylesheetResolver } from './core/assets/stylesheets';
-import { inForeignProgram, markForeignProgram } from './features/handlers/foreign-values';
-import { planRequestOwned } from './features/state/request-owned';
 import {
+  computeExportFacts,
   programInvariantSignature,
   reusableModules,
   type IncrementalCache,
@@ -145,20 +144,30 @@ function compileAnalyzed(
   cache?: IncrementalCache,
 ): { output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved } {
   const server = options.routedEnvironment === 'server';
+  const planFacts = preparePlanFacts(graph, graph.queries, graph.components, server);
   let skip: ReadonlySet<string> | undefined;
   let globalSignature = '';
   let signatures: ReadonlyMap<string, string> | undefined;
+  let exportFacts: Map<string, string> | undefined;
   if (cache !== undefined) {
-    markForeignProgram(resolved.modules.map((entry) => entry.module), (module) => server || resolved.serverOnly(module));
-    const foreignProgram = resolved.modules.some((entry) => inForeignProgram(entry.module));
-    const requestOwnedCount = server ? planRequestOwned(graph, graph.queries).bindings.size : 0;
-    globalSignature = programInvariantSignature(resolved, options, foreignProgram, requestOwnedCount);
-    const decision = reusableModules(cache, modules, resolved, routeSplits, routeModules, loadTwins, options, globalSignature);
+    exportFacts = computeExportFacts(resolved, graph, planFacts);
+    globalSignature = programInvariantSignature(resolved, options, planFacts.foreignProgram);
+    const decision = reusableModules(
+      cache,
+      modules,
+      resolved,
+      routeSplits,
+      routeModules,
+      loadTwins,
+      options,
+      globalSignature,
+      exportFacts,
+    );
     skip = decision.skip.size > 0 ? decision.skip : undefined;
     signatures = decision.signatures;
   }
 
-  const general = planCapturedValues(planModules(graph, graph.queries, graph.components, server, skip), resolved, server);
+  const general = planCapturedValues(planModules(graph, graph.queries, graph.components, server, skip, planFacts), resolved, server);
   const plans = optimizeModules(general, graph, options.optimize ?? true);
   const opensNamespaces = markNamespaceReads(plans, resolved);
 
@@ -240,9 +249,10 @@ function compileAnalyzed(
     maps[path] = printed.map;
   }
 
-  if (cache !== undefined && signatures !== undefined) {
+  if (cache !== undefined && signatures !== undefined && exportFacts !== undefined) {
     cache.globalSignature = globalSignature;
     cache.previousSources = new Map(Object.entries(modules));
+    cache.previousExportFacts = exportFacts;
     // Evict removed modules and store freshly compiled primary outputs.
     for (const oldPath of [...cache.emitted.keys()]) {
       if (!known.has(oldPath)) cache.emitted.delete(oldPath);

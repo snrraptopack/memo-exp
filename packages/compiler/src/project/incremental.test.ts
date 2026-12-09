@@ -4,7 +4,12 @@ import { createProject } from './project';
 async function assertMatchesColdBuild(
   files: Record<string, string>,
   incrementalBuild: Awaited<ReturnType<ReturnType<typeof createProject>['update']>>['build'],
-  options: { entries?: readonly string[]; sourceMaps?: boolean; hot?: boolean } = {},
+  options: {
+    entries?: readonly string[];
+    sourceMaps?: boolean;
+    hot?: boolean;
+    routedEnvironment?: 'client' | 'server';
+  } = {},
 ) {
   const entries = options.entries ?? ['./src/App.auwla'];
   const cold = await createProject({
@@ -12,6 +17,7 @@ async function assertMatchesColdBuild(
     host: { readFile: (p) => files[p] },
     sourceMaps: options.sourceMaps,
     hot: options.hot,
+    routedEnvironment: options.routedEnvironment,
   }).build();
 
   expect(incrementalBuild.ok).toBe(true);
@@ -188,5 +194,69 @@ export function App() { return <main><Extra /></main>; }
     const updated = await project.update(['./src/Extra.auwla', './src/App.auwla']);
     expect(updated.removed).toContain('./src/Extra.auwla');
     await assertMatchesColdBuild(files, updated.build);
+  });
+
+  it('invalidates sibling consumers when an edit causes a shared dependency to gain a reactive reader', async () => {
+    const files: Record<string, string> = {
+      './src/store.ts': `export const box = { count: 0 };`,
+      './src/writer.ts': `
+import { box } from './store.ts';
+box.count = 1;
+`,
+      './src/reader.tsx': `
+import { box } from './store.ts';
+console.log(box);
+export function Reader() { return <p>hi</p>; }
+`,
+      './src/App.auwla': `
+import './writer.ts';
+import { Reader } from './reader.tsx';
+export function App() { return <Reader />; }
+`,
+    };
+
+    const project = createProject({
+      entries: ['./src/App.auwla'],
+      host: { readFile: (p) => files[p] },
+    });
+    expect((await project.build()).ok).toBe(true);
+
+    // Reader now reads box.count inside a component, turning `box` into a shared read.
+    // `./src/writer.ts` does not import `./src/reader.tsx`, yet must re-emit to use `_read_box`.
+    files['./src/reader.tsx'] = `
+import { box } from './store.ts';
+export function Reader() { return <p>{box.count}</p>; }
+`;
+    const updated = await project.update(['./src/reader.tsx']);
+    expect(updated.changed).toContain('./src/writer.ts');
+    await assertMatchesColdBuild(files, updated.build);
+  });
+
+  it('invalidates cleanly on server builds when request-owned defaults swap without changing binding count', async () => {
+    const files: Record<string, string> = {
+      './src/d1.ts': `export default { items: [] as number[] };`,
+      './src/d2.ts': `export default { items: [] as number[] };`,
+      './src/u1.tsx': `import d1 from './d1.ts'; export function U1() { d1.items.push(1); return <p>{d1.items.length}</p>; }`,
+      './src/u2.tsx': `import d2 from './d2.ts'; export function U2() { return <p>{d2.items.length}</p>; }`,
+      './src/r2.tsx': `import d2 from './d2.ts'; export function R2() { return <span>{d2.items.length}</span>; }`,
+      './src/App.auwla': `
+import { U1 } from './u1.tsx';
+import { U2 } from './u2.tsx';
+import { R2 } from './r2.tsx';
+export function App() { return <div><U1 /><U2 /><R2 /></div>; }
+`,
+    };
+
+    const project = createProject({
+      entries: ['./src/App.auwla'],
+      host: { readFile: (p) => files[p] },
+      routedEnvironment: 'server',
+    });
+    expect((await project.build()).ok).toBe(true);
+
+    files['./src/u1.tsx'] = `import d1 from './d1.ts'; export function U1() { return <p>{d1.items.length}</p>; }`;
+    files['./src/u2.tsx'] = `import d2 from './d2.ts'; export function U2() { d2.items.push(1); return <p>{d2.items.length}</p>; }`;
+    const updated = await project.update(['./src/u1.tsx', './src/u2.tsx']);
+    await assertMatchesColdBuild(files, updated.build, { routedEnvironment: 'server' });
   });
 });
