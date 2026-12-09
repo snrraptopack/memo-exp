@@ -1132,6 +1132,114 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     }
   });
 
+  it('enforces maxLiveSessions across concurrent Cloudflare WebSocket upgrades waiting on registration', async () => {
+    const define = createDefine();
+    const app = serve({ define, maxLiveSessions: 1 });
+    (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      { id: 'getCount', path: '/_fn/count', method: 'GET', parameters: [], live: () => ['count'], handler: () => ({ count: 1 }) },
+    ]));
+
+    class FakeSocket {
+      attachment: unknown;
+      send() {}
+      close() {}
+      accept() {}
+      addEventListener() {}
+      serializeAttachment(value: unknown) { this.attachment = value; }
+      deserializeAttachment() { return this.attachment; }
+    }
+
+    const originalPair = Reflect.get(globalThis, 'WebSocketPair');
+    const originalResponse = globalThis.Response;
+    Reflect.set(globalThis, 'WebSocketPair', class {
+      0 = new FakeSocket();
+      1 = new FakeSocket();
+    });
+    (globalThis as Record<string, unknown>).Response = class extends originalResponse {
+      readonly webSocket?: unknown;
+      constructor(body: BodyInit | null, init?: ResponseInit & { webSocket?: unknown }) {
+        if (init?.status === 101) {
+          super(null, { status: 200 });
+          Object.defineProperty(this, 'status', { value: 101 });
+          this.webSocket = init.webSocket;
+          return;
+        }
+        super(body, init);
+      }
+    };
+
+    try {
+      class BaseDO {}
+      const HostClass = cloudflareLiveHost(BaseDO as never, (req, platform) => app.fetch(req, { platform }));
+      const registerStarted = Promise.withResolvers<void>();
+      const allowRegister = Promise.withResolvers<void>();
+      let failRegister = false;
+
+      const env = {
+        AUWLA_LIVE: {
+          getByName() {
+            return {
+              async fetch() { return new Response('ok'); },
+              async publish() {},
+              async registerHost() {
+                if (failRegister) throw new Error('coordinator unavailable');
+                registerStarted.resolve();
+                await allowRegister.promise;
+              },
+              async unregisterHost() {},
+              async activeHosts() { return []; },
+            };
+          },
+        },
+      };
+
+      const makeUpgrade = () => new Request('https://app.test/_aw/live', {
+        method: 'GET',
+        headers: {
+          upgrade: 'websocket',
+          origin: 'https://app.test',
+          'x-aw-live-host': 'p:acme:0',
+          'x-aw-live-partition': 'acme',
+          'x-aw-live-coordinator': 'application:0',
+          'x-aw-live-binding': 'AUWLA_LIVE',
+        },
+      });
+
+      const host = new HostClass({ acceptWebSocket() {}, getWebSockets: () => [] }, env) as { fetch(req: Request): Promise<Response> };
+
+      // 1. Upgrade 1 claims the sole slot and pauses inside coordinator.registerHost().
+      const firstUpgrade = host.fetch(makeUpgrade());
+      await registerStarted.promise;
+
+      // 2. Concurrent Upgrade 2 arrives while Upgrade 1 is awaiting registration -> must get 429!
+      const secondRes = await host.fetch(makeUpgrade());
+      expect(secondRes.status).toBe(429);
+
+      // 3. Upgrade 1 completes registration -> gets 101.
+      allowRegister.resolve();
+      const firstRes = await firstUpgrade;
+      expect(firstRes.status).toBe(101);
+
+      // 4. Separate app with maxLiveSessions: 1 — a failed registration (503) releases its
+      // reserved slot so the next upgrade can succeed with 101.
+      const define2 = createDefine();
+      const app2 = serve({ define: define2, maxLiveSessions: 1 });
+      (app2 as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+        { id: 'getCount', path: '/_fn/count', method: 'GET', parameters: [], live: () => ['count'], handler: () => ({ count: 1 }) },
+      ]));
+      const HostClass2 = cloudflareLiveHost(BaseDO as never, (req, platform) => app2.fetch(req, { platform }));
+      const host2 = new HostClass2({ acceptWebSocket() {}, getWebSockets: () => [] }, env) as { fetch(req: Request): Promise<Response> };
+
+      failRegister = true;
+      expect((await host2.fetch(makeUpgrade())).status).toBe(503);
+      failRegister = false;
+      expect((await host2.fetch(makeUpgrade())).status).toBe(101);
+    } finally {
+      Reflect.set(globalThis, 'WebSocketPair', originalPair);
+      globalThis.Response = originalResponse;
+    }
+  });
+
   it('unregisters a partitioned DO host when its last WebSocket closes after waking from hibernation', async () => {
     const { app } = makeApp({ initialCount: 1 });
     const coordinatorStorage = new Map<string, unknown>();

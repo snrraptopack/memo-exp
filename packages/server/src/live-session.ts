@@ -40,8 +40,14 @@ export interface LiveSocketController {
   onClose(): void;
 }
 
+/** Reserved live WebSocket attachment function; call `cancel()` if the upgrade aborts before attaching. */
+export interface LiveSocketAttach {
+  (peer: LiveSocketPeer): LiveSocketController;
+  cancel(): void;
+}
+
 interface LiveSocketCapture {
-  attach?: (peer: LiveSocketPeer) => LiveSocketController;
+  attach?: LiveSocketAttach;
 }
 
 const LIVE_SOCKET_PREPARE = Symbol.for('auwla:live-socket-prepare');
@@ -59,7 +65,7 @@ export function isLiveSocketUpgrade(request: Request): boolean {
 export async function prepareLiveSocket(
   request: Request,
   dispatch: (request: Request) => Promise<Response>,
-): Promise<(peer: LiveSocketPeer) => LiveSocketController> {
+): Promise<LiveSocketAttach> {
   const capture: LiveSocketCapture = {};
   Object.defineProperty(request, LIVE_SOCKET_PREPARE, { value: capture, configurable: true });
   let response: Response;
@@ -248,6 +254,8 @@ export function createLiveSessions(
 ): { handle(request: Request, platform?: unknown): Promise<Response> } {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
   const sessions = new Map<string, Session>();
+  /** WebSocket upgrades that passed the capacity check and are awaiting handshake/registration. */
+  let reserved = 0;
 
   class Session {
     readonly id: string;
@@ -602,8 +610,16 @@ export function createLiveSessions(
       if (socketPrepare !== undefined) {
         if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } });
         if (fromAnotherOrigin(request, trustedOrigins)) return new Response('Forbidden', { status: 403 });
-        if (sessions.size >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
-        socketPrepare.attach = (peer) => {
+        if (sessions.size + reserved >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
+        reserved++;
+        let released = false;
+        const releaseReservation = () => {
+          if (released) return;
+          released = true;
+          reserved = Math.max(0, reserved - 1);
+        };
+        const attach: LiveSocketAttach = Object.assign((peer: LiveSocketPeer) => {
+          releaseReservation();
           const session = new Session(request, platform, undefined, peer);
           sessions.set(session.id, session);
           try {
@@ -688,7 +704,8 @@ export function createLiveSessions(
               session.stop();
             },
           };
-        };
+        }, { cancel: releaseReservation });
+        socketPrepare.attach = attach;
         return new Response(null, { status: 200 });
       }
 
@@ -731,7 +748,7 @@ export function createLiveSessions(
       if (overCapacity) return new Response('Live subscription capacity exceeded', { status: 429 });
 
       if (!session) {
-        if (sessions.size >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
+        if (sessions.size + reserved >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
         session = new Session(request, platform, input.contentType);
         sessions.set(session.id, session);
         const response = session.response();

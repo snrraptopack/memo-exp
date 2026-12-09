@@ -612,11 +612,14 @@ export function cloudflareLiveHost(
       if (isLiveSocketUpgrade(request)) {
         return this.#runInHost(async () => {
           this.#pendingConnections++;
+          let attach: Awaited<ReturnType<typeof prepareLiveSocket>> | undefined;
+          let attached = false;
           try {
-            const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, this.#platform));
+            attach = await prepareLiveSocket(request, incoming => dispatch(incoming, this.#platform));
             try {
               await this.#ensureRegistered();
             } catch {
+              attach.cancel();
               return new Response('Live host registration failed', {
                 status: 503,
                 headers: { [LIVE_MANAGED_HEADER]: '1' },
@@ -636,6 +639,7 @@ export function cloudflareLiveHost(
               close: (code, reason) => server.close(code, reason),
               hibernatable,
             });
+            attached = true;
             this.#sockets.set(server, controller);
             this.#openSockets.add(server);
             if (
@@ -673,6 +677,7 @@ export function cloudflareLiveHost(
             const init: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0] };
             return new Response(null, init);
           } catch (error) {
+            if (!attached) attach?.cancel();
             if (error instanceof Response) return error;
             console.error('[auwla] Live WebSocket upgrade failed', error);
             return new Response('Live WebSocket upgrade failed', { status: 500 });

@@ -170,14 +170,17 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
 
     if (isLiveSocketUpgrade(request)) {
       const openingGeneration = generation;
+      let attach: Awaited<ReturnType<typeof prepareLiveSocket>> | undefined;
       try {
-        const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, dispatchOptions));
+        attach = await prepareLiveSocket(request, incoming => dispatch(incoming, dispatchOptions));
         if (openingGeneration === generation && listener.upgrade(dispatchOptions?.nativeSocketRequest ?? request, {
           data: { kind: 'live', owner, listener, attach } satisfies BunSocketData,
         })) {
           return undefined;
         }
+        attach.cancel();
       } catch (error) {
+        attach?.cancel();
         if (error instanceof Response) return error;
         console.error('[auwla] Live WebSocket upgrade failed', error);
       }

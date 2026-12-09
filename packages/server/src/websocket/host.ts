@@ -39,6 +39,7 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       if (isLiveSocketUpgrade(request)) {
         const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, platform));
         if (openingGeneration !== generation) {
+          attach.cancel();
           throw new Response('Live WebSocket upgrade interrupted by a reload', { status: 503 });
         }
         return { context: { kind: 'live', attach } satisfies SocketContext };
