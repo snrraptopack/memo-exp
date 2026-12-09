@@ -25,10 +25,10 @@ function serverStreamTransport(
   return async (descriptor, signal, delivery) => {
     const headers = new Headers(descriptor.headers);
     const pageDecoder = responseStreamDecoder(descriptor.schema);
-    const snapshot = pageDecoder === undefined;
-    headers.set('x-aw-stream', snapshot ? 'snapshot' : descriptor.stream!);
+    const isPage = descriptor.stream === 'page';
+    headers.set('x-aw-stream', isPage ? 'page' : 'snapshot');
     headers.delete('x-aw-live-patches');
-    if (pageDecoder !== undefined) {
+    if (isPage && pageDecoder !== undefined) {
       headers.set('x-aw-page-stream', '1');
     }
 
