@@ -331,5 +331,58 @@ describe('createDefine', () => {
       body: broken,
     }));
     expect(brokenResponse.status).toBe(400);
+
+    // Ordinary JSON objects that happen to share marker shapes (`{ __aw_f: 1 }`, `{ __aw_f: 0 }`,
+    // `{ __aw_f, __aw_t }`, `{ __aw_e }`, or a Blob nested under key `__aw_f`) round-trip cleanly
+    // alongside real file attachments without being misinterpreted as file references.
+    const echoMeta = define.function({
+      async post(_context, payload: Record<string, unknown>) {
+        const blob = payload.blob as Blob;
+        const nestedHolder = payload.nestedBlob as { __aw_f: Blob };
+        return {
+          blobText: await blob.text(),
+          nestedBlobText: await nestedHolder.__aw_f.text(),
+          fakeIndex1: payload.fakeIndex1,
+          fakeIndex0: payload.fakeIndex0,
+          fakeTyped: payload.fakeTyped,
+          literalEscape: payload.literalEscape,
+        };
+      },
+    });
+    const metaApp = integrateApplication(serve({ define }), {
+      routes: createServerFunctionRoutes([
+        {
+          id: 'media:echoMeta',
+          path: '/_fn/media/echoMeta',
+          method: 'POST',
+          parameters: [{ name: 'payload', optional: false }],
+          handler: echoMeta.handler as never,
+        },
+      ]),
+    });
+    const metaInit = serverFunctionRequest('POST', {
+      payload: {
+        blob: new Blob(['primary'], { type: 'text/plain' }),
+        nestedBlob: { __aw_f: new Blob(['nested'], { type: 'text/plain' }) },
+        fakeIndex1: { __aw_f: 1 },
+        fakeIndex0: { __aw_f: 0 },
+        fakeTyped: { __aw_f: 0, __aw_t: 'application/octet-stream' },
+        literalEscape: { __aw_e: { __aw_f: 99 } },
+      },
+    });
+    const metaRes = await metaApp.fetch(new Request('https://app.test/_fn/media/echoMeta', {
+      method: metaInit.method,
+      headers: { ...metaInit.headers, origin: 'https://app.test' },
+      body: metaInit.body as BodyInit,
+    }));
+    expect(metaRes.status).toBe(200);
+    await expect(metaRes.json()).resolves.toEqual({
+      blobText: 'primary',
+      nestedBlobText: 'nested',
+      fakeIndex1: { __aw_f: 1 },
+      fakeIndex0: { __aw_f: 0 },
+      fakeTyped: { __aw_f: 0, __aw_t: 'application/octet-stream' },
+      literalEscape: { __aw_e: { __aw_f: 99 } },
+    });
   });
 });

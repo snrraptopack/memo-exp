@@ -66,10 +66,27 @@ function shardFromSessionHeader(token: string | null, shards: number): number | 
 interface LiveHostStub {
   fetch(request: Request): Promise<Response>;
   publish(message: string): Promise<void>;
+  registerHost?(hostName: string): Promise<void>;
+  unregisterHost?(hostName: string): Promise<void>;
+  activeHosts?(): Promise<string[]>;
 }
 
 interface LiveNamespace {
   getByName(name: string): LiveHostStub;
+}
+
+/**
+ * Partitioned host names seen by this isolate per Durable Object namespace. Avoids redundant
+ * coordinator RPCs on repeated requests and supports simulated bindings without storage RPCs.
+ */
+const knownPartitionedHosts = new WeakMap<LiveNamespace, Set<string>>();
+
+function recordPartitionedHost(namespace: LiveNamespace, hostName: string): boolean {
+  let set = knownPartitionedHosts.get(namespace);
+  if (set === undefined) knownPartitionedHosts.set(namespace, set = new Set());
+  if (set.has(hostName)) return false;
+  set.add(hostName);
+  return true;
 }
 
 /** The binding's namespace. Making a stub (`getByName`) is only allowed inside a request. */
@@ -128,7 +145,15 @@ export function forwardLiveRequest(
   const headers = new Headers(forwarded.headers);
   headers.set('x-aw-live-host', hostName);
   const target = shards === 1 && partition === undefined ? forwarded : new Request(forwarded, { headers });
-  return namespace.getByName(hostName).fetch(target);
+  const response = namespace.getByName(hostName).fetch(target);
+  if (partition !== undefined && recordPartitionedHost(namespace, hostName)) {
+    const coordinator = namespace.getByName(liveHostName(undefined, 0, shards));
+    if (typeof coordinator.registerHost === 'function') {
+      const registered = Promise.resolve(coordinator.registerHost(hostName)).catch(() => {});
+      return Promise.all([response, registered]).then(([res]) => res);
+    }
+  }
+  return response;
 }
 
 let warnedMissing = false;
@@ -156,23 +181,76 @@ export function cloudflareBus(
     return undefined;
   }
   const shards = resolveLiveShards(options?.shards);
+  const hasPartitions = options?.partition !== undefined;
   return {
     publish(message, partition) {
       const namespace = namespaceOf(env, binding)!;
       const clean = resolveLivePartition(partition);
       const current = insideLiveHost.getStore();
-      if (shards === 1) {
-        const name = liveHostName(clean, 0, 1);
-        if (current === true || current === name) return;
-        return namespace.getByName(name).publish(message);
+      if (clean !== undefined) {
+        if (shards === 1) {
+          const name = liveHostName(clean, 0, 1);
+          if (current === true || current === name) return;
+          return namespace.getByName(name).publish(message);
+        }
+        const sends: Promise<void>[] = [];
+        for (let shard = 0; shard < shards; shard++) {
+          const name = liveHostName(clean, shard, shards);
+          if (current === name) continue;
+          sends.push(namespace.getByName(name).publish(message));
+        }
+        return sends.length === 0 ? undefined : Promise.all(sends).then(() => undefined);
       }
-      const sends: Promise<void>[] = [];
+
+      // Global invalidation (no partition): deliver to unpartitioned shards and, when the app
+      // uses `live.partition`, also fan out to every registered active partitioned host.
+      const baseTargets: string[] = [];
       for (let shard = 0; shard < shards; shard++) {
-        const name = liveHostName(clean, shard, shards);
-        if (current === name) continue;
-        sends.push(namespace.getByName(name).publish(message));
+        baseTargets.push(liveHostName(undefined, shard, shards));
       }
-      return sends.length === 0 ? undefined : Promise.all(sends).then(() => undefined);
+      if (!hasPartitions) {
+        if (shards === 1) {
+          const name = baseTargets[0]!;
+          if (current === true || current === name) return;
+          return namespace.getByName(name).publish(message);
+        }
+        const sends: Promise<void>[] = [];
+        for (const name of baseTargets) {
+          if (current === name) continue;
+          sends.push(namespace.getByName(name).publish(message));
+        }
+        return sends.length === 0 ? undefined : Promise.all(sends).then(() => undefined);
+      }
+
+      return (async () => {
+        const targets = new Set<string>(baseTargets);
+        for (const host of knownPartitionedHosts.get(namespace) ?? []) {
+          targets.add(host);
+        }
+        const coordinatorName = liveHostName(undefined, 0, shards);
+        const coordinator = namespace.getByName(coordinatorName);
+        if (typeof coordinator.activeHosts === 'function') {
+          try {
+            const persisted = await coordinator.activeHosts();
+            if (Array.isArray(persisted)) {
+              for (const host of persisted) {
+                if (typeof host === 'string' && host.startsWith('p:')) {
+                  targets.add(host);
+                  recordPartitionedHost(namespace, host);
+                }
+              }
+            }
+          } catch {
+            // Fall back to isolate-known partitioned hosts if coordinator lookup fails.
+          }
+        }
+        const sends: Promise<void>[] = [];
+        for (const name of targets) {
+          if (current === name || (shards === 1 && targets.size === 1 && current === true)) continue;
+          sends.push(namespace.getByName(name).publish(message));
+        }
+        if (sends.length > 0) await Promise.all(sends);
+      })();
     },
     subscribe(receive) {
       receivers.add(receive);
@@ -198,9 +276,14 @@ interface HibernatableState {
   acceptWebSocket?(ws: WebSocket, tags?: readonly string[]): void;
   getWebSockets?(tag?: string): WebSocket[];
   setWebSocketAutoResponse?(pair: unknown): void;
+  storage?: {
+    get<T = unknown>(key: string): Promise<T | undefined>;
+    put(key: string, value: unknown): Promise<void>;
+  };
 }
 
 const LIVE_WS_TAG = 'auwla-live';
+const HOSTS_STORAGE_KEY = '__aw_partition_hosts';
 const PING_FRAME = '{"event":"ping"}';
 const PONG_FRAME = '{"event":"pong"}';
 const RECONNECT_FRAME = '{"event":"reconnect","data":{}}';
@@ -219,6 +302,7 @@ export function cloudflareLiveHost(
     readonly #platform: Platform;
     readonly #sockets = new WeakMap<WebSocket, LiveSocketController>();
     #hostName: string | true = true;
+    #activeHosts: Set<string> | undefined;
 
     constructor(state: unknown, env: unknown) {
       super(state, env);
@@ -336,6 +420,37 @@ export function cloudflareLiveHost(
           }
         }
       });
+    }
+
+    async #loadHosts(): Promise<Set<string>> {
+      if (this.#activeHosts !== undefined) return this.#activeHosts;
+      const stored = typeof this.#state.storage?.get === 'function'
+        ? await this.#state.storage.get<string[]>(HOSTS_STORAGE_KEY).catch(() => undefined)
+        : undefined;
+      this.#activeHosts = new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === 'string') : []);
+      return this.#activeHosts;
+    }
+
+    async registerHost(hostName: string): Promise<void> {
+      if (!hostName.startsWith('p:')) return;
+      const hosts = await this.#loadHosts();
+      if (hosts.has(hostName)) return;
+      hosts.add(hostName);
+      if (typeof this.#state.storage?.put === 'function') {
+        await this.#state.storage.put(HOSTS_STORAGE_KEY, [...hosts]).catch(() => {});
+      }
+    }
+
+    async unregisterHost(hostName: string): Promise<void> {
+      const hosts = await this.#loadHosts();
+      if (!hosts.delete(hostName)) return;
+      if (typeof this.#state.storage?.put === 'function') {
+        await this.#state.storage.put(HOSTS_STORAGE_KEY, [...hosts]).catch(() => {});
+      }
+    }
+
+    async activeHosts(): Promise<string[]> {
+      return [...await this.#loadHosts()];
     }
   };
 }

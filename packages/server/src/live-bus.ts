@@ -27,7 +27,7 @@ const activeLivePartition = new AsyncLocalStorage<string | undefined>();
 
 /** Run a request handler with a resolved live partition in scope. */
 export function runWithLivePartition<T>(partition: string | undefined, work: () => T): T {
-  return partition === undefined ? work() : activeLivePartition.run(partition, work);
+  return activeLivePartition.getStore() === partition ? work() : activeLivePartition.run(partition, work);
 }
 
 /** The active request's live partition, if `serve({ live: { partition } })` set one. */
@@ -186,6 +186,17 @@ export class LiveBusConnection {
     this.#hubs.add(hub);
     hub.sharesChanges = true;
     busByHub.set(hub, this);
+    const releases = new Map<string, () => void>();
+    const previous = hub.onPartitionActivity;
+    hub.onPartitionActivity = (partition, active) => {
+      previous?.(partition, active);
+      if (active) {
+        if (!releases.has(partition)) releases.set(partition, this.acquirePartition(partition));
+      } else {
+        releases.get(partition)?.();
+        releases.delete(partition);
+      }
+    };
   }
 
   /**

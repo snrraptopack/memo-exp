@@ -1,6 +1,6 @@
 import { matchesSocket, type SocketDispatch } from './host';
 import { createSocketRooms } from './room';
-import { prepareSocket } from './upgrade';
+import { prepareSocket, probeSocketRoom } from './upgrade';
 import { resolveLivePartition } from '../live-bus';
 
 export { matchesSocket as matchesCloudflareSocket } from './host';
@@ -10,7 +10,7 @@ export interface CloudflareSocketRoutingOptions {
   readonly partition?: (request: Request) => string | undefined;
   /**
    * How `AuwlaWebSocketHost` Durable Objects are addressed on Cloudflare Workers:
-   * - `'per-room'`: routes each WebSocket endpoint + normalized query arguments to its own DO.
+   * - `'per-room'`: routes each WebSocket room (as returned by the function's `live()` key) to its own DO.
    * - `(request) => string | undefined`: custom Durable Object host key per upgrade.
    * - `'single'` (default): one DO per partition (or `'application'` when unpartitioned).
    */
@@ -25,6 +25,7 @@ interface DurableNamespace {
 export function cloudflareSocketHostName(
   request: Request,
   options?: CloudflareSocketRoutingOptions,
+  resolvedRoom?: string,
 ): string {
   const partition = resolveLivePartition(options?.partition?.(request));
   const mode = options?.socketHost ?? 'single';
@@ -33,6 +34,11 @@ export function cloudflareSocketHostName(
     const custom = mode(request);
     if (custom !== undefined && custom !== '') roomKey = custom;
   } else if (mode === 'per-room') {
+    if (resolvedRoom !== undefined && resolvedRoom !== '') {
+      // `resolvedRoom` is already produced by `server-function-routes.ts` from `definition.id`
+      // and `scopedLiveKey(definition.live(...), partition)`, so it includes the partition.
+      return `ws:${resolvedRoom}`;
+    }
     const url = new URL(request.url);
     const params = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
     const query = params.length === 0 ? '' : `?${new URLSearchParams(params).toString()}`;
@@ -44,11 +50,12 @@ export function cloudflareSocketHostName(
   return partition === undefined ? 'application' : `p:${partition}`;
 }
 
-export function forwardCloudflareSocket(
+export async function forwardCloudflareSocket(
   request: Request,
   env: unknown,
   binding: string,
   options?: CloudflareSocketRoutingOptions,
+  dispatch?: (request: Request) => Promise<Response>,
 ): Promise<Response> {
   const namespace = (env as Record<string, DurableNamespace> | undefined)?.[binding];
   if (namespace === undefined) {
@@ -57,9 +64,15 @@ export function forwardCloudflareSocket(
       `[auwla] WebSocket upgrade for '${pathname}' failed: missing Durable Object binding '${binding}' (AuwlaWebSocketHost). `
         + `Bind '${binding}' in your Cloudflare configuration (or restart dev after adding your first websocket server function).`,
     );
-    return Promise.resolve(new Response(`Missing WebSocket Durable Object binding '${binding}'`, { status: 503 }));
+    return new Response(`Missing WebSocket Durable Object binding '${binding}'`, { status: 503 });
   }
-  return namespace.getByName(cloudflareSocketHostName(request, options)).fetch(request);
+  let resolvedRoom: string | undefined;
+  if (options?.socketHost === 'per-room' && dispatch !== undefined) {
+    const probed = await probeSocketRoom(request, dispatch);
+    if ('response' in probed) return probed.response;
+    resolvedRoom = probed.room;
+  }
+  return namespace.getByName(cloudflareSocketHostName(request, options, resolvedRoom)).fetch(request);
 }
 
 interface WorkerSocket extends WebSocket {

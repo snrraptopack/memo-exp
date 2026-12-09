@@ -568,7 +568,7 @@ import { cloudflareBus as __aw_cloudflareBus, forwardLiveRequest as __aw_forward
   const dispatch = application.fetch;
   application.fetch = (request, options2, executionCtx) => {
     if (executionCtx !== undefined) {
-      ${sockets.length === 0 ? '' : `if (__aw_isSocket(request)) return __aw_forwardSocket(request, options2, ${JSON.stringify(SOCKET_BINDING)}, options.live);
+      ${sockets.length === 0 ? '' : `if (__aw_isSocket(request)) return __aw_forwardSocket(request, options2, ${JSON.stringify(SOCKET_BINDING)}, options.live, (incoming) => dispatch(incoming, { platform: { env: options2, executionCtx } }));
       `}if (__aw_isLive(request)) {
         const forwarded = __aw_forwardLive(request, options2, ${JSON.stringify(LIVE_BINDING)}, options.live);
         if (forwarded !== null) return forwarded;

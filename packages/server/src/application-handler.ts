@@ -643,6 +643,7 @@ export function createApplicationHandler<
     liveHeartbeatInterval: options.liveHeartbeatInterval,
     ...(options.trustedOrigins === undefined ? {} : { trustedOrigins: options.trustedOrigins }),
     ...(options.maxLiveSessions === undefined ? {} : { maxLiveSessions: options.maxLiveSessions }),
+    ...(options.livePartition === undefined ? {} : { livePartition: options.livePartition }),
     ...(options.acquireLivePartition === undefined ? {} : { acquireLivePartition: options.acquireLivePartition }),
     fallback: async context => {
       const asset = await options.resolveAsset?.(context.request, context.platform);

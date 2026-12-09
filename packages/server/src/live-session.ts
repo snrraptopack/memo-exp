@@ -139,6 +139,8 @@ interface Slot {
   pending: boolean;
   /** Its last frame (an error or a fallback) is queued; it's removed once that is sent. */
   terminal: boolean;
+  /** Bus partition subscription held for this slot's own read URL, if any. */
+  releasePartition?: () => void;
 }
 
 /** Headers that don't identify the reader: they may differ between a session's requests. */
@@ -325,6 +327,8 @@ export function createLiveSessions(
       this.slots.delete(id);
       slot.abort.abort();
       slot.engine?.cancel();
+      slot.releasePartition?.();
+      slot.releasePartition = undefined;
       const frame = this.queue.get(id);
       if (frame) {
         this.bytes -= frame.byteLength;
@@ -442,6 +446,7 @@ export function createLiveSessions(
       if (item.page) headers.set('x-aw-page-stream', '1');
       else headers.delete('x-aw-page-stream');
       const request = new Request(new URL(item.url, this.request.url), { headers, signal: slot.abort.signal });
+      slot.releasePartition = acquirePartition?.(request);
       const capture: Capture = { response: new Response(null) };
       Object.defineProperty(request, CAPTURE, { value: capture, configurable: true });
 

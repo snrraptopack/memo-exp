@@ -561,12 +561,221 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     await forwardCloudflareSocket(reqB, env, 'AUWLA_WEBSOCKETS', { partition, socketHost: 'per-room' });
     expect(routed).toEqual(['ws:acme:/_fn/chat?a=1&b=2', 'ws:globex:/_fn/chat?a=9&b=2']);
   });
+
+  it('routes Cloudflare per-room WebSockets by server live() room key so peers with different args share one DO', async () => {
+    let handlerCalls = 0;
+    const define = createDefine();
+    const app = serve({
+      define,
+      live: { partition: (r) => r.headers.get('x-tenant') ?? undefined, socketHost: 'per-room' },
+    });
+    (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      {
+        id: 'chat:join',
+        path: '/_fn/chat/join',
+        method: 'WEBSOCKET',
+        parameters: [
+          { name: 'roomId', optional: false, queryKind: 'string' },
+          { name: 'username', optional: false, queryKind: 'string' },
+        ],
+        live: (_ctx, roomId) => ['chat', roomId as string],
+        handler() {
+          handlerCalls++;
+          return { message() {} };
+        },
+      },
+    ]));
+
+    const routed: string[] = [];
+    const env = {
+      AUWLA_WEBSOCKETS: {
+        getByName(name: string) {
+          return {
+            async fetch() {
+              routed.push(name);
+              return new Response('ok');
+            },
+          };
+        },
+      },
+    };
+    const options = {
+      partition: (r: Request) => r.headers.get('x-tenant') ?? undefined,
+      socketHost: 'per-room' as const,
+    };
+    const dispatch = (req: Request) => app.fetch(req);
+
+    const wsUrl = (roomId: string, username: string) =>
+      `https://app.test/_fn/chat/join?args=${encodeURIComponent(JSON.stringify({ roomId, username }))}`;
+    const alice = new Request(wsUrl('lobby', 'alice'), {
+      headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' },
+    });
+    const bob = new Request(wsUrl('lobby', 'bob'), {
+      headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' },
+    });
+    const carol = new Request(wsUrl('kitchen', 'carol'), {
+      headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' },
+    });
+    const otherTenant = new Request(wsUrl('lobby', 'dave'), {
+      headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'globex' },
+    });
+
+    await forwardCloudflareSocket(alice, env, 'AUWLA_WEBSOCKETS', options, dispatch);
+    await forwardCloudflareSocket(bob, env, 'AUWLA_WEBSOCKETS', options, dispatch);
+    await forwardCloudflareSocket(carol, env, 'AUWLA_WEBSOCKETS', options, dispatch);
+    await forwardCloudflareSocket(otherTenant, env, 'AUWLA_WEBSOCKETS', options, dispatch);
+
+    // Alice and Bob share the same room key -> exact same Durable Object!
+    expect(routed).toHaveLength(4);
+    expect(routed[0]).toBe(routed[1]);
+    // Different room (`kitchen`) and different tenant (`globex`) route to separate DOs.
+    expect(routed[2]).not.toBe(routed[0]);
+    expect(routed[3]).not.toBe(routed[0]);
+    // Worker-side probe never ran the WebSocket session handler before forwarding to the DO.
+    expect(handlerCalls).toBe(0);
+  });
+
+  it('delivers global invalidations without a partition to active Cloudflare tenant partition DOs', async () => {
+    const published: Array<{ host: string; message: string }> = [];
+    const coordinatorStorage = new Map<string, unknown>();
+    class BaseDO {}
+    const HostClass = cloudflareLiveHost(BaseDO as never, async () => new Response('ok'));
+    const coordinator = new HostClass({
+      storage: {
+        async get(key: string) { return coordinatorStorage.get(key); },
+        async put(key: string, value: unknown) { coordinatorStorage.set(key, value); },
+      },
+    }, {}) as {
+      registerHost(name: string): Promise<void>;
+      activeHosts(): Promise<string[]>;
+    };
+
+    const makeNamespace = () => ({
+      getByName(host: string) {
+        return {
+          async fetch() {
+            return new Response('ok');
+          },
+          async publish(message: string) {
+            published.push({ host, message });
+          },
+          registerHost: host === 'application:0' ? (name: string) => coordinator.registerHost(name) : undefined,
+          activeHosts: host === 'application:0' ? () => coordinator.activeHosts() : undefined,
+        };
+      },
+    });
+
+    const partition = (req: Request) => new URL(req.url).searchParams.get('tenant') ?? undefined;
+    // Isolate 1 opens a reader for tenant `acme` on shard 0 (`p:acme:0`).
+    const envIsolate1 = { AUWLA_LIVE: makeNamespace() };
+    await forwardLiveRequest(
+      new Request('https://app.test/_aw/live?tenant=acme', { headers: { 'x-aw-session': 'aw0-s1' } }),
+      envIsolate1,
+      'AUWLA_LIVE',
+      { shards: 2, partition },
+    );
+
+    // Isolate 2 (fresh namespace, has never seen `acme`) publishes a global invalidation with no partition.
+    const envIsolate2 = { AUWLA_LIVE: makeNamespace() };
+    const bus = cloudflareBus(envIsolate2, 'AUWLA_LIVE', { shards: 2, partition })!;
+    await bus.publish('{"aw":1,"origin":"bg","keys":[["products"]]}');
+
+    const targets = published.map((p) => p.host).sort();
+    expect(targets).toEqual(['application:0', 'application:1', 'p:acme:0']);
+  });
+
+  it('acquires bus partition from a live read URL when /_aw/live itself has no tenant query', async () => {
+    const bus = memoryBus();
+    const partition = (req: Request) => new URL(req.url).searchParams.get('tenant') ?? undefined;
+    let value = 1;
+    const makeReplica = () => {
+      const define = createDefine();
+      const app = serve({ define, bus, live: { partition } });
+      (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+        {
+          id: 'test:count',
+          path: '/_fn/count',
+          method: 'GET',
+          parameters: [{ name: 'tenant', optional: false, queryKind: 'string' }],
+          live: () => ['count'],
+          handler: () => ({ count: value }),
+        },
+        {
+          id: 'test:bump',
+          path: '/_fn/bump',
+          method: 'POST',
+          parameters: [],
+          updates: () => ['count'],
+          handler: () => {
+            value++;
+            return { count: value };
+          },
+        },
+      ]));
+      return app;
+    };
+
+    const replicaA = makeReplica();
+    const replicaB = makeReplica();
+
+    // Open multiplexed session at `/_aw/live` (NO `?tenant=acme`), subscribing to `/_fn/count?tenant=acme`.
+    const sessionController = new AbortController();
+    const streamRes = await replicaA.fetch(new Request('http://app.test/_aw/live', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', origin: 'http://app.test' },
+      body: JSON.stringify({
+        version: 1,
+        revision: 1,
+        subscribe: [{ id: 'q1', url: '/_fn/count?tenant=acme', page: false }],
+        unsubscribe: [],
+      }),
+      signal: sessionController.signal,
+    }));
+    expect(streamRes.status).toBe(200);
+    const reader = streamRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const waitForText = async (needle: string) => {
+      const deadline = Date.now() + 2000;
+      while (!buffer.includes(needle) && Date.now() < deadline) {
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise<{ done: true; value: undefined }>((resolve) => setTimeout(() => resolve({ done: true, value: undefined }), 50)),
+        ]);
+        if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(buffer).toContain(needle);
+    };
+
+    await waitForText('"count":1');
+
+    // Write on replica B for tenant `acme` -> replica A must receive the update!
+    const bumpRes = await replicaB.fetch(new Request('http://app.test/_fn/bump?tenant=acme', {
+      method: 'POST',
+      headers: { origin: 'http://app.test' },
+    }));
+    expect(bumpRes.status).toBe(200);
+    await waitForText('"count":2');
+
+    sessionController.abort();
+    await reader.cancel().catch(() => {});
+  });
 });
 
 describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', () => {
+  function withTestLocation<T>(origin: string, run: () => Promise<T>): Promise<T> {
+    const happyDOM = (globalThis as { happyDOM?: { setURL?(url: string): void } }).happyDOM;
+    const previous = typeof location !== 'undefined' ? location.href : undefined;
+    if (happyDOM?.setURL !== undefined) happyDOM.setURL(`${origin}/`);
+    return run().finally(() => {
+      if (happyDOM?.setURL !== undefined && previous !== undefined) happyDOM.setURL(previous);
+    });
+  }
+
   it('multiplexes live reads and dynamic subscriptions over one WebSocket with zero control POSTs', async () => {
     const { app } = makeApp({ initialCount: 1 });
     const livePosts: string[] = [];
+    let wsUpgrades = 0;
     const attached = attachBunSockets(app, []);
 
     const server = Bun.serve({
@@ -575,6 +784,9 @@ describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', 
         if (request.method === 'POST' && new URL(request.url).pathname === '/_aw/live') {
           livePosts.push(request.url);
         }
+        if (request.headers.get('upgrade')?.toLowerCase() === 'websocket' && new URL(request.url).pathname === '/_aw/live') {
+          wsUpgrades++;
+        }
         return attached.fetch(request, srv);
       },
       websocket: attached.websocket,
@@ -582,37 +794,40 @@ describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', 
 
     try {
       const origin = server.url.origin;
-      const runtime = createDataRuntime({
-        baseURL: origin,
-        fetch: globalThis.fetch,
-        webSocket: WebSocket,
+      await withTestLocation(origin, async () => {
+        const runtime = createDataRuntime({
+          baseURL: origin,
+          fetch: globalThis.fetch,
+          webSocket: WebSocket,
+        });
+
+        const one = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/count', {}, 'live')) as unknown as FetchResource<{ count: number }>;
+        await runtime.settle();
+        expect(one.data?.count).toBe(1);
+        expect(wsUpgrades).toBeGreaterThanOrEqual(1);
+        expect(livePosts).toHaveLength(0);
+
+        // Dynamically add a second live read over the exact same WebSocket (still 0 POSTs!).
+        const two = runWithDataRuntime(runtime, () => createStreamingSource<{ double: number }>('/_fn/double', {}, 'live')) as unknown as FetchResource<{ double: number }>;
+        await runtime.settle();
+        expect(two.data?.double).toBe(2);
+        expect(livePosts).toHaveLength(0);
+        expect($track(two).streaming).toBe(true);
+
+        // Trigger a mutation and verify both live reads update over the WebSocket.
+        const bumpRes = await fetch(`${origin}/_fn/bump`, { method: 'POST', headers: { origin } });
+        expect(bumpRes.status).toBe(200);
+        const deadline = Date.now() + 2000;
+        while ((one.data?.count !== 2 || two.data?.double !== 4) && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        expect(one.data?.count).toBe(2);
+        expect(two.data?.double).toBe(4);
+        expect(livePosts).toHaveLength(0);
+
+        runtime.clear();
+        await attached.closeSockets();
       });
-
-      const one = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/count', {}, 'live')) as unknown as FetchResource<{ count: number }>;
-      await runtime.settle();
-      expect(one.data?.count).toBe(1);
-      expect(livePosts).toHaveLength(0);
-
-      // Dynamically add a second live read over the exact same WebSocket (still 0 POSTs!).
-      const two = runWithDataRuntime(runtime, () => createStreamingSource<{ double: number }>('/_fn/double', {}, 'live')) as unknown as FetchResource<{ double: number }>;
-      await runtime.settle();
-      expect(two.data?.double).toBe(2);
-      expect(livePosts).toHaveLength(0);
-      expect($track(two).streaming).toBe(true);
-
-      // Trigger a mutation and verify both live reads update over the WebSocket.
-      const bumpRes = await fetch(`${origin}/_fn/bump`, { method: 'POST', headers: { origin } });
-      expect(bumpRes.status).toBe(200);
-      const deadline = Date.now() + 2000;
-      while ((one.data?.count !== 2 || two.data?.double !== 4) && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 15));
-      }
-      expect(one.data?.count).toBe(2);
-      expect(two.data?.double).toBe(4);
-      expect(livePosts).toHaveLength(0);
-
-      runtime.clear();
-      await attached.closeSockets();
     } finally {
       server.stop(true);
     }
@@ -635,18 +850,20 @@ describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', 
 
     try {
       const origin = server.url.origin;
-      const runtime = createDataRuntime({
-        baseURL: origin,
-        fetch: globalThis.fetch,
-        webSocket: WebSocket,
+      await withTestLocation(origin, async () => {
+        const runtime = createDataRuntime({
+          baseURL: origin,
+          fetch: globalThis.fetch,
+          webSocket: WebSocket,
+        });
+
+        const one = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/count', {}, 'live')) as unknown as FetchResource<{ count: number }>;
+        await runtime.settle();
+        expect(one.data?.count).toBe(5);
+        expect(livePosts.length).toBeGreaterThanOrEqual(1);
+
+        runtime.clear();
       });
-
-      const one = runWithDataRuntime(runtime, () => createStreamingSource<{ count: number }>('/_fn/count', {}, 'live')) as unknown as FetchResource<{ count: number }>;
-      await runtime.settle();
-      expect(one.data?.count).toBe(5);
-      expect(livePosts.length).toBeGreaterThanOrEqual(1);
-
-      runtime.clear();
     } finally {
       server.stop(true);
     }

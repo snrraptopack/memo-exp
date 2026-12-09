@@ -16,7 +16,7 @@ import { contextWithRequest } from './http-router';
 import { LiveRefreshPool } from './live-refresh';
 import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
-import { socketUpgrade } from './websocket/upgrade';
+import { socketRoomProbe, socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
   bodySchemaInput,
@@ -90,7 +90,8 @@ export function createServerFunctionRoutes<
         middleware: definition.middleware,
         async handler(context) {
           const capture = socketUpgrade(context.request);
-          if (capture === undefined) {
+          const probe = capture === undefined ? socketRoomProbe(context.request) : undefined;
+          if (capture === undefined && probe === undefined) {
             return new Response('WebSocket upgrade required', { status: 426, headers: { upgrade: 'websocket' } });
           }
 
@@ -105,6 +106,13 @@ export function createServerFunctionRoutes<
           }
           if (args instanceof Response) return args;
 
+          const hub = liveHub(context.services);
+          if (probe !== undefined) {
+            const key = hub.key(scopedLiveKey(definition.live(context, ...args), currentLivePartition()));
+            probe.room = JSON.stringify([definition.id, key]);
+            return new Response(null, { status: 204 });
+          }
+
           const session = await definition.handler(context, ...args);
           if (session instanceof Response) return session;
           if (typeof session?.message !== 'function') {
@@ -112,10 +120,9 @@ export function createServerFunctionRoutes<
           }
 
           // Endpoints can have different message types even when using the same key.
-          const hub = liveHub(context.services);
           const key = hub.key(scopedLiveKey(definition.live(context, ...args), currentLivePartition()));
           const access = liveAccessOf(context);
-          capture.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
+          capture!.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
           return new Response(null, { status: 204 });
         },
       };

@@ -135,6 +135,7 @@ export class LiveHub {
   /** Set when the app has a bus: stamps then say which other instances' changes a read includes. */
   sharesChanges = false;
   onActivity: ((active: boolean) => void) | undefined;
+  onPartitionActivity: ((partition: string, active: boolean) => void) | undefined;
 
   key(key: LiveKey): string {
     return liveKeyText(key);
@@ -208,7 +209,9 @@ export class LiveHub {
       this.listeners.set(key, listeners = new Set());
       this.revisions.set(key, this.revision);
       if (keyPartition !== undefined) {
-        this.partitions.set(keyPartition, (this.partitions.get(keyPartition) ?? 0) + 1);
+        const previous = this.partitions.get(keyPartition) ?? 0;
+        this.partitions.set(keyPartition, previous + 1);
+        if (previous === 0) this.onPartitionActivity?.(keyPartition, true);
       }
       for (const prefix of prefixes) {
         let queries = this.descendants.get(prefix);
@@ -229,8 +232,12 @@ export class LiveHub {
         this.listeners.delete(key); this.revisions.delete(key); this.covers.delete(key);
         if (keyPartition !== undefined) {
           const remaining = (this.partitions.get(keyPartition) ?? 1) - 1;
-          if (remaining <= 0) this.partitions.delete(keyPartition);
-          else this.partitions.set(keyPartition, remaining);
+          if (remaining <= 0) {
+            this.partitions.delete(keyPartition);
+            this.onPartitionActivity?.(keyPartition, false);
+          } else {
+            this.partitions.set(keyPartition, remaining);
+          }
         }
         for (const prefix of prefixes) {
           const queries = this.descendants.get(prefix)!;

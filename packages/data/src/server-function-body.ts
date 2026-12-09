@@ -13,8 +13,18 @@ export const MULTIPART_JSON_FIELD = '__aw_json';
 export const MULTIPART_FILE_PREFIX = '__aw_f_';
 export const MULTIPART_FILE_MARKER = '__aw_f';
 export const MULTIPART_TYPE_MARKER = '__aw_t';
+export const MULTIPART_ESCAPE_MARKER = '__aw_e';
 
 const MAX_DEPTH = 32;
+
+function needsMultipartEscape(keys: readonly string[], record: Record<string, unknown>): boolean {
+  if (keys.length === 1) {
+    return keys[0] === MULTIPART_FILE_MARKER || keys[0] === MULTIPART_ESCAPE_MARKER;
+  }
+  return keys.length === 2
+    && Object.hasOwn(record, MULTIPART_FILE_MARKER)
+    && Object.hasOwn(record, MULTIPART_TYPE_MARKER);
+}
 
 function isBlob(value: unknown): value is Blob {
   return typeof Blob !== 'undefined' && value instanceof Blob;
@@ -83,10 +93,11 @@ function encodeMultipart(payload: unknown): FormData {
     }
 
     const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
+    const keys = Object.keys(value);
+    for (const key of keys) {
       out[key] = replace((value as Record<string, unknown>)[key], depth + 1);
     }
-    return out;
+    return needsMultipartEscape(keys, out) ? { [MULTIPART_ESCAPE_MARKER]: out } : out;
   };
 
   form.append(MULTIPART_JSON_FIELD, JSON.stringify(replace(payload, 0)));

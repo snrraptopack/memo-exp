@@ -14,6 +14,7 @@ const MULTIPART_JSON_FIELD = '__aw_json';
 const MULTIPART_FILE_PREFIX = '__aw_f_';
 const MULTIPART_FILE_MARKER = '__aw_f';
 const MULTIPART_TYPE_MARKER = '__aw_t';
+const MULTIPART_ESCAPE_MARKER = '__aw_e';
 const MAX_MULTIPART_DEPTH = 32;
 
 /** Input the client sent wrong: answered with a 400 (`serverFunctionError`). */
@@ -234,6 +235,18 @@ function rehydrateMultipartValue(value: unknown, form: FormData, depth: number):
 
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
+  if (keys.length === 1 && keys[0] === MULTIPART_ESCAPE_MARKER) {
+    const inner = record[MULTIPART_ESCAPE_MARKER];
+    if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) {
+      return serverFunctionInputError('Invalid escaped object in multipart server function payload');
+    }
+    const innerRecord = inner as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(innerRecord)) {
+      out[key] = rehydrateMultipartValue(innerRecord[key], form, depth + 1);
+    }
+    return out;
+  }
   const isMarker = (keys.length === 1 && keys[0] === MULTIPART_FILE_MARKER)
     || (keys.length === 2 && Object.hasOwn(record, MULTIPART_FILE_MARKER) && Object.hasOwn(record, MULTIPART_TYPE_MARKER));
   if (isMarker) {

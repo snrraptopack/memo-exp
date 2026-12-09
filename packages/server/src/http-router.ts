@@ -28,7 +28,8 @@ import { BodyTooLargeError } from './request-body';
 import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
 import { isServerFunctionPath, missingFunctionResponse } from './missing-function';
-import { socketUpgrade } from './websocket/upgrade';
+import { resolveLivePartition, runWithLivePartition } from './live-bus';
+import { socketRoomProbe, socketUpgrade } from './websocket/upgrade';
 
 export { installServerPageFetch } from './handler-results';
 export { createServerFunctionRoutes } from './server-function-routes';
@@ -237,6 +238,8 @@ export interface ServerRouterOptions<
   readonly trustedOrigins?: ReadonlySet<string>;
   /** Live sessions open at a time, one per tab. Default 5,000. */
   readonly maxLiveSessions?: number;
+  /** Optional tenant/workspace partition derived from each incoming request. */
+  readonly livePartition?: (request: Request) => string | undefined;
   /** Acquire/release a bus partition subscription while a live session is active. */
   readonly acquireLivePartition?: (request: Request) => () => void;
   /** Told about every request, server function call and live read (`trace.ts`). */
@@ -572,6 +575,17 @@ export function createServerRouter<
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
   ): Promise<Response> {
+    if (options.livePartition !== undefined) {
+      const partition = resolveLivePartition(options.livePartition(request));
+      return runWithLivePartition(partition, () => dispatchWithinPartition(request, dispatchOptions));
+    }
+    return dispatchWithinPartition(request, dispatchOptions);
+  }
+
+  async function dispatchWithinPartition(
+    request: Request,
+    dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
+  ): Promise<Response> {
     if(new URL(request.url).pathname===LIVE_SESSION_PATH)return liveSessions.handle(request,dispatchOptions.platform);
     const url = new URL(request.url);
     const pathname = normalizeRoutePath(url.pathname);
@@ -580,7 +594,7 @@ export function createServerRouter<
     // Before any middleware, which may itself act for the user whose cookies came along. A read
     // is left alone: another origin's page can't see the answer unless the author's CORS lets it.
     if (selection?.route.ownPages === true &&
-      ((method !== 'GET' && method !== 'HEAD') || socketUpgrade(request) !== undefined) &&
+      ((method !== 'GET' && method !== 'HEAD') || socketUpgrade(request) !== undefined || socketRoomProbe(request) !== undefined) &&
       fromAnotherOrigin(request, options.trustedOrigins)) {
       return new Response(CROSS_ORIGIN_CALL, { status: 403 });
     }
