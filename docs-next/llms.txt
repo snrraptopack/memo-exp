@@ -8,7 +8,7 @@ Important for code generation:
 - Components usually live in `.auwla` files: markup with `if`/`for` blocks, text in quotes (`"Hello {name}"`), unbraced attribute values only for one identifier (`value=name`; otherwise `value={user.name}` or `onClick=(() => count++)`), and scoped `<style>` blocks. `.tsx` works too.
 - Don't use React habits: no `useState`, `useEffect`, memoization, or `fetch` in effects. Write `let count = 0` and `count++`; `const total = price * qty` is derived and updates by itself. Side effects go in `$effect` and `$cleanup`.
 - Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
-- Server functions are `define.function({ get | post, live, updates })` in `server/functions/`, imported in components from `#server-functions`. Return `error(body, { status })` for an expected failure.
+- Server functions are `define.function({ get | post, live, updates })` in `server/functions/<path>.ts`, imported in components from `#server-functions/<path>` (e.g. `#server-functions/notes`). Return `error(body, { status })` for an expected failure.
 
 ## Docs
 

@@ -1,6 +1,6 @@
 // The app. The server renders it first, so the page arrives with its notes, and the browser then
-// takes it over. Server functions come from `#server-functions` and are called like functions.
-import { addNote, deleteNote, getNotes, toggleNote } from '#server-functions';
+// takes it over. Server functions come from `#server-functions/<path>` and are called like functions.
+import { addNote, deleteNote, getNotes, toggleNote } from '#server-functions/notes';
 
 export function App() {
   // A live read: when any mutation succeeds, every tab showing the notes updates automatically.

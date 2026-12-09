@@ -266,5 +266,6 @@ function makesSource(module: Module, callee: Extract<Node, { type: 'Identifier' 
   const imported = module.imports.find((entry) => entry.local === binding);
   if (imported === undefined) return false;
   return (imported.specifier === '@auwla/data' && (imported.name === '$fetch' || imported.name === '$read'))
-    || imported.specifier === '#server-functions';
+    || imported.specifier === '#server-functions'
+    || imported.specifier.startsWith('#server-functions/');
 }

@@ -592,4 +592,93 @@ export function App() {
     expect(serverFacade).not.toContain('createStreamingSource');
     expect(serverFacade).not.toContain('createSocketConnection');
   });
+
+  it('resolves per-module #server-functions/<path> imports, nested paths, index files, and same-named functions', async () => {
+    const files: Record<string, string> = {
+      './src/main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount(App, document.body);`,
+      './src/App.tsx': `
+import { list as listNotes } from '#server-functions/notes';
+import { list as listUsers } from '#server-functions/admin/users';
+import { status } from '#server-functions/health';
+export function App() {
+  return <main>{listNotes().length}:{listUsers().length}:{status().ok}</main>;
+}
+`,
+      './server.ts': `import { serve } from '@auwla/server';\nimport { App } from './src/App';\nconst app = serve({});\napp.ssr(App);\nexport default app;`,
+      './server/functions/notes.ts': `import { define } from '@auwla/server';\nexport const list = define.function({ async get() { return [{ id: '1' }]; } });`,
+      './server/functions/admin/users.ts': `import { define } from '@auwla/server';\nexport const list = define.function({ async get() { return [{ id: 'u1' }]; } });`,
+      './server/functions/health/index.ts': `import { define } from '@auwla/server';\nexport const status = define.function({ async get() { return { ok: true }; } });`,
+    };
+    const app = createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) });
+    const build = await app.build();
+    expect(build.client.ok, !build.client.ok ? build.client.error.message : '').toBe(true);
+    expect(build.server?.ok, build.server && !build.server.ok ? build.server.error.message : '').toBe(true);
+    if (!build.client.ok || !build.server?.ok) return;
+
+    // Client imports point straight to each module's facade, with no flat barrel loaded.
+    expect(build.client.output['./src/App.tsx']).toContain('../.auwla/functions/notes.ts');
+    expect(build.client.output['./src/App.tsx']).toContain('../.auwla/functions/admin/users.ts');
+    expect(build.client.output['./src/App.tsx']).toContain('../.auwla/functions/health/index.ts');
+    expect(build.client.output['./.auwla/server-functions.ts']).toBeUndefined();
+
+    // Per-module declarations use the right relative depth from `.auwla/functions/**`.
+    const decls = declarationFiles(build);
+    expect(decls['./.auwla/server-functions.d.ts']).toBeNull();
+    expect(decls['./.auwla/functions/notes.d.ts']).toContain('from "../../server/functions/notes.js"');
+    expect(decls['./.auwla/functions/notes.d.ts']).toContain('export declare function list');
+    expect(decls['./.auwla/functions/admin/users.d.ts']).toContain('from "../../../server/functions/admin/users.js"');
+    expect(decls['./.auwla/functions/admin/users.d.ts']).toContain('export declare function list');
+    expect(decls['./.auwla/functions/health/index.d.ts']).toContain('from "../../../server/functions/health/index.js"');
+
+    // Deleting a module marks its per-module `.d.ts` as null so tools remove it.
+    delete files['./server/functions/health/index.ts'];
+    files['./src/App.tsx'] = `
+import { list as listNotes } from '#server-functions/notes';
+import { list as listUsers } from '#server-functions/admin/users';
+export function App() {
+  return <main>{listNotes().length}:{listUsers().length}</main>;
+}
+`;
+    const updated = await app.update(['./server/functions/health/index.ts', './src/App.tsx']);
+    expect(updated.build.client.ok, !updated.build.client.ok ? updated.build.client.error.message : '').toBe(true);
+    expect(declarationFiles(updated.build)['./.auwla/functions/health/index.d.ts']).toBeNull();
+  });
+
+  it('reports AW-S012 only when code imports the flat #server-functions barrel across colliding names', async () => {
+    const files = {
+      ...FILES,
+      './src/App.tsx': `import { list } from '#server-functions';\nexport function App() { return <p>{list().length}</p>; }`,
+      './server/functions/notes.ts': `import { define } from '@auwla/server';\nexport const list = define.function({ async get() { return ['a']; } });`,
+      './server/functions/users.ts': `import { define } from '@auwla/server';\nexport const list = define.function({ async get() { return ['b']; } });`,
+    };
+    const build = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(files) }).build();
+    expect(build.client.ok).toBe(false);
+    if (build.client.ok) return;
+    expect(build.client.error.explanation?.code).toBe('AW-S012');
+    expect(build.client.error.message).toContain('#server-functions/<path>');
+  });
+
+  it('reports AW-S016 when #server-functions/<path> does not match a server function module or names middleware', async () => {
+    const missing = {
+      ...FILES,
+      './src/App.tsx': `import { ghost } from '#server-functions/missing';\nexport function App() { return <p>{ghost()}</p>; }`,
+    };
+    const missingBuild = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(missing) }).build();
+    expect(missingBuild.client.ok).toBe(false);
+    if (!missingBuild.client.ok) {
+      expect(missingBuild.client.error.explanation?.code).toBe('AW-S016');
+      expect(missingBuild.client.error.message).toContain('#server-functions/missing');
+    }
+
+    const middleware = {
+      ...FILES,
+      './server/functions/_middleware.ts': `export const middleware = [];`,
+      './src/App.tsx': `import { middleware } from '#server-functions/_middleware';\nexport function App() { return <p>{middleware.length}</p>; }`,
+    };
+    const middlewareBuild = await createApplication({ client: './src/main.ts', server: SERVER, host: memoryHost(middleware) }).build();
+    expect(middlewareBuild.client.ok).toBe(false);
+    if (!middlewareBuild.client.ok) {
+      expect(middlewareBuild.client.error.explanation?.code).toBe('AW-S016');
+    }
+  });
 });

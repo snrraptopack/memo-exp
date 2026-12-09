@@ -198,14 +198,16 @@ For your own server setup:
 
 ## Generated types
 
-`.auwla/server-functions.d.ts` types `#server-functions`. Map it in
-`tsconfig.json`:
+Each server function module gets its own generated declaration file under
+`.auwla/functions/<path>.d.ts`, which types `#server-functions/<path>` (so
+different files can export functions with the same name and edits only touch
+that module's types). Map it in `tsconfig.json`:
 
 ```json
 {
   "compilerOptions": {
     "paths": {
-      "#server-functions": ["./.auwla/server-functions.d.ts"],
+      "#server-functions/*": ["./.auwla/functions/*.d.ts", "./.auwla/functions/*/index.d.ts"],
       "#server/*": ["./server/*"]
     }
   }

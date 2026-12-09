@@ -81,8 +81,13 @@ export interface ApplicationBuild {
   /** Present with a server entry. */
   readonly server?: ProjectBuild;
   readonly functions: readonly ServerFunctionModule[];
-  /** The `#server-functions` declarations a tool writes for TypeScript; null without functions. */
+  /** The flat `#server-functions` declarations a tool writes for TypeScript; null without functions or when names clash across modules. */
   readonly declarations: string | null;
+  /**
+   * Per-module `#server-functions/<path>` declarations under `./.auwla/functions/*.d.ts`.
+   * Null removes a file whose source module was deleted or no longer exports server functions.
+   */
+  readonly functionDeclarations: Readonly<Record<string, string | null>>;
   /**
    * `.auwla/routes.d.ts`, which types the app's route patterns for `route-to` and `navigate`
    * (`features/routes/declarations.ts`). Null when the app has no routes; undefined when the client
@@ -104,6 +109,7 @@ export interface ApplicationBuild {
  */
 export function declarationFiles(build: ApplicationBuild): Record<string, string | null> {
   return {
+    ...build.functionDeclarations,
     './.auwla/server-functions.d.ts': build.declarations,
     [SERVER_CONFIG_DECLARATIONS]: build.serverConfigDeclarations,
     ...(build.routeDeclarations === undefined ? {} : { './.auwla/routes.d.ts': build.routeDeclarations }),
@@ -153,9 +159,12 @@ export function createApplication(options: ApplicationOptions): Application {
     services: [],
     define: null,
     facades: { client: new Map(), server: new Map() },
+    barrelCollision: null,
     pages: [],
     texts: { client: new Map(), server: new Map() },
   };
+  /** Per-module `.d.ts` paths written by the previous successful discovery, so deletions remove them. */
+  let previousFunctionDeclarations = new Set<string>();
 
   async function discover(): Promise<Generated> {
     const modules: DiscoveredFunctions[] = [];
@@ -192,14 +201,24 @@ export function createApplication(options: ApplicationOptions): Application {
     checkServices(services);
     // The module whose `define` types every request (`config-declarations.ts`).
     const define = root === null ? false : await serverModule(root, 'define', host, languages);
-    return { modules, services, define: define === false ? null : define, facades: { client: clientFacades, server: serverFacades }, pages, texts: pageTexts(pages) };
+    const barrelCollision = findBarrelCollision(modules.filter((entry) => !isMiddlewareFile(entry.path)).map((entry) => entry.module));
+    return {
+      modules,
+      services,
+      define: define === false ? null : define,
+      facades: { client: clientFacades, server: serverFacades },
+      barrelCollision,
+      pages,
+      texts: pageTexts(pages),
+    };
   }
 
   /** `#server-functions`: each module's functions, re-exported from its facade. */
-  function barrel(): string {
-    const facades = generated.modules
+  function barrel(source: Generated = generated): string {
+    if (source.barrelCollision !== null) return '';
+    const facades = source.modules
       .map((entry) => ({ ...entry, path: facadePath(functionsFolder ?? '', entry.path, languages) }))
-      .filter((entry) => generated.facades.client.has(entry.path));
+      .filter((entry) => source.facades.client.has(entry.path));
     return serverFunctionBarrel(GENERATED.barrel, facades);
   }
 
@@ -260,6 +279,9 @@ export function createApplication(options: ApplicationOptions): Application {
       },
       async resolve(specifier, importer) {
         if (specifier === '#server-functions') return GENERATED.barrel;
+        if (specifier.startsWith('#server-functions/')) {
+          return resolveFacade(specifier.slice('#server-functions/'.length), generated.facades[side]);
+        }
         if (specifier === 'virtual:auwla/page-bindings') return PAGES.table;
         if (specifier.startsWith('#server/')) {
           // Left unresolved, it stays in the output, where `checkServerOnly` reports it.
@@ -315,9 +337,17 @@ export function createApplication(options: ApplicationOptions): Application {
     const discovered = await discoverSafely();
     if (discovered instanceof CompileError) return failed(discovered);
     generated = discovered;
-    const clientBuild = await checkServerOnly(await clientProject.build(), 'client', serverOnlyFolders, browserComponents(), languages, host);
-    const serverBuild = await serverProject?.build();
-    return finish(clientBuild, serverBuild === undefined ? undefined : await checkServerOnly(serverBuild, 'server', serverOnlyFolders, browserComponents(), languages, host));
+    const clientBuild = await checkBuild(await clientProject.build(), 'client');
+    const serverBuild = serverProject === null ? undefined : await checkBuild(await serverProject.build(), 'server');
+    return finish(clientBuild, serverBuild);
+  }
+
+  /** Verifies server-only boundaries, unresolved `#server-functions/*` imports, and barrel collisions. */
+  async function checkBuild(build: ProjectBuild, side: 'client' | 'server'): Promise<ProjectBuild> {
+    if (generated.barrelCollision !== null && build.modules.includes(GENERATED.barrel)) {
+      return { ok: false, error: generated.barrelCollision, modules: build.modules };
+    }
+    return checkServerOnly(build, side, serverOnlyFolders, functionsFolder, browserComponents(), languages, host);
   }
 
   /**
@@ -365,9 +395,10 @@ export function createApplication(options: ApplicationOptions): Application {
     // A generated module changes with the folder it comes from.
     const folders = [root, functionsFolder].filter((folder) => folder !== null);
     const touchesServer = paths.some((path) => folders.some((folder) => normalizeProjectPath(path).startsWith(`${folder}/`)));
-    const generatedPaths = touchesServer ? [GENERATED.barrel, GENERATED.registry, ...generated.facades.client.keys(), ...discovered.facades.client.keys()] : [];
+    const generatedPaths: string[] = [];
     if (touchesServer) {
-      generatedPaths.push(GENERATED.server);
+      if (barrel(generated) !== barrel(discovered)) generatedPaths.push(GENERATED.barrel);
+      generatedPaths.push(GENERATED.registry, GENERATED.server, ...changedTexts(generated.facades, discovered.facades));
       if (server?.runtime === 'cloudflare' && serverEntry !== undefined) {
         generatedPaths.push(GENERATED.durableObjects, serverEntry);
       }
@@ -378,9 +409,9 @@ export function createApplication(options: ApplicationOptions): Application {
     generated = discovered;
 
     const clientUpdate = await clientProject.update([...paths, ...generatedPaths]);
-    const clientBuild = await checkServerOnly(clientUpdate.build, 'client', serverOnlyFolders, browserComponents(), languages, host);
+    const clientBuild = await checkBuild(clientUpdate.build, 'client');
     const serverUpdate = await serverProject?.update([...paths, ...generatedPaths]);
-    const serverBuild = serverUpdate === undefined ? undefined : await checkServerOnly(serverUpdate.build, 'server', serverOnlyFolders, browserComponents(), languages, host);
+    const serverBuild = serverUpdate === undefined ? undefined : await checkBuild(serverUpdate.build, 'server');
     return {
       build: finish(clientBuild, serverBuild),
       client: clientBuild.ok ? { changed: clientUpdate.changed, removed: clientUpdate.removed } : { changed: [], removed: [] },
@@ -411,7 +442,7 @@ export function createApplication(options: ApplicationOptions): Application {
       client,
       ...(serverProject === null ? {} : { server }),
       functions: [],
-      ...folderDeclarations(serverFunctionsOf(generated)),
+      ...folderDeclarations(serverFunctionsOf(generated), false),
     };
   }
 
@@ -426,7 +457,7 @@ export function createApplication(options: ApplicationOptions): Application {
       client: clientBuild,
       ...(server === undefined ? {} : { server }),
       functions,
-      ...folderDeclarations(functions),
+      ...folderDeclarations(functions, true),
       ...routeTypes,
     };
   }
@@ -459,12 +490,34 @@ export function createApplication(options: ApplicationOptions): Application {
       });
   }
 
-  /** The types of `#server-functions` and of each request, from the server folder's discovery. */
-  function folderDeclarations(functions: readonly ServerFunctionModule[]): Pick<ApplicationBuild, 'declarations' | 'serverConfigDeclarations'> {
-    const declarations = functions.some((module) => module.functions.length > 0)
-      ? serverFunctionDeclarations(functions, (moduleId) => implementationSpecifier(moduleId))
+  /** The types of `#server-functions/*`, legacy `#server-functions`, and each request, from discovery. */
+  function folderDeclarations(
+    functions: readonly ServerFunctionModule[],
+    pruneRemoved: boolean,
+  ): Pick<ApplicationBuild, 'declarations' | 'functionDeclarations' | 'serverConfigDeclarations'> {
+    const functionDeclarations: Record<string, string | null> = {};
+    const currentPaths = new Set<string>();
+    if (functionsFolder !== null) {
+      for (const module of functions) {
+        if (module.functions.length === 0) continue;
+        const declarationPath = facadeDeclarationPath(functionsFolder, module.moduleId, languages);
+        currentPaths.add(declarationPath);
+        functionDeclarations[declarationPath] = serverFunctionDeclarations(
+          [module],
+          (moduleId) => implementationSpecifier(moduleId, declarationPath),
+        );
+      }
+    }
+    if (pruneRemoved) {
+      for (const removed of previousFunctionDeclarations) {
+        if (!currentPaths.has(removed)) functionDeclarations[removed] = null;
+      }
+      previousFunctionDeclarations = currentPaths;
+    }
+    const declarations = generated.barrelCollision === null && functions.some((module) => module.functions.length > 0)
+      ? serverFunctionDeclarations(functions, (moduleId) => implementationSpecifier(moduleId, './.auwla/server-functions.d.ts'))
       : null;
-    return { declarations, serverConfigDeclarations: serverConfigDeclarations(generated.define, generated.services) };
+    return { declarations, functionDeclarations, serverConfigDeclarations: serverConfigDeclarations(generated.define, generated.services) };
   }
 
   return { build, update };
@@ -482,6 +535,8 @@ interface Generated {
   readonly define: string | null;
   /** Facade text by its project path, split by build side so server builds omit browser SSE/WS transports. */
   readonly facades: { readonly client: ReadonlyMap<string, string>; readonly server: ReadonlyMap<string, string> };
+  /** Duplicate exported function name across modules, reported only if something imports the flat `#server-functions` barrel. */
+  readonly barrelCollision: CompileError | null;
   readonly pages: readonly ModulePages[];
   /** The server pages' generated texts each build reads, by project path (`page-build.ts`). */
   readonly texts: { readonly client: ReadonlyMap<string, string>; readonly server: ReadonlyMap<string, string> };
@@ -529,6 +584,44 @@ function functionBase(functionsFolder: string, path: string, languages: readonly
 /** `./server/functions/users.tsx` → `./.auwla/functions/users.ts`: a facade has no markup. */
 function facadePath(functionsFolder: string, path: string, languages: readonly SourceLanguage[] | undefined): string {
   return `${GENERATED.facades}${functionBase(functionsFolder, path, languages)}.ts`;
+}
+
+/** `./server/functions/admin/users.tsx` → `./.auwla/functions/admin/users.d.ts`. */
+function facadeDeclarationPath(functionsFolder: string, path: string, languages: readonly SourceLanguage[] | undefined): string {
+  return `${GENERATED.facades}${functionBase(functionsFolder, path, languages)}.d.ts`;
+}
+
+/** Resolves `#server-functions/<rest>` to its generated facade (direct file or folder `index`). */
+function resolveFacade(rest: string, facades: ReadonlyMap<string, string>): string | false {
+  const clean = rest.replace(/^\/+|\/+$/g, '');
+  if (clean === '' || clean.split('/').some((part) => part === '' || part === '.' || part === '..')) {
+    return false;
+  }
+  const direct = `${GENERATED.facades}${clean}.ts`;
+  if (facades.has(direct)) return direct;
+  const index = `${GENERATED.facades}${clean}/index.ts`;
+  if (facades.has(index)) return index;
+  return false;
+}
+
+/** Finds the first name exported by two server function modules, if any (blocks only the flat barrel). */
+function findBarrelCollision(modules: readonly ServerFunctionModule[]): CompileError | null {
+  const owners = new Map<string, string>();
+  for (const module of modules) {
+    for (const fn of module.functions) {
+      const owner = owners.get(fn.exported);
+      if (owner !== undefined) {
+        return new CompileError({
+          what: `Two server functions are named \`${fn.exported}\`: in '${owner}' and in '${module.moduleId}'`,
+          why: 'Browser code importing from the flat \'#server-functions\' barrel would clash between two functions with the same name.',
+          fix: 'Import each module from \'#server-functions/<path>\' (for example \'#server-functions/notes\'), or rename one of them.',
+          code: 'AW-S012',
+        }, module.moduleId);
+      }
+      owners.set(fn.exported, module.moduleId);
+    }
+  }
+  return null;
 }
 
 /** The project path `#server/<rest>` names, probing extensions as a relative import does. */
@@ -625,21 +718,23 @@ export const ${SOCKET_HOST} = cloudflareSocketHost((request, platform) =>
 `;
 }
 
-/** From `./.auwla/server-functions.d.ts`, the real module of a function, by its output name. */
-function implementationSpecifier(moduleId: string): string {
-  return `../${moduleId.replace(/^\.\//, '').replace(/\.[cm]?[jt]sx?$/, '.js')}`;
+/** From a generated declaration file, the real module of a function, by its output name. */
+function implementationSpecifier(moduleId: string, fromDeclaration: string): string {
+  return relativeModule(fromDeclaration, moduleId, true).replace(/\.[cm]?[jt]sx?$/, '.js');
 }
 
 /**
  * A `#server/` import left in output: in a client build it would ship server-only code; in a
  * server build it names a folder no one declared. A client build also may not reach a server-only
  * folder by a relative path (`serverFolderImport`), except for the components of interactive server
- * pages (`page-build.ts`, `browserComponents`): the browser runs those too.
+ * pages (`page-build.ts`, `browserComponents`): the browser runs those too. An unresolved
+ * `#server-functions/<path>` import left in output means no server function module matched it.
  */
 async function checkServerOnly(
   build: ProjectBuild,
   side: 'client' | 'server',
   serverOnlyFolders: readonly string[],
+  functionsFolder: string | null,
   browserComponents: ReadonlySet<string>,
   languages: readonly SourceLanguage[] | undefined,
   host: ProjectHost,
@@ -687,6 +782,19 @@ async function checkServerOnly(
         example: { before: "auwla({ serverEntry: 'server.ts' })", after: "auwla({ serverEntry: 'server.ts', server: 'server' })" },
         code: 'AW-S002',
       };
+    return { ok: false, error: await importError(explain, host, authoredModule(path), specifier), modules: build.modules };
+  }
+  for (const [path, code] of Object.entries(build.output)) {
+    const match = /from\s+["'](#server-functions\/[^"']+)["']|import\s+["'](#server-functions\/[^"']+)["']/.exec(code);
+    if (match === null) continue;
+    const specifier = match[1] ?? match[2]!;
+    const folder = functionsFolder ?? './server/functions';
+    const explain = (written: string): Explanation => ({
+      what: `No server function module matches '${written}'`,
+      why: `\`#server-functions/<path>\` resolves to a module inside '${folder}' that exports at least one \`define.function(...)\` (excluding \`_middleware\` files).`,
+      fix: `Check that '${written.slice('#server-functions/'.length)}' exists in '${folder}' and exports a \`define.function(...)\`.`,
+      code: 'AW-S016',
+    });
     return { ok: false, error: await importError(explain, host, authoredModule(path), specifier), modules: build.modules };
   }
   return build;

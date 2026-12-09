@@ -33,7 +33,7 @@ assets and Auwla's live-read Durable Object.
 - `src/App.auwla`: the app. The Worker renders it, and the browser takes it over.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the Worker. It renders the app and answers its server functions.
-- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
+- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions/notes`.
 - `server/services/notes.ts`: reads and writes the notes in KV.
 - `server/define.ts`: creates server functions and middleware, with the type of `platform`.
 

@@ -85,7 +85,8 @@ While you develop and build, the plugin writes type files into `.auwla/`:
 | File | Contents |
 | --- | --- |
 | `routes.d.ts` | Your app's routes, for checking `route-to` and `navigate` |
-| `server-functions.d.ts` | The types of `#server-functions` |
+| `functions/*.d.ts` | Per-module types for `#server-functions/<path>` |
+| `server-functions.d.ts` | Optional flat-barrel types for `#server-functions` (when function names are unique across modules) |
 | `server-config.d.ts` | The types of `state`, `platform` and `services` |
 | `build-report.json` | What the last build ships ([Build report](#build-report)) |
 | `start.json` | The runtime and server entry that `auwla start` reads after a successful server build |

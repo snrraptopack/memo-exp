@@ -11,7 +11,7 @@
     "types": ["@auwla/jsx-plus/types", "vite/client"],
     "paths": {
       "#server/*": ["./server/*"],
-      "#server-functions": ["./.auwla/server-functions.d.ts"]
+      "#server-functions/*": ["./.auwla/functions/*.d.ts", "./.auwla/functions/*/index.d.ts"]
     }
   },
   "contentMappers": [

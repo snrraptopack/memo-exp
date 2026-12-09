@@ -26,7 +26,7 @@ use a direct (unpooled) connection for the bus.
 - `src/App.auwla`: the app. The Function renders it, and the browser takes it over.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the server. It renders the app and answers its server functions.
-- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
+- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions/notes`.
 - `server/services/notes.ts`: where the notes are kept. Replace this in-memory service with your database.
 - `server/define.ts`: creates server functions, services and middleware.
 

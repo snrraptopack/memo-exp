@@ -1,5 +1,5 @@
-// Server functions run only on the server. The browser imports the same names from
-// `#server-functions`, where each one is a request to this server.
+// Server functions run only on the server. The browser imports them from
+// `#server-functions/notes`, where each one is a request to this server.
 import { error } from '@auwla/server';
 import { define } from '../define';
 

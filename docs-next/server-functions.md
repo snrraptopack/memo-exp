@@ -45,11 +45,12 @@ export const addNote = define.function({
 });
 ```
 
-Import them in a component from `#server-functions`, and call them:
+Import them in a component from `#server-functions/notes` (matching the file's
+path under `server/functions/`), and call them:
 
 ```tsx
 import { Group } from '@auwla/data';
-import { getNotes, addNote } from '#server-functions';
+import { getNotes, addNote } from '#server-functions/notes';
 
 export function App() {
   const notes = getNotes();

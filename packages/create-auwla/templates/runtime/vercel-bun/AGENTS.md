@@ -11,7 +11,7 @@ virtual DOM, no signals, and no hooks; components run once.
 ## Commands
 
 Run `npm run check` after edits to verify types (including `.auwla` files and
-generated `#server-functions` types).
+generated `#server-functions/*` types).
 
 | Command | What it does |
 | --- | --- |
@@ -27,7 +27,7 @@ generated `#server-functions` types).
 - `src/main.ts`: browser entry.
 - `server.ts`: server entry calling `serve({ define })` and `app.ssr(App)`.
 - `server/define.ts`: `createDefine()` factory for server functions, services, and middleware.
-- `server/functions/notes.ts`: server functions imported in components from `#server-functions`.
+- `server/functions/notes.ts`: server functions imported in components from `#server-functions/notes`.
 - `server/services/notes.ts`: shared service (`define.service`) exposed on `context.services`.
 - `vite.config.ts`: targets `runtime: 'vercel-bun'`.
 
@@ -59,11 +59,12 @@ generated `#server-functions` types).
    file-scoped CSS and `<style global>` for global styles. Standard `.tsx` files
    also work.
 6. **Use built-in data and routing APIs.** Call server functions directly from
-   `#server-functions` (reads return values, not promises) and use `$fetch` for
-   external HTTP reads, `Group` for loading/error UI, and `$forms` for form
-   pending and validation state. Use `route="/path"`, `route-to`, `$routed`, and
-   `navigate()` for navigation — never `window.location`. After signing in or
-   out, call `reloadData()` then `navigate()`.
+   `#server-functions/<path>` (for example `#server-functions/notes`; reads
+   return values, not promises) and use `$fetch` for external HTTP reads,
+   `Group` for loading/error UI, and `$forms` for form pending and validation
+   state. Use `route="/path"`, `route-to`, `$routed`, and `navigate()` for
+   navigation — never `window.location`. After signing in or out, call
+   `reloadData()` then `navigate()`.
 7. **Choose the live API that matches the job.** Use `live` on reads with
    matching `updates` keys on mutations to keep query results current across
    browsers. Use `async *get` to stream progress from one request. Use a

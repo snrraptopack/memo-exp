@@ -172,8 +172,8 @@ export function serverFunctionDeclarations(
       if (owner !== undefined) {
         throw new CompileError({
           what: `Two server functions are named \`${fn.exported}\`: in '${owner}' and in '${module.moduleId}'`,
-          why: 'Browser code imports every server function by name from \'#server-functions\', so two with one name would clash there.',
-          fix: 'Rename one of them.',
+          why: 'Browser code importing from the flat \'#server-functions\' barrel would clash between two functions with the same name.',
+          fix: 'Import each module from \'#server-functions/<path>\' (for example \'#server-functions/notes\'), or rename one of them.',
           code: 'AW-S012',
         }, module.moduleId);
       }

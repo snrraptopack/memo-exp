@@ -19,7 +19,7 @@ and run `npm run start`. It serves the pages, the server functions and the brows
 - `src/App.auwla`: the app. The server renders it, and the browser takes it over.
 - `src/main.ts`: the browser's entry.
 - `server.ts`: the server. It renders the app and answers its server functions.
-- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions`.
+- `server/functions/notes.ts`: server functions. The app imports them from `#server-functions/notes`.
 - `server/services/notes.ts`: where the notes are kept. They are in memory, so they are gone when the
   server restarts; return your database client from this service instead (Bun has `bun:sqlite`).
 - `server/define.ts`: creates server functions, services and middleware.
