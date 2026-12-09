@@ -20,9 +20,23 @@ export function attachNodeSockets<T extends Application>(application: T, endpoin
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
+    if (socket.destroyed || !socket.writable) {
+      return;
+    }
 
+    const onEarlyClose = () => {
+      void host.cancelPending(request);
+    };
+    socket.once('close', onEarlyClose);
     host.platform(request, platform);
-    await adapter.handleUpgrade(incoming, socket, head, request);
+    try {
+      await adapter.handleUpgrade(incoming, socket, head, request);
+    } finally {
+      socket.off('close', onEarlyClose);
+      // If the client disconnected or handshake failed before `hooks.open(peer)` ran, release any
+      // reserved live-session slot or prepared room session immediately.
+      await host.cancelPending(request);
+    }
   }
 
   return Object.assign(application, {

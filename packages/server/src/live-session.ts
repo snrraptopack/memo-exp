@@ -610,16 +610,23 @@ export function createLiveSessions(
       if (socketPrepare !== undefined) {
         if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } });
         if (fromAnotherOrigin(request, trustedOrigins)) return new Response('Forbidden', { status: 403 });
+        if (request.signal.aborted) return new Response('Live WebSocket upgrade aborted', { status: 499 });
         if (sessions.size + reserved >= maxSessions) return new Response('Live session capacity exceeded', { status: 429 });
         reserved++;
         let released = false;
         const releaseReservation = () => {
           if (released) return;
           released = true;
+          request.signal.removeEventListener('abort', releaseReservation);
           reserved = Math.max(0, reserved - 1);
         };
+        request.signal.addEventListener('abort', releaseReservation, { once: true });
         const attach: LiveSocketAttach = Object.assign((peer: LiveSocketPeer) => {
           releaseReservation();
+          if (request.signal.aborted) {
+            try { peer.close(1001, 'Live WebSocket upgrade aborted'); } catch {}
+            return { onMessage() {}, onClose() {} };
+          }
           const session = new Session(request, platform, undefined, peer);
           sessions.set(session.id, session);
           try {

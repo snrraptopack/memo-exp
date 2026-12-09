@@ -4,8 +4,8 @@ import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upg
 import {
   isLiveSocketUpgrade,
   prepareLiveSocket,
+  type LiveSocketAttach,
   type LiveSocketController,
-  type LiveSocketPeer,
 } from '../live-session';
 
 type NativeServer = Bun.Server<BunSocketData>;
@@ -23,7 +23,7 @@ type BunSocketData =
     readonly kind: 'live';
     readonly listener: NativeServer;
     readonly owner: SocketOwner;
-    attach?: (peer: LiveSocketPeer) => LiveSocketController;
+    attach?: LiveSocketAttach;
     controller?: LiveSocketController;
   };
 
@@ -136,9 +136,17 @@ const websocket: Bun.WebSocketHandler<BunSocketData> = {
     const data = socket.data;
     data.owner.sockets.delete(socket);
     if (data.kind === 'live') {
+      if (data.attach !== undefined) {
+        data.attach.cancel();
+        data.attach = undefined;
+      }
       data.controller?.onClose();
       data.controller = undefined;
       return;
+    }
+    if (data.prepared !== undefined) {
+      void discardPreparedSocket(data.prepared);
+      data.prepared = undefined;
     }
     if (data.connection !== undefined) {
       data.owner.rooms.close(data.connection);

@@ -1683,4 +1683,69 @@ describe('WebSocket /_aw/live transport end-to-end on Bun (with SSE fallback)', 
 
     host.hooks.close!(peer as never, {} as never);
   });
+
+  it('releases the reserved live-session slot when a Node WebSocket upgrade aborts before open', async () => {
+    const define = createDefine();
+    const app = serve({ define, maxLiveSessions: 1 });
+    (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      { id: 'getCount', path: '/_fn/count', method: 'GET', parameters: [], live: () => ['count'], handler: () => ({ count: 1 }) },
+    ]));
+    const host = socketHost((req, platform) => app.fetch(req, { platform }));
+
+    // 1. Upgrade 1 prepares (reserving the sole slot), then disconnects before open() ever runs.
+    const interruptedReq = new Request('http://app.test/_aw/live', {
+      method: 'GET',
+      headers: { upgrade: 'websocket', origin: 'http://app.test' },
+    });
+    await host.hooks.upgrade!(interruptedReq as never);
+
+    // While reserved and not yet cancelled, a concurrent upgrade is properly rejected with 429.
+    const blockedReq = new Request('http://app.test/_aw/live', {
+      method: 'GET',
+      headers: { upgrade: 'websocket', origin: 'http://app.test' },
+    });
+    let rejectedStatus: number | undefined;
+    try {
+      await host.hooks.upgrade!(blockedReq as never);
+    } catch (error) {
+      if (error instanceof Response) rejectedStatus = error.status;
+    }
+    expect(rejectedStatus).toBe(429);
+
+    // Node adapter cleans up pending upgrade when socket closes/fails before open().
+    await host.cancelPending(interruptedReq);
+
+    // 2. Next valid client succeeds instead of getting 429.
+    const validReq = new Request('http://app.test/_aw/live', {
+      method: 'GET',
+      headers: { upgrade: 'websocket', origin: 'http://app.test' },
+    });
+    const upgraded = await host.hooks.upgrade!(validReq as never) as { context: Record<string, unknown> };
+    const sent: string[] = [];
+    const peer = { context: upgraded.context, send(t: string) { sent.push(t); }, close() {} };
+    host.hooks.open!(peer as never);
+    // Calling cancelPending after open() must be a no-op and keep the live session active.
+    await host.cancelPending(validReq);
+    expect(JSON.parse(sent[0]!).event).toBe('session');
+    host.hooks.close!(peer as never, {} as never);
+
+    // 3. Aborting request.signal before open() also releases the reservation automatically.
+    const abortController = new AbortController();
+    const abortedReq = new Request('http://app.test/_aw/live', {
+      method: 'GET',
+      headers: { upgrade: 'websocket', origin: 'http://app.test' },
+      signal: abortController.signal,
+    });
+    await host.hooks.upgrade!(abortedReq as never);
+    abortController.abort();
+
+    const afterAbortReq = new Request('http://app.test/_aw/live', {
+      method: 'GET',
+      headers: { upgrade: 'websocket', origin: 'http://app.test' },
+    });
+    const afterAbort = await host.hooks.upgrade!(afterAbortReq as never) as { context: Record<string, unknown> };
+    const afterPeer = { context: afterAbort.context, send() {}, close() {} };
+    host.hooks.open!(afterPeer as never);
+    host.hooks.close!(afterPeer as never, {} as never);
+  });
 });

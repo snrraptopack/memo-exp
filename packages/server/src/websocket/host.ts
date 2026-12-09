@@ -4,8 +4,8 @@ import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upg
 import {
   isLiveSocketUpgrade,
   prepareLiveSocket,
+  type LiveSocketAttach,
   type LiveSocketController,
-  type LiveSocketPeer,
 } from '../live-session';
 
 export type SocketDispatch<Platform = unknown> = (request: Request, platform?: Platform) => Promise<Response>;
@@ -19,7 +19,7 @@ type SocketContext =
   }
   | {
     readonly kind: 'live';
-    attach: ((peer: LiveSocketPeer) => LiveSocketController) | undefined;
+    attach: LiveSocketAttach | undefined;
     controller?: LiveSocketController;
   };
 
@@ -30,6 +30,7 @@ function socketContext(peer: Peer): SocketContext {
 export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
   const rooms = createSocketRooms<Peer>();
   const platforms = new WeakMap<Request, Platform>();
+  const pendingCancels = new WeakMap<Request, () => void | Promise<void>>();
   let generation = 0;
   const hooks: Partial<Hooks> = {
     async upgrade(request) {
@@ -42,15 +43,30 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
           attach.cancel();
           throw new Response('Live WebSocket upgrade interrupted by a reload', { status: 503 });
         }
-        return { context: { kind: 'live', attach } satisfies SocketContext };
+        const context: SocketContext = { kind: 'live', attach };
+        pendingCancels.set(request, () => {
+          if (context.attach !== undefined) {
+            const pendingAttach = context.attach;
+            context.attach = undefined;
+            pendingAttach.cancel();
+          }
+        });
+        return { context };
       }
       const { prepared, headers } = await prepareSocket(request, incoming => dispatch(incoming, platform));
       if (openingGeneration !== generation) {
         await discardPreparedSocket(prepared);
         throw new Response('WebSocket upgrade interrupted by a reload', { status: 503 });
       }
-
-      return { context: { kind: 'room', prepared, rooms } satisfies SocketContext, headers };
+      const context: SocketContext = { kind: 'room', prepared, rooms };
+      pendingCancels.set(request, async () => {
+        if (context.prepared !== undefined) {
+          const pendingPrepared = context.prepared;
+          context.prepared = undefined;
+          await discardPreparedSocket(pendingPrepared);
+        }
+      });
+      return { context, headers };
     },
     open(peer) {
       const context = socketContext(peer);
@@ -87,9 +103,19 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
     close(peer) {
       const context = socketContext(peer);
       if (context.kind === 'live') {
+        if (context.attach !== undefined) {
+          const pendingAttach = context.attach;
+          context.attach = undefined;
+          pendingAttach.cancel();
+        }
         context.controller?.onClose();
         context.controller = undefined;
         return;
+      }
+      if (context.prepared !== undefined) {
+        const pendingPrepared = context.prepared;
+        context.prepared = undefined;
+        void discardPreparedSocket(pendingPrepared);
       }
       if (context.connection !== undefined) {
         context.rooms.close(context.connection);
@@ -100,9 +126,19 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
       console.error('[auwla] WebSocket transport failed', error);
       const context = socketContext(peer);
       if (context.kind === 'live') {
+        if (context.attach !== undefined) {
+          const pendingAttach = context.attach;
+          context.attach = undefined;
+          pendingAttach.cancel();
+        }
         context.controller?.onClose();
         context.controller = undefined;
         return;
+      }
+      if (context.prepared !== undefined) {
+        const pendingPrepared = context.prepared;
+        context.prepared = undefined;
+        void discardPreparedSocket(pendingPrepared);
       }
       const { connection, rooms } = context;
       if (connection !== undefined) {
@@ -114,6 +150,12 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
     hooks,
     platform(request: Request, platform: Platform): void {
       platforms.set(request, platform);
+    },
+    async cancelPending(request: Request): Promise<void> {
+      platforms.delete(request);
+      const cancel = pendingCancels.get(request);
+      pendingCancels.delete(request);
+      if (cancel !== undefined) await cancel();
     },
     invalidateUpgrades(): void {
       generation++;
