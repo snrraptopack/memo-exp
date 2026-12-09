@@ -56,29 +56,44 @@ describe('createProject', () => {
   it('writes a browser app', async () => {
     const directory = await folder('My Notes');
     const files = await createProject(templates, { directory, template: 'browser', runtime: 'node', packageManager: 'bun', versions });
-    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'README.md', 'index.html', 'package.json',
+    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'package.json',
       'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.name).toBe('my-notes');
     expect(manifest.scripts).toEqual({ dev: 'auwla dev', build: 'auwla build', check: 'tsc --runExternalCode', preview: 'vite preview' });
     expect(manifest.dependencies).toEqual({ '@auwla/runtime': '^0.0.9' });
-    // The README shows the package manager that ran the starter; the page names the project.
+    // The README and AGENTS.md show the package manager that ran the starter; the page names the project.
     const readme = await readFile(join(directory, 'README.md'), 'utf8');
     expect(readme).toContain('# my-notes');
     expect(readme).toContain('`bun run dev`');
     expect(readme).not.toContain('npm run');
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain('# my-notes');
+    expect(agents).toContain('`bun run check`');
+    expect(agents).not.toContain('npm run');
+    expect(agents).toContain('best-practices.md');
+    expect(agents).toContain('state-and-derived.md');
+    expect(agents).toContain('`const`');
+    expect(agents).not.toContain('#server-functions');
     expect(await readFile(join(directory, 'index.html'), 'utf8')).toContain('<title>my-notes</title>');
   });
 
   it('writes a full-stack app whose runtime files replace the shared ones', async () => {
     const directory = await folder('worker');
     const files = await createProject(templates, { directory, template: 'fullstack', runtime: 'cloudflare', packageManager: 'npm', versions });
-    expect(files).toEqual(['.dev.vars.example', '.gitignore', '.vscode/extensions.json', 'README.md', 'cloudflare.config.ts', 'index.html',
+    expect(files).toEqual(['.dev.vars.example', '.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'cloudflare.config.ts', 'index.html',
       'package.json', 'server.ts', 'server/define.ts', 'server/functions/notes.ts', 'server/services/notes.ts',
       'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
     expect(await readFile(join(directory, 'server/services/notes.ts'), 'utf8')).toContain("from 'cloudflare:workers'");
     expect(await readFile(join(directory, '.gitignore'), 'utf8')).toContain('.dev.vars');
     expect(await readFile(join(directory, 'cloudflare.config.ts'), 'utf8')).toContain("name: 'worker'");
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain('# worker');
+    expect(agents).toContain('`npm run cf-typegen`');
+    expect(agents).toContain('AuwlaLiveHost');
+    expect(agents).toContain('targets/cloudflare.md');
+    expect(agents).toContain('best-practices.md');
+    expect(agents).toContain('state-and-derived.md');
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts.start).toBe('auwla start');
     expect(manifest.scripts.preview).toBe('auwla start');
@@ -89,22 +104,40 @@ describe('createProject', () => {
 
   it.each(['bun', 'node'] as const)('keeps the %s production start independent of the build tools', async (runtime) => {
     const directory = await folder(`production-${runtime}`);
-    await createProject(templates, { directory, template: 'fullstack', runtime, packageManager: 'npm', versions });
+    const packageManager = runtime === 'bun' ? 'bun' : 'npm';
+    await createProject(templates, { directory, template: 'fullstack', runtime, packageManager, versions });
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts.start).toBe(`${runtime} dist/server.js`);
     expect(manifest.scripts.preview).toBe('auwla start');
     expect(manifest.devDependencies['@auwla/vite']).toBeDefined();
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain(`# production-${runtime}`);
+    expect(agents).toContain(`\`${packageManager} run check\``);
+    expect(agents).toContain(`\`${packageManager} run start\``);
+    expect(agents).toContain(`targets/${runtime}.md`);
+    expect(agents).toContain('best-practices.md');
+    expect(agents).toContain('state-and-derived.md');
+    if (packageManager !== 'npm') expect(agents).not.toContain('npm run');
   });
 
   it.each(['vercel-bun', 'vercel-node'] as const)('writes a full-stack Vercel app for %s', async (runtime) => {
     const directory = await folder(`vercel-app-${runtime}`);
-    await createProject(templates, { directory, template: 'fullstack', runtime, packageManager: 'npm', versions });
+    const packageManager = runtime === 'vercel-bun' ? 'bun' : 'pnpm';
+    await createProject(templates, { directory, template: 'fullstack', runtime, packageManager, versions });
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts.start).toBe('auwla start');
     expect(manifest.scripts.preview).toBe('auwla start');
     expect(manifest.scripts.deploy).toBe('auwla build && vercel deploy --prebuilt');
     expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain(`runtime: '${runtime}'`);
     expect(await readFile(join(directory, '.gitignore'), 'utf8')).toContain('.vercel');
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain(`# vercel-app-${runtime}`);
+    expect(agents).toContain(`\`${packageManager} run deploy\``);
+    expect(agents).not.toContain('`npm run ');
+    expect(agents).toContain('targets/vercel.md');
+    expect(agents).toContain('postgresBus');
+    expect(agents).toContain('best-practices.md');
+    expect(agents).toContain('state-and-derived.md');
   });
 
   it('refuses a folder that has files, and writes into an empty one', async () => {
@@ -133,6 +166,7 @@ describe('the command', () => {
     expect(result.stdout).toContain('Created from-options: a full-stack app on node.');
     expect(result.stdout).toContain('  cd from-options\n  pnpm install\n  pnpm run dev');
     expect(existsSync(join(directory, 'server/services/notes.ts'))).toBe(true);
+    expect(await readFile(join(directory, 'AGENTS.md'), 'utf8')).toContain('`pnpm run check`');
     expect(existsSync(join(directory, '.git'))).toBe(false);
     expect(JSON.parse(await readFile(join(directory, 'package.json'), 'utf8')).dependencies['@auwla/server']).toMatch(/^\^\d/);
   });

@@ -18,7 +18,7 @@ export interface ProjectOptions {
   readonly template: Template;
   /** Where a full-stack project's server runs. Ignored for a browser-only project. */
   readonly runtime: Runtime;
-  /** The package manager whose commands the README shows. */
+  /** The package manager whose commands the README and AGENTS.md show. */
   readonly packageManager: PackageManager;
   /** The version of each `@auwla/*` package to depend on, by name. */
   readonly versions: Readonly<Record<string, string>>;
@@ -31,7 +31,7 @@ const TEMPLATE_NAME = 'auwla-app';
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: '.gitignore' };
 
 /** Text files that name the project, where the template's name is replaced. */
-const NAMED = new Set(['README.md', 'index.html', 'cloudflare.config.ts', 'src/App.auwla']);
+const NAMED = new Set(['AGENTS.md', 'README.md', 'index.html', 'cloudflare.config.ts', 'src/App.auwla']);
 
 /** The template folders a project is made of, first to last. */
 export function layersOf(template: Template, runtime: Runtime): string[] {
@@ -114,7 +114,9 @@ export function packageManifest(
 /** The template's text with the project's name and package manager in place of the template's. */
 function named(text: string, name: string, packageManager: PackageManager, path: string): string {
   const renamed = text.replaceAll(TEMPLATE_NAME, name);
-  return path === 'README.md' ? renamed.replaceAll('npm run ', `${packageManager} run `) : renamed;
+  return path === 'README.md' || path === 'AGENTS.md'
+    ? renamed.replaceAll('npm run ', `${packageManager} run `)
+    : renamed;
 }
 
 async function listFiles(directory: string): Promise<string[]> {
