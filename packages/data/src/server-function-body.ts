@@ -30,32 +30,36 @@ function isBlob(value: unknown): value is Blob {
   return typeof Blob !== 'undefined' && value instanceof Blob;
 }
 
-function hasBlob(value: unknown, depth = 0, seen?: Set<object>): boolean {
-  if (typeof Blob === 'undefined' || depth > MAX_DEPTH || value === null || typeof value !== 'object') {
-    return false;
+function setOwnProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    target[key] = value;
   }
-  if (value instanceof Blob) {
-    return true;
-  }
-  if (typeof (value as { toJSON?: unknown }).toJSON === 'function') {
-    return false;
-  }
+}
 
-  const visited = seen ?? new Set<object>();
-  if (visited.has(value)) {
+function hasBlob(root: unknown): boolean {
+  if (typeof Blob === 'undefined' || root === null || typeof root !== 'object') {
     return false;
   }
-  visited.add(value);
-
-  if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index++) {
-      if (hasBlob(value[index], depth + 1, visited)) return true;
+  const seen = new Set<object>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (value === null || typeof value !== 'object') continue;
+    if (value instanceof Blob) return true;
+    if (typeof (value as { toJSON?: unknown }).toJSON === 'function') continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let index = value.length - 1; index >= 0; index--) {
+        stack.push(value[index]);
+      }
+      continue;
     }
-    return false;
-  }
-
-  for (const key of Object.keys(value)) {
-    if (hasBlob((value as Record<string, unknown>)[key], depth + 1, visited)) return true;
+    for (const key of Object.keys(value)) {
+      stack.push((value as Record<string, unknown>)[key]);
+    }
   }
   return false;
 }
@@ -66,7 +70,10 @@ function encodeMultipart(payload: unknown): FormData {
   let nextIndex = 0;
 
   const replace = (value: unknown, depth: number): unknown => {
-    if (depth > MAX_DEPTH || value === null || typeof value !== 'object') {
+    if (depth > MAX_DEPTH) {
+      throw new RangeError(`auwla: multipart server function payload exceeds maximum nesting depth (${MAX_DEPTH})`);
+    }
+    if (value === null || typeof value !== 'object') {
       return value;
     }
     if (isBlob(value)) {
@@ -95,7 +102,7 @@ function encodeMultipart(payload: unknown): FormData {
     const out: Record<string, unknown> = {};
     const keys = Object.keys(value);
     for (const key of keys) {
-      out[key] = replace((value as Record<string, unknown>)[key], depth + 1);
+      setOwnProperty(out, key, replace((value as Record<string, unknown>)[key], depth + 1));
     }
     return needsMultipartEscape(keys, out) ? { [MULTIPART_ESCAPE_MARKER]: out } : out;
   };

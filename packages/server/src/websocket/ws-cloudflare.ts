@@ -67,12 +67,17 @@ export async function forwardCloudflareSocket(
     return new Response(`Missing WebSocket Durable Object binding '${binding}'`, { status: 503 });
   }
   let resolvedRoom: string | undefined;
+  let effectiveOptions = options;
   if (options?.socketHost === 'per-room' && dispatch !== undefined) {
     const probed = await probeSocketRoom(request, dispatch);
     if ('response' in probed) return probed.response;
-    resolvedRoom = probed.room;
+    if ('fallback' in probed) {
+      effectiveOptions = { partition: options.partition, socketHost: 'single' };
+    } else {
+      resolvedRoom = probed.room;
+    }
   }
-  return namespace.getByName(cloudflareSocketHostName(request, options, resolvedRoom)).fetch(request);
+  return namespace.getByName(cloudflareSocketHostName(request, effectiveOptions, resolvedRoom)).fetch(request);
 }
 
 interface WorkerSocket extends WebSocket {

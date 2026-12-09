@@ -329,16 +329,34 @@ const app = serve({
 app.ssr(App);
 export default app;
 `);
+    writeFile('server/functions/_middleware.ts', `
+// Tracks middleware executions per join ticket: a one-use ticket must only run once during upgrade
+// (inside the target Durable Object), never twice across Worker probe + Durable Object upgrade.
+const ticketRuns = new Map();
+export const middleware = [async (context, next) => {
+  const ticket = context.request.headers.get('x-ticket');
+  if (!ticket) return new Response('Ticket required', { status: 401 });
+  const runs = (ticketRuns.get(ticket) ?? 0) + 1;
+  ticketRuns.set(ticket, runs);
+  if (context.request.headers.get('x-one-use') === '1' && runs > 1) {
+    return new Response('Ticket already consumed', { status: 409 });
+  }
+  context.state.viewer = context.request.headers.get('x-viewer') ?? 'anon';
+  context.state.ticketRuns = runs;
+  return next();
+}];
+`);
     writeFile('server/functions/rooms.ts', `
 import { define } from '../define';
 const counts = new Map();
 export const openRoom = define.function({
   websocket(context, room: string, options = { prefix: '' }) {
-    const viewer = context.request.headers.get('x-viewer') ?? 'anon';
+    const viewer = context.state.viewer;
+    const ticketRuns = context.state.ticketRuns;
     const doId = String(context.platform?.executionCtx?.id ?? 'worker');
     const bucket = doId + ':' + room;
     return {
-      initial: () => ({ count: counts.get(bucket) ?? 0, viewer, doId }),
+      initial: () => ({ count: counts.get(bucket) ?? 0, viewer, doId, ticketRuns }),
       message(delta: number) {
         const count = (counts.get(bucket) ?? 0) + delta;
         counts.set(bucket, count);
@@ -370,15 +388,24 @@ export const openRoom = define.function({
 
     // Alice and Bob pass DIFFERENT serialized `args` (`prefix: 'A:'` vs `prefix: 'B:'`) for the
     // SAME `live()` room (`['board', 'lobby']`) on tenant `acme`.
-    const alice = wire(origin, 'lobby', 'Alice', 'A:', { 'x-tenant': 'acme', origin: origin.origin });
-    const bob = wire(origin, 'lobby', 'Bob', 'B:', { 'x-tenant': 'acme', origin: origin.origin });
-    const carolOtherTenant = wire(origin, 'lobby', 'Carol', 'C:', { 'x-tenant': 'globex', origin: origin.origin });
-    const daveOtherRoom = wire(origin, 'kitchen', 'Dave', 'D:', { 'x-tenant': 'acme', origin: origin.origin });
+    const alice = wire(origin, 'lobby', 'Alice', 'A:', { 'x-tenant': 'acme', 'x-ticket': 't-alice', origin: origin.origin });
+    const bob = wire(origin, 'lobby', 'Bob', 'B:', { 'x-tenant': 'acme', 'x-ticket': 't-bob', origin: origin.origin });
+    const carolOtherTenant = wire(origin, 'lobby', 'Carol', 'C:', { 'x-tenant': 'globex', 'x-ticket': 't-carol', origin: origin.origin });
+    const daveOtherRoom = wire(origin, 'kitchen', 'Dave', 'D:', { 'x-tenant': 'acme', 'x-ticket': 't-dave', origin: origin.origin });
+    // Strict one-use ticket upgrade: fails with 409 if middleware ran on both Worker and DO!
+    const oneUse = wire(origin, 'lobby', 'Eve', 'E:', { 'x-tenant': 'acme', 'x-ticket': 't-one-use', 'x-one-use': '1', origin: origin.origin });
 
-    const aliceInit = await alice.next() as { type: string; value: { count: number; viewer: string; doId: string } };
-    const bobInit = await bob.next() as { type: string; value: { count: number; viewer: string; doId: string } };
-    const carolInit = await carolOtherTenant.next() as { type: string; value: { count: number; viewer: string; doId: string } };
-    const daveInit = await daveOtherRoom.next() as { type: string; value: { count: number; viewer: string; doId: string } };
+    const aliceInit = await alice.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const bobInit = await bob.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const carolInit = await carolOtherTenant.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const daveInit = await daveOtherRoom.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const oneUseInit = await oneUse.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+
+    // Middleware ran EXACTLY ONCE per upgrade (not twice across Worker + DO).
+    expect(aliceInit.value.ticketRuns).toBe(1);
+    expect(bobInit.value.ticketRuns).toBe(1);
+    expect(oneUseInit.value.ticketRuns).toBe(1);
+    oneUse.close();
 
     // Alice and Bob landed on the EXACT SAME AuwlaWebSocketHost Durable Object in workerd!
     expect(aliceInit.value.doId).toBe(bobInit.value.doId);

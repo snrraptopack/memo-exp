@@ -222,6 +222,14 @@ export async function multipartArguments(
   return namedArguments(await multipartPayload(request), parameters);
 }
 
+function setOwnProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  } else {
+    target[key] = value;
+  }
+}
+
 function rehydrateMultipartValue(value: unknown, form: FormData, depth: number): unknown {
   if (depth > MAX_MULTIPART_DEPTH) {
     return serverFunctionInputError('Multipart server function payload is too deeply nested');
@@ -243,7 +251,7 @@ function rehydrateMultipartValue(value: unknown, form: FormData, depth: number):
     const innerRecord = inner as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(innerRecord)) {
-      out[key] = rehydrateMultipartValue(innerRecord[key], form, depth + 1);
+      setOwnProperty(out, key, rehydrateMultipartValue(innerRecord[key], form, depth + 1));
     }
     return out;
   }
@@ -269,7 +277,7 @@ function rehydrateMultipartValue(value: unknown, form: FormData, depth: number):
 
   const out: Record<string, unknown> = {};
   for (const key of keys) {
-    out[key] = rehydrateMultipartValue(record[key], form, depth + 1);
+    setOwnProperty(out, key, rehydrateMultipartValue(record[key], form, depth + 1));
   }
   return out;
 }

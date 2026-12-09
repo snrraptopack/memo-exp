@@ -161,6 +161,7 @@ import { define } from './server/define';
 import { App } from './App';
 const app = serve({
   define,
+  liveHeartbeatInterval: 150,
   live: {
     shards: 2,
     partition: (request) => new URL(request.url).searchParams.get('tenant') ?? request.headers.get('x-tenant') ?? undefined,
@@ -172,6 +173,10 @@ app.post('/global-webhook', async ({ platform }) => {
   // Global invalidation with NO partition must reach all active partitioned DOs.
   define.invalidate(['counter']);
   return new Response(null, { status: 204 });
+});
+app.get('/active-hosts', async ({ platform }) => {
+  const hosts = await platform.env.AUWLA_LIVE.getByName('application:0').activeHosts();
+  return Response.json({ hosts });
 });
 app.ssr(App);
 export default app;
@@ -186,7 +191,7 @@ const readVal = async (context) => {
   return { tenant, count: local + global, doId: String(context.platform?.executionCtx?.id ?? 'worker') };
 };
 export const count = define.function({
-  async get(context) { return await readVal(context); },
+  async get(context, tenant?: string) { void tenant; return await readVal(context); },
   live: () => ['counter'],
 });
 export const add = define.function({
@@ -260,12 +265,84 @@ export const add = define.function({
     expect(acmeUpdated.value.count).toBe(1);
 
     // 3. Global invalidation (NO partition) from front worker reaches BOTH `acme` and `globex` DOs!
+    const activeBoth = (await (await fetch(new URL('/active-hosts', origin))).json() as { hosts: string[] }).hosts;
+    expect(activeBoth.some((h) => h.startsWith('p:acme:'))).toBe(true);
+    expect(activeBoth.some((h) => h.startsWith('p:globex:'))).toBe(true);
+
     const globalRes = await fetch(new URL('/global-webhook', origin), { method: 'POST' });
     expect(globalRes.status).toBe(204);
     const acmeGlobal = await nextFrame(acmeReader) as unknown as { value: { tenant: string; count: number } };
     const globexGlobal = await nextFrame(globexReader) as unknown as { value: { tenant: string; count: number } };
     expect(acmeGlobal.value.count).toBe(101);
     expect(globexGlobal.value.count).toBe(100);
+
+    // 3b. Closing `globex`'s stream unregisters its DO host from the coordinator so global
+    // invalidations stop contacting departed partitions.
+    await globexReader.cancel();
+    const waitUnregistered = async (predicate: (hosts: string[]) => boolean) => {
+      const deadline = Date.now() + 3000;
+      let latest: string[] = [];
+      while (Date.now() < deadline) {
+        latest = (await (await fetch(new URL('/active-hosts', origin))).json() as { hosts: string[] }).hosts;
+        if (predicate(latest)) return latest;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return latest;
+    };
+    const afterGlobexClosed = await waitUnregistered((hosts) => !hosts.some((h) => h.startsWith('p:globex:')));
+    expect(afterGlobexClosed.some((h) => h.startsWith('p:globex:'))).toBe(false);
+    expect(afterGlobexClosed.some((h) => h.startsWith('p:acme:'))).toBe(true);
+
+    // 3c. A `/_aw/live` session with tenant specified ONLY in the read URL (`?tenant=acme`, none on `/_aw/live`)
+    // routes straight to `acme`'s partitioned DO (not the default `application` host), while a mixed-tenant
+    // `/_aw/live` session emits `fallback` so each tenant falls back to its own partitioned DO.
+    const acmeOnlySession = await fetch(new URL('/_aw/live', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', origin: origin.origin },
+      body: JSON.stringify({
+        version: 1,
+        revision: 1,
+        subscribe: [{ id: 'q1', url: '/_fn/counter/count?tenant=acme', page: false }],
+        unsubscribe: [],
+      }),
+    });
+    expect(acmeOnlySession.status).toBe(200);
+    const acmeSessionReader = acmeOnlySession.body!.getReader();
+    const acmeSessionFrame = await nextFrame(acmeSessionReader) as unknown as { value: { tenant: string; doId: string } };
+    expect(acmeSessionFrame.value.tenant).toBe('acme');
+    // Must land on a partitioned `p:acme:*` DO, NOT the unpartitioned default DO.
+    const defaultResp = await fetch(new URL('/_fn/counter/count', origin), { headers: { 'x-aw-stream': 'live' } });
+    const defaultReader = defaultResp.body!.getReader();
+    const defaultFrame = await nextFrame(defaultReader) as unknown as { value: { doId: string } };
+    await defaultReader.cancel();
+    expect(acmeSessionFrame.value.doId).not.toBe(defaultFrame.value.doId);
+    await acmeSessionReader.cancel();
+
+    const mixedSession = await fetch(new URL('/_aw/live', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-aw-multiplex': '1', origin: origin.origin },
+      body: JSON.stringify({
+        version: 1,
+        revision: 1,
+        subscribe: [
+          { id: 'q1', url: '/_fn/counter/count?tenant=acme', page: false },
+          { id: 'q2', url: '/_fn/counter/count?tenant=globex', page: false },
+        ],
+        unsubscribe: [],
+      }),
+    });
+    expect(mixedSession.status).toBe(200);
+    const mixedReader = mixedSession.body!.getReader();
+    let mixedText = '';
+    for (let i = 0; i < 6 && !(mixedText.includes('"sub":"q1"') && mixedText.includes('"sub":"q2"')); i++) {
+      const chunk = await mixedReader.read();
+      if (chunk.done) break;
+      mixedText += decoder.decode(chunk.value, { stream: true });
+    }
+    await mixedReader.cancel();
+    expect(mixedText).toContain('event: fallback');
+    expect(mixedText).toContain('"sub":"q1"');
+    expect(mixedText).toContain('"sub":"q2"');
 
     // 4. Hibernatable WebSocket `/_aw/live` works end-to-end in real workerd (including auto-response ping/pong!).
     const wsUrl = new URL('/_aw/live?tenant=acme', origin);
@@ -319,5 +396,11 @@ export const add = define.function({
         && (m.data.patch as Array<{ path?: string; value?: unknown }>).some((op) => op.path === '/count' && op.value === 102))
       || (m.event === 'value' && (m.data?.value as { count?: number })?.count === 102));
     expect(wsPatch.event).toBe('patch');
+
+    // Closing all remaining streams + WebSocket unregisters all partitioned hosts cleanly.
+    await acmeReader.cancel();
+    ws.close();
+    const afterAllClosed = await waitUnregistered((hosts) => hosts.length === 0);
+    expect(afterAllClosed).toEqual([]);
   }, 60_000);
 });

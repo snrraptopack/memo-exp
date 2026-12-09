@@ -21,6 +21,8 @@ interface UpgradeCapture {
 
 interface RoomProbeCapture {
   room?: string;
+  /** Set when `live()` depends on middleware-populated state and cannot be evaluated before the DO. */
+  fallback?: boolean;
 }
 
 export function socketUpgrade(request: Request): UpgradeCapture | undefined {
@@ -41,19 +43,24 @@ export function carrySocketUpgrade(from: Request, to: Request): Request {
 }
 
 /**
- * Resolve the server-defined `live()` room key for a WebSocket upgrade without invoking the
- * socket's session handler. Used by Cloudflare `socketHost: 'per-room'` so peers that share one
- * `live()` room (e.g. `join('lobby', 'alice')` and `join('lobby', 'bob')`) land on the same DO.
+ * Resolve the server-defined `live()` room key for a WebSocket upgrade without running route
+ * middleware or invoking the socket's session handler. Used by Cloudflare `socketHost: 'per-room'`
+ * so peers that share one `live()` room (e.g. `join('lobby', 'alice')` and `join('lobby', 'bob')`)
+ * land on the same DO while middleware still runs exactly once inside that DO.
  */
 export async function probeSocketRoom(
   request: Request,
   dispatch: (request: Request) => Promise<Response>,
-): Promise<{ readonly room: string } | { readonly response: Response }> {
+): Promise<{ readonly room: string } | { readonly fallback: true } | { readonly response: Response }> {
   const capture: RoomProbeCapture = {};
   Object.defineProperty(request, ROOM_PROBE, { value: capture, configurable: true });
   const response = await Promise.resolve().then(() => dispatch(request)).finally(() => {
     Reflect.deleteProperty(request, ROOM_PROBE);
   });
+  if (capture.fallback === true) {
+    await response.body?.cancel();
+    return { fallback: true };
+  }
   if (!response.ok || capture.room === undefined) {
     return { response };
   }

@@ -7,6 +7,7 @@
  * the same origin can be subscribed.
  */
 import { createLiveSubscription, liveErrorFields, liveQueryRejection, type LiveSubscription } from './live';
+import { resolveLivePartition } from './live-bus';
 import { encodeLiveFrame, encodeLiveSocketMessage, LivePatchEncoder } from './live-patch';
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { fromAnotherOrigin } from './request-origin';
@@ -15,6 +16,10 @@ import { isServerFunctionPath, MISSING_FUNCTION_HEADERS } from './missing-functi
 export const LIVE_SESSION_PATH = '/_aw/live';
 /** Internal header sent by a sharded Cloudflare Worker to stamp the shard index into the session token. */
 export const LIVE_SHARD_HEADER = 'x-aw-live-shard';
+/** Internal header identifying the Durable Object host name serving this request on Cloudflare. */
+export const LIVE_HOST_HEADER = 'x-aw-live-host';
+/** Internal header identifying the partition owned by the Durable Object host on Cloudflare. */
+export const LIVE_PARTITION_HEADER = 'x-aw-live-partition';
 
 /** Transport peer for a WebSocket-backed `/_aw/live` session (Bun, Node, Vercel, Cloudflare). */
 export interface LiveSocketPeer {
@@ -219,8 +224,13 @@ const utf8Encoder = new TextEncoder();
 
 function sessionIdFor(request: Request): string {
   const shard = request.headers.get(LIVE_SHARD_HEADER);
-  if (shard !== null && /^\d{1,4}$/.test(shard)) {
-    return `aw${shard}-${crypto.randomUUID()}`;
+  const cleanShard = shard !== null && /^\d{1,4}$/.test(shard) ? shard : undefined;
+  const partition = resolveLivePartition(request.headers.get(LIVE_PARTITION_HEADER) ?? undefined);
+  if (partition !== undefined) {
+    return `aw${cleanShard ?? '0'}~${partition}~${crypto.randomUUID()}`;
+  }
+  if (cleanShard !== undefined) {
+    return `aw${cleanShard}-${crypto.randomUUID()}`;
   }
   return crypto.randomUUID();
 }
@@ -233,6 +243,7 @@ export function createLiveSessions(
   trustedOrigins?: ReadonlySet<string>,
   maxSessions = DEFAULT_MAX_LIVE_SESSIONS,
   acquirePartition?: (request: Request) => () => void,
+  livePartition?: (request: Request) => string | undefined,
 ): { handle(request: Request, platform?: unknown): Promise<Response> } {
   const interval = resolveLiveHeartbeatInterval(heartbeatInterval);
   const sessions = new Map<string, Session>();
@@ -437,7 +448,11 @@ export function createLiveSessions(
       this.slots.set(item.id, slot);
       this.used.add(item.id);
       const headers = new Headers(this.request.headers);
-      for (const name of ['content-type', 'content-length', 'x-aw-multiplex', 'upgrade', 'connection', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'sec-websocket-protocol']) {
+      for (const name of [
+        'content-type', 'content-length', 'x-aw-multiplex', 'upgrade', 'connection',
+        'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'sec-websocket-protocol',
+        LIVE_HOST_HEADER, LIVE_PARTITION_HEADER, LIVE_SHARD_HEADER, 'x-aw-live-coordinator', 'x-aw-live-binding',
+      ]) {
         headers.delete(name);
       }
       if (this.contentType) headers.set('content-type', this.contentType);
@@ -446,14 +461,33 @@ export function createLiveSessions(
       if (item.page) headers.set('x-aw-page-stream', '1');
       else headers.delete('x-aw-page-stream');
       const request = new Request(new URL(item.url, this.request.url), { headers, signal: slot.abort.signal });
-      slot.releasePartition = acquirePartition?.(request);
-      const capture: Capture = { response: new Response(null) };
-      Object.defineProperty(request, CAPTURE, { value: capture, configurable: true });
 
       const emitEvent = (event: string, data: Record<string, unknown>) => {
         if (this.peer !== undefined) this.sendSocket(item.id, encodeLiveSocketMessage(event, data));
         else this.enqueue(item.id, encodeLiveFrame(event, data));
       };
+
+      // On Cloudflare, each partitioned Durable Object owns one partition (or the unpartitioned
+      // default host). If a read's URL belongs to a different partition than the host holding this
+      // session, tell the client to fall back to a direct stream so the Worker routes it to that
+      // tenant's own Durable Object instead of crowding the default host.
+      if (this.request.headers.has(LIVE_HOST_HEADER) && livePartition !== undefined) {
+        const hostPartition = resolveLivePartition(this.request.headers.get(LIVE_PARTITION_HEADER) ?? undefined);
+        const slotPartition = resolveLivePartition(livePartition(request));
+        if (slotPartition !== hostPartition) {
+          slot.terminal = true;
+          emitEvent('fallback', {
+            sub: item.id,
+            message: 'Live subscription belongs to another partition host',
+            status: 200,
+          });
+          return;
+        }
+      }
+
+      slot.releasePartition = acquirePartition?.(request);
+      const capture: Capture = { response: new Response(null) };
+      Object.defineProperty(request, CAPTURE, { value: capture, configurable: true });
 
       void dispatch(request, this.platform).then(async (response) => {
         Reflect.deleteProperty(request, CAPTURE);

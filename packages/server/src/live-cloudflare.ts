@@ -19,9 +19,12 @@
  *   delivers it, stamps included, so a page confirms its own change (`LiveHub.covers`).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { runWithLiveHost } from './live';
 import { resolveLivePartition, type LiveBus } from './live-bus';
 import {
   isLiveSocketUpgrade,
+  LIVE_HOST_HEADER,
+  LIVE_PARTITION_HEADER,
   LIVE_SHARD_HEADER,
   prepareLiveSocket,
   type LiveSocketController,
@@ -54,13 +57,74 @@ export function liveHostName(partition: string | undefined, shard: number, shard
   return shards === 1 ? `p:${partition}` : `p:${partition}:${shard}`;
 }
 
-/** Parse the shard index stamped into a sharded live session id (`aw<shard>-<uuid>`). */
-function shardFromSessionHeader(token: string | null, shards: number): number | undefined {
-  if (token === null) return undefined;
+const LIVE_COORDINATOR_HEADER = 'x-aw-live-coordinator';
+const LIVE_BINDING_HEADER = 'x-aw-live-binding';
+const LIVE_MANAGED_HEADER = 'x-aw-live-managed';
+
+/**
+ * Parse the shard index and optional inferred partition stamped into a live session id
+ * (`aw<shard>~<partition>~<uuid>` or `aw<shard>-<uuid>`).
+ */
+function routingFromSessionHeader(
+  token: string | null,
+  shards: number,
+): { readonly shard?: number; readonly partition?: string } {
+  if (token === null) return {};
+  const partitioned = /^aw(\d{1,4})~([a-zA-Z0-9._:-]{1,64})~/.exec(token);
+  if (partitioned !== null) {
+    const shard = Number(partitioned[1]);
+    return {
+      ...(Number.isSafeInteger(shard) && shard >= 0 && shard < shards ? { shard } : {}),
+      partition: resolveLivePartition(partitioned[2]),
+    };
+  }
   const match = /^aw(\d{1,4})-/.exec(token);
-  if (match === null) return undefined;
+  if (match === null) return {};
   const shard = Number(match[1]);
-  return Number.isSafeInteger(shard) && shard >= 0 && shard < shards ? shard : undefined;
+  return Number.isSafeInteger(shard) && shard >= 0 && shard < shards ? { shard } : {};
+}
+
+/**
+ * When `live.partition` depends on a read's URL (e.g. `?tenant=acme`) rather than the `/_aw/live`
+ * session request itself, peek at an initial `POST /_aw/live` subscribe batch. If every read in
+ * the batch targets the same partition, route the entire session straight to that partition's DO.
+ */
+async function inferPartitionFromSessionBody(
+  request: Request,
+  partitionFn: (request: Request) => string | undefined,
+): Promise<string | undefined> {
+  if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/_aw/live')) {
+    return undefined;
+  }
+  if (request.headers.get('x-aw-session') !== null) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = await request.clone().json();
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== 'object') return undefined;
+  const subscribe = (parsed as { subscribe?: unknown }).subscribe;
+  if (!Array.isArray(subscribe) || subscribe.length === 0) return undefined;
+
+  let common: string | undefined;
+  for (const item of subscribe) {
+    const url = (item as { url?: unknown } | null)?.url;
+    if (typeof url !== 'string') return undefined;
+    let resolvedUrl: URL;
+    try {
+      resolvedUrl = new URL(url, request.url);
+    } catch {
+      return undefined;
+    }
+    const next = resolveLivePartition(partitionFn(new Request(resolvedUrl, { headers: request.headers })));
+    if (next === undefined) return undefined;
+    if (common === undefined) common = next;
+    else if (common !== next) return undefined;
+  }
+  return common;
 }
 
 interface LiveHostStub {
@@ -129,31 +193,58 @@ export function forwardLiveRequest(
   const namespace = namespaceOf(env, binding);
   if (namespace === undefined) return null;
   const shards = resolveLiveShards(options?.shards);
-  const partition = resolveLivePartition(options?.partition?.(request));
-  let shard = 0;
-  let forwarded = request;
-  if (shards > 1) {
-    const existing = shardFromSessionHeader(request.headers.get('x-aw-session'), shards);
-    shard = existing ?? (nextShard++ % shards);
-    if (existing === undefined) {
-      const headers = new Headers(request.headers);
-      headers.set(LIVE_SHARD_HEADER, String(shard));
-      forwarded = new Request(request, { headers });
+  const directPartition = resolveLivePartition(options?.partition?.(request));
+  const fromSession = routingFromSessionHeader(request.headers.get('x-aw-session'), shards);
+
+  const dispatchToHost = async (partition: string | undefined): Promise<Response> => {
+    let shard = 0;
+    const headers = new Headers(request.headers);
+    if (shards > 1) {
+      shard = fromSession.shard ?? (nextShard++ % shards);
+      if (fromSession.shard === undefined) {
+        headers.set(LIVE_SHARD_HEADER, String(shard));
+      }
     }
-  }
-  const hostName = liveHostName(partition, shard, shards);
-  const headers = new Headers(forwarded.headers);
-  headers.set('x-aw-live-host', hostName);
-  const target = shards === 1 && partition === undefined ? forwarded : new Request(forwarded, { headers });
-  const response = namespace.getByName(hostName).fetch(target);
-  if (partition !== undefined && recordPartitionedHost(namespace, hostName)) {
-    const coordinator = namespace.getByName(liveHostName(undefined, 0, shards));
-    if (typeof coordinator.registerHost === 'function') {
-      const registered = Promise.resolve(coordinator.registerHost(hostName)).catch(() => {});
-      return Promise.all([response, registered]).then(([res]) => res);
+    const hostName = liveHostName(partition, shard, shards);
+    const coordinatorName = liveHostName(undefined, 0, shards);
+    headers.set(LIVE_HOST_HEADER, hostName);
+    headers.set(LIVE_COORDINATOR_HEADER, coordinatorName);
+    headers.set(LIVE_BINDING_HEADER, binding);
+    if (partition !== undefined) headers.set(LIVE_PARTITION_HEADER, partition);
+    else headers.delete(LIVE_PARTITION_HEADER);
+
+    const target = new Request(request, { headers });
+    const response = await namespace.getByName(hostName).fetch(target);
+
+    // Real `AuwlaLiveHost` manages its own register/unregister lifecycle (marking SSE responses with
+    // `x-aw-live-managed: 1` and registering WS upgrades before returning 101). Fall back to
+    // isolate-side registration only for lightweight simulated DO stubs in unit tests.
+    if (partition !== undefined && response.status !== 101 && !response.headers.has(LIVE_MANAGED_HEADER)) {
+      if (recordPartitionedHost(namespace, hostName)) {
+        const coordinator = namespace.getByName(coordinatorName);
+        if (typeof coordinator.registerHost === 'function') {
+          await Promise.resolve(coordinator.registerHost(hostName)).catch(() => {});
+        }
+      }
     }
+    if (response.headers.has(LIVE_MANAGED_HEADER)) {
+      const cleanHeaders = new Headers(response.headers);
+      cleanHeaders.delete(LIVE_MANAGED_HEADER);
+      const body = response.status === 204 || response.status === 205 || response.status === 304 ? null : response.body;
+      return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: cleanHeaders,
+      });
+    }
+    return response;
+  };
+
+  const resolvedPartition = directPartition ?? fromSession.partition;
+  if (resolvedPartition === undefined && options?.partition !== undefined) {
+    return inferPartitionFromSessionBody(request, options.partition).then((inferred) => dispatchToHost(inferred));
   }
-  return response;
+  return dispatchToHost(resolvedPartition);
 }
 
 let warnedMissing = false;
@@ -224,24 +315,27 @@ export function cloudflareBus(
 
       return (async () => {
         const targets = new Set<string>(baseTargets);
-        for (const host of knownPartitionedHosts.get(namespace) ?? []) {
-          targets.add(host);
-        }
         const coordinatorName = liveHostName(undefined, 0, shards);
         const coordinator = namespace.getByName(coordinatorName);
+        let usedAuthoritative = false;
         if (typeof coordinator.activeHosts === 'function') {
           try {
             const persisted = await coordinator.activeHosts();
             if (Array.isArray(persisted)) {
+              usedAuthoritative = true;
               for (const host of persisted) {
                 if (typeof host === 'string' && host.startsWith('p:')) {
                   targets.add(host);
-                  recordPartitionedHost(namespace, host);
                 }
               }
             }
           } catch {
             // Fall back to isolate-known partitioned hosts if coordinator lookup fails.
+          }
+        }
+        if (!usedAuthoritative) {
+          for (const host of knownPartitionedHosts.get(namespace) ?? []) {
+            targets.add(host);
           }
         }
         const sends: Promise<void>[] = [];
@@ -276,6 +370,7 @@ interface HibernatableState {
   acceptWebSocket?(ws: WebSocket, tags?: readonly string[]): void;
   getWebSockets?(tag?: string): WebSocket[];
   setWebSocketAutoResponse?(pair: unknown): void;
+  waitUntil?(promise: Promise<unknown>): void;
   storage?: {
     get<T = unknown>(key: string): Promise<T | undefined>;
     put(key: string, value: unknown): Promise<void>;
@@ -301,7 +396,12 @@ export function cloudflareLiveHost(
     readonly #state: HibernatableState;
     readonly #platform: Platform;
     readonly #sockets = new WeakMap<WebSocket, LiveSocketController>();
+    readonly #openSockets = new Set<WebSocket>();
     #hostName: string | true = true;
+    #coordinatorName: string | undefined;
+    #bindingName: string | undefined;
+    #activeStreams = 0;
+    #registered = false;
     #activeHosts: Set<string> | undefined;
 
     constructor(state: unknown, env: unknown) {
@@ -319,12 +419,48 @@ export function cloudflareLiveHost(
       }
     }
 
+    async #ensureRegistered(): Promise<void> {
+      if (typeof this.#hostName !== 'string' || !this.#hostName.startsWith('p:')) return;
+      if (this.#registered || this.#coordinatorName === undefined || this.#bindingName === undefined) return;
+      const coordinator = namespaceOf(this.#platform.env, this.#bindingName)?.getByName(this.#coordinatorName);
+      if (typeof coordinator?.registerHost !== 'function') return;
+      this.#registered = true;
+      await Promise.resolve(coordinator.registerHost(this.#hostName)).catch(() => {
+        this.#registered = false;
+      });
+    }
+
+    #maybeUnregister(closingSocket?: WebSocket, force = false): void {
+      if (typeof this.#hostName !== 'string' || !this.#hostName.startsWith('p:')) return;
+      if (!force && !this.#registered) return;
+      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
+      if (typeof this.#state.getWebSockets === 'function') {
+        const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
+        if (remaining.length > 0) return;
+      }
+      if (this.#coordinatorName === undefined || this.#bindingName === undefined) return;
+      const coordinator = namespaceOf(this.#platform.env, this.#bindingName)?.getByName(this.#coordinatorName);
+      if (typeof coordinator?.unregisterHost !== 'function') return;
+      this.#registered = false;
+      const work = Promise.resolve(coordinator.unregisterHost(this.#hostName)).catch(() => {});
+      this.#state.waitUntil?.(work);
+    }
+
+    #runInHost<T>(work: () => T): T {
+      const name = typeof this.#hostName === 'string' ? this.#hostName : undefined;
+      return insideLiveHost.run(this.#hostName, () => runWithLiveHost(name, work));
+    }
+
     async fetch(request: Request): Promise<Response> {
-      const hostTag = request.headers.get('x-aw-live-host');
+      const hostTag = request.headers.get(LIVE_HOST_HEADER);
       if (hostTag) this.#hostName = hostTag;
+      const coordinatorTag = request.headers.get(LIVE_COORDINATOR_HEADER);
+      if (coordinatorTag) this.#coordinatorName = coordinatorTag;
+      const bindingTag = request.headers.get(LIVE_BINDING_HEADER);
+      if (bindingTag) this.#bindingName = bindingTag;
 
       if (isLiveSocketUpgrade(request)) {
-        return insideLiveHost.run(this.#hostName, async () => {
+        return this.#runInHost(async () => {
           try {
             const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, this.#platform));
             const Pair = Reflect.get(globalThis, 'WebSocketPair') as SocketPair;
@@ -342,6 +478,8 @@ export function cloudflareLiveHost(
               hibernatable,
             });
             this.#sockets.set(server, controller);
+            this.#openSockets.add(server);
+            await this.#ensureRegistered();
             if (!hibernatable) {
               server.addEventListener('message', (event) => {
                 if (typeof event.data === 'string') controller.onMessage(event.data);
@@ -349,12 +487,16 @@ export function cloudflareLiveHost(
               });
               server.addEventListener('close', () => {
                 this.#sockets.delete(server);
+                this.#openSockets.delete(server);
                 controller.onClose();
+                this.#maybeUnregister(server);
               });
               server.addEventListener('error', () => {
                 this.#sockets.delete(server);
+                this.#openSockets.delete(server);
                 controller.onClose();
                 try { server.close(1011, 'Live transport failed'); } catch {}
+                this.#maybeUnregister(server);
               });
             }
             const init: ResponseInit & { webSocket: WebSocket } = { status: 101, webSocket: pair[0] };
@@ -367,11 +509,77 @@ export function cloudflareLiveHost(
         });
       }
 
-      return insideLiveHost.run(this.#hostName, () => dispatch(request, this.#platform));
+      const response = await this.#runInHost(() => dispatch(request, this.#platform));
+      const isStream = response.ok
+        && response.body !== null
+        && (response.headers.get('content-type')?.includes('text/event-stream') === true);
+      if (!isStream || typeof this.#hostName !== 'string' || !this.#hostName.startsWith('p:')) {
+        const headers = new Headers(response.headers);
+        headers.set(LIVE_MANAGED_HEADER, '1');
+        const body = response.status === 204 || response.status === 205 || response.status === 304 ? null : response.body;
+        return new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      }
+
+      this.#activeStreams++;
+      await this.#ensureRegistered();
+      const sourceReader = response.body.getReader();
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        request.signal.removeEventListener('abort', onAbort);
+        this.#activeStreams = Math.max(0, this.#activeStreams - 1);
+        this.#maybeUnregister();
+      };
+      const onAbort = () => {
+        release();
+        void sourceReader.cancel().catch(() => {});
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      if (request.signal.aborted) onAbort();
+
+      // Pump via `start()` rather than `pull()` so `cancel()` fires immediately on client
+      // disconnect instead of blocking behind an in-flight `sourceReader.read()` heartbeat wait.
+      const trackedBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          void (async () => {
+            try {
+              for (;;) {
+                const next = await sourceReader.read();
+                if (next.done) {
+                  release();
+                  try { controller.close(); } catch {}
+                  return;
+                }
+                if (released) return;
+                controller.enqueue(next.value);
+              }
+            } catch (error) {
+              release();
+              try { controller.error(error); } catch {}
+            }
+          })();
+        },
+        async cancel(reason) {
+          release();
+          await sourceReader.cancel(reason).catch(() => {});
+        },
+      });
+      const headers = new Headers(response.headers);
+      headers.set(LIVE_MANAGED_HEADER, '1');
+      return new Response(trackedBody, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
     }
 
     webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
-      insideLiveHost.run(this.#hostName, () => {
+      this.#runInHost(() => {
         const controller = this.#sockets.get(ws);
         if (controller === undefined) {
           // Woken from hibernation after in-memory subscriptions were evicted: tell the client to
@@ -380,13 +588,16 @@ export function cloudflareLiveHost(
             ws.send(RECONNECT_FRAME);
             ws.close(1012, 'Live host woke from hibernation');
           } catch {}
+          this.#maybeUnregister(ws, true);
           return;
         }
         if (typeof message === 'string') controller.onMessage(message);
         else {
           this.#sockets.delete(ws);
+          this.#openSockets.delete(ws);
           controller.onClose();
           try { ws.close(1003, 'Live messages must be JSON text'); } catch {}
+          this.#maybeUnregister(ws);
         }
       });
     }
@@ -394,30 +605,39 @@ export function cloudflareLiveHost(
     webSocketClose(ws: WebSocket): void {
       const controller = this.#sockets.get(ws);
       this.#sockets.delete(ws);
+      this.#openSockets.delete(ws);
       controller?.onClose();
+      this.#maybeUnregister(ws);
     }
 
     webSocketError(ws: WebSocket): void {
       const controller = this.#sockets.get(ws);
       this.#sockets.delete(ws);
+      this.#openSockets.delete(ws);
       controller?.onClose();
       try { ws.close(1011, 'Live transport failed'); } catch {}
+      this.#maybeUnregister(ws);
     }
 
     /** A message another isolate published: to the app's hub, as any bus delivers one. */
     publish(message: string): void {
-      insideLiveHost.run(this.#hostName, () => {
+      this.#runInHost(() => {
         for (const receive of [...receivers]) receive(message);
         // Wake any sockets that survived DO hibernation so they re-subscribe and receive updates.
+        let wokeAny = false;
         if (typeof this.#state.getWebSockets === 'function') {
           for (const ws of this.#state.getWebSockets(LIVE_WS_TAG)) {
             if (!this.#sockets.has(ws)) {
+              wokeAny = true;
               try {
                 ws.send(RECONNECT_FRAME);
                 ws.close(1012, 'Live host woke from hibernation');
               } catch {}
             }
           }
+        }
+        if (wokeAny || (this.#activeStreams === 0 && this.#openSockets.size === 0)) {
+          this.#maybeUnregister(undefined, true);
         }
       });
     }

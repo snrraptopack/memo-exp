@@ -333,12 +333,13 @@ describe('createDefine', () => {
     expect(brokenResponse.status).toBe(400);
 
     // Ordinary JSON objects that happen to share marker shapes (`{ __aw_f: 1 }`, `{ __aw_f: 0 }`,
-    // `{ __aw_f, __aw_t }`, `{ __aw_e }`, or a Blob nested under key `__aw_f`) round-trip cleanly
-    // alongside real file attachments without being misinterpreted as file references.
+    // `{ __aw_f, __aw_t }`, `{ __aw_e }`, an own `__proto__` key, or a Blob nested under key `__aw_f`)
+    // round-trip cleanly alongside real file attachments without being misinterpreted or dropped.
     const echoMeta = define.function({
       async post(_context, payload: Record<string, unknown>) {
         const blob = payload.blob as Blob;
         const nestedHolder = payload.nestedBlob as { __aw_f: Blob };
+        const withProto = payload.withProto as Record<string, unknown>;
         return {
           blobText: await blob.text(),
           nestedBlobText: await nestedHolder.__aw_f.text(),
@@ -346,6 +347,9 @@ describe('createDefine', () => {
           fakeIndex0: payload.fakeIndex0,
           fakeTyped: payload.fakeTyped,
           literalEscape: payload.literalEscape,
+          hasOwnProto: Object.hasOwn(withProto, '__proto__'),
+          protoValue: Object.getOwnPropertyDescriptor(withProto, '__proto__')?.value,
+          otherKey: withProto.ok,
         };
       },
     });
@@ -360,6 +364,7 @@ describe('createDefine', () => {
         },
       ]),
     });
+    const withProto = JSON.parse('{"__proto__":{"role":"admin"},"ok":true}') as Record<string, unknown>;
     const metaInit = serverFunctionRequest('POST', {
       payload: {
         blob: new Blob(['primary'], { type: 'text/plain' }),
@@ -368,6 +373,7 @@ describe('createDefine', () => {
         fakeIndex0: { __aw_f: 0 },
         fakeTyped: { __aw_f: 0, __aw_t: 'application/octet-stream' },
         literalEscape: { __aw_e: { __aw_f: 99 } },
+        withProto,
       },
     });
     const metaRes = await metaApp.fetch(new Request('https://app.test/_fn/media/echoMeta', {
@@ -383,6 +389,15 @@ describe('createDefine', () => {
       fakeIndex0: { __aw_f: 0 },
       fakeTyped: { __aw_f: 0, __aw_t: 'application/octet-stream' },
       literalEscape: { __aw_e: { __aw_f: 99 } },
+      hasOwnProto: true,
+      protoValue: { role: 'admin' },
+      otherKey: true,
     });
+
+    // A Blob deeper than the nesting limit throws explicitly rather than falling back to JSON and
+    // silently losing its bytes.
+    let deep: Record<string, unknown> = { leaf: new Blob(['deep-bytes'], { type: 'text/plain' }) };
+    for (let i = 0; i < 36; i++) deep = { next: deep };
+    expect(() => serverFunctionRequest('POST', { payload: deep })).toThrow(RangeError);
   });
 });

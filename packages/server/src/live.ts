@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { encodeLiveFrame as frame, LivePatchEncoder } from './live-patch';
 import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from '@auwla/data/internal';
 import { isServerPageUpdates, type ServerPageUpdates } from './page-definition';
@@ -99,6 +100,21 @@ export function liveErrorFields(error: unknown): Record<string, unknown> {
 /** Internal sentinel prefix separating tenant/workspace partitions inside a shared `LiveHub`. */
 export const LIVE_PARTITION_SENTINEL = '__aw_p';
 
+/**
+ * Active Durable Object host name (e.g. `p:acme:0` vs `p:acme:1`) on Cloudflare Workers.
+ * Multiple sharded DO instances can share one Worker isolate and `LiveHub`, so each DO's
+ * `publish()` only wakes listeners registered in that same DO's I/O context.
+ */
+const activeLiveHost = new AsyncLocalStorage<string | undefined>();
+
+export function runWithLiveHost<T>(host: string | undefined, work: () => T): T {
+  return activeLiveHost.getStore() === host ? work() : activeLiveHost.run(host, work);
+}
+
+export function currentLiveHost(): string | undefined {
+  return activeLiveHost.getStore();
+}
+
 /** Scope a live key to a partition when set, keeping unpartitioned keys untouched. */
 export function scopedLiveKey(key: LiveKey, partition: string | undefined): LiveKey {
   return partition === undefined ? key : [LIVE_PARTITION_SENTINEL, partition, ...key];
@@ -121,6 +137,8 @@ export class LiveHub {
   readonly epoch = crypto.randomUUID();
   private readonly revisions = new Map<string, number>();
   private readonly listeners = new Map<string, Set<() => void>>();
+  /** DO host identity for each listener on Cloudflare Workers so sharded DOs stay I/O-isolated. */
+  private readonly listenerHosts = new WeakMap<() => void, string>();
   /** Active query keys below each structural prefix; unrelated families are never scanned. */
   private readonly descendants = new Map<string, Set<string>>();
   /** Active partitions with at least one subscribed key, for global invalidations without a partition. */
@@ -185,8 +203,13 @@ export class LiveHub {
       // An empty match can be legitimate: no query may be mounted yet.
       reason: affected.size === 0 ? 'no-active-match' : 'matched',
     });
+    const activeHost = currentLiveHost();
     for (const query of affected) {
-      for (const listener of [...this.listeners.get(query) ?? []]) listener();
+      for (const listener of [...this.listeners.get(query) ?? []]) {
+        const listenerHost = this.listenerHosts.get(listener);
+        if (activeHost !== undefined && listenerHost !== undefined && listenerHost !== activeHost) continue;
+        listener();
+      }
     }
     return { epoch: this.epoch, key, revision };
   }
@@ -221,6 +244,8 @@ export class LiveHub {
       if (activate) this.onActivity?.(true);
     }
     listeners.add(listener);
+    const host = currentLiveHost();
+    if (host !== undefined) this.listenerHosts.set(listener, host);
     if (liveDiagnosticsEnabled()) reportLiveDiagnostic('subscribe', { key, subscribers: listeners.size, epoch: this.epoch });
     let subscribed = true;
     return () => {

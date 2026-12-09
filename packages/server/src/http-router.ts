@@ -402,7 +402,7 @@ export function createServerRouter<
   const livePaths=new Set<string>();
   const liveSessions=createLiveSessions(path=>livePaths.has(path),(request,platform)=>dispatch(request,
     platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins,
-    resolveMaxLiveSessions(options.maxLiveSessions),options.acquireLivePartition);
+    resolveMaxLiveSessions(options.maxLiveSessions),options.acquireLivePartition,options.livePartition);
 
   for (let routeIndex = 0; routeIndex < options.routes.length; routeIndex++) {
     const declared = options.routes[routeIndex]!;
@@ -695,7 +695,11 @@ export function createServerRouter<
       return response;
     };
     try {
-      const answer = await runMiddleware(middleware, terminal, context);
+      // A Cloudflare Worker room-probe only resolves `live()` to pick the target Durable Object;
+      // route middleware runs once inside that Durable Object so one-use tickets are never spent twice.
+      const answer = socketRoomProbe(request) !== undefined
+        ? await terminal(context)
+        : await runMiddleware(middleware, terminal, context);
       // What a server function and `$routed` work answer is this person's own.
       const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
       return traced(method === 'HEAD' ? withoutBody(response) : response);
