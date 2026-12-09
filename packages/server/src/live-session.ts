@@ -93,7 +93,8 @@ export function resolveMaxLiveSessions(value: number = DEFAULT_MAX_LIVE_SESSIONS
 /** Subscription ids one session may ever use, so a client can't grow it without bound. */
 const MAX_CONTROLS = 4096;
 /** Size of one control request's body. */
-const MAX_BODY = 65_536;
+export const LIVE_CONTROL_MAX_BODY = 65_536;
+const MAX_BODY = LIVE_CONTROL_MAX_BODY;
 /** Size of one frame, and of all frames waiting to be sent. */
 const MAX_FRAME = 1_048_576;
 const MAX_QUEUE = 4_194_304;

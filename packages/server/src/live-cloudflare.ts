@@ -23,6 +23,7 @@ import { runWithLiveHost } from './live';
 import { resolveLivePartition, type LiveBus } from './live-bus';
 import {
   isLiveSocketUpgrade,
+  LIVE_CONTROL_MAX_BODY,
   LIVE_HOST_HEADER,
   LIVE_PARTITION_HEADER,
   LIVE_SHARD_HEADER,
@@ -86,45 +87,88 @@ function routingFromSessionHeader(
 
 /**
  * When `live.partition` depends on a read's URL (e.g. `?tenant=acme`) rather than the `/_aw/live`
- * session request itself, peek at an initial `POST /_aw/live` subscribe batch. If every read in
- * the batch targets the same partition, route the entire session straight to that partition's DO.
+ * session request itself, read an initial `POST /_aw/live` body once up to `LIVE_CONTROL_MAX_BODY`
+ * (64 KiB) without `request.clone()` teeing. Returns the buffered body to forward (or a bounded
+ * oversized placeholder if the client exceeded 64 KiB) plus the inferred common partition, if any.
  */
-async function inferPartitionFromSessionBody(
+async function readBoundedSessionPartition(
   request: Request,
   partitionFn: (request: Request) => string | undefined,
-): Promise<string | undefined> {
+): Promise<{ readonly partition?: string; readonly body?: Uint8Array<ArrayBuffer> }> {
   if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/_aw/live')) {
-    return undefined;
+    return {};
   }
-  if (request.headers.get('x-aw-session') !== null) {
-    return undefined;
+  if (request.headers.get('x-aw-session') !== null || request.headers.get('x-aw-multiplex') !== '1') {
+    return {};
+  }
+  if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+    return {};
+  }
+  const declaredLength = request.headers.get('content-length');
+  if (declaredLength !== null && Number(declaredLength) > LIVE_CONTROL_MAX_BODY) {
+    return {};
+  }
+  if (!request.body) return {};
+
+  const reader = request.body.getReader();
+  let length = 0;
+  const chunks: Uint8Array[] = [];
+  let exceeded = false;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      length += next.value.byteLength;
+      if (length > LIVE_CONTROL_MAX_BODY) {
+        exceeded = true;
+        break;
+      }
+      chunks.push(next.value);
+    }
+  } catch {
+    return {};
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  if (exceeded) {
+    // Stop reading immediately past the 64 KiB cap; forward a minimal >64 KiB body so the DO
+    // still runs origin checks and returns the standard 400 without pulling more client bytes.
+    return { body: new Uint8Array(LIVE_CONTROL_MAX_BODY + 1) };
+  }
+
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
   }
   let parsed: unknown;
   try {
-    parsed = await request.clone().json();
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    return undefined;
+    return { body: bytes };
   }
-  if (parsed === null || typeof parsed !== 'object') return undefined;
+  if (parsed === null || typeof parsed !== 'object') return { body: bytes };
   const subscribe = (parsed as { subscribe?: unknown }).subscribe;
-  if (!Array.isArray(subscribe) || subscribe.length === 0) return undefined;
+  if (!Array.isArray(subscribe) || subscribe.length === 0) return { body: bytes };
 
   let common: string | undefined;
   for (const item of subscribe) {
     const url = (item as { url?: unknown } | null)?.url;
-    if (typeof url !== 'string') return undefined;
+    if (typeof url !== 'string') return { body: bytes };
     let resolvedUrl: URL;
     try {
       resolvedUrl = new URL(url, request.url);
     } catch {
-      return undefined;
+      return { body: bytes };
     }
     const next = resolveLivePartition(partitionFn(new Request(resolvedUrl, { headers: request.headers })));
-    if (next === undefined) return undefined;
+    if (next === undefined) return { body: bytes };
     if (common === undefined) common = next;
-    else if (common !== next) return undefined;
+    else if (common !== next) return { body: bytes };
   }
-  return common;
+  return { partition: common, body: bytes };
 }
 
 interface LiveHostStub {
@@ -196,7 +240,7 @@ export function forwardLiveRequest(
   const directPartition = resolveLivePartition(options?.partition?.(request));
   const fromSession = routingFromSessionHeader(request.headers.get('x-aw-session'), shards);
 
-  const dispatchToHost = async (partition: string | undefined): Promise<Response> => {
+  const dispatchToHost = async (partition: string | undefined, bufferedBody?: Uint8Array<ArrayBuffer>): Promise<Response> => {
     let shard = 0;
     const headers = new Headers(request.headers);
     if (shards > 1) {
@@ -213,7 +257,9 @@ export function forwardLiveRequest(
     if (partition !== undefined) headers.set(LIVE_PARTITION_HEADER, partition);
     else headers.delete(LIVE_PARTITION_HEADER);
 
-    const target = new Request(request, { headers });
+    const target = bufferedBody === undefined
+      ? new Request(request, { headers })
+      : new Request(request.url, { method: request.method, headers, body: bufferedBody, signal: request.signal });
     const response = await namespace.getByName(hostName).fetch(target);
 
     // Real `AuwlaLiveHost` manages its own register/unregister lifecycle (marking SSE responses with
@@ -242,7 +288,7 @@ export function forwardLiveRequest(
 
   const resolvedPartition = directPartition ?? fromSession.partition;
   if (resolvedPartition === undefined && options?.partition !== undefined) {
-    return inferPartitionFromSessionBody(request, options.partition).then((inferred) => dispatchToHost(inferred));
+    return readBoundedSessionPartition(request, options.partition).then(({ partition, body }) => dispatchToHost(partition, body));
   }
   return dispatchToHost(resolvedPartition);
 }
@@ -362,6 +408,31 @@ interface Platform {
 
 interface WorkerSocket extends WebSocket {
   accept(): void;
+  serializeAttachment?(attachment: unknown): void;
+  deserializeAttachment?(): unknown;
+}
+
+interface HostRegistrationMeta {
+  readonly hostName: string;
+  readonly coordinatorName: string;
+  readonly bindingName: string;
+}
+
+function asHostMeta(value: unknown): HostRegistrationMeta | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const record = value as Partial<HostRegistrationMeta>;
+  if (
+    typeof record.hostName === 'string' && record.hostName.startsWith('p:')
+    && typeof record.coordinatorName === 'string' && record.coordinatorName !== ''
+    && typeof record.bindingName === 'string' && record.bindingName !== ''
+  ) {
+    return {
+      hostName: record.hostName,
+      coordinatorName: record.coordinatorName,
+      bindingName: record.bindingName,
+    };
+  }
+  return undefined;
 }
 
 type SocketPair = new () => { 0: WebSocket; 1: WorkerSocket };
@@ -374,11 +445,13 @@ interface HibernatableState {
   storage?: {
     get<T = unknown>(key: string): Promise<T | undefined>;
     put(key: string, value: unknown): Promise<void>;
+    delete?(key: string): Promise<boolean | void>;
   };
 }
 
 const LIVE_WS_TAG = 'auwla-live';
 const HOSTS_STORAGE_KEY = '__aw_partition_hosts';
+const HOST_META_STORAGE_KEY = '__aw_host_meta';
 const PING_FRAME = '{"event":"ping"}';
 const PONG_FRAME = '{"event":"pong"}';
 const RECONNECT_FRAME = '{"event":"reconnect","data":{}}';
@@ -425,24 +498,74 @@ export function cloudflareLiveHost(
       const coordinator = namespaceOf(this.#platform.env, this.#bindingName)?.getByName(this.#coordinatorName);
       if (typeof coordinator?.registerHost !== 'function') return;
       this.#registered = true;
-      await Promise.resolve(coordinator.registerHost(this.#hostName)).catch(() => {
-        this.#registered = false;
-      });
+      const meta: HostRegistrationMeta = {
+        hostName: this.#hostName,
+        coordinatorName: this.#coordinatorName,
+        bindingName: this.#bindingName,
+      };
+      const persisted = typeof this.#state.storage?.put === 'function'
+        ? Promise.resolve(this.#state.storage.put(HOST_META_STORAGE_KEY, meta)).catch(() => {})
+        : Promise.resolve();
+      await Promise.all([
+        persisted,
+        Promise.resolve(coordinator.registerHost(this.#hostName)).catch(() => {
+          this.#registered = false;
+        }),
+      ]);
     }
 
     #maybeUnregister(closingSocket?: WebSocket, force = false): void {
-      if (typeof this.#hostName !== 'string' || !this.#hostName.startsWith('p:')) return;
-      if (!force && !this.#registered) return;
       if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
       if (typeof this.#state.getWebSockets === 'function') {
         const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
         if (remaining.length > 0) return;
       }
-      if (this.#coordinatorName === undefined || this.#bindingName === undefined) return;
-      const coordinator = namespaceOf(this.#platform.env, this.#bindingName)?.getByName(this.#coordinatorName);
-      if (typeof coordinator?.unregisterHost !== 'function') return;
-      this.#registered = false;
-      const work = Promise.resolve(coordinator.unregisterHost(this.#hostName)).catch(() => {});
+
+      const inlineMeta: HostRegistrationMeta | undefined =
+        typeof this.#hostName === 'string' && this.#hostName.startsWith('p:')
+        && this.#coordinatorName !== undefined && this.#bindingName !== undefined
+          ? { hostName: this.#hostName, coordinatorName: this.#coordinatorName, bindingName: this.#bindingName }
+          : asHostMeta((closingSocket as WorkerSocket | undefined)?.deserializeAttachment?.());
+
+      // Fast path when in-memory metadata or socket attachment is available.
+      if (inlineMeta !== undefined) {
+        if (!force && !this.#registered && typeof this.#hostName === 'string') return;
+        const coordinator = namespaceOf(this.#platform.env, inlineMeta.bindingName)?.getByName(inlineMeta.coordinatorName);
+        if (typeof coordinator?.unregisterHost !== 'function') return;
+        this.#registered = false;
+        const work = Promise.all([
+          Promise.resolve(coordinator.unregisterHost(inlineMeta.hostName)).catch(() => {}),
+          typeof this.#state.storage?.delete === 'function'
+            ? Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {})
+            : Promise.resolve(),
+        ]);
+        this.#state.waitUntil?.(work);
+        return;
+      }
+
+      // Woke from hibernation on a fresh DO instance with empty in-memory fields: recover
+      // registration metadata from Durable Object storage before unregistering.
+      if (typeof this.#state.storage?.get !== 'function') return;
+      const work = Promise.resolve(this.#state.storage.get<HostRegistrationMeta>(HOST_META_STORAGE_KEY))
+        .then(async (stored) => {
+          const meta = asHostMeta(stored);
+          if (meta === undefined) return;
+          if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
+          if (typeof this.#state.getWebSockets === 'function') {
+            const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
+            if (remaining.length > 0) return;
+          }
+          const coordinator = namespaceOf(this.#platform.env, meta.bindingName)?.getByName(meta.coordinatorName);
+          if (typeof coordinator?.unregisterHost !== 'function') return;
+          this.#registered = false;
+          await Promise.all([
+            Promise.resolve(coordinator.unregisterHost(meta.hostName)).catch(() => {}),
+            typeof this.#state.storage?.delete === 'function'
+              ? Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {})
+              : Promise.resolve(),
+          ]);
+        })
+        .catch(() => {});
       this.#state.waitUntil?.(work);
     }
 
@@ -479,6 +602,19 @@ export function cloudflareLiveHost(
             });
             this.#sockets.set(server, controller);
             this.#openSockets.add(server);
+            if (
+              typeof server.serializeAttachment === 'function'
+              && typeof this.#hostName === 'string' && this.#hostName.startsWith('p:')
+              && this.#coordinatorName !== undefined && this.#bindingName !== undefined
+            ) {
+              try {
+                server.serializeAttachment({
+                  hostName: this.#hostName,
+                  coordinatorName: this.#coordinatorName,
+                  bindingName: this.#bindingName,
+                });
+              } catch {}
+            }
             await this.#ensureRegistered();
             if (!hibernatable) {
               server.addEventListener('message', (event) => {

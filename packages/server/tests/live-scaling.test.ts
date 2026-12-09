@@ -635,6 +635,236 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     expect(handlerCalls).toBe(0);
   });
 
+  it('falls back to the partition host when per-room live() reads middleware-populated context.state (no alias split)', async () => {
+    let middlewareCalls = 0;
+    const define = createDefine();
+    const app = serve({
+      define,
+      live: { partition: (r) => r.headers.get('x-tenant') ?? undefined, socketHost: 'per-room' },
+    });
+    (app as unknown as { installServerFunctions(routes: readonly unknown[]): void }).installServerFunctions(createServerFunctionRoutes([
+      {
+        id: 'chat:joinAlias',
+        path: '/_fn/chat/joinAlias',
+        method: 'WEBSOCKET',
+        middleware: [async (ctx, next) => {
+          middlewareCalls++;
+          const raw = new URL(ctx.request.url).searchParams.get('args');
+          const parsed = raw ? JSON.parse(raw) as { room?: string } : {};
+          (ctx.state as Record<string, unknown>).canonicalRoom = parsed.room === 'main' ? 'lobby' : parsed.room;
+          return next();
+        }],
+        parameters: [{ name: 'room', optional: false, queryKind: 'string' }],
+        // Uses `?? room`, so without `context.state` observation it would not throw and would split `'main'` vs `'lobby'`.
+        live: (ctx, room) => ['chat', ((ctx.state as Record<string, unknown>).canonicalRoom as string | undefined) ?? (room as string)],
+        handler: () => ({ message() {} }),
+      },
+    ]));
+
+    const routed: string[] = [];
+    const env = {
+      AUWLA_WEBSOCKETS: {
+        getByName(name: string) {
+          return {
+            async fetch() {
+              routed.push(name);
+              return new Response('ok');
+            },
+          };
+        },
+      },
+    };
+    const options = {
+      partition: (r: Request) => r.headers.get('x-tenant') ?? undefined,
+      socketHost: 'per-room' as const,
+    };
+    const dispatch = (req: Request) => app.fetch(req);
+    const wsUrl = (room: string) =>
+      `https://app.test/_fn/chat/joinAlias?args=${encodeURIComponent(JSON.stringify({ room }))}`;
+
+    await forwardCloudflareSocket(
+      new Request(wsUrl('main'), { headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' } }),
+      env, 'AUWLA_WEBSOCKETS', options, dispatch,
+    );
+    await forwardCloudflareSocket(
+      new Request(wsUrl('lobby'), { headers: { upgrade: 'websocket', origin: 'https://app.test', 'x-tenant': 'acme' } }),
+      env, 'AUWLA_WEBSOCKETS', options, dispatch,
+    );
+
+    // Both aliases land on the exact same Durable Object (`p:acme`) and middleware did NOT run on the Worker probe.
+    expect(routed).toEqual(['p:acme', 'p:acme']);
+    expect(middlewareCalls).toBe(0);
+  });
+
+  it('unregisters a partitioned DO host when its last WebSocket closes after waking from hibernation', async () => {
+    const { app } = makeApp({ initialCount: 1 });
+    const coordinatorStorage = new Map<string, unknown>();
+    const hostStorage = new Map<string, unknown>();
+    const pendingWaits: Promise<unknown>[] = [];
+    const published: string[] = [];
+
+    class FakeSocket {
+      attachment: unknown;
+      sent: string[] = [];
+      send(text: string) { this.sent.push(text); }
+      close() {}
+      accept() {}
+      addEventListener() {}
+      serializeAttachment(value: unknown) { this.attachment = value; }
+      deserializeAttachment() { return this.attachment; }
+    }
+
+    const originalPair = Reflect.get(globalThis, 'WebSocketPair');
+    const originalResponse = globalThis.Response;
+    let acceptedSocket: FakeSocket | undefined;
+
+    Reflect.set(globalThis, 'WebSocketPair', class {
+      0 = new FakeSocket();
+      1 = (acceptedSocket = new FakeSocket());
+    });
+    (globalThis as Record<string, unknown>).Response = class extends originalResponse {
+      readonly webSocket?: unknown;
+      constructor(body: BodyInit | null, init?: ResponseInit & { webSocket?: unknown }) {
+        if (init?.status === 101) {
+          super(null, { status: 200 });
+          Object.defineProperty(this, 'status', { value: 101 });
+          this.webSocket = init.webSocket;
+          return;
+        }
+        super(body, init);
+      }
+    };
+
+    try {
+      class BaseDO {}
+      const HostClass = cloudflareLiveHost(BaseDO as never, (req, platform) => app.fetch(req, { platform }));
+      const coordinator = new HostClass({
+        storage: {
+          async get(key: string) { return coordinatorStorage.get(key); },
+          async put(key: string, value: unknown) { coordinatorStorage.set(key, value); },
+          async delete(key: string) { coordinatorStorage.delete(key); },
+        },
+      }, {}) as {
+        registerHost(name: string): Promise<void>;
+        unregisterHost(name: string): Promise<void>;
+        activeHosts(): Promise<string[]>;
+      };
+
+      const env = {
+        AUWLA_LIVE: {
+          getByName(host: string) {
+            return {
+              async fetch() { return new Response('ok'); },
+              async publish() { published.push(host); },
+              registerHost: host === 'application:0' ? (name: string) => coordinator.registerHost(name) : undefined,
+              unregisterHost: host === 'application:0' ? (name: string) => coordinator.unregisterHost(name) : undefined,
+              activeHosts: host === 'application:0' ? () => coordinator.activeHosts() : undefined,
+            };
+          },
+        },
+      };
+
+      const accepted: FakeSocket[] = [];
+      const makeHostState = () => ({
+        acceptWebSocket(ws: FakeSocket) { accepted.push(ws); },
+        getWebSockets() { return [...accepted]; },
+        waitUntil(p: Promise<unknown>) { pendingWaits.push(p); },
+        storage: {
+          async get(key: string) { return hostStorage.get(key); },
+          async put(key: string, value: unknown) { hostStorage.set(key, value); },
+          async delete(key: string) { hostStorage.delete(key); },
+        },
+      });
+
+      // Warm DO accepts the WebSocket and registers `p:acme:0`.
+      const warmHost = new HostClass(makeHostState(), env) as { fetch(req: Request): Promise<Response> };
+      const upgradeRes = await warmHost.fetch(new Request('https://app.test/_aw/live', {
+        method: 'GET',
+        headers: {
+          upgrade: 'websocket',
+          origin: 'https://app.test',
+          'x-aw-live-host': 'p:acme:0',
+          'x-aw-live-partition': 'acme',
+          'x-aw-live-coordinator': 'application:0',
+          'x-aw-live-binding': 'AUWLA_LIVE',
+        },
+      }));
+      expect(upgradeRes.status).toBe(101);
+      expect(await coordinator.activeHosts()).toEqual(['p:acme:0']);
+
+      // Simulate Cloudflare hibernation wake: brand-new DO instance with empty in-memory fields,
+      // holding the hibernated socket (testing storage-only recovery even if attachment is absent).
+      acceptedSocket!.attachment = undefined;
+      const wokenHost = new HostClass(makeHostState(), env) as { webSocketClose(ws: FakeSocket): void };
+      wokenHost.webSocketClose(acceptedSocket!);
+      await Promise.all(pendingWaits);
+
+      expect(await coordinator.activeHosts()).toEqual([]);
+
+      // Next global invalidation must NOT contact departed `p:acme:0`.
+      const bus = cloudflareBus(env, 'AUWLA_LIVE', {
+        shards: 2,
+        partition: (r) => r.headers.get('x-tenant') ?? undefined,
+      })!;
+      await bus.publish('{"aw":1,"origin":"bg","keys":[["count"]]}');
+      expect(published.sort()).toEqual(['application:0', 'application:1']);
+    } finally {
+      Reflect.set(globalThis, 'WebSocketPair', originalPair);
+      globalThis.Response = originalResponse;
+    }
+  });
+
+  it('bounds partition-inference reads on POST /_aw/live to the 64 KiB control body limit', async () => {
+    let bytesPulled = 0;
+    const totalBytes = 70_053;
+    let remaining = totalBytes;
+    const chunkPayload = new Uint8Array(1000).fill(0x61); // 'a'
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (remaining <= 0) {
+          controller.close();
+          return;
+        }
+        const size = Math.min(1000, remaining);
+        remaining -= size;
+        bytesPulled += size;
+        controller.enqueue(size === 1000 ? chunkPayload.slice() : chunkPayload.slice(0, size));
+      },
+    });
+
+    const { app } = makeApp({
+      initialCount: 1,
+      partition: (r) => new URL(r.url).searchParams.get('tenant') ?? undefined,
+    });
+    const env = {
+      AUWLA_LIVE: {
+        getByName() {
+          return {
+            fetch: (req: Request) => app.fetch(req),
+            async publish() {},
+          };
+        },
+      },
+    };
+
+    const req = new Request('https://app.test/_aw/live', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-aw-multiplex': '1',
+        origin: 'https://app.test',
+      },
+      body: stream,
+    });
+    const res = await forwardLiveRequest(req, env, 'AUWLA_LIVE', {
+      partition: (r) => new URL(r.url).searchParams.get('tenant') ?? undefined,
+    })!;
+    expect(res.status).toBe(400);
+    // Must stop right at the 64 KiB control limit rather than reading all 70,053 bytes.
+    expect(bytesPulled).toBeLessThan(totalBytes);
+    expect(bytesPulled).toBeLessThanOrEqual(66_536);
+  });
+
   it('delivers global invalidations without a partition to active Cloudflare tenant partition DOs', async () => {
     const published: Array<{ host: string; message: string }> = [];
     const coordinatorStorage = new Map<string, unknown>();

@@ -108,13 +108,26 @@ export function createServerFunctionRoutes<
 
           const hub = liveHub(context.services);
           if (probe !== undefined) {
+            let readState = false;
+            const observed = new Proxy(context, {
+              get(target, prop, receiver) {
+                if (prop === 'state') {
+                  readState = true;
+                }
+                return Reflect.get(target, prop, receiver);
+              },
+            });
             try {
-              const key = hub.key(scopedLiveKey(definition.live(context, ...args), currentLivePartition()));
-              probe.room = JSON.stringify([definition.id, key]);
+              const key = hub.key(scopedLiveKey(definition.live(observed, ...args), currentLivePartition()));
+              if (readState) {
+                // `live()` inspected `context.state`, which middleware may populate or normalize
+                // inside the Durable Object (e.g. resolving room aliases). Fall back to the
+                // partition's host so aliases never split across two DOs and middleware runs once.
+                probe.fallback = true;
+              } else {
+                probe.room = JSON.stringify([definition.id, key]);
+              }
             } catch {
-              // Middleware did not run during the Worker-side room probe; if `live()` relied on
-              // middleware-populated state, fall back to the partition's host so middleware still
-              // runs once inside the Durable Object.
               probe.fallback = true;
             }
             return new Response(null, { status: 204 });
