@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import auwla from '@auwla/vite';
 import { cloudflare } from '@auwla/vite/cloudflare';
+import { docsPrebuildPlugin } from './scripts/prebuild-docs';
 
 export default defineConfig({
   appType: 'custom',
@@ -10,6 +11,7 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [
+    docsPrebuildPlugin(),
     auwla({
       clientEntry: 'src/main.ts',
       serverEntry: 'server.ts',

@@ -1,0 +1,448 @@
+import { createAuwlaGrammar } from '../../packages/jsx-plus/src/editor/grammar';
+import { createHighlighterCore, type LanguageRegistration } from '@shikijs/core';
+import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
+import css from '@shikijs/langs/css';
+import html from '@shikijs/langs/html';
+import json from '@shikijs/langs/json';
+import jsonc from '@shikijs/langs/jsonc';
+import shell from '@shikijs/langs/shellscript';
+import typescript from '@shikijs/langs/typescript';
+import githubDark from '@shikijs/themes/github-dark-default';
+import githubLight from '@shikijs/themes/github-light';
+import GithubSlugger from 'github-slugger';
+import MarkdownIt from 'markdown-it';
+import { readdir, readFile } from 'node:fs/promises';
+import { posix, relative, resolve } from 'node:path';
+import type { Plugin } from 'vite';
+import vsctm from 'vscode-textmate';
+
+const { parseRawGrammar } = vsctm;
+
+const VIRTUAL_ID = 'virtual:auwla-website/docs';
+const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`;
+
+const languages: Record<string, string | undefined> = {
+  auwla: 'auwla',
+  bash: 'shellscript',
+  css: 'css',
+  html: 'html',
+  json: 'json',
+  jsonc: 'jsonc',
+  ts: 'typescript',
+  tsx: 'auwla',
+};
+
+const languageLabels: Record<string, string | undefined> = {
+  auwla: 'Auwla',
+  bash: 'Terminal',
+  css: 'CSS',
+  html: 'HTML',
+  json: 'JSON',
+  jsonc: 'JSONC',
+  ts: 'TypeScript',
+  tsx: 'TSX',
+};
+
+const HOME_SAMPLES = {
+  counter: {
+    language: 'auwla',
+    source: `// Counter.auwla
+export function Counter() {
+  let count = 0;
+  const doubled = count * 2;
+
+  function increment() {
+    count++;
+  }
+
+  return (
+    <button onClick=increment>
+      "{count} × 2 = {doubled}"
+    </button>
+  );
+}`,
+  },
+  live: {
+    language: 'ts',
+    source: `// server/functions/notes.ts
+import { define } from '../define';
+
+export const getNotes = define.function({
+  async get({ services }) {
+    return services.notes.list();
+  },
+
+  live: () => ['notes'],
+});
+
+export const addNote = define.function({
+  async post({ services }, text: string) {
+    return services.notes.add(text);
+  },
+
+  updates: () => ['notes'],
+});`,
+  },
+  page: {
+    language: 'auwla',
+    source: `// src/Notes.auwla
+import { getNotes } from '#server-functions/notes';
+
+export function Notes() {
+  const notes = getNotes();
+
+  return (
+    <ul>
+      for (const note of notes) {
+        <li key={note.id}>note.text</li>
+      }
+    </ul>
+  );
+}`,
+  },
+} as const;
+
+type LocalPath = `/${string}`;
+
+interface DocLink {
+  path: LocalPath;
+  title: string;
+}
+
+interface DocGroup {
+  title: string;
+  pages: DocLink[];
+}
+
+interface SearchSection {
+  path: LocalPath;
+  title: string;
+  heading: string;
+  paragraphs: string[];
+  text: string;
+}
+
+const FILE_COMMENT = /^(?:\/\/|#)\s*([\w@.-]+(?:\/[\w@.-]+)*\.[a-z]{1,6})\s*\n/i;
+
+function createMarkdown() {
+  const markdown = new MarkdownIt({ html: false });
+  const escapeHtml = markdown.utils.escapeHtml;
+
+  for (const rule of ['fence', 'code_block'] as const) {
+    markdown.renderer.rules[rule] = (tokens, index, options) => {
+      const token = tokens[index]!;
+      const language = rule === 'fence' ? token.info.trim().split(/\s+/)[0] ?? '' : '';
+      let source = token.content.replace(/\n$/, '');
+      let title = '';
+      const file = FILE_COMMENT.exec(source + '\n');
+      if (file) {
+        title = file[1]!;
+        source = source.slice(file[0].length);
+      }
+
+      const highlighted = options.highlight?.(source, language, '') || escapeHtml(source);
+      const label = languageLabels[language] ?? language;
+      const name = title
+        ? `<span class="docs-code-file">${escapeHtml(title)}</span>`
+        : `<span class="docs-code-language">${escapeHtml(label)}</span>`;
+      const tag = title && label ? `<span class="docs-code-tag">${escapeHtml(label)}</span>` : '';
+
+      return (
+        `<div class="docs-code-block" data-language="${escapeHtml(language)}">` +
+        `<div class="docs-code-bar">${name}${tag}` +
+        '<button class="docs-copy-code" type="button" aria-label="Copy code" title="Copy code">' +
+        '<span class="docs-copy-icon" aria-hidden="true"></span></button></div>' +
+        `<pre class="code-tokens"><code>${highlighted}</code></pre></div>\n`
+      );
+    };
+  }
+
+  markdown.renderer.rules.heading_close = (tokens, index, options, _env, renderer) => {
+    const open = tokens[index - 2];
+    const id = open?.attrGet('id');
+    const anchor = id && (open!.tag === 'h2' || open!.tag === 'h3')
+      ? `<a class="docs-anchor" href="#${escapeHtml(String(id))}" aria-label="Link to this section"></a>`
+      : '';
+    return anchor + renderer.renderToken(tokens, index, options);
+  };
+
+  markdown.renderer.rules.table_open = (tokens, index, options, _env, renderer) => (
+    '<div class="docs-table" tabindex="0">' + renderer.renderToken(tokens, index, options)
+  );
+  markdown.renderer.rules.table_close = (tokens, index, options, _env, renderer) => (
+    renderer.renderToken(tokens, index, options) + '</div>\n'
+  );
+
+  return markdown;
+}
+
+let cachedHighlighter: Promise<(source: string, language: string) => string> | undefined;
+
+function loadHighlighter(repoRoot: string): Promise<(source: string, language: string) => string> {
+  cachedHighlighter ??= (async () => {
+    const tsxPath = resolve(repoRoot, 'packages/jsx-plus/editor-assets/vendor/TypeScriptReact.tmLanguage');
+    const tsx = await readFile(tsxPath, 'utf8');
+    const grammar = createAuwlaGrammar(parseRawGrammar(tsx, 'TypeScriptReact.tmLanguage'));
+    const auwla = { ...grammar, name: 'auwla' } as unknown as LanguageRegistration;
+    const syntax = await createHighlighterCore({
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+      themes: [githubLight, githubDark],
+      langs: [auwla, css, html, json, jsonc, shell, typescript],
+    });
+    const escape = new MarkdownIt().utils.escapeHtml;
+
+    return (source: string, language: string) => {
+      const lang = languages[language];
+      if (!lang) return '';
+      const lines = syntax.codeToTokensWithThemes(source, {
+        lang,
+        themes: { light: githubLight.name!, dark: githubDark.name! },
+      });
+      return lines.map((line) => (
+        line.map((token) => {
+          const text = escape(token.content);
+          const light = token.variants.light?.color;
+          const dark = token.variants.dark?.color;
+          if (light || dark) {
+            return `<span style="--l:${light ?? 'inherit'};--d:${dark ?? 'inherit'}">${text}</span>`;
+          }
+          return text;
+        }).join('')
+      )).join('\n');
+    };
+  })();
+  return cachedHighlighter;
+}
+
+type MarkdownToken = ReturnType<ReturnType<typeof createMarkdown>['parse']>[number];
+
+function inlineText(token: MarkdownToken | undefined): string {
+  return token?.children?.map((child) => {
+    if (child.type === 'softbreak' || child.type === 'hardbreak') return ' ';
+    return child.content;
+  }).join('') ?? '';
+}
+
+function pageDescription(tokens: readonly MarkdownToken[]): string {
+  const firstParagraph = tokens.findIndex((token) => token.type === 'paragraph_open' && token.level === 0);
+  const text = firstParagraph < 0 ? '' : inlineText(tokens[firstParagraph + 1]).replace(/\s+/g, ' ').trim();
+  if (text === '') return 'Read the Auwla guides and API reference.';
+  if (text.length <= 160) return text;
+  const cut = text.lastIndexOf(' ', 159);
+  return text.slice(0, cut > 0 ? cut : 159) + '…';
+}
+
+function docsPath(file: string): LocalPath {
+  if (file === 'README.md') return '/docs';
+  return `/docs/${file.slice(0, -'.md'.length)}`;
+}
+
+function isLocalPath(value: string | number | null): value is LocalPath {
+  return typeof value === 'string' && value.startsWith('/');
+}
+
+async function listMarkdownFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true, recursive: true });
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .map((entry) => resolve(entry.parentPath, entry.name))
+    .sort();
+}
+
+/** Pre-renders every doc page, navigation, search sections, and home code blocks at build time. */
+async function buildDocsModule(repoRoot: string): Promise<{ code: string; watchedFiles: string[] }> {
+  const docsRoot = resolve(repoRoot, 'docs-next');
+  const absoluteFiles = await listMarkdownFiles(docsRoot);
+  const fileMap = new Map<string, string>();
+  for (const absolute of absoluteFiles) {
+    const rel = relative(docsRoot, absolute).replaceAll('\\', '/');
+    fileMap.set(rel, await readFile(absolute, 'utf8'));
+  }
+
+  const markdown = createMarkdown();
+  const highlight = await loadHighlighter(repoRoot);
+
+  function resolveLink(file: string, href: string): string {
+    const match = /^(\.{1,2}\/[^?#]+\.md)([?#].*)?$/.exec(href);
+    if (!match) return href;
+    const linkedFile = posix.join(posix.dirname(file), match[1]!);
+    if (!fileMap.has(linkedFile)) return href;
+    return docsPath(linkedFile) + (match[2] ?? '');
+  }
+
+  const parsed = new Map<string, {
+    title: string;
+    headings: { id: string; title: string }[];
+    tokens: MarkdownToken[];
+    file: string;
+    minutes: number;
+  }>();
+
+  for (const [rel, source] of fileMap) {
+    const tokens = markdown.parse(source, {});
+    const slugger = new GithubSlugger();
+    const headings: { id: string; title: string }[] = [];
+    let title = '';
+
+    for (const [index, token] of tokens.entries()) {
+      if (token.type === 'heading_open') {
+        const text = inlineText(tokens[index + 1]);
+        const id = slugger.slug(text);
+        token.attrSet('id', id);
+        if (token.tag === 'h1') title = text;
+        if (token.tag === 'h2') headings.push({ id, title: text });
+      }
+      for (const child of token.children ?? []) {
+        const href = child.attrGet('href');
+        if (child.type === 'link_open' && typeof href === 'string') {
+          child.attrSet('href', resolveLink(rel, href));
+        }
+      }
+    }
+
+    const words = source.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter(Boolean).length;
+    const minutes = Math.max(1, Math.round(words / 230));
+    parsed.set(docsPath(rel), { title, headings, tokens, file: rel, minutes });
+  }
+
+  const overview = parsed.get('/docs')!;
+  const navigation: DocGroup[] = [];
+  const seen = new Set(['/docs']);
+  let inIndex = false;
+  let group: DocGroup | undefined;
+
+  for (const [index, token] of overview.tokens.entries()) {
+    if (token.type === 'heading_open' && token.tag === 'h2') {
+      inIndex = token.attrGet('id') === 'docs';
+      group = undefined;
+    }
+    if (!inIndex) continue;
+    if (token.type === 'heading_open' && token.tag === 'h3') {
+      group = { title: inlineText(overview.tokens[index + 1]), pages: [] };
+      navigation.push(group);
+    }
+    if (!group || token.type !== 'inline' || token.level < 3) continue;
+    for (const child of token.children ?? []) {
+      const path = child.attrGet('href');
+      if (child.type !== 'link_open' || !isLocalPath(path) || seen.has(path)) continue;
+      const page = parsed.get(path);
+      if (page) {
+        seen.add(path);
+        group.pages.push({ path, title: page.title });
+      }
+    }
+  }
+  navigation[0]?.pages.unshift({ path: '/docs', title: 'Overview' });
+  const navGroups = navigation.filter((section) => section.pages.length > 0);
+  const pages = navGroups.flatMap((section) => section.pages);
+
+  const searchSections: SearchSection[] = [];
+  for (const page of pages) {
+    const tokens = parsed.get(page.path)!.tokens;
+    let path: LocalPath = page.path;
+    let heading = '';
+    let paragraphs: string[] = [];
+
+    function saveSection() {
+      const text = paragraphs.join(' ').toLowerCase();
+      searchSections.push({ path, title: page.title, heading, paragraphs, text });
+    }
+
+    for (const [index, token] of tokens.entries()) {
+      if (token.type === 'heading_open' && (token.tag === 'h2' || token.tag === 'h3')) {
+        saveSection();
+        path = `${page.path}#${token.attrGet('id')}`;
+        heading = inlineText(tokens[index + 1]);
+        paragraphs = [];
+      } else if (token.type === 'inline' && tokens[index - 1]?.type !== 'heading_open') {
+        const text = inlineText(token).replace(/\s+/g, ' ').trim();
+        if (text) paragraphs.push(text);
+      }
+    }
+    saveSection();
+  }
+
+  // Store each pre-highlighted document as its own JSON string so Cloudflare Worker cold start
+  // only parses the single page being requested (not all 50 documents at startup).
+  const documentJson: Record<string, string> = {};
+  for (const [path, doc] of parsed) {
+    const index = pages.findIndex((page) => page.path === path);
+    const section = path.startsWith('/docs/reference/')
+      ? 'Reference'
+      : navGroups.find((g) => g.pages.some((p) => p.path === path))?.title;
+
+    const rendered = {
+      path,
+      title: doc.title,
+      description: pageDescription(doc.tokens),
+      section: section ?? 'Documentation',
+      source: `docs-next/${doc.file}`,
+      minutes: doc.minutes,
+      headings: doc.headings,
+      html: markdown.renderer.render(doc.tokens, { ...markdown.options, highlight }, {}),
+      previous: index > 0 ? pages[index - 1] : undefined,
+      next: index >= 0 ? pages[index + 1] : undefined,
+    };
+    documentJson[path] = JSON.stringify(rendered);
+  }
+
+  function renderBlock(source: string, language: string): string {
+    const fence = '`'.repeat(3);
+    const tokens = markdown.parse(`${fence}${language}\n${source}\n${fence}\n`, {});
+    return markdown.renderer.render(tokens, { ...markdown.options, highlight }, {});
+  }
+
+  const homeSamples = {
+    counter: renderBlock(HOME_SAMPLES.counter.source, HOME_SAMPLES.counter.language),
+    live: renderBlock(HOME_SAMPLES.live.source, HOME_SAMPLES.live.language),
+    page: renderBlock(HOME_SAMPLES.page.source, HOME_SAMPLES.page.language),
+  };
+
+  const code = [
+    `export const navigationJson = ${JSON.stringify(JSON.stringify(navGroups))};`,
+    `export const homeSamplesJson = ${JSON.stringify(JSON.stringify(homeSamples))};`,
+    `export const searchSectionsJson = ${JSON.stringify(JSON.stringify(searchSections))};`,
+    `export const documentJson = ${JSON.stringify(documentJson)};`,
+  ].join('\n') + '\n';
+
+  return { code, watchedFiles: absoluteFiles };
+}
+
+/** Vite plugin that pre-renders docs and home code samples at build time (zero Shiki/markdown in Workers). */
+export function docsPrebuildPlugin(): Plugin {
+  const repoRoot = resolve(import.meta.dirname, '../..');
+  const docsRoot = resolve(repoRoot, 'docs-next');
+  let cached: Promise<{ code: string; watchedFiles: string[] }> | undefined;
+
+  return {
+    name: 'auwla-website:docs-prebuild',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === VIRTUAL_ID) return RESOLVED_VIRTUAL_ID;
+      return null;
+    },
+    async load(id) {
+      if (id !== RESOLVED_VIRTUAL_ID) return null;
+      cached ??= buildDocsModule(repoRoot);
+      const built = await cached;
+      for (const file of built.watchedFiles) {
+        this.addWatchFile(file);
+      }
+      return built.code;
+    },
+    configureServer(server) {
+      server.watcher.add(docsRoot);
+      const invalidate = (file: string) => {
+        if (!resolve(file).startsWith(docsRoot)) return;
+        cached = undefined;
+        for (const environment of Object.values(server.environments)) {
+          const mod = environment.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
+          if (mod) environment.moduleGraph.invalidateModule(mod);
+        }
+      };
+      server.watcher.on('change', invalidate);
+      server.watcher.on('add', invalidate);
+      server.watcher.on('unlink', invalidate);
+    },
+  };
+}
