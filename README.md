@@ -28,12 +28,12 @@ worked out from `count`, so it follows. The component runs once.
 ## Start a project
 
 ```bash
-npx auwla-create@0.1.0
+npx auwla-create@latest
 ```
 
 It asks whether your app has a server and where it runs (Node, Bun or Cloudflare
-Workers), then sets everything up. Use `bunx auwla-create@0.1.0` with Bun or
-`pnpm dlx auwla-create@0.1.0` with pnpm.
+Workers), then sets everything up. Use `bunx auwla-create@latest` with Bun or
+`pnpm dlx auwla-create@latest` with pnpm.
 
 ```bash
 cd my-app
@@ -85,7 +85,7 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 
 | Package | What it is |
 | --- | --- |
-| `auwla-create` | `npx auwla-create@0.1.0` creates a new project |
+| `auwla-create` | `npx auwla-create@latest` creates a new project |
 | `@auwla/vite` | The Vite plugin, and the `auwla` command |
 | `@auwla/compiler` | The compiler the plugin and the command use |
 | `@auwla/jsx-plus` | The `.auwla` language |

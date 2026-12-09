@@ -41,7 +41,7 @@ one tab, the server runs the live read again and the list updates in both tabs.
 Start a project with:
 
 ```bash
-npx auwla-create@0.1.0
+npx auwla-create@latest
 ```
 
 It asks whether your app has a server and where it runs, and sets everything up. See

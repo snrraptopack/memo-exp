@@ -9,7 +9,7 @@ The quickest way to start is the Cloudflare full-stack starter, which configures
 bindings, types and deploy scripts for you:
 
 ```bash
-npx auwla-create@0.1.0 --template fullstack --runtime cloudflare
+npx auwla-create@latest --template fullstack --runtime cloudflare
 ```
 
 To add Cloudflare to an existing Auwla app, install the same plugin and CLI

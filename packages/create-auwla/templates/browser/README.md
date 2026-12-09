@@ -15,7 +15,7 @@ A browser-only [Auwla](https://github.com/amiheretheophilus/auwla) app.
 - `src/main.ts`: mounts it into `<div id="root">` in `index.html`.
 
 To add a server, with server functions and pages rendered on the server, start from the
-full-stack template with `npx auwla-create@0.1.0 --template fullstack`.
+full-stack template with `npx auwla-create@latest --template fullstack`.
 
 ## Editor
 

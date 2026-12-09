@@ -535,17 +535,24 @@ Auwla puts the page where you'd expect it after you navigate:
 
 ### Choose a scroll policy for a section
 
-Wrap the routes you want to control in `ScrollRestoration`. The closest
-wrapper around the destination page provides the policy. The wrapper scrolls
-the browser viewport and adds no layout element.
+You don't need `<ScrollRestoration>` for the default behavior above—Auwla handles
+reloads, Back/Forward, and first visits automatically. Wrap routes in
+`<ScrollRestoration>` only when you want to override that behavior for an app or
+a section. The closest wrapper around the destination page provides the policy.
+The wrapper scrolls the browser viewport and adds no layout element.
 
 ```tsx
-import { ScrollRestoration } from '@auwla/router';
+import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
 import { About, Docs, Home } from './pages.auwla';
+
+// Start at the top on link clicks, while keeping reload and Back/Forward positions.
+function topOnLink({ type }: ScrollContext): ScrollDecision {
+  return type === 'push' ? 'top' : 'default';
+}
 
 export function App() {
   return (
-    <ScrollRestoration policy="top">
+    <ScrollRestoration policy=topOnLink>
       <main>
         <Home route="/" />
         <About route="/about" />
@@ -559,15 +566,27 @@ export function App() {
 }
 ```
 
-Returning to About starts at the top, including with Back and Forward.
-Returning to a docs page uses the usual saved position. The root policy also
-applies when you leave the docs for another section.
-
 | Policy | Behavior |
 | --- | --- |
-| `'default'` | Use the usual saved positions and heading links. |
-| `'top'` | Start at the top on every visit. Explicit heading links still jump to the heading. |
+| `'default'` | Keep saved positions on reload (`'load'`) and Back/Forward (`'pop'`), and restore a page's last position on revisit; explicit heading links jump to the heading. |
+| `'top'` | Scroll to `(0, 0)` on **every** navigation—including Back/Forward and page reloads (`'load'`). Explicit heading links still jump to the heading. |
 | `'preserve'` | Leave the viewport where it is. The router skips its automatic scroll, including heading jumps. |
+
+> **Watch out for `policy="top"` on reloads:** Because `'top'` applies to
+> `type === 'load'` as well, wrapping your whole app in `<ScrollRestoration policy="top">`
+> causes a hard refresh while scrolled down to briefly hold the browser's restored
+> position and then jump to the top once hydration finishes. Use the `topOnLink`
+> function above (or the default behavior with no wrapper) if you want reloads
+> and Back/Forward to stay where the reader was.
+
+The policy callback receives `{ type, url, transition }`:
+
+| `type` | When it fires |
+| --- | --- |
+| `'load'` | Initial page load or browser refresh. |
+| `'push'` | Clicking a `route-to` link or calling `navigate(path)`. |
+| `'replace'` | Calling `navigate(path, { replace: true })`. |
+| `'pop'` | Browser Back or Forward. |
 
 ### Choose when to scroll during a transition
 

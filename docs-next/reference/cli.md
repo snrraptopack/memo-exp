@@ -1,6 +1,6 @@
 # CLI reference
 
-To create a project, run `npx auwla-create@0.1.0`. Its questions and options are in
+To create a project, run `npx auwla-create@latest`. Its questions and options are in
 [Getting started](../getting-started.md#create-a-project).
 
 The `auwla` command comes with `@auwla/vite`.

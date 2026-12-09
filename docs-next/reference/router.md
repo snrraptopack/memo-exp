@@ -120,17 +120,27 @@ an effect cleanup.
 ## `ScrollRestoration`
 
 ```tsx
-import { ScrollRestoration } from '@auwla/router';
+import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
 
-<ScrollRestoration policy="top">
+function topOnLink({ type }: ScrollContext): ScrollDecision {
+  return type === 'push' ? 'top' : 'default';
+}
+
+<ScrollRestoration policy=topOnLink>
   <Page route="/page" />
 </ScrollRestoration>
 ```
 
+You don't need `<ScrollRestoration>` for normal default behavior. When used,
 `policy` accepts `'default'`, `'top'`, `'preserve'`, or a `ScrollDecision`
 object. It can also be a function from `ScrollContext` to `ScrollDecision`.
 The context supplies the destination `url`, the navigation `type` (`'load'`,
 `'push'`, `'replace'`, or `'pop'`), and a `transition` boolean.
+
+Note that a static `policy="top"` also applies to `'load'` (browser refreshes)
+and `'pop'` (Back/Forward), overriding the browser's restored scroll position on
+refresh. Return `'top'` only for `type === 'push'` if reloads should keep their
+position.
 
 An object can set `position` (`'default'` or `'top'`), `behavior` (`'instant'`
 or `'smooth'`), `timing` (`'before-transition'` or `'after-transition'`), and

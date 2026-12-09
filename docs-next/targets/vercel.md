@@ -10,7 +10,7 @@ WebSockets run in a Function on Bun (`vercel-bun`) or Node.js 24
 Create a new Vercel project directly with the starter CLI:
 
 ```bash
-npx auwla-create@0.1.0 my-app --template fullstack --runtime vercel
+npx auwla-create@latest my-app --template fullstack --runtime vercel
 ```
 
 Or pass `--runtime vercel-bun` / `--runtime vercel-node` explicitly. To configure

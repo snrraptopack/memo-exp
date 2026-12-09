@@ -102,6 +102,52 @@ The innermost eligible region handles the navigation. A transition between
 two docs pages uses `docs-article`. A transition from the docs to the home
 page uses the app-wide `page` region. Give each name its own CSS.
 
+## Shared-element transitions and pointer events
+
+While a `<Transition>` runs, any single element in the old and new views that
+shares a CSS `view-transition-name` automatically morphs between positions—for
+example, an active indicator pill sliding down a sidebar list as you switch
+pages:
+
+```auwla
+for (const page of group.pages) {
+  <li>
+    <a route-to=page.path>
+      if (current === page.path) {
+        <span class="current-mark" aria-hidden="true" />
+      }
+      page.title
+    </a>
+  </li>
+}
+
+<style global>
+  .current-mark {
+    view-transition-name: current-nav;
+  }
+
+  ::view-transition {
+    /* Let clicks pass through while the animation is finishing. */
+    pointer-events: none;
+  }
+
+  ::view-transition-group(current-nav) {
+    animation-duration: 220ms;
+    animation-timing-function: ease;
+  }
+</style>
+```
+
+Adding `::view-transition { pointer-events: none; }` prevents the view
+transition overlay from blocking clicks while an animation is still finishing.
+To coordinate scroll position with a route transition (such as opening the
+incoming capture at the top and smoothly restoring its saved offset after the
+animation), pair `<Transition>` with a
+[`ScrollRestoration` policy](./routing.md#open-at-the-top-then-return-to-the-saved-position).
+For animating individual elements as they are removed from `if` blocks or `for`
+lists without a view transition, see
+[`leave` animations](./conditionals-and-lists.md#animating-an-element-as-it-leaves).
+
 ## Animate a local change
 
 Use `createTransition()` to place an explicit update inside a view transition.

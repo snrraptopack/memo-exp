@@ -203,7 +203,7 @@ bus (with a direct Postgres connection rather than a pooled URL). See
 Scaffold a ready-to-deploy Worker app with:
 
 ```bash
-npx auwla-create@0.1.0 --template fullstack --runtime cloudflare
+npx auwla-create@latest --template fullstack --runtime cloudflare
 ```
 
 Set `runtime: 'cloudflare'` and add `cloudflare()` from `@auwla/vite/cloudflare`

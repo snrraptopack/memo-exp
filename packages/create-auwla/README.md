@@ -3,10 +3,10 @@
 Creates an [Auwla](https://github.com/snrraptopack/memo-exp) app.
 
 ```bash
-npx auwla-create@0.1.0
+npx auwla-create@latest
 # or
-bunx auwla-create@0.1.0
-pnpm dlx auwla-create@0.1.0
+bunx auwla-create@latest
+pnpm dlx auwla-create@latest
 ```
 
 It asks for a folder, whether the app has a server and, if so, where the server runs: choose
@@ -26,7 +26,7 @@ note, and every open tab shows it through a live read.
 ## Without questions
 
 ```bash
-npx auwla-create@0.1.0 my-app --template fullstack --runtime cloudflare
+npx auwla-create@latest my-app --template fullstack --runtime cloudflare
 ```
 
 | Option | Meaning |

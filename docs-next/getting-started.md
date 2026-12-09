@@ -10,10 +10,10 @@ Both formats compile with Auwla and can be used in the same app.
 ## Create a project
 
 ```bash
-npx auwla-create@0.1.0
+npx auwla-create@latest
 ```
 
-Use `bunx auwla-create@0.1.0` with Bun or `pnpm dlx auwla-create@0.1.0` with pnpm.
+Use `bunx auwla-create@latest` with Bun or `pnpm dlx auwla-create@latest` with pnpm.
 
 It asks a few questions. Move with the arrow keys and press Enter:
 
@@ -55,7 +55,7 @@ edit `cloudflare.config.ts`. The build and type-check commands also generate the
 To answer the questions up front, for a script or CI, pass them as options:
 
 ```bash
-npx auwla-create@0.1.0 my-app --template fullstack --runtime cloudflare --no-git
+npx auwla-create@latest my-app --template fullstack --runtime cloudflare --no-git
 ```
 
 | Option | Meaning |
