@@ -71,6 +71,7 @@ describe('createProject', () => {
     expect(agents).toContain('# my-notes');
     expect(agents).toContain('`bun run check`');
     expect(agents).not.toContain('npm run');
+    expect(agents).toContain('node_modules/@auwla/vite/docs/llms.txt');
     expect(agents).toContain('best-practices.md');
     expect(agents).toContain('state-and-derived.md');
     expect(agents).toContain('`const`');
@@ -92,6 +93,7 @@ describe('createProject', () => {
     expect(agents).toContain('`npm run cf-typegen`');
     expect(agents).toContain('AuwlaLiveHost');
     expect(agents).toContain('targets/cloudflare.md');
+    expect(agents).toContain('node_modules/@auwla/vite/docs/llms.txt');
     expect(agents).toContain('best-practices.md');
     expect(agents).toContain('state-and-derived.md');
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
@@ -115,6 +117,7 @@ describe('createProject', () => {
     expect(agents).toContain(`\`${packageManager} run check\``);
     expect(agents).toContain(`\`${packageManager} run start\``);
     expect(agents).toContain(`targets/${runtime}.md`);
+    expect(agents).toContain('node_modules/@auwla/vite/docs/llms.txt');
     expect(agents).toContain('best-practices.md');
     expect(agents).toContain('state-and-derived.md');
     if (packageManager !== 'npm') expect(agents).not.toContain('npm run');
@@ -136,6 +139,7 @@ describe('createProject', () => {
     expect(agents).not.toContain('`npm run ');
     expect(agents).toContain('targets/vercel.md');
     expect(agents).toContain('postgresBus');
+    expect(agents).toContain('node_modules/@auwla/vite/docs/llms.txt');
     expect(agents).toContain('best-practices.md');
     expect(agents).toContain('state-and-derived.md');
   });

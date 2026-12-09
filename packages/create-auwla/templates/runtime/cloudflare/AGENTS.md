@@ -92,10 +92,11 @@ generated `#server-functions` types, and Cloudflare binding types).
 
 ## Documentation
 
-Read the Auwla guides via `llms.txt` before assuming behavior — starting with
-**Best practices** (`best-practices.md`) and **State and derived values**
-(`state-and-derived.md`), then `.auwla` syntax (`auwla-files.md`), events,
-conditionals & lists, components, refs, effects, styling, routing, data & forms,
-followed by server functions, services, middleware, auth/cookies, live data,
-streaming & WebSockets, server rendering, multi-instance buses, security, and
-deployment (`targets/cloudflare.md`).
+Read the installed Auwla docs at `node_modules/@auwla/vite/docs/llms.txt`
+before assuming behavior — starting with **Best practices**
+(`node_modules/@auwla/vite/docs/best-practices.md`) and **State and derived
+values** (`node_modules/@auwla/vite/docs/state-and-derived.md`), then `.auwla`
+syntax (`auwla-files.md`), events, conditionals & lists, components, refs,
+effects, styling, routing, data & forms, followed by server functions, services,
+middleware, auth/cookies, live data, streaming & WebSockets, server rendering,
+multi-instance buses, security, and deployment (`targets/cloudflare.md`).

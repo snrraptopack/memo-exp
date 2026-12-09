@@ -60,8 +60,9 @@ Run `npm run check` after edits to verify types (including `.auwla` files).
 
 ## Documentation
 
-Read the Auwla guides via `llms.txt` before assuming behavior — starting with
-**Best practices** (`best-practices.md`) and **State and derived values**
-(`state-and-derived.md`), then `.auwla` syntax (`auwla-files.md`), events,
-conditionals & lists, components, refs, effects, styling, routing, data & forms,
-security, and deployment.
+Read the installed Auwla docs at `node_modules/@auwla/vite/docs/llms.txt`
+before assuming behavior — starting with **Best practices**
+(`node_modules/@auwla/vite/docs/best-practices.md`) and **State and derived
+values** (`node_modules/@auwla/vite/docs/state-and-derived.md`), then `.auwla`
+syntax (`auwla-files.md`), events, conditionals & lists, components, refs,
+effects, styling, routing, data & forms, security, and deployment.
