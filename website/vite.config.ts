@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import auwla from '@auwla/vite';
+import { cloudflare } from '@auwla/vite/cloudflare';
 
 export default defineConfig({
   appType: 'custom',
@@ -13,7 +14,8 @@ export default defineConfig({
       clientEntry: 'src/main.ts',
       serverEntry: 'server.ts',
       server: 'server',
-      runtime: 'vercel-bun',
+      runtime: 'cloudflare',
     }),
+    cloudflare(),
   ],
 });

@@ -1,6 +1,6 @@
 import { createAuwlaGrammar } from '@auwla/jsx-plus/editor/grammar';
 import { createHighlighterCore, type LanguageRegistration } from '@shikijs/core';
-import { createOnigurumaEngine } from '@shikijs/engine-oniguruma';
+import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
 import css from '@shikijs/langs/css';
 import html from '@shikijs/langs/html';
 import json from '@shikijs/langs/json';
@@ -44,7 +44,7 @@ function createHighlighter() {
   const auwla = { ...grammar, name: 'auwla' } as unknown as LanguageRegistration;
 
   return createHighlighterCore({
-    engine: createOnigurumaEngine(import('@shikijs/engine-oniguruma/wasm-inlined')),
+    engine: createJavaScriptRegexEngine({ forgiving: true }),
     themes: [githubLight, githubDark],
     langs: [auwla, css, html, json, jsonc, shell, typescript],
   });

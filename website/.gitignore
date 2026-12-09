@@ -1,3 +1,4 @@
 .vercel/
-
 .vercel
+.wrangler/
+.dev.vars

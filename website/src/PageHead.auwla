@@ -1,4 +1,4 @@
-const SITE_ORIGIN = 'https://auwla.vercel.app';
+const SITE_ORIGIN = 'https://auwla.dev';
 
 type PageHeadProps = {
   title: string;

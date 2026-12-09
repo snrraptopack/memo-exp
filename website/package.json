@@ -6,6 +6,8 @@
     "dev": "auwla dev",
     "build": "auwla build",
     "start": "auwla start",
+    "preview": "auwla start",
+    "deploy": "auwla build && wrangler deploy --config dist/ssr/wrangler.json",
     "check": "auwla types && tsc --runExternalCode"
   },
   "dependencies": {
@@ -18,7 +20,7 @@
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/newsreader": "5.3.0",
     "@shikijs/core": "4.6.0",
-    "@shikijs/engine-oniguruma": "4.6.0",
+    "@shikijs/engine-javascript": "4.6.0",
     "@shikijs/langs": "4.6.0",
     "@shikijs/themes": "4.6.0",
     "github-slugger": "2.0.0",
