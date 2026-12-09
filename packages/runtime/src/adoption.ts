@@ -17,6 +17,7 @@
  */
 import type { DocumentLike } from './environment';
 import { getActiveEnvironment, runWithRenderEnvironment } from './kernel';
+import { installAdoptionTemplateRuntime } from './adoption-bridge';
 import type { TemplateNode } from './markup';
 import { HydrationMismatchError } from './hydration-error';
 
@@ -63,6 +64,7 @@ function numbering(): Pick<Creations, 'next' | 'within'> {
 
 /** Numbers that only count, and remember each node's number for the server's HTML. */
 export function serverCreations(ids: WeakMap<object, string>): Creations {
+  installAdoptionTemplateRuntime({ unnumbered, adoptTemplate, noteTemplate });
   return {
     ...numbering(),
     cloned: false,
@@ -70,32 +72,14 @@ export function serverCreations(ids: WeakMap<object, string>): Creations {
   };
 }
 
-/** Where a region's content is numbered: the number the region took where it was created. */
-export interface CreationScope {
-  readonly creations: Creations;
-  readonly id: string;
-}
-
-/** A region being created takes its number, for its content to be numbered under. */
-export function reserveCreationScope(): CreationScope | undefined {
-  const creations = getActiveEnvironment().creations;
-  return creations === undefined ? undefined : { creations, id: creations.next() };
-}
-
-/**
- * Builds one part of a region (`key`: `b1` for branch 1, `r3` for the row at index 3, `v` for a
- * value) with its creations numbered under the region. Building the same part again restarts its
- * numbers, so the server's last build and the browser's first agree.
- */
-export function buildInScope<T>(scope: CreationScope | undefined, key: string, build: () => T): T {
-  return scope === undefined ? build() : scope.creations.within(scope.id + key, build);
-}
+export { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 
 /**
  * The document a numbered program creates through. Fragments count but are never written,
  * since inserting one moves its children out.
  */
 export function numberedDocument(base: DocumentLike, creations: Creations): DocumentLike {
+  installAdoptionTemplateRuntime({ unnumbered, adoptTemplate, noteTemplate });
   const created = <T extends Node>(make: () => T, fits: (node: Node) => boolean): T => {
     const id = creations.next();
     const taken = creations.take?.(id);

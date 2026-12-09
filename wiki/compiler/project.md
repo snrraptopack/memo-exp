@@ -384,12 +384,16 @@ module's source map stale until its next real change.
 ### Cloudflare build output
 
 `runtime: 'cloudflare'` selects the Worker target. The compiler project layer in
-`src/project/cloudflare.ts` configures the client assets and live Durable Object for
-`cloudflare.config.ts`, and records the artifact for `auwla start`. The Vite adapter
-passes that configuration to Cloudflare Vite plugin v2. The plugin writes the Worker,
-client assets and `.cloudflare/output/v1/config.json`. `cf deploy --prebuilt` consumes
-that output. The starter's deploy script runs `auwla build` first so the project
-generates its server functions and SSR delivery.
+`src/project/cloudflare.ts` configures the client assets, the live Durable Object (`AUWLA_LIVE` /
+`AuwlaLiveHost`), and—whenever `hasCloudflareWebSockets` finds any `websocket` server function—the
+WebSocket Durable Object (`AUWLA_WEBSOCKETS` / `AuwlaWebSocketHost`) for `cloudflare.config.ts`,
+and records the artifact for `auwla start`. The same `webSockets` option extends `liveHostConfig`
+for Wrangler configs. The Vite adapter passes that configuration to Cloudflare Vite plugin v2. The
+plugin writes the Worker, client assets and `.cloudflare/output/v1/config.json`. `cf deploy
+--prebuilt` consumes that output. The starter's deploy script runs `auwla build` first so the
+project generates its server functions and SSR delivery. The Vite Cloudflare plugin also enables
+`environments.ssr.build.minify` for production builds (unless explicitly disabled by the user's
+config), keeping Worker bundles well within Cloudflare's script size limits.
 
 Wrangler projects still use Cloudflare Vite plugin v1. Its Worker assets come from
 Vite's emitted chunk metadata. Auwla copies any assets still in the server directory

@@ -5,6 +5,7 @@ import type { LiveBusConnection } from '../live-bus';
 // Native listeners and generated routes can be in different bundles. The
 // capability is on the in-memory request and cannot be set by an HTTP client.
 const UPGRADE = Symbol.for('auwla:socket-upgrade');
+const ROOM_PROBE = Symbol.for('auwla:socket-room-probe');
 
 export interface PreparedSocket {
   readonly room: string;
@@ -18,15 +19,53 @@ interface UpgradeCapture {
   prepared?: PreparedSocket;
 }
 
+interface RoomProbeCapture {
+  room?: string;
+  /** Set when `live()` depends on middleware-populated state and cannot be evaluated before the DO. */
+  fallback?: boolean;
+}
+
 export function socketUpgrade(request: Request): UpgradeCapture | undefined {
   return Reflect.get(request, UPGRADE) as UpgradeCapture | undefined;
+}
+
+export function socketRoomProbe(request: Request): RoomProbeCapture | undefined {
+  return Reflect.get(request, ROOM_PROBE) as RoomProbeCapture | undefined;
 }
 
 /** A request the server derived from one being upgraded (`forwarded.ts`) is upgraded too. */
 export function carrySocketUpgrade(from: Request, to: Request): Request {
   const capture = socketUpgrade(from);
   if (capture !== undefined) Object.defineProperty(to, UPGRADE, { value: capture, configurable: true });
+  const probe = socketRoomProbe(from);
+  if (probe !== undefined) Object.defineProperty(to, ROOM_PROBE, { value: probe, configurable: true });
   return to;
+}
+
+/**
+ * Resolve the server-defined `live()` room key for a WebSocket upgrade without running route
+ * middleware or invoking the socket's session handler. Used by Cloudflare `socketHost: 'per-room'`
+ * so peers that share one `live()` room (e.g. `join('lobby', 'alice')` and `join('lobby', 'bob')`)
+ * land on the same DO while middleware still runs exactly once inside that DO.
+ */
+export async function probeSocketRoom(
+  request: Request,
+  dispatch: (request: Request) => Promise<Response>,
+): Promise<{ readonly room: string } | { readonly fallback: true } | { readonly response: Response }> {
+  const capture: RoomProbeCapture = {};
+  Object.defineProperty(request, ROOM_PROBE, { value: capture, configurable: true });
+  const response = await Promise.resolve().then(() => dispatch(request)).finally(() => {
+    Reflect.deleteProperty(request, ROOM_PROBE);
+  });
+  if (capture.fallback === true) {
+    await response.body?.cancel();
+    return { fallback: true };
+  }
+  if (!response.ok || capture.room === undefined) {
+    return { response };
+  }
+  await response.body?.cancel();
+  return { room: capture.room };
 }
 
 /** Release a session when middleware or the native listener rejects its upgrade. */

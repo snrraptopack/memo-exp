@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { matchesSocket, socketHost } from './host';
 import { MAX_MESSAGE_BYTES } from './room';
+import { isLiveSocketUpgrade } from '../live-session';
 
 interface Application {
   fetch(request: Request, options?: { platform?: unknown }): Promise<Response>;
@@ -15,13 +16,27 @@ export function attachNodeSockets<T extends Application>(application: T, endpoin
   const paths = new Set(endpoints);
 
   async function handleUpgrade(request: Request, incoming: IncomingMessage, socket: Duplex, head: Buffer, platform: unknown = { incoming, socket }): Promise<void> {
-    if (!matchesSocket(request, paths)) {
+    if (!matchesSocket(request, paths) && !isLiveSocketUpgrade(request)) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
+    if (socket.destroyed || !socket.writable) {
+      return;
+    }
 
+    const onEarlyClose = () => {
+      void host.cancelPending(request);
+    };
+    socket.once('close', onEarlyClose);
     host.platform(request, platform);
-    await adapter.handleUpgrade(incoming, socket, head, request);
+    try {
+      await adapter.handleUpgrade(incoming, socket, head, request);
+    } finally {
+      socket.off('close', onEarlyClose);
+      // If the client disconnected or handshake failed before `hooks.open(peer)` ran, release any
+      // reserved live-session slot or prepared room session immediately.
+      await host.cancelPending(request);
+    }
   }
 
   return Object.assign(application, {

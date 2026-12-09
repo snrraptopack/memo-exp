@@ -1,18 +1,23 @@
 import { jsonLoss } from './json-loss';
 
 /**
- * A server function's arguments travel as JSON, which sends a file as `{}` and drops a function
- * without saying so (`jsonLoss`). In development this fails before the request goes, naming the
- * endpoint, the argument and what to send instead. The compiler calls it only from the facades of
- * a development build (`compiler/src/server/generate.ts`), so a production build has none of it.
+ * Check a server function's arguments in development before sending the request.
+ *
+ * Non-GET mutations (`allowFiles = true`) carry `File` and `Blob` values automatically via
+ * multipart `FormData` (`server-function-body.ts`), while `GET` and `WEBSOCKET` arguments travel
+ * in URL query strings and cannot carry files. Other JSON-lossy values (`Map`, `Set`, functions,
+ * symbols, class getters) fail loudly with a clear fix. Production facades omit this check.
  */
-export function checkServerFunctionArguments(path: string, values: Record<string, unknown>): void {
+export function checkServerFunctionArguments(
+  path: string,
+  values: Record<string, unknown>,
+  allowFiles = false,
+): void {
   for (const name of Object.keys(values)) {
-    const loss = jsonLoss(values[name], name);
+    const loss = jsonLoss(values[name], name, { allowFiles });
     if (loss === undefined) continue;
-    // A file reaches a server function in a form, which sends it as it is.
     const instead = loss.kind === 'a file'
-      ? 'it in a form instead: `<form action={…}>`, or `$forms`'
+      ? 'it through a `post`, `put`, `patch`, or `delete` server function (or a `<form action={…}>`)'
       : loss.instead;
     throw new TypeError(
       `auwla: ${path} was called with ${loss.kind} at ${loss.path}, which JSON can't send whole. Send ${instead}.`,

@@ -117,12 +117,19 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
  * (`export const me = getMe()`) was not described as a module source, so the server made its
  * request once, when the module loaded, outside every request, and every server render failed.
  */
+const INTERNAL_SOURCE_CREATORS = new Set([
+  'createPageSource',
+  'createServerPageSource',
+  'createStreamingSource',
+  'createServerStreamingSource',
+]);
+
 export function internalSourceCall(module: Module, callee: Node): boolean {
   const value = unwrap(callee as Expression);
   const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
   const imported = binding === null ? undefined : importOf(binding);
   return imported !== undefined && !imported.typeOnly && imported.specifier === '@auwla/data/internal'
-    && (imported.name === 'createPageSource' || imported.name === 'createStreamingSource');
+    && imported.name !== null && INTERNAL_SOURCE_CREATORS.has(imported.name);
 }
 
 /** Unknown request methods may be actions. Do not label their promises sources. */

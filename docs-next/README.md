@@ -118,6 +118,15 @@ components and helpers when you need to share them across apps.
 - [Several server instances](./server-instances.md)
 - [Publishing packages](./packages.md)
 
+### Targets
+
+Platform-specific guides for running and deploying Auwla apps.
+
+- [Bun](./targets/bun.md)
+- [Node.js](./targets/node.md)
+- [Cloudflare Workers](./targets/cloudflare.md)
+- [Vercel](./targets/vercel.md)
+
 ### Further reading
 
 See how a click changes what the page shows, review the current limits, or look

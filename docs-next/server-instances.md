@@ -24,7 +24,10 @@ changed keys on the bus. Every other instance hears them and tells its readers. 
 - what a WebSocket room's `message` returns reaches the room's members on every instance;
 - a tab that changed something sees its own change, whichever instance answered it.
 
-Your load balancer doesn't need to keep a browser on one instance.
+Your load balancer doesn't need to keep a browser on one instance. Each tab
+multiplexes its live reads over a single WebSocket (`/_aw/live`) so
+subscribe/unsubscribe controls stay on that same connection without sticky
+sessions, and falls back automatically to SSE if WebSockets aren't available.
 
 ## What to set, by host
 
@@ -148,37 +151,74 @@ on one database or one Redis without hearing each other, give each its own `chan
 `postgresBus(sql, { channel: 'shop_live' })`. A `pgBus` channel uses lowercase letters,
 digits and underscores.
 
+## Partitioning by tenant or workspace
+
+By default, every instance hears every invalidation on the bus. In a large
+multi-tenant app (for example, one with hundreds of organizations or workspaces),
+you can scope live traffic per tenant with `live.partition`:
+
+```ts
+// server.ts
+const app = serve({
+  define,
+  bus,
+  live: {
+    partition: (request) => new URL(request.url).hostname.split('.')[0],
+  },
+});
+```
+
+- **Bun, Node and Vercel (`redisBus`, `postgresBus`, `pgBus`):** Each replica
+  subscribes only to partition channels that currently have active tabs on that
+  replica, and unsubscribes when the last tab in that partition closes. Writes
+  publish only to that tenant's channel instead of broadcasting to every replica.
+- **Cloudflare Workers:** Each tenant's tabs and invalidations route to a
+  dedicated `AuwlaLiveHost` Durable Object instead of one global object.
+- **Custom buses:** Implement an optional
+  `subscribePartition(partition, receive)` method returning an unsubscribe
+  function, and accept the second `partition` argument in
+  `publish(message, partition?)`.
+
+Mutations run inside a request inherit that request's partition automatically.
+When invalidating from outside a request (a webhook or background job), pass the
+partition explicitly—or omit it to notify every instance on the global channel:
+
+```ts
+define.invalidate(['notes'], { partition: 'acme' });
+```
+
 ## Hosts
+
+For platform-specific scaling options, limits, and Durable Object or Function
+settings, see your target's guide:
+
+### Bun and Node
+
+Pass a bus (`postgresBus`, `pgBus`, or `redisBus`) to `serve()` when running
+multiple processes or container replicas. Each process defaults to `5,000`
+concurrent live sessions (`maxLiveSessions`), which you can raise on hosts with
+more RAM. See [Bun](./targets/bun.md#live-data-and-websockets) or
+[Node.js](./targets/node.md#live-data-and-websockets).
 
 ### Vercel
 
-Vercel runs your Function as several instances and freezes one once it has answered. Give
-`serve` a bus, as above. A change is sent on the bus before the request that made it
-answers, so a frozen instance can't cut the send off. If the bus takes longer than two
-seconds, the answer goes and the send carries on.
-
+Vercel runs your Function as several instances and freezes one once it has
+answered. Give `serve` a bus, as above. A change is sent on the bus before the
+request that made it answers, so a frozen instance can't cut the send off (if
+the bus takes longer than two seconds, the answer goes and the send carries on).
 With a bus, WebSocket rooms reach members on every instance too. See
-[Vercel](./deploying.md#vercel) for the rest of a Vercel deployment.
+[Vercel](./targets/vercel.md#live-data-and-websockets) for stream rotation,
+Fluid compute WebSockets, and deployment details.
 
 ### Cloudflare Workers
 
-There's nothing to set. Every live read goes to one Durable Object, `AuwlaLiveHost`, which
-runs your app, and a change made in any copy of your Worker reaches it. The build adds the
-`AUWLA_LIVE` binding and its SQLite class declaration to the generated deployment output.
-For a Wrangler project, this is the binding and `auwla-live-v1` migration in
-`dist/ssr/wrangler.json`. A Worker deployed without the binding warns that live readers hear
-only of changes made in their own copy.
-
-The shared object holds the open live streams. For example, a chat app can have its own
-Durable Object for each room's history. A write to one room refreshes that room's readers,
-while their streams and the other rooms' streams still go through the same live host.
-A subscription is small. The work grows with the number of open streams, how often the
-watched data changes, and how much each query returns and sends. An idle room and a busy
-room with the same number of viewers put different loads on the host.
-
-See [Cloudflare Workers](./deploying.md#cloudflare-workers) for deployment and
-[Cloudflare's capacity guidance](https://developers.cloudflare.com/durable-objects/best-practices/architecture-guidance/)
-for sizing a busy deployment.
+Cloudflare Workers needs no external bus: Auwla automatically wires `AUWLA_LIVE`
+(`AuwlaLiveHost`, a SQLite Durable Object) so live reads and invalidations fan
+out across isolates over Durable Object RPC, using Cloudflare's Hibernatable
+WebSockets API for `/_aw/live`. See
+[Cloudflare Workers](./targets/cloudflare.md#scaling-live-data) for sharding
+beyond one Durable Object (`live.shards`), Cloudflare's 128 MB Durable Object
+memory limit, and full deployment setup.
 
 ## What a bus doesn't do
 

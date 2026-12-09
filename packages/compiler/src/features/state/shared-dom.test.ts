@@ -125,3 +125,33 @@ it('updates two applications sharing a module and releases a disposed consumer',
   expect(b.querySelector('p')!.textContent).toBe('3:6');
   second.dispose();
 });
+
+it('imports the runtime when a module reads imported state and writes class receiver properties', () => {
+  // A helper module with no component or shared owner of its own can still read imported state
+  // and write to `this.*` inside a class, which emits `_MD.mutationTarget(...)`.
+  const output = compileModules({
+    './state.ts': 'export let count = 0; export function inc() { count++; }',
+    './helper.ts': `
+      import { count } from './state';
+      export function run() {
+        class Box {
+          x = 0;
+          set(value: number) { this.x = value + count; }
+        }
+        const box = new Box();
+        box.set(1);
+        return box.x;
+      }
+    `,
+    './App.tsx': `
+      import { run } from './helper';
+      import { count } from './state';
+      export function App() {
+        return <button onClick={() => run()}>{count}</button>;
+      }
+    `,
+  });
+
+  expect(output['./helper.ts']).toContain('import * as _MD from');
+  expect(output['./helper.ts']).toContain('_MD.mutationTarget(');
+});

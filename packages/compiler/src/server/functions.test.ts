@@ -84,9 +84,10 @@ describe('server functions', () => {
   it('generate facades that call each endpoint: a GET by its query, a body otherwise, a stream for live and generators', () => {
     expect(serverFunctionClient(analyzed('server/functions/users.ts'))).toBe([
       'import { $fetch as __aw_fetch } from "@auwla/data";',
-      'export function createUser(name, email) { return __aw_fetch("/_fn/users/createUser", { method: "POST", body: { name, email } }); }',
+      'import { serverFunctionRequest as __aw_request } from "@auwla/data/internal";',
+      'export function createUser(name, email) { return __aw_fetch("/_fn/users/createUser", __aw_request("POST", { name, email })); }',
       'export function getUser(id, page, active, tags, role) { return __aw_fetch("/_fn/users/getUser", { query: { id, page, active, tags, role } }); }',
-      'export function removeUser(input) { return __aw_fetch("/_fn/users/removeUser", { method: "DELETE", body: JSON.stringify(input), headers: { \'content-type\': \'application/json\' } }); }',
+      'export function removeUser(input) { return __aw_fetch("/_fn/users/removeUser", __aw_request("DELETE", input, true)); }',
       '',
     ].join('\n'));
     const feed = serverFunctionClient(analyzed('server/functions/stories/feed.ts'));
@@ -97,11 +98,11 @@ describe('server functions', () => {
   });
 
   it("check in development that JSON can carry each call's arguments, and only in development", () => {
-    // A file passed as an ordinary argument arrived as `{}` without a word (FINALIZE D6).
+    // Mutations allow File/Blob (sent as multipart FormData); GET/WebSocket URLs refuse files.
     const checked = serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { checkArguments: true });
     expect(checked).toContain('import { checkServerFunctionArguments as __aw_args } from "@auwla/data/internal";');
-    expect(checked).toContain('export function createUser(name, email) { __aw_args("/_fn/users/createUser", { name, email }); return __aw_fetch(');
-    expect(checked).toContain('export function removeUser(input) { __aw_args("/_fn/users/removeUser", { input }); return __aw_fetch(');
+    expect(checked).toContain('export function createUser(name, email) { __aw_args("/_fn/users/createUser", { name, email }, true); return __aw_fetch(');
+    expect(checked).toContain('export function removeUser(input) { __aw_args("/_fn/users/removeUser", { input }, true); return __aw_fetch(');
     const stream = serverFunctionClient(analyzed('server/functions/stories/feed.ts'), undefined, { checkArguments: true });
     expect(stream).toContain('export function getStories() { return __aw_fetch(');
     expect(stream).toContain('export function streamLog(since) { __aw_args("/_fn/stories/feed/streamLog", { since }); return __aw_stream(');

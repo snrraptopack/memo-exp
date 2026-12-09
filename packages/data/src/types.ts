@@ -159,7 +159,8 @@ export type DataPolicyComponent<TProps = object> = (
 
 export interface GroupProps {
   readonly suspend?: true;
-  readonly pending?: DataPolicyComponent;
+  /** Render function `() => <.../>` or a direct element/node shown while sources are loading. */
+  readonly pending?: DataPolicyComponent | object | string | number | boolean | null;
   readonly error?: DataPolicyComponent<ErrorPolicyComponentProps>;
   readonly children?: unknown;
 }
@@ -216,6 +217,12 @@ export interface TransparentFetchFunction {
 
 export interface DataRuntimeOptions {
   readonly fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /**
+   * Optional WebSocket constructor for multiplexed live sessions (`/_aw/live`).
+   * Omitted, browser runtimes using native `fetch` automatically use `globalThis.WebSocket`
+   * with seamless fallback to SSE.
+   */
+  readonly webSocket?: typeof WebSocket;
   /**
    * Base for relative targets. Omitted, it is the page's `location` when one
    * exists. `null` resolves nothing: relative targets reach `fetch` as written.

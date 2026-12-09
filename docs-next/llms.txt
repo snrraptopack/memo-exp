@@ -8,7 +8,7 @@ Important for code generation:
 - Components usually live in `.auwla` files: markup with `if`/`for` blocks, text in quotes (`"Hello {name}"`), unbraced attribute values only for one identifier (`value=name`; otherwise `value={user.name}` or `onClick=(() => count++)`), and scoped `<style>` blocks. `.tsx` works too.
 - Don't use React habits: no `useState`, `useEffect`, memoization, or `fetch` in effects. Write `let count = 0` and `count++`; `const total = price * qty` is derived and updates by itself. Side effects go in `$effect` and `$cleanup`.
 - Navigate with `navigate()` or `route-to`, never `window.location`. Load a page's data with `$routed`. After signing in or out, call `reloadData()` then `navigate()`.
-- Server functions are `define.function({ get | post, live, updates })` in `server/functions/`, imported in components from `#server-functions`. Return `error(body, { status })` for an expected failure.
+- Server functions are `define.function({ get | post, live, updates })` in `server/functions/<path>.ts`, imported in components from `#server-functions/<path>` (e.g. `#server-functions/notes`). Return `error(body, { status })` for an expected failure.
 
 ## Docs
 
@@ -43,6 +43,13 @@ Important for code generation:
 - [How it works](how-it-works.md): state, derived values and components running once.
 - [What Auwla doesn't do yet](limits.md): current limits, each with a way around it.
 - [Coming from Next.js](coming-from-nextjs.md): Next.js patterns and their Auwla equivalents.
+
+## Targets
+
+- [Bun](targets/bun.md): `bun:sqlite`, production settings, header limits and running `dist/server.js`.
+- [Node.js](targets/node.md): Node 24.11+ setup, database pools, keep-alive timeouts and deployment.
+- [Cloudflare Workers](targets/cloudflare.md): `cloudflare.config.ts`, typed D1/R2/KV bindings, services, media streaming, WebSocket rooms and Wrangler migration.
+- [Vercel](targets/vercel.md): `vercel-bun` and `vercel-node`, `.vercel/output`, `waitUntil`, live stream rotation and Fluid compute WebSockets.
 
 ## Reference
 

@@ -1,6 +1,7 @@
 import { whileApplicationMounted } from '@auwla/runtime';
 import type { CoreRouteRuntime } from './runtime';
 import { enableGeneralNavigation } from './general-navigation';
+import { enableRouteSnapshots } from './snapshot-controls';
 import { readRouteRegion, trackRouteRead } from './route-reads';
 import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
 import { ownParamNames } from './path';
@@ -10,8 +11,8 @@ import {
   getActiveRouteRuntime,
   notePreparedManifestResolver,
   setApplicationBasePath,
-  subscribe as activeSubscribe,
 } from './active-runtime';
+import type { RouteListener } from './types';
 import {
   invokeServerRoutedPreparation,
   prepareInitialRoutedRuntime,
@@ -118,7 +119,9 @@ export function installRouteTable(entries: readonly CompiledRouteEntry[], basePa
   notePreparedManifestResolver((location) => match(location.pathname, location.skippedRoutes));
   ensureRouterConnected();
 }
-export const subscribeRoute = activeSubscribe;
+export function subscribeRoute(listener: RouteListener): () => void {
+  return enableRouteSnapshots(getActiveRouteRuntime()).subscribe(listener);
+}
 export { readRouteComponent, registerRouteComponent };
 export function prepareInitialRouteModules(): Promise<void> {
   return prepareInitialModules(getActiveRouteRuntime());

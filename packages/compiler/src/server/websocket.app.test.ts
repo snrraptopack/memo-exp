@@ -287,8 +287,8 @@ describe('WebSocket server functions', () => {
     const config = JSON.parse(readFileSync(join(out, 'wrangler.json'), 'utf8'));
     const bindings = config.durable_objects.bindings as { name: string; class_name: string }[];
     // The live host first, always; the WebSocket host appended.
-    expect(bindings.map((binding) => binding.class_name)).toEqual(['AuwlaLiveHost', 'MemoizedWebSocketHost']);
-    expect(config.migrations.map((migration: { new_sqlite_classes: string[] }) => migration.new_sqlite_classes)).toEqual([['AuwlaLiveHost'], ['MemoizedWebSocketHost']]);
+    expect(bindings.map((binding) => binding.class_name)).toEqual(['AuwlaLiveHost', 'AuwlaWebSocketHost']);
+    expect(config.migrations.map((migration: { new_sqlite_classes: string[] }) => migration.new_sqlite_classes)).toEqual([['AuwlaLiveHost'], ['AuwlaWebSocketHost']]);
     const worker = new Miniflare(convertV4MiniflareOptions({
       modules: true,
       scriptPath: join(out, 'worker.js'),
@@ -299,6 +299,145 @@ describe('WebSocket server functions', () => {
     cleanups.push(() => worker.dispose());
     await assertRoomDelivery(await worker.ready);
   }, 25_000);
+
+  test('Cloudflare per-room socketHost keeps peers with different args in the same live() room DO in workerd', async () => {
+    const perRoomRoot = mkdtempSync(join(import.meta.dir, '../../.websocket-per-room-'));
+    cleanups.push(() => rmSync(perRoomRoot, { recursive: true, force: true }));
+    const writeFile = (file: string, text: string): void => {
+      mkdirSync(join(perRoomRoot, file, '..'), { recursive: true });
+      writeFileSync(join(perRoomRoot, file), text);
+    };
+
+    writeFile('index.html', '<!DOCTYPE html><div id="root"><!--ssr-outlet--></div><script type="module" src="./main.ts"></script>');
+    writeFile('main.ts', `import { openRoom } from '#server-functions'; globalThis.openRoom = openRoom;`);
+    writeFile('App.tsx', `export function App() { return <main>Per-room fixture</main>; }`);
+    writeFile('server/define.ts', `
+import { createDefine } from '@auwla/server';
+export const define = createDefine();
+`);
+    writeFile('server.ts', `
+import { serve } from '@auwla/server';
+import { define } from './server/define';
+import { App } from './App';
+const app = serve({
+  define,
+  live: {
+    socketHost: 'per-room',
+    partition: (request) => request.headers.get('x-tenant') ?? undefined,
+  },
+});
+app.ssr(App);
+export default app;
+`);
+    writeFile('server/functions/_middleware.ts', `
+// Tracks middleware executions per join ticket: a one-use ticket must only run once during upgrade
+// (inside the target Durable Object), never twice across Worker probe + Durable Object upgrade.
+const ticketRuns = new Map();
+export const middleware = [async (context, next) => {
+  const ticket = context.request.headers.get('x-ticket');
+  if (!ticket) return new Response('Ticket required', { status: 401 });
+  const runs = (ticketRuns.get(ticket) ?? 0) + 1;
+  ticketRuns.set(ticket, runs);
+  if (context.request.headers.get('x-one-use') === '1' && runs > 1) {
+    return new Response('Ticket already consumed', { status: 409 });
+  }
+  context.state.viewer = context.request.headers.get('x-viewer') ?? 'anon';
+  context.state.ticketRuns = runs;
+  return next();
+}];
+`);
+    writeFile('server/functions/rooms.ts', `
+import { define } from '../define';
+const counts = new Map();
+export const openRoom = define.function({
+  websocket(context, room: string, options = { prefix: '' }) {
+    const viewer = context.state.viewer;
+    const ticketRuns = context.state.ticketRuns;
+    const doId = String(context.platform?.executionCtx?.id ?? 'worker');
+    const bucket = doId + ':' + room;
+    return {
+      initial: () => ({ count: counts.get(bucket) ?? 0, viewer, doId, ticketRuns }),
+      message(delta: number) {
+        const count = (counts.get(bucket) ?? 0) + delta;
+        counts.set(bucket, count);
+        return { count, viewer: options.prefix + viewer, doId };
+      },
+    };
+  },
+  live: (_context, room) => ['board', room],
+});
+`);
+
+    const command = parseArguments(['build', 'main.ts', '--server', 'server.ts', '--server-folder', 'server', '--runtime', 'cloudflare', '--out', 'out'], perRoomRoot);
+    if (typeof command === 'string') throw new Error(command);
+    const lines: string[] = [];
+    expect(await run(command, (line) => lines.push(line)), lines.join('\n')).toBe(0);
+    const out = join(perRoomRoot, 'out');
+    const config = JSON.parse(readFileSync(join(out, 'wrangler.json'), 'utf8'));
+    const bindings = config.durable_objects.bindings as { name: string; class_name: string }[];
+
+    const worker = new Miniflare(convertV4MiniflareOptions({
+      modules: true,
+      scriptPath: join(out, 'worker.js'),
+      compatibilityDate: config.compatibility_date,
+      compatibilityFlags: config.compatibility_flags,
+      durableObjects: Object.fromEntries(bindings.map((binding) => [binding.name, { className: binding.class_name, useSQLite: true }])),
+    }));
+    cleanups.push(() => worker.dispose());
+    const origin = await worker.ready;
+
+    // Alice and Bob pass DIFFERENT serialized `args` (`prefix: 'A:'` vs `prefix: 'B:'`) for the
+    // SAME `live()` room (`['board', 'lobby']`) on tenant `acme`.
+    const alice = wire(origin, 'lobby', 'Alice', 'A:', { 'x-tenant': 'acme', 'x-ticket': 't-alice', origin: origin.origin });
+    const bob = wire(origin, 'lobby', 'Bob', 'B:', { 'x-tenant': 'acme', 'x-ticket': 't-bob', origin: origin.origin });
+    const carolOtherTenant = wire(origin, 'lobby', 'Carol', 'C:', { 'x-tenant': 'globex', 'x-ticket': 't-carol', origin: origin.origin });
+    const daveOtherRoom = wire(origin, 'kitchen', 'Dave', 'D:', { 'x-tenant': 'acme', 'x-ticket': 't-dave', origin: origin.origin });
+    // Strict one-use ticket upgrade: fails with 409 if middleware ran on both Worker and DO!
+    const oneUse = wire(origin, 'lobby', 'Eve', 'E:', { 'x-tenant': 'acme', 'x-ticket': 't-one-use', 'x-one-use': '1', origin: origin.origin });
+
+    const aliceInit = await alice.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const bobInit = await bob.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const carolInit = await carolOtherTenant.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const daveInit = await daveOtherRoom.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+    const oneUseInit = await oneUse.next() as { type: string; value: { count: number; viewer: string; doId: string; ticketRuns: number } };
+
+    // Middleware ran EXACTLY ONCE per upgrade (not twice across Worker + DO).
+    expect(aliceInit.value.ticketRuns).toBe(1);
+    expect(bobInit.value.ticketRuns).toBe(1);
+    expect(oneUseInit.value.ticketRuns).toBe(1);
+    oneUse.close();
+
+    // Alice and Bob landed on the EXACT SAME AuwlaWebSocketHost Durable Object in workerd!
+    expect(aliceInit.value.doId).toBe(bobInit.value.doId);
+    // Different tenant and different room each landed on their own Durable Object!
+    expect(carolInit.value.doId).not.toBe(aliceInit.value.doId);
+    expect(daveInit.value.doId).not.toBe(aliceInit.value.doId);
+
+    // Alice sends a message -> Bob receives it on the same DO!
+    alice.send(1, 2);
+    const aliceEdit = { count: 2, viewer: 'A:Alice', doId: aliceInit.value.doId };
+    expect(await alice.next()).toEqual({ type: 'message', value: aliceEdit });
+    expect(await alice.next()).toEqual({ type: 'result', id: 1, value: aliceEdit });
+    expect(await bob.next()).toEqual({ type: 'message', value: aliceEdit });
+
+    // Carol on `globex` is on a separate DO: isolated state (starts at 0) and does not broadcast to Alice/Bob.
+    carolOtherTenant.send(2, 5);
+    const carolEdit = { count: 5, viewer: 'C:Carol', doId: carolInit.value.doId };
+    expect(await carolOtherTenant.next()).toEqual({ type: 'message', value: carolEdit });
+    expect(await carolOtherTenant.next()).toEqual({ type: 'result', id: 2, value: carolEdit });
+
+    // Confirm Bob (on `acme`) did not receive Carol's message by sending one more from Alice.
+    alice.send(3, 1);
+    const aliceSecond = { count: 3, viewer: 'A:Alice', doId: aliceInit.value.doId };
+    expect(await alice.next()).toEqual({ type: 'message', value: aliceSecond });
+    expect(await alice.next()).toEqual({ type: 'result', id: 3, value: aliceSecond });
+    expect(await bob.next()).toEqual({ type: 'message', value: aliceSecond });
+
+    alice.close();
+    bob.close();
+    carolOtherTenant.close();
+    daveOtherRoom.close();
+  }, 30_000);
 
   test('Vercel Bun output serves native WebSockets through middleware', async () => {
     await build('vercel-bun');

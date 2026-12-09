@@ -6,9 +6,9 @@
  * mutation changed (`x-aw-updates`). A WebSocket function prepares its room instead.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { generatorResponse, liveHub, liveQueryRejection, liveResponse, type LiveStamp } from './live';
+import { generatorResponse, liveHub, liveQueryRejection, liveResponse, scopedLiveKey, type LiveStamp } from './live';
 import { captureLiveResponse, createLiveSubscription } from './live-session';
-import { busOf } from './live-bus';
+import { busOf, currentLivePartition } from './live-bus';
 import { LIVE_HEARTBEAT_INTERVAL } from './live-heartbeat';
 import { liveAccessOf } from './live-access';
 import { traceOf } from './trace';
@@ -16,10 +16,13 @@ import { contextWithRequest } from './http-router';
 import { LiveRefreshPool } from './live-refresh';
 import { IN_WORKER, liveRefreshIdentity, observedContext } from './live-refresh-identity';
 import { formFields, isFormRequest } from './native-forms';
-import { socketUpgrade } from './websocket/upgrade';
+import { socketRoomProbe, socketUpgrade } from './websocket/upgrade';
 import {
   bodyArguments,
   bodySchemaInput,
+  isMultipartServerFunction,
+  multipartArguments,
+  multipartPayload,
   queryArguments,
   querySchemaInput,
   serverFunctionError,
@@ -43,6 +46,46 @@ import type {
   ServerRoute,
   ServerSocketRouteDefinition,
 } from './http-router';
+
+const SAFE_CONTEXT_PROPS = new Set(['url', 'params', 'request', 'platform', 'services', 'requestId']);
+
+/**
+ * Checks whether a WebSocket `live(context, ...args)` selector is statically independent of
+ * middleware-populated `context.state`. Evaluated once per route so canonical room names and
+ * aliases on the same endpoint always follow the exact same Cloudflare Durable Object routing rule.
+ */
+function isStaticallyStateFreeLiveSelector(fn: (...args: never[]) => unknown): boolean {
+  const source = Function.prototype.toString.call(fn).trim();
+  if (source.includes('[native code]')) return false;
+  // Never regex-strip `//` or `/* */` comments from source: strings like `'chat://'` or template
+  // literals would be mistaken for comments and could hide a `context.state` access. Leaving
+  // comments in place is strictly conservative (can only fall back safely, never split a room).
+  const header = /^(?:async\s+)?(?:function(?:\s+[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)|(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>|(?:[A-Za-z_$][\w$]*)\s*\(([^)]*)\))/.exec(source);
+  if (header === null) return false;
+
+  const singleParam = header[3];
+  const paramList = singleParam ?? header[1] ?? header[2] ?? header[4] ?? '';
+  const body = source.slice(header[0].length);
+  if (/\barguments\b/.test(body)) return false;
+
+  const trimmedParams = paramList.trim();
+  if (trimmedParams === '') return true;
+  const firstParam = trimmedParams.split(',')[0]!.trim().replace(/=[\s\S]*$/, '').trim();
+  // Destructured or rest first parameter (e.g. `({ state })` or `...args`) may read `context.state`.
+  if (!/^[A-Za-z_$][\w$]*$/.test(firstParam)) return false;
+
+  const escaped = firstParam.replaceAll('$', '\\$');
+  const usage = new RegExp(`(^|[^.\\w$])${escaped}(?![\\w$])`, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = usage.exec(body)) !== null) {
+    const after = body.slice(match.index + match[0].length);
+    const propMatch = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(after);
+    if (propMatch === null || !SAFE_CONTEXT_PROPS.has(propMatch[1]!)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<
@@ -78,6 +121,7 @@ export function createServerFunctionRoutes<
       throw new TypeError(`Server function '${definition.id}' input validator requires schema input transport`);
     }
     if (definition.method === 'WEBSOCKET') {
+      const stateFreeLive = isStaticallyStateFreeLiveSelector(definition.live as (...args: never[]) => unknown);
       const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
         [SERVER_FUNCTION_ROUTE_KEY]: true,
         __awSocket: true,
@@ -87,7 +131,8 @@ export function createServerFunctionRoutes<
         middleware: definition.middleware,
         async handler(context) {
           const capture = socketUpgrade(context.request);
-          if (capture === undefined) {
+          const probe = capture === undefined ? socketRoomProbe(context.request) : undefined;
+          if (capture === undefined && probe === undefined) {
             return new Response('WebSocket upgrade required', { status: 426, headers: { upgrade: 'websocket' } });
           }
 
@@ -102,6 +147,37 @@ export function createServerFunctionRoutes<
           }
           if (args instanceof Response) return args;
 
+          const hub = liveHub(context.services);
+          if (probe !== undefined) {
+            if (!stateFreeLive) {
+              // This endpoint's `live()` may consult `context.state` (populated by middleware inside
+              // the Durable Object). Route EVERY upgrade for this endpoint through the same partition
+              // host so canonical names and middleware-resolved aliases never split across two DOs.
+              probe.fallback = true;
+              return new Response(null, { status: 204 });
+            }
+            let readState = false;
+            const observed = new Proxy(context, {
+              get(target, prop, receiver) {
+                if (prop === 'state') {
+                  readState = true;
+                }
+                return Reflect.get(target, prop, receiver);
+              },
+            });
+            try {
+              const key = hub.key(scopedLiveKey(definition.live(observed, ...args), currentLivePartition()));
+              if (readState) {
+                probe.fallback = true;
+              } else {
+                probe.room = JSON.stringify([definition.id, key]);
+              }
+            } catch {
+              probe.fallback = true;
+            }
+            return new Response(null, { status: 204 });
+          }
+
           const session = await definition.handler(context, ...args);
           if (session instanceof Response) return session;
           if (typeof session?.message !== 'function') {
@@ -109,10 +185,9 @@ export function createServerFunctionRoutes<
           }
 
           // Endpoints can have different message types even when using the same key.
-          const hub = liveHub(context.services);
-          const key = hub.key(definition.live(context, ...args));
+          const key = hub.key(scopedLiveKey(definition.live(context, ...args), currentLivePartition()));
           const access = liveAccessOf(context);
-          capture.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
+          capture!.prepared = { room: JSON.stringify([definition.id, key]), session, access, bus: busOf(hub) };
           return new Response(null, { status: 204 });
         },
       };
@@ -130,13 +205,15 @@ export function createServerFunctionRoutes<
       middleware: definition.middleware,
       async handler(context) {
         try {
-          const form = definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
+          const multipart = definition.method !== 'GET' && isMultipartServerFunction(context.request);
+          const form = !multipart && definition.method === 'POST' && definition.nativeForm && isFormRequest(context.request);
           let args: unknown[];
           if (definition.schemaInput === true) {
             const fields = form ? await context.request.formData().catch(() => undefined) : undefined;
             if (form && fields === undefined) throw new ServerFunctionInputError('Invalid form body');
             const input = definition.method === 'GET'
               ? querySchemaInput(context.url)
+              : multipart ? await multipartPayload(context.request)
               : fields === undefined ? await bodySchemaInput(context.request) : formFields(fields);
             const validated = await validateServerFunctionArguments(definition.input!, input);
             if (validated instanceof Response) return validated;
@@ -144,22 +221,24 @@ export function createServerFunctionRoutes<
           } else {
             args = form && definition.parameters.length === 0 ? [] : definition.method === 'GET'
               ? queryArguments(context.url, definition.parameters)
+              : multipart ? await multipartArguments(context.request, definition.parameters)
               : await bodyArguments(context.request, definition.parameters);
           }
           const hub = liveHub(context.services);
           const key = definition.live?.(context, ...args);
+          const partition = currentLivePartition();
           // Readers here, then the app's other instances through its bus (`live-bus.ts`).
           const update = (): LiveStamp[] => {
             if (definition.updates === undefined) return [];
             const changed = definition.updates(context, ...args);
-            const stamp = hub.invalidate(changed);
+            const stamp = hub.invalidate(changed, undefined, partition);
             // The stamp goes along: a page whose stream is on another instance confirms against it.
-            busOf(hub)?.publish([{ key: changed, stamp }]);
+            busOf(hub)?.publish([{ key: changed, stamp }], partition);
             return [stamp];
           };
           const mode = context.request.headers.get('x-aw-stream');
           if (key !== undefined && mode === 'live') {
-            const liveKey = hub.key(key);
+            const liveKey = hub.key(scopedLiveKey(key, partition));
             // A timer's check can run for any reader. This reader's own reads, and the checks it
             // shares with readers whose request is equal, run in the scope its middleware set up.
             // A check for readers whose requests differ runs outside all of them: the handler
@@ -199,10 +278,36 @@ export function createServerFunctionRoutes<
               hub, liveKey, context.request, (signal, sharedCheck) => run(() => query(signal, sharedCheck), signal), report, definition.refresh, sharedRefresh,
               access,
             ));
-            return shared ?? liveResponse(
+            if (shared !== undefined) return shared;
+            const releasePartition = busOf(hub)?.acquirePartition(partition);
+            const response = liveResponse(
               hub, liveKey, context.request, query, report,
               Reflect.get(context, LIVE_HEARTBEAT_INTERVAL) as number | undefined, definition.refresh, sharedRefresh, access,
             );
+            if (releasePartition === undefined) return response;
+            context.request.signal.addEventListener('abort', releasePartition, { once: true });
+            const body = response.body;
+            if (body === null) {
+              releasePartition();
+              return response;
+            }
+            const reader = body.getReader();
+            const tracked = new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                const next = await reader.read();
+                if (next.done) {
+                  releasePartition();
+                  controller.close();
+                  return;
+                }
+                controller.enqueue(next.value);
+              },
+              async cancel(reason) {
+                releasePartition();
+                await reader.cancel(reason);
+              },
+            });
+            return new Response(tracked, { status: response.status, statusText: response.statusText, headers: response.headers });
           }
           let cancellation = new AbortController();
           let value: unknown;
@@ -210,7 +315,7 @@ export function createServerFunctionRoutes<
           // Snapshot reads need the same key-local cursor tracking as SSE reads.
           // Otherwise an unsubscribed key follows the global revision and retries
           // whenever an unrelated query family changes.
-          const snapshotKey = key === undefined ? undefined : hub.key(key);
+          const snapshotKey = key === undefined ? undefined : hub.key(scopedLiveKey(key, partition));
           const releaseSnapshot = snapshotKey === undefined ? undefined : hub.subscribe(snapshotKey, () => {});
           // A handler may ignore its signal or finish much later than the client.
           if (releaseSnapshot) context.request.signal.addEventListener('abort', releaseSnapshot, { once: true });

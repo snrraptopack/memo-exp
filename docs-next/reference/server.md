@@ -17,7 +17,7 @@ const define = createDefine<State, Platform>();
 | `define.function(definition)` | A server function |
 | `define.middleware(fn)` | A typed middleware function |
 | `define.service(name, create)` | A shared service, available as `context.services[name]` |
-| `define.invalidate(key)` | Sends fresh values to every live reader of `key` |
+| `define.invalidate(key, options?)` | Sends fresh values to every live reader of `key` (optionally scoped to `{ partition }`) |
 
 ## `define.function`
 
@@ -109,6 +109,7 @@ export default app;
 | `platform(request)` | Creates `context.platform` |
 | `render` | Default `RenderPolicy` for every `app.ssr` |
 | `bus` | Shares invalidations across [server instances](../server-instances.md): `postgresBus`, `pgBus`, `redisBus` or your own |
+| `live` | Optional scaling settings: `{ shards }` for Cloudflare `AuwlaLiveHost` sharding (default `1`), `{ partition(request) }` to isolate live traffic per tenant/workspace across Cloudflare DOs and partitioned buses (including local hubs), and `{ socketHost }` (`'single' \| 'per-room' \| (request) => string`) for distributing `AuwlaWebSocketHost` Durable Objects on Cloudflare |
 | `onError(error, context)` | Builds the response for an error thrown by a handler |
 | `onRender(report, context)` | Called after each page render, with how it went |
 | `onTrace(event)` | Called for every request, server function call, page render and live read, with `kind`, `name`, `requestId`, `startTime`, `durationMs`, `outcome`, and `status` or `error`. Nothing is timed without it |
@@ -197,14 +198,16 @@ For your own server setup:
 
 ## Generated types
 
-`.auwla/server-functions.d.ts` types `#server-functions`. Map it in
-`tsconfig.json`:
+Each server function module gets its own generated declaration file under
+`.auwla/functions/<path>.d.ts`, which types `#server-functions/<path>` (so
+different files can export functions with the same name and edits only touch
+that module's types). Map it in `tsconfig.json`:
 
 ```json
 {
   "compilerOptions": {
     "paths": {
-      "#server-functions": ["./.auwla/server-functions.d.ts"],
+      "#server-functions/*": ["./.auwla/functions/*.d.ts", "./.auwla/functions/*/index.d.ts"],
       "#server/*": ["./server/*"]
     }
   }

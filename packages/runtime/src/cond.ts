@@ -14,8 +14,8 @@
  */
 
 import { getActiveEnvironment, type EntityId } from './kernel';
-import { buildInScope, reserveCreationScope } from './adoption';
-import { disposeBeforeRemoving, removeNode, removeUnlessEnclosed } from './leave';
+import { buildInScope, reserveCreationScope } from './creation-scope';
+import { disposeBeforeRemoving, removeNode, removeUnlessEnclosed } from './leave-bridge';
 
 export interface CondEntry {
   /** Root nodes of the mounted branch (elements or fragment children). */

@@ -80,7 +80,7 @@ generated server function types:
 {
   "compilerOptions": {
     "paths": {
-      "#server-functions": ["./.auwla/server-functions.d.ts"],
+      "#server-functions/*": ["./.auwla/functions/*.d.ts", "./.auwla/functions/*/index.d.ts"],
       "#server/*": ["./server/*"]
     }
   },

@@ -16,15 +16,15 @@ import { select, text, type Option } from './prompts';
 const USAGE = `Usage: auwla-create [folder] [options]
 
 Options:
-  --template browser|fullstack     A browser-only app, or one with a server
-  --runtime bun|node|cloudflare    Where a full-stack app's server runs
-  --install / --no-install         Install the dependencies (default: yes)
-  --git / --no-git                 Start a git repository (default: yes)
-  --yes, -y                        Take the defaults for anything not given
-  --help, -h                       Show this help`;
+  --template browser|fullstack                           A browser-only app, or one with a server
+  --runtime bun|node|cloudflare|vercel-bun|vercel-node   Where a full-stack app's server runs (or "vercel")
+  --install / --no-install                               Install the dependencies (default: yes)
+  --git / --no-git                                       Start a git repository (default: yes)
+  --yes, -y                                              Take the defaults for anything not given
+  --help, -h                                             Show this help`;
 
 const TEMPLATES: readonly Template[] = ['browser', 'fullstack'];
-const RUNTIMES: readonly Runtime[] = ['bun', 'node', 'cloudflare'];
+const RUNTIMES: readonly Runtime[] = ['bun', 'node', 'cloudflare', 'vercel-bun', 'vercel-node'];
 
 /** A mistake in the command: printed as one line and the usage, not as a stack. */
 class UsageError extends Error {}
@@ -51,6 +51,8 @@ const RUNTIME_OPTIONS: readonly Option<Runtime>[] = [
   { value: 'node', label: 'Node', hint: 'node dist/server.js, Node 24.11 or later' },
   { value: 'bun', label: 'Bun', hint: 'bun dist/server.js' },
   { value: 'cloudflare', label: 'Cloudflare Workers', hint: 'KV, typed bindings, cf deploy' },
+  { value: 'vercel-bun', label: 'Vercel (Bun)', hint: '.vercel/output, vercel deploy --prebuilt' },
+  { value: 'vercel-node', label: 'Vercel (Node 24)', hint: '.vercel/output, vercel deploy --prebuilt' },
 ];
 
 const YES_NO: readonly Option<boolean>[] = [{ value: true, label: 'Yes' }, { value: false, label: 'No' }];
@@ -103,7 +105,8 @@ async function main(): Promise<void> {
   const directory = positionals[0] ?? await prompt.text('Project folder:', 'auwla-app');
   const template = choice(values.template, TEMPLATES, 'template')
     ?? await prompt.pick<Template>('What kind of app?', TEMPLATE_OPTIONS, 'fullstack');
-  const runtime = template === 'browser' ? 'node' : choice(values.runtime, RUNTIMES, 'runtime')
+  const runtimeInput = values.runtime === 'vercel' ? (manager === 'bun' ? 'vercel-bun' : 'vercel-node') : values.runtime;
+  const runtime = template === 'browser' ? 'node' : choice(runtimeInput, RUNTIMES, 'runtime')
     ?? await prompt.pick<Runtime>('Where will the server run?', RUNTIME_OPTIONS, manager === 'bun' ? 'bun' : 'node');
   const install = values.install ?? await prompt.confirm(`Install dependencies with ${manager}?`);
   const git = values.git ?? await prompt.confirm('Start a git repository?');

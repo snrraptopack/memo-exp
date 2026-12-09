@@ -38,6 +38,8 @@ export const database = define.service('database', () => {
 
 The function runs once, the first time a request needs the service. It can be
 `async`. Every handler then reads it as `context.services.database`, fully typed.
+During `auwla dev`, editing a service file reloads that service and any services
+that depend on it without restarting the dev server.
 
 The notes functions in [Server functions](./server-functions.md#read-and-write-data)
 use this service. Its array lives in one server process and resets when the

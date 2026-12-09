@@ -14,10 +14,11 @@ import { browserGlobalWarnings } from './features/browser-globals';
 import { authoredError, languageOf } from './core/parse/languages';
 import { emitDom } from './core/emit/dom';
 import { printJavaScript, printWithSourceMap } from './core/emit/print';
+import { verifyEmittedBindings } from './core/emit/verify';
 import type { SourceMap } from './core/emit/source-map';
 import type { Resolved } from './core/resolve';
 import { analyzeFrontend } from './analysis/frontend';
-import { planModules } from './core/plan';
+import { planModules, preparePlanFacts } from './core/plan';
 import type { CompileModulesOptions, CompileOptions } from './options';
 import { optimizeModules } from './optimize';
 import { linkModuleNamespaces, type EmittedModule } from './link/modules';
@@ -32,6 +33,12 @@ import { loadTwinTrees, reexportTree, routeModuleTrees, splitRouteImports, whole
 import { copy } from './core/emit/copy';
 import { relativeModule } from './core/resolve/imports';
 import { stylesheetResolver } from './core/assets/stylesheets';
+import {
+  computeExportFacts,
+  programInvariantSignature,
+  reusableModules,
+  type IncrementalCache,
+} from './project/incremental';
 
 const NO_COMPONENTS: HotModule = { definesComponents: false, accepts: false };
 
@@ -109,17 +116,18 @@ export function moduleArtifacts(
 export function compileProgram(
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
+  cache?: IncrementalCache,
 ): {
   output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved;
   routeComponents: ReadonlyMap<string, string>; routePatterns: readonly string[];
   routeLoads: ReadonlyMap<string, readonly string[]>; warnings: readonly CompileWarning[];
 } {
-  const frontend = analyzeFrontend(modules, options);
+  const frontend = analyzeFrontend(modules, options, cache?.parsed);
   try {
     const { routeComponents, routePatterns, routeLoads } = frontend;
     // The server's build renders the components, so only it warns about what a server lacks.
     const warnings = options.routedEnvironment === 'server' ? browserGlobalWarnings(frontend.resolved, frontend.graph.components) : [];
-    return { ...compileAnalyzed(frontend, options), routeComponents, routePatterns, routeLoads, warnings };
+    return { ...compileAnalyzed(frontend, modules, options, cache), routeComponents, routePatterns, routeLoads, warnings };
   } catch (error) {
     // Planning and emission locate errors in the analyzed text; a language module's author wrote other text.
     const texts = frontend.resolved.modules.map((module) => ({
@@ -131,10 +139,35 @@ export function compileProgram(
 
 function compileAnalyzed(
   { resolved, graph, routeSplits, routeModules, loadTwins }: ReturnType<typeof analyzeFrontend>,
+  modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
+  cache?: IncrementalCache,
 ): { output: Record<string, string>; maps?: Record<string, SourceMap>; resolved: Resolved } {
   const server = options.routedEnvironment === 'server';
-  const general = planCapturedValues(planModules(graph, graph.queries, graph.components, server), resolved, server);
+  const planFacts = preparePlanFacts(graph, graph.queries, graph.components, server);
+  let skip: ReadonlySet<string> | undefined;
+  let globalSignature = '';
+  let signatures: ReadonlyMap<string, string> | undefined;
+  let exportFacts: Map<string, string> | undefined;
+  if (cache !== undefined) {
+    exportFacts = computeExportFacts(resolved, graph, planFacts);
+    globalSignature = programInvariantSignature(resolved, options, planFacts.foreignProgram);
+    const decision = reusableModules(
+      cache,
+      modules,
+      resolved,
+      routeSplits,
+      routeModules,
+      loadTwins,
+      options,
+      globalSignature,
+      exportFacts,
+    );
+    skip = decision.skip.size > 0 ? decision.skip : undefined;
+    signatures = decision.signatures;
+  }
+
+  const general = planCapturedValues(planModules(graph, graph.queries, graph.components, server, skip, planFacts), resolved, server);
   const plans = optimizeModules(general, graph, options.optimize ?? true);
   const opensNamespaces = markNamespaceReads(plans, resolved);
 
@@ -175,9 +208,18 @@ function compileAnalyzed(
   printLoadTwins(linked, loadTwins);
   const output: Record<string, string> = {};
   const maps: Record<string, SourceMap> | undefined = options.sourceMaps === true ? {} : undefined;
-  const known = new Set(plans.map((plan) => plan.module.path));
+  const known = new Set(resolved.modules.map((entry) => entry.path));
   const barrels = pureBarrels(linked, known, options);
   const hot = options.hot === true ? new Map(plans.map((plan) => [plan.module.path, hotModule(plan)])) : null;
+
+  if (skip !== undefined && cache !== undefined) {
+    for (const path of skip) {
+      const entry = cache.emitted.get(path)!;
+      output[path] = entry.code;
+      if (maps !== undefined && entry.map !== undefined) maps[path] = entry.map;
+    }
+  }
+
   for (const [path, emitted] of linked) {
     lowerFetchImport(emitted.tree, emitted.module.module, options);
     markExplicitFetches(emitted.tree);
@@ -193,6 +235,9 @@ function compileAnalyzed(
       // A companion output (`./App.aw.tsx`) has no plan: it defines no components.
       addHotRuntime(emitted.tree, hot.get(path) ?? NO_COMPONENTS, options.hotRuntimePath);
     }
+    // Catch any unbound compiler-generated identifier (`_MD`, `_data`, `_read_*`, …) at build
+    // time rather than letting a miscompile fail at run time far from its source module.
+    verifyEmittedBindings(emitted.tree, module.module, path);
     if (maps === undefined) {
       output[path] = printJavaScript(emitted.tree, module.path, module.module.source);
       continue;
@@ -202,6 +247,28 @@ function compileAnalyzed(
     });
     output[path] = printed.code;
     maps[path] = printed.map;
+  }
+
+  if (cache !== undefined && signatures !== undefined && exportFacts !== undefined) {
+    cache.globalSignature = globalSignature;
+    cache.previousSources = new Map(Object.entries(modules));
+    cache.previousExportFacts = exportFacts;
+    // Evict removed modules and store freshly compiled primary outputs.
+    for (const oldPath of [...cache.emitted.keys()]) {
+      if (!known.has(oldPath)) cache.emitted.delete(oldPath);
+    }
+    for (const oldPath of [...cache.parsed.keys()]) {
+      if (!(oldPath in modules)) cache.parsed.delete(oldPath);
+    }
+    for (const path of linked.keys()) {
+      const sig = signatures.get(path);
+      if (sig === undefined) continue;
+      cache.emitted.set(path, {
+        signature: sig,
+        code: output[path]!,
+        ...(maps?.[path] === undefined ? {} : { map: maps[path] }),
+      });
+    }
   }
 
   return { output, ...(maps === undefined ? {} : { maps }), resolved };

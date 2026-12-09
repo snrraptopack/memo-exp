@@ -38,29 +38,54 @@ import { planSources, planSourceMemos } from '../../features/sources/plan';
 import { SourceQueries } from '../../features/sources/classify';
 import { planSourceFlow } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
-import { markForeignProgram } from '../../features/handlers/foreign-values';
+import { inForeignProgram, markForeignProgram } from '../../features/handlers/foreign-values';
 
 export type { ComponentPlan, ModulePlan, Site, Template, TemplateNode } from './model';
+
+/** Whole-program planning facts shared between incremental reuse checks and `planModules`. */
+export interface ProgramPlanFacts {
+  readonly foreignProgram: boolean;
+  readonly plain: ReturnType<typeof plainFunctionValues>;
+  readonly requestOwned: ReturnType<typeof planRequestOwned>;
+  readonly sharedReads: ReadonlyMap<BindingNode, SharedReadPlan>;
+  readonly holdsPrimitive: (node: BindingNode) => boolean;
+}
+
+export function preparePlanFacts(
+  graph: SemanticGraph,
+  queries: InputQueries,
+  components: ReadonlySet<Node>,
+  server = false,
+): ProgramPlanFacts {
+  // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
+  // Server-only code runs apart from the page's data, so its packages are not counted. A server
+  // build renders once and finds no change later, so nothing in it is foreign code's to watch.
+  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => server || graph.resolved.serverOnly(module));
+  const foreignProgram = graph.resolved.modules.some((entry) => inForeignProgram(entry.module));
+  const plain = plainFunctionValues(graph, components, queries);
+  const requestOwned = planRequestOwned(graph, queries);
+  const sharedReads = planSharedReads(graph, components, plain, server ? requestOwned.bindings : undefined);
+  const holdsPrimitive = primitiveConstants(graph);
+  return { foreignProgram, plain, requestOwned, sharedReads, holdsPrimitive };
+}
 
 export function planModules(
   graph: SemanticGraph,
   queries: InputQueries,
   components: ReadonlySet<Node>,
   server = false,
+  skip?: ReadonlySet<string>,
+  prepared?: ProgramPlanFacts,
 ): ModulePlan[] {
-  // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
-  // Server-only code runs apart from the page's data, so its packages are not counted. A server
-  // build renders once and finds no change later, so nothing in it is foreign code's to watch.
-  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => server || graph.resolved.serverOnly(module));
+  const { plain, requestOwned, sharedReads } = prepared ?? preparePlanFacts(graph, queries, components, server);
   const state = planLocalState(graph, components);
-  const plain = plainFunctionValues(graph, components, queries);
-  const requestOwned = planRequestOwned(graph, queries);
-  const sharedReads = planSharedReads(graph, components, plain, server ? requestOwned.bindings : undefined);
   const owners = new Set<Node | null>([...components, ...[...sharedReads.keys()].map(storageOwner)]);
   const memos = planMemos(graph, queries, owners, plain);
   const refs = planRefs(graph);
   const tracked = new Set<BindingNode>([...[...state.values()].flat(), ...sharedReads.keys()]);
-  return graph.resolved.modules.map((entry) => {
+  const planned: ModulePlan[] = [];
+  for (const entry of graph.resolved.modules) {
+    if (skip?.has(entry.path)) continue;
     // Edits in server-only code are not observed: no render follows what it changes, and without
     // planned edits its functions need no callback boundary either (`handlers/callbacks.ts`).
     const imported = graph.resolved.serverOnly(entry.module)
@@ -71,8 +96,9 @@ export function planModules(
     // Only a server build uses these (`features/state/request-dom.ts`); the browser has one user.
     // The whole program's set: an importer reaching one through a namespace reads it differently.
     const withBindings = requestOwned.bindings.size === 0 ? plan : { ...plan, requestOwned: requestOwned.bindings };
-    return requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings;
-  });
+    planned.push(requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings);
+  }
+  return planned;
 }
 
 function planModule(

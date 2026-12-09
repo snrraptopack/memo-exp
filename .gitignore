@@ -42,3 +42,4 @@ tests/dbg-out.txt
 .auwla/
 .tmp-bundle/
 .vercel
+packages/vite/docs/

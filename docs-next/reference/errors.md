@@ -691,8 +691,9 @@ export const addOrder = define.function({ async post() { … } });
 
 **Two server functions have the same name.**
 
-Browser code imports every server function by name from `#server-functions`.
-Rename one.
+Code imported from the flat `#server-functions` barrel, where two modules export
+the same function name. Import each module by path instead — for example
+`#server-functions/notes` and `#server-functions/users` — or rename one.
 
 ### AW-S013
 
@@ -738,6 +739,14 @@ live: (context, id) => [`order:${id}`],
 
 The file applies its `middleware` export to every server function in its folder
 and below.
+
+### AW-S016
+
+**No server function module matches `#server-functions/<path>`.**
+
+`#server-functions/<path>` resolves to a file inside your server functions
+folder that exports at least one `define.function(...)` (excluding `_middleware`
+files). Check the path or add a `define.function(...)` export.
 
 ```ts
 // Not like this

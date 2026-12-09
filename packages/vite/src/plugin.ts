@@ -88,6 +88,8 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
   const api: FullstackPluginApi = {
     runtime,
+    serverFolder,
+    languages,
     get serverEntry() {
       return serverEntry === undefined || config === undefined ? serverEntry : resolve(config.root, serverEntry);
     },
@@ -153,14 +155,37 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   }
 
   /**
-   * Writes the declarations the compiler made (`declarationFiles`): the types of
-   * `#server-functions`, of the app's route patterns and of each request's state and services.
+   * Writes the declarations the compiler made (`declarationFiles`): the per-module
+   * `#server-functions/*` types, legacy `#server-functions`, route patterns, and request config.
    */
   async function withDeclarations(build: ApplicationBuild): Promise<ApplicationBuild> {
-    for (const [path, text] of Object.entries(declarationFiles(build))) {
+    const files = declarationFiles(build);
+    for (const [path, text] of Object.entries(files)) {
       await writeGenerated(fileOf(path), text);
     }
+    if (build.client.ok || build.server?.ok) {
+      const keep = new Set(
+        Object.entries(files)
+          .filter(([, text]) => text !== null)
+          .map(([path]) => normalizePath(fileOf(path))),
+      );
+      await pruneFunctionDeclarations(fileOf('./.auwla/functions'), keep);
+    }
     return build;
+  }
+
+  /** Removes stale `.d.ts` files left under `.auwla/functions/` from modules deleted between runs. */
+  async function pruneFunctionDeclarations(directory: string, keep: ReadonlySet<string>): Promise<void> {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => null);
+    if (entries === null) return;
+    for (const entry of entries) {
+      const full = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await pruneFunctionDeclarations(full, keep);
+      } else if (entry.name.endsWith('.d.ts') && !keep.has(normalizePath(full))) {
+        await rm(full, { force: true });
+      }
+    }
   }
 
   /**

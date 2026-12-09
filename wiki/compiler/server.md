@@ -64,8 +64,15 @@ call each endpoint over HTTP, while the server build routes each endpoint to its
   A page isn't shared; each reader renders its own (`packages/server/tests/live-shared-reads.test.ts`).
   An invalidation or final disconnect cancels the outstanding shared check. Opaque request state, opaque arguments and a Worker's per-request platform stay
   on their own schedule.
-- `serverFunctionClient(module)` (`server/generate.ts`) is the facade: the same names, calling
-  `$fetch` (or a streaming or page source) with the parameters in the query or a JSON body.
+- `serverFunctionClient(module, dataModule, options)` (`server/generate.ts`) is the facade: the
+  same names, calling `$fetch` (or a streaming, page, or socket helper) with GET parameters in the
+  query and non-GET parameters through `serverFunctionRequest` (plain JSON when no `File`/`Blob`
+  is present, switching automatically to `FormData` + `x-aw-multipart: 1` when arguments contain
+  files or blobs, reconstructed on the server by `multipartArguments`). `createApplication`
+  generates separate `client` and `server` facades (`side: 'server'` uses
+  `createServerStreamingSource`, `createServerSocketConnection`, and `createServerPageSource`),
+  so browser SSE multiplexing, JSON-patch baselines, reconnect loops, and the WebSocket client
+  never enter server or Cloudflare Worker bundles.
 - `serverFunctionDeclarations(modules, resolve)` types the flat `#server-functions` barrel through
   type-only imports of the real handlers. Names must be unique across modules.
 

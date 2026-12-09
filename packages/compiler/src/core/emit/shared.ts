@@ -118,8 +118,11 @@ function emitSharedWrites(
 export function emitShared(
   plan: ModulePlan, names: Names, runtime: string, initial: ReadonlyMap<Node, Node> = new Map(), data?: string,
   requestOwned?: ReadonlySet<Binding>,
+  skipReceivers = false,
 ) {
-  const receivers = emitReceiverTargets(plan.receiverTargets, plan.module.module, names, runtime);
+  const receivers = skipReceivers
+    ? new Map<Node, Node>()
+    : emitReceiverTargets(plan.receiverTargets, plan.module.module, names, runtime);
   const state = emitSharedState(plan, names, runtime, new Map([...initial, ...receivers]), data, requestOwned);
   const imported = emitMutations(plan.importedMutations ?? [], new Map(), names, runtime, null, state.replacements, {
     importedValues: state.importedValues,
@@ -206,7 +209,8 @@ export function emitShared(
   replacements = emitRefs(plan.refs.filter((ref) => !owned.has(ref.binding)), runtime, replacements, true);
   return {
     replacements, imports: state.imports, importedValues: state.importedValues,
-    usesNamespaceReceiver: state.usesNamespaceReceiver,
+    // Either a namespace call or a class receiver write emits `_MD.*` calls in this module.
+    usesRuntime: state.usesNamespaceReceiver || receivers.size > 0,
     /** `_mutated_todos` for module state, which a component's edit that reports itself calls. */
     moduleNotifiers: moduleOwner?.notifiers ?? new Map<BindingNode, string>(),
     moduleBody: () => moduleOwner === undefined ? null : emitOwner(moduleOwner),

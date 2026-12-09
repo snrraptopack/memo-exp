@@ -415,6 +415,14 @@ Top-level components register a `registerRootFactory` definition, retained on a
 callable adapter passed to `mount`. Its factory calls the compiled component with
 the stable module/component root identity and a props cell.
 
+Before printing each module (`compile-program.ts`), `core/emit/verify.ts`
+(`verifyEmittedBindings`) walks the emitted AST with lexical scopes and throws a
+compiler bug error naming the module and identifier if any compiler-generated
+identifier (`_MD`, `_data`, `_read_*`, `_sourceStep*`, …) is referenced outside
+its declaring scope or without its import. `emitDom` also hoists the runtime
+import whenever `emitShared` emits receiver targets or namespace-receiver
+helpers, or when `plan.refs` or hot top-level `mountOnce` calls need it.
+
 ## Alternatives considered
 
 - **Signals** (Solid style: every value an object, reads become calls). A new

@@ -7,7 +7,7 @@
 
 import { getActiveEnvironment } from './kernel';
 import type { DocumentLike } from './environment';
-import { adoptTemplate, noteTemplate, unnumbered } from './adoption';
+import { adoptTemplateNodes, noteTemplateNodes, unnumberedDocument } from './adoption-bridge';
 
 /**
  * The compiler's description of a template's nodes:
@@ -75,12 +75,12 @@ function buildTemplate(document: DocumentLike, roots: readonly TemplateNode[], n
 export function cloneTemplate(cache: TemplateCache, namespace?: 'html' | 'svg'): Node {
   const environment = getActiveEnvironment();
   // Template nodes are not creations (`adoption.ts`), so they come from the unnumbered document.
-  const document = unnumbered(environment.document);
+  const document = unnumberedDocument(environment.document);
   const creations = environment.creations;
   const id = creations === undefined ? '' : creations.next();
   if (creations !== undefined) {
     creations.cloned = true;
-    const adopted = creations.take === undefined ? null : adoptTemplate(creations, id, cache.roots, namespace ?? 'html');
+    const adopted = creations.take === undefined ? null : adoptTemplateNodes(creations, id, cache.roots, namespace ?? 'html');
     if (adopted !== null) return adopted;
   }
   if (cache.document !== document) {
@@ -96,6 +96,6 @@ export function cloneTemplate(cache: TemplateCache, namespace?: 'html' | 'svg'):
     cache.html ??= buildTemplate(document, cache.roots, 'html');
     clone = cache.html.cloneNode(true);
   }
-  if (creations?.note !== undefined) noteTemplate(creations, id, clone, cache.roots.length);
+  if (creations?.note !== undefined) noteTemplateNodes(creations, id, clone, cache.roots.length);
   return clone;
 }

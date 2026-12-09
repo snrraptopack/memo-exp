@@ -6,10 +6,10 @@ import type { createWriteBatch } from './write-batch';
 import { reconcileList, type RowOperations } from './list-values';
 import { createRetainedListIndex, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
-import { buildInScope, reserveCreationScope, type CreationScope } from './adoption';
-import { mountPage, type MountedPage } from './content-region';
-import { isRenderablePage } from './page-content';
-import { disposeBeforeRemoving, nextStaying, removeNode, removeUnlessEnclosed } from './leave';
+import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
+import type { MountedPage } from './content-region';
+import { isRenderablePage, mountPage } from './page-bridge';
+import { disposeBeforeRemoving, nextStaying, removeNode, removeUnlessEnclosed } from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {

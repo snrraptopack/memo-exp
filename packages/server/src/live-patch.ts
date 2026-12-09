@@ -10,7 +10,6 @@ import { isPageContent } from '@auwla/runtime';
 const encoder = new TextEncoder();
 const MAX_DIFF_WORK = 50_000;
 const escape = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
-const valuePrefix = 'event: value\ndata: {"value":';
 
 /** Count UTF-8 bytes without allocating an encoded snapshot. */
 function utf8ByteLength(value: string): number {
@@ -32,6 +31,12 @@ export function encodeLiveFrame(event: string, data: unknown): Uint8Array {
   const json = JSON.stringify(data);
   if (json === undefined) throw new TypeError('Streaming values must be JSON serializable');
   return encoder.encode(`event: ${event}\ndata: ${json}\n\n`);
+}
+
+export function encodeLiveSocketMessage(event: string, data: unknown): string {
+  const json = JSON.stringify(data);
+  if (json === undefined) throw new TypeError('Streaming values must be JSON serializable');
+  return `{"event":${JSON.stringify(event)},"data":${json}}`;
 }
 
 /** Structural JSON diff: no inferred row identity, DOM keys, or database semantics. */
@@ -149,7 +154,7 @@ export class LivePatchEncoder {
 
   constructor(private readonly pageText = false) {}
 
-  encode(value: unknown, stamp: LiveStamp, sub?: string): Uint8Array {
+  encodeParts(value: unknown, stamp: LiveStamp, sub?: string): { readonly event: 'value' | 'patch'; readonly json: string } {
     // Snapshot now: services may return their own mutable arrays, objects, or Dates.
     const json = JSON.stringify(value);
     if (json === undefined) throw new TypeError('Streaming values must be JSON serializable');
@@ -158,8 +163,8 @@ export class LivePatchEncoder {
     if (!Number.isSafeInteger(seq)) throw new Error('Live patch sequence exhausted');
     // Reuse the serialized value instead of stringifying the whole baseline again.
     // Only metadata is serialized here; the full frame is built if it is selected.
-    const suffix = `,${JSON.stringify({ ...(sub===undefined?{}:{sub}), stamp, seq }).slice(1)}\n\n`;
-    let output: Uint8Array | undefined;
+    const meta = JSON.stringify({ ...(sub === undefined ? {} : { sub }), stamp, seq }).slice(1);
+    let chosen: { readonly event: 'value' | 'patch'; readonly json: string } | undefined;
     if (this.baseline !== undefined) {
       const compatiblePage = this.pageText && isPageContent(this.baseline) && isPageContent(confirmed) &&
         this.baseline.id === confirmed.id && this.baseline.binding !== undefined &&
@@ -167,17 +172,28 @@ export class LivePatchEncoder {
       const patch = difference(this.baseline, confirmed, compatiblePage);
       if (patch !== null) {
         // Even an empty patch carries its new confirmation cursor and sequence.
-        const candidate = encodeLiveFrame('patch', { base: this.sequence, seq, patch, stamp, ...(sub===undefined?{}:{sub}) });
-        // UTF-16 length is a lower bound for UTF-8 size. Small patches normally
-        // win immediately, without scanning or encoding the full JSON value.
-        const minimumSize = valuePrefix.length + json.length + suffix.length;
-        if (candidate.byteLength < minimumSize || candidate.byteLength <
-          valuePrefix.length + utf8ByteLength(json) + utf8ByteLength(suffix)) output = candidate;
+        const patchJson = JSON.stringify({ base: this.sequence, seq, patch, stamp, ...(sub === undefined ? {} : { sub }) });
+        const patchBytes = utf8ByteLength(patchJson);
+        // `{"value":` (9 bytes) + json + `,` (1 byte) + meta. UTF-16 length is a lower bound for UTF-8 bytes.
+        const fullMinBytes = 10 + json.length + meta.length;
+        if (patchBytes < fullMinBytes || patchBytes < 10 + utf8ByteLength(json) + utf8ByteLength(meta)) {
+          chosen = { event: 'patch', json: patchJson };
+        }
       }
     }
-    output ??= encoder.encode(`${valuePrefix}${json}${suffix}`);
+    chosen ??= { event: 'value', json: `{"value":${json},${meta}` };
     this.baseline = confirmed;
     this.sequence = seq;
-    return output;
+    return chosen;
+  }
+
+  encode(value: unknown, stamp: LiveStamp, sub?: string): Uint8Array {
+    const { event, json } = this.encodeParts(value, stamp, sub);
+    return encoder.encode(`event: ${event}\ndata: ${json}\n\n`);
+  }
+
+  encodeSocket(value: unknown, stamp: LiveStamp, sub?: string): string {
+    const { event, json } = this.encodeParts(value, stamp, sub);
+    return `{"event":"${event}","data":${json}}`;
   }
 }

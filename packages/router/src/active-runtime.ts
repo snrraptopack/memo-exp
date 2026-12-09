@@ -20,25 +20,10 @@
 import { createStorage } from '@auwla/runtime';
 import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
-import { enableNavigationBlockers } from './navigation-blockers';
-import { enableNavigationObservers } from './navigation-observers';
-import { enableRelativeNavigation } from './relative-navigation';
-import { enableHistoryControls } from './history-controls';
-import { enableGeneralNavigation } from './general-navigation';
-import { enableRouteSnapshots } from './snapshot-controls';
 import { trackRouteRead } from './route-reads';
 import { hasOwnRoutes } from './own-routes';
 import type {
-  ApplicationRoutePath,
-  NavigateArguments,
-  RelativeNavigateArguments,
-  RouteListener,
-  RouteNavigationBlocker,
-  RouteNavigationListener,
   RouteResolver,
-  RouteSelector,
-  RouteSelectionEquality,
-  RouteSelectionListener,
   RouteState,
 } from './types';
 
@@ -197,50 +182,6 @@ export const activeRoute: RouteState = Object.freeze({
     return followed('next');
   },
 });
-
-export function navigate<Path extends ApplicationRoutePath>(
-  pattern: Path,
-  ...arguments_: NavigateArguments<Path>
-) {
-  return enableGeneralNavigation(getActiveRouteRuntime()).navigate(pattern, ...arguments_);
-}
-
-export function navigateRelative<Path extends ApplicationRoutePath>(
-  pattern: Path,
-  ...arguments_: RelativeNavigateArguments<Path>
-) {
-  return enableRelativeNavigation(getActiveRouteRuntime()).navigateRelative(pattern, ...arguments_);
-}
-
-export function blockNavigation(blocker: RouteNavigationBlocker): () => void {
-  return enableNavigationBlockers(getActiveRouteRuntime()).blockNavigation(blocker);
-}
-
-export function subscribeNavigation(
-  listener: RouteNavigationListener,
-): () => void {
-  return enableNavigationObservers(getActiveRouteRuntime()).subscribeNavigation(listener);
-}
-
-export function back() {
-  return enableHistoryControls(getActiveRouteRuntime()).back();
-}
-
-export function forward() {
-  return enableHistoryControls(getActiveRouteRuntime()).forward();
-}
-
-export function subscribe(listener: RouteListener): () => void {
-  return enableRouteSnapshots(getActiveRouteRuntime()).subscribe(listener);
-}
-
-export function subscribeSelected<Value>(
-  selector: RouteSelector<Value>,
-  listener: RouteSelectionListener<Value>,
-  equals?: RouteSelectionEquality<Value>,
-): () => void {
-  return getActiveRouteRuntime().subscribeSelected(selector, listener, equals);
-}
 
 export function connect(): () => void {
   return getActiveRouteRuntime().connect();

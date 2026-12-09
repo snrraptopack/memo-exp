@@ -210,6 +210,37 @@ const positionalSocket = define.function({
 });
 type PositionalSocketCheck = Assert<Equal<ServerFunctionArguments<typeof positionalSocket>, [room: string]>>;
 
+const guardedSocket = define.function({
+  async websocket({ state }, room: string) {
+    if (!state.user) return error({ message: 'Forbidden' }, { status: 403 });
+    return {
+      initial: async () => ({ room, count: 0 }),
+      async message(payload: { action: 'read' } | { action: 'send'; text: string }) {
+        if (payload.action === 'read') return replyToSocket({ ok: true as const });
+        return { room, text: payload.text };
+      },
+    };
+  },
+  live: (_context, room) => ['room', room],
+});
+type GuardedSocketSession = ServerFunctionResult<typeof guardedSocket>;
+type GuardedSocketInputCheck = Assert<Equal<
+  ServerSocketInput<GuardedSocketSession>,
+  { action: 'read' } | { action: 'send'; text: string }
+>>;
+type GuardedSocketInitialCheck = Assert<Equal<
+  ServerSocketInitial<GuardedSocketSession>,
+  { room: string; count: number }
+>>;
+type GuardedSocketEventCheck = Assert<Equal<
+  ServerSocketEvent<GuardedSocketSession>,
+  { room: string; count: number } | { room: string; text: string }
+>>;
+type GuardedSocketResultCheck = Assert<Equal<
+  ServerSocketResult<GuardedSocketSession>,
+  { ok: true } | { room: string; text: string }
+>>;
+
 define.invalidate(['notes', 'one']);
 app.get('/account/:id', ({ state, platform, params }) => {
   type RouteStateCheck = Assert<Equal<typeof state, State>>;

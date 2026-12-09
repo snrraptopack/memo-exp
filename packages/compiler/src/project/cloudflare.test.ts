@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { configureCloudflareProject } from './cloudflare';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { liveHostConfig } from '../server/delivery';
+import { configureCloudflareProject, hasCloudflareWebSockets } from './cloudflare';
 
 describe('Cloudflare Build Output configuration', () => {
   it('adds the live host and connects the Worker to the client assets', () => {
@@ -50,5 +54,55 @@ describe('Cloudflare Build Output configuration', () => {
   it('reports Node incompatibility in the new config file', () => {
     expect(() => configureCloudflareProject({ worker: { name: 'notes', compatibilityFlags: ['no_nodejs_compat'] } }, undefined))
       .toThrow('cloudflare.config.ts');
+  });
+
+  it('auto-wires AUWLA_WEBSOCKETS and AuwlaWebSocketHost when the app has websocket functions', () => {
+    const { config } = configureCloudflareProject(
+      { worker: { name: 'chat' } },
+      'server.ts',
+      { webSockets: true },
+    );
+
+    expect(config.worker.env).toEqual({
+      ASSETS: { type: 'assets' },
+      AUWLA_LIVE: { type: 'durable-object', worker: 'chat', exportName: 'AuwlaLiveHost' },
+      AUWLA_WEBSOCKETS: { type: 'durable-object', worker: 'chat', exportName: 'AuwlaWebSocketHost' },
+    });
+    expect(config.worker.exports).toEqual({
+      AuwlaLiveHost: { type: 'durable-object', storage: 'sqlite' },
+      AuwlaWebSocketHost: { type: 'durable-object', storage: 'sqlite' },
+    });
+
+    const wrangler = liveHostConfig({}, { webSockets: true });
+    expect(wrangler.durable_objects?.bindings).toEqual([
+      { name: 'AUWLA_LIVE', class_name: 'AuwlaLiveHost' },
+      { name: 'AUWLA_WEBSOCKETS', class_name: 'AuwlaWebSocketHost' },
+    ]);
+    expect(wrangler.migrations).toEqual([
+      { tag: 'auwla-live-v1', new_sqlite_classes: ['AuwlaLiveHost'] },
+      { tag: 'auwla-websocket-v1', new_sqlite_classes: ['AuwlaWebSocketHost'] },
+    ]);
+  });
+
+  it('detects websocket server functions synchronously from the functions folder', () => {
+    const root = mkdtempSync(join(tmpdir(), 'auwla-cf-ws-'));
+    try {
+      const fnDir = join(root, 'server', 'functions');
+      mkdirSync(fnDir, { recursive: true });
+      writeFileSync(join(fnDir, 'notes.ts'), `
+        export const getNotes = define.function({ async get() { return []; } });
+      `);
+      expect(hasCloudflareWebSockets(root)).toBe(false);
+
+      writeFileSync(join(fnDir, 'room.ts'), `
+        export const joinRoom = define.function({
+          live: (_ctx, id: string) => ['room', id],
+          websocket(_ctx, _id: string) { return { message(input: string) { return input; } }; },
+        });
+      `);
+      expect(hasCloudflareWebSockets(root)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

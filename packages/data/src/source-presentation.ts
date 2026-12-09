@@ -16,7 +16,14 @@ import {
   registerEntity,
   unregisterSubtree,
 } from '@auwla/runtime';
-import { consumeSourceWaiting, presentSourceValue, readSourceValue, waitingSourceInputs, type SourcePresentation } from './source-readiness';
+import {
+  consumeSourceWaiting,
+  presentSourceValue,
+  readSourceValue,
+  resolvePendingPresentation,
+  waitingSourceInputs,
+  type SourcePresentation,
+} from './source-readiness';
 import { ownSourceFrame } from './source-scope';
 
 type RenderProgram = Parameters<typeof createRenderValue>[0];
@@ -147,7 +154,7 @@ function suspendedProgram(site: string): RenderProgram {
         fragment,
         site,
         () => createEntry(() => read(), 'content'),
-        policy.pending === undefined ? undefined : () => createEntry(() => policy.pending?.(), 'pending'),
+        policy.pending === undefined ? undefined : () => createEntry(() => resolvePendingPresentation(policy.pending), 'pending'),
         policy.error === undefined ? undefined : (error, retry) => createEntry(() => policy.error?.({ error, retry }), 'error'),
       );
 

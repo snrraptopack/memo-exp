@@ -48,12 +48,13 @@ export function collectComputations(
       const owner = declaringRunner(module, binding);
       for (const site of writes) {
         if (site.runner !== owner) continue;
-        const statement = bodyStatement(module, site.node, builderOwner(binding));
+        const targetOwner = builderOwner(binding);
+        const statement = bodyStatement(module, site.node, targetOwner);
         if (statement === null || ownedBy(binding, statement)) continue;
         // A return consumes a value; it is not part of building that value. A
         // statement that returns belongs to the component's selector, whose
         // guards re-run it (`conditionals-and-lists.md`, "Early returns").
-        if (cannotReplay(module, statement)) continue;
+        if (cannotReplay(module, statement, targetOwner)) continue;
         // `items.includes(x)` only reads `items`, so it does not build it.
         if (site.kind === 'call' && callOnlyReads(module, site.node)) continue;
         const certainty = site.kind === 'call' || site.kind === 'argument' ? 'possible' : 'definite';
@@ -68,8 +69,9 @@ export function collectComputations(
         const binding = site.binding;
         // A child invocation writing a parent's state does not rebuild the parent.
         if (binding.file !== module || declaringRunner(module, binding) !== owner) continue;
-        const statement = bodyStatement(module, call, builderOwner(binding));
-        if (statement === null || cannotReplay(module, statement)) continue;
+        const targetOwner = builderOwner(binding);
+        const statement = bodyStatement(module, call, targetOwner);
+        if (statement === null || cannotReplay(module, statement, targetOwner)) continue;
         if (ownedBy(binding, statement)) continue;
         const certainty = site.kind === 'call' || site.kind === 'argument' ? 'possible' : 'definite';
         addBuilder(binding, statement, certainty, siteWaits(site));
@@ -89,8 +91,9 @@ export function collectComputations(
         for (const site of [...summary.writes, ...invoked.writes]) {
           const binding = site.binding;
           if (binding.file !== module || declaringRunner(module, binding) !== owner) continue;
-          const statement = bodyStatement(module, call, builderOwner(binding));
-          if (statement === null || cannotReplay(module, statement)) continue;
+          const targetOwner = builderOwner(binding);
+          const statement = bodyStatement(module, call, targetOwner);
+          if (statement === null || cannotReplay(module, statement, targetOwner)) continue;
           if (!ownedBy(binding, statement)) addBuilder(binding, statement, 'possible', true, 'runtime');
         }
       }
@@ -199,7 +202,7 @@ export function nestedVarStatement(binding: Binding): Node | null {
  * synchronous), or jumps to a loop or label outside itself. These belong to the
  * function they are in, and mean nothing anywhere else.
  */
-export function cannotReplay(module: Module, root: Node): boolean {
+export function cannotReplay(module: Module, root: Node, owner?: Node | null): boolean {
   let found = false;
   walk(root, {
     enter(node, context) {
@@ -216,7 +219,35 @@ export function cannotReplay(module: Module, root: Node): boolean {
       }
     },
   });
-  return found;
+  return found || (owner !== undefined && readsOuterBlockLocal(module, root, owner));
+}
+
+/**
+ * Whether `root` references a lexical binding declared in a nested block strictly inside `owner`
+ * and enclosing `root`. Replaying `root` at `owner`'s top level (`_update` / `_refreshShared`)
+ * would reference that block-local binding (or its `_read_*` helper) out of scope.
+ */
+function readsOuterBlockLocal(module: Module, root: Node, owner: Node | null): boolean {
+  for (const reference of module.references) {
+    if (reference.inTypePosition || reference.binding === null) {
+      continue;
+    }
+    if (reference.node.start < root.start || reference.node.end > root.end) {
+      continue;
+    }
+
+    const scope = reference.binding.scope.node;
+    if (is.Program(scope) || is.Function(scope)) {
+      continue;
+    }
+    if (owner !== null && (scope.start <= owner.start || scope.end >= owner.end)) {
+      continue;
+    }
+    if (scope.start < root.start && scope.end >= root.end) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether a `break` or `continue` lands outside `root`, rather than on a loop inside it. */

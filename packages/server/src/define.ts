@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from '@auwla/data';
+import { inDevelopment } from './json-check';
 import {
   liveHub,
   liveRefreshMilliseconds,
@@ -10,7 +11,7 @@ import {
 
 export type { LiveRefresh } from './live';
 import type { ServerSocketSession } from './websocket/definition';
-import type { LiveBusConnection } from './live-bus';
+import { currentLivePartition, type LiveBusConnection } from './live-bus';
 import type {
   RegisteredServerServices,
   ServerContext,
@@ -145,9 +146,12 @@ type SocketDescriptor<
   TPlatform,
   TServices extends object,
   TArguments extends readonly unknown[],
-  TSession extends ServerSocketSession,
+  TSession extends ServerSocketSession | Response,
 > = {
-  readonly websocket: DefinedServerSocket<TArguments, TSession, TState, TPlatform, TServices>['handler'];
+  readonly websocket: (
+    context: ServerContext<TState, TPlatform, TServices>,
+    ...args: TArguments
+  ) => TSession | Response | Promise<TSession | Response>;
   readonly live: NonNullable<FunctionInvalidation<TState, TPlatform, TServices, TArguments>['live']>;
   readonly middleware?: readonly ServerMiddleware<TState, TPlatform, TServices>[];
   readonly updates?: never;
@@ -176,14 +180,14 @@ export interface DefineServerFunction<
   TPlatform,
   TServices extends object,
 > {
-  <TSchema extends StandardSchemaV1, TSession extends ServerSocketSession>(
+  <TSchema extends StandardSchemaV1, TSession extends ServerSocketSession | Response>(
     descriptor: SocketDescriptor<TState, TPlatform, TServices, readonly [SchemaOutput<TSchema>], TSession>
       & { readonly input: TSchema },
-  ): DefinedServerSocket<readonly [SchemaInput<TSchema>], TSession, TState, TPlatform, TServices, readonly [SchemaOutput<TSchema>]>;
-  <TArguments extends readonly unknown[], TSession extends ServerSocketSession>(
+  ): DefinedServerSocket<readonly [SchemaInput<TSchema>], Exclude<TSession, Response>, TState, TPlatform, TServices, readonly [SchemaOutput<TSchema>]>;
+  <TArguments extends readonly unknown[], TSession extends ServerSocketSession | Response>(
     descriptor: SocketDescriptor<TState, TPlatform, TServices, TArguments, TSession>
       & { readonly input?: undefined },
-  ): DefinedServerSocket<TArguments, TSession, TState, TPlatform, TServices>;
+  ): DefinedServerSocket<TArguments, Exclude<TSession, Response>, TState, TPlatform, TServices>;
   <TSchema extends StandardSchemaV1, TResult>(
     descriptor: ServerFunctionInputDescriptor<
       TState,
@@ -247,6 +251,10 @@ const SERVER_DEFINITION = Symbol('auwla.server-definition');
 
 interface ServerDefinitionRuntime {
   readonly services: Map<string, ServiceDefinition>;
+  /** Every service definition ever created by this `define` object (including before HMR reload). */
+  readonly ownedServices: WeakSet<ServiceDefinition>;
+  /** Notifies active service resolvers to drop cached instances after a dev HMR reload. */
+  readonly onServiceReplaced: Set<(name: string) => void>;
   readonly hubs: Set<LiveHub>;
   /** The buses of the apps served with this definition (`serve({ bus })`, `live-bus.ts`). */
   readonly buses: Set<LiveBusConnection>;
@@ -264,7 +272,7 @@ export interface ServerDefinition<
   };
   readonly function: DefineServerFunction<TState, TPlatform, TServices>;
   /** Invalidate a dependency and its active ancestor/descendant queries after external changes. */
-  invalidate(key: LiveKey): void;
+  invalidate(key: LiveKey, options?: { readonly partition?: string }): void;
   middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
     middleware: TMiddleware,
   ): TMiddleware;
@@ -374,7 +382,13 @@ export function createDefine<
   TPlatform = unknown,
   TServices extends object = RegisteredServerServices,
 >(): ServerDefinition<TState, TPlatform, TServices> {
-  const runtime: ServerDefinitionRuntime = { services: new Map(), hubs: new Set(), buses: new Set() };
+  const runtime: ServerDefinitionRuntime = {
+    services: new Map(),
+    ownedServices: new WeakSet(),
+    onServiceReplaced: new Set(),
+    hubs: new Set(),
+    buses: new Set(),
+  };
   const registerService = <TName extends string, TValue>(
     name: TName,
     value: (() => TValue | Promise<TValue>) | ServiceDescriptor<ServiceDependencies, TValue>,
@@ -382,7 +396,8 @@ export function createDefine<
     if (name.length === 0) {
       throw new TypeError('auwla: define.service() requires a non-empty name');
     }
-    if (runtime.services.has(name)) {
+    const replacing = runtime.services.has(name);
+    if (replacing && !inDevelopment()) {
       throw new TypeError(`auwla: service '${name}' is already defined`);
     }
     const descriptor = typeof value === 'function'
@@ -393,16 +408,21 @@ export function createDefine<
       dependencies: Object.freeze({ ...descriptor.dependencies }),
       create: descriptor.create as ServiceDefinition<TName, TValue>['create'],
     });
+    runtime.ownedServices.add(service);
     runtime.services.set(name, service);
+    if (replacing) {
+      for (const listener of runtime.onServiceReplaced) listener(name);
+    }
     return service;
   };
   return Object.freeze({
     [SERVER_DEFINITION]: runtime,
     function: createFunctionDefinition<TState, TPlatform, TServices>(),
-    invalidate(key: LiveKey) {
+    invalidate(key: LiveKey, options?: { readonly partition?: string }) {
+      const partition = options?.partition ?? currentLivePartition();
       // Readers on this instance, then the app's other instances through its bus (`live-bus.ts`).
-      for (const hub of runtime.hubs) hub.invalidate(key);
-      for (const bus of runtime.buses) bus.publish([{ key }]);
+      for (const hub of runtime.hubs) hub.invalidate(key, undefined, partition);
+      for (const bus of runtime.buses) bus.publish([{ key }], partition);
     },
     middleware<TMiddleware extends ServerMiddleware<TState, TPlatform, TServices>>(
       middleware: TMiddleware,
@@ -421,6 +441,7 @@ export function createServiceResolver<
 >(
   definition: ServerDefinition<TState, TPlatform, TServices>,
   bus?: LiveBusConnection,
+  onInvalidate?: () => void,
 ): () => Promise<Record<string, unknown>> {
   const runtime = definition[SERVER_DEFINITION];
   if (bus !== undefined) runtime.buses.add(bus);
@@ -428,31 +449,60 @@ export function createServiceResolver<
   const resolving: ServiceDefinition[] = [];
 
   const resolveService = (service: ServiceDefinition): Promise<unknown> => {
-    if (runtime.services.get(service.name) !== service) {
+    if (!runtime.ownedServices.has(service)) {
       return Promise.reject(new Error(
         `auwla: service dependency '${service.name}' must be registered on the same define object`,
       ));
     }
-    const cached = values.get(service);
+    // After a dev HMR reload, follow the latest definition registered under this name so
+    // dependents that were not themselves edited receive the hot-reloaded service instance.
+    const current = runtime.services.get(service.name);
+    if (current === undefined) {
+      return Promise.reject(new Error(
+        `auwla: service dependency '${service.name}' must be registered on the same define object`,
+      ));
+    }
+    const cached = values.get(current);
     if (cached !== undefined) return cached;
-    const cycleAt = resolving.indexOf(service);
+    const cycleAt = resolving.indexOf(current);
     if (cycleAt !== -1) {
-      const cycle = [...resolving.slice(cycleAt), service]
+      const cycle = [...resolving.slice(cycleAt), current]
         .map(item => item.name)
         .join(' -> ');
       return Promise.reject(new Error(`auwla: service dependency cycle: ${cycle}`));
     }
-    resolving.push(service);
-    const pending = Promise.all(Object.entries(service.dependencies).map(
+    resolving.push(current);
+    const pending = Promise.all(Object.entries(current.dependencies).map(
       async ([name, dependency]) => [name, await resolveService(dependency)] as const,
-    )).then(entries => service.create(Object.freeze(Object.fromEntries(entries))));
+    )).then(entries => current.create(Object.freeze(Object.fromEntries(entries))));
     resolving.pop();
-    values.set(service, pending);
-    pending.catch(() => values.delete(service));
+    values.set(current, pending);
+    pending.catch(() => values.delete(current));
     return pending;
   };
 
   let all: Promise<Record<string, unknown>> | undefined;
+  runtime.onServiceReplaced.add((replacedName) => {
+    const invalidated = new Set<string>([replacedName]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const [serviceName, definition] of runtime.services) {
+        if (invalidated.has(serviceName)) continue;
+        if (Object.values(definition.dependencies).some(dependency => invalidated.has(dependency.name))) {
+          invalidated.add(serviceName);
+          grew = true;
+        }
+      }
+    }
+    for (const cached of [...values.keys()]) {
+      if (invalidated.has(cached.name)) {
+        values.delete(cached);
+      }
+    }
+    all = undefined;
+    onInvalidate?.();
+  });
   return async () => {
     if (all === undefined) {
       all = Promise.all([...runtime.services].map(

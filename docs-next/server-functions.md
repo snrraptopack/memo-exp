@@ -45,11 +45,12 @@ export const addNote = define.function({
 });
 ```
 
-Import them in a component from `#server-functions`, and call them:
+Import them in a component from `#server-functions/notes` (matching the file's
+path under `server/functions/`), and call them:
 
 ```tsx
 import { Group } from '@auwla/data';
-import { getNotes, addNote } from '#server-functions';
+import { getNotes, addNote } from '#server-functions/notes';
 
 export function App() {
   const notes = getNotes();
@@ -227,6 +228,60 @@ export function PhotoForm() {
 The `File` provides the name, media type and contents. A request larger than
 10 MB gets a 413 response, which appears in `form.errors`. You can change the
 app-wide limit with `serve({ define, maxBodySize: '25mb' })`.
+
+### Sending files and blobs from code
+
+When an upload comes from browser code—a voice note from `MediaRecorder`, a
+pasted image, drag-and-drop, or a cropped canvas—pass the `File` or `Blob`
+directly to any `post`, `put`, `patch` or `delete` server function. It works as
+a positional parameter, inside an array, or inside an object validated by an
+`input` schema:
+
+```ts
+// server/functions/media.ts
+import { error } from '@auwla/server';
+import { define } from '../define';
+
+export const uploadVoiceNote = define.function({
+  async post({ services, state }, roomId: string, durationMs: number, clip: Blob) {
+    if (!state.user) return error({ message: 'Sign in first' }, { status: 401 });
+
+    const key = `voice/${roomId}/${crypto.randomUUID()}.webm`;
+    const url = await services.media.save(key, clip);
+    return { url, durationMs };
+  },
+  updates: (_context, roomId) => ['messages', roomId],
+});
+```
+
+```auwla
+import { uploadVoiceNote } from '#server-functions';
+
+export function VoiceNote({ roomId }: { roomId: string }) {
+  let uploading = false;
+
+  async function saveClip(blob: Blob, durationMs: number) {
+    uploading = true;
+    await uploadVoiceNote(roomId, durationMs, blob);
+    uploading = false;
+  }
+
+  return (
+    <button disabled=uploading onClick={() => saveClip(new Blob(['...'], { type: 'audio/webm' }), 1200)}>
+      uploading ? "Uploading…" : "Send voice note"
+    </button>
+  );
+}
+```
+
+When a call includes a `File` or `Blob`, Auwla automatically encodes the request
+as multipart `FormData` and restores the binary parts on the server while
+keeping numbers, booleans, arrays and nested objects typed. Calls without binary
+values continue to send plain JSON.
+
+`get` and `websocket` server functions cannot take files or blobs because their
+arguments travel in the URL. The same `maxBodySize` limit (`10mb` by default)
+applies to multipart calls.
 
 ## What the browser receives
 

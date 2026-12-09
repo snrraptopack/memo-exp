@@ -28,7 +28,8 @@ import { BodyTooLargeError } from './request-body';
 import { createTracer, requestIdOf, TRACE, type TraceHook } from './trace';
 import { CROSS_ORIGIN_CALL, fromAnotherOrigin } from './request-origin';
 import { isServerFunctionPath, missingFunctionResponse } from './missing-function';
-import { socketUpgrade } from './websocket/upgrade';
+import { resolveLivePartition, runWithLivePartition } from './live-bus';
+import { socketRoomProbe, socketUpgrade } from './websocket/upgrade';
 
 export { installServerPageFetch } from './handler-results';
 export { createServerFunctionRoutes } from './server-function-routes';
@@ -237,6 +238,10 @@ export interface ServerRouterOptions<
   readonly trustedOrigins?: ReadonlySet<string>;
   /** Live sessions open at a time, one per tab. Default 5,000. */
   readonly maxLiveSessions?: number;
+  /** Optional tenant/workspace partition derived from each incoming request. */
+  readonly livePartition?: (request: Request) => string | undefined;
+  /** Acquire/release a bus partition subscription while a live session is active. */
+  readonly acquireLivePartition?: (request: Request) => () => void;
   /** Told about every request, server function call and live read (`trace.ts`). */
   readonly onTrace?: TraceHook;
   readonly onError?: (
@@ -397,7 +402,7 @@ export function createServerRouter<
   const livePaths=new Set<string>();
   const liveSessions=createLiveSessions(path=>livePaths.has(path),(request,platform)=>dispatch(request,
     platform===undefined?{}:{platform:platform as TPlatform}),liveHeartbeatInterval,options.trustedOrigins,
-    resolveMaxLiveSessions(options.maxLiveSessions));
+    resolveMaxLiveSessions(options.maxLiveSessions),options.acquireLivePartition,options.livePartition);
 
   for (let routeIndex = 0; routeIndex < options.routes.length; routeIndex++) {
     const declared = options.routes[routeIndex]!;
@@ -570,6 +575,17 @@ export function createServerRouter<
     request: Request,
     dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
   ): Promise<Response> {
+    if (options.livePartition !== undefined) {
+      const partition = resolveLivePartition(options.livePartition(request));
+      return runWithLivePartition(partition, () => dispatchWithinPartition(request, dispatchOptions));
+    }
+    return dispatchWithinPartition(request, dispatchOptions);
+  }
+
+  async function dispatchWithinPartition(
+    request: Request,
+    dispatchOptions: ServerDispatchOptions<TLocals, TPlatform, TServices> = {},
+  ): Promise<Response> {
     if(new URL(request.url).pathname===LIVE_SESSION_PATH)return liveSessions.handle(request,dispatchOptions.platform);
     const url = new URL(request.url);
     const pathname = normalizeRoutePath(url.pathname);
@@ -578,7 +594,7 @@ export function createServerRouter<
     // Before any middleware, which may itself act for the user whose cookies came along. A read
     // is left alone: another origin's page can't see the answer unless the author's CORS lets it.
     if (selection?.route.ownPages === true &&
-      ((method !== 'GET' && method !== 'HEAD') || socketUpgrade(request) !== undefined) &&
+      ((method !== 'GET' && method !== 'HEAD') || socketUpgrade(request) !== undefined || socketRoomProbe(request) !== undefined) &&
       fromAnotherOrigin(request, options.trustedOrigins)) {
       return new Response(CROSS_ORIGIN_CALL, { status: 403 });
     }
@@ -679,7 +695,11 @@ export function createServerRouter<
       return response;
     };
     try {
-      const answer = await runMiddleware(middleware, terminal, context);
+      // A Cloudflare Worker room-probe only resolves `live()` to pick the target Durable Object;
+      // route middleware runs once inside that Durable Object so one-use tickets are never spent twice.
+      const answer = socketRoomProbe(request) !== undefined
+        ? await terminal(context)
+        : await runMiddleware(middleware, terminal, context);
       // What a server function and `$routed` work answer is this person's own.
       const response = selection?.route.ownPages === true ? withCacheControl(answer, 'private, no-store') : answer;
       return traced(method === 'HEAD' ? withoutBody(response) : response);

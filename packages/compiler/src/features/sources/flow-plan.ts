@@ -181,7 +181,10 @@ export function planSourceFlow(
     }
 
     if (!is.Identifier(declaration.id)) {
-      if (reach.guards(module, declaration.init)) {
+      // `await`/`yield` initializers run inside async callbacks or generators, not inside a
+      // synchronous source computation; rewriting `declaration.id` to an array pattern would also
+      // collide with callback `await` wrapping (`features/handlers/callbacks.ts`).
+      if (!containsSuspension(declaration.init) && reach.guards(module, declaration.init)) {
         patterns.set(declaration, inputPlan(declaration.init));
         guard(declaration.init);
       }
@@ -195,6 +198,18 @@ export function planSourceFlow(
       continue;
     }
 
+    // A retained direct source creation call (`let calls = getCalls()`) whose arguments cannot
+    // wait needs no outer `whenSourceInputs(() => [], () => retainSourceValue(...))` wrapper.
+    if (retained.has(declaration.init) && !reach.waits(module, declaration.init)) {
+      continue;
+    }
+
+    // Imperative handlers (DOM listeners, effects, forms, timers) always run outside render build
+    // scopes (`isSourceComputation() === false`), so `whenSourceInputs` there is a runtime no-op.
+    if (owner !== null && is.Function(owner) && reach.outsideRender(owner)) {
+      continue;
+    }
+
     if (owner !== null || source === null) {
       guard(declaration.init);
     }
@@ -203,7 +218,8 @@ export function planSourceFlow(
   for (const returned of findAll(module.program, 'ReturnStatement')) {
     const owner = runnerOf(module, returned);
 
-    if (owner === null || !is.Function(owner) || components.has(owner) || owner.async || owner.generator) {
+    if (owner === null || !is.Function(owner) || components.has(owner) || owner.async || owner.generator
+      || reach.outsideRender(owner)) {
       continue;
     }
 
@@ -213,13 +229,13 @@ export function planSourceFlow(
   }
 
   for (const fn of findAll(module.program, 'ArrowFunctionExpression')) {
-    if (!is.BlockStatement(fn.body) && !components.has(fn) && !fn.async) {
+    if (!is.BlockStatement(fn.body) && !components.has(fn) && !fn.async && !reach.outsideRender(fn)) {
       guard(fn.body);
     }
   }
 
   for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
-    if (components.has(fn) || !is.BlockStatement(fn.body)) {
+    if (components.has(fn) || !is.BlockStatement(fn.body) || reach.outsideRender(fn)) {
       continue;
     }
 
@@ -298,8 +314,9 @@ export function planSourceFlow(
         && is.JSXExpressionContainer(attribute.value));
     });
 
-    // The element's guard also collects waiting reported by its attributes.
-    if ((intrinsic === null || dynamicAttribute) && reach.waits(module, element.openingElement)) {
+    // The element's guard also collects waiting reported by its attributes, skipping bare
+    // identifier props forwarded raw to a component and attributes already guarded individually.
+    if ((intrinsic === null || dynamicAttribute) && openingElementWaits(module, element, intrinsic, reach, guards)) {
       const parts = intrinsic === null ? [inputPlan(element.openingElement.name)] : [];
 
       for (const attribute of element.openingElement.attributes) {
@@ -447,7 +464,8 @@ function containsSuspension(root: Node): boolean {
 
 /**
  * Inputs a guard lists. With `reach`, a value that can never wait is not one;
- * without it, every read is listed.
+ * without it, every read is listed. `boundary` is the outermost node where the
+ * guard runs: no branch test or read may reference a binding declared inside it.
  */
 function planInputs(
   module: Module,
@@ -455,6 +473,7 @@ function planInputs(
   queries: InputQueries,
   sources: SourceQueries,
   reach: SourceReach | null,
+  boundary: Node = root,
 ): SourceInputPlan {
   const branches: Node[] = [];
   const views: Node[] = [];
@@ -467,6 +486,16 @@ function planInputs(
       context.skip();
     } else if (is.ConditionalExpression(node) || is.LogicalExpression(node)
       || is.IfStatement(node) || is.SwitchStatement(node)) {
+      if (branchTestUsesBoundaryLocal(module, node, boundary)) {
+        // A branch whose test reads a binding declared inside `boundary` (such as a block-scoped
+        // `const` inside an outer `if`) cannot be pre-evaluated before `boundary` runs. Keep any
+        // nested JSX views separate and fall back to collecting in-scope reads from the branch.
+        for (const view of findAll(node, ['JSXElement', 'JSXFragment'])) {
+          views.push(view);
+        }
+        context.skip();
+        return;
+      }
       branches.push(node);
       context.skip();
     } else if (is.ForStatement(node) || is.ForOfStatement(node) || is.ForInStatement(node)
@@ -491,8 +520,8 @@ function planInputs(
     }
 
     const scope = binding.scope.node;
-    const inScope = is.Program(scope) || (root.start >= scope.start && root.end <= scope.end);
-    const declaredWithin = binding.declarations.some((node) => node.start >= root.start && node.end <= root.end);
+    const inScope = is.Program(scope) || (boundary.start >= scope.start && boundary.end <= scope.end);
+    const declaredWithin = binding.declarations.some((node) => node.start >= boundary.start && node.end <= boundary.end);
     const insideExcluded = excluded.some((node) => position.start >= node.start && position.end <= node.end);
 
     if (!inScope || declaredWithin || insideExcluded || (reach !== null && !reach.reaches(binding))) {
@@ -521,7 +550,7 @@ function planInputs(
     seen.set(binding, uses);
   }
 
-  const inputs = (part: Node): SourceInputPlan => planInputs(module, part, queries, sources, reach);
+  const inputs = (part: Node): SourceInputPlan => planInputs(module, part, queries, sources, reach, boundary);
 
   // A branch without inputs on either side selects nothing; its test stays native.
   const selections = branches.map((branch): SourceBranchInputs => {
@@ -554,11 +583,96 @@ function planInputs(
     };
   });
 
-  return { reads, branches: reach === null ? selections : selections.filter(selects) };
+  if (reach === null) {
+    return { reads, branches: selections };
+  }
+
+  // A branch whose arms have no inputs selects nothing: lift its `testInputs` directly into the
+  // enclosing input list so we skip `sourceBranchInputs`, `sourceChoice`, and the `_sourceChoices` IIFE.
+  const keptBranches: SourceBranchInputs[] = [];
+  for (const branch of selections) {
+    if (!selects(branch)) {
+      continue;
+    }
+    if (branchHasArmInputs(branch)) {
+      keptBranches.push(branch);
+      continue;
+    }
+    for (const read of branch.testInputs.reads) {
+      reads.push(read);
+    }
+    for (const lifted of branch.testInputs.branches) {
+      keptBranches.push(lifted);
+    }
+  }
+
+  return { reads, branches: keptBranches };
 }
 
 function hasInputs(plan: SourceInputPlan): boolean {
   return plan.reads.length > 0 || plan.branches.length > 0;
+}
+
+function branchHasArmInputs(branch: SourceBranchInputs): boolean {
+  if (branch.kind === 'switch') {
+    return branch.cases.some((entry) => hasInputs(entry.testInputs) || hasInputs(entry.body));
+  }
+
+  return hasInputs(branch.consequent) || hasInputs(branch.alternate);
+}
+
+function openingElementWaits(
+  module: Module,
+  element: Extract<Node, { type: 'JSXElement' }>,
+  intrinsic: string | null,
+  reach: SourceReach,
+  guards: ReadonlyMap<Expression, SourceInputPlan>,
+): boolean {
+  if (intrinsic === null && reach.waits(module, element.openingElement.name)) {
+    return true;
+  }
+
+  for (const attribute of element.openingElement.attributes) {
+    if (is.JSXSpreadAttribute(attribute)) {
+      if (reach.waits(module, attribute.argument)) {
+        return true;
+      }
+      continue;
+    }
+
+    if (!is.JSXAttribute(attribute) || !is.JSXExpressionContainer(attribute.value)
+      || is.JSXEmptyExpression(attribute.value.expression)) {
+      continue;
+    }
+
+    const name = is.JSXIdentifier(attribute.name) ? attribute.name.name : null;
+    if (name !== null && ['pending', 'error', 'suspend'].includes(name)) {
+      continue;
+    }
+
+    const expr = attribute.value.expression;
+
+    // Component props that forward a bare identifier (`<ChatInfo chat={chat} />`) pass the
+    // handle/marker through raw without unwrapping or waiting at the parent site.
+    if (intrinsic === null && name !== 'key' && is.Identifier(expr)) {
+      continue;
+    }
+
+    // On a component call (`intrinsic === null`), `createSourceComponentValue` is always emitted
+    // and consumes every prop's `WaitingSourceInputs`, so attributes already in `guards` do not
+    // need a second outer `whenSourceInputs(() => [], () => createSourceComponentValue(...))`.
+    // Intrinsic elements (`intrinsic !== null`) stay in `elements` so dynamic waiting attributes
+    // go through `createSourceComponentValue` rather than a static template setter.
+    if (intrinsic === null && guards.has(expr)) {
+      continue;
+    }
+
+    if (reach.waits(module, expr)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function selects(branch: SourceBranchInputs): boolean {
@@ -581,6 +695,53 @@ function presents(module: Module, child: Expression, reach: SourceReach, groups:
   });
 
   return suspends || reach.guards(module, child) || reach.waits(module, child);
+}
+
+function branchTestUsesBoundaryLocal(
+  module: Module,
+  branch: Extract<Node, { type: 'ConditionalExpression' | 'LogicalExpression' | 'IfStatement' | 'SwitchStatement' }>,
+  boundary: Node,
+): boolean {
+  const tests: Node[] = is.SwitchStatement(branch)
+    ? [branch.discriminant, ...branch.cases.flatMap((entry) => entry.test === null ? [] : [entry.test])]
+    : is.LogicalExpression(branch)
+      ? [branch.left]
+      : [branch.test];
+
+  return tests.some((test) => referencesBoundaryLocal(module, test, boundary));
+}
+
+/** Whether `root` reads any binding declared inside `boundary` rather than in scope at `boundary`. */
+function referencesBoundaryLocal(module: Module, root: Node, boundary: Node): boolean {
+  for (const reference of module.references) {
+    if (reference.isWrite || reference.inTypePosition || reference.binding === null) {
+      continue;
+    }
+    if (reference.node.start < root.start || reference.node.end > root.end) {
+      continue;
+    }
+
+    const binding = reference.binding;
+    const scope = binding.scope.node;
+    if (is.Program(scope)) {
+      continue;
+    }
+
+    // A binding created inside `root` itself (such as a callback parameter in the test) is valid.
+    if (scope.start >= root.start && scope.end <= root.end) {
+      continue;
+    }
+
+    const inBoundaryScope = boundary.start >= scope.start && boundary.end <= scope.end;
+    const declaredInBoundary = binding.declarations.some((node) => {
+      return node.start >= boundary.start && node.end <= boundary.end;
+    });
+    if (!inBoundaryScope || declaredInBoundary) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function endsCase(statements: readonly Node[]): boolean {

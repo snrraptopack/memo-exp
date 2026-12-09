@@ -1,16 +1,31 @@
 import { matchesSocket } from './host';
 import { createSocketRooms, MAX_MESSAGE_BYTES, type Connection, type RoomDelivery } from './room';
 import { discardPreparedSocket, prepareSocket, type PreparedSocket } from './upgrade';
+import {
+  isLiveSocketUpgrade,
+  prepareLiveSocket,
+  type LiveSocketAttach,
+  type LiveSocketController,
+} from '../live-session';
 
 type NativeServer = Bun.Server<BunSocketData>;
 type NativeSocket = Bun.ServerWebSocket<BunSocketData>;
 
-interface BunSocketData {
-  readonly listener: NativeServer;
-  readonly owner: SocketOwner;
-  prepared?: PreparedSocket;
-  connection?: Connection<NativeSocket>;
-}
+type BunSocketData =
+  | {
+    readonly kind: 'room';
+    readonly listener: NativeServer;
+    readonly owner: SocketOwner;
+    prepared?: PreparedSocket;
+    connection?: Connection<NativeSocket>;
+  }
+  | {
+    readonly kind: 'live';
+    readonly listener: NativeServer;
+    readonly owner: SocketOwner;
+    attach?: LiveSocketAttach;
+    controller?: LiveSocketController;
+  };
 
 interface SocketOwner {
   readonly rooms: ReturnType<typeof createSocketRooms<NativeSocket>>;
@@ -87,13 +102,31 @@ const websocket: Bun.WebSocketHandler<BunSocketData> = {
   closeOnBackpressureLimit: true,
   open(socket) {
     const data = socket.data;
+    data.owner.sockets.add(socket);
+    if (data.kind === 'live') {
+      const attach = data.attach!;
+      data.attach = undefined;
+      data.controller = attach({
+        send: (text) => {
+          if (socket.send(text) === 0) socket.terminate();
+        },
+        close: (code, reason) => socket.close(code, reason),
+      });
+      return;
+    }
     const prepared = data.prepared!;
     data.prepared = undefined;
-    data.owner.sockets.add(socket);
     data.connection = data.owner.rooms.open(prepared, socket, prepared.bus);
   },
   message(socket, message) {
-    const { owner, connection } = socket.data;
+    const data = socket.data;
+    if (data.kind === 'live') {
+      if (data.controller === undefined) return;
+      if (typeof message === 'string') data.controller.onMessage(message);
+      else socket.close(1003, 'Live messages must be JSON text');
+      return;
+    }
+    const { owner, connection } = data;
     if (connection === undefined) return;
 
     if (typeof message === 'string') owner.rooms.message(connection, message);
@@ -102,6 +135,19 @@ const websocket: Bun.WebSocketHandler<BunSocketData> = {
   close(socket) {
     const data = socket.data;
     data.owner.sockets.delete(socket);
+    if (data.kind === 'live') {
+      if (data.attach !== undefined) {
+        data.attach.cancel();
+        data.attach = undefined;
+      }
+      data.controller?.onClose();
+      data.controller = undefined;
+      return;
+    }
+    if (data.prepared !== undefined) {
+      void discardPreparedSocket(data.prepared);
+      data.prepared = undefined;
+    }
     if (data.connection !== undefined) {
       data.owner.rooms.close(data.connection);
       data.connection = undefined;
@@ -126,7 +172,30 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
     const dispatchOptions = isNativeServer(options) ? { platform: options } : options;
     const platform = dispatchOptions?.platform;
     const listener = dispatchOptions?.nativeSocketServer ?? (isNativeServer(platform) ? platform : undefined);
-    if (!matchesSocket(request, paths) || listener === undefined) {
+    if (listener === undefined) {
+      return dispatch(request, dispatchOptions);
+    }
+
+    if (isLiveSocketUpgrade(request)) {
+      const openingGeneration = generation;
+      let attach: Awaited<ReturnType<typeof prepareLiveSocket>> | undefined;
+      try {
+        attach = await prepareLiveSocket(request, incoming => dispatch(incoming, dispatchOptions));
+        if (openingGeneration === generation && listener.upgrade(dispatchOptions?.nativeSocketRequest ?? request, {
+          data: { kind: 'live', owner, listener, attach } satisfies BunSocketData,
+        })) {
+          return undefined;
+        }
+        attach.cancel();
+      } catch (error) {
+        attach?.cancel();
+        if (error instanceof Response) return error;
+        console.error('[auwla] Live WebSocket upgrade failed', error);
+      }
+      return new Response('Live WebSocket upgrade failed', { status: openingGeneration === generation ? 500 : 503 });
+    }
+
+    if (!matchesSocket(request, paths)) {
       return dispatch(request, dispatchOptions);
     }
 
@@ -138,7 +207,7 @@ export function attachBunSockets<T extends Application>(application: T, endpoint
       // The native listener must upgrade its own Request, even if the app saw a proxy-normalized URL.
       if (openingGeneration === generation && listener.upgrade(dispatchOptions?.nativeSocketRequest ?? request, {
         headers: upgrade.headers,
-        data: { owner, listener, prepared } satisfies BunSocketData,
+        data: { kind: 'room', owner, listener, prepared } satisfies BunSocketData,
       })) {
         return undefined;
       }

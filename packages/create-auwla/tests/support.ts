@@ -124,7 +124,7 @@ export async function expectNotesFlow(server: Server, options: { stayOpen?: numb
       await page.click('button[type="submit"]');
       for (const tab of [page, reader]) {
         await tab.waitForFunction(
-          (text: string) => [...document.querySelectorAll('li')].some(item => item.textContent === text),
+          (text: string) => [...document.querySelectorAll('li .note-text, li')].some(item => item.textContent?.trim() === text),
           { timeout: 15_000, polling: 100 }, note);
       }
       expect(await page.$eval(field, input => (input as HTMLInputElement).value)).toBe('');

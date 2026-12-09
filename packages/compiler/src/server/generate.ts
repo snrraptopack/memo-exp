@@ -22,8 +22,9 @@ export function acceptsNativeForm(fn: ServerFunctionDefinition): boolean {
 export function serverFunctionClient(
   module: ServerFunctionModule,
   dataModule = '@auwla/data',
-  options: { readonly checkArguments?: boolean; readonly base?: string } = {},
+  options: { readonly checkArguments?: boolean; readonly base?: string; readonly side?: 'client' | 'server' } = {},
 ): string {
+  const server = options.side === 'server';
   const lines = [`import { $fetch as __aw_fetch } from ${JSON.stringify(dataModule)};`];
   // Served below a path (FINALIZE P6): the browser calls the endpoints below it too
   // (`@auwla/data` `server-base.ts`). Without one, the facade is what it was.
@@ -38,22 +39,28 @@ export function serverFunctionClient(
   if (checkArguments) {
     lines.push(`import { checkServerFunctionArguments as __aw_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
+  if (module.functions.some((fn) => fn.method !== 'GET' && fn.method !== 'WEBSOCKET' && fn.parameters.length > 0)) {
+    lines.push(`import { serverFunctionRequest as __aw_request } from ${JSON.stringify(`${dataModule}/internal`)};`);
+  }
   if (module.functions.some(acceptsNativeForm)) {
     lines.push(`import { serverFormAction as __aw_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.method === 'WEBSOCKET')) {
-    lines.push(`import { createSocketConnection as __aw_socket } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    const socket = server ? 'createServerSocketConnection' : 'createSocketConnection';
+    lines.push(`import { ${socket} as __aw_socket } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.method !== 'WEBSOCKET' && (fn.live || fn.generator))) {
-    lines.push(`import { createStreamingSource as __aw_stream } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    const stream = server ? 'createServerStreamingSource' : 'createStreamingSource';
+    lines.push(`import { ${stream} as __aw_stream } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.page)) {
+    const page = server ? 'createServerPageSource' : 'createPageSource';
     lines.push(
-      `import { createPageSource as __aw_page } from ${JSON.stringify(`${dataModule}/internal`)};`,
+      `import { ${page} as __aw_page } from ${JSON.stringify(`${dataModule}/internal`)};`,
       `import { loadPageBinding as __aw_pageBinding } from 'virtual:auwla/page-bindings';`,
     );
   }
-  for (const fn of module.functions) lines.push(clientFunction(fn, checkArguments));
+  for (const fn of module.functions) lines.push(clientFunction(fn, checkArguments, server));
   return `${lines.join('\n')}\n`;
 }
 
@@ -64,34 +71,47 @@ function serverBasePath(base: string | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): string {
+function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean, server = false): string {
   const parameters = fn.parameters.map((parameter) => parameter.name).join(', ');
   const none = fn.parameters.length === 0;
   const path = JSON.stringify(fn.path);
   const method = JSON.stringify(fn.method);
-  // The statement each body starts with in development.
-  const check = checkArguments && !none ? `__aw_args(${path}, { ${parameters} }); ` : '';
+  // The statement each body starts with in development. Mutations carry `File`/`Blob` via
+  // multipart `FormData` automatically; GET and WebSocket URLs cannot carry files.
+  const allowFiles = fn.method !== 'GET' && fn.method !== 'WEBSOCKET';
+  const check = checkArguments && !none
+    ? `__aw_args(${path}, { ${parameters} }${allowFiles ? ', true' : ''}); `
+    : '';
 
   if (fn.method === 'WEBSOCKET') {
+    if (server) {
+      return `export function ${fn.exported}(${parameters}) { return __aw_socket(); }`;
+    }
     const query = fn.schemaInput
       ? `{ input: JSON.stringify(${parameters}) }`
       : `{ args: JSON.stringify({ ${parameters} }) }`;
     return `export function ${fn.exported}(${parameters}) { ${check}return __aw_socket(${path}, ${query}); }`;
   }
 
+  const mutationOptions = none
+    ? `{ method: ${method} }`
+    : fn.schemaInput
+      ? `__aw_request(${method}, ${parameters}, true)`
+      : `__aw_request(${method}, { ${parameters} })`;
+
   if (fn.page) {
     // `analyzeServerFunctions` refuses a generator returning markup, where it can say where.
     if (fn.generator) throw new CompileError(compilerBug(`the page generator ${fn.exported} passed analysis`), fn.path);
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{query:{input:JSON.stringify(${parameters})}}` : `{query:{${parameters}}}`
-      : `{method:${method}${none ? '' : fn.schemaInput ? `,body:JSON.stringify(${parameters}),headers:{'content-type':'application/json'}` : `,body:{${parameters}}`}}`;
+      : mutationOptions;
     return `export function ${fn.exported}(${parameters}) { ${check}return __aw_page(${path}, ${options}, ${fn.live ? '"live"' : 'undefined'}, __aw_pageBinding); }`;
   }
 
   if (fn.live || fn.generator) {
     const options = fn.method === 'GET'
       ? none ? '{}' : fn.schemaInput ? `{ query: { input: JSON.stringify(${parameters}) } }` : `{ query: { ${parameters} } }`
-      : `{ method: ${method}, ${none ? '' : fn.schemaInput ? `body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }` : `body: { ${parameters} }`} }`;
+      : mutationOptions;
     return `export function ${fn.exported}(${parameters}) { ${check}return __aw_stream(${path}, ${options}, ${JSON.stringify(fn.live ? 'live' : 'generator')}); }`;
   }
 
@@ -99,10 +119,7 @@ function clientFunction(fn: ServerFunctionDefinition, checkArguments: boolean): 
     const options = none ? '' : fn.schemaInput ? `, { query: { input: JSON.stringify(${parameters}) } }` : `, { query: { ${parameters} } }`;
     return `export function ${fn.exported}(${parameters}) { ${check}return __aw_fetch(${path}${options}); }`;
   }
-  const body = none ? '' : fn.schemaInput
-    ? `, body: JSON.stringify(${parameters}), headers: { 'content-type': 'application/json' }`
-    : `, body: { ${parameters} }`;
-  const request = `__aw_fetch(${path}, { method: ${method}${body} })`;
+  const request = `__aw_fetch(${path}, ${mutationOptions})`;
   // Pure, so a build still drops the functions a page never uses.
   return acceptsNativeForm(fn)
     ? `export const ${fn.exported} = /* @__PURE__ */ __aw_form((${parameters}) => ${check === '' ? request : `{ ${check}return ${request}; }`}, ${path}, __aw_fetch);`
@@ -155,8 +172,8 @@ export function serverFunctionDeclarations(
       if (owner !== undefined) {
         throw new CompileError({
           what: `Two server functions are named \`${fn.exported}\`: in '${owner}' and in '${module.moduleId}'`,
-          why: 'Browser code imports every server function by name from \'#server-functions\', so two with one name would clash there.',
-          fix: 'Rename one of them.',
+          why: 'Browser code importing from the flat \'#server-functions\' barrel would clash between two functions with the same name.',
+          fix: 'Import each module from \'#server-functions/<path>\' (for example \'#server-functions/notes\'), or rename one of them.',
           code: 'AW-S012',
         }, module.moduleId);
       }

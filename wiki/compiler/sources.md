@@ -119,6 +119,53 @@ status `idle`. Both direct and factory rebinding to null clear committed data
 without sending a request. Data regressions pin those paths, and that an
 abandoned request reports no success.
 
+Source-readiness guards (`features/sources/flow-plan.ts`, `planInputs`) track
+their outermost guard `boundary` across recursive branches so a nested branch
+whose test reads a binding declared inside `boundary` (such as a block-scoped
+`const` inside an `if`) is never pre-evaluated before its block runs. Pattern
+destructuring (`flow.patterns`) skips suspended initializers (`await`/`yield`)
+so async callbacks keep native destructuring without colliding with callback
+boundary wrapping. Indirect pending reads inside `ownedSourceEffect`
+(`packages/data/src/source-effects.ts`) catch only `sourcesNotReady` errors,
+subscribe to those sources inside the effect's computation, and wait until they
+commit. `<Group pending={...}>` accepts either a render function or a direct
+element/node (`resolvePendingPresentation`, with JSX elements wrapped lazily by
+`flow-dom.ts`).
+
+To keep emitted source-flow code compact without sacrificing soundness:
+- `flow-dom.ts` skips `memberObjects` already present in `payloadReads` so
+  member accesses never emit nested `readSourceValue(readSourceValue(x))`.
+- `reach.ts` treats unshadowed ECMAScript/Web built-ins (`Date.now()`, `new Map()`,
+  `Math.*`, `console.*`, `setTimeout`, etc.) and pure `@auwla/router` `route`
+  fields (`pathname`, `params`, `params.*`, `query`, `query.*`, `href`, `search`,
+  `hash`, `matched`, `pending`, `signal`) as non-source values and skips
+  zero-argument/primitive-only quiet built-ins and static namespace member reads
+  in `#mayWait` even when `#unknown` / `#unknownWaits` are true.
+- `flow-plan.ts` lifts `testInputs` out of branchless conditionals/logical
+  expressions (whose arms have no source inputs) instead of emitting
+  `sourceBranchInputs`, `sourceChoice`, and `_sourceChoices` IIFEs; skips
+  zero-wait `whenSourceInputs` around `retainSourceValue`; and ignores bare
+  identifier props forwarded raw to components (and already-guarded component
+  props) in `openingElementWaits`.
+- `flow-dom.ts` (`allElementAttributesGuarded`) skips wrapping
+  `createSourceComponentValue` in a redundant outer
+  `presentSourceValue(whenSourceInputs(() => [], () => ...))` when the element
+  has no tag/spread inputs and every dynamic attribute is already guarded (or a
+  literal/function/identifier), while keeping intrinsic elements in `elements`
+  so their waiting attributes still go through `createSourceComponentValue`.
+- `flow-dom.ts` (`unwrapNestedBranchTests` / `detachNestedBranchTests`) avoids
+  nesting a duplicate `whenSourceInputs` on a branch test already covered by an
+  enclosing conditional's `whenSourceInputs`, while leaving `replacements`
+  intact for `selectSourceBranch`.
+- `reach.ts` (`outsideRender`) computes the greatest fixed point of
+  non-component functions that can never run synchronously inside a render
+  source computation (DOM `on*` listeners, `ref` callbacks, lifecycle hooks,
+  `$forms` actions, unshadowed timer/microtask callbacks, `$effect` cleanup
+  returns, and helpers called exclusively by them). `flow-plan.ts` skips dead
+  `whenSourceInputs` guards and `callbackStatements` (`sourceBuilderWaiting`)
+  inside those functions while keeping `readSourceValue` unwrapping and JSX
+  guards intact.
+
 Phase 8 is built (2026-10-27). General source flow (module, helper and callback
 creation, reassignment, patterns, lazy statements and branches, builders,
 effects), `Group` policies and atomic `suspend` preparation run through the

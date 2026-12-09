@@ -154,4 +154,173 @@ describe("a suspension's inputs", () => {
     expect(inputsOf(here)).toBe('Detail, $fetch, _read_id(), current');
     expect(inputsOf(there)).toBe('Detail, _read_id()');
   });
+
+  it('keeps block-scoped locals out of enclosing source-builder branch guards', () => {
+    // A nested `if (verb)` inside `if (data.ok) { const verb = data.verb; ... }` must not emit
+    // `_read_verb()` in the outer `sourceBuilderWaiting` guard before `verb`'s block runs.
+    const code = compileModules({ './App.tsx': `
+      import { $fetch } from '@auwla/data';
+      export function App() {
+        const data = $fetch<any>('/api');
+        let label = '';
+        if (data.ok) {
+          const verb = data.verb;
+          if (verb) {
+            label = verb + '!';
+          }
+        }
+        return <p>{label}</p>;
+      }
+    ` })['./App.tsx']!;
+
+    const guards = [...code.matchAll(/sourceBuilderWaiting\([^\n]+\)/g)].map((match) => match[0]);
+    expect(guards.length).toBeGreaterThan(0);
+    for (const guard of guards) {
+      expect(guard).not.toContain('_read_verb');
+    }
+  });
+
+  it('keeps native destructuring on awaited calls inside async $forms callbacks', () => {
+    // Rewriting `const { ok, id } = await send(...)` to an array pattern collided with
+    // `emitCallbackBoundaries` wrapping the `await`, throwing `object is not iterable` at run time.
+    const code = compileModules({
+      './api.ts': 'export async function send(arg: { text: string }) { return { ok: true, id: arg.text }; }',
+      './App.tsx': `
+        import { $fetch, $forms } from '@auwla/data';
+        import { send } from './api';
+        export function App() {
+          const data = $fetch<any>('/api');
+          const form = $forms(async (draft: { text: string }) => {
+            const { ok, id } = await send({ text: draft.text });
+            return ok ? id : '';
+          });
+          return <button onClick={() => form.submit({ text: data.name })}>go</button>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    expect(code).toContain('const { ok, id } =');
+    expect(code).not.toContain('const [ok, id] =');
+  });
+
+  it('accepts a direct JSX element for <Group pending={...}> and wraps it lazily', () => {
+    const code = compileModules({ './App.tsx': `
+      import { $fetch, Group } from '@auwla/data';
+      export function App() {
+        const user = $fetch<{ name: string }>('/user');
+        return <Group pending={<div>Loading...</div>}><p>{user.name}</p></Group>;
+      }
+    ` })['./App.tsx']!;
+
+    expect(code).toContain('"pending": () => _MD.createRenderValue(');
+  });
+
+  it('avoids double readSourceValue, branchless sourceBranchInputs, and redundant source wrappers', () => {
+    const code = compileModules({
+      './Child.tsx': `
+        export function Child({ user }: { user: { name: string } }) {
+          return <span>{user.name}</span>;
+        }
+      `,
+      './App.tsx': `
+        import 'some-external-lib';
+        import { $fetch } from '@auwla/data';
+        import { Child } from './Child';
+        export function App() {
+          const user = $fetch<{ name: string; online: boolean }>('/user');
+          const startedAt = Date.now();
+          const cache = new Map();
+          const label = user.name ?? 'Guest';
+          return (
+            <section data-started={startedAt} data-size={cache.size}>
+              <p>{label}</p>
+              {user.online ? <em>live</em> : null}
+              <Child user={user} />
+            </section>
+          );
+        }
+      `,
+    })['./App.tsx']!;
+
+    // Single readSourceValue on member object, never readSourceValue(readSourceValue(user)).
+    expect(code).not.toContain('readSourceValue(_data.readSourceValue(user))');
+    // Quiet built-ins do not emit readSourceValue(Date) or whenSourceInputs around Date.now() / new Map().
+    expect(code).not.toContain('readSourceValue(Date)');
+    expect(code).toContain('let startedAt = Date.now();');
+    expect(code).toContain('const cache = new Map();');
+    // Branchless `user.name ?? 'Guest'` and `user.online ? <em>live</em> : null` lift testInputs
+    // instead of emitting sourceBranchInputs / _sourceChoices or a duplicate nested whenSourceInputs.
+    expect(code).not.toContain('sourceBranchInputs');
+    expect(code).not.toContain('() => _data.whenSourceInputs(() => [user], () => _data.readSourceValue(user).online)');
+    // Zero-wait retained source call is not wrapped in whenSourceInputs(() => [], ...).
+    expect(code).not.toContain('whenSourceInputs(() => [], () => _data.retainSourceValue');
+    // Forwarded bare-identifier prop on Child needs no outer empty whenSourceInputs around createSourceComponentValue.
+    expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue(Child');
+  });
+
+  it('skips dead readiness guards inside imperative handlers while keeping readSourceValue and render-helper guards', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const user = $fetch<{ name: string; role: string }>('/user');
+          let last = '';
+
+          function renderLabel() {
+            const label = user.name ?? 'Anon';
+            return label;
+          }
+
+          function recordClick() {
+            const summary = user.name + ':' + user.role;
+            last = summary;
+          }
+
+          $effect(() => {
+            const current = user.name;
+            console.log(current);
+          });
+
+          return (
+            <div>
+              <p>{renderLabel()} {last}</p>
+              <button onClick={() => recordClick()}>save</button>
+            </div>
+          );
+        }
+      `,
+    })['./App.tsx']!;
+
+    const renderSection = code.slice(code.indexOf('function renderLabel()'), code.indexOf('function recordClick()'));
+    const clickSection = code.slice(code.indexOf('function recordClick()'), code.indexOf('_data.ownedSourceEffect'));
+    expect(renderSection).toContain('whenSourceInputs');
+    expect(clickSection).not.toContain('whenSourceInputs');
+    expect(clickSection).not.toContain('sourceBuilderWaiting');
+    expect(clickSection).toContain('readSourceValue(user)');
+  });
+
+  it('keeps pure @auwla/router route fields native and avoids redundant outer element whenSourceInputs', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import 'some-external-lib';
+        import { $fetch } from '@auwla/data';
+        import { route } from '@auwla/router';
+        export function App() {
+          const chatId = route.params.id;
+          const path = route.pathname;
+          const user = $fetch<{ cls: string }>('/user/' + chatId);
+          return <div class={user.cls} data-path={path}>{chatId}</div>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    // Pure route fields do not emit readSourceValue(route.params) or whenSourceInputs on chatId/path.
+    expect(code).not.toContain('readSourceValue(route.params)');
+    expect(code).toContain('let chatId = route.params.id;');
+    expect(code).toContain('let path = route.pathname;');
+    // Intrinsic element with waiting dynamic attribute still uses createSourceComponentValue,
+    // without an outer empty whenSourceInputs(() => [], () => createSourceComponentValue(...)).
+    expect(code).toContain('_data.createSourceComponentValue("div"');
+    expect(code).not.toContain('whenSourceInputs(() => [], () => _data.createSourceComponentValue("div"');
+  });
 });

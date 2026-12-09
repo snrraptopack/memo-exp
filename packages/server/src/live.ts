@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { encodeLiveFrame as frame, LivePatchEncoder } from './live-patch';
 import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from '@auwla/data/internal';
 import { isServerPageUpdates, type ServerPageUpdates } from './page-definition';
@@ -96,6 +97,29 @@ export function liveErrorFields(error: unknown): Record<string, unknown> {
   };
 }
 
+/** Internal sentinel prefix separating tenant/workspace partitions inside a shared `LiveHub`. */
+export const LIVE_PARTITION_SENTINEL = '__aw_p';
+
+/**
+ * Active Durable Object host name (e.g. `p:acme:0` vs `p:acme:1`) on Cloudflare Workers.
+ * Multiple sharded DO instances can share one Worker isolate and `LiveHub`, so each DO's
+ * `publish()` only wakes listeners registered in that same DO's I/O context.
+ */
+const activeLiveHost = new AsyncLocalStorage<string | undefined>();
+
+export function runWithLiveHost<T>(host: string | undefined, work: () => T): T {
+  return activeLiveHost.getStore() === host ? work() : activeLiveHost.run(host, work);
+}
+
+export function currentLiveHost(): string | undefined {
+  return activeLiveHost.getStore();
+}
+
+/** Scope a live key to a partition when set, keeping unpartitioned keys untouched. */
+export function scopedLiveKey(key: LiveKey, partition: string | undefined): LiveKey {
+  return partition === undefined ? key : [LIVE_PARTITION_SENTINEL, partition, ...key];
+}
+
 /** A live key as text, checked: a nonempty array of finite JSON primitives. */
 export function liveKeyText(key: LiveKey): string {
   if (!Array.isArray(key) || key.length === 0 || key.some(part =>
@@ -113,8 +137,12 @@ export class LiveHub {
   readonly epoch = crypto.randomUUID();
   private readonly revisions = new Map<string, number>();
   private readonly listeners = new Map<string, Set<() => void>>();
+  /** DO host identity for each listener on Cloudflare Workers so sharded DOs stay I/O-isolated. */
+  private readonly listenerHosts = new WeakMap<() => void, string>();
   /** Active query keys below each structural prefix; unrelated families are never scanned. */
   private readonly descendants = new Map<string, Set<string>>();
+  /** Active partitions with at least one subscribed key, for global invalidations without a partition. */
+  private readonly partitions = new Map<string, number>();
   /**
    * For each read, the latest revision of each other instance whose change it has taken in, by that
    * instance's epoch (`live-bus.ts`). A page that changed data through another instance confirms its
@@ -125,6 +153,7 @@ export class LiveHub {
   /** Set when the app has a bus: stamps then say which other instances' changes a read includes. */
   sharesChanges = false;
   onActivity: ((active: boolean) => void) | undefined;
+  onPartitionActivity: ((partition: string, active: boolean) => void) | undefined;
 
   key(key: LiveKey): string {
     return liveKeyText(key);
@@ -140,12 +169,28 @@ export class LiveHub {
     return prefixes;
   }
   /** `from`: the stamp another instance gave this change, when it came over the bus. */
-  invalidate(input: LiveKey, from?: { readonly epoch: string; readonly revision: number }): LiveStamp {
-    const key = this.key(input);
+  invalidate(
+    input: LiveKey,
+    from?: { readonly epoch: string; readonly revision: number },
+    partition?: string,
+  ): LiveStamp {
+    const scoped = scopedLiveKey(input, partition);
+    const key = this.key(scoped);
     const revision = ++this.revision;
-    const affected = new Set(this.descendants.get(key));
-    for (const prefix of this.prefixes(input)) {
-      if (this.listeners.has(prefix)) affected.add(prefix);
+    const affected = new Set<string>();
+    const collect = (target: LiveKey, targetText: string) => {
+      for (const descendant of this.descendants.get(targetText) ?? []) affected.add(descendant);
+      for (const prefix of this.prefixes(target)) {
+        if (this.listeners.has(prefix)) affected.add(prefix);
+      }
+    };
+    collect(scoped, key);
+    // A global invalidation (no partition) also reaches every active partition on this hub.
+    if (partition === undefined && input[0] !== LIVE_PARTITION_SENTINEL && this.partitions.size > 0) {
+      for (const activePartition of this.partitions.keys()) {
+        const partitioned = scopedLiveKey(input, activePartition);
+        collect(partitioned, this.key(partitioned));
+      }
     }
     // Advance every affected query before waking any of them. One mutation
     // cursor covers its ancestors and descendants without an expanding header.
@@ -158,8 +203,13 @@ export class LiveHub {
       // An empty match can be legitimate: no query may be mounted yet.
       reason: affected.size === 0 ? 'no-active-match' : 'matched',
     });
+    const activeHost = currentLiveHost();
     for (const query of affected) {
-      for (const listener of [...this.listeners.get(query) ?? []]) listener();
+      for (const listener of [...this.listeners.get(query) ?? []]) {
+        const listenerHost = this.listenerHosts.get(listener);
+        if (activeHost !== undefined && listenerHost !== undefined && listenerHost !== activeHost) continue;
+        listener();
+      }
     }
     return { epoch: this.epoch, key, revision };
   }
@@ -173,12 +223,19 @@ export class LiveHub {
     if (covered.size > MAX_COVERED_INSTANCES) covered.delete(covered.keys().next().value!);
   }
   subscribe(key: string, listener: () => void): () => void {
-    const prefixes = this.prefixes(JSON.parse(key) as LiveKey);
+    const parsed = JSON.parse(key) as LiveKey;
+    const prefixes = this.prefixes(parsed);
+    const keyPartition = parsed[0] === LIVE_PARTITION_SENTINEL && typeof parsed[1] === 'string' ? parsed[1] : undefined;
     let listeners = this.listeners.get(key);
     if (listeners === undefined) {
       const activate = this.listeners.size === 0;
       this.listeners.set(key, listeners = new Set());
       this.revisions.set(key, this.revision);
+      if (keyPartition !== undefined) {
+        const previous = this.partitions.get(keyPartition) ?? 0;
+        this.partitions.set(keyPartition, previous + 1);
+        if (previous === 0) this.onPartitionActivity?.(keyPartition, true);
+      }
       for (const prefix of prefixes) {
         let queries = this.descendants.get(prefix);
         if (queries === undefined) this.descendants.set(prefix, queries = new Set());
@@ -187,6 +244,8 @@ export class LiveHub {
       if (activate) this.onActivity?.(true);
     }
     listeners.add(listener);
+    const host = currentLiveHost();
+    if (host !== undefined) this.listenerHosts.set(listener, host);
     if (liveDiagnosticsEnabled()) reportLiveDiagnostic('subscribe', { key, subscribers: listeners.size, epoch: this.epoch });
     let subscribed = true;
     return () => {
@@ -196,6 +255,15 @@ export class LiveHub {
       if (liveDiagnosticsEnabled()) reportLiveDiagnostic('unsubscribe', { key, subscribers: listeners!.size, epoch: this.epoch });
       if (listeners!.size === 0) {
         this.listeners.delete(key); this.revisions.delete(key); this.covers.delete(key);
+        if (keyPartition !== undefined) {
+          const remaining = (this.partitions.get(keyPartition) ?? 1) - 1;
+          if (remaining <= 0) {
+            this.partitions.delete(keyPartition);
+            this.onPartitionActivity?.(keyPartition, false);
+          } else {
+            this.partitions.set(keyPartition, remaining);
+          }
+        }
         for (const prefix of prefixes) {
           const queries = this.descendants.get(prefix)!;
           queries.delete(key);

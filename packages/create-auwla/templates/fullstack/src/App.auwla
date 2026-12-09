@@ -1,11 +1,12 @@
 // The app. The server renders it first, so the page arrives with its notes, and the browser then
-// takes it over. Server functions come from `#server-functions` and are called like functions.
-import { addNote, getNotes } from '#server-functions';
+// takes it over. Server functions come from `#server-functions/<path>` and are called like functions.
+import { addNote, deleteNote, getNotes, toggleNote } from '#server-functions/notes';
 
 export function App() {
-  // A live read: when `addNote` succeeds, every page showing the notes gets the new list.
+  // A live read: when any mutation succeeds, every tab showing the notes updates automatically.
   const notes = getNotes();
   let text = '';
+  const remaining = notes.filter((note) => !note.done).length;
 
   const form = $forms(async () => {
     const note = await addNote(text);
@@ -18,28 +19,62 @@ export function App() {
   }
 
   return (
-    <main class="page">
-      <h1>"Notes"</h1>
-      <p>"This page was rendered on the server. Open it in two tabs: a note added in one appears in both."</p>
+    <main class="shell">
+      <section class="card">
+        <header class="header">
+          <div>
+            <h1>"auwla-app"</h1>
+            <p class="subtitle">
+              "This page was rendered on the server. Open it in two tabs: a note added, toggled, or removed in one updates both."
+            </p>
+          </div>
+          <span class="badge">"{remaining} open"</span>
+        </header>
 
-      <form class="add" onSubmit=(form.submit)>
-        <input aria-label="New note" placeholder="Write a note" maxlength={200} value={text} onInput=updateText />
-        <button type="submit" disabled=(form.pending)>form.pending ? "Adding…" : "Add"</button>
-      </form>
+        <form class="composer" onSubmit=(form.submit)>
+          <input
+            aria-label="New note"
+            placeholder="Write a note…"
+            maxlength={200}
+            value={text}
+            onInput=updateText
+          />
+          <button class="primary" type="submit" disabled=(form.pending)>
+            form.pending ? "Adding…" : "Add"
+          </button>
+        </form>
 
-      for (const error of form.errors) {
-        <p class="error" role="alert">error.message</p>
-      }
+        for (const error of form.errors) {
+          <p class="error" role="alert">error.message</p>
+        }
 
-      if (notes.length === 0) {
-        <p>"No notes yet."</p>
-      } else {
-        <ul>
-          for (const note of notes) {
-            <li key={note.id}>note.text</li>
-          }
-        </ul>
-      }
+        if (notes.length === 0) {
+          <p class="empty">"No notes yet."</p>
+        } else {
+          <ul class="list">
+            for (const note of notes) {
+              <li key={note.id} class={note.done ? 'row done' : 'row'}>
+                <label class="row-check">
+                  <input
+                    type="checkbox"
+                    checked={note.done}
+                    onChange=(() => void toggleNote(note.id))
+                  />
+                  <span class="note-text">note.text</span>
+                </label>
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label="Delete note"
+                  onClick=(() => void deleteNote(note.id))
+                >
+                  "×"
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
     </main>
   );
 }
@@ -47,18 +82,46 @@ export function App() {
 <style global>
   :root {
     color-scheme: light dark;
-    font-family: system-ui, sans-serif;
-    line-height: 1.5;
+    --bg: #f6f6f3;
+    --surface: #ffffff;
+    --surface-muted: #f0f0ec;
+    --border: rgba(15, 23, 42, 0.1);
+    --text: #141413;
+    --muted: #5c5c56;
+    --accent: #18181b;
+    --accent-fg: #ffffff;
+    --danger: #dc2626;
+    --ring: rgba(24, 24, 27, 0.2);
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
   }
 
-  body { margin: 0; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e0e10;
+      --surface: #16161a;
+      --surface-muted: #1f1f24;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #fafafa;
+      --accent-fg: #09090b;
+      --danger: #f87171;
+      --ring: rgba(250, 250, 250, 0.24);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
 
   button, input {
     font: inherit;
-    padding: 6px 12px;
-    border: 1px solid currentColor;
-    border-radius: 8px;
-    background: transparent;
     color: inherit;
   }
 
@@ -67,18 +130,165 @@ export function App() {
 
 // This file's own styles: they select only the markup written in this file.
 <style>
-  .page {
-    max-width: 36rem;
-    margin: 0 auto;
-    padding: 48px 16px;
+  .shell {
+    min-height: 100svh;
+    display: grid;
+    place-items: start center;
+    padding: 56px 16px;
   }
 
-  .add {
+  .card {
+    width: 100%;
+    max-width: 36rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 28px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.05);
+  }
+
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(2rem, 1.65rem + 1.5vw, 2.75rem);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+
+  .subtitle {
+    margin: 0;
+    max-width: 46ch;
+    font-size: 0.95rem;
+    color: var(--muted);
+  }
+
+  .badge {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+  }
+
+  .composer {
     display: flex;
     gap: 8px;
+    margin-bottom: 12px;
 
-    input { flex: 1; }
+    input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      outline: none;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--ring);
+    }
   }
 
-  .error { color: #d33; }
+  .primary {
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    transition: opacity 120ms ease;
+  }
+
+  .primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .error {
+    margin: 0 0 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+
+  .empty {
+    margin: 24px 0 8px;
+    text-align: center;
+    font-size: 0.92rem;
+    color: var(--muted);
+  }
+
+  .list {
+    list-style: none;
+    margin: 14px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .row-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    cursor: pointer;
+
+    input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+  }
+
+  .row.done .note-text {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+
+  .remove {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+  }
+
+  .remove:hover {
+    background: var(--surface-muted);
+    color: var(--danger);
+  }
 </style>

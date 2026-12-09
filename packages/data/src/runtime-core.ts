@@ -55,7 +55,7 @@ export function fetchRestorationForRuntime(runtime: CoreDataRuntime): FetchResto
 export function createCoreDataRuntime(
   options: DataRuntimeOptions = {},
 ): CoreDataRuntime {
-  const environment = createFetchEnvironment(options.fetch, options.baseURL);
+  const environment = createFetchEnvironment(options.fetch, options.baseURL, options.webSocket);
   const store = new FetchStore(environment);
 
   const fetchResource = (<T>(
