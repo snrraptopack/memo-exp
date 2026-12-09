@@ -1,13 +1,96 @@
-# View transitions
+# Transitions and animations
 
-`<Transition>` gives a region a name to use in your CSS. Auwla schedules the DOM
-change inside the browser's view transition. You choose how the old and new
-views move, fade, and overlap.
+Auwla gives you two built-in animation primitives—**view transitions**
+(`<Transition>` and `createTransition()`) for region and route swaps, and
+**exit animations** (`leave`) for individual elements leaving the DOM—on top of
+ordinary CSS transitions and `@starting-style`.
 
-## Animate navigation
+## Choosing the right tool
+
+Pick **one** mechanism per interaction rather than stacking them on the same
+elements:
+
+| Interaction | Use | Why |
+| --- | --- | --- |
+| Route navigation (`/` → `/docs/...`) | `<Transition name="page" change=…>` | Runs automatically after `$routed` data settles. |
+| Switching tabs, panels, or filtering a card grid | `<Transition>` + `createTransition({ names })` | Cross-fades the whole region cleanly without leaving old cards occupying grid cells. |
+| Modals, drawers, toasts, or deleting a list item | `leave="closing"` or `leave=fadeOut` | Animates the element out in place with no browser top-layer snapshot and no sticky-header z-index issues. |
+| Hover, focus, or property changes on a mounted element | Plain CSS `transition` / `@starting-style` | Zero JS overhead. |
+
+## Animating an element as it leaves (`leave`)
+
+An element can animate as it appears with plain CSS (`@starting-style` or a
+keyframe animation). When an `if` branch closes or a `for` row is removed,
+though, the element is normally removed immediately before an exit animation can
+run. Put `leave` on the root element of that branch or row to keep it in place
+until its exit animation finishes.
+
+With a CSS class, Auwla adds the class as the element leaves and removes the
+element once the animations and transitions started by that class end:
+
+```auwla
+if (drawerOpen) {
+  <aside class="drawer" leave="closing">
+    <p>"Store chat"</p>
+  </aside>
+}
+
+<style>
+  .closing {
+    animation: drawer-out 180ms ease forwards;
+  }
+
+  @keyframes drawer-out {
+    to {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
+</style>
+```
+
+With a function, the element stays until the returned Promise settles (for
+example with the Web Animations API `element.animate(...).finished` or an
+animation library):
+
+```auwla
+function fadeOut(element: Element) {
+  return element.animate({ opacity: [1, 0] }, 200).finished;
+}
+
+export function Notes({ notes }: { notes: Note[] }) {
+  return (
+    <ul>
+      for (const note of notes) {
+        <li key={note.id} leave=fadeOut>note.text</li>
+      }
+    </ul>
+  );
+}
+```
+
+While an element is leaving:
+
+- It is marked `inert`, so it cannot be clicked or focused.
+- Effects and cleanups inside it have already run, and sibling rows or alternate
+  `if` branches update immediately.
+- Already-running or infinite animations inside it (such as a spinner) are not
+  waited for, and a 5-second safety limit ensures a broken animation cannot stick
+  on screen.
+- If the class starts no animation (for example under
+  `prefers-reduced-motion: reduce`), the element is removed immediately.
+
+See also [Conditionals and lists](./conditionals-and-lists.md#animating-an-element-as-it-leaves).
+
+## Route view transitions (`<Transition>`)
+
+`<Transition>` gives a region a `view-transition-name` only while a transition
+runs and clears it afterward. Auwla schedules the DOM change inside the
+browser's `document.startViewTransition()`. You choose how the old and new views
+move, fade, and overlap in CSS.
 
 Wrap your route content in `<Transition>` and give it a `change` function.
-Mounting the wrapper makes it available to the router.
+Mounting the wrapper makes it available to the router:
 
 ```auwla
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
@@ -37,6 +120,10 @@ export function App() {
     view-transition-name: none;
   }
 
+  ::view-transition {
+    pointer-events: none;
+  }
+
   ::view-transition-group(page) {
     animation-duration: 180ms;
   }
@@ -64,26 +151,27 @@ export function App() {
 </style>
 ```
 
-`name` identifies the captured region in CSS. Use a unique name for each
-region you capture at the same time. `<Transition>` renders a `div`, and accepts
-`id` and `class` for layout and styling. The example sets the root's capture
-name to `none` so the navigation outside the named region stays visible in
-the live document.
+`name` identifies the captured region in CSS. Use a unique name for each region
+you capture at the same time. `<Transition>` renders a `div`, and accepts `id`
+and `class` for layout and styling. Setting `:root { view-transition-name: none; }`
+keeps navigation outside the named region visible in the live document, and
+`::view-transition { pointer-events: none; }` keeps links clickable while an
+animation is finishing.
 
-`change` is a function that receives the old and the new route location in
-turn. Auwla animates the region when the two return values differ. Return a
-pathname to animate page changes, or include `search` if a query string change
-should animate too. Here, a jump to a heading keeps the same pathname.
+`change` receives the old and new route location in turn. Auwla animates the
+region when the two return values differ. Return `location.pathname` to animate
+page changes, or include `location.search` if query string changes should
+animate too.
 
-The router prepares `$routed` data before starting the transition. The
-existing [navigation loading state](./routing.md#showing-that-a-page-is-loading)
+The router prepares `$routed` data before starting the transition. The existing
+[navigation loading state](./routing.md#showing-that-a-page-is-loading)
 continues to describe that wait. Browsers that lack the API and people who
 prefer reduced motion see the normal route update.
 
 ## Give a layout its own animation
 
 Wrap the part of the layout that changes. Have its `change` function return
-`undefined` outside the URLs it covers.
+`undefined` outside the URLs it covers:
 
 ```auwla
 function docsPage(location: TransitionLocation) {
@@ -98,9 +186,9 @@ function docsPage(location: TransitionLocation) {
 </Transition>
 ```
 
-The innermost eligible region handles the navigation. A transition between
-two docs pages uses `docs-article`. A transition from the docs to the home
-page uses the app-wide `page` region. Give each name its own CSS.
+The innermost eligible region handles the navigation. A transition between two
+docs pages uses `docs-article`. A transition from the docs to the home page uses
+the app-wide `page` region. Give each name its own CSS.
 
 ## Shared-element transitions and pointer events
 
@@ -138,67 +226,75 @@ for (const page of group.pages) {
 </style>
 ```
 
-Adding `::view-transition { pointer-events: none; }` prevents the view
-transition overlay from blocking clicks while an animation is still finishing.
 To coordinate scroll position with a route transition (such as opening the
 incoming capture at the top and smoothly restoring its saved offset after the
 animation), pair `<Transition>` with a
 [`ScrollRestoration` policy](./routing.md#open-at-the-top-then-return-to-the-saved-position).
-For animating individual elements as they are removed from `if` blocks or `for`
-lists without a view transition, see
-[`leave` animations](./conditionals-and-lists.md#animating-an-element-as-it-leaves).
 
-## Animate a local change
+## Animate a local change (`createTransition`)
 
-Use `createTransition()` to place an explicit update inside a view transition.
-Choose the names you want to capture with `names`, or leave it out to capture
-all mounted `<Transition>` regions. The example captures a notice when it
-appears or leaves.
+Use `createTransition()` to place an explicit state update—such as switching
+category tabs or filtering a grid—inside a view transition. Pass `names` so only
+that region is captured (omitting `names` captures all mounted `<Transition>`
+regions):
 
 ```auwla
 import { createTransition, Transition } from '@auwla/runtime/transition';
 
-export function SaveNotice() {
-  let shown = false;
-  const transition = createTransition({ names: ['saved-notice'] });
+export function Catalog({ items }: { items: Item[] }) {
+  let category = 'All';
+  const gridTransition = createTransition({ names: ['catalog-grid'] });
 
-  function toggle() {
-    void transition.run(() => {
-      shown = !shown;
+  const visible = items.filter((item) => category === 'All' || item.category === category);
+
+  function selectCategory(next: string) {
+    if (next === category) return;
+    void gridTransition.run(() => {
+      category = next;
     });
   }
 
   return (
     <section>
-      <button onClick=toggle>"Toggle notice"</button>
-      if (shown) {
-        <Transition name="saved-notice">
-          <p>"Saved"</p>
-        </Transition>
-      }
+      <div class="tabs">
+        <button type="button" onClick=(() => selectCategory('All'))>"All"</button>
+        <button type="button" onClick=(() => selectCategory('Ceramics'))>"Ceramics"</button>
+      </div>
+      <Transition name="catalog-grid">
+        <div class="grid">
+          for (const item of visible) {
+            <article key={item.id}>item.name</article>
+          }
+        </div>
+      </Transition>
     </section>
   );
 }
-
-<style global>
-  ::view-transition-new(saved-notice) {
-    animation: notice-in 160ms ease-out both;
-  }
-
-  ::view-transition-old(saved-notice) {
-    animation: notice-in 120ms ease-in reverse both;
-  }
-
-  @keyframes notice-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-  }
-</style>
 ```
 
-`run` takes a synchronous update and returns a promise that settles when the
-DOM update runs. The browser can keep animating the capture afterward. A notice
-that's appearing has only a new capture, and a notice that's leaving has only
-an old one. The component and its effects follow their usual lifetime.
+`run` takes a synchronous update and returns a promise that settles when the DOM
+update runs. The browser can keep animating the capture afterward. A region
+that's appearing has only a new capture, and a region that's leaving has only an
+old one. The component and its effects follow their usual lifetime.
+
+## Common pitfalls with view transitions
+
+1. **Permanent inline `view-transition-name` vs sticky navbars.** The browser's
+   `::view-transition` layer renders in the **top layer**, above `position: sticky`
+   and above any `z-index`. If a hero banner or every card in a page has a
+   permanent `style="view-transition-name: ..."`, *any* `createTransition()` on
+   that page (even a filter click while scrolled down) pulls that scrolled-past
+   banner into the top layer **in front of your sticky navbar** for the duration
+   of the animation. Avoid permanent inline `view-transition-name` on elements
+   that scroll behind sticky bars; if a sticky header must stay on top during a
+   transition, give the header its own `view-transition-name` with a higher
+   `::view-transition-group(header) { z-index: 10; }`.
+2. **Changing list keys on filter switches.** Always key `for` rows by their
+   stable data ID (`key={item.id}`), never by `key="{filter}-{item.id}"`.
+   Changing the key destroys and recreates every DOM node and `<img>`, causing
+   visible image flicker during transitions.
+3. **CSS entrance animations inside `<Transition>`.** Do not combine
+   `opacity: 0` or staggered `animation-delay` CSS entrance animations on cards
+   inside a `<Transition>` region. The view transition captures the new snapshot
+   while cards are still invisible waiting for their delay, producing a
+   double-flash. Let `<Transition>` own the entrance fade instead.

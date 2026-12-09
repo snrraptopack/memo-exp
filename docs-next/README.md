@@ -85,7 +85,7 @@ Add styles to the components and bring in the images and fonts they use.
 Give the interface pages and URLs. Load and submit data from those pages.
 
 - [Routing](./routing.md)
-- [View transitions](./view-transitions.md)
+- [Transitions and animations](./view-transitions.md)
 - [Data](./data.md)
 
 ### Run an Auwla server

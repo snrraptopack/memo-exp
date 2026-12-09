@@ -105,6 +105,9 @@ element inside it leaves together with it. If the class starts no animation, for
 example because your CSS turns animations off for people who ask for reduced
 motion, the element is removed at once.
 
+For animating route changes, tabs, or whole grids—and choosing between `leave`
+and `<Transition>`—see [Transitions and animations](./view-transitions.md).
+
 ## Returning early
 
 A component can return different markup depending on its props or state, the

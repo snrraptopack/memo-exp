@@ -24,7 +24,7 @@ Important for code generation:
 - [Styling](styling.md): CSS files, scoped `<style>` blocks, responsive values, global styles.
 - [Images, fonts and site files](assets.md): imported assets, `public/`, `robots.txt`, sitemaps, link previews.
 - [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, `ScrollRestoration` policies and transitions.
-- [View transitions](view-transitions.md): `<Transition>`, `createTransition()`, shared-element `view-transition-name`, and coordinating transitions with scroll restoration.
+- [Transitions and animations](view-transitions.md): `<Transition>`, `createTransition()`, `leave` exit animations, shared-element `view-transition-name`, sticky headers, and when to use each.
 - [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
 - [Server](server.md): set up the server entry, server folder, and SSR outlet.
 - [Server functions](server-functions.md): reads and mutations, arguments, schema input, forms, errors, and `after`.
