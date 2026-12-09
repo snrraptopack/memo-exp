@@ -47,6 +47,45 @@ import type {
   ServerSocketRouteDefinition,
 } from './http-router';
 
+const SAFE_CONTEXT_PROPS = new Set(['url', 'params', 'request', 'platform', 'services', 'requestId']);
+
+/**
+ * Checks whether a WebSocket `live(context, ...args)` selector is statically independent of
+ * middleware-populated `context.state`. Evaluated once per route so canonical room names and
+ * aliases on the same endpoint always follow the exact same Cloudflare Durable Object routing rule.
+ */
+function isStaticallyStateFreeLiveSelector(fn: (...args: never[]) => unknown): boolean {
+  const raw = Function.prototype.toString.call(fn).trim();
+  if (raw.includes('[native code]')) return false;
+  // Strip comments so a comment mentioning the context param doesn't affect classification.
+  const source = raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  const header = /^(?:async\s+)?(?:function(?:\s+[A-Za-z_$][\w$]*)?\s*\(([^)]*)\)|(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>|(?:[A-Za-z_$][\w$]*)\s*\(([^)]*)\))/.exec(source);
+  if (header === null) return false;
+
+  const singleParam = header[3];
+  const paramList = singleParam ?? header[1] ?? header[2] ?? header[4] ?? '';
+  const body = source.slice(header[0].length);
+  if (/\barguments\b/.test(body)) return false;
+
+  const trimmedParams = paramList.trim();
+  if (trimmedParams === '') return true;
+  const firstParam = trimmedParams.split(',')[0]!.trim().replace(/=[\s\S]*$/, '').trim();
+  // Destructured or rest first parameter (e.g. `({ state })` or `...args`) may read `context.state`.
+  if (!/^[A-Za-z_$][\w$]*$/.test(firstParam)) return false;
+
+  const escaped = firstParam.replaceAll('$', '\\$');
+  const usage = new RegExp(`(^|[^.\\w$])${escaped}(?![\\w$])`, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = usage.exec(body)) !== null) {
+    const after = body.slice(match.index + match[0].length);
+    const propMatch = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(after);
+    if (propMatch === null || !SAFE_CONTEXT_PROPS.has(propMatch[1]!)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Convert discovered named HTTP functions into ordinary router definitions. */
 export function createServerFunctionRoutes<
   TLocals extends object = RegisteredServerState,
@@ -81,6 +120,7 @@ export function createServerFunctionRoutes<
       throw new TypeError(`Server function '${definition.id}' input validator requires schema input transport`);
     }
     if (definition.method === 'WEBSOCKET') {
+      const stateFreeLive = isStaticallyStateFreeLiveSelector(definition.live as (...args: never[]) => unknown);
       const route: InternalServerFunctionRoute<TLocals, TPlatform, TServices> = {
         [SERVER_FUNCTION_ROUTE_KEY]: true,
         __awSocket: true,
@@ -108,6 +148,13 @@ export function createServerFunctionRoutes<
 
           const hub = liveHub(context.services);
           if (probe !== undefined) {
+            if (!stateFreeLive) {
+              // This endpoint's `live()` may consult `context.state` (populated by middleware inside
+              // the Durable Object). Route EVERY upgrade for this endpoint through the same partition
+              // host so canonical names and middleware-resolved aliases never split across two DOs.
+              probe.fallback = true;
+              return new Response(null, { status: 204 });
+            }
             let readState = false;
             const observed = new Proxy(context, {
               get(target, prop, receiver) {
@@ -120,9 +167,6 @@ export function createServerFunctionRoutes<
             try {
               const key = hub.key(scopedLiveKey(definition.live(observed, ...args), currentLivePartition()));
               if (readState) {
-                // `live()` inspected `context.state`, which middleware may populate or normalize
-                // inside the Durable Object (e.g. resolving room aliases). Fall back to the
-                // partition's host so aliases never split across two DOs and middleware runs once.
                 probe.fallback = true;
               } else {
                 probe.room = JSON.stringify([definition.id, key]);

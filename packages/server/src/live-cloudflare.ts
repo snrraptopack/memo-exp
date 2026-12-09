@@ -514,6 +514,27 @@ export function cloudflareLiveHost(
       ]);
     }
 
+    async #unregisterWithMeta(meta: HostRegistrationMeta, closingSocket?: WebSocket): Promise<void> {
+      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
+      if (typeof this.#state.getWebSockets === 'function') {
+        const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
+        if (remaining.length > 0) return;
+      }
+      const coordinator = namespaceOf(this.#platform.env, meta.bindingName)?.getByName(meta.coordinatorName);
+      if (typeof coordinator?.unregisterHost !== 'function') return;
+      try {
+        await coordinator.unregisterHost(meta.hostName);
+      } catch {
+        // Keep persisted metadata and `#registered` intact so the next idle `publish()` retries.
+        return;
+      }
+      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
+      this.#registered = false;
+      if (typeof this.#state.storage?.delete === 'function') {
+        await Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {});
+      }
+    }
+
     #maybeUnregister(closingSocket?: WebSocket, force = false): void {
       if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
       if (typeof this.#state.getWebSockets === 'function') {
@@ -530,15 +551,7 @@ export function cloudflareLiveHost(
       // Fast path when in-memory metadata or socket attachment is available.
       if (inlineMeta !== undefined) {
         if (!force && !this.#registered && typeof this.#hostName === 'string') return;
-        const coordinator = namespaceOf(this.#platform.env, inlineMeta.bindingName)?.getByName(inlineMeta.coordinatorName);
-        if (typeof coordinator?.unregisterHost !== 'function') return;
-        this.#registered = false;
-        const work = Promise.all([
-          Promise.resolve(coordinator.unregisterHost(inlineMeta.hostName)).catch(() => {}),
-          typeof this.#state.storage?.delete === 'function'
-            ? Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {})
-            : Promise.resolve(),
-        ]);
+        const work = this.#unregisterWithMeta(inlineMeta, closingSocket);
         this.#state.waitUntil?.(work);
         return;
       }
@@ -550,20 +563,7 @@ export function cloudflareLiveHost(
         .then(async (stored) => {
           const meta = asHostMeta(stored);
           if (meta === undefined) return;
-          if (this.#activeStreams > 0 || this.#openSockets.size > 0) return;
-          if (typeof this.#state.getWebSockets === 'function') {
-            const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
-            if (remaining.length > 0) return;
-          }
-          const coordinator = namespaceOf(this.#platform.env, meta.bindingName)?.getByName(meta.coordinatorName);
-          if (typeof coordinator?.unregisterHost !== 'function') return;
-          this.#registered = false;
-          await Promise.all([
-            Promise.resolve(coordinator.unregisterHost(meta.hostName)).catch(() => {}),
-            typeof this.#state.storage?.delete === 'function'
-              ? Promise.resolve(this.#state.storage.delete(HOST_META_STORAGE_KEY)).catch(() => {})
-              : Promise.resolve(),
-          ]);
+          await this.#unregisterWithMeta(meta, closingSocket);
         })
         .catch(() => {});
       this.#state.waitUntil?.(work);
