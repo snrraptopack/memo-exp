@@ -2,6 +2,7 @@
 import { compileProgram, moduleArtifacts, type ModuleArtifacts } from './compile-program';
 import { planInitialDelivery, planInitialRender, type InitialDelivery, type InitialRender } from './features/delivery';
 import type { CompileModulesOptions } from './options';
+import type { IncrementalCache } from './project/incremental';
 
 export { compile, compileModules } from './compile-program';
 
@@ -15,8 +16,9 @@ export interface CompiledModules extends ModuleArtifacts {
 export function compileModulesDetailed(
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions = {},
+  cache?: IncrementalCache,
 ): CompiledModules {
-  const compiled = compileProgram(modules, options);
+  const compiled = compileProgram(modules, options, cache);
   const initialRender = planInitialRender(compiled.resolved, compiled.output, options);
   const initialDelivery = planInitialDelivery(initialRender, { ...options.assetSources, ...modules });
 

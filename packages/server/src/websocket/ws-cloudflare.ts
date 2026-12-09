@@ -9,7 +9,7 @@ export interface CloudflareSocketRoutingOptions {
   /** Optional tenant/workspace partition derived from each request. */
   readonly partition?: (request: Request) => string | undefined;
   /**
-   * How `MemoizedWebSocketHost` Durable Objects are addressed on Cloudflare Workers:
+   * How `AuwlaWebSocketHost` Durable Objects are addressed on Cloudflare Workers:
    * - `'per-room'`: routes each WebSocket endpoint + normalized query arguments to its own DO.
    * - `(request) => string | undefined`: custom Durable Object host key per upgrade.
    * - `'single'` (default): one DO per partition (or `'application'` when unpartitioned).
@@ -21,7 +21,7 @@ interface DurableNamespace {
   getByName(name: string): { fetch(request: Request): Promise<Response> };
 }
 
-/** Deterministic `MemoizedWebSocketHost` Durable Object name for a WebSocket upgrade request. */
+/** Deterministic `AuwlaWebSocketHost` Durable Object name for a WebSocket upgrade request. */
 export function cloudflareSocketHostName(
   request: Request,
   options?: CloudflareSocketRoutingOptions,
@@ -54,7 +54,7 @@ export function forwardCloudflareSocket(
   if (namespace === undefined) {
     const pathname = new URL(request.url).pathname;
     console.error(
-      `[auwla] WebSocket upgrade for '${pathname}' failed: missing Durable Object binding '${binding}' (MemoizedWebSocketHost). `
+      `[auwla] WebSocket upgrade for '${pathname}' failed: missing Durable Object binding '${binding}' (AuwlaWebSocketHost). `
         + `Bind '${binding}' in your Cloudflare configuration (or restart dev after adding your first websocket server function).`,
     );
     return Promise.resolve(new Response(`Missing WebSocket Durable Object binding '${binding}'`, { status: 503 }));
@@ -80,7 +80,7 @@ export function cloudflareSocketHost(
   endpoints: readonly string[],
 ): new (state: unknown, env: unknown) => { fetch(request: Request): Promise<Response> } {
   const paths = new Set(endpoints);
-  return class MemoizedWebSocketHost {
+  return class AuwlaWebSocketHost {
     readonly #rooms = createSocketRooms();
     readonly #platform: Platform;
 

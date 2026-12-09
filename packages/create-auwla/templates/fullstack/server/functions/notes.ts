@@ -23,3 +23,23 @@ export const addNote = define.function({
 
   updates: () => ['notes'],
 });
+
+export const toggleNote = define.function({
+  async patch({ services }, id: string) {
+    const updated = await services.notes.toggle(id);
+    if (updated === null) return error({ message: 'Note not found.' }, { status: 404 });
+    return updated;
+  },
+
+  updates: () => ['notes'],
+});
+
+export const deleteNote = define.function({
+  async delete({ services }, id: string) {
+    const removed = await services.notes.remove(id);
+    if (!removed) return error({ message: 'Note not found.' }, { status: 404 });
+    return { removed: true };
+  },
+
+  updates: () => ['notes'],
+});

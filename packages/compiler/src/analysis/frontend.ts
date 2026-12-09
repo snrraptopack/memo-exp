@@ -1,5 +1,5 @@
 /** Shared frontend order for production compilation and read-only inspection. */
-import { parseModule } from '../core/parse';
+import { parseModule, type ParsedModule } from '../core/parse';
 import { authoredError } from '../core/parse/languages';
 import { resolve } from '../core/resolve';
 import { classifyGraph } from '../core/graph/classify';
@@ -11,8 +11,15 @@ const NO_SPLITS: ReadonlyMap<string, readonly PrintedRouteSplit[]> = new Map();
 export function analyzeFrontend(
   modules: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
+  parseCache?: Map<string, { readonly source: string; readonly module: ParsedModule }>,
 ) {
-  let parsed = Object.entries(modules).map(([path, source]) => parseModule(path, source, options.languages));
+  let parsed = Object.entries(modules).map(([path, source]) => {
+    const cached = parseCache?.get(path);
+    if (cached !== undefined && cached.source === source) return cached.module;
+    const result = parseModule(path, source, options.languages);
+    parseCache?.set(path, { source, module: result });
+    return result;
+  });
   try {
     let resolved = resolve(parsed, options);
 

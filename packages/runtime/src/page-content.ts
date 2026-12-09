@@ -1,3 +1,6 @@
+import { mountPage } from './content-region';
+import { installPageContentRuntime } from './page-bridge';
+
 /** Wire values owned by a server render, not browser DOM nodes. */
 export interface PageContent {
   readonly $aw: 'page';
@@ -48,9 +51,14 @@ export function pageBindingInputs(binding:NonNullable<PageContent['binding']>):r
   return inputs;
 }
 const authorized = new WeakSet<object>();
+let pageRuntimeInstalled = false;
 /** Only generated page transports and their verified SSR restoration call this. */
 export function acceptPageContent(value:unknown):PageContent {
   if (!isPageContent(value)) throw new TypeError('auwla: invalid server page content');
+  if (!pageRuntimeInstalled) {
+    pageRuntimeInstalled = true;
+    installPageContentRuntime({ isRenderablePage, mountPage });
+  }
   authorized.add(value);
   return value;
 }

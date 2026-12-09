@@ -56,7 +56,7 @@ describe('Cloudflare Build Output configuration', () => {
       .toThrow('cloudflare.config.ts');
   });
 
-  it('auto-wires AUWLA_WEBSOCKETS and MemoizedWebSocketHost when the app has websocket functions', () => {
+  it('auto-wires AUWLA_WEBSOCKETS and AuwlaWebSocketHost when the app has websocket functions', () => {
     const { config } = configureCloudflareProject(
       { worker: { name: 'chat' } },
       'server.ts',
@@ -66,21 +66,21 @@ describe('Cloudflare Build Output configuration', () => {
     expect(config.worker.env).toEqual({
       ASSETS: { type: 'assets' },
       AUWLA_LIVE: { type: 'durable-object', worker: 'chat', exportName: 'AuwlaLiveHost' },
-      AUWLA_WEBSOCKETS: { type: 'durable-object', worker: 'chat', exportName: 'MemoizedWebSocketHost' },
+      AUWLA_WEBSOCKETS: { type: 'durable-object', worker: 'chat', exportName: 'AuwlaWebSocketHost' },
     });
     expect(config.worker.exports).toEqual({
       AuwlaLiveHost: { type: 'durable-object', storage: 'sqlite' },
-      MemoizedWebSocketHost: { type: 'durable-object', storage: 'sqlite' },
+      AuwlaWebSocketHost: { type: 'durable-object', storage: 'sqlite' },
     });
 
     const wrangler = liveHostConfig({}, { webSockets: true });
     expect(wrangler.durable_objects?.bindings).toEqual([
       { name: 'AUWLA_LIVE', class_name: 'AuwlaLiveHost' },
-      { name: 'AUWLA_WEBSOCKETS', class_name: 'MemoizedWebSocketHost' },
+      { name: 'AUWLA_WEBSOCKETS', class_name: 'AuwlaWebSocketHost' },
     ]);
     expect(wrangler.migrations).toEqual([
       { tag: 'auwla-live-v1', new_sqlite_classes: ['AuwlaLiveHost'] },
-      { tag: 'memoized-websocket-v1', new_sqlite_classes: ['MemoizedWebSocketHost'] },
+      { tag: 'auwla-websocket-v1', new_sqlite_classes: ['AuwlaWebSocketHost'] },
     ]);
   });
 

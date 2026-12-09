@@ -72,7 +72,7 @@ dev and builds, Auwla automatically adds:
   Durable Objects cost nothing, and `/_aw/live` WebSockets use Cloudflare's
   Hibernatable WebSockets API. See [Scaling live data](#scaling-live-data) to
   scale past one Durable Object with `live.shards` and `live.partition`.
-- `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`, SQLite Durable Object) — added
+- `AUWLA_WEBSOCKETS` (`AuwlaWebSocketHost`, SQLite Durable Object) — added
   whenever `server/functions/` defines at least one `websocket` server function.
 
 > If you add your first `websocket` server function while `auwla dev` is already
@@ -326,12 +326,12 @@ const app = serve({
   all 8 shards in parallel via Durable Object RPC—no changes to your `live` or
   `updates` functions required.
 - **`partition`** gives each tenant or workspace its own `AuwlaLiveHost` and
-  `MemoizedWebSocketHost` Durable Objects. When invalidating outside a tenant
+  `AuwlaWebSocketHost` Durable Objects. When invalidating outside a tenant
   request, pass the partition explicitly:
   `define.invalidate(['messages'], { partition: 'acme' })`. See
   [Partitioning by tenant or workspace](../server-instances.md#partitioning-by-tenant-or-workspace).
 - **`socketHost`** controls how explicit `websocket` server functions
-  (`MemoizedWebSocketHost`) are distributed across Durable Objects: `'single'`
+  (`AuwlaWebSocketHost`) are distributed across Durable Objects: `'single'`
   (default, one per partition), `'per-room'` (one Durable Object per endpoint
   and argument set so thousands of chat/signaling rooms scale independently), or
   a custom `(request) => string | undefined` key function.

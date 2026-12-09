@@ -34,7 +34,7 @@ export function usesCloudflareBuildOutput(root: string): boolean {
 /**
  * Synchronously check whether the application's server functions define any `websocket` handler,
  * so Cloudflare configuration hooks (which run before the async build starts) can bind and export
- * `AUWLA_WEBSOCKETS` (`MemoizedWebSocketHost`) only when the Worker script exports it.
+ * `AUWLA_WEBSOCKETS` (`AuwlaWebSocketHost`) only when the Worker script exports it.
  */
 export function hasCloudflareWebSockets(
   root: string,

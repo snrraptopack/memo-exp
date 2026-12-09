@@ -15,6 +15,7 @@
  * Only an element a region removes is asked; an element inside it leaves with it. A page that never
  * sets `leave` pays one flag check per removal.
  */
+import { installLeaveRuntime } from './leave-bridge';
 import { getActiveEnvironment } from './kernel';
 
 /** What `leave` takes: a class name, or a function of the element. */
@@ -43,7 +44,18 @@ export function setLeave(element: Element, value: unknown): void {
     );
   }
   leaves.set(element, value as LeaveValue);
-  anyLeave = true;
+  if (!anyLeave) {
+    anyLeave = true;
+    installLeaveRuntime({
+      removeNode,
+      disposeBeforeRemoving,
+      removeUnlessEnclosed,
+      nextStaying,
+      leaveInUse,
+      removedWithEnclosing,
+      staysToLeave,
+    });
+  }
 }
 
 function describe(value: unknown): string {

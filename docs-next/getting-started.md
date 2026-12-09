@@ -26,6 +26,8 @@ It asks a few questions. Move with the arrow keys and press Enter:
 ❯ Node — node dist/server.js, Node 24.11 or later
   Bun — bun dist/server.js
   Cloudflare Workers — KV, typed bindings, cf deploy
+  Vercel (Node.js) — .vercel/output, vercel deploy --prebuilt
+  Vercel (Bun) — .vercel/output, vercel deploy --prebuilt
 ? Install dependencies with npm? (↑/↓, Enter)
 ? Start a git repository? (↑/↓, Enter)
 ```
@@ -39,9 +41,10 @@ npm run dev
 
 | Starter | What you get |
 | --- | --- |
-| Browser only | A counter and a task list. Builds to static files any host can serve. |
-| Full-stack | A notes app. The page is rendered on the server, a form adds a note, and every open tab shows it through a live read. Notes are kept in a service in `server/services/`. |
+| Browser only | An interactive task board with filters, live remaining count, and completion toggles. Builds to static files any host can serve. |
+| Full-stack | A live notes app. The page is rendered on the server, notes can be added, checked off, or deleted, and every open tab stays in sync through a live read. Notes are kept in a service in `server/services/`. |
 | Full-stack on Cloudflare | The same notes app as a Worker. Notes are kept in a KV namespace, bindings are typed from `cloudflare.config.ts` (`npm run cf-typegen`), secrets for development go in `.dev.vars`, and `npm run deploy` deploys it. |
+| Full-stack on Vercel | The same notes app built to Vercel's Build Output API (`.vercel/output`) on Bun (`vercel-bun`) or Node.js (`vercel-node`), ready for `vercel deploy --prebuilt`. |
 
 Every starter has `npm run dev`, `npm run build` and `npm run check`, and its README
 lists the rest.
@@ -58,7 +61,7 @@ npx auwla-create@0.1.0 my-app --template fullstack --runtime cloudflare --no-git
 | Option | Meaning |
 | --- | --- |
 | `--template browser\|fullstack` | A browser-only app, or one with a server |
-| `--runtime bun\|node\|cloudflare` | Where a full-stack app's server runs |
+| `--runtime bun\|node\|cloudflare\|vercel\|vercel-bun\|vercel-node` | Where a full-stack app's server runs (`vercel` picks `vercel-bun` under Bun and `vercel-node` otherwise) |
 | `--no-install` | Don't install the dependencies |
 | `--no-git` | Don't start a git repository |
 | `--yes`, `-y` | Take the defaults for anything not given |

@@ -1,52 +1,139 @@
-// The app. A variable your code changes is state: changing it updates the page where it is shown.
+// The app. Ordinary variables are state; values computed from them stay in sync automatically.
 
 type Task = {
   id: string;
   title: string;
+  done: boolean;
 };
 
+type Filter = 'all' | 'active' | 'done';
+
 export function App() {
-  let count = 0;
   let title = '';
-  const tasks: Task[] = [];
+  let filter: Filter = 'all';
+  const tasks: Task[] = [
+    { id: '1', title: 'Edit src/App.auwla and save to see instant updates', done: false },
+    { id: '2', title: 'Toggle a task or filter the list—no hooks or signals needed', done: false },
+  ];
+
+  const remaining = tasks.filter((task) => !task.done).length;
+  const completed = tasks.length - remaining;
+  const visible = tasks.filter((task) => {
+    if (filter === 'active') return !task.done;
+    if (filter === 'done') return task.done;
+    return true;
+  });
 
   function updateTitle(event: InputEvent) {
     title = (event.currentTarget as HTMLInputElement).value;
   }
 
-  function add(event: SubmitEvent) {
+  function addTask(event: SubmitEvent) {
     event.preventDefault();
-    if (title.trim() === '') return;
-    tasks.push({ id: crypto.randomUUID(), title: title.trim() });
+    const trimmed = title.trim();
+    if (trimmed === '') return;
+    tasks.unshift({ id: crypto.randomUUID(), title: trimmed, done: false });
     title = '';
   }
 
+  function toggleTask(task: Task) {
+    task.done = !task.done;
+  }
+
+  function removeTask(id: string) {
+    const index = tasks.findIndex((task) => task.id === id);
+    if (index !== -1) tasks.splice(index, 1);
+  }
+
+  function clearCompleted() {
+    for (let i = tasks.length - 1; i >= 0; i--) {
+      if (tasks[i]!.done) tasks.splice(i, 1);
+    }
+  }
+
   return (
-    <main class="page">
-      <h1>"auwla-app"</h1>
-      <p>"Edit src/App.auwla and save: the page updates in place."</p>
+    <main class="shell">
+      <section class="card">
+        <header class="header">
+          <div>
+            <span class="eyebrow">"Auwla"</span>
+            <h1>"auwla-app"</h1>
+            <p class="subtitle">"Plain TypeScript state compiled straight to minimal DOM updates."</p>
+          </div>
+          <span class="badge">"{remaining} left"</span>
+        </header>
 
-      <div class="counter">
-        <button type="button" onClick=(() => count--)>"−"</button>
-        <output>count</output>
-        <button type="button" onClick=(() => count++)>"+"</button>
-      </div>
+        <form class="composer" onSubmit=addTask>
+          <input
+            aria-label="New task"
+            placeholder="What needs to get done?"
+            value={title}
+            onInput=updateTitle
+          />
+          <button class="primary" type="submit" disabled=(title.trim() === '')>"Add"</button>
+        </form>
 
-      <h2>"Tasks"</h2>
-      <form class="add" onSubmit=add>
-        <input aria-label="New task" placeholder="Something to do" value={title} onInput=updateTitle />
-        <button type="submit">"Add"</button>
-      </form>
+        <div class="toolbar">
+          <div class="filters" role="tablist" aria-label="Filter tasks">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'all'}
+              class={filter === 'all' ? 'pill active' : 'pill'}
+              onClick=(() => filter = 'all')
+            >
+              "All ({tasks.length})"
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'active'}
+              class={filter === 'active' ? 'pill active' : 'pill'}
+              onClick=(() => filter = 'active')
+            >
+              "Active ({remaining})"
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'done'}
+              class={filter === 'done' ? 'pill active' : 'pill'}
+              onClick=(() => filter = 'done')
+            >
+              "Done ({completed})"
+            </button>
+          </div>
 
-      if (tasks.length === 0) {
-        <p>"Nothing yet."</p>
-      } else {
-        <ul>
-          for (const task of tasks) {
-            <li key={task.id}>task.title</li>
+          if (completed > 0) {
+            <button type="button" class="ghost" onClick=clearCompleted>"Clear done"</button>
           }
-        </ul>
-      }
+        </div>
+
+        if (visible.length === 0) {
+          <p class="empty">
+            tasks.length === 0 ? "Nothing yet. Add your first task above." : "No tasks match this filter."
+          </p>
+        } else {
+          <ul class="list">
+            for (const task of visible) {
+              <li key={task.id} class={task.done ? 'row done' : 'row'}>
+                <label class="row-check">
+                  <input type="checkbox" checked={task.done} onChange=(() => toggleTask(task)) />
+                  <span class="task-title">task.title</span>
+                </label>
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label="Remove task"
+                  onClick=(() => removeTask(task.id))
+                >
+                  "×"
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </section>
     </main>
   );
 }
@@ -54,18 +141,46 @@ export function App() {
 <style global>
   :root {
     color-scheme: light dark;
-    font-family: system-ui, sans-serif;
-    line-height: 1.5;
+    --bg: #f6f6f3;
+    --surface: #ffffff;
+    --surface-muted: #f0f0ec;
+    --border: rgba(15, 23, 42, 0.1);
+    --text: #141413;
+    --muted: #5c5c56;
+    --accent: #18181b;
+    --accent-fg: #ffffff;
+    --danger: #dc2626;
+    --ring: rgba(24, 24, 27, 0.2);
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
   }
 
-  body { margin: 0; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e0e10;
+      --surface: #16161a;
+      --surface-muted: #1f1f24;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #fafafa;
+      --accent-fg: #09090b;
+      --danger: #f87171;
+      --ring: rgba(250, 250, 250, 0.24);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
 
   button, input {
     font: inherit;
-    padding: 6px 12px;
-    border: 1px solid currentColor;
-    border-radius: 8px;
-    background: transparent;
     color: inherit;
   }
 
@@ -74,22 +189,205 @@ export function App() {
 
 // This file's own styles: they select only the markup written in this file.
 <style>
-  .page {
+  .shell {
+    min-height: 100svh;
+    display: grid;
+    place-items: start center;
+    padding: 56px 16px;
+  }
+
+  .card {
+    width: 100%;
     max-width: 36rem;
-    margin: 0 auto;
-    padding: 48px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 28px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.05);
   }
 
-  .counter {
+  .header {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
   }
 
-  .add {
+  .eyebrow {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(2rem, 1.65rem + 1.5vw, 2.75rem);
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+  }
+
+  .subtitle {
+    margin: 0;
+    max-width: 46ch;
+    font-size: 0.95rem;
+    color: var(--muted);
+  }
+
+  .badge {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+  }
+
+  .composer {
     display: flex;
     gap: 8px;
+    margin-bottom: 16px;
 
-    input { flex: 1; }
+    input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      outline: none;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--ring);
+    }
+  }
+
+  .primary {
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    transition: opacity 120ms ease;
+  }
+
+  .primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    padding: 5px 11px;
+    font-size: 0.82rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+
+  .ghost {
+    padding: 5px 8px;
+    font-size: 0.82rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .ghost:hover { color: var(--text); }
+
+  .empty {
+    margin: 24px 0 8px;
+    text-align: center;
+    font-size: 0.92rem;
+    color: var(--muted);
+  }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .row-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    cursor: pointer;
+
+    input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+  }
+
+  .row.done .task-title {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+
+  .remove {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+  }
+
+  .remove:hover {
+    background: var(--surface-muted);
+    color: var(--danger);
   }
 </style>

@@ -26,6 +26,8 @@ describe('layers', () => {
     expect(layersOf('browser', 'cloudflare')).toEqual(['shared', 'browser']);
     expect(layersOf('fullstack', 'node')).toEqual(['shared', 'fullstack', 'runtime/node']);
     expect(layersOf('fullstack', 'cloudflare')).toEqual(['shared', 'fullstack', 'runtime/cloudflare']);
+    expect(layersOf('fullstack', 'vercel-bun')).toEqual(['shared', 'fullstack', 'runtime/vercel-bun']);
+    expect(layersOf('fullstack', 'vercel-node')).toEqual(['shared', 'fullstack', 'runtime/vercel-node']);
   });
 
   it('names the package after its folder, as npm allows', () => {
@@ -94,6 +96,17 @@ describe('createProject', () => {
     expect(manifest.devDependencies['@auwla/vite']).toBeDefined();
   });
 
+  it.each(['vercel-bun', 'vercel-node'] as const)('writes a full-stack Vercel app for %s', async (runtime) => {
+    const directory = await folder(`vercel-app-${runtime}`);
+    await createProject(templates, { directory, template: 'fullstack', runtime, packageManager: 'npm', versions });
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    expect(manifest.scripts.start).toBe('auwla start');
+    expect(manifest.scripts.preview).toBe('auwla start');
+    expect(manifest.scripts.deploy).toBe('auwla build && vercel deploy --prebuilt');
+    expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain(`runtime: '${runtime}'`);
+    expect(await readFile(join(directory, '.gitignore'), 'utf8')).toContain('.vercel');
+  });
+
   it('refuses a folder that has files, and writes into an empty one', async () => {
     const directory = await folder('taken');
     await mkdir(directory, { recursive: true });
@@ -129,6 +142,14 @@ describe('the command', () => {
     const result = create(resolve(directory, '..'), 'defaults', '--no-install', '--no-git');
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('a full-stack app on node');
+  });
+
+  it('maps --runtime vercel to vercel-node (or vercel-bun under Bun)', async () => {
+    const directory = await folder('vercel-alias');
+    const result = create(resolve(directory, '..'), 'vercel-alias', '--template', 'fullstack', '--runtime', 'vercel', '--no-install', '--no-git');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Created vercel-alias: a full-stack app on vercel-node.');
+    expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain("runtime: 'vercel-node'");
   });
 
   it('answers a mistake in the command with one line and the usage', async () => {

@@ -47,6 +47,7 @@ export function planModules(
   queries: InputQueries,
   components: ReadonlySet<Node>,
   server = false,
+  skip?: ReadonlySet<string>,
 ): ModulePlan[] {
   // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
   // Server-only code runs apart from the page's data, so its packages are not counted. A server
@@ -60,7 +61,9 @@ export function planModules(
   const memos = planMemos(graph, queries, owners, plain);
   const refs = planRefs(graph);
   const tracked = new Set<BindingNode>([...[...state.values()].flat(), ...sharedReads.keys()]);
-  return graph.resolved.modules.map((entry) => {
+  const planned: ModulePlan[] = [];
+  for (const entry of graph.resolved.modules) {
+    if (skip?.has(entry.path)) continue;
     // Edits in server-only code are not observed: no render follows what it changes, and without
     // planned edits its functions need no callback boundary either (`handlers/callbacks.ts`).
     const imported = graph.resolved.serverOnly(entry.module)
@@ -71,8 +74,9 @@ export function planModules(
     // Only a server build uses these (`features/state/request-dom.ts`); the browser has one user.
     // The whole program's set: an importer reaching one through a namespace reads it differently.
     const withBindings = requestOwned.bindings.size === 0 ? plan : { ...plan, requestOwned: requestOwned.bindings };
-    return requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings;
-  });
+    planned.push(requestOwned.defaults.has(entry.module) ? { ...withBindings, requestOwnedDefault: true } : withBindings);
+  }
+  return planned;
 }
 
 function planModule(

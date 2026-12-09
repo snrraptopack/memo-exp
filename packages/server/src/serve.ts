@@ -83,7 +83,7 @@ export interface LiveScalingOptions {
   /** Optional tenant/workspace partition derived from each request. */
   readonly partition?: (request: Request) => string | undefined;
   /**
-   * How `MemoizedWebSocketHost` Durable Objects are addressed on Cloudflare Workers:
+   * How `AuwlaWebSocketHost` Durable Objects are addressed on Cloudflare Workers:
    * - `'per-room'`: routes each WebSocket endpoint + argument set to its own Durable Object.
    * - `(request) => string | undefined`: custom Durable Object host key per WebSocket upgrade.
    * - `'single'` (default): routes all WebSocket rooms in the partition to one Durable Object.

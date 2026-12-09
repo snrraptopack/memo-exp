@@ -7,8 +7,15 @@ WebSockets run in a Function on Bun (`vercel-bun`) or Node.js 24
 
 ## Setup
 
-Set `runtime` to `'vercel-bun'` or `'vercel-node'` in `vite.config.ts` (or pass
-`--runtime` to the standalone compiler CLI):
+Create a new Vercel project directly with the starter CLI:
+
+```bash
+npx auwla-create@0.1.0 my-app --template fullstack --runtime vercel
+```
+
+Or pass `--runtime vercel-bun` / `--runtime vercel-node` explicitly. To configure
+an existing project, set `runtime` to `'vercel-bun'` or `'vercel-node'` in
+`vite.config.ts` (or pass `--runtime` to the standalone compiler CLI):
 
 ```ts
 // vite.config.ts

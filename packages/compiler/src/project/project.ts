@@ -15,6 +15,7 @@ import { collectModules, type CollectedModule } from './collect';
 import { normalizeProjectPath, type ProjectHost } from './host';
 import { routeStylesheetsOf, stylesheetsOf } from './stylesheets';
 import { collectStyleSources } from './style-sources';
+import { createIncrementalCache } from './incremental';
 
 export interface ProjectOptions extends CompileModulesOptions {
   /** The modules the app starts from, as project paths (`./src/main.tsx`). */
@@ -87,6 +88,8 @@ export function createProject(options: ProjectOptions): Project {
   /** Modules read so far, by path. A changed file leaves it; the next build reads it again. */
   let known = new Map<string, CollectedModule>();
   let styleSources = new Map<string, string>();
+  /** Parsed/emitted module cache across incremental `update()` calls. */
+  const cache = createIncrementalCache();
   /** The output of the last build that compiled, which an update compares against. */
   let previous: Readonly<Record<string, string>> = {};
 
@@ -126,7 +129,7 @@ export function createProject(options: ProjectOptions): Project {
           ?? resolveJavaScript(specifier, importer),
         resolveStylesheet: (specifier, importer) => known.get(importer)?.stylesheets?.get(specifier)
           ?? options.resolveStylesheet?.(specifier, importer),
-      });
+      }, cache);
     } catch (error) {
       if (error instanceof CompileError) return { ok: false, error, modules: [...modules] };
       throw error;

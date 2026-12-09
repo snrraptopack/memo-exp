@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "start": "auwla start",
+    "deploy": "auwla build && vercel deploy --prebuilt"
+  }
+}

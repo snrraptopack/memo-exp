@@ -287,7 +287,7 @@ export interface WorkerConfigOptions {
  */
 export const COMPATIBILITY_DATE = '2026-10-01';
 export const SOCKET_BINDING = 'AUWLA_WEBSOCKETS';
-export const SOCKET_HOST = 'MemoizedWebSocketHost';
+export const SOCKET_HOST = 'AuwlaWebSocketHost';
 /** The live host (`@auwla/server/live-cloudflare`): every live reader of a Worker app, in one place. */
 export const LIVE_BINDING = 'AUWLA_LIVE';
 export const LIVE_HOST = 'AuwlaLiveHost';
@@ -332,7 +332,7 @@ export function liveHostConfig(
       bindings.push({ name: SOCKET_BINDING, class_name: SOCKET_HOST });
     }
     if (!existingClasses.has(SOCKET_HOST)) {
-      migrations.push({ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] });
+      migrations.push({ tag: 'auwla-websocket-v1', new_sqlite_classes: [SOCKET_HOST] });
     }
   }
 
@@ -365,7 +365,7 @@ export function workerConfig(options: WorkerConfigOptions): Record<string, unkno
     },
     migrations: [
       ...liveHostConfig({}).migrations!,
-      ...(options.webSockets ? [{ tag: 'memoized-websocket-v1', new_sqlite_classes: [SOCKET_HOST] }] : []),
+      ...(options.webSockets ? [{ tag: 'auwla-websocket-v1', new_sqlite_classes: [SOCKET_HOST] }] : []),
     ],
     assets: {
       directory: options.assets,

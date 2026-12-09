@@ -530,7 +530,7 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     }
   });
 
-  it('routes MemoizedWebSocketHost per partition, per room, or by custom key instead of forcing one singleton', async () => {
+  it('routes AuwlaWebSocketHost per partition, per room, or by custom key instead of forcing one singleton', async () => {
     const reqA = new Request('https://app.test/_fn/chat?b=2&a=1', { headers: { 'x-tenant': 'acme' } });
     const reqASame = new Request('https://app.test/_fn/chat?a=1&b=2', { headers: { 'x-tenant': 'acme' } });
     const reqB = new Request('https://app.test/_fn/chat?a=9&b=2', { headers: { 'x-tenant': 'globex' } });

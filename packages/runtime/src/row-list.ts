@@ -18,11 +18,11 @@
  * its parent clears in one call.
  */
 import { createComputation, publishVersions, runningReadsChanged, trackRead } from './computation';
-import { buildInScope, reserveCreationScope } from './adoption';
+import { buildInScope, reserveCreationScope } from './creation-scope';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
-import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave';
+import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {

@@ -9,7 +9,7 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
 export type Template = 'browser' | 'fullstack';
-export type Runtime = 'bun' | 'node' | 'cloudflare';
+export type Runtime = 'bun' | 'node' | 'cloudflare' | 'vercel-bun' | 'vercel-node';
 export type PackageManager = 'npm' | 'bun' | 'pnpm' | 'yarn';
 
 export interface ProjectOptions {

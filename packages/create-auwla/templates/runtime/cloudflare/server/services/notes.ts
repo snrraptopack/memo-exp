@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { define } from '../define';
 
-type Note = {
+export type Note = {
   id: string;
   text: string;
+  done: boolean;
 };
 
 /**
@@ -19,15 +20,35 @@ export const notes = define.service('notes', () => {
     return await store.get<Note[]>('notes', 'json') ?? [];
   }
 
+  async function save(next: Note[]): Promise<void> {
+    await store.put('notes', JSON.stringify(next.slice(0, 100)));
+  }
+
   return {
     /** Every note, newest first. */
     list,
 
     /** Adds a note, keeping the newest hundred. */
     async add(text: string) {
-      const note = { id: crypto.randomUUID(), text };
-      await store.put('notes', JSON.stringify([note, ...await list()].slice(0, 100)));
+      const note: Note = { id: crypto.randomUUID(), text, done: false };
+      await save([note, ...await list()]);
       return note;
+    },
+
+    async toggle(id: string) {
+      const current = await list();
+      const updated = current.map((item) => item.id === id ? { ...item, done: !item.done } : item);
+      const target = updated.find((item) => item.id === id) ?? null;
+      if (target !== null) await save(updated);
+      return target;
+    },
+
+    async remove(id: string) {
+      const current = await list();
+      const next = current.filter((item) => item.id !== id);
+      if (next.length === current.length) return false;
+      await save(next);
+      return true;
     },
   };
 });

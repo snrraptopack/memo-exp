@@ -386,7 +386,7 @@ module's source map stale until its next real change.
 `runtime: 'cloudflare'` selects the Worker target. The compiler project layer in
 `src/project/cloudflare.ts` configures the client assets, the live Durable Object (`AUWLA_LIVE` /
 `AuwlaLiveHost`), and—whenever `hasCloudflareWebSockets` finds any `websocket` server function—the
-WebSocket Durable Object (`AUWLA_WEBSOCKETS` / `MemoizedWebSocketHost`) for `cloudflare.config.ts`,
+WebSocket Durable Object (`AUWLA_WEBSOCKETS` / `AuwlaWebSocketHost`) for `cloudflare.config.ts`,
 and records the artifact for `auwla start`. The same `webSockets` option extends `liveHostConfig`
 for Wrangler configs. The Vite adapter passes that configuration to Cloudflare Vite plugin v2. The
 plugin writes the Worker, client assets and `.cloudflare/output/v1/config.json`. `cf deploy

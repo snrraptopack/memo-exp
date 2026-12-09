@@ -1,8 +1,9 @@
 import { define } from '../define';
 
-type Note = {
-  id: number;
+export type Note = {
+  id: string;
   text: string;
+  done: boolean;
 };
 
 /**
@@ -20,9 +21,23 @@ export const notes = define.service('notes', () => {
     },
 
     add(text: string) {
-      const note = { id: list.length + 1, text };
+      const note: Note = { id: crypto.randomUUID(), text, done: false };
       list.unshift(note);
       return note;
+    },
+
+    toggle(id: string) {
+      const note = list.find((item) => item.id === id);
+      if (note === undefined) return null;
+      note.done = !note.done;
+      return note;
+    },
+
+    remove(id: string) {
+      const index = list.findIndex((item) => item.id === id);
+      if (index === -1) return false;
+      list.splice(index, 1);
+      return true;
     },
   };
 });

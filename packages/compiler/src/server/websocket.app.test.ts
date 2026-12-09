@@ -287,8 +287,8 @@ describe('WebSocket server functions', () => {
     const config = JSON.parse(readFileSync(join(out, 'wrangler.json'), 'utf8'));
     const bindings = config.durable_objects.bindings as { name: string; class_name: string }[];
     // The live host first, always; the WebSocket host appended.
-    expect(bindings.map((binding) => binding.class_name)).toEqual(['AuwlaLiveHost', 'MemoizedWebSocketHost']);
-    expect(config.migrations.map((migration: { new_sqlite_classes: string[] }) => migration.new_sqlite_classes)).toEqual([['AuwlaLiveHost'], ['MemoizedWebSocketHost']]);
+    expect(bindings.map((binding) => binding.class_name)).toEqual(['AuwlaLiveHost', 'AuwlaWebSocketHost']);
+    expect(config.migrations.map((migration: { new_sqlite_classes: string[] }) => migration.new_sqlite_classes)).toEqual([['AuwlaLiveHost'], ['AuwlaWebSocketHost']]);
     const worker = new Miniflare(convertV4MiniflareOptions({
       modules: true,
       scriptPath: join(out, 'worker.js'),
