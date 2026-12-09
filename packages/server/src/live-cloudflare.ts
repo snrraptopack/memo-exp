@@ -474,6 +474,7 @@ export function cloudflareLiveHost(
     #coordinatorName: string | undefined;
     #bindingName: string | undefined;
     #activeStreams = 0;
+    #pendingConnections = 0;
     #registered = false;
     /** Serializes register/unregister RPCs so a reconnect during an in-flight unregister always re-registers. */
     #lifecycle: Promise<void> = Promise.resolve();
@@ -495,7 +496,7 @@ export function cloudflareLiveHost(
     }
 
     #isIdle(closingSocket?: WebSocket): boolean {
-      if (this.#activeStreams > 0 || this.#openSockets.size > 0) return false;
+      if (this.#activeStreams > 0 || this.#openSockets.size > 0 || this.#pendingConnections > 0) return false;
       if (typeof this.#state.getWebSockets === 'function') {
         const remaining = this.#state.getWebSockets(LIVE_WS_TAG).filter((ws) => ws !== closingSocket);
         if (remaining.length > 0) return false;
@@ -524,11 +525,20 @@ export function cloudflareLiveHost(
         const persisted = typeof this.#state.storage?.put === 'function'
           ? Promise.resolve(this.#state.storage.put(HOST_META_STORAGE_KEY, meta)).catch(() => {})
           : Promise.resolve();
+        // Retry once on transient coordinator RPC failures; if registration still fails, propagate
+        // so the stream/socket fails closed with 503 (triggering client retry) instead of silently
+        // opening a reader that will never hear global invalidations.
         try {
-          await Promise.all([persisted, Promise.resolve(coordinator.registerHost(meta.hostName))]);
+          await persisted;
+          try {
+            await coordinator.registerHost(meta.hostName);
+          } catch {
+            await coordinator.registerHost(meta.hostName);
+          }
           this.#registered = true;
-        } catch {
+        } catch (error) {
           this.#registered = false;
+          throw error;
         }
       });
     }
@@ -601,8 +611,17 @@ export function cloudflareLiveHost(
 
       if (isLiveSocketUpgrade(request)) {
         return this.#runInHost(async () => {
+          this.#pendingConnections++;
           try {
             const attach = await prepareLiveSocket(request, incoming => dispatch(incoming, this.#platform));
+            try {
+              await this.#ensureRegistered();
+            } catch {
+              return new Response('Live host registration failed', {
+                status: 503,
+                headers: { [LIVE_MANAGED_HEADER]: '1' },
+              });
+            }
             const Pair = Reflect.get(globalThis, 'WebSocketPair') as SocketPair;
             const pair = new Pair();
             const server = pair[1];
@@ -632,7 +651,6 @@ export function cloudflareLiveHost(
                 });
               } catch {}
             }
-            await this.#ensureRegistered();
             if (!hibernatable) {
               server.addEventListener('message', (event) => {
                 if (typeof event.data === 'string') controller.onMessage(event.data);
@@ -658,6 +676,8 @@ export function cloudflareLiveHost(
             if (error instanceof Response) return error;
             console.error('[auwla] Live WebSocket upgrade failed', error);
             return new Response('Live WebSocket upgrade failed', { status: 500 });
+          } finally {
+            this.#pendingConnections = Math.max(0, this.#pendingConnections - 1);
           }
         });
       }
@@ -678,7 +698,16 @@ export function cloudflareLiveHost(
       }
 
       this.#activeStreams++;
-      await this.#ensureRegistered();
+      try {
+        await this.#ensureRegistered();
+      } catch {
+        this.#activeStreams = Math.max(0, this.#activeStreams - 1);
+        await response.body.cancel().catch(() => {});
+        return new Response('Live host registration failed', {
+          status: 503,
+          headers: { [LIVE_MANAGED_HEADER]: '1' },
+        });
+      }
       const sourceReader = response.body.getReader();
       let released = false;
       const release = () => {

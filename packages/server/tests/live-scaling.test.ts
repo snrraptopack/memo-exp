@@ -1001,6 +1001,137 @@ describe('Cloudflare live sharding, partitioning, and hibernatable WebSockets', 
     }
   });
 
+  it('retries transient registration failures and fails closed with 503 when registration persistently fails', async () => {
+    const { app } = makeApp({ initialCount: 1 });
+    const coordinatorStorage = new Map<string, unknown>();
+    const hostStorage = new Map<string, unknown>();
+    const published: string[] = [];
+    let remainingRegisterFailures = 1;
+
+    class FakeSocket {
+      attachment: unknown;
+      send() {}
+      close() {}
+      accept() {}
+      addEventListener() {}
+      serializeAttachment(value: unknown) { this.attachment = value; }
+      deserializeAttachment() { return this.attachment; }
+    }
+
+    const originalPair = Reflect.get(globalThis, 'WebSocketPair');
+    const originalResponse = globalThis.Response;
+    Reflect.set(globalThis, 'WebSocketPair', class {
+      0 = new FakeSocket();
+      1 = new FakeSocket();
+    });
+    (globalThis as Record<string, unknown>).Response = class extends originalResponse {
+      readonly webSocket?: unknown;
+      constructor(body: BodyInit | null, init?: ResponseInit & { webSocket?: unknown }) {
+        if (init?.status === 101) {
+          super(null, { status: 200 });
+          Object.defineProperty(this, 'status', { value: 101 });
+          this.webSocket = init.webSocket;
+          return;
+        }
+        super(body, init);
+      }
+    };
+
+    try {
+      class BaseDO {}
+      const HostClass = cloudflareLiveHost(BaseDO as never, (req, platform) => app.fetch(req, { platform }));
+      const coordinator = new HostClass({
+        storage: {
+          async get(key: string) { return coordinatorStorage.get(key); },
+          async put(key: string, value: unknown) { coordinatorStorage.set(key, value); },
+          async delete(key: string) { coordinatorStorage.delete(key); },
+        },
+      }, {}) as {
+        registerHost(name: string): Promise<void>;
+        unregisterHost(name: string): Promise<void>;
+        activeHosts(): Promise<string[]>;
+      };
+
+      const env = {
+        AUWLA_LIVE: {
+          getByName(host: string) {
+            return {
+              async fetch() { return new Response('ok'); },
+              async publish() { published.push(host); },
+              registerHost: host === 'application:0'
+                ? async (name: string) => {
+                  if (remainingRegisterFailures > 0) {
+                    remainingRegisterFailures--;
+                    throw new Error('transient coordinator failure');
+                  }
+                  await coordinator.registerHost(name);
+                }
+                : undefined,
+              unregisterHost: host === 'application:0' ? (name: string) => coordinator.unregisterHost(name) : undefined,
+              activeHosts: host === 'application:0' ? () => coordinator.activeHosts() : undefined,
+            };
+          },
+        },
+      };
+
+      const makeHost = () => {
+        const accepted: FakeSocket[] = [];
+        return new HostClass({
+          acceptWebSocket(ws: FakeSocket) { accepted.push(ws); },
+          getWebSockets() { return [...accepted]; },
+          storage: {
+            async get(key: string) { return hostStorage.get(key); },
+            async put(key: string, value: unknown) { hostStorage.set(key, value); },
+            async delete(key: string) { hostStorage.delete(key); },
+          },
+        }, env) as { fetch(req: Request): Promise<Response> };
+      };
+
+      const headers = {
+        origin: 'https://app.test',
+        'x-aw-live-host': 'p:acme:0',
+        'x-aw-live-partition': 'acme',
+        'x-aw-live-coordinator': 'application:0',
+        'x-aw-live-binding': 'AUWLA_LIVE',
+      };
+
+      // 1. Single transient failure -> retry succeeds, host IS registered, global invalidation reaches it.
+      const transientHost = makeHost();
+      const okUpgrade = await transientHost.fetch(new Request('https://app.test/_aw/live', {
+        method: 'GET',
+        headers: { ...headers, upgrade: 'websocket' },
+      }));
+      expect(okUpgrade.status).toBe(101);
+      expect(await coordinator.activeHosts()).toEqual(['p:acme:0']);
+
+      const bus = cloudflareBus(env, 'AUWLA_LIVE', {
+        shards: 2,
+        partition: (r) => r.headers.get('x-tenant') ?? undefined,
+      })!;
+      await bus.publish('{"aw":1,"origin":"bg","keys":[["count"]]}');
+      expect(published.sort()).toEqual(['application:0', 'application:1', 'p:acme:0']);
+
+      // 2. Persistent registration failure -> fails closed with 503 on both WS upgrade and SSE stream
+      // instead of silently opening an unregistered reader that misses global invalidations.
+      remainingRegisterFailures = 10;
+      const failingHost = makeHost();
+      const wsFail = await failingHost.fetch(new Request('https://app.test/_aw/live', {
+        method: 'GET',
+        headers: { ...headers, upgrade: 'websocket' },
+      }));
+      expect(wsFail.status).toBe(503);
+
+      const sseFail = await failingHost.fetch(new Request('https://app.test/_fn/count', {
+        method: 'GET',
+        headers: { ...headers, 'x-aw-stream': 'live' },
+      }));
+      expect(sseFail.status).toBe(503);
+    } finally {
+      Reflect.set(globalThis, 'WebSocketPair', originalPair);
+      globalThis.Response = originalResponse;
+    }
+  });
+
   it('unregisters a partitioned DO host when its last WebSocket closes after waking from hibernation', async () => {
     const { app } = makeApp({ initialCount: 1 });
     const coordinatorStorage = new Map<string, unknown>();
