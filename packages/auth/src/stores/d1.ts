@@ -95,6 +95,21 @@ function rowToStoredUser<TUser extends AuthUser>(row: D1UserRow): AuthStoredUser
   };
 }
 
+async function ensureD1Column(
+  db: D1DatabaseLike,
+  table: string,
+  column: string,
+  definition: string,
+): Promise<void> {
+  try {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/duplicate column/i.test(message)) return;
+    throw err;
+  }
+}
+
 /**
  * Transactional Cloudflare D1 / SQLite `AuthStore`.
  *
@@ -118,6 +133,9 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       for (const sql of authSchemaStatements('sqlite', { prefix })) {
         await db.prepare(sql).run();
       }
+      // Idempotently upgrade existing databases created before `session_version` was added.
+      await ensureD1Column(db, usersTable, 'session_version', 'INTEGER NOT NULL DEFAULT 0');
+      await ensureD1Column(db, sessionsTable, 'session_version', 'INTEGER NOT NULL DEFAULT 0');
     },
 
     async getUserById(id) {

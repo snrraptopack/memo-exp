@@ -560,7 +560,16 @@ export function createAuth<
       sessionCache.delete(ctx.request);
       const response = json(user as unknown as TUser, { status: 201 });
       if (!config.requireEmailVerification) {
-        await issueSessionCookie(ctx, config, created.user.id, response);
+        const issued = await issueSessionCookie(
+          ctx,
+          config,
+          created.user.id,
+          response,
+          created.sessionVersion ?? 0,
+        );
+        if (!issued) {
+          return authError('Unable to start session. Please sign in again.', 401);
+        }
       }
       return response;
     },
@@ -660,7 +669,16 @@ export function createAuth<
 
       sessionCache.delete(ctx.request);
       const response = json(user as unknown as TUser);
-      await issueSessionCookie(ctx, config, updated.user.id, response);
+      const issued = await issueSessionCookie(
+        ctx,
+        config,
+        updated.user.id,
+        response,
+        updated.sessionVersion ?? 0,
+      );
+      if (!issued) {
+        return authError('Unable to start session. Please sign in again.', 401);
+      }
       return response;
     },
 
@@ -818,12 +836,22 @@ export function createAuth<
           passwordHash: null,
         })) ?? stored;
         await config.store.deleteUserSessions(stored.user.id);
+        stored = (await config.store.getUserById(stored.user.id)) ?? stored;
       }
 
       const user = sanitizeUser(stored.user);
       sessionCache.delete(ctx.request);
       const response = json(user as unknown as TUser);
-      await issueSessionCookie(ctx, config, stored.user.id, response);
+      const issued = await issueSessionCookie(
+        ctx,
+        config,
+        stored.user.id,
+        response,
+        stored.sessionVersion ?? 0,
+      );
+      if (!issued) {
+        return authError('Unable to start session. Please sign in again.', 401);
+      }
       return response;
     },
 

@@ -159,6 +159,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
     config: BuiltInAuthConfig<TUser>,
     userId: string,
     response: Response,
+    expectedSessionVersion?: number,
   ) => Promise<boolean | void>,
 ): Promise<Response | null> {
   if (ctx.request.method !== 'GET') return null;
@@ -280,11 +281,13 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
   }
 
   let userId: string | null = null;
+  let expectedSessionVersion = 0;
   const linked = await config.store.getOAuthAccount(definition.id, profile.providerUserId);
   if (linked) {
     const existing = await config.store.getUserById(linked.userId);
     if (existing) {
       userId = existing.user.id;
+      expectedSessionVersion = existing.sessionVersion ?? 0;
     }
   }
 
@@ -307,6 +310,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
           passwordHash: null,
         });
         userId = created.user.id;
+        expectedSessionVersion = created.sessionVersion ?? 0;
       } catch (err) {
         // Concurrent first-time OAuth / sign-up won the unique email insert.
         const raced = await config.store.getUserByEmail(profile.email).catch(() => null);
@@ -317,6 +321,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
 
     if (byEmail) {
       userId = byEmail.user.id;
+      expectedSessionVersion = byEmail.sessionVersion ?? 0;
       if (!byEmail.user.emailVerified) {
         // Proving mailbox ownership through OAuth must never activate an unverified
         // pre-existing password or preserve unverified sessions (prevents pre-hijacking).
@@ -326,6 +331,8 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
           ...(!byEmail.user.image && profile.image ? { image: profile.image } : {}),
         });
         await config.store.deleteUserSessions(userId);
+        const refreshed = await config.store.getUserById(userId);
+        expectedSessionVersion = refreshed?.sessionVersion ?? expectedSessionVersion;
       } else if (!byEmail.user.image && profile.image) {
         await config.store.updateUser(userId, { image: profile.image });
       }
@@ -346,6 +353,9 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
   const destination = safeRedirectPath(parsed.redirectTo, defaultRedirect);
   const response = redirect(destination);
   clearStateCookie(response);
-  await issueSessionCookie(ctx, config, userId, response);
+  const issued = await issueSessionCookie(ctx, config, userId, response, expectedSessionVersion);
+  if (issued === false) {
+    return clearStateCookie(errorRedirect(errorTarget, 'oauth_session_failed'));
+  }
   return response;
 }

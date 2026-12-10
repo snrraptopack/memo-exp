@@ -4,6 +4,7 @@ import { createDefine, serve } from '@auwla/server';
 import {
   createAuth,
   d1Store,
+  hashPassword,
   randomToken,
   type AuthStore,
   type AuthUser,
@@ -273,5 +274,139 @@ describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
     const c2 = (res2.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
     expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: c1 } }))).status).toBe(200);
     expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: c2 } }))).status).toBe(200);
+  });
+
+  it('rejects a paused sign-up session when magic-link verification claims the unverified account on workerd D1', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+    const baseStore = d1Store(db);
+    await baseStore.migrate();
+
+    let pauseSignUpSession = true;
+    let notifyPaused!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      notifyPaused = resolve;
+    });
+    let resumeSignUp!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resumeSignUp = resolve;
+    });
+
+    const instrumentedStore: AuthStore<AuthUser> = {
+      ...baseStore,
+      async createSession(session) {
+        if (pauseSignUpSession) {
+          pauseSignUpSession = false;
+          notifyPaused();
+          await gate;
+        }
+        return baseStore.createSession(session);
+      },
+    };
+
+    const magicTokens: string[] = [];
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store: instrumentedStore,
+      secret: TEST_SECRET,
+      requireEmailVerification: false,
+      email: {
+        sendMagicLink({ token }) {
+          magicTokens.push(token);
+        },
+      },
+    });
+    const app = serve({ define });
+    app.post('/signup', async (ctx) => auth.signUp(ctx, await ctx.request.json()));
+    app.post('/signin', async (ctx) => auth.signIn(ctx, await ctx.request.json()));
+    app.post('/magic/send', async (ctx) => auth.sendMagicLink(ctx, (await ctx.request.json() as { email: string }).email));
+    app.post('/magic/verify', async (ctx) => auth.verifyMagicLink(ctx, (await ctx.request.json() as { token: string }).token));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+
+    // Attacker starts sign-up and pauses right after createUser(), before createSession().
+    const pendingSignUp = app.fetch(new Request('https://worker.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'paused-signup@example.com', password: 'attacker-password-1' }),
+    }));
+    await paused;
+
+    // Real owner claims the unverified account via magic link (clears password & bumps session_version).
+    await app.fetch(new Request('https://worker.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'paused-signup@example.com' }),
+    }));
+    await flushMicrotasks();
+    const magicRes = await app.fetch(new Request('https://worker.test/magic/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ token: magicTokens[0]! }),
+    }));
+    expect(magicRes.status).toBe(200);
+    const ownerCookie = (magicRes.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+
+    // Resume the paused sign-up — it MUST NOT issue a usable session cookie.
+    resumeSignUp();
+    const staleSignUp = await pendingSignUp;
+    expect(staleSignUp.status).toBe(401);
+    expect(staleSignUp.headers.getSetCookie?.() ?? []).toHaveLength(0);
+
+    // Owner's session works, and attacker's unverified password remains disabled.
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: ownerCookie } }))).status).toBe(200);
+    const attackerSignIn = await app.fetch(new Request('https://worker.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'paused-signup@example.com', password: 'attacker-password-1' }),
+    }));
+    expect(attackerSignIn.status).toBe(401);
+  });
+
+  it('upgrades existing D1 databases missing session_version idempotently via migrate()', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+
+    // Create tables with the previous schema (no session_version column on users or sessions).
+    await db.prepare(`CREATE TABLE IF NOT EXISTS legacy_auth_users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      image TEXT,
+      created_at TEXT NOT NULL,
+      password_hash TEXT
+    )`).run();
+    await db.prepare(`CREATE TABLE IF NOT EXISTS legacy_auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    )`).run();
+
+    const existingHash = await hashPassword('legacy-password-1');
+    await db
+      .prepare(`INSERT INTO legacy_auth_users (id, email, name, email_verified, image, created_at, password_hash)
+        VALUES (?, ?, ?, 1, NULL, ?, ?)`)
+      .bind('usr_legacy_1', 'legacy@example.com', 'Legacy', new Date().toISOString(), existingHash)
+      .run();
+
+    const store = d1Store(db, { prefix: 'legacy_auth_' });
+    // Running migrate() upgrades both tables and is safe to run repeatedly.
+    await store.migrate();
+    await store.migrate();
+
+    const define = createDefine();
+    const auth = createAuth(define, { store, secret: TEST_SECRET });
+    const app = serve({ define });
+    app.post('/signin', async (ctx) => auth.signIn(ctx, await ctx.request.json()));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+
+    const signin = await app.fetch(new Request('https://worker.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'legacy@example.com', password: 'legacy-password-1' }),
+    }));
+    expect(signin.status).toBe(200);
+    const cookie = (signin.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+    const me = await app.fetch(new Request('https://worker.test/me', { headers: { cookie } }));
+    expect(me.status).toBe(200);
+    await expect(me.json()).resolves.toMatchObject({ email: 'legacy@example.com', name: 'Legacy' });
   });
 });
