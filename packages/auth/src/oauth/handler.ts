@@ -160,7 +160,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
     userId: string,
     response: Response,
     expectedSessionVersion?: number,
-  ) => Promise<boolean | void>,
+  ) => Promise<boolean>,
 ): Promise<Response | null> {
   if (ctx.request.method !== 'GET') return null;
 
@@ -365,7 +365,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
   const response = redirect(destination);
   clearStateCookie(response);
   const issued = await issueSessionCookie(ctx, config, userId, response, expectedSessionVersion);
-  if (issued === false) {
+  if (issued !== true) {
     return clearStateCookie(errorRedirect(errorTarget, 'oauth_session_failed'));
   }
   return response;

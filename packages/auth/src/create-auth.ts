@@ -341,7 +341,7 @@ export function createAuth<
       expiresAt: Date.now() + maxAge * 1000,
       ...(expectedSessionVersion !== undefined ? { sessionVersion: expectedSessionVersion } : {}),
     });
-    if (created === false) {
+    if (created !== true) {
       return false;
     }
     setCookie(response, config.cookieName ?? DEFAULT_COOKIE_NAME, rawToken, {

@@ -830,5 +830,37 @@ describe('@auwla/auth built-in mode', () => {
 
     const afterOut = await app.fetch(new Request('https://worker.test/me', { headers: { cookie } }));
     expect(afterOut.status).toBe(401);
+
+    // Fail-closed runtime check: a JavaScript store whose createSession() returns undefined
+    // (instead of explicit `true`) must NOT cause a session cookie to be issued.
+    const jsBase = memoryStore();
+    const voidStore = {
+      ...jsBase,
+      async createSession(session: Parameters<typeof jsBase.createSession>[0]) {
+        await jsBase.createSession(session);
+        return undefined as unknown as boolean;
+      },
+    };
+    const defineJs = createDefine();
+    const jsAuth = createAuth(defineJs, { store: voidStore, secret: TEST_SECRET });
+    const jsApp = serve({ define: defineJs });
+    jsApp.post('/signup', async (ctx) => jsAuth.signUp(ctx, await ctx.request.json()));
+    jsApp.post('/signin', async (ctx) => jsAuth.signIn(ctx, await ctx.request.json()));
+
+    const jsSignup = await jsApp.fetch(new Request('https://js.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://js.test' },
+      body: JSON.stringify({ email: 'js-void@example.com', password: 'strong-password-1' }),
+    }));
+    expect(jsSignup.status).toBe(401);
+    expect(getSetCookies(jsSignup)).toHaveLength(0);
+
+    const jsSignin = await jsApp.fetch(new Request('https://js.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://js.test' },
+      body: JSON.stringify({ email: 'js-void@example.com', password: 'strong-password-1' }),
+    }));
+    expect(jsSignin.status).toBe(401);
+    expect(getSetCookies(jsSignin)).toHaveLength(0);
   });
 });
