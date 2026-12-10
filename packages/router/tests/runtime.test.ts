@@ -482,6 +482,49 @@ describe('route runtime', () => {
     runtime.dispose();
   });
 
+  it('logs failed route loads via console.error when no navigation error listener is registered', async () => {
+    const boom = new Error('broken route chunk');
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [
+        { id: 'home', pattern: '/' },
+        {
+          id: 'broken',
+          pattern: '/broken',
+          metadata: {
+            componentKey: './Broken.tsx#Broken',
+            moduleLoader: () => Promise.reject(boom),
+          },
+        },
+      ],
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const attempt = runtime.navigate('/broken');
+      expect(attempt.status).toBe('preparing');
+      if (attempt.status !== 'preparing') throw new Error('expected preparation');
+      await expect(attempt.finished).rejects.toBe(boom);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0]?.[0])).toContain('/broken');
+      expect(spy.mock.calls[0]?.[1]).toBe(boom);
+
+      // Once an app subscribes to navigation errors, the router delegates reporting to it.
+      const seen: unknown[] = [];
+      const unsubscribe = runtime.subscribeNavigation(event => {
+        if (event.phase === 'error') seen.push(event.error);
+      });
+      const second = runtime.navigate('/broken');
+      if (second.status !== 'preparing') throw new Error('expected preparation');
+      await expect(second.finished).rejects.toBe(boom);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([boom]);
+      unsubscribe();
+    } finally {
+      spy.mockRestore();
+      runtime.dispose();
+    }
+  });
+
   it('retains the plain routed state object across visits and transport', async () => {
     const visits: number[] = [];
     registerRoutedPreparation({

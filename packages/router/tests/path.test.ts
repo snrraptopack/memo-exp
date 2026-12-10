@@ -94,6 +94,13 @@ describe('route paths', () => {
     }, 'profile')).toBe(
       '/users/Ada%20Lovelace?active=true&page=2&tag=compiler&tag=typed+routes#profile',
     );
+    // RFC 3986 pchar allows `@` unencoded in path segments (handle-style URLs like `/@adwoa`).
+    expect(buildRoutePath('/:handle', { handle: '@adwoa' })).toBe('/@adwoa');
+    expect(buildRoutePath('/:handle', { handle: '@adwoa atelier' })).toBe('/@adwoa%20atelier');
+    expect(matchRoutePattern('/:handle', '/@adwoa')).toMatchObject({
+      pathname: '/@adwoa',
+      params: { handle: '@adwoa' },
+    });
 
     expect(createRouteQuery({ z: 1, a: 2 })).toBe('?a=2&z=1');
     expect(parseRouteQuery('?a=2&z=1')).toEqual({ a: '2', z: '1' });

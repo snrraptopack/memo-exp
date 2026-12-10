@@ -17,6 +17,7 @@ export function emitSourceFlow(
   _runtime: string,
   data: string,
   initial: ReadonlyMap<Node, Node>,
+  splitRoutes: ReadonlyMap<string, unknown> = new Map(),
 ) {
   const flow = plan.sourceFlow;
   const replacements = new Map(initial);
@@ -26,6 +27,13 @@ export function emitSourceFlow(
   const blockedSteps = sourceBlockedSteps(plan, names, data);
   const takenBindings = sourceTakeovers(plan, names, data);
   const changedBindings = sourceChanges(plan, names, data);
+
+  /** Lazy route-split component imports are removed by `splitRouteImports` and are never reactive suspension inputs. */
+  const isSplitRouteInput = (node: Node): boolean =>
+    splitRoutes.size > 0 && (is.Identifier(node) || is.JSXIdentifier(node)) && splitRoutes.has(node.name);
+  /** Convert any remaining `JSXIdentifier` collected from a JSX tag into a valid JS `Identifier`. */
+  const asExpression = (copied: Node): Expression =>
+    is.JSXIdentifier(copied) ? b.Identifier({ name: copied.name }) : (copied as Expression);
 
   const policyOf = (node: Node): Expression => {
     for (const ancestor of module.ancestors(node)) {
@@ -69,7 +77,11 @@ export function emitSourceFlow(
       site: stringLiteral(`${plan.module.path}:${node.start}`),
       value,
       policy: policyOf(node),
-      inputs: b.ArrayExpression({ elements: inputs.map((input) => finishCopy(copy(input as Expression, initial))) }),
+      inputs: b.ArrayExpression({
+        elements: inputs
+          .filter((input) => !isSplitRouteInput(input))
+          .map((input) => asExpression(finishCopy(copy(input as Expression, initial)))),
+      }),
       ...(keyValue === null ? {} : { key: finishCopy(copy(keyValue, initial)) }),
     });
   };
@@ -368,7 +380,11 @@ export function emitSourceFlow(
       site: stringLiteral(`${plan.module.path}:${group.start}`),
       children: childrenValue,
       policy,
-      inputs: b.ArrayExpression({ elements: suspended.map((node) => raw(node)) }),
+      inputs: b.ArrayExpression({
+        elements: suspended
+          .filter((node) => !isSplitRouteInput(node))
+          .map((node) => asExpression(raw(node))),
+      }),
     });
 
     replacements.set(group, expression('(($$policy) => $$children)($$data.mergeSourcePresentation($$inherited, $$props))', {

@@ -204,6 +204,23 @@ function readOriginals(head: HTMLHeadElement): Map<string, Element> {
       element.remove();
       continue;
     }
+    if (element.tagName === 'SCRIPT' && element.hasAttribute(ORIGINAL)) {
+      try {
+        const entries = JSON.parse(element.textContent ?? '[]') as unknown;
+        if (Array.isArray(entries)) {
+          const holder = head.ownerDocument.createElement('template');
+          holder.innerHTML = entries.filter((entry): entry is string => typeof entry === 'string').join('');
+          for (const kept of elementsOf(holder.content)) {
+            const key = keyOf(kept);
+            if (key !== null) originals.set(key, head.ownerDocument.importNode(kept, true) as Element);
+          }
+        }
+      } catch {
+        // Ignore malformed original-head payloads.
+      }
+      element.remove();
+      continue;
+    }
     if (element.tagName === 'TEMPLATE' && element.hasAttribute(ORIGINAL)) {
       for (const kept of elementsOf((element as HTMLTemplateElement).content)) {
         const key = keyOf(kept);

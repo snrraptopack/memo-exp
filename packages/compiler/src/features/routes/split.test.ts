@@ -165,4 +165,24 @@ describe('a component the page needs before its route is chosen stays in the pag
     expect(output['./App.tsx']).toContain('import("./settings.tsx")');
     expect(output['./App.tsx']).toContain('import("./Profile.tsx")');
   });
+
+  it('omits split route components from createSuspendedSourceValue inputs inside <Group> + suspend', () => {
+    const output = compile(
+      `import { Group, $fetch } from '@auwla/data';
+       import { Profile } from './Profile';
+       export function App() {
+         const store = $fetch('/api/store');
+         return (
+           <Group pending={() => <p>Loading</p>}>
+             <div suspend>{store !== null && <Profile route="/profile" />}</div>
+           </Group>
+         );
+       }`,
+    );
+    const code = output['./App.tsx']!;
+    expect(importsStatically(code)).toBe(false);
+    expect(code).toContain('readRouteComponent("./Profile.tsx#Profile")');
+    const suspendInputs = /createSuspendedSourceValue\([^\n]*?, \(\) => \[([^\]]*)\]\)/.exec(code)?.[1] ?? '';
+    expect(suspendInputs).not.toContain('Profile');
+  });
 });

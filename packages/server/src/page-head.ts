@@ -3,11 +3,14 @@
  * (`runtime/src/head.ts`, the compiler's `wiki/compiler/head.md`).
  *
  * Search engines and link previews read the HTML the server sends, so a page's title and meta tags
- * have to be in it. The template's own tag for a key the page sets (its `<title>`, a
- * `<meta name="description">`) is moved into a `<template data-aw-head-original>`, which nothing
- * shows: the browser reads it back, to restore it on a page that sets no such tag.
+ * have to be in it — and there must be only one `<title>` and `<meta name="description">`, even
+ * for naive regex scrapers (WhatsApp, X, Slack). The template's own overridden tags are removed
+ * from `<head>` and stored as escaped JSON in `<script type="application/json" data-aw-head-original>`
+ * so no duplicate raw tags appear in the HTML, while the browser can still restore them on a page
+ * that sets no `<head>` tag of its own.
  */
 import type { ServerHeadTag } from '@auwla/runtime/server';
+import { escapeJsonForScriptTag } from './json-script';
 import { escapeAttribute } from './stream-regions';
 
 /**
@@ -40,8 +43,10 @@ export function withPageHead(prefix: string, tags: readonly ServerHeadTag[]): st
     kept.push(found[0]);
     head = head.slice(0, found.index) + head.slice(found.index + found[0].length);
   }
-  const original = kept.length === 0 ? '' : `<template data-aw-head-original>${kept.join('')}</template>`;
-  const written = original + tags.map((tag) => tag.html).join('');
+  const original = kept.length === 0
+    ? ''
+    : `<script type="application/json" data-aw-head-original>${escapeJsonForScriptTag(JSON.stringify(kept))}</script>`;
+  const written = tags.map((tag) => tag.html).join('') + original;
   // With no head in the template, the tags go just before the outlet, as route styles do.
   return close === null ? prefix + written : head + written + rest;
 }

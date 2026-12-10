@@ -159,7 +159,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   if (shared.usesRuntime && !usesRuntime) {
     hoisted.unshift(statement(`import * as $$runtime from ${runtimePath};`, { runtime }));
   }
-  const sourceFlow = emitSourceFlow(plan, names, runtime, data, shared.replacements);
+  const sourceFlow = emitSourceFlow(plan, names, runtime, data, shared.replacements, routeReads.pages);
   hoisted.push(...sourceFlow.declarations);
   const replacements = sourceFlow.replacements;
   // A global the program writes is an input wherever it is read (`runtime/src/globals.ts`).

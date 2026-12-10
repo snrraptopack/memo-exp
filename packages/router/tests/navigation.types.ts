@@ -44,3 +44,14 @@ const prepared = $routed(({ routeState, params, url, query, request, signal }) =
 });
 
 void prepared.title;
+
+const preparedWithError = $routed(async ({ params }) => {
+  if (params.reportId === 'missing') {
+    return Response.json({ message: 'Not found' }, { status: 404 });
+  }
+  return { title: 'Found report' };
+});
+
+// Returning a Response / error() is handled by the router and excluded from the component's type.
+const reportTitle: string = preparedWithError.title;
+void reportTitle;

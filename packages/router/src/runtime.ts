@@ -40,6 +40,7 @@ import type {
   RouteMatch,
   RouteNavigation,
   RouteNavigationBlocker,
+  RouteNavigationEvent,
   RouteNavigationListener,
   RouteNavigationLocation,
   RouteNavigationResult,
@@ -874,8 +875,23 @@ export function createRouteRuntime(
       failed(error);
       throw error;
     });
+    // Callers that invoke `navigate()` synchronously without awaiting `.finished` must not trigger
+    // an uncaught `AbortError` when a newer navigation supersedes this one; callers that do await
+    // `.finished` still observe the rejection.
+    void finished.catch(() => {});
     return Object.freeze({ status: 'preparing', navigation: prepared.navigation,
       redirects: prepared.redirects, finished });
+  }
+
+  /** Report a non-aborted navigation failure: emit to listeners, or log loudly when none listen. */
+  function reportNavigationError(event: RouteNavigationEvent): void {
+    const observed = controls.emit?.(event) === true;
+    if (!observed) {
+      console.error(
+        `auwla: navigation to ${event.navigation.to.pathname}${event.navigation.to.search} failed`,
+        event.error,
+      );
+    }
   }
 
   function executePreparedNavigation(
@@ -903,7 +919,7 @@ export function createRouteRuntime(
         return finishNavigation(routeNavigation, redirects, preparation, true);
       }, error => {
         if (!entryCommitted && !preparation.signal.aborted && navigationId === routeNavigation.id) {
-          controls.emit?.(Object.freeze({
+          reportNavigationError(Object.freeze({
             phase: 'error',
             navigation: routeNavigation,
             error,
@@ -963,7 +979,15 @@ export function createRouteRuntime(
     const preparation = new AbortController();
     const destination = resolveDestination(url, 'replace', state, preparation.signal);
     if (!hasRoutedPreparations(destination.matches)) return renew();
-    return prepareRouteEntry(prepared, destination, preparation, renew, () => {});
+    return prepareRouteEntry(prepared, destination, preparation, renew, error => {
+      if (!preparation.signal.aborted && navigationId === navigation.id) {
+        reportNavigationError(Object.freeze({
+          phase: 'error',
+          navigation,
+          error,
+        }));
+      }
+    });
   }
 
   function dispose(): void {
@@ -1036,6 +1060,7 @@ export function createRouteRuntime(
     isHashOnlyDestination,
     publishNavigation,
     prepareRouteEntry,
+    reportNavigationError,
     finishNavigation,
     commitNavigation,
   };

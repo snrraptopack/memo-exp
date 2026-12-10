@@ -100,7 +100,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
       if (preparation.signal.aborted || controls.disposed || entryCommitted || controls.navigationId !== prepared.navigation.id) return;
       pendingHref = null;
       recoverTraversal(previousIndex, index);
-      controls.emit?.(Object.freeze({
+      controls.reportNavigationError(Object.freeze({
         phase: 'error', navigation: prepared.navigation, error,
         retry: () => {
           if (controls.disposed || controls.navigationId !== prepared.navigation.id) {
@@ -155,7 +155,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
         if (controls.url.href === location.href) throw error;
         supersedePreparation();
         recoverTraversal(position.index, index);
-        controls.emit?.(Object.freeze({
+        controls.reportNavigationError(Object.freeze({
           phase: 'error', error,
           navigation: controls.navigationRecord(
             controls.navigationId,

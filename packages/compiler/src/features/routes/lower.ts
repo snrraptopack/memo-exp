@@ -37,7 +37,7 @@ export interface LoweredText {
 import { attributeNamed, staticString, type JsxAttribute, type JsxElement, type RouteLink, type RouteTemplate } from './collect';
 import { instanceId, type RouteGraph, type RouteInstance } from './graph';
 import { checkPattern, parameterNames } from './patterns';
-import type { RoutedPreparation } from './routed';
+import { isServerOnlyImport, type RoutedPreparation } from './routed';
 import type { PrintedRouteSplit, RouteSplit } from './split';
 import { relativeModule } from '../../core/resolve/imports';
 import type { CompileModulesOptions } from '../../options';
@@ -188,23 +188,53 @@ class ModuleLowering {
   }
 
   /**
-   * A client build drops the `#server/` imports that only server-backed callbacks read, since
-   * those bodies are gone. A declaration is dropped whole, when every name it imports goes.
+   * A client build drops imports that only server-backed `$routed` callbacks read (`#server/*`,
+   * `@auwla/server`, and any other helper import used exclusively inside dropped server bodies).
+   * A declaration goes whole when every specifier is dropped, or keeps only the remaining specifiers.
    */
   #dropServerImports(preparations: readonly RoutedPreparation[]): void {
     if (this.options.routedEnvironment !== 'client') return;
     const dropped = preparations.filter((preparation) => preparation.server);
+    if (dropped.length === 0) return;
     const insideDropped = (node: Node) => dropped.some((preparation) => {
       return node.start >= preparation.callback.start && node.end <= preparation.callback.end;
     });
 
     for (const declaration of this.module.program.body) {
-      if (!is.ImportDeclaration(declaration) || !String(declaration.source.value).startsWith('#server/')) continue;
-      const unused = declaration.specifiers.every((specifier) => {
+      if (!is.ImportDeclaration(declaration) || declaration.importKind === 'type' || declaration.specifiers.length === 0) {
+        continue;
+      }
+      const serverOnlyModule = isServerOnlyImport(String(declaration.source.value));
+      const kept = declaration.specifiers.filter((specifier) => {
+        if ('importKind' in specifier && specifier.importKind === 'type') return true;
         const binding = this.module.bindingOf(specifier.local);
-        return binding !== null && binding.references.every((reference) => insideDropped(reference.node));
+        if (binding === null) return true;
+        const valueRefs = binding.references.filter((reference) => !reference.inTypePosition);
+        const usedInDropped = valueRefs.some((reference) => insideDropped(reference.node));
+        if (!serverOnlyModule && !usedInDropped) return true;
+        return !valueRefs.every((reference) => insideDropped(reference.node));
       });
-      if (unused) this.#edits.push({ start: declaration.start, end: declaration.end, text: '' });
+
+      if (kept.length === declaration.specifiers.length) continue;
+      if (kept.length === 0) {
+        this.#edits.push({ start: declaration.start, end: declaration.end, text: '' });
+        continue;
+      }
+
+      const defaultSpec = kept.find((specifier) => is.ImportDefaultSpecifier(specifier));
+      const namespaceSpec = kept.find((specifier) => is.ImportNamespaceSpecifier(specifier));
+      const namedSpecs = kept.filter((specifier) => is.ImportSpecifier(specifier));
+      const clauses: string[] = [];
+      if (defaultSpec !== undefined) clauses.push(this.#slice(defaultSpec));
+      if (namespaceSpec !== undefined) clauses.push(this.#slice(namespaceSpec));
+      if (namedSpecs.length > 0) {
+        clauses.push(`{ ${namedSpecs.map((specifier) => this.#slice(specifier)).join(', ')} }`);
+      }
+      this.#edits.push({
+        start: declaration.start,
+        end: declaration.end,
+        text: `import ${clauses.join(', ')} from ${this.#slice(declaration.source)};`,
+      });
     }
   }
 

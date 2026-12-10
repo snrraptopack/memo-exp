@@ -32,7 +32,7 @@ export const route = activeRoute;
  */
 export function $routed<TResult>(
   _preparation: RoutedPreparation<TResult>,
-): Exclude<Awaited<TResult>, RouteRedirect> {
+): Exclude<Awaited<TResult>, RouteRedirect | Response> {
   throw new Error(
     'auwla: $routed() requires compiler route-preparation lowering',
   );

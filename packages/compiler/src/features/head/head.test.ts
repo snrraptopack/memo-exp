@@ -131,6 +131,22 @@ it('reads the head afresh once every block is gone, as after hot replacement', a
   second.remove();
 });
 
+it('restores original index.html tags encoded in <script type="application/json" data-aw-head-original>', async () => {
+  document.head.innerHTML = '<meta charset="utf-8">'
+    + '<title data-aw-head>SSR Page</title>'
+    + '<script type="application/json" data-aw-head-original>["\\u003ctitle\\u003eOriginal Site\\u003c/title\\u003e"]</script>';
+  const host = await mountApp(`
+    import { mount } from '@auwla/runtime/testing';
+    export function App() { return <main><head><title>Hydrated</title></head></main>; }
+    export function start(host) { return mount(host, App); }
+  `);
+  expect(title()).toBe('Hydrated');
+  expect(document.head.querySelector('[data-aw-head-original]')).toBeNull();
+  for (const mounted of applications.splice(0)) mounted.unmount();
+  expect(title()).toBe('Original Site');
+  host.remove();
+});
+
 it('leaves a module with no <head> as it was', () => {
   const source = `export function App() { return <header><h1>Hi</h1></header>; }`;
   expect(compileModules({ './App.tsx': source }, OPTIONS)['./App.tsx']).not.toContain('headValue');

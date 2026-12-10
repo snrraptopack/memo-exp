@@ -242,6 +242,32 @@ describe('$routed preparations', () => {
     expect(server).not.toContain('prepareInitialRoute');
   });
 
+  it('drops @auwla/server and server-only helper imports used only inside $routed from a client build', () => {
+    const source = `import { error } from '@auwla/server';
+      import { serverHelper, clientLabel } from './shared';
+      export function Page() {
+        const page = $routed(async ({ params }) => {
+          const item = await serverHelper(params.section);
+          if (item === null) return error({ message: 'Missing' }, { status: 404 });
+          return item;
+        });
+        return <p>{clientLabel}:{page.title}</p>;
+      }
+      function App() { return <Page route="/admin/:section" />; }`;
+    const shared = `export async function serverHelper(id: string) { return { title: id }; }
+      export const clientLabel = 'Item';`;
+
+    const client = compileModules({ './App.tsx': source, './shared.ts': shared }, { routedEnvironment: 'client' })['./App.tsx']!;
+    expect(client).toContain('server: true');
+    expect(client).not.toContain('@auwla/server');
+    expect(client).not.toContain('serverHelper');
+    expect(client).toContain('clientLabel');
+
+    const server = compileModules({ './App.tsx': source, './shared.ts': shared }, { routedEnvironment: 'server' })['./App.tsx']!;
+    expect(server).toContain('@auwla/server');
+    expect(server).toContain('serverHelper');
+  });
+
   it('settles sources made inside a callback where they are made', () => {
     const output = compile(routedApp(`const page = $routed(({ routeState }) => {
       const result = $fetch('/api/items');

@@ -36,7 +36,8 @@ export interface RouteControlContext {
   notifySnapshots?: (errors: unknown[], emittedRevision: number) => void;
   readonly url: URL;
   prepare?: (initial: PreparedRouteNavigation) => RouteNavigationPreparation;
-  emit?: (event: RouteNavigationEvent) => void;
+  emit?: (event: RouteNavigationEvent) => boolean | void;
+  reportNavigationError(event: RouteNavigationEvent): void;
   dispose?: () => void;
   prepareMatches(matches: readonly RouteMatch[]): PreparedRouteMatches;
   publishMatches(matches: PreparedRouteMatches): void;

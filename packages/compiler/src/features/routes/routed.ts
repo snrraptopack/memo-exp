@@ -217,7 +217,12 @@ function checkCaptures(module: Module, component: FunctionNode, callback: Functi
   }
 }
 
-/** The `#server/` import specifiers the callback reads. */
+/** Whether an import specifier is strictly server-only (`#server/*` or `@auwla/server`). */
+export function isServerOnlyImport(specifier: string): boolean {
+  return specifier.startsWith('#server/') || specifier === '@auwla/server' || specifier.startsWith('@auwla/server/');
+}
+
+/** The server-only import specifiers (`#server/*`, `@auwla/server`) the callback reads. */
 function serverImportsRead(module: Module, callback: FunctionNode): Set<Node> {
   const read = new Set<Node>();
   for (const identifier of findAll(module.program, 'Identifier')) {
@@ -225,7 +230,7 @@ function serverImportsRead(module: Module, callback: FunctionNode): Set<Node> {
     const declared = module.referenceOf(identifier)?.binding?.declarations[0];
     const specifier = declared === undefined ? null : module.parentOf(declared);
     const declaration = specifier === null ? null : module.parentOf(specifier);
-    if (declaration !== null && is.ImportDeclaration(declaration) && String(declaration.source.value).startsWith('#server/')) {
+    if (declaration !== null && is.ImportDeclaration(declaration) && isServerOnlyImport(String(declaration.source.value))) {
       read.add(specifier!);
     }
   }
