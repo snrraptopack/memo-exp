@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "types": ["node", "bun"]
+  },
+  "include": ["src", "tests"]
+}

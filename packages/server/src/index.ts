@@ -163,6 +163,7 @@ export {
   type RenderReport,
   type ServeOptions,
   type ServerApplication,
+  type ServerAuthHandler,
   type ServerRouteContext,
   type ServerRouteHandler,
   type ServerRouteParams,

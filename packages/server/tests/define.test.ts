@@ -400,4 +400,36 @@ describe('createDefine', () => {
     for (let i = 0; i < 36; i++) deep = { next: deep };
     expect(() => serverFunctionRequest('POST', { payload: deep })).toThrow(RangeError);
   });
+
+  it('mounts an auth handler with app.auth() across methods and rejects invalid base paths', async () => {
+    const define = createDefine();
+    const app = serve({ define });
+    app.auth({
+      basePath: '/custom-auth/',
+      handle(ctx) {
+        if (ctx.url.pathname === '/custom-auth/oauth/github') {
+          return Response.json({ method: ctx.request.method, path: ctx.url.pathname });
+        }
+        if (ctx.url.pathname === '/custom-auth') {
+          return Response.json({ root: true });
+        }
+        return null;
+      },
+    });
+
+    const getRes = await app.fetch(new Request('https://app.test/custom-auth/oauth/github'));
+    expect(getRes.status).toBe(200);
+    await expect(getRes.json()).resolves.toEqual({ method: 'GET', path: '/custom-auth/oauth/github' });
+
+    const postRes = await app.fetch(new Request('https://app.test/custom-auth', { method: 'POST' }));
+    expect(postRes.status).toBe(200);
+    await expect(postRes.json()).resolves.toEqual({ root: true });
+
+    const missRes = await app.fetch(new Request('https://app.test/custom-auth/unknown'));
+    expect(missRes.status).toBe(404);
+    await expect(missRes.json()).resolves.toEqual({ message: 'Not found.' });
+
+    expect(() => app.auth({ basePath: '/', handle: () => null })).toThrow(TypeError);
+    expect(() => app.auth({ basePath: '/api/*', handle: () => null })).toThrow(TypeError);
+  });
 });

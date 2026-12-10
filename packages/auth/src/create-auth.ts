@@ -1,0 +1,808 @@
+import {
+  after,
+  deleteCookie,
+  getCookie,
+  json,
+  setCookie,
+  type ServerContext,
+  type ServerDefinition,
+} from '@auwla/server';
+import { hashPassword, randomToken, sha256Hex, verifyPassword } from './crypto';
+import {
+  authError,
+  isHttpsRequest,
+  isTrustedOrigin,
+  isValidEmail,
+  normalizeBasePath,
+  normalizeEmail,
+  sanitizeUser,
+} from './http';
+import { handleBuiltInOAuth } from './oauth';
+import type {
+  AuthProvider,
+  AuthResult,
+  AuthSession,
+  AuthTokenPurpose,
+  AuthUser,
+  AuwlaAuth,
+  BuiltInAuthConfig,
+  BuiltInAuthFactory,
+  CreateAuthOptions,
+  ProviderAuthOptions,
+  RequireAuthOptions,
+  ResetPasswordInput,
+  SignInInput,
+  SignUpInput,
+} from './types';
+
+const DEFAULT_COOKIE_NAME = 'auwla_session';
+const DEFAULT_SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+const DEFAULT_MIN_PASSWORD = 8;
+const DEFAULT_MAX_PASSWORD = 128;
+const DEFAULT_VERIFY_TTL = 60 * 60; // 1 hour
+const DEFAULT_RESET_TTL = 60 * 60; // 1 hour
+const DEFAULT_MAGIC_TTL = 15 * 60; // 15 minutes
+
+function scheduleBackground(
+  work: () => unknown,
+  kind: AuthTokenPurpose,
+  onBackgroundError?: (err: unknown, kind: AuthTokenPurpose) => void,
+): void {
+  const run = async (): Promise<void> => {
+    try {
+      await work();
+    } catch (err) {
+      if (onBackgroundError) {
+        onBackgroundError(err, kind);
+      } else {
+        console.error(`[auwla/auth] Background ${kind} email callback failed:`, err);
+      }
+    }
+  };
+  try {
+    after(run);
+  } catch {
+    // Invoked directly outside a serve() request (e.g., unit tests).
+    void Promise.resolve().then(run);
+  }
+}
+
+function isProviderOptions<
+  TUser,
+  TSession,
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+>(
+  options: CreateAuthOptions<TUser, TSession, TLocals, TPlatform, TServices>,
+): options is ProviderAuthOptions<TUser, TSession, TLocals, TPlatform, TServices> {
+  return 'provider' in options && options.provider !== undefined;
+}
+
+function isLazyBuiltInOptions<
+  TUser extends AuthUser,
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+>(
+  options: unknown,
+): options is { readonly basePath?: string; readonly resolve: BuiltInAuthFactory<TUser, TLocals, TPlatform, TServices> } {
+  return (
+    typeof options === 'object' &&
+    options !== null &&
+    'resolve' in options &&
+    typeof (options as { resolve?: unknown }).resolve === 'function'
+  );
+}
+
+function buildActionUrl(origin: string, path: string, token: string): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = new URL(normalizedPath, origin);
+  url.searchParams.set('token', token);
+  return url.toString();
+}
+
+function validatePassword(
+  password: string,
+  config: { readonly minPasswordLength?: number; readonly maxPasswordLength?: number },
+): string | null {
+  const min = config.minPasswordLength ?? DEFAULT_MIN_PASSWORD;
+  const max = config.maxPasswordLength ?? DEFAULT_MAX_PASSWORD;
+  if (typeof password !== 'string' || password.length < min) {
+    return `Password must be at least ${min} characters.`;
+  }
+  if (password.length > max) {
+    return `Password must be at most ${max} characters.`;
+  }
+  return null;
+}
+
+/**
+ * Create an Auwla auth controller bound to your `define` instance from `server/define.ts`.
+ *
+ * Supports:
+ * 1. **Built-in Web Crypto mode** (static config or `{ resolve: (ctx) => config }` for Cloudflare Workers `platform.env`)
+ * 2. **Pluggable provider mode** (`{ provider: betterAuthProvider(...) }`)
+ *
+ * Attach HTTP routes with `app.auth(auth)` and protect handlers with `auth.require(...)`.
+ */
+export function createAuth<
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+  TUser,
+  TSession,
+>(
+  define: ServerDefinition<TLocals, TPlatform, TServices>,
+  options: ProviderAuthOptions<TUser, TSession, TLocals, TPlatform, TServices>,
+): AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices>;
+export function createAuth<
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+  TUser extends AuthUser = AuthUser,
+>(
+  define: ServerDefinition<TLocals, TPlatform, TServices>,
+  options: BuiltInAuthConfig<TUser>,
+): AuwlaAuth<TUser, AuthSession<TUser>, TLocals, TPlatform, TServices>;
+export function createAuth<
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+  TUser extends AuthUser = AuthUser,
+>(
+  define: ServerDefinition<TLocals, TPlatform, TServices>,
+  options: {
+    readonly basePath?: string;
+    readonly resolve: BuiltInAuthFactory<TUser, TLocals, TPlatform, TServices>;
+  },
+): AuwlaAuth<TUser, AuthSession<TUser>, TLocals, TPlatform, TServices>;
+export function createAuth<
+  TLocals extends object,
+  TPlatform,
+  TServices extends object,
+  TUser = AuthUser,
+  TSession = AuthSession<TUser & AuthUser>,
+>(
+  define: ServerDefinition<TLocals, TPlatform, TServices>,
+  options: CreateAuthOptions<TUser, TSession, TLocals, TPlatform, TServices>,
+): AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> {
+  const sessionCache = new WeakMap<Request, Promise<TSession | null>>();
+
+  // --- Mode 1: Pluggable external provider (e.g. Better Auth) ---
+  if (isProviderOptions(options)) {
+    const provider: AuthProvider<TUser, TSession, TLocals, TPlatform, TServices> = options.provider;
+    const basePath = normalizeBasePath(options.basePath ?? provider.basePath);
+
+    const resolveSession = (
+      ctx: ServerContext<TLocals, TPlatform, TServices>,
+    ): Promise<TSession | null> => {
+      const cached = sessionCache.get(ctx.request);
+      if (cached !== undefined) return cached;
+      const pending = Promise.resolve(provider.getSession(ctx)).catch((err) => {
+        sessionCache.delete(ctx.request);
+        throw err;
+      });
+      sessionCache.set(ctx.request, pending);
+      return pending;
+    };
+
+    const checkOrigin = (ctx: ServerContext<TLocals, TPlatform, TServices>) => {
+      if (!isTrustedOrigin(ctx.request, options.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      return null;
+    };
+
+    const unsupported = (feature: string) =>
+      authError(`Auth provider does not support ${feature}.`, 501);
+
+    const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
+      basePath,
+
+      session: resolveSession,
+
+      require(allow, requireOptions?: RequireAuthOptions) {
+        return define.middleware(async (ctx, next) => {
+          const current = await resolveSession(ctx);
+          if (!current) {
+            return authError(requireOptions?.unauthenticated ?? 'Sign in to continue.', 401);
+          }
+          if (allow && !(await allow(current, ctx))) {
+            return authError(requireOptions?.forbidden ?? 'Forbidden.', 403);
+          }
+          return next();
+        });
+      },
+
+      async signIn(ctx, input) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        return provider.signIn(ctx, input);
+      },
+
+      async signUp(ctx, input) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        return provider.signUp(ctx, input);
+      },
+
+      async signOut(ctx) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        return provider.signOut(ctx);
+      },
+
+      async sendVerification(ctx, email) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        if (!provider.sendVerification) return unsupported('email verification');
+        return provider.sendVerification(ctx, email);
+      },
+
+      async verifyEmail(ctx, token) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        if (!provider.verifyEmail) return unsupported('email verification');
+        return provider.verifyEmail(ctx, token);
+      },
+
+      async requestPasswordReset(ctx, email) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        if (!provider.requestPasswordReset) return unsupported('password reset');
+        return provider.requestPasswordReset(ctx, email);
+      },
+
+      async resetPassword(ctx, input) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        if (!provider.resetPassword) return unsupported('password reset');
+        return provider.resetPassword(ctx, input);
+      },
+
+      async sendMagicLink(ctx, email) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        if (!provider.sendMagicLink) return unsupported('magic links');
+        return provider.sendMagicLink(ctx, email);
+      },
+
+      async verifyMagicLink(ctx, token) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        if (!provider.verifyMagicLink) return unsupported('magic links');
+        return provider.verifyMagicLink(ctx, token);
+      },
+
+      async forward(ctx, path, body) {
+        const denied = checkOrigin(ctx);
+        if (denied) return denied;
+        sessionCache.delete(ctx.request);
+        if (!provider.forward) return unsupported('request forwarding');
+        return provider.forward(ctx, path, body);
+      },
+
+      async handle(ctx) {
+        return provider.handle(ctx);
+      },
+
+      mount(app) {
+        return app.auth(auth);
+      },
+    };
+
+    return auth;
+  }
+
+  // --- Mode 2: Built-in Web Crypto Auth (zero external auth dependencies) ---
+  type BuiltInUser = TUser & AuthUser;
+  const staticBasePath = isLazyBuiltInOptions<BuiltInUser, TLocals, TPlatform, TServices>(options)
+    ? normalizeBasePath(options.basePath)
+    : normalizeBasePath((options as BuiltInAuthConfig<BuiltInUser>).basePath);
+
+  const configCache = new WeakMap<Request, Promise<BuiltInAuthConfig<BuiltInUser>>>();
+
+  const resolveConfig = (
+    ctx: ServerContext<TLocals, TPlatform, TServices>,
+  ): Promise<BuiltInAuthConfig<BuiltInUser>> => {
+    if (!isLazyBuiltInOptions<BuiltInUser, TLocals, TPlatform, TServices>(options)) {
+      return Promise.resolve(options as BuiltInAuthConfig<BuiltInUser>);
+    }
+    const cached = configCache.get(ctx.request);
+    if (cached !== undefined) return cached;
+    const pending = Promise.resolve(options.resolve(ctx)).catch((err) => {
+      configCache.delete(ctx.request);
+      throw err;
+    });
+    configCache.set(ctx.request, pending);
+    return pending;
+  };
+
+  const issueSessionCookie = async (
+    ctx: ServerContext<object, unknown, object>,
+    config: BuiltInAuthConfig<BuiltInUser>,
+    userId: string,
+    response: Response,
+  ): Promise<void> => {
+    const rawToken = randomToken(32);
+    const sessionId = await sha256Hex(rawToken);
+    const maxAge = config.sessionMaxAge ?? DEFAULT_SESSION_MAX_AGE;
+    await config.store.createSession({
+      id: sessionId,
+      userId,
+      expiresAt: Date.now() + maxAge * 1000,
+    });
+    setCookie(response, config.cookieName ?? DEFAULT_COOKIE_NAME, rawToken, {
+      httpOnly: true,
+      secure: isHttpsRequest(ctx.request),
+      sameSite: 'lax',
+      path: '/',
+      maxAge,
+      ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
+    });
+  };
+
+  const clearSessionCookie = (
+    ctx: ServerContext<object, unknown, object>,
+    config: BuiltInAuthConfig<BuiltInUser>,
+    response: Response,
+  ): void => {
+    deleteCookie(response, config.cookieName ?? DEFAULT_COOKIE_NAME, {
+      httpOnly: true,
+      secure: isHttpsRequest(ctx.request),
+      sameSite: 'lax',
+      path: '/',
+      ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
+    });
+  };
+
+  const resolveSession = (
+    ctx: ServerContext<TLocals, TPlatform, TServices>,
+  ): Promise<TSession | null> => {
+    const cached = sessionCache.get(ctx.request);
+    if (cached !== undefined) return cached;
+
+    const pending = (async (): Promise<TSession | null> => {
+      const config = await resolveConfig(ctx);
+      const rawToken = getCookie(ctx.request, config.cookieName ?? DEFAULT_COOKIE_NAME);
+      if (!rawToken) return null;
+
+      const sessionId = await sha256Hex(rawToken);
+      const sessionRecord = await config.store.getSession(sessionId);
+      if (!sessionRecord || sessionRecord.expiresAt <= Date.now()) {
+        return null;
+      }
+
+      const storedUser = await config.store.getUserById(sessionRecord.userId);
+      if (!storedUser) return null;
+
+      const resolved: AuthSession<BuiltInUser> = {
+        id: sessionRecord.id,
+        userId: sessionRecord.userId,
+        expiresAt: new Date(sessionRecord.expiresAt).toISOString(),
+        user: sanitizeUser(storedUser.user),
+      };
+      return resolved as unknown as TSession;
+    })().catch((err) => {
+      sessionCache.delete(ctx.request);
+      throw err;
+    });
+
+    sessionCache.set(ctx.request, pending);
+    return pending;
+  };
+
+  const createOneTimeToken = async (
+    config: BuiltInAuthConfig<BuiltInUser>,
+    purpose: AuthTokenPurpose,
+    email: string,
+    ttlSeconds: number,
+    userId?: string,
+  ): Promise<string> => {
+    const rawToken = randomToken(32);
+    const tokenHash = await sha256Hex(rawToken);
+    await config.store.createToken({
+      tokenHash,
+      purpose,
+      email,
+      ...(userId ? { userId } : {}),
+      expiresAt: Date.now() + ttlSeconds * 1000,
+    });
+    return rawToken;
+  };
+
+  const auth: AuwlaAuth<TUser, TSession, TLocals, TPlatform, TServices> = {
+    basePath: staticBasePath,
+
+    session: resolveSession,
+
+    require(allow, requireOptions?: RequireAuthOptions) {
+      return define.middleware(async (ctx, next) => {
+        const current = await resolveSession(ctx);
+        if (!current) {
+          return authError(requireOptions?.unauthenticated ?? 'Sign in to continue.', 401);
+        }
+        if (allow && !(await allow(current, ctx))) {
+          return authError(requireOptions?.forbidden ?? 'Forbidden.', 403);
+        }
+        return next();
+      });
+    },
+
+    async signIn(ctx, input: SignInInput): Promise<AuthResult<TUser>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+
+      const email = normalizeEmail(input.email ?? '');
+      const password = input.password ?? '';
+      if (!email || !password) {
+        return authError('Email and password are required.', 400);
+      }
+
+      const stored = await config.store.getUserByEmail(email);
+      if (!stored || !stored.passwordHash) {
+        return authError('Invalid email or password.', 401);
+      }
+
+      const valid = await verifyPassword(password, stored.passwordHash);
+      if (!valid) {
+        return authError('Invalid email or password.', 401);
+      }
+
+      if (config.requireEmailVerification && !stored.user.emailVerified) {
+        return authError('Please verify your email address before signing in.', 403);
+      }
+
+      sessionCache.delete(ctx.request);
+      const user = sanitizeUser(stored.user);
+      const response = json(user as unknown as TUser);
+      await issueSessionCookie(ctx, config, stored.user.id, response);
+      return response;
+    },
+
+    async signUp(ctx, input: SignUpInput): Promise<AuthResult<TUser>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+
+      const email = normalizeEmail(input.email ?? '');
+      if (!isValidEmail(email)) {
+        return authError('Please enter a valid email address.', 400);
+      }
+
+      const passwordError = validatePassword(input.password ?? '', config);
+      if (passwordError) {
+        return authError(passwordError, 400);
+      }
+
+      const existing = await config.store.getUserByEmail(email);
+      if (existing) {
+        return authError('An account with this email already exists.', 409);
+      }
+
+      const passwordHash = await hashPassword(input.password);
+      const id = `usr_${(await sha256Hex(`${email}:${randomToken(16)}`)).slice(0, 24)}`;
+      const trimmedName = typeof input.name === 'string' && input.name.trim().length > 0
+        ? input.name.trim()
+        : null;
+
+      let created;
+      try {
+        created = await config.store.createUser({
+          id,
+          email,
+          name: trimmedName,
+          emailVerified: false,
+          createdAt: new Date().toISOString(),
+          passwordHash,
+        });
+      } catch (err) {
+        // Guard against concurrent sign-up race on unique email without masking real storage failures.
+        const raced = await config.store.getUserByEmail(email).catch(() => null);
+        if (raced) {
+          return authError('An account with this email already exists.', 409);
+        }
+        throw err;
+      }
+
+      const user = sanitizeUser(created.user);
+
+      if (config.email?.sendVerification) {
+        const token = await createOneTimeToken(
+          config,
+          'verify',
+          email,
+          config.verificationTokenTtl ?? DEFAULT_VERIFY_TTL,
+          created.user.id,
+        );
+        const url = buildActionUrl(ctx.url.origin, config.email.verifyPath ?? '/verify-email', token);
+        const sendVerification = config.email.sendVerification;
+        scheduleBackground(
+          () => sendVerification({ user, url, token }),
+          'verify',
+          config.onBackgroundError,
+        );
+      }
+
+      sessionCache.delete(ctx.request);
+      const response = json(user as unknown as TUser, { status: 201 });
+      if (!config.requireEmailVerification) {
+        await issueSessionCookie(ctx, config, created.user.id, response);
+      }
+      return response;
+    },
+
+    async signOut(ctx): Promise<AuthResult<{ readonly ok: true }>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+
+      const rawToken = getCookie(ctx.request, config.cookieName ?? DEFAULT_COOKIE_NAME);
+      if (rawToken) {
+        const sessionId = await sha256Hex(rawToken);
+        await config.store.deleteSession(sessionId);
+      }
+
+      sessionCache.delete(ctx.request);
+      const response = json({ ok: true as const });
+      clearSessionCookie(ctx, config, response);
+      return response;
+    },
+
+    async sendVerification(ctx, emailArg?: string): Promise<AuthResult<{ readonly ok: true }>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (!config.email?.sendVerification) {
+        return authError('Email verification is not configured.', 503);
+      }
+
+      let targetUser: BuiltInUser | null = null;
+      if (emailArg !== undefined) {
+        const normalized = normalizeEmail(emailArg);
+        if (!isValidEmail(normalized)) {
+          return authError('Please enter a valid email address.', 400);
+        }
+        const stored = await config.store.getUserByEmail(normalized);
+        if (stored && !stored.user.emailVerified) {
+          targetUser = sanitizeUser(stored.user);
+        }
+      } else {
+        const current = await resolveSession(ctx) as AuthSession<BuiltInUser> | null;
+        if (!current) {
+          return authError('Sign in to request a verification email.', 401);
+        }
+        if (!current.user.emailVerified) {
+          targetUser = current.user;
+        }
+      }
+
+      if (targetUser) {
+        const token = await createOneTimeToken(
+          config,
+          'verify',
+          targetUser.email,
+          config.verificationTokenTtl ?? DEFAULT_VERIFY_TTL,
+          targetUser.id,
+        );
+        const url = buildActionUrl(ctx.url.origin, config.email.verifyPath ?? '/verify-email', token);
+        const sendVerification = config.email.sendVerification;
+        const userForEmail = targetUser;
+        scheduleBackground(
+          () => sendVerification({ user: userForEmail, url, token }),
+          'verify',
+          config.onBackgroundError,
+        );
+      }
+
+      return json({ ok: true as const });
+    },
+
+    async verifyEmail(ctx, token: string): Promise<AuthResult<TUser>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (typeof token !== 'string' || token.trim().length === 0) {
+        return authError('Verification link is invalid or has expired.', 400);
+      }
+
+      const tokenHash = await sha256Hex(token.trim());
+      const record = await config.store.consumeToken('verify', tokenHash);
+      if (!record) {
+        return authError('Verification link is invalid or has expired.', 400);
+      }
+
+      const stored = record.userId
+        ? await config.store.getUserById(record.userId)
+        : await config.store.getUserByEmail(record.email);
+      if (!stored) {
+        return authError('Verification link is invalid or has expired.', 400);
+      }
+
+      const updated = (await config.store.updateUser(stored.user.id, { emailVerified: true })) ?? stored;
+      const user = sanitizeUser(updated.user);
+
+      sessionCache.delete(ctx.request);
+      const response = json(user as unknown as TUser);
+      await issueSessionCookie(ctx, config, updated.user.id, response);
+      return response;
+    },
+
+    async requestPasswordReset(ctx, emailArg: string): Promise<AuthResult<{ readonly ok: true }>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (!config.email?.sendPasswordReset) {
+        return authError('Password reset is not configured.', 503);
+      }
+
+      const email = normalizeEmail(emailArg ?? '');
+      if (!isValidEmail(email)) {
+        return authError('Please enter a valid email address.', 400);
+      }
+
+      const stored = await config.store.getUserByEmail(email);
+      if (stored) {
+        const user = sanitizeUser(stored.user);
+        const token = await createOneTimeToken(
+          config,
+          'reset',
+          email,
+          config.resetTokenTtl ?? DEFAULT_RESET_TTL,
+          stored.user.id,
+        );
+        const url = buildActionUrl(ctx.url.origin, config.email.resetPath ?? '/reset-password', token);
+        const sendPasswordReset = config.email.sendPasswordReset;
+        scheduleBackground(
+          () => sendPasswordReset({ user, url, token }),
+          'reset',
+          config.onBackgroundError,
+        );
+      }
+
+      // Always return 200 to avoid leaking whether an account exists.
+      return json({ ok: true as const });
+    },
+
+    async resetPassword(ctx, input: ResetPasswordInput): Promise<AuthResult<{ readonly ok: true }>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (typeof input.token !== 'string' || input.token.trim().length === 0) {
+        return authError('Password reset link is invalid or has expired.', 400);
+      }
+
+      const passwordError = validatePassword(input.password ?? '', config);
+      if (passwordError) {
+        return authError(passwordError, 400);
+      }
+
+      const tokenHash = await sha256Hex(input.token.trim());
+      const record = await config.store.consumeToken('reset', tokenHash);
+      if (!record) {
+        return authError('Password reset link is invalid or has expired.', 400);
+      }
+
+      const stored = record.userId
+        ? await config.store.getUserById(record.userId)
+        : await config.store.getUserByEmail(record.email);
+      if (!stored) {
+        return authError('Password reset link is invalid or has expired.', 400);
+      }
+
+      const passwordHash = await hashPassword(input.password);
+      await config.store.updateUser(stored.user.id, { passwordHash });
+      await config.store.deleteUserSessions(stored.user.id);
+
+      sessionCache.delete(ctx.request);
+      const response = json({ ok: true as const });
+      clearSessionCookie(ctx, config, response);
+      return response;
+    },
+
+    async sendMagicLink(ctx, emailArg: string): Promise<AuthResult<{ readonly ok: true }>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (!config.email?.sendMagicLink) {
+        return authError('Magic link sign-in is not configured.', 503);
+      }
+
+      const email = normalizeEmail(emailArg ?? '');
+      if (!isValidEmail(email)) {
+        return authError('Please enter a valid email address.', 400);
+      }
+
+      const stored = await config.store.getUserByEmail(email);
+      const user = stored ? sanitizeUser(stored.user) : null;
+      const token = await createOneTimeToken(
+        config,
+        'magic-link',
+        email,
+        config.magicLinkTokenTtl ?? DEFAULT_MAGIC_TTL,
+        stored?.user.id,
+      );
+      const url = buildActionUrl(ctx.url.origin, config.email.magicLinkPath ?? '/magic-link', token);
+      const sendMagicLink = config.email.sendMagicLink;
+      scheduleBackground(
+        () => sendMagicLink({ email, user, url, token }),
+        'magic-link',
+        config.onBackgroundError,
+      );
+
+      return json({ ok: true as const });
+    },
+
+    async verifyMagicLink(ctx, token: string): Promise<AuthResult<TUser>> {
+      const config = await resolveConfig(ctx);
+      if (!isTrustedOrigin(ctx.request, config.trustedOrigins)) {
+        return authError('Cross-origin auth request rejected.', 403);
+      }
+      if (typeof token !== 'string' || token.trim().length === 0) {
+        return authError('Magic link is invalid or has expired.', 400);
+      }
+
+      const tokenHash = await sha256Hex(token.trim());
+      const record = await config.store.consumeToken('magic-link', tokenHash);
+      if (!record) {
+        return authError('Magic link is invalid or has expired.', 400);
+      }
+
+      let stored = record.userId
+        ? await config.store.getUserById(record.userId)
+        : await config.store.getUserByEmail(record.email);
+
+      if (!stored) {
+        const id = `usr_${(await sha256Hex(`${record.email}:${randomToken(16)}`)).slice(0, 24)}`;
+        stored = await config.store.createUser({
+          id,
+          email: record.email,
+          name: null,
+          emailVerified: true,
+          createdAt: new Date().toISOString(),
+          passwordHash: null,
+        });
+      } else if (!stored.user.emailVerified) {
+        stored = (await config.store.updateUser(stored.user.id, { emailVerified: true })) ?? stored;
+      }
+
+      const user = sanitizeUser(stored.user);
+      sessionCache.delete(ctx.request);
+      const response = json(user as unknown as TUser);
+      await issueSessionCookie(ctx, config, stored.user.id, response);
+      return response;
+    },
+
+    async forward(): Promise<Response> {
+      return authError('auth.forward() is only available when using a pluggable auth provider.', 501);
+    },
+
+    async handle(ctx): Promise<Response | null> {
+      const config = await resolveConfig(ctx);
+      const effectiveBasePath = normalizeBasePath(config.basePath ?? staticBasePath);
+      return handleBuiltInOAuth(ctx, config, effectiveBasePath, issueSessionCookie);
+    },
+
+    mount(app) {
+      return app.auth(auth);
+    },
+  };
+
+  return auth;
+}

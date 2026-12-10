@@ -45,6 +45,43 @@ type ServerMethod =
   | 'HEAD'
   | 'OPTIONS';
 
+const ALL_SERVER_METHODS: readonly ServerMethod[] = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+];
+
+/**
+ * Auth handler mountable with `app.auth(auth)`. Kept minimal so `@auwla/server`
+ * stays decoupled from any specific auth implementation (`@auwla/auth`, etc.).
+ */
+export interface ServerAuthHandler<
+  TLocals extends object = RegisteredServerState,
+  TPlatform = RegisteredServerPlatform,
+  TServices extends object = RegisteredServerServices,
+> {
+  /** Base route prefix for auth HTTP endpoints such as OAuth callbacks. Default `'/api/auth'`. */
+  readonly basePath?: string;
+  /** Handle an incoming request under `basePath`. Returning `null` replies with 404. */
+  handle(
+    context: ServerContext<TLocals, TPlatform, TServices>,
+  ): Response | null | Promise<Response | null>;
+}
+
+function normalizeAuthBasePath(basePath: string | undefined): string {
+  const raw = (basePath ?? '/api/auth').trim().replace(/\/+$/, '');
+  if (!raw.startsWith('/') || raw === '/' || raw.includes('*') || raw.includes(':')) {
+    throw new TypeError(
+      `auwla: app.auth() basePath must be a static non-root path like '/api/auth', got '${basePath ?? ''}'`,
+    );
+  }
+  return validateRoutePattern(raw);
+}
+
 type SegmentParams<TSegment extends string> =
   TSegment extends `:${infer TName}`
     ? { readonly [TKey in TName]: string }
@@ -242,6 +279,12 @@ export interface ServerApplication<
 
   ssr(component: ServerComponent, policy?: RenderPolicy): this;
   ssr(path: string, component: ServerComponent, policy?: RenderPolicy): this;
+
+  /**
+   * Mount an authentication handler (such as one created with `createAuth()` from `@auwla/auth`)
+   * on its `basePath` (default `'/api/auth'`) and `${basePath}/*`.
+   */
+  auth(handler: ServerAuthHandler<TLocals, TPlatform, TServices>): this;
 }
 
 interface SsrRegistration extends SsrTarget {
@@ -534,6 +577,25 @@ export function serve<
         }
       }
       invalidate();
+      return application;
+    },
+
+    auth(authHandler) {
+      if (authHandler === null || typeof authHandler !== 'object' || typeof authHandler.handle !== 'function') {
+        throw new TypeError('auwla: app.auth() requires an auth handler with a handle(context) method');
+      }
+      const basePath = normalizeAuthBasePath(authHandler.basePath);
+      const routeHandler: ServerRouteHandler<string, TLocals, TPlatform, TServices> = async (context) => {
+        const response = await authHandler.handle(context);
+        if (response !== null && response !== undefined) {
+          return response;
+        }
+        return Response.json({ message: 'Not found.' }, { status: 404 });
+      };
+      for (const method of ALL_SERVER_METHODS) {
+        registerRoute(method, basePath, [routeHandler]);
+        registerRoute(method, `${basePath}/*`, [routeHandler]);
+      }
       return application;
     },
 
