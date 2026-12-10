@@ -34,3 +34,44 @@ it('leaves shadowed lifecycle functions with ordinary call semantics', () => {
   expect(output).not.toContain('.ownedEffect(');
   expect(output).not.toContain('.ownedCleanup(');
 });
+
+it('tracks reactive locals and keeps raw source handles in ownedSourceEffect inputs without wrapping setTimeout as a source builder', () => {
+  const output = compileModules({
+    './fn.ts': `import { createPageSource as __aw_source } from '@auwla/data/internal';
+      export function findStore(q: string) { return __aw_source('/_fn/find', { q }); }`,
+    './App.tsx': `
+      import { findStore } from './fn';
+      const LOOKUP_DELAY_MS = 220;
+      export function App() {
+        let query = '';
+        let settledQuery = '';
+        const match = findStore(settledQuery);
+        $effect(() => {
+          const next = query;
+          const timer = setTimeout(() => { settledQuery = next; }, LOOKUP_DELAY_MS);
+          return () => clearTimeout(timer);
+        });
+        $effect(() => {
+          console.log(match);
+        });
+        return <main>
+          <input value={query} onInput={(e) => { query = e.currentTarget.value; }} />
+          <p>{match}</p>
+        </main>;
+      }
+    `,
+  })['./App.tsx']!;
+
+  // Timer inside $effect runs outside render scopes and must not be wrapped in recordSourceBuilder.
+  expect(output).toMatch(/const timer = setTimeout\(/);
+  expect(output).not.toMatch(/recordSourceBuilder\([^)]*setTimeout/);
+
+  // Reactive `query` in ownedSourceEffect's input list must be tracked via trackRead (not unwrapped
+  // via readSourceValue), and `match` must stay a raw source handle inside readInputs().
+  const inputReaders = [...output.matchAll(/ownedSourceEffect\([\s\S]*?,\s*\(\) => \[([^\]]*)\],\s*_id\)/g)].map((m) => m[1]!);
+  expect(inputReaders).toHaveLength(2);
+  expect(inputReaders[0]).toMatch(/trackRead\([^,]+,\s*query\b/);
+  expect(inputReaders[0]).not.toContain('readSourceValue');
+  expect(inputReaders[1]).toMatch(/trackRead\([^,]+,\s*match\b/);
+  expect(inputReaders[1]).not.toContain('readSourceValue');
+});

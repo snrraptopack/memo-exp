@@ -395,7 +395,7 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
     const config = JSON.parse(readFileSync(join(folder, 'dist', 'wrangler.json'), 'utf8'));
     expect(config).toMatchObject({
       main: './worker.js',
-      compatibility_flags: ['nodejs_compat'],
+      compatibility_flags: ['nodejs_compat', 'enable_request_signal'],
       assets: { directory: './client', binding: 'ASSETS', run_worker_first: true },
     });
 

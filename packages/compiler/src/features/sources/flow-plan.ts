@@ -113,6 +113,12 @@ export function planSourceFlow(
         }
 
         const owner = runnerOf(module, step);
+        // Imperative handlers (DOM listeners, effects, forms, timers) run outside render build
+        // scopes, so recording source-builder steps inside them is unnecessary and interferes
+        // with plain locals like `const timer = setTimeout(...)`.
+        if (owner !== null && is.Function(owner) && reach.outsideRender(owner)) {
+          continue;
+        }
         const returns = findAll(step, 'ReturnStatement').some((returned) => runnerOf(module, returned) === owner);
         const inputs = inputPlan(expression);
 

@@ -356,7 +356,7 @@ export function workerConfig(options: WorkerConfigOptions): Record<string, unkno
     name: options.name,
     main: options.main,
     compatibility_date: options.compatibilityDate ?? COMPATIBILITY_DATE,
-    compatibility_flags: ['nodejs_compat'],
+    compatibility_flags: ['nodejs_compat', 'enable_request_signal'],
     durable_objects: {
       bindings: [
         ...liveHostConfig({}).durable_objects!.bindings,

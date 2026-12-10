@@ -413,10 +413,10 @@ describe('readiness reach', () => {
 
     const lazy = compileModules(files(''), options)['./App.tsx']!;
     expect(lazy).toContain('import("./Page.tsx")');
-    expect(lazy).not.toMatch(/sourceBindingInput\(event/);
+    expect(lazy).not.toMatch(/readSourceValue\(event\)/);
 
     const authored = compileModules(files("import('./Page').then((module) => record(module));"), options)['./App.tsx']!;
-    expect(authored).toMatch(/sourceBindingInput\(event/);
+    expect(authored).toMatch(/readSourceValue\(event\)/);
     // Where unknown code may hold a source, the route's loader still carries no readiness: it
     // resolves to a component only the router reads (review 2026-12-03: every route's loader in
     // every first page was wrapped in readiness guards).
@@ -440,7 +440,7 @@ describe('readiness reach', () => {
     // runs its loader as written, and the namespace may reach the app (review 2026-12-03: the rule
     // took any framework call's table, and a fetched message stayed blank).
     const own = compileModules(files("export const manifest = createRouteManifest([{ id: 'page', pattern: '/page', metadata: { moduleLoader: () => import('./Page').then((m) => [m['Page']]) } }]);"), options)['./App.tsx']!;
-    expect(own).toMatch(/sourceBindingInput\(event/);
+    expect(own).toMatch(/readSourceValue\(event\)/);
   });
 
   it("sees the source a server function's facade returns", () => {

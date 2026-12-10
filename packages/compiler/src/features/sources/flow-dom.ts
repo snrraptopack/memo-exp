@@ -115,8 +115,10 @@ export function emitSourceFlow(
     });
   };
 
+  const effectInputProbes = new Map<Node, Node>();
+
   if (flow === undefined) {
-    return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings };
+    return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
   }
 
   const raw = (node: Node, ignore?: Node): Expression => {
@@ -143,6 +145,36 @@ export function emitSourceFlow(
 
     return finishCopy(value);
   };
+
+  // Detach `ownedSourceEffect`'s input list from `flow.payloadReads` so source handles stay raw
+  // for `waitingSourceInputs(...)` while preserving reactivity:
+  // - shared/module bindings (`initial.has(node)`) freeze against `initial` (`_read_x()`),
+  // - component-local bindings and props use a fresh probe identifier that `emitComponent` maps
+  //   onto raw `trackRead(...)` / `props.replacements` without unwrapping source handles.
+  for (const { call, kind, inputs } of plan.effects.calls) {
+    if (kind !== '$effect') continue;
+    const emitted = replacements.get(call);
+    if (emitted === undefined || !is.CallExpression(emitted)) continue;
+    const reader = emitted.arguments[2];
+    if (reader === undefined || !is.ArrowFunctionExpression(reader) || !is.ArrayExpression(reader.body)) continue;
+    reader.body.elements = inputs.map((node) => {
+      if (initial.has(node) || !is.Identifier(node)) {
+        return asExpression(raw(node));
+      }
+      const probe = b.Identifier({ name: node.name });
+      effectInputProbes.set(probe, node);
+      const binding = module.bindingOf(node);
+      const target = binding === null ? undefined : [...flow.bindingBuilders.keys()].find((entry) => entry.binding === binding);
+      if (target !== undefined) {
+        return expression('$$data.sourceBindingInput($$value, $$cell, void 0)', {
+          data,
+          value: probe,
+          cell: names.of(target.binding.declarations[0]!, '_sourceBinding'),
+        });
+      }
+      return probe;
+    });
+  }
 
   const payloadReadSet = new Set(flow.payloadReads);
   for (const node of flow.payloadReads) {
@@ -414,7 +446,7 @@ export function emitSourceFlow(
     }
   }
 
-  return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings };
+  return { replacements, policyOf, declarations, suspendValue, elementValue, blockedSteps, takenBindings, changedBindings, effectInputProbes };
 }
 
 /** The next link down a chain of member reads and calls, or null at its start. */

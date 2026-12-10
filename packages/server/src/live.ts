@@ -572,7 +572,7 @@ export function liveResponse(hub: LiveHub, key: string, request: Request,
         const next=await Promise.race([pending,new Promise<null>(resolve=>{wake=()=>resolve(null);heartbeat=setTimeout(wake,interval);})]);
         clearTimeout(heartbeat);wake=undefined;
         if(stopped){controller.close();return;}
-        if(next===null){controller.enqueue(encoder.encode(': heartbeat\n\n'));return;}
+        if(next===null){try{controller.enqueue(encoder.encode(': heartbeat\n\n'));}catch{stop();}return;}
         pending=undefined;
         if(next.done){controller.close();stop();return;}
         const {value,stamp}=next.value;

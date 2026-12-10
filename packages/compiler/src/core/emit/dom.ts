@@ -276,6 +276,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         blocked: sourceFlow.blockedSteps,
         taken: sourceFlow.takenBindings,
         changed: sourceFlow.changedBindings,
+        effectInputProbes: sourceFlow.effectInputProbes,
       }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads,
       notes);
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
@@ -359,6 +360,7 @@ function emitComponent(
     readonly blocked: ReadonlyMap<Node, Expression>;
     readonly taken: ReadonlyMap<import('../graph').BindingNode, Expression>;
     readonly changed: ReadonlyMap<Node, ReadonlyMap<import('../graph').BindingNode, Expression>>;
+    readonly effectInputProbes: ReadonlyMap<Node, Node>;
   },
   /** With stale checks on, where the component is defined (`features/stale`). */
   staleKey?: string,
@@ -428,7 +430,9 @@ function emitComponent(
     ...takeovers.replacements,
     ...emitConstWrites(plan.readonlyBindings, names, runtime),
   ]);
+  const trackedByNode = new Map<Node, (typeof plan.trackedReads)[number]>();
   for (const read of plan.trackedReads) {
+    trackedByNode.set(read.node, read);
     const key = trackKeys.get(read.binding) ?? names.fresh('_readKey');
     trackKeys.set(read.binding, key);
     readonly.set(read.node, expression('$$runtime.trackRead($$version, $$binding, $$key)', {
@@ -437,6 +441,23 @@ function emitComponent(
       binding: copy(read.node, readonly),
       key,
     }));
+  }
+  // Map `ownedSourceEffect` input probes onto raw `trackRead(...)` / `props.replacements` without
+  // `flow.payloadReads` so reactive `let` bindings still re-run the effect while source handles
+  // stay raw for `waitingSourceInputs(...)`.
+  for (const [probe, target] of readiness.effectInputProbes) {
+    const prop = props.replacements.get(target);
+    const tracked = trackedByNode.get(target);
+    if (tracked !== undefined) {
+      readonly.set(probe, expression('$$runtime.trackRead($$version, $$binding, $$key)', {
+        runtime,
+        version: versionOf(tracked.binding),
+        binding: prop !== undefined ? copy(prop, props.replacements) : probe,
+        key: trackKeys.get(tracked.binding)!,
+      }));
+    } else if (prop !== undefined) {
+      readonly.set(probe, prop);
+    }
   }
   // `x === e` with a tracked `x`: the reader depends only on the comparison.
   // `x` is read first, then `e`, as written (`optimize/keyed-comparisons.ts`).

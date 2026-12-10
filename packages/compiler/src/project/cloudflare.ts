@@ -110,6 +110,17 @@ export function configureCloudflareProject(
     ...worker.exports,
   };
 
+  const compatibilityFlags = [...flags];
+  if (!compatibilityFlags.includes('nodejs_compat')) {
+    compatibilityFlags.push('nodejs_compat');
+  }
+  if (
+    !compatibilityFlags.includes('enable_request_signal') &&
+    !compatibilityFlags.includes('no_enable_request_signal')
+  ) {
+    compatibilityFlags.push('enable_request_signal');
+  }
+
   return {
     assetsBinding,
     config: {
@@ -117,7 +128,7 @@ export function configureCloudflareProject(
       worker: {
         ...worker,
         ...(worker.entrypoint === undefined && entry !== undefined ? { entrypoint: entry } : {}),
-        compatibilityFlags: flags.includes('nodejs_compat') ? flags : [...flags, 'nodejs_compat'],
+        compatibilityFlags,
         assets: { ...worker.assets, runWorkerFirst: true, htmlHandling: 'none', notFoundHandling: 'none' },
         env,
         exports,
