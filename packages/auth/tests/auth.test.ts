@@ -677,6 +677,65 @@ describe('@auwla/auth built-in mode', () => {
     );
     expect(gCb.status).toBe(302);
     expect(gCb.headers.get('location')).toBe('/sign-in?authError=oauth_email_unverified');
+
+    // Custom OAuth provider using the shared OAuthProviderDefinition interface
+    const customAuth = createAuth(define, {
+      store: memoryStore(),
+      secret: TEST_SECRET,
+      oauth: {
+        custom: [
+          {
+            clientId: 'discord_id',
+            clientSecret: 'discord_secret',
+            provider: {
+              id: 'discord',
+              defaultScopes: ['identify', 'email'],
+              authorizeEndpoint: 'https://discord.com/oauth2/authorize',
+              tokenEndpoint: 'https://discord.com/api/oauth2/token',
+              authorizeParams: { response_type: 'code' },
+              async fetchProfile(_fetch, token) {
+                if (token !== 'discord_token_1') return null;
+                return {
+                  providerUserId: 'disc_7',
+                  email: 'gamer@example.com',
+                  emailVerified: true,
+                  name: 'Gamer',
+                  image: null,
+                };
+              },
+            },
+          },
+        ],
+        redirectTo: '/lobby',
+        fetch: (async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url === 'https://discord.com/api/oauth2/token') {
+            return Response.json({ access_token: 'discord_token_1' });
+          }
+          return new Response('not found', { status: 404 });
+        }) as typeof globalThis.fetch,
+      },
+    });
+    const customApp = serve({ define });
+    customApp.auth(customAuth);
+    customApp.get('/me', async (ctx) => Response.json({ user: (await customAuth.session(ctx))?.user ?? null }));
+
+    const dStart = await customApp.fetch(new Request('https://app.test/api/auth/oauth/discord'));
+    expect(dStart.status).toBe(302);
+    const dLoc = new URL(dStart.headers.get('location')!);
+    expect(dLoc.origin).toBe('https://discord.com');
+    const dState = dLoc.searchParams.get('state')!;
+    const dCookie = extractCookieHeader(dStart);
+    const dCb = await customApp.fetch(
+      new Request(`https://app.test/api/auth/oauth/discord/callback?code=dc&state=${encodeURIComponent(dState)}`, {
+        headers: { cookie: dCookie },
+      }),
+    );
+    expect(dCb.status).toBe(302);
+    expect(dCb.headers.get('location')).toBe('/lobby');
+    const dSessionCookie = getSetCookies(dCb).find((c) => c.startsWith('auwla_session='))!.split(';')[0]!;
+    const dMe = await customApp.fetch(new Request('https://app.test/me', { headers: { cookie: dSessionCookie } }));
+    await expect(dMe.json()).resolves.toMatchObject({ user: { email: 'gamer@example.com', name: 'Gamer' } });
   });
 
   it('supports Cloudflare Workers D1 via d1Store() with atomic single-use tokens and race-free session revocation', async () => {

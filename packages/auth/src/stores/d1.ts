@@ -1,4 +1,4 @@
-import { normalizeEmail } from './http';
+import { normalizeEmail } from '../core/http';
 import type {
   AuthOAuthAccount,
   AuthSessionRecord,
@@ -9,7 +9,7 @@ import type {
   AuthUser,
   CreateUserInput,
   UpdateUserInput,
-} from './types';
+} from '../types';
 
 /**
  * Minimal structural subset of a Cloudflare D1 prepared statement so `@auwla/auth`
@@ -254,9 +254,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
 
     async createSession(session: AuthSessionRecord) {
       await db
-        .prepare(
-          `INSERT INTO ${sessionsTable} (id, user_id, expires_at) VALUES (?, ?, ?)`,
-        )
+        .prepare(`INSERT INTO ${sessionsTable} (id, user_id, expires_at) VALUES (?, ?, ?)`)
         .bind(session.id, session.userId, session.expiresAt)
         .run();
     },
@@ -348,117 +346,6 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
         )
         .bind(account.provider, account.providerUserId, account.userId, account.email ?? null)
         .run();
-    },
-  };
-}
-
-/**
- * In-memory `AuthStore` for local development, prototyping, and tests.
- * Data lives in process memory and resets on restart.
- */
-export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUser> {
-  const usersById = new Map<string, AuthStoredUser<TUser>>();
-  const userIdByEmail = new Map<string, string>();
-  const sessions = new Map<string, AuthSessionRecord>();
-  const tokens = new Map<string, AuthTokenRecord>();
-  const oauthAccounts = new Map<string, AuthOAuthAccount>();
-
-  const tokenKey = (purpose: AuthTokenPurpose, tokenHash: string): string => `${purpose}:${tokenHash}`;
-  const oauthKey = (provider: string, providerUserId: string): string => `${provider}:${providerUserId}`;
-
-  return {
-    async getUserById(id) {
-      return usersById.get(id) ?? null;
-    },
-
-    async getUserByEmail(email) {
-      const id = userIdByEmail.get(normalizeEmail(email));
-      if (!id) return null;
-      return usersById.get(id) ?? null;
-    },
-
-    async createUser(input: CreateUserInput) {
-      const email = normalizeEmail(input.email);
-      if (userIdByEmail.has(email)) {
-        throw new Error(`An account with email '${email}' already exists.`);
-      }
-      const user = {
-        id: input.id,
-        email,
-        name: input.name,
-        emailVerified: input.emailVerified,
-        ...(input.image !== undefined ? { image: input.image } : {}),
-        createdAt: input.createdAt,
-      } as TUser;
-      const stored: AuthStoredUser<TUser> = {
-        user,
-        passwordHash: input.passwordHash,
-      };
-      usersById.set(user.id, stored);
-      userIdByEmail.set(email, user.id);
-      return stored;
-    },
-
-    async updateUser(id: string, patch: UpdateUserInput) {
-      const existing = usersById.get(id);
-      if (!existing) return null;
-      const updatedUser = {
-        ...existing.user,
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.emailVerified !== undefined ? { emailVerified: patch.emailVerified } : {}),
-        ...(patch.image !== undefined ? { image: patch.image } : {}),
-      } as TUser;
-      const updated: AuthStoredUser<TUser> = {
-        user: updatedUser,
-        passwordHash: patch.passwordHash !== undefined ? patch.passwordHash : existing.passwordHash,
-      };
-      usersById.set(id, updated);
-      return updated;
-    },
-
-    async createSession(session) {
-      sessions.set(session.id, session);
-    },
-
-    async getSession(id) {
-      const record = sessions.get(id);
-      if (!record) return null;
-      if (record.expiresAt <= Date.now()) {
-        sessions.delete(id);
-        return null;
-      }
-      return record;
-    },
-
-    async deleteSession(id) {
-      sessions.delete(id);
-    },
-
-    async deleteUserSessions(userId) {
-      for (const [id, session] of sessions) {
-        if (session.userId === userId) sessions.delete(id);
-      }
-    },
-
-    async createToken(token) {
-      tokens.set(tokenKey(token.purpose, token.tokenHash), token);
-    },
-
-    async consumeToken(purpose, tokenHash) {
-      const key = tokenKey(purpose, tokenHash);
-      const record = tokens.get(key);
-      if (!record) return null;
-      tokens.delete(key);
-      if (record.expiresAt <= Date.now()) return null;
-      return record;
-    },
-
-    async getOAuthAccount(provider, providerUserId) {
-      return oauthAccounts.get(oauthKey(provider, providerUserId)) ?? null;
-    },
-
-    async linkOAuthAccount(account) {
-      oauthAccounts.set(oauthKey(account.provider, account.providerUserId), account);
     },
   };
 }

@@ -9,6 +9,21 @@ import type {
   ServerContext,
   ServerMiddleware,
 } from '@auwla/server';
+import type {
+  CustomOAuthProviderConfig,
+  OAuthProfile,
+  OAuthProviderConfig,
+  OAuthProviderDefinition,
+  OAuthProvidersConfig,
+} from './oauth/types';
+
+export type {
+  CustomOAuthProviderConfig,
+  OAuthProfile,
+  OAuthProviderConfig,
+  OAuthProviderDefinition,
+  OAuthProvidersConfig,
+};
 
 /** Standard error payload returned by `@auwla/auth` so `$forms` renders `err.message`. */
 export interface AuthErrorBody {
@@ -145,27 +160,6 @@ export interface EmailCallbacks<TUser extends AuthUser = AuthUser> {
   readonly resetPath?: string;
   /** Path appended to request origin when building magic links. Default `'/magic-link'`. */
   readonly magicLinkPath?: string;
-}
-
-/** Credentials for a single OAuth 2.0 + PKCE provider. */
-export interface OAuthProviderConfig {
-  readonly clientId: string;
-  readonly clientSecret: string;
-  readonly scopes?: readonly string[];
-  /** Explicit callback URI override. Defaults to `${origin}${basePath}/oauth/${provider}/callback`. */
-  readonly redirectUri?: string;
-}
-
-/** Built-in OAuth provider settings. */
-export interface OAuthProvidersConfig {
-  readonly github?: OAuthProviderConfig;
-  readonly google?: OAuthProviderConfig;
-  /** Safe relative path to redirect to after successful OAuth sign-in. Default `'/'`. */
-  readonly redirectTo?: string;
-  /** Safe relative path to redirect to on OAuth failure. Default `'/sign-in'`. */
-  readonly errorRedirectTo?: string;
-  /** Optional fetch override for tests or custom HTTP transports. */
-  readonly fetch?: typeof globalThis.fetch;
 }
 
 /** Configuration for built-in Web Crypto auth mode. */

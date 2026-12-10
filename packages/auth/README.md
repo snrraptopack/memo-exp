@@ -631,12 +631,13 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 | `auth.handle(ctx)` | — | Handles HTTP routes under `basePath` (used automatically by `app.auth(auth)`). |
 | `auth.mount(app)` | — | Convenience alias for `app.auth(auth)`. |
 
-### Built-in OAuth routes (mounted by `app.auth(auth)`)
+### Built-in & custom OAuth routes (mounted by `app.auth(auth)`)
 
 - `GET /api/auth/oauth/github` (optional `?redirectTo=/path`)
 - `GET /api/auth/oauth/github/callback`
 - `GET /api/auth/oauth/google` (optional `?redirectTo=/path`)
 - `GET /api/auth/oauth/google/callback`
+- `GET /api/auth/oauth/<custom-id>` and `/callback` — add any OAuth 2.0 + PKCE provider via `oauth.custom` implementing `OAuthProviderDefinition` (`id`, `defaultScopes`, `authorizeEndpoint`, `tokenEndpoint`, `fetchProfile`).
 
 On OAuth failure, users are redirected to `errorRedirectTo` (default `'/sign-in'`) with `?authError=<code>`:
 - `oauth_denied` — user cancelled at provider

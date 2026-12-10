@@ -7,7 +7,7 @@ import {
   type ServerContext,
   type ServerDefinition,
 } from '@auwla/server';
-import { hashPassword, randomToken, sha256Hex, verifyPassword } from './crypto';
+import { hashPassword, randomToken, sha256Hex, verifyPassword } from './core/crypto';
 import {
   authError,
   isHttpsRequest,
@@ -16,7 +16,7 @@ import {
   normalizeBasePath,
   normalizeEmail,
   sanitizeUser,
-} from './http';
+} from './core/http';
 import { handleBuiltInOAuth } from './oauth';
 import type {
   AuthProvider,

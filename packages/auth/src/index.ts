@@ -9,6 +9,15 @@ export {
   type D1StoreOptions,
 } from './stores';
 export {
+  githubOAuthProvider,
+  googleOAuthProvider,
+  type CustomOAuthProviderConfig,
+  type OAuthProfile,
+  type OAuthProviderConfig,
+  type OAuthProviderDefinition,
+  type OAuthProvidersConfig,
+} from './oauth';
+export {
   hashPassword,
   verifyPassword,
   randomToken,
@@ -17,14 +26,14 @@ export {
   signValue,
   verifySignedValue,
   constantTimeEqual,
-} from './crypto';
+} from './core/crypto';
 export {
   trustedOrigins,
   isTrustedOrigin,
   copyCookies,
   authError,
   safeRedirectPath,
-} from './http';
+} from './core/http';
 export type {
   AuthErrorBody,
   AuthOAuthAccount,
@@ -43,8 +52,6 @@ export type {
   CreateAuthOptions,
   CreateUserInput,
   EmailCallbacks,
-  OAuthProviderConfig,
-  OAuthProvidersConfig,
   ProviderAuthOptions,
   RequireAuthOptions,
   ResetPasswordInput,

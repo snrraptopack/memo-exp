@@ -1,5 +1,5 @@
 import { error, type ErrorResponse } from '@auwla/server';
-import type { AuthErrorBody } from './types';
+import type { AuthErrorBody } from '../types';
 
 /** Return a typed `{ message }` error response so Auwla `$forms` renders `err.message`. */
 export function authError(
