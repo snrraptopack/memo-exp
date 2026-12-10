@@ -54,12 +54,14 @@ interface D1UserRow {
   readonly image: string | null;
   readonly created_at: string;
   readonly password_hash: string | null;
+  readonly session_version: number;
 }
 
 interface D1SessionRow {
   readonly id: string;
   readonly user_id: string;
   readonly expires_at: number;
+  readonly session_version: number;
 }
 
 interface D1TokenRow {
@@ -89,6 +91,7 @@ function rowToStoredUser<TUser extends AuthUser>(row: D1UserRow): AuthStoredUser
   return {
     user,
     passwordHash: row.password_hash,
+    sessionVersion: row.session_version,
   };
 }
 
@@ -120,7 +123,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
     async getUserById(id) {
       const row = await db
         .prepare(
-          `SELECT id, email, name, email_verified, image, created_at, password_hash
+          `SELECT id, email, name, email_verified, image, created_at, password_hash, session_version
            FROM ${usersTable} WHERE id = ?`,
         )
         .bind(id)
@@ -131,7 +134,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
     async getUserByEmail(email) {
       const row = await db
         .prepare(
-          `SELECT id, email, name, email_verified, image, created_at, password_hash
+          `SELECT id, email, name, email_verified, image, created_at, password_hash, session_version
            FROM ${usersTable} WHERE email = ?`,
         )
         .bind(normalizeEmail(email))
@@ -143,9 +146,9 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       const email = normalizeEmail(input.email);
       const row = await db
         .prepare(
-          `INSERT INTO ${usersTable} (id, email, name, email_verified, image, created_at, password_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
-           RETURNING id, email, name, email_verified, image, created_at, password_hash`,
+          `INSERT INTO ${usersTable} (id, email, name, email_verified, image, created_at, password_hash, session_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+           RETURNING id, email, name, email_verified, image, created_at, password_hash, session_version`,
         )
         .bind(
           input.id,
@@ -182,6 +185,9 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       if (patch.passwordHash !== undefined) {
         sets.push('password_hash = ?');
         values.push(patch.passwordHash);
+        // Atomically bump session_version when credentials change so in-flight sign-ins
+        // verified against an old password cannot insert a valid session afterward.
+        sets.push('session_version = session_version + 1');
       }
 
       if (sets.length === 0) {
@@ -194,7 +200,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
           `UPDATE ${usersTable}
            SET ${sets.join(', ')}
            WHERE id = ?
-           RETURNING id, email, name, email_verified, image, created_at, password_hash`,
+           RETURNING id, email, name, email_verified, image, created_at, password_hash, session_version`,
         )
         .bind(...values)
         .first<D1UserRow>();
@@ -202,15 +208,38 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
     },
 
     async createSession(session: AuthSessionRecord) {
+      if (session.sessionVersion !== undefined) {
+        const result = await db
+          .prepare(
+            `INSERT INTO ${sessionsTable} (id, user_id, expires_at, session_version)
+             SELECT ?, ?, ?, session_version
+             FROM ${usersTable}
+             WHERE id = ? AND session_version = ?`,
+          )
+          .bind(
+            session.id,
+            session.userId,
+            session.expiresAt,
+            session.userId,
+            session.sessionVersion,
+          )
+          .run();
+        return (result.meta?.changes ?? 0) > 0;
+      }
+
       await db
-        .prepare(`INSERT INTO ${sessionsTable} (id, user_id, expires_at) VALUES (?, ?, ?)`)
-        .bind(session.id, session.userId, session.expiresAt)
+        .prepare(
+          `INSERT INTO ${sessionsTable} (id, user_id, expires_at, session_version)
+           VALUES (?, ?, ?, COALESCE((SELECT session_version FROM ${usersTable} WHERE id = ?), 0))`,
+        )
+        .bind(session.id, session.userId, session.expiresAt, session.userId)
         .run();
+      return true;
     },
 
     async getSession(id: string) {
       const row = await db
-        .prepare(`SELECT id, user_id, expires_at FROM ${sessionsTable} WHERE id = ?`)
+        .prepare(`SELECT id, user_id, expires_at, session_version FROM ${sessionsTable} WHERE id = ?`)
         .bind(id)
         .first<D1SessionRow>();
       if (!row) return null;
@@ -222,6 +251,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
         id: row.id,
         userId: row.user_id,
         expiresAt: row.expires_at,
+        sessionVersion: row.session_version,
       };
     },
 
@@ -230,6 +260,10 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
     },
 
     async deleteUserSessions(userId: string) {
+      await db
+        .prepare(`UPDATE ${usersTable} SET session_version = session_version + 1 WHERE id = ?`)
+        .bind(userId)
+        .run();
       await db.prepare(`DELETE FROM ${sessionsTable} WHERE user_id = ?`).bind(userId).run();
     },
 

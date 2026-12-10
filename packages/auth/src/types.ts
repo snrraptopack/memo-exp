@@ -48,6 +48,11 @@ export interface AuthUser {
 export interface AuthStoredUser<TUser extends AuthUser = AuthUser> {
   readonly user: TUser;
   readonly passwordHash?: string | null;
+  /**
+   * Monotonic credential/session epoch incremented on password change or account-wide
+   * session revocation. Used to reject sessions issued from stale sign-ins.
+   */
+  readonly sessionVersion?: number;
 }
 
 /** Active session resolved by `auth.session(ctx)`. */
@@ -65,6 +70,11 @@ export interface AuthSessionRecord {
   readonly userId: string;
   /** Expiration timestamp in Unix milliseconds. */
   readonly expiresAt: number;
+  /**
+   * When provided to `createSession()`, stores must atomically verify the user's current
+   * `sessionVersion` still matches and return `false` without inserting if credentials changed.
+   */
+  readonly sessionVersion?: number;
 }
 
 /** One-time verification/reset/magic-link token purpose. */
@@ -120,7 +130,11 @@ export interface AuthStore<TUser extends AuthUser = AuthUser> {
   createUser(input: CreateUserInput): Promise<AuthStoredUser<TUser>>;
   updateUser(id: string, patch: UpdateUserInput): Promise<AuthStoredUser<TUser> | null>;
 
-  createSession(session: AuthSessionRecord): Promise<void>;
+  /**
+   * Persist a session. When `session.sessionVersion` is provided, atomically verify that the
+   * user's current `sessionVersion` still matches; return `false` without inserting if it changed.
+   */
+  createSession(session: AuthSessionRecord): Promise<boolean | void>;
   getSession(id: string): Promise<AuthSessionRecord | null>;
   deleteSession(id: string): Promise<void>;
   deleteUserSessions(userId: string): Promise<void>;

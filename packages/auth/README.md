@@ -300,13 +300,15 @@ CREATE TABLE IF NOT EXISTS auwla_auth_users (
   email_verified INTEGER NOT NULL DEFAULT 0,
   image TEXT,
   created_at TEXT NOT NULL,
-  password_hash TEXT
+  password_hash TEXT,
+  session_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS auwla_auth_sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  session_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_auwla_auth_sessions_user_id ON auwla_auth_sessions (user_id);
@@ -560,8 +562,8 @@ Generate ready-to-run SQL for your database with `authSchema('postgres')`, `auth
 
 | Table | Columns | Required keys & constraints |
 | --- | --- | --- |
-| `users` | `id`, `email`, `name` (nullable), `email_verified` (bool/int), `image` (nullable), `created_at`, `password_hash` (nullable) | `PRIMARY KEY (id)`, **`UNIQUE (email)`** (stored lowercase) |
-| `sessions` | `id` (SHA-256 hash of cookie token), `user_id`, `expires_at` (Unix ms) | `PRIMARY KEY (id)`, **`INDEX (user_id)`** for fast account-wide revocation |
+| `users` | `id`, `email`, `name` (nullable), `email_verified` (bool/int), `image` (nullable), `created_at`, `password_hash` (nullable), `session_version` (int, default `0`) | `PRIMARY KEY (id)`, **`UNIQUE (email)`** (stored lowercase); increment `session_version` on password change or account-wide revocation |
+| `sessions` | `id` (SHA-256 hash of cookie token), `user_id`, `expires_at` (Unix ms), `session_version` (int, default `0`) | `PRIMARY KEY (id)`, **`INDEX (user_id)`**; conditional insert checks `users.session_version` matches when supplied |
 | `tokens` | `purpose` (`'verify' \| 'reset' \| 'magic-link'`), `token_hash` (SHA-256 hex), `email`, `user_id` (nullable), `expires_at` (Unix ms) | **`PRIMARY KEY (purpose, token_hash)`**; `consumeToken` must atomically delete-and-return (`DELETE ... RETURNING` in SQLite/Postgres, or a `FOR UPDATE` transaction in MySQL) |
 | `oauth_accounts` | `provider`, `provider_user_id`, `user_id`, `email` (nullable) | **`PRIMARY KEY (provider, provider_user_id)`** |
 

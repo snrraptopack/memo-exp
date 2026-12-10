@@ -330,15 +330,20 @@ export function createAuth<
     config: BuiltInAuthConfig<BuiltInUser>,
     userId: string,
     response: Response,
-  ): Promise<void> => {
+    expectedSessionVersion?: number,
+  ): Promise<boolean> => {
     const rawToken = randomToken(32);
     const sessionId = await sha256Hex(rawToken);
     const maxAge = config.sessionMaxAge ?? DEFAULT_SESSION_MAX_AGE;
-    await config.store.createSession({
+    const created = await config.store.createSession({
       id: sessionId,
       userId,
       expiresAt: Date.now() + maxAge * 1000,
+      ...(expectedSessionVersion !== undefined ? { sessionVersion: expectedSessionVersion } : {}),
     });
+    if (created === false) {
+      return false;
+    }
     setCookie(response, config.cookieName ?? DEFAULT_COOKIE_NAME, rawToken, {
       httpOnly: true,
       secure: isHttpsRequest(ctx.request),
@@ -347,6 +352,7 @@ export function createAuth<
       maxAge,
       ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
     });
+    return true;
   };
 
   const clearSessionCookie = (
@@ -382,6 +388,13 @@ export function createAuth<
 
       const storedUser = await config.store.getUserById(sessionRecord.userId);
       if (!storedUser) return null;
+      if (
+        sessionRecord.sessionVersion !== undefined &&
+        storedUser.sessionVersion !== undefined &&
+        sessionRecord.sessionVersion !== storedUser.sessionVersion
+      ) {
+        return null;
+      }
 
       const resolved: AuthSession<BuiltInUser> = {
         id: sessionRecord.id,
@@ -453,6 +466,7 @@ export function createAuth<
         return authError('Invalid email or password.', 401);
       }
 
+      const expectedSessionVersion = stored.sessionVersion ?? 0;
       const valid = await verifyPassword(password, stored.passwordHash);
       if (!valid) {
         return authError('Invalid email or password.', 401);
@@ -465,7 +479,16 @@ export function createAuth<
       sessionCache.delete(ctx.request);
       const user = sanitizeUser(stored.user);
       const response = json(user as unknown as TUser);
-      await issueSessionCookie(ctx, config, stored.user.id, response);
+      const issued = await issueSessionCookie(
+        ctx,
+        config,
+        stored.user.id,
+        response,
+        expectedSessionVersion,
+      );
+      if (!issued) {
+        return authError('Invalid email or password.', 401);
+      }
       return response;
     },
 
@@ -770,15 +793,24 @@ export function createAuth<
 
       if (!stored) {
         const id = `usr_${(await sha256Hex(`${record.email}:${randomToken(16)}`)).slice(0, 24)}`;
-        stored = await config.store.createUser({
-          id,
-          email: record.email,
-          name: null,
-          emailVerified: true,
-          createdAt: new Date().toISOString(),
-          passwordHash: null,
-        });
-      } else if (!stored.user.emailVerified) {
+        try {
+          stored = await config.store.createUser({
+            id,
+            email: record.email,
+            name: null,
+            emailVerified: true,
+            createdAt: new Date().toISOString(),
+            passwordHash: null,
+          });
+        } catch (err) {
+          // Concurrent first-time magic link (or concurrent sign-up) won the unique email insert.
+          const raced = await config.store.getUserByEmail(record.email).catch(() => null);
+          if (!raced) throw err;
+          stored = raced;
+        }
+      }
+
+      if (!stored.user.emailVerified) {
         // Proving mailbox ownership through a passwordless flow must never activate an
         // unverified pre-existing password (prevents pre-hijacking account takeover).
         stored = (await config.store.updateUser(stored.user.id, {

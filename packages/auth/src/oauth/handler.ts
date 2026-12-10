@@ -159,7 +159,7 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
     config: BuiltInAuthConfig<TUser>,
     userId: string,
     response: Response,
-  ) => Promise<void>,
+  ) => Promise<boolean | void>,
 ): Promise<Response | null> {
   if (ctx.request.method !== 'GET') return null;
 
@@ -293,7 +293,28 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
       return clearStateCookie(errorRedirect(errorTarget, 'oauth_email_unverified'));
     }
 
-    const byEmail = await config.store.getUserByEmail(profile.email);
+    let byEmail = await config.store.getUserByEmail(profile.email);
+    if (!byEmail) {
+      const id = `usr_${(await sha256Hex(`${definition.id}:${profile.providerUserId}:${randomToken(16)}`)).slice(0, 24)}`;
+      try {
+        const created = await config.store.createUser({
+          id,
+          email: profile.email,
+          name: profile.name,
+          emailVerified: true,
+          image: profile.image,
+          createdAt: new Date().toISOString(),
+          passwordHash: null,
+        });
+        userId = created.user.id;
+      } catch (err) {
+        // Concurrent first-time OAuth / sign-up won the unique email insert.
+        const raced = await config.store.getUserByEmail(profile.email).catch(() => null);
+        if (!raced) throw err;
+        byEmail = raced;
+      }
+    }
+
     if (byEmail) {
       userId = byEmail.user.id;
       if (!byEmail.user.emailVerified) {
@@ -308,18 +329,10 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
       } else if (!byEmail.user.image && profile.image) {
         await config.store.updateUser(userId, { image: profile.image });
       }
-    } else {
-      const id = `usr_${(await sha256Hex(`${definition.id}:${profile.providerUserId}:${randomToken(16)}`)).slice(0, 24)}`;
-      const created = await config.store.createUser({
-        id,
-        email: profile.email,
-        name: profile.name,
-        emailVerified: true,
-        image: profile.image,
-        createdAt: new Date().toISOString(),
-        passwordHash: null,
-      });
-      userId = created.user.id;
+    }
+
+    if (!userId) {
+      return clearStateCookie(errorRedirect(errorTarget, 'oauth_profile_failed'));
     }
 
     await config.store.linkOAuthAccount({

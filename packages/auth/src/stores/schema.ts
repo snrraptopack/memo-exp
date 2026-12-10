@@ -38,12 +38,14 @@ export function authSchemaStatements(
   email_verified INTEGER NOT NULL DEFAULT 0,
   image TEXT,
   created_at TEXT NOT NULL,
-  password_hash TEXT
+  password_hash TEXT,
+  session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_user_id ON ${prefix}sessions (user_id)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
@@ -73,12 +75,14 @@ export function authSchemaStatements(
   email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   image TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  password_hash TEXT
+  password_hash TEXT,
+  session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES ${prefix}users(id) ON DELETE CASCADE,
-  expires_at BIGINT NOT NULL
+  expires_at BIGINT NOT NULL,
+  session_version INTEGER NOT NULL DEFAULT 0
 )`,
       `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_user_id ON ${prefix}sessions (user_id)`,
       `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
@@ -107,12 +111,14 @@ export function authSchemaStatements(
   email_verified TINYINT(1) NOT NULL DEFAULT 0,
   image TEXT,
   created_at VARCHAR(64) NOT NULL,
-  password_hash TEXT
+  password_hash TEXT,
+  session_version INT NOT NULL DEFAULT 0
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
   id VARCHAR(128) PRIMARY KEY,
   user_id VARCHAR(64) NOT NULL,
   expires_at BIGINT NOT NULL,
+  session_version INT NOT NULL DEFAULT 0,
   INDEX idx_${prefix}sessions_user_id (user_id)
 )`,
     `CREATE TABLE IF NOT EXISTS ${prefix}tokens (

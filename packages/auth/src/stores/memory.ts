@@ -52,6 +52,7 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
       const stored: AuthStoredUser<TUser> = {
         user,
         passwordHash: input.passwordHash,
+        sessionVersion: 0,
       };
       usersById.set(user.id, stored);
       userIdByEmail.set(email, user.id);
@@ -67,16 +68,29 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
         ...(patch.emailVerified !== undefined ? { emailVerified: patch.emailVerified } : {}),
         ...(patch.image !== undefined ? { image: patch.image } : {}),
       } as TUser;
+      const nextVersion = patch.passwordHash !== undefined
+        ? (existing.sessionVersion ?? 0) + 1
+        : (existing.sessionVersion ?? 0);
       const updated: AuthStoredUser<TUser> = {
         user: updatedUser,
         passwordHash: patch.passwordHash !== undefined ? patch.passwordHash : existing.passwordHash,
+        sessionVersion: nextVersion,
       };
       usersById.set(id, updated);
       return updated;
     },
 
     async createSession(session) {
-      sessions.set(session.id, session);
+      const existingUser = usersById.get(session.userId);
+      const currentVersion = existingUser?.sessionVersion ?? 0;
+      if (session.sessionVersion !== undefined && session.sessionVersion !== currentVersion) {
+        return false;
+      }
+      sessions.set(session.id, {
+        ...session,
+        sessionVersion: session.sessionVersion ?? currentVersion,
+      });
+      return true;
     },
 
     async getSession(id) {
@@ -94,6 +108,13 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
     },
 
     async deleteUserSessions(userId) {
+      const existingUser = usersById.get(userId);
+      if (existingUser) {
+        usersById.set(userId, {
+          ...existingUser,
+          sessionVersion: (existingUser.sessionVersion ?? 0) + 1,
+        });
+      }
       for (const [id, session] of sessions) {
         if (session.userId === userId) sessions.delete(id);
       }

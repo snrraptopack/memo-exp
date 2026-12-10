@@ -5,10 +5,16 @@ import {
   createAuth,
   d1Store,
   randomToken,
+  type AuthStore,
+  type AuthUser,
   type D1DatabaseLike,
 } from '../src/index';
 
 const TEST_SECRET = randomToken(32);
+
+async function flushMicrotasks(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 15));
+}
 
 describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -55,7 +61,7 @@ describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
     expect(await store.getSession('ws_2')).toBeNull();
     expect(await store.getSession('ws_3')).toBeNull();
 
-    // 3. Full signUp -> updateUser(passwordHash: null) -> signIn rejected on real workerd D1.
+    // 3. Full signUp -> session -> signOut on real workerd D1.
     const define = createDefine<Record<string, never>, { readonly env: { readonly DB: D1DatabaseLike } }>();
     const auth = createAuth(define, {
       resolve: (ctx) => ({
@@ -81,5 +87,191 @@ describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
     const me = await app.fetch(new Request('https://worker.test/me', { headers: { cookie } }));
     expect(me.status).toBe(200);
     await expect(me.json()).resolves.toMatchObject({ email: 'cf@example.com', name: 'Cloudflare User' });
+  });
+
+  it('rejects a paused old-password sign-in when password reset completes concurrently on workerd D1', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+    const baseStore = d1Store(db);
+    await baseStore.migrate();
+
+    let pauseNextConditionalSession = false;
+    let notifyPaused!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      notifyPaused = resolve;
+    });
+    let resumeSignIn!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resumeSignIn = resolve;
+    });
+
+    const instrumentedStore: AuthStore<AuthUser> = {
+      ...baseStore,
+      async createSession(session) {
+        if (pauseNextConditionalSession && session.sessionVersion !== undefined) {
+          pauseNextConditionalSession = false;
+          notifyPaused();
+          await gate;
+        }
+        return baseStore.createSession(session);
+      },
+    };
+
+    const resetTokens: string[] = [];
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store: instrumentedStore,
+      secret: TEST_SECRET,
+      email: {
+        sendPasswordReset({ token }) {
+          resetTokens.push(token);
+        },
+      },
+    });
+    const app = serve({ define });
+    app.post('/signup', async (ctx) => auth.signUp(ctx, await ctx.request.json()));
+    app.post('/signin', async (ctx) => auth.signIn(ctx, await ctx.request.json()));
+    app.post('/forgot', async (ctx) => auth.requestPasswordReset(ctx, (await ctx.request.json() as { email: string }).email));
+    app.post('/reset', async (ctx) => auth.resetPassword(ctx, await ctx.request.json()));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+
+    const signup = await app.fetch(new Request('https://worker.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-reset@example.com', password: 'old-password-123' }),
+    }));
+    expect(signup.status).toBe(201);
+    const originalCookie = (signup.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+
+    // Start sign-in with the old password and pause right after PBKDF2 succeeds, before session insert.
+    pauseNextConditionalSession = true;
+    const pendingSignIn = app.fetch(new Request('https://worker.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-reset@example.com', password: 'old-password-123' }),
+    }));
+    await paused;
+
+    // While sign-in is paused, complete a full password reset.
+    await app.fetch(new Request('https://worker.test/forgot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-reset@example.com' }),
+    }));
+    await flushMicrotasks();
+    const resetRes = await app.fetch(new Request('https://worker.test/reset', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ token: resetTokens[0]!, password: 'new-password-456' }),
+    }));
+    expect(resetRes.status).toBe(200);
+
+    // Resume the paused sign-in — it MUST fail with 401 and issue NO session cookie.
+    resumeSignIn();
+    const staleSignIn = await pendingSignIn;
+    expect(staleSignIn.status).toBe(401);
+    expect(staleSignIn.headers.getSetCookie?.() ?? []).toHaveLength(0);
+
+    // Original session is revoked.
+    const oldCheck = await app.fetch(new Request('https://worker.test/me', {
+      headers: { cookie: originalCookie },
+    }));
+    expect(oldCheck.status).toBe(401);
+
+    // New password signs in cleanly and accesses /me.
+    const freshSignIn = await app.fetch(new Request('https://worker.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-reset@example.com', password: 'new-password-456' }),
+    }));
+    expect(freshSignIn.status).toBe(200);
+    const freshCookie = (freshSignIn.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: freshCookie } }))).status).toBe(200);
+  });
+
+  it('handles two concurrent first-time magic links for the same new email without 500 on workerd D1', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+    const baseStore = d1Store(db);
+    await baseStore.migrate();
+
+    // Synchronize both concurrent redemptions right after getUserByEmail() returns null so both
+    // race into createUser() against D1's UNIQUE(email) constraint.
+    let waitingCount = 0;
+    let releaseBoth!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    });
+    let barrierArmed = false;
+
+    const racedStore: AuthStore<AuthUser> = {
+      ...baseStore,
+      async getUserByEmail(email) {
+        const result = await baseStore.getUserByEmail(email);
+        if (barrierArmed && result === null && email === 'race-magic@example.com') {
+          waitingCount += 1;
+          if (waitingCount === 2) {
+            barrierArmed = false;
+            releaseBoth();
+          } else {
+            await barrier;
+          }
+        }
+        return result;
+      },
+    };
+
+    const magicTokens: string[] = [];
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store: racedStore,
+      secret: TEST_SECRET,
+      email: {
+        sendMagicLink({ token }) {
+          magicTokens.push(token);
+        },
+      },
+    });
+    const app = serve({ define });
+    app.post('/magic/send', async (ctx) => auth.sendMagicLink(ctx, (await ctx.request.json() as { email: string }).email));
+    app.post('/magic/verify', async (ctx) => auth.verifyMagicLink(ctx, (await ctx.request.json() as { token: string }).token));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+
+    await app.fetch(new Request('https://worker.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-magic@example.com' }),
+    }));
+    await app.fetch(new Request('https://worker.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'race-magic@example.com' }),
+    }));
+    await flushMicrotasks();
+    expect(magicTokens).toHaveLength(2);
+
+    barrierArmed = true;
+    const [res1, res2] = await Promise.all([
+      app.fetch(new Request('https://worker.test/magic/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+        body: JSON.stringify({ token: magicTokens[0]! }),
+      })),
+      app.fetch(new Request('https://worker.test/magic/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+        body: JSON.stringify({ token: magicTokens[1]! }),
+      })),
+    ]);
+
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+    const u1 = await res1.json() as AuthUser;
+    const u2 = await res2.json() as AuthUser;
+    expect(u1.id).toBe(u2.id);
+    expect(u1.email).toBe('race-magic@example.com');
+
+    const c1 = (res1.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+    const c2 = (res2.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: c1 } }))).status).toBe(200);
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: c2 } }))).status).toBe(200);
   });
 });
