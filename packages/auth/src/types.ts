@@ -93,9 +93,11 @@ export interface UpdateUserInput {
 }
 
 /**
- * Storage contract for `@auwla/auth`'s built-in mode.
- * Shipped implementations: `memoryStore()` and `kvStore(kv)`.
- * Implement this interface directly for Drizzle, D1, SQLite, or Postgres.
+ * Transactional storage contract for `@auwla/auth`'s built-in mode.
+ * Shipped implementations: `memoryStore()` (local dev/tests) and `d1Store(db)` (Cloudflare D1 / SQLite).
+ * Implement this interface against a strongly consistent / transactional database (D1, Postgres, SQLite,
+ * Durable Object SQLite) — eventually consistent KV stores cannot guarantee single-use token consumption
+ * or complete session revocation.
  */
 export interface AuthStore<TUser extends AuthUser = AuthUser> {
   getUserById(id: string): Promise<AuthStoredUser<TUser> | null>;

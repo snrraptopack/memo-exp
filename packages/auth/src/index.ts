@@ -1,5 +1,13 @@
 export { createAuth } from './create-auth';
-export { memoryStore, kvStore, type KVNamespaceLike, type KVStoreOptions } from './stores';
+export {
+  memoryStore,
+  d1Store,
+  d1AuthSchema,
+  type D1AuthStore,
+  type D1DatabaseLike,
+  type D1PreparedStatementLike,
+  type D1StoreOptions,
+} from './stores';
 export {
   hashPassword,
   verifyPassword,

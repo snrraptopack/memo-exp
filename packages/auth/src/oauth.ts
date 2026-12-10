@@ -391,11 +391,17 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
     const byEmail = await config.store.getUserByEmail(profile.email);
     if (byEmail) {
       userId = byEmail.user.id;
-      if (!byEmail.user.emailVerified || (!byEmail.user.image && profile.image)) {
+      if (!byEmail.user.emailVerified) {
+        // Proving mailbox ownership through OAuth must never activate an unverified
+        // pre-existing password or preserve unverified sessions (prevents pre-hijacking).
         await config.store.updateUser(userId, {
           emailVerified: true,
+          passwordHash: null,
           ...(!byEmail.user.image && profile.image ? { image: profile.image } : {}),
         });
+        await config.store.deleteUserSessions(userId);
+      } else if (!byEmail.user.image && profile.image) {
+        await config.store.updateUser(userId, { image: profile.image });
       }
     } else {
       const id = `usr_${(await sha256Hex(`${route.provider}:${profile.providerUserId}:${randomToken(16)}`)).slice(0, 24)}`;

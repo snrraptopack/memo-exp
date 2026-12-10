@@ -779,7 +779,13 @@ export function createAuth<
           passwordHash: null,
         });
       } else if (!stored.user.emailVerified) {
-        stored = (await config.store.updateUser(stored.user.id, { emailVerified: true })) ?? stored;
+        // Proving mailbox ownership through a passwordless flow must never activate an
+        // unverified pre-existing password (prevents pre-hijacking account takeover).
+        stored = (await config.store.updateUser(stored.user.id, {
+          emailVerified: true,
+          passwordHash: null,
+        })) ?? stored;
+        await config.store.deleteUserSessions(stored.user.id);
       }
 
       const user = sanitizeUser(stored.user);

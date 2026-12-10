@@ -23,12 +23,12 @@ Build `@auwla/auth` as a standalone package for Auwla (`@auwla/server`) that pro
 
 **Default built-in mode:**
 ```ts
-import { createAuth, kvStore } from '@auwla/auth';
+import { createAuth, d1Store } from '@auwla/auth';
 import { define } from '#server/define';
 import { sendEmail } from '#server/email';
 
 export const auth = createAuth(define, {
-  store: kvStore(env.SESSIONS), // also ship memoryStore() and AuthStore interface for Drizzle/D1/SQLite
+  store: d1Store(env.DB), // also ship memoryStore() and AuthStore interface for Drizzle/Postgres/SQLite
   secret: env.AUTH_SECRET,
   requireEmailVerification: true,
   email: {
@@ -43,14 +43,14 @@ export const auth = createAuth(define, {
 });
 ```
 
-**Cloudflare Workers per-request bindings (`resolve`):**
+**Cloudflare Workers per-request bindings (`resolve` + D1):**
 ```ts
-import { createAuth, kvStore } from '@auwla/auth';
+import { createAuth, d1Store } from '@auwla/auth';
 import { define } from '#server/define';
 
 export const auth = createAuth(define, {
   resolve: (ctx) => ({
-    store: kvStore(ctx.platform!.env.SESSIONS),
+    store: d1Store(ctx.platform!.env.DB),
     secret: ctx.platform!.env.AUTH_SECRET,
   }),
 });
@@ -176,7 +176,7 @@ export function SignIn() {
     - `sendMagicLink(ctx, email)` / `verifyMagicLink(ctx, token)`
     - `forward(ctx, path, body?)`
     - `handle(ctx)` → handles `/api/auth/oauth/:provider`, `/api/auth/oauth/:provider/callback`, and provider HTTP routes
-  - Built-in stores: `memoryStore()`, `kvStore(kv)`, and `AuthStore` interface.
+  - Built-in stores: `memoryStore()`, `d1Store(db)`, and `AuthStore` interface.
 - `@auwla/auth/better-auth`
   - `betterAuthProvider(instanceOrFactory, options?)`
 

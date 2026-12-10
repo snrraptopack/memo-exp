@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { createDefine, serve } from '@auwla/server';
 import {
   createAuth,
+  d1AuthSchema,
+  d1Store,
   hashPassword,
-  kvStore,
   memoryStore,
   randomToken,
   signValue,
   verifyPassword,
   verifySignedValue,
   type AuthUser,
-  type KVNamespaceLike,
+  type D1DatabaseLike,
+  type D1PreparedStatementLike,
 } from '../src/index';
 
 const TEST_SECRET = randomToken(32);
@@ -28,18 +31,28 @@ function getSetCookies(response: Response): string[] {
     : [response.headers.get('set-cookie')].filter((v): v is string => Boolean(v));
 }
 
-function createMockKv(): KVNamespaceLike & { readonly map: Map<string, string> } {
-  const map = new Map<string, string>();
+/** Wrap real SQLite (`bun:sqlite`) in Cloudflare D1's async `.prepare().bind().first()/.run()` shape. */
+function createSqliteD1(): D1DatabaseLike {
+  const sqlite = new Database(':memory:');
+  const wrap = (query: string, params: unknown[]): D1PreparedStatementLike => ({
+    bind(...values: unknown[]) {
+      return wrap(query, values);
+    },
+    async first<T = Record<string, unknown>>() {
+      // Yield a microtask to mirror async D1 RPC boundaries under concurrency tests.
+      await Promise.resolve();
+      const row = sqlite.query(query).get(...(params as never[])) as T | null | undefined;
+      return row ?? null;
+    },
+    async run() {
+      await Promise.resolve();
+      const info = sqlite.query(query).run(...(params as never[]));
+      return { success: true, meta: { changes: info.changes } };
+    },
+  });
   return {
-    map,
-    async get(key) {
-      return map.get(key) ?? null;
-    },
-    async put(key, value) {
-      map.set(key, value);
-    },
-    async delete(key) {
-      map.delete(key);
+    prepare(query: string) {
+      return wrap(query, []);
     },
   };
 }
@@ -104,7 +117,6 @@ describe('@auwla/auth built-in mode', () => {
     });
     app.post('/auth/signout', async (ctx) => auth.signOut(ctx));
     app.get('/me', auth.require(), async (ctx) => {
-      // Call auth.session(ctx) twice more in the same request to verify WeakMap caching.
       const s1 = await auth.session(ctx);
       const s2 = await auth.session(ctx);
       expect(s1).toEqual(s2);
@@ -118,12 +130,10 @@ describe('@auwla/auth built-in mode', () => {
       async () => Response.json({ ok: true }),
     );
 
-    // 1. Unauthenticated /me returns 401 with { message }
     const unauth = await app.fetch(new Request('https://app.test/me'));
     expect(unauth.status).toBe(401);
     await expect(unauth.json()).resolves.toEqual({ message: 'Sign in to continue.' });
 
-    // 2. Weak password rejected with 400
     const weak = await app.fetch(new Request('https://app.test/auth/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -131,7 +141,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(weak.status).toBe(400);
 
-    // 3. Cross-origin signup rejected with 403
     const crossOrigin = await app.fetch(new Request('https://app.test/auth/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://evil.test' },
@@ -139,7 +148,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(crossOrigin.status).toBe(403);
 
-    // 4. Valid signup returns 201, strips passwordHash, sets Secure HttpOnly cookie over HTTPS
     const signup = await app.fetch(new Request('https://app.test/auth/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -159,7 +167,6 @@ describe('@auwla/auth built-in mode', () => {
 
     const cookie = extractCookieHeader(signup);
 
-    // 5. Duplicate email (case-insensitive) returns 409
     const duplicate = await app.fetch(new Request('https://app.test/auth/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://trusted.example.com' },
@@ -167,7 +174,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(duplicate.status).toBe(409);
 
-    // 6. Authenticated /me hits store.getSession exactly ONCE across require() + two handler calls
     getSessionCalls = 0;
     const me = await app.fetch(new Request('https://app.test/me', { headers: { cookie } }));
     expect(me.status).toBe(200);
@@ -175,12 +181,10 @@ describe('@auwla/auth built-in mode', () => {
     const meJson = await me.json() as { user: { email: string } };
     expect(meJson.user.email).toBe('alice@example.com');
 
-    // 7. Predicate failure on /admin returns 403 with custom message
     const adminDenied = await app.fetch(new Request('https://app.test/admin', { headers: { cookie } }));
     expect(adminDenied.status).toBe(403);
     await expect(adminDenied.json()).resolves.toEqual({ message: 'Admins only.' });
 
-    // 8. Sign-out revokes session and clears cookie
     const signout = await app.fetch(new Request('https://app.test/auth/signout', {
       method: 'POST',
       headers: { cookie, origin: 'https://app.test' },
@@ -191,7 +195,6 @@ describe('@auwla/auth built-in mode', () => {
     const afterSignout = await app.fetch(new Request('https://app.test/me', { headers: { cookie } }));
     expect(afterSignout.status).toBe(401);
 
-    // 9. Sign-in with wrong password or unknown email returns identical generic 401
     const badPw = await app.fetch(new Request('http://localhost:5173/auth/signin', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:5173' },
@@ -208,7 +211,6 @@ describe('@auwla/auth built-in mode', () => {
     expect(badEmail.status).toBe(401);
     await expect(badEmail.json()).resolves.toEqual({ message: 'Invalid email or password.' });
 
-    // 10. Valid sign-in over plain HTTP omits Secure flag so local dev cookies work
     const signinHttp = await app.fetch(new Request('http://localhost:5173/auth/signin', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:5173' },
@@ -263,7 +265,6 @@ describe('@auwla/auth built-in mode', () => {
     });
     app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
 
-    // Sign up with requireEmailVerification: true -> no session cookie yet, verification email sent via after()
     const signup = await app.fetch(new Request('https://app.test/signup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -275,7 +276,6 @@ describe('@auwla/auth built-in mode', () => {
     expect(sentVerify).toHaveLength(1);
     expect(sentVerify[0]!.url).toContain('https://app.test/verify-email?token=');
 
-    // Sign-in before verification returns 403
     const blockedSignin = await app.fetch(new Request('https://app.test/signin', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -283,7 +283,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(blockedSignin.status).toBe(403);
 
-    // Verify email consumes token once and signs user in
     const verifyRes = await app.fetch(new Request('https://app.test/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -295,7 +294,6 @@ describe('@auwla/auth built-in mode', () => {
     const sessionCookie = extractCookieHeader(verifyRes);
     expect(sessionCookie).toContain('auwla_session=');
 
-    // Reusing verification token fails with 400
     const replayVerify = await app.fetch(new Request('https://app.test/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -303,7 +301,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(replayVerify.status).toBe(400);
 
-    // Unknown email password reset returns 200 without sending email
     const forgotUnknown = await app.fetch(new Request('https://app.test/forgot', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -313,7 +310,6 @@ describe('@auwla/auth built-in mode', () => {
     await flushMicrotasks();
     expect(sentReset).toHaveLength(0);
 
-    // Known email password reset sends token
     const forgotKnown = await app.fetch(new Request('https://app.test/forgot', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -323,7 +319,6 @@ describe('@auwla/auth built-in mode', () => {
     await flushMicrotasks();
     expect(sentReset).toHaveLength(1);
 
-    // Completing password reset revokes existing sessions and updates password
     const resetRes = await app.fetch(new Request('https://app.test/reset', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -331,13 +326,11 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(resetRes.status).toBe(200);
 
-    // Previous session is revoked
     const oldSessionCheck = await app.fetch(new Request('https://app.test/me', {
       headers: { cookie: sessionCookie },
     }));
     expect(oldSessionCheck.status).toBe(401);
 
-    // Old password fails, new password succeeds
     const oldPw = await app.fetch(new Request('https://app.test/signin', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -352,7 +345,6 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(newPw.status).toBe(200);
 
-    // Magic link for brand-new passwordless user
     const sendMagic = await app.fetch(new Request('https://app.test/magic/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
@@ -379,13 +371,210 @@ describe('@auwla/auth built-in mode', () => {
     }));
     expect(carolMe.status).toBe(200);
 
-    // Reusing magic link fails
     const replayMagic = await app.fetch(new Request('https://app.test/magic/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://app.test' },
       body: JSON.stringify({ token: sentMagic[0]!.token }),
     }));
     expect(replayMagic.status).toBe(400);
+  });
+
+  it('prevents pre-hijacking: magic-link and OAuth verification disable unverified passwords and revoke unverified sessions', async () => {
+    const sentMagic: Array<{ email: string; token: string }> = [];
+    const mockFetch: typeof globalThis.fetch = (async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://github.com/login/oauth/access_token') {
+        return Response.json({ access_token: 'gh_token_prehijack' });
+      }
+      if (url === 'https://api.github.com/user') {
+        return Response.json({ id: 999, name: 'Victim', avatar_url: null });
+      }
+      if (url === 'https://api.github.com/user/emails') {
+        return Response.json([{ email: 'oauth-victim@example.com', primary: true, verified: true }]);
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof globalThis.fetch;
+
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store: memoryStore(),
+      secret: TEST_SECRET,
+      requireEmailVerification: true,
+      email: {
+        sendMagicLink({ email, token }) {
+          sentMagic.push({ email, token });
+        },
+      },
+      oauth: {
+        github: { clientId: 'gh_id', clientSecret: 'gh_secret' },
+        fetch: mockFetch,
+      },
+    });
+
+    const app = serve({ define });
+    app.auth(auth);
+    app.post('/signup', async (ctx) => auth.signUp(ctx, await ctx.request.json()));
+    app.post('/signin', async (ctx) => auth.signIn(ctx, await ctx.request.json()));
+    app.post('/magic/send', async (ctx) => {
+      const { email } = await ctx.request.json() as { email: string };
+      return auth.sendMagicLink(ctx, email);
+    });
+    app.post('/magic/verify', async (ctx) => {
+      const { token } = await ctx.request.json() as { token: string };
+      return auth.verifyMagicLink(ctx, token);
+    });
+
+    // 1. Magic-link pre-hijacking test:
+    // Attacker pre-registers victim@example.com with attacker's password (unverified).
+    const preSignup = await app.fetch(new Request('https://app.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'victim@example.com', password: 'attacker-password-1' }),
+    }));
+    expect(preSignup.status).toBe(201);
+
+    // Password is rejected before verification (403).
+    const beforeMagic = await app.fetch(new Request('https://app.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'victim@example.com', password: 'attacker-password-1' }),
+    }));
+    expect(beforeMagic.status).toBe(403);
+
+    // Real owner signs in via magic link.
+    await app.fetch(new Request('https://app.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'victim@example.com' }),
+    }));
+    await flushMicrotasks();
+    const magicOk = await app.fetch(new Request('https://app.test/magic/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ token: sentMagic[0]!.token }),
+    }));
+    expect(magicOk.status).toBe(200);
+    expect((await magicOk.json() as AuthUser).emailVerified).toBe(true);
+
+    // Attacker's unverified password MUST remain disabled (401) after magic-link sign-in!
+    const afterMagic = await app.fetch(new Request('https://app.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'victim@example.com', password: 'attacker-password-1' }),
+    }));
+    expect(afterMagic.status).toBe(401);
+
+    // 2. OAuth pre-hijacking test:
+    // Attacker pre-registers oauth-victim@example.com with attacker's password (unverified).
+    const preOAuthSignup = await app.fetch(new Request('https://app.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'oauth-victim@example.com', password: 'attacker-password-2' }),
+    }));
+    expect(preOAuthSignup.status).toBe(201);
+
+    // Real owner signs in via GitHub OAuth.
+    const start = await app.fetch(new Request('https://app.test/api/auth/oauth/github'));
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const oauthCookie = extractCookieHeader(start);
+    const cb = await app.fetch(
+      new Request(`https://app.test/api/auth/oauth/github/callback?code=c&state=${encodeURIComponent(state)}`, {
+        headers: { cookie: oauthCookie },
+      }),
+    );
+    expect(cb.status).toBe(302);
+    expect(cb.headers.get('location')).toBe('/');
+
+    // Attacker's pre-planted password MUST remain disabled (401) after OAuth sign-in!
+    const afterOAuth = await app.fetch(new Request('https://app.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'oauth-victim@example.com', password: 'attacker-password-2' }),
+    }));
+    expect(afterOAuth.status).toBe(401);
+
+    // 3. When requireEmailVerification is false, an unverified session opened by an attacker
+    //    is revoked when the real owner claims the account via magic link, while an already-
+    //    verified user keeps their password across magic-link sign-ins.
+    const sentMagic2: Array<{ email: string; token: string }> = [];
+    const sentVerify2: Array<{ email: string; token: string }> = [];
+    const define2 = createDefine();
+    const auth2 = createAuth(define2, {
+      store: memoryStore(),
+      secret: TEST_SECRET,
+      requireEmailVerification: false,
+      email: {
+        sendVerification({ user, token }) {
+          sentVerify2.push({ email: user.email, token });
+        },
+        sendMagicLink({ email, token }) {
+          sentMagic2.push({ email, token });
+        },
+      },
+    });
+    const app2 = serve({ define: define2 });
+    app2.post('/signup', async (ctx) => auth2.signUp(ctx, await ctx.request.json()));
+    app2.post('/signin', async (ctx) => auth2.signIn(ctx, await ctx.request.json()));
+    app2.post('/verify', async (ctx) => auth2.verifyEmail(ctx, (await ctx.request.json() as { token: string }).token));
+    app2.post('/magic/send', async (ctx) => auth2.sendMagicLink(ctx, (await ctx.request.json() as { email: string }).email));
+    app2.post('/magic/verify', async (ctx) => auth2.verifyMagicLink(ctx, (await ctx.request.json() as { token: string }).token));
+    app2.get('/me', auth2.require(), async (ctx) => Response.json((await auth2.session(ctx))?.user));
+
+    const attackerSignup = await app2.fetch(new Request('https://app.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'takeover@example.com', password: 'attacker-password-3' }),
+    }));
+    const attackerCookie = extractCookieHeader(attackerSignup);
+    expect((await app2.fetch(new Request('https://app.test/me', { headers: { cookie: attackerCookie } }))).status).toBe(200);
+
+    await app2.fetch(new Request('https://app.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'takeover@example.com' }),
+    }));
+    await flushMicrotasks();
+    await app2.fetch(new Request('https://app.test/magic/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ token: sentMagic2[0]!.token }),
+    }));
+    // Attacker's unverified session AND password are both dead.
+    expect((await app2.fetch(new Request('https://app.test/me', { headers: { cookie: attackerCookie } }))).status).toBe(401);
+    expect((await app2.fetch(new Request('https://app.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'takeover@example.com', password: 'attacker-password-3' }),
+    }))).status).toBe(401);
+
+    // Legitimate verified user keeps their password after a magic-link sign-in.
+    await app2.fetch(new Request('https://app.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'legit@example.com', password: 'legit-password-1' }),
+    }));
+    await flushMicrotasks();
+    await app2.fetch(new Request('https://app.test/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ token: sentVerify2[1]!.token }),
+    }));
+    await app2.fetch(new Request('https://app.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'legit@example.com' }),
+    }));
+    await flushMicrotasks();
+    await app2.fetch(new Request('https://app.test/magic/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ token: sentMagic2[1]!.token }),
+    }));
+    expect((await app2.fetch(new Request('https://app.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://app.test' },
+      body: JSON.stringify({ email: 'legit@example.com', password: 'legit-password-1' }),
+    }))).status).toBe(200);
   });
 
   it('runs GitHub & Google OAuth 2.0 + PKCE through app.auth() and prevents open redirects & tampered state', async () => {
@@ -430,7 +619,6 @@ describe('@auwla/auth built-in mode', () => {
     app.auth(auth);
     app.get('/me', async (ctx) => Response.json({ user: (await auth.session(ctx))?.user ?? null }));
 
-    // 1. Start GitHub OAuth with safe redirectTo
     const startRes = await app.fetch(new Request('https://app.test/api/auth/oauth/github?redirectTo=/projects'));
     expect(startRes.status).toBe(302);
     const location = new URL(startRes.headers.get('location')!);
@@ -441,9 +629,8 @@ describe('@auwla/auth built-in mode', () => {
     const oauthCookie = extractCookieHeader(startRes);
     expect(oauthCookie).toContain('auwla_session_oauth=');
 
-    // 2. Callback with tampered state fails safely and clears state cookie
     const tampered = await app.fetch(
-      new Request(`https://app.test/api/auth/oauth/github/callback?code=abc&state=wrong`, {
+      new Request('https://app.test/api/auth/oauth/github/callback?code=abc&state=wrong', {
         headers: { cookie: oauthCookie },
       }),
     );
@@ -451,7 +638,6 @@ describe('@auwla/auth built-in mode', () => {
     expect(tampered.headers.get('location')).toBe('/sign-in?authError=invalid_oauth_state');
     expect(getSetCookies(tampered)[0]).toContain('Max-Age=0');
 
-    // 3. Valid callback exchanges PKCE verifier, creates user, sets session cookie, redirects to /projects
     const callback = await app.fetch(
       new Request(`https://app.test/api/auth/oauth/github/callback?code=gh_code&state=${encodeURIComponent(state)}`, {
         headers: { cookie: oauthCookie },
@@ -469,7 +655,6 @@ describe('@auwla/auth built-in mode', () => {
     expect(me.user.email).toBe('octo@github.com');
     expect(me.user.emailVerified).toBe(true);
 
-    // 4. Open redirect attempt (?redirectTo=//evil.com) falls back to configured default (/dashboard)
     const openRedirectStart = await app.fetch(
       new Request('https://app.test/api/auth/oauth/github?redirectTo=//evil.com'),
     );
@@ -482,7 +667,6 @@ describe('@auwla/auth built-in mode', () => {
     );
     expect(cb2.headers.get('location')).toBe('/dashboard');
 
-    // 5. Google callback rejects unverified email
     const gStart = await app.fetch(new Request('https://app.test/api/auth/oauth/google'));
     const gState = new URL(gStart.headers.get('location')!).searchParams.get('state')!;
     const gCookie = extractCookieHeader(gStart);
@@ -495,19 +679,55 @@ describe('@auwla/auth built-in mode', () => {
     expect(gCb.headers.get('location')).toBe('/sign-in?authError=oauth_email_unverified');
   });
 
-  it('supports Cloudflare Workers lazy platform.env resolution with kvStore()', async () => {
+  it('supports Cloudflare Workers D1 via d1Store() with atomic single-use tokens and race-free session revocation', async () => {
     interface WorkerPlatform {
       readonly env: {
-        readonly SESSIONS: KVNamespaceLike;
+        readonly DB: D1DatabaseLike;
         readonly AUTH_SECRET: string;
       };
     }
 
-    const kv = createMockKv();
+    const db = createSqliteD1();
+    const store = d1Store(db);
+    await store.migrate();
+
+    // Schema helper produces valid DDL and rejects unsafe table prefixes
+    expect(d1AuthSchema()).toContain('CREATE TABLE IF NOT EXISTS auwla_auth_users');
+    expect(() => d1AuthSchema({ prefix: 'bad; DROP TABLE users;' })).toThrow(TypeError);
+
+    // 1. Atomic single-use token consumption under concurrency:
+    await store.createToken({
+      purpose: 'reset',
+      tokenHash: 'hash_atomic_1',
+      email: 'worker@example.com',
+      userId: 'usr_1',
+      expiresAt: Date.now() + 60_000,
+    });
+    const [firstConsume, secondConsume] = await Promise.all([
+      store.consumeToken('reset', 'hash_atomic_1'),
+      store.consumeToken('reset', 'hash_atomic_1'),
+    ]);
+    const successes = [firstConsume, secondConsume].filter((r) => r !== null);
+    expect(successes).toHaveLength(1);
+    expect(successes[0]!.email).toBe('worker@example.com');
+
+    // 2. Concurrent session writes are ALL revoked by deleteUserSessions():
+    const expiresAt = Date.now() + 60_000;
+    await Promise.all([
+      store.createSession({ id: 'sess_a', userId: 'usr_concurrent', expiresAt }),
+      store.createSession({ id: 'sess_b', userId: 'usr_concurrent', expiresAt }),
+      store.createSession({ id: 'sess_c', userId: 'usr_concurrent', expiresAt }),
+    ]);
+    await store.deleteUserSessions('usr_concurrent');
+    expect(await store.getSession('sess_a')).toBeNull();
+    expect(await store.getSession('sess_b')).toBeNull();
+    expect(await store.getSession('sess_c')).toBeNull();
+
+    // 3. Full end-to-end Cloudflare Workers lazy platform.env flow with d1Store():
     const define = createDefine<Record<string, never>, WorkerPlatform>();
     const auth = createAuth(define, {
       resolve: (ctx) => ({
-        store: kvStore(ctx.platform!.env.SESSIONS),
+        store: d1Store(ctx.platform!.env.DB),
         secret: ctx.platform!.env.AUTH_SECRET,
       }),
     });
@@ -515,7 +735,7 @@ describe('@auwla/auth built-in mode', () => {
     const app = serve({
       define,
       platform: () => ({
-        env: { SESSIONS: kv, AUTH_SECRET: TEST_SECRET },
+        env: { DB: db, AUTH_SECRET: TEST_SECRET },
       }),
     });
     app.auth(auth);

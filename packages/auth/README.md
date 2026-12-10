@@ -58,8 +58,8 @@ import { define } from '#server/define';
 import { sendEmail } from '#server/email';
 
 export const auth = createAuth(define, {
-  // Use memoryStore() for local dev/tests, kvStore(env.SESSIONS) on Cloudflare KV,
-  // or implement AuthStore for Drizzle / Postgres / SQLite / D1.
+  // Use memoryStore() for local dev/tests, d1Store(env.DB) on Cloudflare D1,
+  // or implement AuthStore for Drizzle / Postgres / SQLite.
   store: memoryStore(),
   secret: process.env.AUTH_SECRET ?? 'dev-only-secret-replace-in-production',
   requireEmailVerification: false, // set true to block signIn until verified
@@ -266,13 +266,13 @@ export function SignIn() {
 
 ---
 
-## Cloudflare Workers (`platform.env`) — full end-to-end setup
+## Cloudflare Workers (`platform.env` + D1) — full end-to-end setup
 
-On Cloudflare Workers, KV namespaces, D1 databases, and secrets live on each request's `ctx.platform.env` rather than module-level `process.env`. Pass `{ resolve: (ctx) => ({ ... }) }` to `createAuth` so bindings are resolved per request (and cached per `Request` in a `WeakMap`).
+On Cloudflare Workers, D1 databases and secrets live on each request's `ctx.platform.env` rather than module-level `process.env`. Use `d1Store(env.DB)` (transactional SQLite — **not** Cloudflare KV, which is eventually consistent and cannot guarantee atomic single-use tokens or full session revocation) and pass `{ resolve: (ctx) => ({ ... }) }` to `createAuth`.
 
 **The rest of your app (`server.ts`, `server/functions/*`, middleware, and `.auwla` components) stays 100% identical to Bun/Node/Vercel.**
 
-### 1. Declare the KV binding (`cloudflare.config.ts`)
+### 1. Declare the D1 binding (`cloudflare.config.ts`) and create tables
 
 ```ts
 import { defineConfig } from 'cf/config';
@@ -284,10 +284,49 @@ export default defineConfig({
     compatibilityDate: '2026-10-01',
     compatibilityFlags: ['nodejs_compat'],
     env: {
-      SESSIONS: { type: 'kv', id: 'your-kv-namespace-id' },
+      DB: { type: 'd1', id: 'your-d1-database-id' },
     },
   },
 });
+```
+
+Generate or apply the SQL schema from `d1AuthSchema()` (e.g. in `migrations/0001_auth.sql`, or call `await d1Store(env.DB).migrate()` once during setup):
+
+```sql
+CREATE TABLE IF NOT EXISTS auwla_auth_users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT,
+  email_verified INTEGER NOT NULL DEFAULT 0,
+  image TEXT,
+  created_at TEXT NOT NULL,
+  password_hash TEXT
+);
+
+CREATE TABLE IF NOT EXISTS auwla_auth_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_auwla_auth_sessions_user_id ON auwla_auth_sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS auwla_auth_tokens (
+  purpose TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  email TEXT NOT NULL,
+  user_id TEXT,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (purpose, token_hash)
+);
+
+CREATE TABLE IF NOT EXISTS auwla_auth_oauth_accounts (
+  provider TEXT NOT NULL,
+  provider_user_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  email TEXT,
+  PRIMARY KEY (provider, provider_user_id)
+);
 ```
 
 Set secrets via Cloudflare (`AUTH_SECRET`, `GITHUB_ID`, `GITHUB_SECRET`, `RESEND_API_KEY`, etc.) or `.dev.vars` locally.
@@ -313,10 +352,10 @@ export interface Platform {
 export const define = createDefine<RequestState, Platform>();
 ```
 
-### 3. Configure `server/auth.ts` with `resolve` + `kvStore`
+### 3. Configure `server/auth.ts` with `resolve` + `d1Store`
 
 ```ts
-import { createAuth, kvStore } from '@auwla/auth';
+import { createAuth, d1Store } from '@auwla/auth';
 import { define } from '#server/define';
 import { sendEmail } from '#server/email';
 
@@ -325,7 +364,7 @@ export const auth = createAuth(define, {
   resolve: (ctx) => {
     const { env } = ctx.platform!;
     return {
-      store: kvStore(env.SESSIONS),
+      store: d1Store(env.DB),
       secret: env.AUTH_SECRET,
       requireEmailVerification: true,
       email: {
@@ -373,7 +412,7 @@ import { auth } from '#server/auth';
 
 export const currentUser = define.function({
   async get(ctx) {
-    // Automatically invokes resolve(ctx) -> reads KV via ctx.platform.env.SESSIONS
+    // Automatically invokes resolve(ctx) -> reads D1 via ctx.platform.env.DB
     return (await auth.session(ctx))?.user ?? null;
   },
 });
@@ -510,9 +549,11 @@ What `betterAuthProvider` handles automatically:
 Built-in mode ships with two stores:
 
 - `memoryStore<TUser>()` — in-memory store for local dev, prototyping, and tests.
-- `kvStore<TUser>(kv, { prefix?: 'auwla:auth:' })` — Cloudflare Workers KV store using KV `expirationTtl` and a pruned per-user session index.
+- `d1Store<TUser>(db, { prefix?: 'auwla_auth_' })` — transactional Cloudflare D1 / SQLite store with atomic `DELETE ... RETURNING` token consumption, indexed `DELETE FROM sessions WHERE user_id = ?`, `UNIQUE` email constraint, `d1AuthSchema()`, and `store.migrate()`.
 
-For Postgres, SQLite, D1, or Drizzle, implement the `AuthStore<TUser>` interface:
+> **Why not Cloudflare KV?** KV is eventually consistent and lacks atomic delete-and-return or multi-key transactions. Under concurrency, two requests can consume the same one-time token and concurrent logins can drop sessions from a manual index. Always back auth with a transactional database (Cloudflare D1, Durable Object SQLite, Postgres, or SQLite).
+
+For Postgres, SQLite, or Drizzle, implement the `AuthStore<TUser>` interface:
 
 ```ts
 import type { AuthStore, AuthUser } from '@auwla/auth';
@@ -554,7 +595,7 @@ Passing a typed `AuthStore<AppUser>` to `createAuth(define, { store: drizzleAuth
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `store` | *(required)* | `AuthStore<TUser>` implementation (`memoryStore()`, `kvStore(kv)`, or custom DB store). |
+| `store` | *(required)* | Transactional `AuthStore<TUser>` (`memoryStore()`, `d1Store(db)`, or custom SQL/Drizzle store). |
 | `secret` | *(required)* | Secret used to HMAC-sign OAuth state cookies (use at least 32 random bytes in production). |
 | `basePath` | `'/api/auth'` | Base route prefix mounted by `app.auth(auth)`. |
 | `cookieName` | `'auwla_session'` | Session cookie name (OAuth state cookie uses `${cookieName}_oauth`). |
@@ -619,8 +660,9 @@ From `@auwla/auth/better-auth`:
 
 1. **Password hashing:** Web Crypto `PBKDF2-SHA256`, 100,000 iterations, random 16-byte salt per password, verified with constant-time comparison (`constantTimeEqual`). `passwordHash` is stored outside `user` and defensively stripped before returning JSON.
 2. **Hashed session IDs:** Cookies hold a 32-byte URL-safe random token; only its `SHA-256` hash is stored as the session ID in `AuthStore`. A leaked KV/DB dump cannot be used to forge session cookies.
-3. **Single-use hashed tokens:** Verification, password-reset, and magic-link tokens are 32-byte random values; only their `SHA-256` hashes are stored with TTLs and consumed atomically on first use.
-4. **Session revocation on password reset:** `resetPassword` calls `store.deleteUserSessions(userId)` to immediately invalidate all existing sessions.
-5. **OAuth PKCE & verified-email linking:** Uses Authorization Code + PKCE (`S256`) with an `HttpOnly` HMAC-signed state cookie cleared on callback. Never auto-links an unverified provider email onto an existing account. Rejects non-relative `redirectTo` targets (`//evil.com`, full URLs, backslashes) to prevent open redirects.
-6. **Cookies:** Always `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Secure` enabled on HTTPS requests and omitted automatically on local `http://` dev.
-7. **CSRF / origin enforcement:** Mutations reject untrusted cross-origin `Origin` headers with `403`, while pairing `localhost` and `127.0.0.1` automatically in local dev and honoring `trustedOrigins`.
+3. **Single-use hashed tokens:** Verification, password-reset, and magic-link tokens are 32-byte random values; only their `SHA-256` hashes are stored with TTLs and consumed atomically on first use (`DELETE ... RETURNING` in `d1Store`).
+4. **Pre-hijacking protection:** Proving mailbox ownership through a passwordless flow (`verifyMagicLink` or OAuth) on an *unverified* pre-existing account clears its unverified `passwordHash` and revokes any pre-existing sessions, so an attacker who pre-registered a victim's email cannot later log in with their planted password.
+5. **Session revocation on password reset:** `resetPassword` calls `store.deleteUserSessions(userId)` to immediately invalidate all existing sessions.
+6. **OAuth PKCE & verified-email linking:** Uses Authorization Code + PKCE (`S256`) with an `HttpOnly` HMAC-signed state cookie cleared on callback. Never auto-links an unverified provider email onto an existing account. Rejects non-relative `redirectTo` targets (`//evil.com`, full URLs, backslashes) to prevent open redirects.
+7. **Cookies:** Always `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Secure` enabled on HTTPS requests and omitted automatically on local `http://` dev.
+8. **CSRF / origin enforcement:** Mutations reject untrusted cross-origin `Origin` headers with `403`, while pairing `localhost` and `127.0.0.1` automatically in local dev and honoring `trustedOrigins`.
