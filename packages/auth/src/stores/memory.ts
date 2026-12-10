@@ -62,6 +62,9 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
     async updateUser(id: string, patch: UpdateUserInput) {
       const existing = usersById.get(id);
       if (!existing) return null;
+      if (patch.onlyIfUnverified && existing.user.emailVerified) {
+        return null;
+      }
       const updatedUser = {
         ...existing.user,
         ...(patch.name !== undefined ? { name: patch.name } : {}),
@@ -107,7 +110,16 @@ export function memoryStore<TUser extends AuthUser = AuthUser>(): AuthStore<TUse
       sessions.delete(id);
     },
 
-    async deleteUserSessions(userId) {
+    async deleteUserSessions(userId, options) {
+      const beforeVersion = options?.beforeVersion;
+      if (beforeVersion !== undefined) {
+        for (const [id, session] of sessions) {
+          if (session.userId === userId && (session.sessionVersion ?? 0) < beforeVersion) {
+            sessions.delete(id);
+          }
+        }
+        return;
+      }
       const existingUser = usersById.get(userId);
       if (existingUser) {
         usersById.set(userId, {

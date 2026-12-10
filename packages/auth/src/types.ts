@@ -115,6 +115,11 @@ export interface UpdateUserInput {
   readonly emailVerified?: boolean;
   readonly image?: string | null;
   readonly passwordHash?: string | null;
+  /**
+   * When `true`, atomically apply the update ONLY if the user is currently unverified
+   * (`emailVerified === false`), returning `null` if already verified or missing.
+   */
+  readonly onlyIfUnverified?: boolean;
 }
 
 /**
@@ -134,10 +139,18 @@ export interface AuthStore<TUser extends AuthUser = AuthUser> {
    * Persist a session. When `session.sessionVersion` is provided, atomically verify that the
    * user's current `sessionVersion` still matches; return `false` without inserting if it changed.
    */
-  createSession(session: AuthSessionRecord): Promise<boolean | void>;
+  createSession(session: AuthSessionRecord): Promise<boolean>;
   getSession(id: string): Promise<AuthSessionRecord | null>;
   deleteSession(id: string): Promise<void>;
-  deleteUserSessions(userId: string): Promise<void>;
+  /**
+   * Revoke sessions for `userId`.
+   * - Without `options.beforeVersion`: atomically increment `users.session_version` and delete all
+   *   sessions for `userId` (used on password reset / log-out-all).
+   * - With `options.beforeVersion`: delete only sessions strictly older than `beforeVersion`
+   *   without incrementing `users.session_version` again (used right after an atomic credential
+   *   claim so concurrent verified sign-ins are not signed out).
+   */
+  deleteUserSessions(userId: string, options?: { readonly beforeVersion?: number }): Promise<void>;
 
   createToken(token: AuthTokenRecord): Promise<void>;
   /**

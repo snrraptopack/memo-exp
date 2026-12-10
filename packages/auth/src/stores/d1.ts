@@ -213,11 +213,14 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       }
 
       values.push(id);
+      const whereClause = patch.onlyIfUnverified
+        ? 'WHERE id = ? AND email_verified = 0'
+        : 'WHERE id = ?';
       const row = await db
         .prepare(
           `UPDATE ${usersTable}
            SET ${sets.join(', ')}
-           WHERE id = ?
+           ${whereClause}
            RETURNING id, email, name, email_verified, image, created_at, password_hash, session_version`,
         )
         .bind(...values)
@@ -277,7 +280,14 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
       await db.prepare(`DELETE FROM ${sessionsTable} WHERE id = ?`).bind(id).run();
     },
 
-    async deleteUserSessions(userId: string) {
+    async deleteUserSessions(userId: string, options?: { readonly beforeVersion?: number }) {
+      if (options?.beforeVersion !== undefined) {
+        await db
+          .prepare(`DELETE FROM ${sessionsTable} WHERE user_id = ? AND session_version < ?`)
+          .bind(userId, options.beforeVersion)
+          .run();
+        return;
+      }
       await db
         .prepare(`UPDATE ${usersTable} SET session_version = session_version + 1 WHERE id = ?`)
         .bind(userId)

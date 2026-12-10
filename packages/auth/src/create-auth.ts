@@ -829,14 +829,23 @@ export function createAuth<
       }
 
       if (!stored.user.emailVerified) {
-        // Proving mailbox ownership through a passwordless flow must never activate an
-        // unverified pre-existing password (prevents pre-hijacking account takeover).
-        stored = (await config.store.updateUser(stored.user.id, {
+        // Atomically claim the unverified account: only the single request that flips
+        // `emailVerified` from false -> true clears the unverified password and cleans up
+        // pre-claim sessions (`session_version < claimed.sessionVersion`), so a concurrent
+        // magic link on another device is never signed out.
+        const claimed = await config.store.updateUser(stored.user.id, {
           emailVerified: true,
           passwordHash: null,
-        })) ?? stored;
-        await config.store.deleteUserSessions(stored.user.id);
-        stored = (await config.store.getUserById(stored.user.id)) ?? stored;
+          onlyIfUnverified: true,
+        });
+        if (claimed) {
+          stored = claimed;
+          await config.store.deleteUserSessions(stored.user.id, {
+            beforeVersion: claimed.sessionVersion ?? 1,
+          });
+        } else {
+          stored = (await config.store.getUserById(stored.user.id)) ?? stored;
+        }
       }
 
       const user = sanitizeUser(stored.user);

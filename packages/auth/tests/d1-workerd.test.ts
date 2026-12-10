@@ -409,4 +409,130 @@ describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
     expect(me.status).toBe(200);
     await expect(me.json()).resolves.toMatchObject({ email: 'legacy@example.com', name: 'Legacy' });
   });
+
+  it('keeps both device sessions alive when two magic links concurrently claim an unverified account on workerd D1', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+    const baseStore = d1Store(db);
+    await baseStore.migrate();
+
+    // Force BOTH concurrent magic-link redemptions to read the unverified user before either updates it,
+    // AND delay the winner's stale-session cleanup until the second device has already inserted its session.
+    let unverifiedReads = 0;
+    let releaseReads!: () => void;
+    const readBarrier = new Promise<void>((resolve) => {
+      releaseReads = resolve;
+    });
+    let barrierArmed = false;
+
+    let releaseCleanup!: () => void;
+    const cleanupGate = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    let cleanupWaiting = false;
+
+    const racedStore: AuthStore<AuthUser> = {
+      ...baseStore,
+      async getUserById(id) {
+        const result = await baseStore.getUserById(id);
+        if (barrierArmed && result && !result.user.emailVerified) {
+          unverifiedReads += 1;
+          if (unverifiedReads === 2) {
+            barrierArmed = false;
+            releaseReads();
+          } else {
+            await readBarrier;
+          }
+        }
+        return result;
+      },
+      async deleteUserSessions(userId, options) {
+        if (options?.beforeVersion !== undefined) {
+          cleanupWaiting = true;
+          await cleanupGate;
+        }
+        return baseStore.deleteUserSessions(userId, options);
+      },
+      async createSession(session) {
+        const ok = await baseStore.createSession(session);
+        if (cleanupWaiting) {
+          cleanupWaiting = false;
+          releaseCleanup();
+        }
+        return ok;
+      },
+    };
+
+    const magicTokens: string[] = [];
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store: racedStore,
+      secret: TEST_SECRET,
+      requireEmailVerification: false,
+      email: {
+        sendMagicLink({ token }) {
+          magicTokens.push(token);
+        },
+      },
+    });
+    const app = serve({ define });
+    app.post('/signup', async (ctx) => auth.signUp(ctx, await ctx.request.json()));
+    app.post('/signin', async (ctx) => auth.signIn(ctx, await ctx.request.json()));
+    app.post('/magic/send', async (ctx) => auth.sendMagicLink(ctx, (await ctx.request.json() as { email: string }).email));
+    app.post('/magic/verify', async (ctx) => auth.verifyMagicLink(ctx, (await ctx.request.json() as { token: string }).token));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+
+    // Create an unverified account with an active pre-claim session.
+    const signup = await app.fetch(new Request('https://worker.test/signup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'two-devices@example.com', password: 'unverified-password-1' }),
+    }));
+    expect(signup.status).toBe(201);
+    const attackerCookie = (signup.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+
+    // Issue two distinct magic links for two devices.
+    await app.fetch(new Request('https://worker.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'two-devices@example.com' }),
+    }));
+    await app.fetch(new Request('https://worker.test/magic/send', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'two-devices@example.com' }),
+    }));
+    await flushMicrotasks();
+    expect(magicTokens).toHaveLength(2);
+
+    // Redeem both magic links concurrently.
+    barrierArmed = true;
+    const [device1, device2] = await Promise.all([
+      app.fetch(new Request('https://worker.test/magic/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+        body: JSON.stringify({ token: magicTokens[0]! }),
+      })),
+      app.fetch(new Request('https://worker.test/magic/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+        body: JSON.stringify({ token: magicTokens[1]! }),
+      })),
+    ]);
+
+    expect(device1.status).toBe(200);
+    expect(device2.status).toBe(200);
+    const cookie1 = (device1.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+    const cookie2 = (device2.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!;
+
+    // BOTH verified device cookies stay valid, while the pre-claim session and unverified password are dead.
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: cookie1 } }))).status).toBe(200);
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: cookie2 } }))).status).toBe(200);
+    expect((await app.fetch(new Request('https://worker.test/me', { headers: { cookie: attackerCookie } }))).status).toBe(401);
+    const oldPw = await app.fetch(new Request('https://worker.test/signin', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify({ email: 'two-devices@example.com', password: 'unverified-password-1' }),
+    }));
+    expect(oldPw.status).toBe(401);
+  });
 });

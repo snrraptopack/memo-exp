@@ -323,16 +323,27 @@ export async function handleBuiltInOAuth<TUser extends AuthUser>(
       userId = byEmail.user.id;
       expectedSessionVersion = byEmail.sessionVersion ?? 0;
       if (!byEmail.user.emailVerified) {
-        // Proving mailbox ownership through OAuth must never activate an unverified
-        // pre-existing password or preserve unverified sessions (prevents pre-hijacking).
-        await config.store.updateUser(userId, {
+        // Atomically claim the unverified account: only the request that flips
+        // `emailVerified` from false -> true clears the unverified password and cleans up
+        // strictly older sessions (`beforeVersion`), leaving concurrent verified sessions intact.
+        const claimed = await config.store.updateUser(userId, {
           emailVerified: true,
           passwordHash: null,
+          onlyIfUnverified: true,
           ...(!byEmail.user.image && profile.image ? { image: profile.image } : {}),
         });
-        await config.store.deleteUserSessions(userId);
-        const refreshed = await config.store.getUserById(userId);
-        expectedSessionVersion = refreshed?.sessionVersion ?? expectedSessionVersion;
+        if (claimed) {
+          expectedSessionVersion = claimed.sessionVersion ?? 1;
+          await config.store.deleteUserSessions(userId, {
+            beforeVersion: expectedSessionVersion,
+          });
+        } else {
+          const refreshed = await config.store.getUserById(userId);
+          expectedSessionVersion = refreshed?.sessionVersion ?? expectedSessionVersion;
+          if (refreshed && !refreshed.user.image && profile.image) {
+            await config.store.updateUser(userId, { image: profile.image });
+          }
+        }
       } else if (!byEmail.user.image && profile.image) {
         await config.store.updateUser(userId, { image: profile.image });
       }

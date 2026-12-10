@@ -576,25 +576,69 @@ export interface AppUser extends AuthUser {
   readonly role: 'admin' | 'member';
 }
 
-export function drizzleAuthStore(db: Database): AuthStore<AppUser> {
+export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
   return {
-    async getUserById(id) { /* return { user, passwordHash } | null */ },
-    async getUserByEmail(email) { /* lookup case-insensitively */ },
-    async createUser(input) { /* insert row and return { user, passwordHash } */ },
-    async updateUser(id, patch) { /* update fields and return updated record */ },
-
-    async createSession(session) { /* insert { id, userId, expiresAt } */ },
-    async getSession(id) { /* return record if present and expiresAt > Date.now() */ },
-    async deleteSession(id) { /* delete one session */ },
-    async deleteUserSessions(userId) { /* delete all sessions for userId */ },
-
-    async createToken(token) { /* store { tokenHash, purpose, email, userId, expiresAt } */ },
-    async consumeToken(purpose, tokenHash) {
-      /* atomically fetch + delete; return null if missing or expired */
+    async getUserById(id) {
+      /* SELECT ..., session_version FROM users WHERE id = $1 -> { user, passwordHash, sessionVersion } | null */
+    },
+    async getUserByEmail(email) {
+      /* lookup lowercase email -> { user, passwordHash, sessionVersion } | null */
+    },
+    async createUser(input) {
+      /* INSERT INTO users (..., session_version) VALUES (..., 0) RETURNING ... */
+    },
+    async updateUser(id, patch) {
+      /*
+       * - When `patch.passwordHash !== undefined`, atomically increment `session_version = session_version + 1`.
+       * - When `patch.onlyIfUnverified` is true, add `AND email_verified = FALSE` (or `0`) to the WHERE clause
+       *   and return `null` if 0 rows matched.
+       */
     },
 
-    async getOAuthAccount(provider, providerUserId) { /* lookup linked OAuth account */ },
-    async linkOAuthAccount(account) { /* insert OAuth link */ },
+    async createSession(session) {
+      /*
+       * IMPORTANT: When `session.sessionVersion !== undefined`, atomically check that
+       * `users.session_version` has not changed since authentication began, and return `false`
+       * without inserting if credentials were reset or claimed concurrently:
+       *
+       *   INSERT INTO sessions (id, user_id, expires_at, session_version)
+       *   SELECT $1, $2, $3, session_version
+       *   FROM users
+       *   WHERE id = $2 AND session_version = $4
+       *
+       * Return `result.rowCount > 0` (must return `boolean`).
+       */
+    },
+    async getSession(id) {
+      /* SELECT id, user_id, expires_at, session_version FROM sessions WHERE id = $1 (return null if expired) */
+    },
+    async deleteSession(id) {
+      /* DELETE FROM sessions WHERE id = $1 */
+    },
+    async deleteUserSessions(userId, options) {
+      /*
+       * - If `options?.beforeVersion !== undefined`:
+       *     DELETE FROM sessions WHERE user_id = $1 AND session_version < $2
+       *     (do NOT increment users.session_version again)
+       * - Otherwise (e.g. password reset):
+       *     UPDATE users SET session_version = session_version + 1 WHERE id = $1
+       *     DELETE FROM sessions WHERE user_id = $1
+       */
+    },
+
+    async createToken(token) {
+      /* INSERT INTO tokens (purpose, token_hash, email, user_id, expires_at) VALUES (...) */
+    },
+    async consumeToken(purpose, tokenHash) {
+      /* DELETE FROM tokens WHERE purpose = $1 AND token_hash = $2 RETURNING ... (return null if missing or expired) */
+    },
+
+    async getOAuthAccount(provider, providerUserId) {
+      /* SELECT ... FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2 */
+    },
+    async linkOAuthAccount(account) {
+      /* INSERT ... ON CONFLICT (provider, provider_user_id) DO UPDATE SET ... */
+    },
   };
 }
 ```
