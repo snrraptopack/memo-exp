@@ -43,6 +43,20 @@ export const auth = createAuth(define, {
 });
 ```
 
+**Cloudflare Workers per-request bindings (`resolve`):**
+```ts
+import { createAuth, kvStore } from '@auwla/auth';
+import { define } from '#server/define';
+
+export const auth = createAuth(define, {
+  resolve: (ctx) => ({
+    store: kvStore(ctx.platform!.env.SESSIONS),
+    secret: ctx.platform!.env.AUTH_SECRET,
+  }),
+});
+```
+*(The rest of the app — `app.auth(auth)`, `auth.require(...)`, `server/functions/auth.ts`, and `.auwla` components — stays identical.)*
+
 **Swapping to Better Auth (1-file change, everything else stays identical):**
 ```ts
 import { betterAuth } from 'better-auth';
