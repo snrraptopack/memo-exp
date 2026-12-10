@@ -2,7 +2,11 @@ export { createAuth } from './create-auth';
 export {
   memoryStore,
   d1Store,
+  authSchema,
+  authSchemaStatements,
   d1AuthSchema,
+  type AuthSchemaOptions,
+  type AuthSqlDialect,
   type D1AuthStore,
   type D1DatabaseLike,
   type D1PreparedStatementLike,

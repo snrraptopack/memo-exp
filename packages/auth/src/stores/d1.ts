@@ -1,4 +1,10 @@
 import { normalizeEmail } from '../core/http';
+import {
+  authSchemaStatements,
+  d1AuthSchema,
+  validateTablePrefix,
+  type AuthSchemaOptions,
+} from './schema';
 import type {
   AuthOAuthAccount,
   AuthSessionRecord,
@@ -10,6 +16,8 @@ import type {
   CreateUserInput,
   UpdateUserInput,
 } from '../types';
+
+export { d1AuthSchema };
 
 /**
  * Minimal structural subset of a Cloudflare D1 prepared statement so `@auwla/auth`
@@ -30,71 +38,12 @@ export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatementLike;
 }
 
-export interface D1StoreOptions {
-  /** Table name prefix. Must match `/^[A-Za-z_][A-Za-z0-9_]*$/`. Default `'auwla_auth_'`. */
-  readonly prefix?: string;
-}
+export type D1StoreOptions = AuthSchemaOptions;
 
 /** `AuthStore` backed by Cloudflare D1 / SQLite, with a `migrate()` helper for creating tables. */
 export interface D1AuthStore<TUser extends AuthUser = AuthUser> extends AuthStore<TUser> {
   /** Create auth tables and indexes if they do not already exist. */
   migrate(): Promise<void>;
-}
-
-const VALID_TABLE_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-function validateTablePrefix(prefix: string | undefined): string {
-  const value = prefix ?? 'auwla_auth_';
-  if (!VALID_TABLE_PREFIX.test(value)) {
-    throw new TypeError(
-      `@auwla/auth: d1Store prefix must match ${VALID_TABLE_PREFIX.source}, got '${value}'`,
-    );
-  }
-  return value;
-}
-
-function d1SchemaStatements(prefix: string): readonly string[] {
-  return [
-    `CREATE TABLE IF NOT EXISTS ${prefix}users (
-  id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT,
-  email_verified INTEGER NOT NULL DEFAULT 0,
-  image TEXT,
-  created_at TEXT NOT NULL,
-  password_hash TEXT
-)`,
-    `CREATE TABLE IF NOT EXISTS ${prefix}sessions (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
-)`,
-    `CREATE INDEX IF NOT EXISTS idx_${prefix}sessions_user_id ON ${prefix}sessions (user_id)`,
-    `CREATE TABLE IF NOT EXISTS ${prefix}tokens (
-  purpose TEXT NOT NULL,
-  token_hash TEXT NOT NULL,
-  email TEXT NOT NULL,
-  user_id TEXT,
-  expires_at INTEGER NOT NULL,
-  PRIMARY KEY (purpose, token_hash)
-)`,
-    `CREATE TABLE IF NOT EXISTS ${prefix}oauth_accounts (
-  provider TEXT NOT NULL,
-  provider_user_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  email TEXT,
-  PRIMARY KEY (provider, provider_user_id)
-)`,
-  ];
-}
-
-/**
- * Return the SQL DDL migration script for `d1Store()` so you can check it into your
- * Cloudflare D1 migrations folder (e.g. `migrations/0001_auth.sql`).
- */
-export function d1AuthSchema(options?: D1StoreOptions): string {
-  const prefix = validateTablePrefix(options?.prefix);
-  return `${d1SchemaStatements(prefix).join(';\n\n')};\n`;
 }
 
 interface D1UserRow {
@@ -163,7 +112,7 @@ export function d1Store<TUser extends AuthUser = AuthUser>(
 
   return {
     async migrate() {
-      for (const sql of d1SchemaStatements(prefix)) {
+      for (const sql of authSchemaStatements('sqlite', { prefix })) {
         await db.prepare(sql).run();
       }
     },

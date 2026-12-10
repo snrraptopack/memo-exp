@@ -544,16 +544,28 @@ What `betterAuthProvider` handles automatically:
 
 ---
 
-## Custom storage (`AuthStore`)
+## Custom storage (`AuthStore`) & SQL schemas
 
-Built-in mode ships with two stores:
+Built-in mode ships with two stores and a multi-dialect SQL schema generator:
 
 - `memoryStore<TUser>()` — in-memory store for local dev, prototyping, and tests.
-- `d1Store<TUser>(db, { prefix?: 'auwla_auth_' })` — transactional Cloudflare D1 / SQLite store with atomic `DELETE ... RETURNING` token consumption, indexed `DELETE FROM sessions WHERE user_id = ?`, `UNIQUE` email constraint, `d1AuthSchema()`, and `store.migrate()`.
+- `d1Store<TUser>(db, { prefix?: 'auwla_auth_' })` — transactional Cloudflare D1 / SQLite store with atomic `DELETE ... RETURNING` token consumption, indexed `DELETE FROM sessions WHERE user_id = ?`, `UNIQUE` email constraint, and `store.migrate()`.
+- `authSchema('sqlite' | 'postgres' | 'mysql', { prefix? })` & `authSchemaStatements(...)` — generates the exact DDL migration script for SQLite/D1/Turso, PostgreSQL, or MySQL (`d1AuthSchema()` is an alias for `authSchema('sqlite')`).
 
-> **Why not Cloudflare KV?** KV is eventually consistent and lacks atomic delete-and-return or multi-key transactions. Under concurrency, two requests can consume the same one-time token and concurrent logins can drop sessions from a manual index. Always back auth with a transactional database (Cloudflare D1, Durable Object SQLite, Postgres, or SQLite).
+> **Why not Cloudflare KV?** KV is eventually consistent and lacks atomic delete-and-return or multi-key transactions. Under concurrency, two requests can consume the same one-time token and concurrent logins can drop sessions from a manual index. Always back auth with a transactional database (Cloudflare D1, Durable Object SQLite, Postgres, MySQL, or SQLite).
 
-For Postgres, SQLite, or Drizzle, implement the `AuthStore<TUser>` interface:
+### Required table structure (for Drizzle, Prisma, Postgres, MySQL, or custom SQL stores)
+
+Generate ready-to-run SQL for your database with `authSchema('postgres')`, `authSchema('mysql')`, or `authSchema('sqlite')`, or mirror these 4 tables in your ORM:
+
+| Table | Columns | Required keys & constraints |
+| --- | --- | --- |
+| `users` | `id`, `email`, `name` (nullable), `email_verified` (bool/int), `image` (nullable), `created_at`, `password_hash` (nullable) | `PRIMARY KEY (id)`, **`UNIQUE (email)`** (stored lowercase) |
+| `sessions` | `id` (SHA-256 hash of cookie token), `user_id`, `expires_at` (Unix ms) | `PRIMARY KEY (id)`, **`INDEX (user_id)`** for fast account-wide revocation |
+| `tokens` | `purpose` (`'verify' \| 'reset' \| 'magic-link'`), `token_hash` (SHA-256 hex), `email`, `user_id` (nullable), `expires_at` (Unix ms) | **`PRIMARY KEY (purpose, token_hash)`**; `consumeToken` must atomically delete-and-return (`DELETE ... RETURNING` in SQLite/Postgres, or a `FOR UPDATE` transaction in MySQL) |
+| `oauth_accounts` | `provider`, `provider_user_id`, `user_id`, `email` (nullable) | **`PRIMARY KEY (provider, provider_user_id)`** |
+
+Implement the `AuthStore<TUser>` interface against your database/ORM:
 
 ```ts
 import type { AuthStore, AuthUser } from '@auwla/auth';

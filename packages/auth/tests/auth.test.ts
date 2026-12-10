@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { createDefine, serve } from '@auwla/server';
 import {
+  authSchema,
+  authSchemaStatements,
   createAuth,
   d1AuthSchema,
   d1Store,
@@ -750,8 +752,14 @@ describe('@auwla/auth built-in mode', () => {
     const store = d1Store(db);
     await store.migrate();
 
-    // Schema helper produces valid DDL and rejects unsafe table prefixes
+    // Schema helpers produce valid DDL for SQLite/D1, Postgres, and MySQL and reject unsafe prefixes
+    expect(d1AuthSchema()).toBe(authSchema('sqlite'));
     expect(d1AuthSchema()).toContain('CREATE TABLE IF NOT EXISTS auwla_auth_users');
+    expect(authSchema('postgres', { prefix: 'app_' })).toContain('CREATE TABLE IF NOT EXISTS app_users');
+    expect(authSchema('postgres')).toContain('BOOLEAN NOT NULL DEFAULT FALSE');
+    expect(authSchema('postgres')).toContain('REFERENCES auwla_auth_users(id) ON DELETE CASCADE');
+    expect(authSchema('mysql')).toContain('VARCHAR(255) NOT NULL UNIQUE');
+    expect(authSchemaStatements('mysql')).toHaveLength(4);
     expect(() => d1AuthSchema({ prefix: 'bad; DROP TABLE users;' })).toThrow(TypeError);
 
     // 1. Atomic single-use token consumption under concurrency:
