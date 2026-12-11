@@ -9,6 +9,12 @@ bun run bench:ssr:http --filter=feed --repeats=3
 bun run bench:ssr
 ```
 
+`throughput.ts` (`bench:ssr:throughput`) renders the 1,000-row table of the external
+comparison with Vue, Svelte, Solid and React (`table-1000/`: the same seeded data and markup),
+with and without markers. Its gate compares each HTML with `table-1000/expected.ts`, written by
+hand from the data, before timing; `--quick` checks the gate with one short round. The SSR
+renderer rework (`wiki5/`) is measured by it.
+
 `run.ts` (`bench:ssr`) times a string render of the table and dashboard, the
 marker overhead, and hydration in LinkeDOM; it fails if hydration does not adopt
 the server's nodes.
