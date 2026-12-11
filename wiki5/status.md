@@ -73,7 +73,7 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
   - Checks: server 427, compiler delivery and features 1,782 (with the views gate), root 162,
     runtime 285, stress-lab 175, jsx-plus style scopes 33, Vite built and server-page files run
     one by one, the throughput and HTTP bench gates.
-- Failures that predate this slice, not from rendering, left for their owners:
+- Failures that predate this slice and are not from rendering, to fix next:
   - `vite/tests/base-path-built` sets the router's base path, a module global
     (`setApplicationBasePath`), and every built app loaded after it in the same process renders
     "outside router basePath '/app'"; run alone, each passes.
