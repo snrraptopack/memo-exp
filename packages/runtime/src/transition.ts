@@ -4,6 +4,7 @@ import { cloneTemplate, createTemplateCache } from './markup';
 import { createRenderValue, createValueSlot, type RenderProgram } from './render-value';
 import { installRouteTransition, type TransitionLocation } from './route-transition';
 import { setAttributeValue } from './setters';
+import { cloneView, createViewTemplate, rendersViews } from './view';
 
 export type { TransitionLocation } from './route-transition';
 
@@ -27,6 +28,8 @@ interface TransitionRegions {
 }
 
 const template = createTemplateCache([['div', 0, '']]);
+/** The same `<div>` on a server: hole 0 is the element's record, hole 1 its child's anchor. */
+const view = createViewTemplate([['div', 0, '']], [0]);
 const active = new WeakMap<Document, ViewTransition>();
 const nameProperty = 'view-transition-name';
 const applied = new WeakMap<HTMLElement, { value: string; priority: string; owner: object }>();
@@ -37,8 +40,21 @@ function regions() {
 
 const program: RenderProgram = {
   mount(values, owner) {
-    const element = cloneTemplate(template) as HTMLElement;
-    const child = createValueSlot(element.firstChild as Text, owner);
+    // A server writes a view, numbered as the browser's clone, as a server program does (`view.ts`).
+    let element: HTMLElement;
+    let anchor: Text;
+    let node: Node;
+    if (rendersViews()) {
+      const clone = cloneView(view);
+      element = clone.e(0) as HTMLElement;
+      anchor = clone.a(1) as Text;
+      node = clone as unknown as Node;
+    } else {
+      element = cloneTemplate(template) as HTMLElement;
+      anchor = element.firstChild as Text;
+      node = element;
+    }
+    const child = createValueSlot(anchor, owner);
     const region = { element, props: values[0] as TransitionProps };
     const mounted = getActiveEnvironment().mode.startsWith('server-') ? undefined : regions();
 
@@ -55,7 +71,7 @@ const program: RenderProgram = {
       mounted.items.add(region);
     }
     return {
-      nodes: [element],
+      nodes: [node],
       update,
       dispose() {
         if (mounted?.items.delete(region) && mounted.items.size === 0) {

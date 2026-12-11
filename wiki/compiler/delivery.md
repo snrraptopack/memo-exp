@@ -14,7 +14,7 @@ designed. Phase 10 (`plan.md`).
 | File | What it does |
 | --- | --- |
 | `features/delivery/index.ts` | `planInitialRender`: finds the application root, runs it, and decides what the page ships |
-| `features/delivery/run.ts` | runs compiled modules at build time, in a closed world, on the server's document |
+| `features/delivery/run.ts` | runs compiled modules at build time, in a closed world, on the server's document: the server's build (`routedEnvironment: 'server'`), compiled for the run when the build is the browser's |
 | `features/delivery/html-shape.ts` | whether an HTML parser rebuilds exactly the tree the HTML came from |
 | `core/parse/module-function.ts` | a printed ES module as a function body, so the build can run it synchronously |
 | `packages/runtime/src/adoption.ts` | numbers creations, pools numbered server nodes, and lets a client render take them |

@@ -13,6 +13,7 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { renderToString } from '@auwla/server';
+import { withBrowserPrograms } from '@auwla/server/internal';
 import { createDataRuntime, setActiveDataRuntime } from '@auwla/data';
 import { compileModules } from '../../src';
 import { installedResolver } from '../harness/installed';
@@ -83,8 +84,10 @@ async function serverHtml(at: string, environment: 'client' | 'server', testCase
     }
     const module = await import(pathToFileURL(join(directory, 'App.tsx')).href) as { App: Parameters<typeof renderToString>[0] };
     setActiveDataRuntime(createDataRuntime({ fetch: neverAnswers }));
-    // On the server a case's `defer` never answers, as in the delivered mode (`compilers.ts`).
-    html.push(asServer(() => renderToString(module.App, { markers, fetch: neverAnswers, ...request })));
+    // On the server a case's `defer` never answers, as in the delivered mode (`compilers.ts`). The
+    // browser's build renders through the string document only when the test says so.
+    const render = () => asServer(() => renderToString(module.App, { markers, fetch: neverAnswers, ...request }));
+    html.push(environment === 'client' ? withBrowserPrograms(render) : render());
   }
   return html;
 }

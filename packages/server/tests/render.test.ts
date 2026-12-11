@@ -73,13 +73,14 @@ describe('LinkeDOM reference renderer', () => {
 
   beforeAll(async () => {
     mkdirSync(outDir, { recursive: true });
-    const output = compileModules(
+    // The server renders the server's build; client creation uses the browser's.
+    const build = (routedEnvironment: 'client' | 'server') => compileModules(
       { './server-render.tsx': source,
         './main.ts': `import {mount} from '@auwla/runtime';import {App} from './server-render';mount('root',App);` },
-      { runtimePath: '@auwla/runtime' },
-    );
-    writeFileSync(fixture, output['./server-render.tsx']!);
-    writeFileSync(fixture + '.client.mjs', output['./server-render.tsx']!);
+      { runtimePath: '@auwla/runtime', routedEnvironment },
+    )['./server-render.tsx']!;
+    writeFileSync(fixture, build('server'));
+    writeFileSync(fixture + '.client.mjs', build('client'));
     const mod = await import(pathToFileURL(fixture).href);
     App = mod.App;
   });

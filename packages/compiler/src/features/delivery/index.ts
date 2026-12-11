@@ -44,6 +44,11 @@ export function planInitialRender(
   resolved: Resolved,
   output: Readonly<Record<string, string>>,
   options: CompileModulesOptions,
+  /**
+   * The server's build of the same modules (`routedEnvironment: 'server'`), made only when the run
+   * happens: a server renders views, which only that build has (`wiki5/design.md`).
+   */
+  serverOutput: () => Readonly<Record<string, string>>,
 ): InitialRender {
   const root = findApplicationRoot(resolved);
   if (root === null) return browser('No single application root');
@@ -56,7 +61,10 @@ export function planInitialRender(
 
   const resolve = importResolver(resolved.modules.map(({ path }) => path), options);
   const runtimePath = options.runtimePath ?? DEFAULT_RUNTIME_PATH;
-  const run = runAtBuild(output, root.rootModule, root.exportName, runtimePath, resolve);
+  // The server's build prints what the browser's would build: the same setup and updates, with
+  // its templates as views (`tests/delivery/views.test.ts` holds the two to the same HTML).
+  const program = options.routedEnvironment === 'server' ? output : serverOutput();
+  const run = runAtBuild(program, root.rootModule, root.exportName, runtimePath, resolve);
   if (run === null) return browser('The application could not run while building', root.rootModule);
   if (run.live) return browser('The page has listeners, effects or refs', root.rootModule);
   if (!htmlKeepsItsShape(run.html)) return browser('An HTML parser would change this markup', root.rootModule);

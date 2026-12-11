@@ -366,6 +366,33 @@ export class ViewNode implements StringRenderableNode, ServerView {
     return into;
   }
 
+  /**
+   * The elements at this view's top level, as a browser's clone has them: each root element, and
+   * the elements a region at a root holds. `<head>` in a component reads its tags this way
+   * (`runtime/src/head.ts`).
+   */
+  elements(): Element[] {
+    const elements: Element[] = [];
+    for (const root of this.view.roots) {
+      if (root.element) {
+        elements.push(this.rootTag(root) as unknown as Element);
+        continue;
+      }
+      for (const node of this.holeContents(root.k, root.end, [])) {
+        if (node instanceof ViewNode) elements.push(...node.elements());
+        else if (node instanceof StringElement) elements.push(node as unknown as Element);
+      }
+    }
+    return elements;
+  }
+
+  /** A root element's name, attributes and text: its record's, or its template's. */
+  private rootTag(root: RootExtent): ViewTag {
+    const hole = this.view.holes[root.k]!;
+    const element = this.record(root.k) ?? staticElement(hole.tag, hole.namespace, hole.statics);
+    return new ViewTag(element, this.textOf(root.from, root.to));
+  }
+
   /** The HTML of segments `[from, to)`, numbered as the whole view's is. */
   writeExtent(markers: boolean, initial: boolean, from: number, to: number): string {
     return this.write(markers, initial, writingCreations() ? this.id : undefined, from, to);
@@ -524,6 +551,32 @@ export class ViewNode implements StringRenderableNode, ServerView {
 }
 
 /**
+ * One root element of a view, read as an element: its start tag's name and attributes, and the
+ * text it holds. What `ViewNode.elements` gives, for code that reads tags (`runtime/src/head.ts`).
+ */
+class ViewTag {
+  readonly nodeType = 1;
+
+  constructor(private readonly element: StringElement, readonly textContent: string) {}
+
+  get tagName(): string {
+    return this.element.tagName;
+  }
+
+  get attributes(): Map<string, string> {
+    return this.element.attributes;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.element.getAttribute(name);
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.element.hasAttribute(name);
+  }
+}
+
+/**
  * One root element of a view, as streaming sees it (`ViewNode.streamParts`): a region the browser
  * can replace, numbered `<!--[id-->` or `<!--[id.r-->` as the browser's clone root is. Made when a
  * settlement is compared, never while rendering.
@@ -544,8 +597,27 @@ class ViewPart implements StreamNode {
   }
 }
 
+/** How many `withBrowserPrograms` calls are running. */
+let browserPrograms = 0;
+
+/**
+ * Renders made inside `run` may render a browser's build through the string document, which a
+ * server otherwise refuses (`runtime/src/markup.ts`). For tests that compare a server build's views
+ * with it (`compiler/tests/delivery/views.test.ts`) until the string document goes (`wiki5/plan.md`).
+ */
+export function withBrowserPrograms<T>(run: () => T): T {
+  browserPrograms++;
+  try {
+    return run();
+  } finally {
+    browserPrograms--;
+  }
+}
+
 /** A render's document: the string document's anchors, and views for the server program's templates. */
 class ServerDocument extends StringDocument implements ViewDocument {
+  readonly rendersBrowserPrograms = browserPrograms > 0;
+
   cloneView(
     template: ViewTemplate,
     namespace: 'html' | 'svg',

@@ -232,8 +232,11 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
   setters write (`_view.e(k)`), and a region's placeholder given an anchor (`_view.a(k)`). Setup
   and `_update` are the browser's. A view renders only on the server's document, so the server
-  build runs only on the server (`runtime/src/view.ts`, `cloneView`). Every case renders both
-  ways in `tests/delivery/views.test.ts`, which must give the same HTML.
+  build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
+  only in a browser: on the server's document it throws, naming the option
+  (`refuseBrowserProgram`, `runtime/src/markup.ts`). Every case renders both ways in
+  `tests/delivery/views.test.ts`, which must give the same HTML; that test alone renders the
+  browser's build on the server, inside `withBrowserPrograms` (`@auwla/server/internal`).
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.

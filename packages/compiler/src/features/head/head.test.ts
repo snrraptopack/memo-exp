@@ -147,6 +147,52 @@ it('restores original index.html tags encoded in <script type="application/json"
   host.remove();
 });
 
+it('gives a server render the tags its views write, with the deepest component winning', async () => {
+  const directory = join(import.meta.dirname, '../../../tests/out/head', `server-${sequence++}`);
+  mkdirSync(directory, { recursive: true });
+  const source = `
+    function Page(props) {
+      const extra = props.extra;
+      return (
+        <section>
+          <head>
+            <title>{'Page ' + props.name}</title>
+            {extra && <meta name="robots" content={extra} />}
+            {['a', 'b'].map((rel) => <link rel="alternate" href={'/' + rel} />)}
+          </head>
+          <p>{props.name}</p>
+        </section>
+      );
+    }
+    export function App() {
+      return (
+        <main>
+          <head>
+            <title>Layout</title>
+            <meta name="description" content="A > B &amp; C" />
+          </head>
+          <Page name="One" extra="noindex" />
+        </main>
+      );
+    }
+  `;
+  const server = compileModules({ './App.tsx': source }, { ...OPTIONS, routedEnvironment: 'server' })['./App.tsx']!;
+  expect(server).toContain('cloneView');
+  writeFileSync(join(directory, 'App.tsx'), server);
+  const module = await import(pathToFileURL(join(directory, 'App.tsx')).href);
+
+  const { render } = await import('@auwla/server');
+  const result = await render(module.App);
+  expect(result.head).toEqual([
+    { key: 'title', html: '<title data-aw-head>Page One</title>' },
+    { key: 'meta:name:description', html: '<meta name="description" content="A > B &amp; C" data-aw-head>' },
+    { key: 'meta:name:robots', html: '<meta name="robots" content="noindex" data-aw-head>' },
+    { key: null, html: '<link rel="alternate" href="/a" data-aw-head>' },
+    { key: null, html: '<link rel="alternate" href="/b" data-aw-head>' },
+  ]);
+  expect(result.html).not.toContain('<title');
+});
+
 it('leaves a module with no <head> as it was', () => {
   const source = `export function App() { return <header><h1>Hi</h1></header>; }`;
   expect(compileModules({ './App.tsx': source }, OPTIONS)['./App.tsx']).not.toContain('headValue');

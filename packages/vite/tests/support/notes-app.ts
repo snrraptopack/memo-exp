@@ -210,6 +210,8 @@ export async function serveNotesApp(directory: string, changes: Record<string, s
     replacement: resolve(repository, 'packages', name.split('/')[0]!, 'src',
       name.includes('/') ? (name.endsWith('/router') ? 'http-router' : name.split('/')[1]!) + '.ts' : 'index.ts'),
   }));
+  // The generated server application imports the WebSocket host, which lives in a subfolder.
+  alias.unshift({ find: /^@auwla\/server\/ws-bun$/, replacement: resolve(repository, 'packages/server/src/websocket/ws-bun.ts') });
   return createDevServer({
     root: directory, configFile: false, logLevel: 'silent', resolve: { alias },
     plugins: [auwla({ clientEntry: 'main.ts', serverEntry: 'server.ts', server: 'server' })],

@@ -22,10 +22,11 @@
 import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
 import { getActiveEnvironment } from './kernel';
 import { childSlot, createRenderValue, disposeSlot, type RenderOwner, type RenderProgram, type ValueSlot } from './render-value';
+import { isServerView } from './view';
 
 /** One mounted `<head>` block. */
 interface Block {
-  readonly holder: Element;
+  readonly holder: DocumentFragment;
   readonly depth: number;
   readonly order: number;
 }
@@ -53,7 +54,8 @@ function store(): HeadStore {
 const HEAD_PROGRAM: RenderProgram = {
   mount(values, owner) {
     const document = getActiveEnvironment().document;
-    const holder = document.createElement('head');
+    // Off the page: a fragment, one creation as an element was, so numbering is unchanged.
+    const holder = document.createDocumentFragment();
     const anchor = document.createTextNode('');
     holder.appendChild(anchor);
     let slot: ValueSlot | null = null;
@@ -110,7 +112,7 @@ function chosen(state: HeadStore): { readonly keyed: Map<string, Element>; reado
   const unkeyed: Element[] = [];
   const blocks = [...state.blocks].sort((left, right) => left.depth - right.depth || left.order - right.order);
   for (const block of blocks) {
-    for (const element of elementsOf(block.holder)) {
+    for (const element of tagsOf(block.holder)) {
       const key = keyOf(element);
       if (key === null) unkeyed.push(element);
       else keyed.set(key, element);
@@ -121,6 +123,16 @@ function chosen(state: HeadStore): { readonly keyed: Map<string, Element>; reado
 
 function elementsOf(parent: Node): Element[] {
   return Array.from(parent.childNodes).filter((node): node is Element => node.nodeType === 1);
+}
+
+/** A block's tags. On a server they are written in views, which give their elements to read. */
+function tagsOf(holder: DocumentFragment): Element[] {
+  const tags: Element[] = [];
+  for (const node of Array.from(holder.childNodes)) {
+    if (isServerView(node)) tags.push(...node.elements());
+    else if (node.nodeType === 1) tags.push(node as Element);
+  }
+  return tags;
 }
 
 function reconcile(state: HeadStore): void {

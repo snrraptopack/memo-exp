@@ -18,18 +18,36 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** Each export of a browser build loaded here, and the same export of the server's build. */
+const servers = new Map<unknown, unknown>();
+
+/** The server's build of a component `load` returned, for the server's side of a test. */
+function serverOf(component: unknown): never {
+  return servers.get(component) as never;
+}
+
+/**
+ * Compiles the case as an application does, for the browser and for the server
+ * (`routedEnvironment: 'server'`), and loads both. Returns the browser's build; `serverOf` gives
+ * the server's.
+ */
 async function load(name: string, source: string): Promise<Record<string, unknown>> {
-  const output = compileModules({ './App.tsx': source }, {});
   const directory = join(import.meta.dirname, '..', 'out', `adopt-${name}`);
   mkdirSync(directory, { recursive: true });
-  const file = join(directory, 'App.js');
-  writeFileSync(file, output['./App.tsx']!);
-  return import(pathToFileURL(file).href) as Promise<Record<string, unknown>>;
+  const loaded = async (environment: 'client' | 'server') => {
+    const file = join(directory, `App.${environment}.js`);
+    writeFileSync(file, compileModules({ './App.tsx': source }, { routedEnvironment: environment })['./App.tsx']!);
+    return import(pathToFileURL(file).href) as Promise<Record<string, unknown>>;
+  };
+  const browser = await loaded('client');
+  const server = await loaded('server');
+  for (const [key, value] of Object.entries(browser)) servers.set(value, server[key]);
+  return browser;
 }
 
 /** Server HTML in `#root`, then a mount over it. Returns the nodes the server made, by selector. */
 function serve(App: unknown, selectors: readonly string[]): { host: HTMLElement; before: Element[]; html: string } {
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = html;
@@ -64,7 +82,7 @@ it('holds back a server-rendered form until its submit handler is attached', asy
       </main>;
     }
   `);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = html;
@@ -81,7 +99,7 @@ it('holds back a server-rendered form until its submit handler is attached', asy
     client: 'dialog', forwarded: 'dialog', native: 'post', unmanaged: 'post', plain: 'dialog',
   });
   // HTML nothing will adopt keeps the form as it was written.
-  expect(renderToString(App as never)).not.toContain('dialog');
+  expect(renderToString(serverOf(App))).not.toContain('dialog');
   client.querySelector('input')!.value = 'Typed before the program';
 
   const errors: unknown[] = [];
@@ -106,7 +124,7 @@ it('holds back a server-rendered form until its submit handler is attached', asy
 function adopt(App: unknown, parsed?: (host: HTMLElement) => void): { host: HTMLElement; errors: unknown[] } {
   const host = document.createElement('div');
   host.id = 'root';
-  host.innerHTML = renderToString(App as never, { markers: true });
+  host.innerHTML = renderToString(serverOf(App), { markers: true });
   document.body.append(host);
   parsed?.(host);
   const errors: unknown[] = [];
@@ -170,6 +188,53 @@ it("takes a component's roots when one is a region, whose placeholder the server
   expect(host.querySelector('section')!.textContent).toBe('deep2');
 });
 
+it("takes a Transition's element, which the runtime's own program writes as a view on the server", async () => {
+  // `Transition` cloned the browser's template by hand, which a server's document refuses: it now
+  // clones a view there, numbered as the browser's clone (2026-12-11).
+  const { App } = await load('transition', `
+    import { Transition } from '@auwla/runtime/transition';
+    export function App() {
+      let count = 1;
+      return <main><Transition name="page" class="shell"><p>{count}</p></Transition><i>after</i><button onClick={() => count++}>+</button></main>;
+    }`);
+  let shell: Element | null = null;
+  let paragraph: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    shell = parsed.querySelector('div.shell');
+    paragraph = parsed.querySelector('p');
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('div.shell')).toBe(shell);
+  expect(host.querySelector('p')).toBe(paragraph);
+  expect(host.querySelector('main')!.textContent).toBe('1after+');
+  host.querySelector('button')!.click();
+  expect(host.querySelector('p')!.textContent).toBe('2');
+});
+
+it('takes the element of a tag chosen at run time, and what follows it', async () => {
+  // A string tag is cloned as a one-element template in the browser and a view on the server,
+  // one creation each (`runtime/src/components.ts`, `hostProgram`; 2026-12-11).
+  const { App } = await load('string-tag', `
+    export function App() {
+      let count = 1;
+      const Tag = count > 0 ? 'section' : 'div';
+      return <main><Tag class={'n' + count}>{count}<b>in</b></Tag><i>{count}</i><button onClick={() => count++}>+</button></main>;
+    }`);
+  let section: Element | null = null;
+  let after: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    section = parsed.querySelector('section');
+    after = parsed.querySelector('i');
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('section')).toBe(section);
+  expect(host.querySelector('i')).toBe(after);
+  expect(host.querySelector('section')!.outerHTML.replace(/<!--.*?-->/g, '')).toBe('<section class="n1">1<b>in</b></section>');
+  host.querySelector('button')!.click();
+  expect(host.querySelector('section')!.className).toBe('n2');
+  expect(host.querySelector('main')!.textContent).toBe('2in2+');
+});
+
 it('takes the server nodes of a page with text, a branch, a component and rows, and stays live', async () => {
   const { App } = await load('mixed', `
     function Card(props) { return <b>{props.label}</b>; }
@@ -209,7 +274,7 @@ it("takes a branch the server built after its data settled, and what follows it"
   const fetch = (() => Promise.resolve(new Response(JSON.stringify({ name: 'Ada' }), {
     headers: { 'content-type': 'application/json' },
   }))) as unknown as typeof globalThis.fetch;
-  const result = await render(App as never, { mode: 'resolve', fetch, markers: true });
+  const result = await render(serverOf(App), { mode: 'resolve', fetch, markers: true });
   expect(result.html).toContain('Ada');
   const host = document.createElement('div');
   host.id = 'root';
@@ -246,7 +311,7 @@ it('takes a root that starts with a Group, and keeps the error a server request 
   const fetch = (() => Promise.resolve(new Response(JSON.stringify({ message: 'down' }), {
     status: 500, headers: { 'content-type': 'application/json' },
   }))) as unknown as typeof globalThis.fetch;
-  const result = await render(App as never, { mode: 'resolve', fetch, markers: true });
+  const result = await render(serverOf(App), { mode: 'resolve', fetch, markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = result.html;
@@ -290,7 +355,7 @@ it("takes an element that follows a value slot's opening comment", async () => {
   const fetch = (() => Promise.resolve(new Response(JSON.stringify([{ id: 1, label: 'one' }]), {
     headers: { 'content-type': 'application/json' },
   }))) as unknown as typeof globalThis.fetch;
-  const result = await render(App as never, { mode: 'resolve', fetch, markers: true });
+  const result = await render(serverOf(App), { mode: 'resolve', fetch, markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = result.html;
@@ -314,7 +379,7 @@ it('reports server nodes it could not use, and nothing for a page that agrees', 
     export function App() {
       return <main><h1>Title</h1><p>body</p><img src="a.png" /></main>;
     }`);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   for (const [served, reported] of [
     [html, false],
     [html.replace('<h1>', '<h3>').replace('</h1>', '</h3>'), true],
@@ -347,7 +412,7 @@ it('reports nothing for what an innerHTML property wrote', async () => {
       const markup = '<em>rich</em> text';
       return <main><div innerHTML={markup} /></main>;
     }`);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   expect(html).toContain('<em>rich</em>');
   const host = document.createElement('div');
   host.id = 'root';
@@ -366,7 +431,7 @@ it('makes new nodes where the server built something else', async () => {
       let n = 1;
       return <main><p>{n}</p><button onClick={() => n++}>+</button></main>;
     }`);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = html.replace('<p>', '<section>').replace('</p>', '</section>');
@@ -393,7 +458,7 @@ it('keeps what the user typed and ticked before adoption, and its handlers hear 
         <p>{name}|{note}|{agreed ? 'yes' : 'no'}</p>
       </main>;
     }`);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = html;
@@ -426,7 +491,7 @@ it('leaves an untouched select alone, and keeps a changed one', async () => {
         <p>{size}:{changes}</p>
       </main>;
     }`);
-  const html = renderToString(App as never, { markers: true });
+  const html = renderToString(serverOf(App), { markers: true });
   const host = document.createElement('div');
   host.id = 'root';
   host.innerHTML = html;

@@ -1,7 +1,8 @@
 /**
  * Runs a compiled application at build time, in a closed world, and reads the HTML it renders
- * (`wiki/compiler/delivery.md`). This is the program the browser would run, on the server's
- * document, so what is printed cannot differ from what the browser would have built.
+ * (`wiki/compiler/delivery.md`). This is the server's build of the program the browser would run:
+ * the same setup and updates, with its templates as views, on the server's document, so what is
+ * printed is what the browser would have built.
  *
  * A global that is not allowed is passed in as a value that stops the run when anything touches it.
  * So only code that really runs at first render counts: `alert` in a click handler is no obstacle,

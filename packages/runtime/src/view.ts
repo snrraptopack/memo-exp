@@ -53,14 +53,35 @@ export interface ServerView {
   t(k: number, text: string): void;
   /** The record of the element at hole `k`, written by the browser's setters. */
   e(k: number): Element;
+  /**
+   * The elements a browser's clone has at its top level, read-only: its root elements (name,
+   * attributes, text), and those a region at a root holds. A view has no child nodes, so code that
+   * reads elements reads them here (`head.ts`).
+   */
+  elements(): Element[];
+}
+
+/** Whether a node is a server's view. */
+export function isServerView(node: unknown): node is ServerView {
+  return typeof (node as Partial<ServerView> | null)?.elements === 'function';
 }
 
 /** What a server document provides; a browser document has none. */
 export interface ViewDocument {
+  /** Set only where a test renders a browser's build to compare with (`markup.ts`, `refuseBrowserProgram`). */
+  readonly rendersBrowserPrograms?: boolean;
   cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, note: ((node: Node, id: string) => void) | undefined): ServerView;
 }
 
 const NO_RECORDS: readonly number[] = Object.freeze([]);
+
+/**
+ * Whether the active document is a server's, which writes views. The runtime's own programs ask
+ * this to clone a view there, as a server program does, and a template elsewhere (`transition.ts`).
+ */
+export function rendersViews(): boolean {
+  return (unnumberedDocument(getActiveEnvironment().document) as Partial<ViewDocument>).cloneView !== undefined;
+}
 
 export function createViewTemplate(roots: readonly TemplateNode[], records: readonly number[] = NO_RECORDS, fragments = 0): ViewTemplate {
   return { roots, records, fragments, html: null, svg: null };

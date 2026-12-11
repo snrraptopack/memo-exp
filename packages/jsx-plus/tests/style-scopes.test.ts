@@ -5,6 +5,7 @@ import { compileModulesDetailed, createProject, fileSystemHost } from '@auwla/co
 import { auwla } from '../../compiler/src/project/bun';
 import { toModuleFunction } from '../../compiler/src/core/parse/module-function';
 import * as runtime from '../../runtime/src/index';
+import * as serverRuntime from '@auwla/runtime';
 import { renderToString } from '../../server/src/index';
 import { auwlaSource, normalize } from '../src';
 import { authoredOffset } from '../src/source';
@@ -45,14 +46,15 @@ function applyCss(css: string): void {
   document.head.append(style);
 }
 
-function execute(code: string): Record<string, unknown> {
+/** Runs a compiled module, with `@auwla/runtime` as `using`: the browser's copy unless given. */
+function execute(code: string, using: object = runtime): Record<string, unknown> {
   const module = toModuleFunction(code);
   const imports = module.specifiers.map((specifier) => {
     if (specifier.endsWith('.css')) {
       return {};
     }
     expect(specifier).toBe('@auwla/runtime');
-    return runtime;
+    return using;
   });
   const exports: Record<string, unknown> = {};
   new Function('_imports', '_exports', '_exportStar', ...module.globals, module.body)(
@@ -316,7 +318,9 @@ it('uses the same static scope markers in server markup and client rendering, in
   const result = compileModulesDetailed({ './Icon.auwla': source }, { languages: [auwlaSource] });
   const { App } = execute(result.output['./Icon.auwla']!);
   const component = App as () => Node;
-  const html = renderToString(component);
+  // The server renders its own build, on the runtime it renders with.
+  const built = compileModulesDetailed({ './Icon.auwla': source }, { languages: [auwlaSource], routedEnvironment: 'server' });
+  const html = renderToString(execute(built.output['./Icon.auwla']!, serverRuntime).App as () => Node);
   const server = document.createElement('div');
   server.innerHTML = html;
   const client = document.createElement('div');

@@ -22,7 +22,7 @@ import {
 } from '@auwla/runtime/server';
 import { StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
-import { stringTier } from '../src/view';
+import { stringTier, withBrowserPrograms } from '../src/view';
 
 interface Written {
   readonly html: string;
@@ -31,7 +31,8 @@ interface Written {
 /** Renders `build` in a server runtime, numbered when `markers`, and writes what it returns. */
 function render(markers: boolean, build: () => StringRenderableNode | StringRenderableNode[], initial = false): Written {
   const ids = new WeakMap<object, string>();
-  const tier = stringTier();
+  // The oracle clones templates on the string document, as a browser's build does there.
+  const tier = withBrowserPrograms(() => stringTier());
   if (initial) tier.configureInitialBindings();
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-${markers}`, {
@@ -234,7 +235,7 @@ describe('server views', () => {
     const changes = (build: () => { root: StreamNode; write: (text: string) => void }) => {
       const ids = new WeakMap<object, string>();
       const creations = serverCreations(ids);
-      const tier = stringTier();
+      const tier = withBrowserPrograms(() => stringTier());
       const runtime = createApplicationRuntime('view-stream', {
         mode: 'server-string', document: numberedDocument(tier.document, creations), effects: 'disabled', refs: 'disabled', creations,
       });

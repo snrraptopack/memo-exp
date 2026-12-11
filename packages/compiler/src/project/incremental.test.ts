@@ -76,6 +76,25 @@ export function Alpha() {
     await assertMatchesColdBuild(files, updated.build, { sourceMaps: true, hot: true });
   });
 
+  it("keeps the build-time page's server build current, from a cache of its own", async () => {
+    // A browser build runs the server's build to write a page that cannot change; a rebuild
+    // compiles that build again through its own cache (`pipeline.ts`).
+    const files: Record<string, string> = {
+      './src/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App.auwla'; mount('root', App);`,
+      './src/App.auwla': `import { Title } from './Title.auwla';\nexport function App() { return <main><Title /><p>"Body"</p></main>; }\n`,
+      './src/Title.auwla': `export function Title() { return <h1>"First"</h1>; }\n`,
+    };
+    const project = createProject({ entries: ['./src/main.ts'], host: { readFile: (p) => files[p] } });
+    const initial = await project.build();
+    expect(initial.ok && initial.initialDelivery?.html).toContain('<h1>First</h1>');
+
+    files['./src/Title.auwla'] = `export function Title() { return <h1>"Second"</h1>; }\n`;
+    const updated = await project.update(['./src/Title.auwla']);
+    expect(updated.build.ok && updated.build.initialDelivery?.html).toContain('<h1>Second</h1>');
+    const cold = await createProject({ entries: ['./src/main.ts'], host: { readFile: (p) => files[p] } }).build();
+    expect(updated.build.ok && updated.build.initialDelivery?.html).toBe(cold.ok && cold.initialDelivery?.html);
+  });
+
   it('invalidates a target store when an importer begins reading its exported mutable state', async () => {
     const files: Record<string, string> = {
       './src/store.ts': `

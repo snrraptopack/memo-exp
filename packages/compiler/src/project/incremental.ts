@@ -39,6 +39,11 @@ export interface IncrementalCache {
   globalSignature: string;
   /** Emitted JS + optional source map keyed by project path. */
   readonly emitted: Map<string, CachedEmittedModule>;
+  /**
+   * The cache of the server's build that a browser build compiles for its build-time page run
+   * (`features/delivery`, `planInitialRender`), made at the first run.
+   */
+  serverRun?: IncrementalCache;
 }
 
 export function createIncrementalCache(): IncrementalCache {

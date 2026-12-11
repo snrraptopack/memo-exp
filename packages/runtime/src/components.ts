@@ -10,6 +10,8 @@ import { getActiveEnvironment, getEntity, getExtensionStore, registerEntity, unr
 import { cleanup, ownCleanup } from './cleanup';
 import { mountRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
+import { cloneTemplate, createTemplateCache } from './markup';
+import { cloneView, createViewTemplate, rendersViews } from './view';
 import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
@@ -400,22 +402,32 @@ function nativeComponentProgram(component: Function): RenderProgram {
   };
 }
 
-const SVG = 'http://www.w3.org/2000/svg';
-
 function hostProgram(tag: string): RenderProgram {
   let program = hostPrograms.get(tag);
   if (program !== undefined) {
     return program;
   }
+  // The element and its child's anchor, as a template the browser clones and a view the server
+  // clones: one creation each, numbered alike (`view.ts`), as a compiled element is.
+  const template = createTemplateCache([[tag, 0, '']]);
+  const view = createViewTemplate([[tag, 0, '']], [0]);
   program = {
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const document = getActiveEnvironment().document;
       const svg = owner.namespace === 'svg' || tag === 'svg';
-      const element = svg
-        ? document.createElementNS(SVG, tag)
-        : document.createElement(tag);
-      const anchor = document.createTextNode('');
-      element.appendChild(anchor);
+      const namespace = svg ? 'svg' : 'html';
+      let element: Element;
+      let anchor: Text;
+      let node: Node;
+      if (rendersViews()) {
+        const clone = cloneView(view, namespace);
+        element = clone.e(0);
+        anchor = clone.a(1) as Text;
+        node = clone as unknown as Node;
+      } else {
+        element = cloneTemplate(template, namespace) as Element;
+        anchor = element.firstChild as Text;
+        node = element;
+      }
       const childNamespace = svg && tag !== 'foreignObject' ? 'svg' : 'html';
       const content = createValueSlot(anchor, { ...owner, namespace: childNamespace });
       // Listeners commit their writes when they return, as template events do.
@@ -446,7 +458,7 @@ function hostProgram(tag: string): RenderProgram {
       apply(values[0]);
       const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, asProps(values[0]).ref as RefValue<Element>));
       return {
-        nodes: [element],
+        nodes: [node],
         update(next) {
           apply(next[0]);
         },

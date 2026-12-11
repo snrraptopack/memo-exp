@@ -7,6 +7,7 @@
 
 import { getActiveEnvironment } from './kernel';
 import type { DocumentLike } from './environment';
+import type { ViewDocument } from './view';
 import { adoptTemplateNodes, noteTemplateNodes, unnumberedDocument } from './adoption-bridge';
 
 /**
@@ -63,11 +64,28 @@ function buildTemplate(document: DocumentLike, roots: readonly TemplateNode[], n
 }
 
 /**
+ * A server's document renders views (`view.ts`), which a server build makes. A browser's build
+ * there means the server was built without `routedEnvironment: 'server'`: its pages would come
+ * from a second renderer, which the server no longer has (`wiki5/design.md`). The string document's
+ * HTML of a browser build stays reachable for tests comparing the two, which say so
+ * (`rendersBrowserPrograms`).
+ */
+function refuseBrowserProgram(document: DocumentLike): void {
+  const server = document as Partial<ViewDocument>;
+  if (server.cloneView !== undefined && server.rendersBrowserPrograms !== true) {
+    throw new Error(
+      'auwla: this program was compiled for the browser, and a server renders the server\'s build: ' +
+      'compile it with `routedEnvironment: \'server\'` (the Vite and Bun plugins do)',
+    );
+  }
+}
+
+/**
  * A copy of the template's nodes, built once per document and namespace, as
  * the old compiler's row templates were: text slots are text nodes in the
  * template, and the compiled code reaches each node through `firstChild` and
- * `nextSibling`. Several roots arrive in a fragment. A server document builds
- * and clones its own nodes the same way.
+ * `nextSibling`. Several roots arrive in a fragment. On a document that renders
+ * views, only a test comparing with them builds these (`refuseBrowserProgram`).
  *
  * A clone is a creation (`adoption.ts`): a server numbers it, and a browser
  * adopting server HTML takes the server's nodes for it when they fit.
@@ -84,6 +102,8 @@ export function cloneTemplate(cache: TemplateCache, namespace?: 'html' | 'svg'):
     if (adopted !== null) return adopted;
   }
   if (cache.document !== document) {
+    // Once per template and document, so a browser pays it once per template.
+    refuseBrowserProgram(document);
     cache.document = document;
     cache.html = null;
     cache.svg = null;

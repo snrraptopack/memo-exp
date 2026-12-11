@@ -31,10 +31,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', 'tests', 'fixtures', 'out');
 
 export interface CompiledTiers {
+  /** The server's build (`routedEnvironment: 'server'`), as an application renders it. */
   serverModule: any;
+  /** The browser's build, created in the test document. */
   clientModule: any;
+  /** Another copy of the browser's build, for the LinkeDOM oracle (`renderBothTiers`). */
+  domModule: any;
 }
 
+/**
+ * Compiles `source` as an application does: once for the browser and once for the server, whose
+ * templates are views (`wiki5/design.md`). Each build has its own `routedEnvironment`.
+ *
+ * Both builds register the same routed preparations, and a process holds one registry, where an
+ * application never loads both. A test that asks for `routedEnvironment: 'server'` exercises the
+ * server's preparation, so it gets only the server's build (`clientModule` and `domModule` are
+ * then empty).
+ */
 export async function compileFixture(
   name: string,
   source: string,
@@ -42,28 +55,33 @@ export async function compileFixture(
   root = 'App',
 ): Promise<CompiledTiers> {
   mkdirSync(outDir, { recursive: true });
-  const outputPath = join(outDir, `${name}.compiled.ts`);
-  const output = compileModules(
+  const { routedEnvironment, ...shared } = compilerOptions;
+  const serverOnly = routedEnvironment === 'server';
+  const compile = (environment: 'client' | 'server') => compileModules(
     { [`./${name}.tsx`]: source,
       './main.ts': `import {mount} from '@auwla/runtime';import {${root}} from './${name}';mount('root',${root});` },
     {
       runtimePath: '@auwla/runtime',
-      ...compilerOptions,
+      ...shared,
+      routedEnvironment: environment,
     },
-  );
-  const compiled = output[`./${name}.tsx`]!;
-  writeFileSync(outputPath, compiled);
+  )[`./${name}.tsx`]!;
+  const browser = serverOnly ? '' : compile('client');
   // Distinct module records per tier - see ssr.md slice 1.4 finding #1.
-  // The compiled output may retain authored TypeScript annotations, so both
-  // records must keep a .ts extension for the test transform pipeline.
-  const clientPath = join(outDir, `${name}.client.ts`);
-  writeFileSync(clientPath, compiled);
-
-  const [serverModule, clientModule] = await Promise.all([
-    import(pathToFileURL(outputPath).href),
-    import(pathToFileURL(clientPath).href),
-  ]);
-  return { serverModule, clientModule };
+  // The compiled output may retain authored TypeScript annotations, so every
+  // record must keep a .ts extension for the test transform pipeline.
+  const write = (tier: string, code: string): string => {
+    const path = join(outDir, `${name}.${tier}.ts`);
+    writeFileSync(path, code);
+    return pathToFileURL(path).href;
+  };
+  // A module registers its routed preparations by id, the last one loaded winning: the server's
+  // build loads last, so a server render prepares as the server's (not by fetching, as a
+  // browser's does).
+  const clientModule = serverOnly ? {} : await import(write('client', browser));
+  const domModule = serverOnly ? {} : await import(write('dom', browser));
+  const serverModule = await import(write('server', compile('server')));
+  return { serverModule, clientModule, domModule };
 }
 
 /**
@@ -148,7 +166,9 @@ export function renderBothTiers(
   entry = 'App',
   options: RenderOptions = {},
 ): ParityResult {
-  const rendered = renderWithDom(tiers.serverModule[entry], options);
+  // The oracle: the browser's build through a real DOM implementation. The production string tier
+  // renders the server's build (`renderStringTier`).
+  const rendered = renderWithDom(tiers.domModule[entry], options);
 
   // The client tier must see the same request-local router/data state as the
   // server tier: activate an equivalent memory-history runtime for the
