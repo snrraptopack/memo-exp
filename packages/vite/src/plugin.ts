@@ -27,7 +27,7 @@ import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
   BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
-  initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, SETUP_ERRORS,
+  initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, requireClientEntry,
   standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeLinkedTypes, writeVercelOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
@@ -61,8 +61,8 @@ type Side = 'client' | 'server';
 const VITE_CONFIG_FILE = 'vite.config.ts';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
-  if (options.clientEntry.trim() === '') throw SETUP_ERRORS.emptyClientEntry();
-  const { clientEntry, serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
+  const clientEntry = requireClientEntry(options, 'vite');
+  const { serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
   const vercel = isVercelRuntime(runtime);
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
   const extensions = languageExtensions(languages);

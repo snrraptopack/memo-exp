@@ -27,7 +27,7 @@ import { fileSystemHost, normalizeProjectPath, projectPath, type ProjectHost } f
 import { hostEntryModule, isVercelRuntime } from '../server/delivery';
 import type { ProjectBuild } from './project';
 import { initialPage } from './page';
-import { SETUP_ERRORS } from './setup-errors';
+import { SETUP_ERRORS, requireClientEntry } from './setup-errors';
 
 export interface BunPluginOptions extends CompileModulesOptions {
   /** The browser's entry, relative to `root`. */
@@ -55,6 +55,7 @@ const SOURCE = /\.[cm]?[jt]sx?$/;
 const warned = new WeakSet<ProjectBuild>();
 
 export function auwla(options: BunPluginOptions): BunPlugin {
+  requireClientEntry(options, 'bun');
   const { target = 'client', ...shared } = options;
   // Each `Bun.build` this plugin serves compiles the app again, so a watching build sees edits.
   return auwlaApplication(shared).plugin(target, { rebuildOnStart: true });
@@ -91,7 +92,8 @@ export interface BunApplication {
  * files that changed (`rebuild(['./src/App.tsx'])`), so only those are read again.
  */
 export function auwlaApplication(options: Omit<BunPluginOptions, 'target'>): BunApplication {
-  const { client, server, delivery, root = process.cwd(), ...compile } = options;
+  const client = requireClientEntry(options, 'bun');
+  const { server, delivery, root = process.cwd(), ...compile } = options;
   // Modules a source language owns (`.auwla`) load from the build like `.tsx` ones (`core/parse/languages.ts`).
   const extensions = languageExtensions(compile.languages);
   const source = extensions.length === 0 ? SOURCE : new RegExp(`${SOURCE.source}|(?:${extensions.map(escapeRegExp).join('|')})$`);

@@ -726,7 +726,7 @@ last good one.
 | `project/diagnose.test.ts` | Nothing for a program that compiles; an error's module, place and message; a syntax error |
 | `project/stylesheets.ts` | The stylesheets a program imports, in the order a browser applies them |
 | `project/page.test.ts` | Stylesheet order, a static page written with its links, relative `src`, an interactive page and a CSS module left alone, shells it refuses |
-| `project/setup-errors.ts` | `SETUP_ERRORS`: mistakes in setting up a project (an empty `clientEntry`, `cloudflare()` without a server, a missing runtime, a build over its budget), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P007) |
+| `project/setup-errors.ts` | `SETUP_ERRORS` and `requireClientEntry`: mistakes in setting up a project (a missing or empty client entry, `cloudflare()` without a server, a missing runtime, a build over its budget), as `CompileError`s placed at the config the fix goes in; Vite, Bun and the command line throw these, so the wording lives here once (AW-P002–AW-P007) |
 | `project/report.ts` | The build report: what the first page and each route load, by package and module, what the compiler emitted, the budget; `readBundleFile` reads Bun's outputs |
 | `project/report.test.ts` | Loads, route additions, package shares at the minified size, companions, the printed lines, budgets and sizes, a page's files, a script's imports and source-map modules |
 | `project/setup-errors.test.ts` | Each setup error's first line, why, fix and code |

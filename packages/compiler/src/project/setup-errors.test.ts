@@ -1,10 +1,13 @@
 /** `SETUP_ERRORS` (`setup-errors.ts`): each mistake in setting up a project, as the tools report it. */
 import { describe, expect, it } from 'bun:test';
-import { SETUP_ERRORS } from './setup-errors';
+import { SETUP_ERRORS, requireClientEntry } from './setup-errors';
 
 describe('setup errors', () => {
   it.each([
     [SETUP_ERRORS.emptyClientEntry(), 'The `clientEntry` option of `auwla()` is empty (vite.config.ts)', 'AW-P002'],
+    [SETUP_ERRORS.emptyClientEntry('vite', true), '`auwla()` has no `clientEntry` option (vite.config.ts)', 'AW-P002'],
+    [SETUP_ERRORS.emptyClientEntry('bun'), 'The `client` option of `auwla()` is empty (the Bun build options)', 'AW-P002'],
+    [SETUP_ERRORS.emptyClientEntry('bun', true), '`auwla()` has no `client` option (the Bun build options)', 'AW-P002'],
     [SETUP_ERRORS.cloudflareWithoutServer(), "`cloudflare()` is used without `auwla({ serverEntry, runtime: 'cloudflare' })` (vite.config.ts)", 'AW-P003'],
     [SETUP_ERRORS.developmentWithoutServer(), 'The development server is started for an app whose `auwla()` has no `serverEntry` (vite.config.ts)', 'AW-P003'],
     [SETUP_ERRORS.typesWithoutPlugin(), '`auwla types` found no `auwla()` plugin in the Vite config (vite.config.ts)', 'AW-P003'],
@@ -22,5 +25,24 @@ describe('setup errors', () => {
     expect(lines[3]).toStartWith('Fix: ');
     expect(lines.at(-1)).toBe(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
     expect(error.code).toBe(code);
+  });
+});
+
+describe('requireClientEntry', () => {
+  // A config file is not type-checked when a tool loads it, so these all reach the tool.
+  it.each([
+    ['no options', undefined, 'vite', '`auwla()` has no `clientEntry` option'],
+    ['options without the entry', {}, 'vite', '`auwla()` has no `clientEntry` option'],
+    ['an entry that is not a path', { clientEntry: 3 }, 'vite', '`auwla()` has no `clientEntry` option'],
+    ['an empty entry', { clientEntry: '  ' }, 'vite', 'The `clientEntry` option of `auwla()` is empty'],
+    ['no Bun options', undefined, 'bun', '`auwla()` has no `client` option'],
+    ['an empty Bun entry', { client: '' }, 'bun', 'The `client` option of `auwla()` is empty'],
+  ] as const)('answers %s with AW-P002', (_case, options, tool, what) => {
+    expect(() => requireClientEntry(options, tool)).toThrow(`auwla: ${what}`);
+  });
+
+  it('gives the entry back as written', () => {
+    expect(requireClientEntry({ clientEntry: 'src/main.tsx' }, 'vite')).toBe('src/main.tsx');
+    expect(requireClientEntry({ client: './src/App.auwla' }, 'bun')).toBe('./src/App.auwla');
   });
 });

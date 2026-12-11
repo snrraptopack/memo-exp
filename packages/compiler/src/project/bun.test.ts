@@ -161,6 +161,14 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
     expect(result.success).toBe(false);
     expect(result.logs.map((log) => log.message).join('\n')).toContain('Broken.tsx');
   });
+
+  // A build script isn't always type-checked, so these reach the plugin as written.
+  it('answer a missing or empty client entry with AW-P002', () => {
+    const untyped = <T>(make: T) => make as unknown as (options?: unknown) => unknown;
+    expect(() => untyped(auwla)()).toThrow('auwla: `auwla()` has no `client` option (the Bun build options)');
+    expect(() => untyped(auwlaApplication)({ root })).toThrow('auwla: `auwla()` has no `client` option');
+    expect(() => auwla({ client: '', root })).toThrow('auwla: The `client` option of `auwla()` is empty');
+  });
 });
 
 describe('builds after an edit', () => {
