@@ -102,6 +102,74 @@ it('holds back a server-rendered form until its submit handler is attached', asy
   expect(host.querySelector('output')!.textContent).toBe('Typed before the program');
 });
 
+/** Mounts over the server's HTML, collecting what adoption reports; `parsed` sees the HTML first. */
+function adopt(App: unknown, parsed?: (host: HTMLElement) => void): { host: HTMLElement; errors: unknown[] } {
+  const host = document.createElement('div');
+  host.id = 'root';
+  host.innerHTML = renderToString(App as never, { markers: true });
+  document.body.append(host);
+  parsed?.(host);
+  const errors: unknown[] = [];
+  setScheduler((run) => run());
+  mounted = mount('root', App as never, { onHydrateError: (error) => errors.push(error) });
+  return { host, errors };
+}
+
+it('takes a table the parser gave a tbody, and leaves the rows where the program put them', async () => {
+  // The program builds `<table><tr>`; parsed, its HTML is `<table><tbody><tr>` (2026-12-11).
+  const { App } = await load('implied-tbody', `export function App() {
+    let n = 1;
+    return <main><table><tr><td>{n}</td></tr><tr><td>b</td></tr></table><button onClick={() => n++}>+</button></main>;
+  }`);
+  let cell: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    expect(parsed.querySelector('tbody')).not.toBeNull();
+    cell = parsed.querySelector('td');
+  });
+  expect(errors).toEqual([]);
+  // The server's cell is the program's, in the tree the program built.
+  expect(host.querySelector('td')).toBe(cell);
+  expect(host.querySelector('tbody')).toBeNull();
+  expect(host.querySelector('table')!.firstElementChild!.tagName).toBe('TR');
+  expect(host.querySelectorAll('tr').length).toBe(2);
+  host.querySelector('button')!.click();
+  expect(host.querySelector('td')!.textContent).toBe('2');
+});
+
+it("takes a component's roots when one is an empty text", async () => {
+  // A list at the roots writes its rows before an empty text, which HTML cannot hold: the server
+  // numbers it `<!--[N.0/-->`, and the other roots were reported as not created (2026-12-11).
+  const { App } = await load('empty-text-root', `
+    function Roots({ items }) { return <>{items.map((item) => <b>{item}</b>)}<p>mid</p></>; }
+    export function App() {
+      let items = ['x'];
+      return <main><section><Roots items={items} /></section><button onClick={() => items.push('y')}>+</button></main>;
+    }`);
+  const { host, errors } = adopt(App);
+  expect(errors).toEqual([]);
+  expect(host.querySelector('section')!.textContent).toBe('xmid');
+  host.querySelector('button')!.click();
+  expect(host.querySelector('section')!.textContent).toBe('xymid');
+});
+
+it("takes a component's roots when one is a region, whose placeholder the server never wrote", async () => {
+  // The region inserts before its placeholder comment and removes it, so no `<!--[N.0-->` is sent.
+  const { App } = await load('region-root', `
+    function Inner({ count }) { return <>{count > 1 && <i>deep</i>}<u>{count}</u></>; }
+    export function App() {
+      let count = 1;
+      return <main><section><Inner count={count} /></section><button onClick={() => count++}>+</button></main>;
+    }`);
+  let shown: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    shown = parsed.querySelector('u');
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('u')).toBe(shown);
+  host.querySelector('button')!.click();
+  expect(host.querySelector('section')!.textContent).toBe('deep2');
+});
+
 it('takes the server nodes of a page with text, a branch, a component and rows, and stays live', async () => {
   const { App } = await load('mixed', `
     function Card(props) { return <b>{props.label}</b>; }

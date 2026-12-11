@@ -18,7 +18,7 @@ import { encodePageInputs } from './page-inputs';
 import { RenderSession } from './session';
 import type { StringRenderableNode } from './string-document';
 import { stringTier } from './view';
-import { RegionTracker } from './stream-regions';
+import { RegionTracker, type StreamNode } from './stream-regions';
 import { reportStreamError } from './live';
 export { createComponentPage, createServerPage, isServerPage } from './page-definition';
 export type { ServerPageDefinition } from './page-definition';
@@ -44,7 +44,7 @@ export function serverPageUpdates(page: ServerPageDefinition,
     try {
       await session.run(() => session.prepare());
       const root = session.run(() => session.mount()) as unknown as StringRenderableNode;
-      const serialize = (node: StringRenderableNode) => session.serialize(node, true, false);
+      const serialize = (node: StreamNode) => session.serialize(node, true, false);
       // As the document stream does (`stream.ts`): a numbered page (compiler output) sends its
       // numbered elements as regions; the old compiler's, its marker ranges.
       const numbered = session.creations?.cloned === true;

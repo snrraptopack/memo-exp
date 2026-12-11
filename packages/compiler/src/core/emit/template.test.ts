@@ -23,3 +23,35 @@ describe("a component's roots", () => {
     expect(code).toMatch(/return _valueRoot\d*;/);
   });
 });
+
+/**
+ * A server program's templates are views (`emitViewNodes`, `wiki5/design.md`). Every case renders
+ * both ways in `tests/delivery/views.test.ts`; these check what the program holds.
+ */
+describe('a server view', () => {
+  const server = (source: string) => compileModules({ './App.tsx': source }, { routedEnvironment: 'server' })['./App.tsx']!;
+
+  it('writes a text into its hole, with no node and no walk to one', () => {
+    const code = server(`export function App() { let n = 1; return <p onClick={() => n++}>a {n} b</p>; }`);
+    expect(code).toContain('_MD.cloneView(');
+    expect(code).not.toContain('cloneTemplate');
+    expect(code).not.toMatch(/firstChild|nextSibling/);
+    // The text hole is written, and its anchor is never made.
+    expect(code).toMatch(/_view\.t\(\d+, /);
+    expect(code).not.toMatch(/_view\.a\(/);
+  });
+
+  it('gives an element with sites a record, and a region its anchor', () => {
+    const code = server(`export function App() { let on = false; return <main><button class={on ? 'on' : ''} onClick={() => on = !on}>go</button>{on && <i>on</i>}</main>; }`);
+    expect(code).toMatch(/createViewTemplate\(\[.*\], \[\d+\]\)/);
+    expect(code).toMatch(/const _button\d* = _view\.e\(\d+\);/);
+    expect(code).toMatch(/const _slot\d* = _view\.a\(\d+\);/);
+  });
+
+  it('counts the fragment the browser program makes for a root region', () => {
+    // The browser's `createDocumentFragment` is a numbered creation; the view takes its number.
+    const code = server(`export function App() { let on = false; return <>{on && <i>on</i>}</>; }`);
+    expect(code).not.toContain('createDocumentFragment');
+    expect(code).toMatch(/createViewTemplate\(\[null\], \[\], 1\)/);
+  });
+});

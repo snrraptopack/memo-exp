@@ -14,11 +14,7 @@
  */
 // Runs with Bun globals; no DOM preload.
 import { afterEach, describe, expect, it } from 'bun:test';
-import {
-  runWithApplicationRuntime,
-} from '@auwla/runtime';
 import { renderToString } from '../src/index';
-import { renderWithDom } from '../src/dom';
 import { compileFixture } from './parity-harness';
 
 
@@ -67,22 +63,23 @@ describe('Phase 1 exit criteria', () => {
           </main>
         );
       }
+
+      export function Bumping() {
+        bump();
+        return <App />;
+      }
     `,
       // A server build keeps module state per request (the compiler, `features/state/request-dom.ts`).
       { routedEnvironment: 'server' },
     );
 
-    // Interleave: render request A, mutate ITS runtime's module cells,
-    // render more requests - mutations must never leak across requests.
-    const first = renderWithDom(tiers.serverModule.App, {
+    // Interleave: request A writes its module cells as it renders, then more
+    // requests render - the write must never leak across requests.
+    const first = renderToString(tiers.serverModule.Bumping, {
       url: '/projects/alpha',
     });
-    expect(first.html).toContain('alpha');
-    expect(first.html).toContain('<p>0</p>');
-    runWithApplicationRuntime(first.runtime, () => {
-      tiers.serverModule.bump();
-    });
-    first.runtime.dispose();
+    expect(first).toContain('alpha');
+    expect(first).toContain('<p>1</p>');
 
     for (let index = 0; index < 4; index++) {
       const url = index % 2 === 0 ? '/projects/beta' : '/projects/gamma';

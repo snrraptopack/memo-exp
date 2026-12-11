@@ -12,6 +12,7 @@ import {
   streamBootstrap,
   streamChunk,
   streamedState,
+  type StreamNode,
 } from './stream-regions';
 
 export interface PreparedRenderStream {
@@ -47,7 +48,7 @@ async function streamRegions(
   root: StringRenderableNode,
   push: (part: string) => Promise<void>,
 ): Promise<void> {
-  const serialize = (node: StringRenderableNode) => session.serialize(node, true, false);
+  const serialize = (node: StreamNode) => session.serialize(node, true, false);
   // A numbered page (compiler output) streams its numbered elements; the old compiler's, its marker ranges.
   const numbered = session.creations?.cloned === true;
   const tracker = new RegionTracker(root, serialize, numbered ? (node) => session.creationIds.get(node) : undefined);

@@ -184,8 +184,13 @@ calls for a template's nodes. Instead (`packages/runtime/src/adoption.ts`):
    (`collectCreations`). What is left of each is its template's own nodes, in the shape its clone has.
 4. **Run a client render.** Creation N takes pooled node N when it has the expected shape
    (`adoptTemplate`): static text and attributes are reset to the template's, a text the parser
-   merged or a comment the program removed is made again, anything extra goes. The program then writes
-   every dynamic value as it does at creation, and its own insertions put each node back.
+   merged or a comment the program removed is made again, anything extra goes. A root that is an
+   empty text (`<!--[N.r/-->`), or a region's placeholder comment (its region removed it, so the
+   server wrote nothing), is made new, and the template's other roots are still taken. A
+   `<tbody>` the parser put around a row the template has straight in its `<table>` (and a
+   `<colgroup>` around a `<col>`) is removed, its children left in its place
+   (`withoutImpliedWrapper`). The program then writes every dynamic value as it does at creation,
+   and its own insertions put each node back.
 
 So the page is always what a client render builds. Where the two programs disagree (a source
 resolved on one side only, a server render that failed), a creation finds nothing that fits and makes

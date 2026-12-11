@@ -28,6 +28,7 @@ per-run cleanup captures, remain unchanged (`effects.md`, `refs.md`).
 | `tests/reference/typescript.ts` | Lowers TypeScript with TypeScript itself (`typescript/sync`), so the reference shares no lowering with the compiler |
 | `tests/reference/syntax-rules.ts` | The reference's own rules for methods that only read and literals that update field by field |
 | `tests/delivery/adopt.test.ts` | A browser adopting the compiler's server HTML through `mount` |
+| `tests/delivery/views.test.ts` | Every case rendered on the server by the browser's build (string document) and by the server's build (views): the HTML must be the same (`server.md`, "Server build"). Minutes; runs in the `cases` job. `CASES=core,refs` picks case files |
 | `tests/harness/case.ts` | The `Case` and `Step` types, optional `check(container, observation)` assertions, and `defer(name)` for async cases |
 | `tests/harness/run.ts` | `behaves(name, case)`: runs the case on the reference and on a compiler, compares after each step. An exception in an event handler fails the run (the DOM only reports it as a window `error` event). `disposeRuns()` cleans up after a failed run |
 | `tests/harness/server-functions.ts` | Server function client modules, generated from `define.function` files by the framework's own generator |
@@ -233,7 +234,13 @@ checks before retention checks as well as in isolation when changing this fixtur
    A third mode, **delivered**, renders the case on the server first, from its own copy of the
    modules (`next-delivered-server/`), with `defer` and requests that never settle there, as in
    another process. The browser then adopts that HTML (`delivery.md`, "Adopting existing nodes"),
-   and every step must match the reference. `DELIVERED=0` leaves this mode out.
+   and every step must match the reference. Adoption must report no mismatch (since 2026-12-11):
+   one means the server's program and the browser's disagree, though the page ends right. Two
+   kinds of page are exceptions, where rebuilding is right: one whose tree HTML cannot hold (a
+   `<p>` a component put in a `<p>`, a child in an `<input>`), seen as parsed HTML whose tags differ
+   from the server's (`treeOf`); and one with an SVG `foreignObject`, whose HTML happy-dom parses
+   as SVG.
+   `DELIVERED=0` leaves this mode out.
 6. **Strict checks.** A compile error on valid input already fails a case. Explicit
    checks for newly introduced `try`/`catch`/`finally` and output parsing with
    yuku's `parse` are still planned for the compiler adapter. Imported output

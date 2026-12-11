@@ -27,12 +27,15 @@ const outDir = join(import.meta.dirname, 'dist', 'table-1000');
 const MODULE = './App.auwla';
 const KEY = `${MODULE}#App`;
 
-/** Compiles the table as the external comparison did, `data.js` left out of the program. */
+/**
+ * Compiles the table as an application compiles its server (`routedEnvironment: 'server'`), with
+ * `data.js` left out of the program as the external comparison did.
+ */
 async function compileTable(): Promise<Parameters<typeof renderToString>[0]> {
   mkdirSync(outDir, { recursive: true });
   const output = compileModules(
     { [MODULE]: readFileSync(join(fixture, 'App.auwla'), 'utf8') },
-    { entries: [MODULE], resolveImport: () => false },
+    { entries: [MODULE], resolveImport: () => false, routedEnvironment: 'server' },
   );
   const compiled = output[MODULE];
   if (compiled === undefined) throw new Error('bench: the table did not compile');

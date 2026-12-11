@@ -183,13 +183,23 @@ export function adoptTemplate(
     creations.misfit?.(at, node);
     return false;
   };
+  // Two roots leave no node to take. An empty text came as `<!--[id/-->`, since HTML cannot hold
+  // it. A region's placeholder comment was removed by its region, which inserts before it and then
+  // removes it, so the server wrote nothing. A new one is what the template has there. Before
+  // 2026-12-11 the whole template was built again, and its other roots were reported as not created.
+  const take = (at: string, root: TemplateNode): Node | undefined => {
+    const taken = creations.take!(at);
+    if (taken !== undefined || (root !== '' && root !== null)) return taken;
+    const document = unnumbered(getActiveEnvironment().document);
+    return root === '' ? document.createTextNode('') : document.createComment('');
+  };
   if (roots.length === 1) {
-    const node = creations.take!(id);
+    const node = take(id, roots[0]!);
     return fits(node, id, roots[0]!) ? node : null;
   }
   const nodes: Node[] = [];
   for (let index = 0; index < roots.length; index++) {
-    const node = creations.take!(`${id}.${index}`);
+    const node = take(`${id}.${index}`, roots[index]!);
     if (!fits(node, `${id}.${index}`, roots[index]!)) return null;
     nodes.push(node);
   }
@@ -264,6 +274,7 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
         element.removeChild(child);
         child = next;
       }
+      if (tag === 'table' && child !== null) child = withoutImpliedWrapper(element, child as Element, expected[0]);
       if (child === null || !fitTemplate(child, expected, inner, extra)) return false;
       child = child.nextSibling;
       continue;
@@ -285,6 +296,25 @@ function fitTemplate(node: Node, template: TemplateNode, namespace: 'html' | 'sv
     child = next;
   }
   return true;
+}
+
+/** The element the HTML parser puts around a row or column it finds straight in a `<table>`. */
+const IMPLIED_IN_TABLE: Readonly<Record<string, string>> = { tr: 'tbody', col: 'colgroup' };
+
+/**
+ * A `<table><tr>` the program built parses as `<table><tbody><tr>`: the parser adds the wrapper
+ * (and `<colgroup>` for a `<col>`), which the server cannot leave out of its HTML. When the template
+ * wants a row where the parsed table has that wrapper, without attributes, the wrapper goes and its
+ * children take its place. Returns the node now in the wrapper's place.
+ */
+function withoutImpliedWrapper(table: Element, child: Element, expected: string): ChildNode | null {
+  const wrapper = IMPLIED_IN_TABLE[expected];
+  if (wrapper === undefined || child.localName !== wrapper || child.attributes.length > 0) return child;
+  const first = child.firstChild;
+  while (child.firstChild !== null) table.insertBefore(child.firstChild, child);
+  const after = child.nextSibling;
+  table.removeChild(child);
+  return first ?? after;
 }
 
 /**

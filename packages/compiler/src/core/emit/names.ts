@@ -16,7 +16,14 @@ export class Names {
   /** One hoisted template per distinct description: a row and its component share theirs. */
   readonly templates = new Map<string, string>();
 
-  constructor(module: Module) {
+  /**
+   * Whether this module is printed for the server's program (`routedEnvironment: 'server'`), whose
+   * templates are views that write HTML instead of nodes (`template.ts`, `wiki5/design.md`).
+   */
+  readonly server: boolean;
+
+  constructor(module: Module, server = false) {
+    this.server = server;
     for (const binding of module.bindings) this.#taken.add(binding.name);
     for (const reference of module.references) this.#taken.add(reference.name);
   }

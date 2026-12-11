@@ -229,6 +229,21 @@ describe('StringDocument HTML serialization', () => {
     expect(element(doc, 'title', 'a < b & c').toString(false)).toBe('<title>a &lt; b &amp; c</title>');
   });
 
+  it('writes an SVG element name with its case, as a browser serializes it', () => {
+    // Lowercased, `<foreignobject>` is a different element to a reader that is not an HTML parser
+    // (one adjusts known SVG names back), and adoption found no `foreignObject` (2026-12-11).
+    const doc = new StringDocument();
+    const svg = 'http://www.w3.org/2000/svg';
+    const root = doc.createElementNS(svg, 'svg') as unknown as StringRenderableNode;
+    const foreign = doc.createElementNS(svg, 'foreignObject') as unknown as StringRenderableNode;
+    foreign.appendChild(element(doc, 'DIV', 'html'));
+    root.appendChild(doc.createElementNS(svg, 'linearGradient') as unknown as StringRenderableNode);
+    root.appendChild(foreign);
+    expect(root.toString(false)).toBe('<svg><linearGradient></linearGradient><foreignObject><div>html</div></foreignObject></svg>');
+    // HTML's void elements are HTML's: a foreign `<image>`-like name still gets its end tag.
+    expect((doc.createElementNS(svg, 'img') as unknown as StringRenderableNode).toString(false)).toBe('<img></img>');
+  });
+
   it('marks the option matching a select value as selected', () => {
     const doc = new StringDocument();
     const option = (value: string | null, text: string) => {

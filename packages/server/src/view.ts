@@ -26,6 +26,7 @@ import {
   type StringRenderableNode,
   type TagInfo,
 } from './string-document';
+import type { StreamNode } from './stream-regions';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -83,9 +84,20 @@ interface Hole {
   readonly suffix: RootSuffix;
 }
 
+/** A root's extent: its segments `[from, to)` and its holes `[k, end)`. */
+interface RootExtent {
+  readonly element: boolean;
+  readonly suffix: string;
+  readonly from: number;
+  readonly to: number;
+  readonly k: number;
+  readonly end: number;
+}
+
 interface CompiledView {
   readonly segments: readonly Segment[];
   readonly holes: readonly Hole[];
+  readonly roots: readonly RootExtent[];
 }
 
 const NO_STATICS: readonly string[] = Object.freeze([]);
@@ -171,10 +183,17 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     }
   };
 
+  const roots: RootExtent[] = [];
   template.roots.forEach((root, index) => {
-    visit(root, namespace, rootNamespace, '', several ? `.${index}` : '');
+    const from = segments.length;
+    const k = holes.length;
+    const suffix = several ? `.${index}` : '';
+    visit(root, namespace, rootNamespace, '', suffix);
+    // Every root starts with an op (its `ROOT`, or its hole's), so no constant text merges across
+    // two roots and each root's segments are its own.
+    roots.push({ element: Array.isArray(root), suffix, from, to: segments.length, k, end: holes.length });
   });
-  return { segments, holes };
+  return { segments, holes, roots };
 }
 
 function compiled(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
@@ -280,6 +299,13 @@ export class ViewNode implements StringRenderableNode, ServerView {
     return anchor as unknown as Node;
   }
 
+  t(k: number, text: string): void {
+    const content = this.v[k];
+    // Once region code made the anchor, the anchor is what gets written.
+    if (content instanceof HoleContainer) (content.anchor as StringText).data = text;
+    else this.v[k] = text;
+  }
+
   e(k: number): Element {
     let record = this.v[k];
     if (record === undefined) {
@@ -314,6 +340,35 @@ export class ViewNode implements StringRenderableNode, ServerView {
   toString(markers: boolean, initialTexts = false): string {
     const id = writingCreations() ? this.id : undefined;
     return this.write(markers, initialTexts, id, 0, this.view.segments.length);
+  }
+
+  /**
+   * What streaming walks as this view's children (`stream-regions.ts`), in document order: each
+   * root element as a part numbered as the browser's clone of it is, and what a root text or
+   * region's hole holds. A view has no child nodes, so this is how a region inside it is found.
+   */
+  streamParts(): StreamNode[] {
+    const parts: StreamNode[] = [];
+    for (const root of this.view.roots) {
+      if (root.element && this.id !== undefined) parts.push(new ViewPart(this, root, this.id + root.suffix));
+      else this.holeContents(root.k, root.end, parts);
+    }
+    return parts;
+  }
+
+  /** The nodes holes `[from, to)` hold: what region code put in an anchor's place or a record. */
+  holeContents(from: number, to: number, into: StreamNode[]): StreamNode[] {
+    for (let k = from; k < to; k++) {
+      const content = this.v[k];
+      if (!(content instanceof StringContainer)) continue;
+      for (let child = content.firstChild; child !== null; child = child.nextSibling) into.push(child);
+    }
+    return into;
+  }
+
+  /** The HTML of segments `[from, to)`, numbered as the whole view's is. */
+  writeExtent(markers: boolean, initial: boolean, from: number, to: number): string {
+    return this.write(markers, initial, writingCreations() ? this.id : undefined, from, to);
   }
 
   /** Set by `open` when it wrote the element's children too, so the loop goes on at its `CLOSE`. */
@@ -465,6 +520,27 @@ export class ViewNode implements StringRenderableNode, ServerView {
       }
     }
     return text;
+  }
+}
+
+/**
+ * One root element of a view, as streaming sees it (`ViewNode.streamParts`): a region the browser
+ * can replace, numbered `<!--[id-->` or `<!--[id.r-->` as the browser's clone root is. Made when a
+ * settlement is compared, never while rendering.
+ */
+class ViewPart implements StreamNode {
+  readonly nodeType = 1;
+  readonly firstChild = null;
+  readonly nextSibling = null;
+
+  constructor(private readonly view: ViewNode, private readonly root: RootExtent, readonly creation: string) {}
+
+  streamParts(): StreamNode[] {
+    return this.view.holeContents(this.root.k, this.root.end, []);
+  }
+
+  toString(markers: boolean, initialTexts = false): string {
+    return this.view.writeExtent(markers, initialTexts, this.root.from, this.root.to);
   }
 }
 

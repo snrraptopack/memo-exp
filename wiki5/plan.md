@@ -12,13 +12,15 @@ Each slice ends with its tests, a commit and a push. Tick a slice with its commi
   a compiled writer, its creation number in a field, written with the markers and empty-text
   addresses today's text nodes get. Element records for elements with dynamic sites, run by the
   browser's setters. Hole anchors for region code. Unit tests against the string DOM's output.
-- [ ] **3. Compiler: server views.** In a program compiled with `routedEnvironment: 'server'`,
+- [x] **3. Compiler: server views.** In a program compiled with `routedEnvironment: 'server'`,
   templates become views and sites write holes or records (`template.ts`, `sites.ts`,
-  `writeValue`). The oracle harness: each compiler case rendered on the server through the browser
-  program on the string DOM (today) and through the server program, HTML compared with and
-  without markers. Rendering a browser program on the server is an error naming the option.
+  `writeValue`). The oracle harness (`compiler/tests/delivery/views.test.ts`): each compiler case
+  rendered on the server through the browser program on the string DOM (today) and through the
+  server program, HTML compared with and without markers.
 - [ ] **4. Every suite on views.** Delivered-mode cases with no adoption mismatch, root SSR
-  tests, `packages/server`, stress-lab, Vite built tests. The string DOM's elements go.
+  tests, `packages/server`, stress-lab, Vite built tests. Rendering a browser program on the
+  server is an error naming the option (moved from slice 3: `adopt.test.ts` and the delivered
+  harness still render browser programs there). The string DOM's elements go.
 - [ ] **5. Regions as records.** Value slots, lists, row lists, conditionals, prepared regions,
   pages: server records with no anchors, sharing the browser's decisions (what a value shows,
   row identity, reconciliation, numbering). The bench target.

@@ -227,6 +227,13 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   resolves into the server folder. The entry's `@auwla/server` import resolves to a
   generated module (`./.auwla/server-application.ts`) that re-exports the package, with
   `serve()` installing the routes and the delivery module through `integrateApplication`.
+  Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
+  `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
+  (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
+  setters write (`_view.e(k)`), and a region's placeholder given an anchor (`_view.a(k)`). Setup
+  and `_update` are the browser's. A view renders only on the server's document, so the server
+  build runs only on the server (`runtime/src/view.ts`, `cloneView`). Every case renders both
+  ways in `tests/delivery/views.test.ts`, which must give the same HTML.
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.

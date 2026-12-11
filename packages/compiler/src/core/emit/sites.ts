@@ -6,10 +6,11 @@ import type { BindingNode } from '../graph';
 import type { ComponentPlan, Site } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
 import { copy } from './copy';
+import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
-import { expression as buildExpression, statement, stringLiteral } from './quote';
+import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitSelection, type EmitOnce } from '../../features/conditionals/dom';
-import { emitNodes } from './template';
+import { emitNodes, type ViewHole } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
@@ -36,6 +37,11 @@ export interface SitesContext {
   versions: ReadonlyMap<BindingNode, string>;
   replacements: ReadonlyMap<Node, Node>;
   ref(index: number): string;
+  /**
+   * In a server program, the view hole of node `index` (`template.ts`): a text written there needs
+   * no node. Absent or `null` in a browser's program.
+   */
+  hole?(index: number): ViewHole | null;
   /** Deferred setup inside a component's selector program. */
   once?: EmitOnce;
   /**
@@ -113,7 +119,9 @@ export function emitSites(
     const owner = slotOwner();
     const eagerly = context.source !== undefined || context.sourceValues === true;
     const eager = b.Literal({ value: eagerly, raw: String(eagerly) });
-    const folded = run.length < SHORTEST_RUN ? null : foldRouteRun(run, context.routeReads);
+    // A folded run reaches each placeholder as the next sibling of the one before, and a server
+    // view's holes are not siblings: there, each route slot is its own call.
+    const folded = run.length < SHORTEST_RUN || names.server ? null : foldRouteRun(run, context.routeReads);
     if (folded === null) {
       for (const slot of run) {
         const region = names.fresh('_route');
@@ -154,6 +162,8 @@ export function emitSites(
       continue;
     }
     const node = context.ref(site.node);
+    // Only a text written without a node uses the hole; every other use names `node`.
+    const hole = site.kind === 'text' ? context.hole?.(site.node) ?? null : null;
     const note = context.notes === undefined ? null : siteNote(site, context.notes);
     if (note !== null) {
       mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads, $$writes, $$calls);', {
@@ -373,14 +383,24 @@ export function emitSites(
         runtime, part: b.Identifier({ name: current.get(part.value!) ?? part.value! }),
       });
     }).reduce((left, right) => b.BinaryExpression({ operator: '+', left, right }));
-    // Each write here follows a check that a part changed, or an empty template.
-    const writeParts = (current: ReadonlyMap<string, string>): Statement[] => fused === null
-      ? [statement('$$node.data = $$text;', { node, text: joinedParts(current) })]
-      : [statement('$$fused = $$runtime.fuseText($$fused, $$node, $$parts, $$owner);', {
-        fused, runtime, node, parts: partList(current), owner: slotOwner(),
-      })];
+    // Each write here follows a check that a part changed, or an empty template. A server view
+    // takes the text into its hole (`runtime/src/view.ts`).
+    const writeParts = (current: ReadonlyMap<string, string>): Statement[] => {
+      if (fused === null) {
+        return [hole === null
+          ? statement('$$node.data = $$text;', { node, text: joinedParts(current) })
+          : statement('$$view.t($$k, $$text);', { view: hole.view, k: numberLiteral(hole.k), text: joinedParts(current) })];
+      }
+      return [hole === null
+        ? statement('$$fused = $$runtime.fuseText($$fused, $$node, $$parts, $$owner);', {
+          fused, runtime, node, parts: partList(current), owner: slotOwner(),
+        })
+        : statement('$$fused = $$runtime.viewFuse($$fused, $$view, $$k, $$parts, $$owner);', {
+          fused, runtime, view: hole.view, k: numberLiteral(hole.k), parts: partList(current), owner: slotOwner(),
+        })];
+    };
     const write = (next: string): Statement[] => {
-      const body = writeValue(site, next, node, runtime, eventBatch, listener, valueSlot);
+      const body = writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
 
       return textActive === null ? body : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
     };
@@ -581,8 +601,9 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     });
   }
   const slots = emitNodes(branch.template, branch.sites, { names, runtime, document, namespace: context.namespace });
-  const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref });
-  const roots = branch.template.roots.map(slots.root);
+  const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref, hole: slots.hole });
+  // A server view is the one node that carries every root.
+  const roots = [...new Set(branch.template.roots.map(slots.root))];
   const body: Statement[] = [
     ...slots.statements,
     ...sites.mount,
@@ -606,7 +627,8 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
   return b.ArrowFunctionExpression({
     id: null,
     params: [],
-    body: b.BlockStatement({ body }),
+    // A server view declares every site's node; a text written into its hole reads none.
+    body: b.BlockStatement({ body: names.server ? withoutUnusedLocals(body, slots.navigation) : body }),
     async: false,
     generator: false,
     expression: false,
@@ -678,6 +700,8 @@ function writeValue(
   batch: Expression,
   listener: string | null,
   valueSlot: LazySlot | null,
+  /** A server view's hole for a text site (`template.ts`); `null` in a browser's program. */
+  hole: ViewHole | null,
 ): Statement[] {
   if (site.kind === 'conditional' || site.kind === 'key' || site.kind === 'ref') {
     return [];
@@ -690,13 +714,22 @@ function writeValue(
         return [statement(`(${slot} ??= $$runtime.${factory}($$node, $$owner)).write($$value);`, { runtime, node, owner, value })];
       }
       // Text until the first object value, then a slot (`runtime/src/render-value.ts`).
-      // The slot is stored before its first write, which can throw.
+      // The slot is stored before its first write, which can throw. A server view keeps the
+      // text in its hole and makes the node only for an object (`runtime/src/view.ts`).
+      if (hole !== null) {
+        return [statement(`(${slot} = $$runtime.viewSlot(${slot}, $$view, $$k, $$value, $$owner, $$indexed))?.write($$value);`, {
+          runtime, view: hole.view, k: numberLiteral(hole.k), value, owner, indexed: b.Literal({ value: indexed, raw: String(indexed) }),
+        })];
+      }
       return [statement(`(${slot} = $$runtime.childSlot(${slot}, $$node, $$value, $$owner, $$indexed))?.write($$value);`, {
         runtime, node, value, owner, indexed: b.Literal({ value: indexed, raw: String(indexed) }),
       })];
     }
     // Every caller compared the value first, so reading the node's text back would only
     // build a string to compare again.
+    if (hole !== null) {
+      return [statement('$$view.t($$k, $$runtime.textValue($$value));', { runtime, view: hole.view, k: numberLiteral(hole.k), value })];
+    }
     return [statement('$$node.data = $$runtime.textValue($$value);', { runtime, node, value })];
   }
   if (site.kind === 'property') {

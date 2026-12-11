@@ -316,7 +316,7 @@ export class RenderSession {
    * A node's HTML. Compiler output (it clones templates) carries each created node's number,
    * which a browser adopts (`runtime/src/adoption.ts`); the old compiler's output does not.
    */
-  serialize(node: StringRenderableNode, markers = this.markers, initialBindings = this.initialBindings): string {
+  serialize(node: Pick<StringRenderableNode, 'toString'>, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
     return this.creations?.cloned === true ? writeCreations(this.creationIds, write) : write();
   }

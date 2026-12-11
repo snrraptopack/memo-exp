@@ -26,6 +26,12 @@ export interface ViewTemplate {
   readonly roots: readonly TemplateNode[];
   /** The holes of elements with dynamic sites, whose record `e(k)` gives. */
   readonly records: readonly number[];
+  /**
+   * How many fragments the browser's program makes right after its clone: one for each root that
+   * is a text or a region, unless the caller takes the whole clone (`template.ts`). Each is a
+   * creation the browser numbers and writes nothing for, so the view takes their numbers too.
+   */
+  readonly fragments: number;
   /** Compiled by the server's document on first use, once per namespace (`packages/server/src/view.ts`). */
   html: unknown;
   svg: unknown;
@@ -43,6 +49,8 @@ export interface ServerView {
   s: Array<CreationScope | null | undefined> | null;
   /** The node region code inserts before at hole `k`: a text, or a comment for a region. */
   a(k: number): Node;
+  /** Writes the text at hole `k`: into the hole, or into its anchor once `a(k)` made one. */
+  t(k: number, text: string): void;
   /** The record of the element at hole `k`, written by the browser's setters. */
   e(k: number): Element;
 }
@@ -54,13 +62,14 @@ export interface ViewDocument {
 
 const NO_RECORDS: readonly number[] = Object.freeze([]);
 
-export function createViewTemplate(roots: readonly TemplateNode[], records: readonly number[] = NO_RECORDS): ViewTemplate {
-  return { roots, records, html: null, svg: null };
+export function createViewTemplate(roots: readonly TemplateNode[], records: readonly number[] = NO_RECORDS, fragments = 0): ViewTemplate {
+  return { roots, records, fragments, html: null, svg: null };
 }
 
 /**
  * A view of `template`, numbered as the browser's clone of it is (`cloneTemplate`): one creation,
- * so a browser adopting this HTML takes its nodes for that clone.
+ * so a browser adopting this HTML takes its nodes for that clone, then one for each fragment the
+ * browser's program makes for a root.
  */
 export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): ServerView {
   const environment = getActiveEnvironment();
@@ -73,6 +82,7 @@ export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): S
   if (creations !== undefined) {
     creations.cloned = true;
     id = creations.next();
+    for (let fragment = 0; fragment < template.fragments; fragment++) creations.next();
   }
   return document.cloneView(template, namespace ?? 'html', id, creations?.note);
 }
@@ -94,7 +104,7 @@ export function viewSlot(
   const scopes = view.s ??= [];
   if (scopes[k] === undefined) scopes[k] = reserveCreationScope() ?? null;
   if (value === null || typeof value !== 'object') {
-    view.v[k] = textValue(value);
+    view.t(k, textValue(value));
     return null;
   }
   return siteSlot(view.a(k) as Text, owner, indexed, scopes[k] ?? undefined);
@@ -109,7 +119,7 @@ export function viewFuse(
   owner: RenderOwner,
 ): readonly ValueSlot[] | null {
   if (fused === null && !parts.some((part) => part !== null && typeof part === 'object')) {
-    view.v[k] = joinText(parts);
+    view.t(k, joinText(parts));
     return null;
   }
   return fuseText(fused, view.a(k) as Text, parts, owner);

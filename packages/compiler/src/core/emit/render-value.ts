@@ -42,9 +42,11 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       versions: new Map(),
       replacements: new Map(),
       ref: slots.ref,
+      hole: slots.hole,
     },
   );
-  const roots = shape.roots.map(slots.root);
+  // A server view is the one node that carries every root.
+  const roots = [...new Set(shape.roots.map(slots.root))];
   const entry = renderEntry(roots, next, [
     statement('$$values = $$next;', { values, next }),
     ...sites.update,
@@ -59,7 +61,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
     ...slots.statements,
     ...sites.mount,
     b.ReturnStatement({ argument: entry }),
-  ], [document, id, entity, batch, namespace]);
+  ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
   const declaration = programDeclaration(program, values, owner, mountBody);
 
   // Captures stay at the authored expression, outside the hoisted program.

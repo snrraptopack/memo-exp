@@ -130,7 +130,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     return copy(module.program);
   }
 
-  const names = new Names(module);
+  const names = new Names(module, options.routedEnvironment === 'server');
   for (const capture of plan.capturedExports ?? []) {
     names.reserve(capture.reader);
     names.reserve(capture.observer);
@@ -572,7 +572,7 @@ function emitComponent(
 
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
-    ref: slots.ref, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
+    ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });

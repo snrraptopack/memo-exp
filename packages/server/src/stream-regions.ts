@@ -66,15 +66,34 @@ function rangesIn(
 }
 
 /**
+ * A node as numbered streaming walks it: a string document node, or a server view
+ * (`view.ts`), which has no child nodes and gives its root elements and its holes' contents as
+ * `streamParts` instead. A view's root element carries its number as `creation`.
+ */
+export interface StreamNode {
+  readonly nodeType: number;
+  readonly firstChild: StreamNode | null;
+  readonly nextSibling: StreamNode | null;
+  readonly creation?: string;
+  streamParts?(): StreamNode[];
+  toString(markers: boolean, initialTexts?: boolean): string;
+}
+
+/**
  * Outermost numbered elements in `node`'s children, descending through other nodes. The compiler
  * output has no marker ranges: each node a program creates carries its number (`<!--[N-->`,
  * `runtime/src/adoption.ts`), and an element among them is a region the browser can replace.
  */
-function creationsIn(node: StringRenderableNode, creationOf: (node: StringRenderableNode) => string | undefined, found: StringRenderableNode[] = []): StringRenderableNode[] {
-  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+function creationsIn(node: StreamNode, creationOf: (node: StreamNode) => string | undefined, found: StreamNode[] = []): StreamNode[] {
+  const visit = (child: StreamNode): void => {
     if (child.nodeType === 1 && creationOf(child) !== undefined) found.push(child);
     else creationsIn(child, creationOf, found);
+  };
+  if (node.streamParts !== undefined) {
+    for (const part of node.streamParts()) visit(part);
+    return found;
   }
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
   return found;
 }
 
@@ -100,16 +119,19 @@ export class RegionTracker {
   /** For numbered regions: each one's HTML with the numbered elements inside it left out. */
   readonly #sentOwn = new Map<string, string>();
 
+  private readonly creationOf?: (node: StreamNode) => string | undefined;
+
   /**
-   * `creationOf` gives a node's number when the page is numbered (compiler output), whose
-   * regions are its numbered elements rather than marker ranges.
+   * `numberOf` gives a node's number when the page is numbered (compiler output), whose regions
+   * are its numbered elements rather than marker ranges. A view's root element carries its own.
    */
   constructor(
     private readonly root: StringRenderableNode,
-    private readonly serialize: (node: StringRenderableNode) => string,
-    private readonly creationOf?: (node: StringRenderableNode) => string | undefined,
+    private readonly serialize: (node: StreamNode) => string,
+    numberOf?: (node: StreamNode) => string | undefined,
   ) {
-    if (creationOf === undefined) this.#record(rangesIn(root, null));
+    if (numberOf !== undefined) this.creationOf = (node) => node.creation ?? numberOf(node);
+    if (numberOf === undefined) this.#record(rangesIn(root, null));
     else this.#recordCreations(this.#topCreations());
   }
 
@@ -119,7 +141,7 @@ export class RegionTracker {
    * regions, so content a value slot put straight into it (a server page, shown when its first
    * frame arrived) changed no region and reached the browser only when the document ended.
    */
-  #topCreations(): StringRenderableNode[] {
+  #topCreations(): StreamNode[] {
     return this.root.nodeType === 1 && this.creationOf!(this.root) !== undefined
       ? [this.root]
       : creationsIn(this.root, this.creationOf!);
@@ -134,7 +156,7 @@ export class RegionTracker {
   }
 
   /** A numbered element's HTML, and that HTML with each numbered element inside it held out. */
-  #creationHtml(node: StringRenderableNode): { html: string; own: string } {
+  #creationHtml(node: StreamNode): { html: string; own: string } {
     const html = this.serialize(node);
     let own = html;
     // Each inner element's HTML starts with its own unique number, so it occurs once.
@@ -144,7 +166,7 @@ export class RegionTracker {
     return { html, own };
   }
 
-  #recordCreations(nodes: readonly StringRenderableNode[]): void {
+  #recordCreations(nodes: readonly StreamNode[]): void {
     for (const node of nodes) {
       const id = this.creationOf!(node)!;
       const { html, own } = this.#creationHtml(node);
@@ -159,7 +181,7 @@ export class RegionTracker {
    * elements sends those instead, so a settled region replaces only itself. A region the browser
    * never received came inside a sent one.
    */
-  #diffCreations(nodes: readonly StringRenderableNode[], changed: ChangedRegion[], pageChanges: readonly { before: string; after: string }[]): void {
+  #diffCreations(nodes: readonly StreamNode[], changed: ChangedRegion[], pageChanges: readonly { before: string; after: string }[]): void {
     for (const node of nodes) {
       const id = this.creationOf!(node)!;
       const { html, own } = this.#creationHtml(node);

@@ -284,12 +284,14 @@ function emitRow(
     names, runtime, document: context.document, namespace: context.namespace,
   });
   const emitted = emitSites({ sites, siteInputs: new Map(), dynamicSites: new Set() },
-    { ...context, ref: slots.ref, rows: true, once: undefined });
-  return [
+    { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined });
+  const body = [
     ...slots.statements,
     ...emitted.mount,
     b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!)) }),
   ];
+  // A server view declares every site's node; a text written into its hole reads none.
+  return names.server ? withoutUnusedLocals(body, slots.navigation) : body;
 }
 
 function assign(params: readonly string[], next: readonly string[]): Statement[] {

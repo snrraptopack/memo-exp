@@ -11,6 +11,7 @@ import {
   createApplicationRuntime,
   createTemplateCache,
   createViewTemplate,
+  getActiveEnvironment,
   numberedDocument,
   runWithApplicationRuntime,
   serverCreations,
@@ -19,7 +20,8 @@ import {
   type ServerView,
   type TemplateNode,
 } from '@auwla/runtime/server';
-import { writeCreations, type StringRenderableNode } from '../src/string-document';
+import { StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
+import { RegionTracker, type StreamNode } from '../src/stream-regions';
 import { stringTier } from '../src/view';
 
 interface Written {
@@ -191,6 +193,77 @@ describe('server views', () => {
   it('keep SVG attribute case, and lowercase HTML attributes', () => {
     expectSame({ roots: [['svg', ['viewBox', '0 0 1 1'], ['path', ['strokeWidth', '2']]], ['div', ['dataX', 'y']]] });
     expectSame({ roots: [['g', ['viewBox', '0 0 1 1']]], namespace: 'svg' });
+  });
+
+  it('write a text into its anchor once region code made one, and the anchor starts with the text', () => {
+    expectSame({
+      roots: [['p', 0, '', ' / ', '']],
+      dom: (clone) => {
+        (walk(clone, [0]) as Text).data = 'later';
+        (walk(clone, [2]) as Text).data = 'first';
+      },
+      view: (view) => {
+        view.a(1);
+        view.t(1, 'later');
+        view.t(3, 'first');
+        view.a(3);
+      },
+    });
+  });
+
+  it('take a number for each fragment the browser program makes for a root', () => {
+    // The browser's program makes a fragment for a root that is a region (`template.ts`): a
+    // numbered creation that writes nothing, so the next clone's number is one further on.
+    const next: TemplateNode[] = [['b', 0, 'next']];
+    for (const markers of [false, true]) {
+      const dom = render(markers, () => {
+        const first = cloneTemplate(createTemplateCache([['i', 0, 'first']]));
+        getActiveEnvironment().document.createDocumentFragment();
+        return [first, cloneTemplate(createTemplateCache(next))] as unknown as StringRenderableNode[];
+      }).html;
+      const view = render(markers, () => [
+        cloneView(createViewTemplate([['i', 0, 'first']], [], 1)),
+        cloneView(createViewTemplate(next)),
+      ] as unknown as StringRenderableNode[]).html;
+      expect(view).toBe(dom);
+    }
+  });
+
+  it('give streaming each root element as a region numbered as the clone root is', () => {
+    const roots: TemplateNode[] = [['h1', 0, ''], ['p', 0, '']];
+    const changes = (build: () => { root: StreamNode; write: (text: string) => void }) => {
+      const ids = new WeakMap<object, string>();
+      const creations = serverCreations(ids);
+      const tier = stringTier();
+      const runtime = createApplicationRuntime('view-stream', {
+        mode: 'server-string', document: numberedDocument(tier.document, creations), effects: 'disabled', refs: 'disabled', creations,
+      });
+      return runWithApplicationRuntime(runtime, () => {
+        const { root, write } = build();
+        // A host holds the clone, as the session's root does.
+        const host = new StringElement('main');
+        host.appendChild(root as unknown as StringRenderableNode);
+        const tracker = new RegionTracker(
+          host as unknown as StringRenderableNode,
+          (node) => writeCreations(ids, () => node.toString(true, false)),
+          (node) => ids.get(node),
+        );
+        write('settled');
+        return tracker.changes();
+      });
+    };
+    const dom = changes(() => {
+      const clone = cloneTemplate(createTemplateCache(roots));
+      // Taken before the host empties the fragment.
+      const text = walk(clone, [1, 0]) as Text;
+      return { root: clone as unknown as StreamNode, write: (data) => { text.data = data; } };
+    });
+    const view = changes(() => {
+      const made = cloneView(createViewTemplate(roots));
+      return { root: made as unknown as StreamNode, write: (text) => made.t(3, text) };
+    });
+    expect(view).toEqual([{ id: '[0.1', html: '<!--[0.1--><p>settled</p>' }]);
+    expect(view).toEqual(dom);
   });
 
   it('write a record property: innerHTML, textContent and form state', () => {

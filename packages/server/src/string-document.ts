@@ -57,16 +57,25 @@ export interface TagInfo {
 
 // Tag vocabularies are small; validate and normalize each name once.
 const TAG_INFO = new Map<string, TagInfo>();
+const FOREIGN_TAG_INFO = new Map<string, TagInfo>();
 
-export function tagInfo(name: string): TagInfo {
-  let info = TAG_INFO.get(name);
+/**
+ * An element's name as HTML writes it. An HTML element's is lowercase. Any other namespace's (SVG,
+ * MathML) keeps its case, as a browser's serializer writes it (`foreignObject`, `linearGradient`):
+ * an HTML parser adjusts the known SVG names back, but a page is not always read by one.
+ */
+export function tagInfo(name: string, namespaceURI: string = HTML_NAMESPACE): TagInfo {
+  const foreign = namespaceURI !== HTML_NAMESPACE;
+  const known = foreign ? FOREIGN_TAG_INFO : TAG_INFO;
+  let info = known.get(name);
   if (info === undefined) {
     if (name.length === 0 || INVALID_ELEMENT_NAME.test(name)) {
       throw new DOMException(`Invalid element name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
     }
-    const tag = name.toLowerCase();
-    info = { tag, isVoid: VOID_TAGS.has(tag) };
-    TAG_INFO.set(name, info);
+    const tag = foreign ? name : name.toLowerCase();
+    // Void elements are HTML's: a foreign element always has an end tag.
+    info = { tag, isVoid: !foreign && VOID_TAGS.has(tag) };
+    known.set(name, info);
   }
   return info;
 }
@@ -368,7 +377,7 @@ export class StringElement extends StringContainer implements StringRenderableNo
 
   constructor(public readonly tagName: string, public readonly namespaceURI: string = HTML_NAMESPACE) {
     super();
-    this.info = tagInfo(tagName);
+    this.info = tagInfo(tagName, namespaceURI);
   }
 
   get attributes(): Map<string, string> {
