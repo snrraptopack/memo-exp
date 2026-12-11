@@ -6,7 +6,9 @@ Each slice ends with its tests, a commit and a push. Tick a slice with its commi
   (`bench/ssr/throughput.ts`, `table-1000/`), its HTML checked against `expected.ts`, written by
   hand from the data, before timing. Baseline here: 65 renders/s marked, 107 plain.
 - [x] **1. Audit** (`audit.md`).
-- [ ] **2. Views in the server package.** A view: a template's server record, holes in an array,
+- [x] **2. Views in the server package.** `runtime/src/view.ts` (`cloneView`, `viewSlot`,
+  `viewFuse`), `server/src/view.ts` (`ViewNode`, `HoleContainer`, the tier's document),
+  `server/tests/view.test.ts` (9 cases against the string document). A view: a template's server record, holes in an array,
   a compiled writer, its creation number in a field, written with the markers and empty-text
   addresses today's text nodes get. Element records for elements with dynamic sites, run by the
   browser's setters. Hole anchors for region code. Unit tests against the string DOM's output.

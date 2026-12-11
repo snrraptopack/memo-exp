@@ -16,7 +16,8 @@ import { encodePageHtml, encodePageFrame, encodePageFailure, type PageContent } 
 import { isServerPage, pageUpdates, type ServerPageDefinition, type ServerPageUpdates } from './page-definition';
 import { encodePageInputs } from './page-inputs';
 import { RenderSession } from './session';
-import { stringTier, type StringRenderableNode } from './string-document';
+import type { StringRenderableNode } from './string-document';
+import { stringTier } from './view';
 import { RegionTracker } from './stream-regions';
 import { reportStreamError } from './live';
 export { createComponentPage, createServerPage, isServerPage } from './page-definition';

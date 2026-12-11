@@ -345,6 +345,14 @@ export function childSlot(
 }
 const siteScopes = new WeakMap<Text, CreationScope | undefined>();
 
+/**
+ * The slot a site makes for its first object, numbered under the scope it reserved at its first
+ * write. A server view keeps that scope itself (`view.ts`, `viewSlot`), not per text node.
+ */
+export function siteSlot(text: Text, owner: RenderOwner, indexed: boolean, scope: CreationScope | undefined): ValueSlot {
+  return createSlot(text, owner, indexed, scope);
+}
+
 function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
   /** Rows made so far: each row's slot is numbered under this one by the order it was made. */
   let rowsMade = 0;

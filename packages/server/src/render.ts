@@ -1,5 +1,6 @@
 /** Renderer implementation stays independent of the public HTTP/response barrel. */
-import { stringTier, type StringRenderableNode } from './string-document';
+import type { StringRenderableNode } from './string-document';
+import { stringTier } from './view';
 import { escapeJsonForScriptTag } from './json-script';
 import { RenderSession } from './session';
 import type { RenderOptions, RenderPayload, RenderResult } from './index';

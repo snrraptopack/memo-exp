@@ -1,4 +1,5 @@
-import { stringTier, type StringRenderableNode } from './string-document';
+import type { StringRenderableNode } from './string-document';
+import { stringTier } from './view';
 import { createPayloadScriptTag } from './render';
 import type { RenderOptions } from './index';
 import type { ServerComponent } from './root-id';

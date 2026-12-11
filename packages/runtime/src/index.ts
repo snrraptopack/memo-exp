@@ -65,6 +65,9 @@ export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './eff
 export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
+export type { TemplateNode } from './markup';
+export { cloneView, createViewTemplate, viewFuse, viewSlot } from './view';
+export type { ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,

@@ -13,7 +13,7 @@ const ATTRIBUTE_ESCAPE = /[&"<>]/;
 
 // Most text and attribute values need no escaping; test once before paying
 // for replacement passes.
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   if (!TEXT_ESCAPE.test(text)) return text;
   return text
     .replace(/&/g, '&amp;')
@@ -21,7 +21,7 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
   if (!ATTRIBUTE_ESCAPE.test(value)) return value;
   return value
     .replace(/&/g, '&amp;')
@@ -35,7 +35,7 @@ function escapeAttribute(value: string): string {
  * so entity escaping would corrupt them. Neutralize a forged end tag (and a
  * script `<!--`) with the language's own escape for `<`.
  */
-function rawText(tag: string, text: string): string {
+export function rawText(tag: string, text: string): string {
   return tag === 'style'
     ? text.replace(/<(\/style)/gi, '\\3C $1')
     : text.replace(/<(\/script|!--)/gi, '\\u003C$1');
@@ -50,7 +50,7 @@ const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const INVALID_ATTRIBUTE_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
 
-interface TagInfo {
+export interface TagInfo {
   readonly tag: string;
   readonly isVoid: boolean;
 }
@@ -58,7 +58,7 @@ interface TagInfo {
 // Tag vocabularies are small; validate and normalize each name once.
 const TAG_INFO = new Map<string, TagInfo>();
 
-function tagInfo(name: string): TagInfo {
+export function tagInfo(name: string): TagInfo {
   let info = TAG_INFO.get(name);
   if (info === undefined) {
     if (name.length === 0 || INVALID_ELEMENT_NAME.test(name)) {
@@ -117,7 +117,7 @@ export interface StringRenderableNode {
  * chain in one pass. Array-backed children made every list row insertion
  * O(N) in `indexOf`/`splice`/relink work, and large lists O(N²).
  */
-abstract class StringContainer {
+export abstract class StringContainer {
   get ownerDocument(): StringDocument { return NODE_FACTORY; }
 
   remove(): void { this.parentNode?.removeChild(this as unknown as StringRenderableNode); }
@@ -337,8 +337,13 @@ export function writeCreations<T>(ids: WeakMap<object, string>, write: () => T):
   }
 }
 
+/** Whether creation numbers are being written now (`writeCreations`); a view writes its own then. */
+export function writingCreations(): boolean {
+  return creationIds !== null;
+}
+
 /** The number in front of a node, around what it serializes to. */
-function numbered(node: object, html: string): string {
+export function numbered(node: object, html: string): string {
   const id = creationIds?.get(node);
   if (id === undefined) return html;
   return html === '' ? `<!--[${id}/-->` : `<!--[${id}-->${html}`;
@@ -388,10 +393,17 @@ export class StringElement extends StringContainer implements StringRenderableNo
 
   set textContent(text: string) {
     this.clearChildren();
+    this.childrenReplaced = true;
     if (text !== '') {
       this.appendChild(new StringText(text));
     }
   }
+
+  /**
+   * Whether `textContent` replaced the children. A view's element record then writes its own
+   * children instead of its template's (`view.ts`), as a browser element's would be replaced.
+   */
+  childrenReplaced = false;
 
   setAttribute(name: string, value: string): void {
     assertAttributeName(name);
@@ -493,7 +505,22 @@ export class StringElement extends StringContainer implements StringRenderableNo
     return numbered(this, this.ownHtml(markers, initialTexts));
   }
 
-  private ownHtml(markers: boolean, initialTexts: boolean): string {
+  /** The value a `<select>` was given, which selects its first matching option. */
+  get selectedValue(): string | undefined {
+    return this.selectValue;
+  }
+
+  /** Normalized tag name and whether it is void. */
+  get tag(): TagInfo {
+    return this.info;
+  }
+
+  /**
+   * The start tag. `selected` is what a `<select>` above decided for an option: its own
+   * `selected` attribute then gives way to it. A view's element record writes its tag here,
+   * around the children its template gives (`view.ts`).
+   */
+  openTag(markers: boolean, selected: boolean | undefined = this.selectedBySelect): string {
     const tag = this.info.tag;
     const className = this.className;
     const cssText = this.ownStyle?.cssText;
@@ -505,20 +532,24 @@ export class StringElement extends StringContainer implements StringRenderableNo
     if (cssText) {
       out += ' style="' + escapeAttribute(cssText) + '"';
     }
-    const selectedBySelect = this.selectedBySelect;
     const guarded = markers && tag === 'form' && awaitsSubmitListener(this);
     if (this.ownAttributes !== null) {
       for (const [key, val] of this.ownAttributes) {
         if (guarded && key === 'method') continue;
         if (key === 'class' && className !== '') continue;
         if (key === 'style' && cssText) continue;
-        if (key === 'selected' && selectedBySelect !== undefined) continue;
+        if (key === 'selected' && selected !== undefined) continue;
         out += val === '' ? ' ' + key : ' ' + key + '="' + escapeAttribute(val) + '"';
       }
     }
-    if (selectedBySelect === true) out += ' selected';
+    if (selected === true) out += ' selected';
     if (guarded) out += ' method="dialog"';
-    out += '>';
+    return out + '>';
+  }
+
+  private ownHtml(markers: boolean, initialTexts: boolean): string {
+    const tag = this.info.tag;
+    let out = this.openTag(markers);
 
     if (this.info.isVoid && this.firstChild === null) return out;
     if (tag === 'select' && this.selectValue !== undefined) this.selectOptions(this.selectValue);
@@ -655,9 +686,7 @@ export class StringDocument implements DocumentLike {
  */
 const NODE_FACTORY = new StringDocument();
 
-/** One string tier shared by result and stream rendering. */
-export function stringTier() {
-  const document = new StringDocument();
-  return { mode: 'server-string' as const, document,
-    configureInitialBindings: () => document.useInitialBindings() };
+export function stringNodeFactory(): StringDocument {
+  return NODE_FACTORY;
 }
+

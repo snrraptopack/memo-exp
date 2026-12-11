@@ -1,0 +1,116 @@
+/**
+ * Server views (`wiki5/design.md`): a template's record in a server program, which writes its HTML
+ * as text instead of building nodes. Nothing on a server receives a node (effects and refs are
+ * disabled there), so a template only has to print what a browser render of it would hold.
+ *
+ * A server program (one compiled with `routedEnvironment: 'server'`) calls `cloneView` where the
+ * browser's program calls `cloneTemplate`, and writes a site to its view's hole where the browser's
+ * writes a node. The server's document makes the view (`packages/server/src/view.ts`): this module
+ * only numbers it and holds what both sides share, so the numbering stays in one place
+ * (`adoption.ts`).
+ *
+ * Holes are numbered at compile time: every node of the template, in document order, with the roots
+ * first-to-last. A text site's hole holds its text; an element with dynamic sites holds a record the
+ * browser's own setters write; a hole the runtime's region code needs as a node gives it an anchor.
+ */
+import type { CreationScope } from './creation-scope';
+import { reserveCreationScope } from './creation-scope';
+import { getActiveEnvironment } from './kernel';
+import type { TemplateNode } from './markup';
+import { fuseText, siteSlot, type RenderOwner, type ValueSlot } from './render-value';
+import { joinText, textValue } from './setters';
+import { unnumberedDocument } from './adoption-bridge';
+
+/** A template as a server program describes it: the browser's description, and which elements get records. */
+export interface ViewTemplate {
+  readonly roots: readonly TemplateNode[];
+  /** The holes of elements with dynamic sites, whose record `e(k)` gives. */
+  readonly records: readonly number[];
+  /** Compiled by the server's document on first use, once per namespace (`packages/server/src/view.ts`). */
+  html: unknown;
+  svg: unknown;
+}
+
+/** One clone of a view template on the server. */
+export interface ServerView {
+  /** Each hole's content: a text's string, an element's record, or the container of an anchor. */
+  readonly v: unknown[];
+  /**
+   * The creation scope each child site reserved at its first write (`childSlot` keeps the same
+   * per text node), so the slot an object makes later numbers its content where the browser does.
+   * `null` once reserved without numbering.
+   */
+  s: Array<CreationScope | null | undefined> | null;
+  /** The node region code inserts before at hole `k`: a text, or a comment for a region. */
+  a(k: number): Node;
+  /** The record of the element at hole `k`, written by the browser's setters. */
+  e(k: number): Element;
+}
+
+/** What a server document provides; a browser document has none. */
+export interface ViewDocument {
+  cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, note: ((node: Node, id: string) => void) | undefined): ServerView;
+}
+
+const NO_RECORDS: readonly number[] = Object.freeze([]);
+
+export function createViewTemplate(roots: readonly TemplateNode[], records: readonly number[] = NO_RECORDS): ViewTemplate {
+  return { roots, records, html: null, svg: null };
+}
+
+/**
+ * A view of `template`, numbered as the browser's clone of it is (`cloneTemplate`): one creation,
+ * so a browser adopting this HTML takes its nodes for that clone.
+ */
+export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): ServerView {
+  const environment = getActiveEnvironment();
+  const document = unnumberedDocument(environment.document) as Partial<ViewDocument>;
+  if (document.cloneView === undefined) {
+    throw new Error('auwla: this program was compiled for the server (`routedEnvironment: \'server\'`) and renders only there');
+  }
+  const creations = environment.creations;
+  let id: string | undefined;
+  if (creations !== undefined) {
+    creations.cloned = true;
+    id = creations.next();
+  }
+  return document.cloneView(template, namespace ?? 'html', id, creations?.note);
+}
+
+/**
+ * The server's `childSlot` for the text site at hole `k`: text while the value is a primitive, and
+ * from the first object on, the same slot a browser makes, over the hole's anchor.
+ */
+export function viewSlot(
+  slot: ValueSlot | null,
+  view: ServerView,
+  k: number,
+  value: unknown,
+  owner: RenderOwner,
+  indexed: boolean,
+): ValueSlot | null {
+  if (slot !== null) return slot;
+  // The site's number is taken at its first write, as `childSlot` takes it (`adoption.ts`).
+  const scopes = view.s ??= [];
+  if (scopes[k] === undefined) scopes[k] = reserveCreationScope() ?? null;
+  if (value === null || typeof value !== 'object') {
+    view.v[k] = textValue(value);
+    return null;
+  }
+  return siteSlot(view.a(k) as Text, owner, indexed, scopes[k] ?? undefined);
+}
+
+/** The server's `fuseText` at hole `k`: one string while every part is text. */
+export function viewFuse(
+  fused: readonly ValueSlot[] | null,
+  view: ServerView,
+  k: number,
+  parts: readonly unknown[],
+  owner: RenderOwner,
+): readonly ValueSlot[] | null {
+  if (fused === null && !parts.some((part) => part !== null && typeof part === 'object')) {
+    view.v[k] = joinText(parts);
+    return null;
+  }
+  return fuseText(fused, view.a(k) as Text, parts, owner);
+}

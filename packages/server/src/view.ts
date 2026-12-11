@@ -1,0 +1,488 @@
+/**
+ * view.ts — a compiled template's record on the server (`wiki5/design.md`).
+ *
+ * A server program clones a view where the browser's program clones a template
+ * (`runtime/src/view.ts`). The view holds only what can change: one hole per node of the template,
+ * in document order. A text site's hole holds its text, an element with dynamic sites holds a record
+ * that the browser's own setters write (a `StringElement` with no children of its own), and a hole
+ * the runtime's region code needs as a node holds a container with that node as its anchor. Every
+ * other node is a constant string, written once per namespace when the template is first used.
+ *
+ * Writing a view prints exactly what the string document printed for the template's nodes: the
+ * same start tags (made by a `StringElement`), the same text escaping and empty-text addresses, and
+ * the same creation numbers (`runtime/src/adoption.ts`), so a browser adopts it unchanged.
+ */
+import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import {
+  escapeHtml,
+  rawText,
+  StringComment,
+  StringContainer,
+  StringDocument,
+  StringElement,
+  StringText,
+  stringNodeFactory,
+  writingCreations,
+  type StringRenderableNode,
+  type TagInfo,
+} from './string-document';
+
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+// ---------------------------------------------------------------------------------------------
+// Compiling a template
+// ---------------------------------------------------------------------------------------------
+
+const ROOT = 0;
+const TEXT = 1;
+const COMMENT = 2;
+const OPEN = 3;
+const CLOSE = 4;
+
+/** The number in front of root `r` is `<!--[id-->`, or `<!--[id.r-->` for one of several roots. */
+type RootSuffix = string | null;
+
+interface RootOp { readonly op: typeof ROOT; readonly suffix: string }
+interface TextOp { readonly op: typeof TEXT; readonly k: number; readonly suffix: RootSuffix }
+interface CommentOp { readonly op: typeof COMMENT; readonly k: number; readonly suffix: RootSuffix }
+interface OpenOp {
+  readonly op: typeof OPEN;
+  readonly k: number;
+  readonly info: TagInfo;
+  /** The start tag when the element has no record, or a select above decides nothing. */
+  readonly open: string;
+  /** The template's `value` attribute, for an option a select above chooses by value. */
+  readonly value: string | null;
+  /** The template's attributes, to write an option's start tag with a select's decision. */
+  readonly statics: readonly string[];
+  /** Its own index among the segments, and its matching `CLOSE`'s. */
+  readonly at: number;
+  close: number;
+}
+interface CloseOp {
+  readonly op: typeof CLOSE;
+  readonly k: number;
+  readonly info: TagInfo;
+  /** Whether the template gives the element children (a void one without them has no end tag). */
+  readonly children: boolean;
+}
+
+type Segment = string | RootOp | TextOp | CommentOp | OpenOp | CloseOp;
+
+/** What `a(k)` and `e(k)` need to know about a hole. */
+interface Hole {
+  readonly kind: typeof TEXT | typeof COMMENT | typeof OPEN;
+  /** An element's tag as written, and the namespace it is created in. */
+  readonly tag: string;
+  readonly namespace: string;
+  readonly statics: readonly string[];
+  /** For a text or comment: the element it sits in, which region code reads for its namespace. */
+  readonly parentNamespace: string;
+  readonly parentTag: string;
+  readonly suffix: RootSuffix;
+}
+
+interface CompiledView {
+  readonly segments: readonly Segment[];
+  readonly holes: readonly Hole[];
+}
+
+const NO_STATICS: readonly string[] = Object.freeze([]);
+
+/** Elements written through an `OPEN`/`CLOSE` pair even without a record. */
+function needsOps(tag: string): boolean {
+  return tag === 'option' || tag === 'select' || tag === 'script' || tag === 'style';
+}
+
+/**
+ * The start tag an element with only its template's attributes has: made by a `StringElement`
+ * given those attributes as the template builder gives them (`runtime/src/markup.ts`), so the
+ * view writes what the string document wrote, name case and duplicates included.
+ */
+function staticElement(tag: string, namespace: string, statics: readonly string[]): StringElement {
+  const element = new StringElement(tag, namespace);
+  for (let index = 0; index < statics.length; index += 2) element.setAttribute(statics[index]!, statics[index + 1]!);
+  return element;
+}
+
+function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
+  const records = new Set(template.records);
+  const segments: Segment[] = [];
+  const holes: Hole[] = [];
+  const rootNamespace = namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE;
+  const several = template.roots.length > 1;
+
+  const push = (segment: Segment): void => {
+    // Adjacent constant text is one string.
+    const last = segments.length - 1;
+    if (typeof segment === 'string' && typeof segments[last] === 'string') segments[last] += segment;
+    else segments.push(segment);
+  };
+
+  const visit = (node: TemplateNode, own: 'html' | 'svg', parentNamespace: string, parentTag: string, suffix: RootSuffix): void => {
+    const k = holes.length;
+
+    if (node === null || node === '') {
+      const kind = node === null ? COMMENT : TEXT;
+      holes.push({ kind, tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
+      push({ op: kind, k, suffix });
+      return;
+    }
+
+    if (typeof node === 'string') {
+      // A constant text is a node too: it keeps its hole number, though nothing writes it.
+      holes.push({ kind: TEXT, tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
+      if (suffix !== null) push({ op: ROOT, suffix });
+      push(escapeHtml(node));
+      return;
+    }
+
+    const tag = node[0];
+    const elementSpace = tag === 'svg' ? 'svg' : own;
+    const elementNamespace = elementSpace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE;
+    const statics = node[1] === 0 ? NO_STATICS : node[1];
+    holes.push({ kind: OPEN, tag, namespace: elementNamespace, statics, parentNamespace, parentTag, suffix });
+    if (suffix !== null) push({ op: ROOT, suffix });
+
+    const element = staticElement(tag, elementNamespace, statics);
+    const info = element.tag;
+    const inner = tag === 'foreignObject' ? 'html' : elementSpace;
+    const childCount = node.length - 2;
+    const viaOps = records.has(k) || needsOps(info.tag);
+
+    let open: OpenOp | null = null;
+    if (viaOps) {
+      open = { op: OPEN, k, info, open: element.openTag(false), value: element.getAttribute('value'), statics, at: segments.length, close: -1 };
+      push(open);
+    } else {
+      push(element.openTag(false));
+    }
+
+    for (let index = 2; index < node.length; index++) {
+      visit(node[index] as TemplateNode, inner, elementNamespace, tag, null);
+    }
+
+    if (open !== null) {
+      open.close = segments.length;
+      push({ op: CLOSE, k, info, children: childCount > 0 });
+    } else if (!(info.isVoid && childCount === 0)) {
+      push(`</${info.tag}>`);
+    }
+  };
+
+  template.roots.forEach((root, index) => {
+    visit(root, namespace, rootNamespace, '', several ? `.${index}` : '');
+  });
+  return { segments, holes };
+}
+
+function compiled(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
+  if (namespace === 'svg') return (template.svg ??= compileView(template, 'svg')) as CompiledView;
+  return (template.html ??= compileView(template, 'html')) as CompiledView;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Anchors for region code
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A hole the runtime's region code took as a node: its anchor (the text or comment that was the
+ * template's placeholder) and what region code inserts before it. Region code reads the element
+ * around it for its namespace (`renderNamespace`), so it reports that element's.
+ */
+export class HoleContainer extends StringContainer implements StringRenderableNode {
+  readonly nodeType = 1;
+
+  constructor(
+    readonly namespaceURI: string,
+    readonly localName: string,
+    readonly anchor: StringRenderableNode,
+  ) {
+    super();
+    this.appendChild(anchor);
+  }
+
+  get tagName(): string {
+    return this.localName;
+  }
+
+  get textContent(): string {
+    let text = '';
+    for (let child = this.firstChild; child !== null; child = child.nextSibling) text += child.textContent ?? '';
+    return text;
+  }
+
+  cloneNode(): StringRenderableNode {
+    throw new Error('auwla: a view hole is not cloned');
+  }
+
+  override toString(markers: boolean, initialTexts = false): string {
+    let out = '';
+    for (let child = this.firstChild; child !== null; child = child.nextSibling) {
+      out += child.toString(markers, initialTexts);
+    }
+    return out;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The view
+// ---------------------------------------------------------------------------------------------
+
+/** The value a `<select>` above was given, while its options are written. */
+let selecting: { readonly value: string; matched: boolean } | null = null;
+
+const TAGS = /<[^>]*>/g;
+const ENTITIES = /&(amp|lt|gt|quot);/g;
+const ENTITY_TEXT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' };
+
+/** The text of written HTML: what `textContent` reads from the nodes it would make. */
+function textOfHtml(html: string): string {
+  return html.replace(TAGS, '').replace(ENTITIES, (_entity, name: string) => ENTITY_TEXT[name]!);
+}
+
+export class ViewNode implements StringRenderableNode, ServerView {
+  readonly nodeType = 1;
+  parentNode: StringRenderableNode | null = null;
+  previousSibling: StringRenderableNode | null = null;
+  nextSibling: StringRenderableNode | null = null;
+  readonly firstChild = null;
+  readonly lastChild = null;
+
+  readonly v: unknown[];
+  s: ServerView['s'] = null;
+  private readonly view: CompiledView;
+
+  constructor(
+    template: ViewTemplate,
+    namespace: 'html' | 'svg',
+    /** This clone's creation number, when the render writes numbers. */
+    private readonly id: string | undefined,
+    private readonly note: ((node: Node, id: string) => void) | undefined,
+  ) {
+    this.view = compiled(template, namespace);
+    this.v = new Array(this.view.holes.length);
+  }
+
+  a(k: number): Node {
+    const content = this.v[k];
+    if (content instanceof HoleContainer) return content.anchor as unknown as Node;
+
+    const hole = this.view.holes[k]!;
+    const anchor: StringRenderableNode = hole.kind === TEXT
+      ? new StringText(typeof content === 'string' ? content : '')
+      : new StringComment('');
+    this.v[k] = new HoleContainer(hole.parentNamespace, hole.parentTag, anchor);
+    // A root's number is its anchor's, written where the anchor ends up: after what a region puts
+    // before it, as the browser's own text or comment root is numbered.
+    if (hole.suffix !== null && this.id !== undefined) this.note?.(anchor as unknown as Node, this.id + hole.suffix);
+    return anchor as unknown as Node;
+  }
+
+  e(k: number): Element {
+    let record = this.v[k];
+    if (record === undefined) {
+      const hole = this.view.holes[k]!;
+      record = staticElement(hole.tag, hole.namespace, hole.statics);
+      this.v[k] = record;
+    }
+    return record as Element;
+  }
+
+  get textContent(): string {
+    return this.textOf(0, this.view.segments.length);
+  }
+
+  get ownerDocument(): unknown {
+    return stringNodeFactory();
+  }
+
+  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
+  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  remove(): void { this.parentNode?.removeChild(this); }
+
+  cloneNode(): StringRenderableNode {
+    throw new Error('auwla: a view is not cloned');
+  }
+
+  /**
+   * Numbers are written only while the session writes them (`writeCreations`), as each node's
+   * were: a single root as `<!--[id-->`, several as `<!--[id.0-->`, `<!--[id.1-->`.
+   */
+  toString(markers: boolean, initialTexts = false): string {
+    const id = writingCreations() ? this.id : undefined;
+    return this.write(markers, initialTexts, id, 0, this.view.segments.length);
+  }
+
+  /** Set by `open` when it wrote the element's children too, so the loop goes on at its `CLOSE`. */
+  private wroteChildren = false;
+
+  private write(markers: boolean, initial: boolean, id: string | undefined, from: number, to: number): string {
+    const segments = this.view.segments;
+    let out = '';
+    for (let index = from; index < to; index++) {
+      const segment = segments[index]!;
+      if (typeof segment === 'string') {
+        out += segment;
+        continue;
+      }
+      switch (segment.op) {
+        case ROOT:
+          if (id !== undefined) out += `<!--[${id}${segment.suffix}-->`;
+          break;
+        case TEXT:
+          out += this.text(segment, markers, initial, id);
+          break;
+        case COMMENT:
+          out += this.comment(segment, markers, initial, id);
+          break;
+        case OPEN:
+          out += this.open(segment, markers, initial, id);
+          // An element whose record replaced its children, a raw text element, or a select choosing
+          // its option was written with its children.
+          if (this.wroteChildren) {
+            this.wroteChildren = false;
+            index = segment.close - 1;
+          }
+          break;
+        case CLOSE:
+          out += this.close(segment, markers, initial);
+          break;
+      }
+    }
+    return out;
+  }
+
+  private text(segment: TextOp, markers: boolean, initial: boolean, id: string | undefined): string {
+    const content = this.v[segment.k];
+    if (content instanceof HoleContainer) return content.toString(markers, initial);
+    const value = (content ?? '') as string;
+    if (segment.suffix !== null && id !== undefined) {
+      return value === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + escapeHtml(value);
+    }
+    return initial && value === '' ? '<!--aw:empty-->' : escapeHtml(value);
+  }
+
+  private comment(segment: CommentOp, markers: boolean, initial: boolean, id: string | undefined): string {
+    const content = this.v[segment.k];
+    if (content instanceof HoleContainer) return content.toString(markers, initial);
+    const html = markers ? '<!---->' : '';
+    if (segment.suffix !== null && id !== undefined) {
+      return html === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + html;
+    }
+    return html;
+  }
+
+  private record(k: number): StringElement | undefined {
+    return this.v[k] as StringElement | undefined;
+  }
+
+  private open(segment: OpenOp, markers: boolean, initial: boolean, id: string | undefined): string {
+    const record = this.record(segment.k);
+    const tag = segment.info.tag;
+    const selected = tag === 'option' && selecting !== null ? this.chooseOption(segment, record) : undefined;
+
+    let out: string;
+    if (record !== undefined) out = record.openTag(markers, selected);
+    else if (selected === undefined) out = segment.open;
+    else out = staticElement(tag, HTML_NAMESPACE, segment.statics).openTag(markers, selected);
+
+    const withChildren = (body: string): string => {
+      this.wroteChildren = true;
+      return out + body;
+    };
+
+    if (record?.innerHTML !== undefined) return withChildren(record.innerHTML);
+    if (record?.childrenReplaced === true) {
+      let body = '';
+      for (let child = record.firstChild; child !== null; child = child.nextSibling) body += child.toString(markers, initial);
+      return withChildren(body);
+    }
+    if (tag === 'script' || tag === 'style') {
+      return withChildren(rawText(tag, this.textOf(segment.at + 1, segment.close)));
+    }
+
+    // A select given a value chooses its first matching option, wherever the options come from:
+    // the template, a list, a region.
+    const value = tag === 'select' ? record?.selectedValue : undefined;
+    if (value !== undefined) {
+      const saved = selecting;
+      selecting = { value, matched: false };
+      const body = this.write(markers, initial, id, segment.at + 1, segment.close);
+      selecting = saved;
+      return withChildren(body);
+    }
+    return out;
+  }
+
+  private close(segment: CloseOp, markers: boolean, initial: boolean): string {
+    const record = this.record(segment.k);
+    // What the program appended after the template's children (a form's hidden fields).
+    let extra = '';
+    if (record !== undefined && record.innerHTML === undefined && !record.childrenReplaced) {
+      for (let child = record.firstChild; child !== null; child = child.nextSibling) extra += child.toString(markers, initial);
+    }
+    const children = segment.children || record?.firstChild != null;
+    if (segment.info.isVoid && !children) return extra;
+    return extra + `</${segment.info.tag}>`;
+  }
+
+  /** As the string document chose: the first option whose value matches the select's. */
+  private chooseOption(segment: OpenOp, record: StringElement | undefined): boolean {
+    const choice = selecting!;
+    const value = (record !== undefined ? record.getAttribute('value') : segment.value)
+      ?? this.textOf(segment.at + 1, segment.close).replace(/[\t\n\f\r ]+/g, ' ').trim();
+    const selected = !choice.matched && value === choice.value;
+    choice.matched ||= selected;
+    return selected;
+  }
+
+  /** The text of segments `[from, to)`, as `textContent` reads the nodes they stand for. */
+  private textOf(from: number, to: number): string {
+    const segments = this.view.segments;
+    let text = '';
+    for (let index = from; index < to; index++) {
+      const segment = segments[index]!;
+      if (typeof segment === 'string') {
+        text += textOfHtml(segment);
+        continue;
+      }
+      if (segment.op === TEXT || segment.op === COMMENT) {
+        const content = this.v[segment.k];
+        if (content instanceof HoleContainer) text += content.textContent;
+        else if (segment.op === TEXT) text += (content ?? '') as string;
+      } else if (segment.op === OPEN) {
+        const record = this.record(segment.k);
+        if (record?.innerHTML !== undefined) {
+          text += textOfHtml(record.innerHTML);
+          index = segment.close;
+        } else if (record?.childrenReplaced === true) {
+          text += record.textContent;
+          index = segment.close;
+        }
+      }
+    }
+    return text;
+  }
+}
+
+/** A render's document: the string document's anchors, and views for the server program's templates. */
+class ServerDocument extends StringDocument implements ViewDocument {
+  cloneView(
+    template: ViewTemplate,
+    namespace: 'html' | 'svg',
+    id: string | undefined,
+    note: ((node: Node, id: string) => void) | undefined,
+  ): ServerView {
+    return new ViewNode(template, namespace, id, note);
+  }
+}
+
+/** One string tier shared by result and stream rendering. */
+export function stringTier() {
+  const document = new ServerDocument();
+  return { mode: 'server-string' as const, document,
+    configureInitialBindings: () => document.useInitialBindings() };
+}
