@@ -8,7 +8,7 @@
  * It takes minutes, so it runs with the cases on GitHub Actions (`compiler.yml`). `CASES=core,refs`
  * runs some case files only.
  */
-import { expect, it, mock } from 'bun:test';
+import { expect, it, jest, mock } from 'bun:test';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -97,14 +97,26 @@ collected.forEach(({ file, name, testCase }, index) => {
   const title = `${file}: ${name}`;
   if (BUILDS_DIFFER.has(title)) return;
   it(title, async () => {
-    let browser: string[];
+    // A render writes its HTML before any timer can fire. A timer a case sets
+    // (`setInterval(…)` at a component's setup) would keep firing after it,
+    // running that app's code for the rest of the process: each boundary of
+    // that code checks the data foreign code can touch, for every app, and
+    // reports an edit a later file's test expects nobody to see
+    // (`features/stale`). So the timers are fake, and cleared after the case.
+    jest.useFakeTimers();
     try {
-      browser = await serverHtml(`${run}/${index}`, 'client', testCase);
-    } catch {
-      // The browser's build does not render on a server (a lazy route read before it loads):
-      // there is no string document HTML to compare with.
-      return;
+      let browser: string[];
+      try {
+        browser = await serverHtml(`${run}/${index}`, 'client', testCase);
+      } catch {
+        // The browser's build does not render on a server (a lazy route read before it loads):
+        // there is no string document HTML to compare with.
+        return;
+      }
+      expect(await serverHtml(`${run}/${index}`, 'server', testCase)).toEqual(browser);
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
     }
-    expect(await serverHtml(`${run}/${index}`, 'server', testCase)).toEqual(browser);
   });
 });

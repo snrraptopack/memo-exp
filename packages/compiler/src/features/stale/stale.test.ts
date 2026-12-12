@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resetScheduler, setScheduler, type MountedApplication } from '@auwla/runtime/testing';
+import { waitFor } from '../../../../../test-support/helpers';
 import { compileModules } from '../../pipeline';
 
 const OPTIONS = { entries: ['./App.tsx'], staleChecks: true, runtimePath: '@auwla/runtime/testing' } as const;
@@ -85,7 +86,10 @@ async function mountApp(app: string): Promise<HTMLElement> {
   return host;
 }
 
-/** Past the check after a commit, and the second look that confirms it. */
+/**
+ * Past the check after a commit, and the second look that confirms it. For a case that reports
+ * nothing; one that reports waits for its warning, as timers run late on a busy machine.
+ */
 function checksDone(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 1500));
 }
@@ -131,9 +135,8 @@ it('reports a derived value an unseen edit left out of date', async () => {
 
   host.querySelector('button')!.click();
   expect(host.querySelector('p')!.textContent).toBe('2');
-  await checksDone();
-
-  expect(warnings).toHaveLength(1);
+  // The check runs 300 ms after the commit and confirms 1 s later; timers run late on a busy machine.
+  await waitFor(() => expect(warnings).toHaveLength(1), 4_000);
   expect(warnings[0]).toStartWith('auwla: warning: `open` in App is out of date: it holds 2 items, but computing it again gives 1 item (./App.tsx)\n');
   expect(warnings[0]).toContain('\nWhy: Nothing it reads (`rows`) reported a change');
   expect(warnings[0]).toContain('\nFix: Make the edit in compiled code');

@@ -73,19 +73,22 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
   - Checks: server 427, compiler delivery and features 1,782 (with the views gate), root 162,
     runtime 285, stress-lab 175, jsx-plus style scopes 33, Vite built and server-page files run
     one by one, the throughput and HTTP bench gates.
-- Failures that predate this slice and are not from rendering, to fix next:
-  - `vite/tests/base-path-built` sets the router's base path, a module global
-    (`setApplicationBasePath`), and every built app loaded after it in the same process renders
-    "outside router basePath '/app'"; run alone, each passes.
-  - `base-path-built` and `reload-data-built` serve with `Bun.serve` without `websocket`, so
-    `/_aw/live` answers 405 or 500. `live-streaming` (it needs `AUWLA_CHROME_PATH` here) expects
-    live reads multiplexed over HTTP, which now go over the WebSocket. Its notes app lacked the
-    `@auwla/server/ws-bun` alias; added.
-  - The CLI's `vercel-node` test loads a Node bundle under Bun, which `crossws`' Node adapter
-    refuses; `vercel-bun` times out here.
-  - `bench/ssr/http.ts` "feed cancellation": the render completes after the reader cancels
-    (`aborted` expected), on this branch's base too.
-  - `features/stale` waits a fixed 1.5 s for its check, which a loaded run can exceed.
+- Failures found by slice 4's checks that predate it, now fixed:
+  - The router's base path is a module global, so a built app loaded after
+    `vite/tests/base-path-built` in one process rendered "outside router basePath '/app'". A
+    runtime given a base keeps it (`noteOwnBasePath`, `router/src/own-routes.ts`). A server's
+    renders are given their application's base, and a server page renders at `/`.
+  - A live WebSocket below a base path or behind a proxy answered 405: the request derived for
+    the base lost the handshake's mark (`carrySocketUpgrade` carries every mark). The built tests
+    serve with `websocket`. `live-streaming` watches the live socket's frames instead of HTTP.
+  - The CLI's Vercel tests run each built Function on its runtime: `vercel-node` under Node, which
+    `crossws`' Node adapter needs, `vercel-bun` under Bun.
+  - `bench/ssr/http.ts`: since N1 a resolve-mode answer waits for the render, so cancellation and
+    disconnect stream, and a passed deadline answers 500.
+  - `features/stale` failed after the views gate in one process: a case's `setInterval` kept firing
+    after its render, and each run of that app's code checked the data foreign code can touch, so
+    it saw the edit the stale test expects nobody to see. The gate renders on fake timers, cleared
+    after each case.
 
 ## Known, for later slices
 
