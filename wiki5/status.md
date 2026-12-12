@@ -189,7 +189,21 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     Checks: server 442, runtime 289, router 193, compiler delivery 1,029, root 162.
   - Found on the way, by the linear-growth test failing in every full compiler run: two
     classification queries grew with the square of the module (`139f5bc8`).
-  - Still over anchors: a native form's hidden fields.
+  - Slice 7, first step: an element record is the server's own (`ViewElement`,
+    `element-record.ts`), not a string document element. The browser's setters still write it
+    through the Element API it answers; it holds only what replaces its template's children and what
+    a program appends after them. A native form's hidden fields are records too, made by the server
+    program's document (`ServerDocument.createElement`) and appended to the form's. Escaping, tag
+    names and the listener count moved with it; the string document imports them. A view test
+    renders a form given a server function both ways, and a second action taking the first one's
+    fields back. Checks: server 443 (view tests 22), compiler delivery 1,029, root 162,
+    stress-lab 5, Vite server pages, progressive pages, live SSR built, native host, Cloudflare
+    host, base path built.
+  - What the server still creates as string document nodes, found by making the server's document
+    record every node creation across the server, delivery, root, stress-lab and Vite built suites:
+    in server programs, only those hidden fields (records now). Every other one came from a test's
+    browser program, the oracle. No compiler case's server program asks a view for an anchor
+    (`a(k)`, 0 of 4,160 programs).
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session
@@ -210,9 +224,11 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 ## Known, for later slices
 
 - Event-only elements get records; a record only for elements whose HTML a site changes.
-- Records are `StringElement`s, and a form's hidden fields are appended to its record as
-  elements: element semantics move to runtime helpers before the string DOM goes (design, item 5).
+- The compiled writers (design item 2) and stateless rows as values (item 3) are the steps left
+  for the bench target; see where the table's time goes, above.
 
 ## Next
 
-Slice 5.
+Slice 7: the oracle goes (the views gate becomes "plain is marked without its comments", which
+holds for all 1,012 cases, with the delivered cases' adoption check), then anchors, the numbering
+proxy and the string document.

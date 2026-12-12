@@ -36,6 +36,8 @@ import {
   serverCreations,
   setAttributeValue,
   setClassAttribute,
+  setFormAction,
+  registerNativeFormAction,
   type ServerView,
   type TemplateNode,
 } from '@auwla/runtime/server';
@@ -54,10 +56,17 @@ interface Written {
  * `withoutViews`: on a string document that renders no views, where the runtime's own programs
  * take their browser side, as a browser's would.
  */
-function render(markers: boolean, build: () => StringRenderableNode | StringRenderableNode[], initial = false, withoutViews = false): Written {
+function render(
+  markers: boolean,
+  build: () => StringRenderableNode | StringRenderableNode[],
+  initial = false,
+  withoutViews = false,
+  serverProgram = false,
+): Written {
   const ids = new WeakMap<object, string>();
-  // The oracle clones templates on the string document, as a browser's build does there.
-  const tier = withBrowserPrograms(() => stringTier());
+  // The oracle clones templates on the string document, as a browser's build does there. A server
+  // program's document makes records for the elements it creates itself.
+  const tier = serverProgram ? stringTier() : withBrowserPrograms(() => stringTier());
   const document = withoutViews ? new StringDocument() : tier.document;
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-${markers}`, {
@@ -166,7 +175,7 @@ function both(test: Case, markers: boolean, initial = false): [string, string] {
     const made = cloneView(template, test.namespace);
     test.view?.(made);
     return made as unknown as StringRenderableNode;
-  }, initial).html;
+  }, initial, false, true).html;
   return [view, dom];
 }
 
@@ -747,5 +756,39 @@ describe('server views', () => {
         (view.e(4) as HTMLTextAreaElement).value = 'a < b';
       },
     });
+  });
+
+  it("write a native form's hidden fields after its template's children, and take them back", () => {
+    // Since 2026-12-12 the fields are records (`element-record.ts`) the server program's document
+    // makes, appended to the form's record; before, string document elements.
+    const action = registerNativeFormAction(() => {}, { path: '/_fn/notes/save', instance: 2 });
+    const other = registerNativeFormAction(() => {}, { path: '/_fn/notes/remove' });
+    expectSame({
+      roots: [['form', ['method', 'get'], ['button', 0, 'Save']]],
+      records: [0],
+      dom: (clone) => setFormAction(clone as Element, action),
+      view: (view) => setFormAction(view.e(0), action),
+    });
+    // A second action takes the first one's fields back and appends its own.
+    expectSame({
+      roots: [['form', 0, ['button', 0, 'Remove']]],
+      records: [0],
+      dom: (clone) => {
+        setFormAction(clone as Element, action);
+        setFormAction(clone as Element, other);
+      },
+      view: (view) => {
+        setFormAction(view.e(0), action);
+        setFormAction(view.e(0), other);
+      },
+    });
+    const [html] = both({
+      roots: [['form', 0, ['button', 0, 'Save']]],
+      records: [0],
+      view: (view) => setFormAction(view.e(0), action),
+    }, false);
+    expect(html).toBe('<form action method="post"><button>Save</button>'
+      + '<input type="hidden" data-aw-form-field name="__aw_form_action" value="/_fn/notes/save">'
+      + '<input type="hidden" data-aw-form-field name="__aw_form_instance" value="2"></form>');
   });
 });

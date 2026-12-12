@@ -4,21 +4,20 @@
  * A server program clones a view where the browser's program clones a template
  * (`runtime/src/view.ts`). The view holds only what can change: one hole per node of the template,
  * in document order. A text site's hole holds its text, an element with dynamic sites holds a record
- * that the browser's own setters write (a `StringElement` with no children of its own), and a hole
- * the runtime's region code needs as a node holds a container with that node as its anchor. Every
- * other node is a constant string, written once per namespace when the template is first used.
+ * that the browser's own setters write (`element-record.ts`), and a hole the runtime's region code
+ * needs as a node holds a container with that node as its anchor. Every other node is a constant
+ * string, written once per namespace when the template is first used.
  *
- * Writing a view prints exactly what the string document printed for the template's nodes: the
- * same start tags (made by a `StringElement`), the same text escaping and empty-text addresses, and
- * the same creation numbers (`runtime/src/adoption.ts`), so a browser adopts it unchanged.
+ * Writing a view prints what a browser's clone of the template holds: the same start tags, the same
+ * text escaping and empty-text addresses, and the same creation numbers (`runtime/src/adoption.ts`),
+ * so a browser adopts it unchanged.
  */
 import type { PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
+import { escapeHtml, rawText, ViewElement, type TagInfo } from './element-record';
 import {
-  escapeHtml,
   numbered,
-  rawText,
   StringComment,
   StringContainer,
   StringDocument,
@@ -27,7 +26,6 @@ import {
   stringNodeFactory,
   writingCreations,
   type StringRenderableNode,
-  type TagInfo,
 } from './string-document';
 import type { StreamNode } from './stream-regions';
 
@@ -111,12 +109,12 @@ function needsOps(tag: string): boolean {
 }
 
 /**
- * The start tag an element with only its template's attributes has: made by a `StringElement`
- * given those attributes as the template builder gives them (`runtime/src/markup.ts`), so the
- * view writes what the string document wrote, name case and duplicates included.
+ * An element with only its template's attributes: a record (`element-record.ts`) given them as the
+ * template builder gives them (`runtime/src/markup.ts`), so its start tag is what a browser's clone
+ * of the template holds, name case and duplicates included.
  */
-function staticElement(tag: string, namespace: string, statics: readonly string[]): StringElement {
-  const element = new StringElement(tag, namespace);
+function staticElement(tag: string, namespace: string, statics: readonly string[]): ViewElement {
+  const element = new ViewElement(tag, namespace);
   for (let index = 0; index < statics.length; index += 2) element.setAttribute(statics[index]!, statics[index + 1]!);
   return element;
 }
@@ -434,7 +432,7 @@ export class ViewPrepared implements StringRenderableNode, StreamNode {
 function elementsOf(node: StringRenderableNode, into: Element[]): void {
   if (node instanceof ViewNode) into.push(...node.elements());
   else if (node instanceof ViewPrepared) node.elements(into);
-  else if (node instanceof StringElement) into.push(node as unknown as Element);
+  else if (node instanceof StringElement || node instanceof ViewElement) into.push(node as unknown as Element);
 }
 
 /** A creation's number in front of what it prints, as `numbered` writes a node's. */
@@ -726,8 +724,8 @@ export class ViewNode implements StringRenderableNode, ServerView {
     return html;
   }
 
-  private record(k: number): StringElement | undefined {
-    return this.v[k] as StringElement | undefined;
+  private record(k: number): ViewElement | undefined {
+    return this.v[k] as ViewElement | undefined;
   }
 
   private open(segment: OpenOp, markers: boolean, initial: boolean, id: string | undefined): string {
@@ -746,11 +744,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
     };
 
     if (record?.innerHTML !== undefined) return withChildren(record.innerHTML);
-    if (record?.childrenReplaced === true) {
-      let body = '';
-      for (let child = record.firstChild; child !== null; child = child.nextSibling) body += child.toString(markers, initial);
-      return withChildren(body);
-    }
+    if (record?.childrenReplaced === true) return withChildren(record.childrenHtml(markers, initial));
     if (tag === 'script' || tag === 'style') {
       return withChildren(rawText(tag, this.textOf(segment.at + 1, segment.close)));
     }
@@ -771,17 +765,16 @@ export class ViewNode implements StringRenderableNode, ServerView {
   private close(segment: CloseOp, markers: boolean, initial: boolean): string {
     const record = this.record(segment.k);
     // What the program appended after the template's children (a form's hidden fields).
-    let extra = '';
-    if (record !== undefined && record.innerHTML === undefined && !record.childrenReplaced) {
-      for (let child = record.firstChild; child !== null; child = child.nextSibling) extra += child.toString(markers, initial);
-    }
-    const children = segment.children || record?.firstChild != null;
+    const extra = record !== undefined && record.innerHTML === undefined && !record.childrenReplaced
+      ? record.childrenHtml(markers, initial)
+      : '';
+    const children = segment.children || record?.hasChildren === true;
     if (segment.info.isVoid && !children) return extra;
     return extra + `</${segment.info.tag}>`;
   }
 
   /** As the string document chose: the first option whose value matches the select's. */
-  private chooseOption(segment: OpenOp, record: StringElement | undefined): boolean {
+  private chooseOption(segment: OpenOp, record: ViewElement | undefined): boolean {
     const choice = selecting!;
     const value = (record !== undefined ? record.getAttribute('value') : segment.value)
       ?? this.textOf(segment.at + 1, segment.close).replace(/[\t\n\f\r ]+/g, ' ').trim();
@@ -830,7 +823,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
 class ViewTag {
   readonly nodeType = 1;
 
-  constructor(private readonly element: StringElement, readonly textContent: string) {}
+  constructor(private readonly element: ViewElement, readonly textContent: string) {}
 
   get tagName(): string {
     return this.element.tagName;
@@ -938,6 +931,21 @@ class ServerDocument extends StringDocument implements ViewDocument {
 
   preparedRange(label: string, openId: string | undefined, closeId: string | undefined): PreparedRange {
     return new ViewPrepared(label, openId, closeId).range();
+  }
+
+  /**
+   * An element a server program makes itself, which no template gives: a native form's hidden
+   * fields (`runtime/src/server-form-action.ts`), appended to the form's record. A browser's program
+   * rendered here for a test to compare with makes the string document's own.
+   */
+  override createElement(tagName: string): Element {
+    return this.rendersBrowserPrograms ? super.createElement(tagName) : new ViewElement(tagName) as unknown as Element;
+  }
+
+  override createElementNS(namespaceURI: string, qualifiedName: string): Element {
+    return this.rendersBrowserPrograms
+      ? super.createElementNS(namespaceURI, qualifiedName)
+      : new ViewElement(qualifiedName, namespaceURI) as unknown as Element;
   }
 }
 

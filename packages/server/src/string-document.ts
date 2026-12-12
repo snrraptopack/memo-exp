@@ -7,39 +7,18 @@
 
 import type { DocumentLike } from '@auwla/runtime';
 import { awaitsSubmitListener, noteSubmitListener } from './submit-guard';
+import {
+  assertAttributeName,
+  escapeAttribute,
+  escapeHtml,
+  noteEventListener,
+  rawText,
+  tagInfo,
+  validAttributeName,
+  type TagInfo,
+} from './element-record';
 
-const TEXT_ESCAPE = /[&<>]/;
-const ATTRIBUTE_ESCAPE = /[&"<>]/;
-
-// Most text and attribute values need no escaping; test once before paying
-// for replacement passes.
-export function escapeHtml(text: string): string {
-  if (!TEXT_ESCAPE.test(text)) return text;
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-export function escapeAttribute(value: string): string {
-  if (!ATTRIBUTE_ESCAPE.test(value)) return value;
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-/**
- * `<script>` and `<style>` hold raw text that ends only at their own end tag,
- * so entity escaping would corrupt them. Neutralize a forged end tag (and a
- * script `<!--`) with the language's own escape for `<`.
- */
-export function rawText(tag: string, text: string): string {
-  return tag === 'style'
-    ? text.replace(/<(\/style)/gi, '\\3C $1')
-    : text.replace(/<(\/script|!--)/gi, '\\u003C$1');
-}
+export { escapeAttribute, escapeHtml, rawText, tagInfo, type TagInfo };
 
 function optionValue(option: StringElement): string {
   return option.getAttribute('value') ??
@@ -47,62 +26,6 @@ function optionValue(option: StringElement): string {
 }
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-const INVALID_ATTRIBUTE_NAME = /[\0-\x20\x7F"'`/<> =]/u;
-const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
-
-export interface TagInfo {
-  readonly tag: string;
-  readonly isVoid: boolean;
-}
-
-// Tag vocabularies are small; validate and normalize each name once.
-const TAG_INFO = new Map<string, TagInfo>();
-const FOREIGN_TAG_INFO = new Map<string, TagInfo>();
-
-/**
- * An element's name as HTML writes it. An HTML element's is lowercase. Any other namespace's (SVG,
- * MathML) keeps its case, as a browser's serializer writes it (`foreignObject`, `linearGradient`):
- * an HTML parser adjusts the known SVG names back, but a page is not always read by one.
- */
-export function tagInfo(name: string, namespaceURI: string = HTML_NAMESPACE): TagInfo {
-  const foreign = namespaceURI !== HTML_NAMESPACE;
-  const known = foreign ? FOREIGN_TAG_INFO : TAG_INFO;
-  let info = known.get(name);
-  if (info === undefined) {
-    if (name.length === 0 || INVALID_ELEMENT_NAME.test(name)) {
-      throw new DOMException(`Invalid element name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
-    }
-    const tag = foreign ? name : name.toLowerCase();
-    // Void elements are HTML's: a foreign element always has an end tag.
-    info = { tag, isVoid: !foreign && VOID_TAGS.has(tag) };
-    known.set(name, info);
-  }
-  return info;
-}
-
-function assertAttributeName(name: string): string {
-  if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) {
-    throw new DOMException(`Invalid attribute name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
-  }
-  return name;
-}
-
-const VOID_TAGS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
 
 export interface StringRenderableNode {
   nodeType: number;
@@ -323,12 +246,6 @@ export class StringText implements StringRenderableNode {
 }
 
 /**
- * How many listeners have been added, in this process. A listener does nothing on a server, but one
- * existing means the page needs a browser program, which the compiler asks when it builds a page.
- */
-let eventListeners = 0;
-
-/**
  * Creation numbers of the nodes being written (`runtime/src/adoption.ts`): `<!--[N-->` goes before
  * creation N, so a browser can take that node for it. A node HTML cannot hold, such as an empty
  * text, is written `<!--[N/-->`, and the browser makes it again.
@@ -356,9 +273,6 @@ export function numbered(node: object, html: string): string {
   const id = creationIds?.get(node);
   if (id === undefined) return html;
   return html === '' ? `<!--[${id}/-->` : `<!--[${id}-->${html}`;
-}
-export function noteEventListeners(): number {
-  return eventListeners;
 }
 
 export class StringElement extends StringContainer implements StringRenderableNode {
@@ -430,17 +344,17 @@ export class StringElement extends StringContainer implements StringRenderableNo
   }
 
   getAttribute(name: string): string | null {
-    if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) return null;
+    if (!validAttributeName(name)) return null;
     return this.ownAttributes?.get(this.isHtml ? name.toLowerCase() : name) ?? null;
   }
 
   removeAttribute(name: string): void {
-    if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) return;
+    if (!validAttributeName(name)) return;
     this.ownAttributes?.delete(this.isHtml ? name.toLowerCase() : name);
   }
 
   hasAttribute(name: string): boolean {
-    if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) return false;
+    if (!validAttributeName(name)) return false;
     return this.ownAttributes?.has(this.isHtml ? name.toLowerCase() : name) ?? false;
   }
 
@@ -488,7 +402,7 @@ export class StringElement extends StringContainer implements StringRenderableNo
   }
 
   addEventListener(type?: string): void {
-    eventListeners++;
+    noteEventListener();
     if (type === 'submit') noteSubmitListener(this);
   }
   removeEventListener(): void {}
