@@ -66,8 +66,9 @@ export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
 export type { TemplateNode } from './markup';
-export { cloneView, createViewTemplate, viewFuse, viewSlot } from './view';
+export { cloneView, createViewTemplate, viewCond, viewFuse, viewSlot } from './view';
 export { ViewRegion } from './view-region';
+export { ViewCond } from './view-cond';
 export type { ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,

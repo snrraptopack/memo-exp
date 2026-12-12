@@ -106,8 +106,24 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     server pages 23, stress-lab SSR 5, jsx-plus style scopes 33, the bench gates. One full server
     run failed `live-refresh` "two people never share a check" once; it passed alone and in two
     full runs after.
-  - Still over anchors: conditionals, `Group` and sources, route outlets, fused text holding
-    objects, content regions. Next: those, then the writer (the row's record is a `StringElement`).
+  - Then: a view carries the numbering it was cloned under (`ServerView.c`), so its sites reserve
+    without looking up the active environment again; an unnumbered render reserves nothing; an
+    unnumbered region mounts without a closure; empty end texts and region labels are constants.
+  - Then: conditionals are records too (`ViewCond`, `runtime/src/view-cond.ts`), `Group` and
+    sources with them: the branch's nodes between the two comments, which take their creation
+    numbers as the browser's do. A view test compares it with `createCondRegion` through an update
+    in place, a swap and a disposal, numbered and not. Checks: views gate and features 1,783,
+    server 434, runtime 287, root 162, Vite built and server pages 23, the bench gate.
+  - Found on the way: a trace's `startTime` was `performance.timeOrigin + performance.now()`,
+    which drifts from `Date.now()` as a process runs; a full server run here failed its bound. It
+    is the wall clock at the end less the duration now, tested with a drifted monotonic clock.
+  - Still over anchors: route outlets, fused text holding objects, content regions.
+  - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
+    view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
+    segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it
+    too), disposal 7%. Against the hand-written writer timed beside it the table is about 6× slower
+    (0.47 ms and 2.8 ms under today's load). Reaching the target needs design items 2 and 5:
+    compiled writers for views, and element records that are not `StringElement`s.
 
 ## Known, for later slices
 

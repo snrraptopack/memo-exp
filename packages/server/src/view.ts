@@ -13,7 +13,8 @@
  * the same creation numbers (`runtime/src/adoption.ts`), so a browser adopts it unchanged.
  */
 import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
-import { ViewRegion } from '@auwla/runtime';
+import type { Creations } from '@auwla/runtime/server';
+import { ViewCond, ViewRegion } from '@auwla/runtime';
 import {
   escapeHtml,
   rawText,
@@ -256,7 +257,7 @@ export class HoleContainer extends StringContainer implements StringRenderableNo
  * or a page shows, or each row with its own end text.
  */
 function regionContent(region: ViewRegion, markers: boolean, initial: boolean): string {
-  let out = markers && region.label !== null ? `<!--${region.label}-->` : '';
+  let out = markers && region.label !== null ? LABELS[region.label] ?? `<!--${region.label}-->` : '';
   const nodes = region.nodes;
   if (nodes !== null) {
     for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
@@ -268,9 +269,42 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   return out;
 }
 
+/** A region's opening comments, written once rather than for each row. */
+const LABELS: Readonly<Record<string, string>> = {
+  'aw:value': '<!--aw:value-->',
+  'aw:list': '<!--aw:list-->',
+  'aw:page': '<!--aw:page-->',
+};
+
 /** A region's end text, as its anchor printed: an empty one marks itself among initial bindings. */
 function endText(text: string, initial: boolean): string {
-  return initial && text === '' ? '<!--aw:empty-->' : escapeHtml(text);
+  // Every row's is empty.
+  if (text === '') return initial ? '<!--aw:empty-->' : '';
+  return escapeHtml(text);
+}
+
+/**
+ * What a conditional prints (`runtime/src/view-cond.ts`): its comments, written with markers, and
+ * the branch it shows between them; nothing once disposed, as the browser's removes its comments.
+ */
+function condHtml(cond: ViewCond, markers: boolean, initial: boolean, numbered: boolean): string {
+  if (cond.removed) return '';
+  // As a comment node prints its data, none that could end the comment early.
+  const label = cond.label;
+  const open = markers && !label.includes('-->') && !label.endsWith('-') ? `<!--${label}-->` : '';
+  let out = numbered ? mark(cond.openId, open) : open;
+  const nodes = cond.nodes;
+  if (nodes !== null) {
+    for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
+  }
+  const close = markers ? '<!--/aw-->' : '';
+  return out + (numbered ? mark(cond.closeId, close) : close);
+}
+
+/** A creation's number in front of what it prints, as `numbered` writes a node's. */
+function mark(id: string | undefined, html: string): string {
+  if (id === undefined) return html;
+  return html === '' ? `<!--[${id}/-->` : `<!--[${id}-->${html}`;
 }
 
 /** The text a region holds, as `textContent` reads the nodes a browser's slot would hold. */
@@ -325,7 +359,8 @@ export class ViewNode implements StringRenderableNode, ServerView {
     namespace: 'html' | 'svg',
     /** This clone's creation number, when the render writes numbers. */
     private readonly id: string | undefined,
-    private readonly note: ((node: Node, id: string) => void) | undefined,
+    /** The numbering it was cloned under (`ServerView.c`). */
+    readonly c: Creations | undefined,
   ) {
     this.view = compiled(template, namespace);
     this.v = new Array(this.view.holes.length);
@@ -342,7 +377,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
     this.v[k] = new HoleContainer(hole.parentNamespace, hole.parentTag, anchor);
     // A root's number is its anchor's, written where the anchor ends up: after what a region puts
     // before it, as the browser's own text or comment root is numbered.
-    if (hole.suffix !== null && this.id !== undefined) this.note?.(anchor as unknown as Node, this.id + hole.suffix);
+    if (hole.suffix !== null && this.id !== undefined) this.c?.note?.(anchor as unknown as Node, this.id + hole.suffix);
     return anchor as unknown as Node;
   }
 
@@ -354,8 +389,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
     else this.v[k] = text;
   }
 
-  n(k: number): 'html' | 'svg' {
+  n(k: number, inherited?: 'html' | 'svg'): 'html' | 'svg' {
     const hole = this.view.holes[k]!;
+    // A root's parent in the browser is a fragment, which takes the namespace it inherits.
+    if (hole.suffix !== null && inherited !== undefined) return inherited;
     return hole.parentNamespace === SVG_NAMESPACE && hole.parentTag !== 'foreignObject' ? 'svg' : 'html';
   }
 
@@ -415,6 +452,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
       const content = this.v[k];
       if (content instanceof ViewRegion) {
         regionParts(content, into);
+        continue;
+      }
+      if (content instanceof ViewCond) {
+        for (const node of content.nodes ?? []) into.push(node as unknown as StreamNode);
         continue;
       }
       if (!(content instanceof StringContainer)) continue;
@@ -516,6 +557,8 @@ export class ViewNode implements StringRenderableNode, ServerView {
   private comment(segment: CommentOp, markers: boolean, initial: boolean, id: string | undefined): string {
     const content = this.v[segment.k];
     if (content instanceof HoleContainer) return content.toString(markers, initial);
+    // A conditional took the placeholder's place, as the browser's removes it.
+    if (content instanceof ViewCond) return condHtml(content, markers, initial, id !== undefined);
     const html = markers ? '<!---->' : '';
     if (segment.suffix !== null && id !== undefined) {
       return html === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + html;
@@ -601,6 +644,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
         const content = this.v[segment.k];
         if (content instanceof HoleContainer) text += content.textContent;
         else if (content instanceof ViewRegion) text += regionText(content);
+        else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';
         else if (segment.op === TEXT) text += (content ?? '') as string;
       } else if (segment.op === OPEN) {
         const record = this.record(segment.k);
@@ -689,9 +733,9 @@ class ServerDocument extends StringDocument implements ViewDocument {
     template: ViewTemplate,
     namespace: 'html' | 'svg',
     id: string | undefined,
-    note: ((node: Node, id: string) => void) | undefined,
+    creations: Creations | undefined,
   ): ServerView {
-    return new ViewNode(template, namespace, id, note);
+    return new ViewNode(template, namespace, id, creations);
   }
 }
 

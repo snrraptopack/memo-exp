@@ -13,12 +13,15 @@
  * first-to-last. A text site's hole holds its text; an element with dynamic sites holds a record the
  * browser's own setters write; a hole the runtime's region code needs as a node gives it an anchor.
  */
+import type { Creations } from './adoption';
 import type { CreationScope } from './creation-scope';
-import { reserveCreationScope } from './creation-scope';
+import { reserveIn } from './creation-scope';
 import { getActiveEnvironment } from './kernel';
 import type { TemplateNode } from './markup';
 import { fuseText, type RenderOwner, type ValueSlot } from './render-value';
 import { ViewRegion } from './view-region';
+import { ViewCond } from './view-cond';
+import type { CondBranchFactory, CondRegion } from './cond';
 import { joinText, textValue } from './setters';
 import { unnumberedDocument } from './adoption-bridge';
 
@@ -48,6 +51,12 @@ export interface ServerView {
    * `null` once reserved without numbering.
    */
   s: Array<CreationScope | null | undefined> | null;
+  /**
+   * The numbering the view was cloned under, when the render numbers what it creates. Its sites
+   * reserve their numbers from it at their first write, which a program makes during the mount
+   * that cloned the view, so it is the active environment's without looking that up again.
+   */
+  readonly c: Creations | undefined;
   /** The node region code inserts before at hole `k`: a text, or a comment for a region. */
   a(k: number): Node;
   /** Writes the text at hole `k`: into the hole, or into its anchor once `a(k)` made one. */
@@ -56,9 +65,10 @@ export interface ServerView {
   e(k: number): Element;
   /**
    * The namespace content at hole `k` is created in: its parent element's, as a browser's slot
-   * reads it from the node around its anchor (`renderNamespace`).
+   * reads it from the node around its anchor (`renderNamespace`). A root's is `inherited`, given,
+   * as a browser's root sits in a fragment.
    */
-  n(k: number): 'html' | 'svg';
+  n(k: number, inherited?: 'html' | 'svg'): 'html' | 'svg';
   /**
    * The elements a browser's clone has at its top level, read-only: its root elements (name,
    * attributes, text), and those a region at a root holds. A view has no child nodes, so code that
@@ -76,7 +86,7 @@ export function isServerView(node: unknown): node is ServerView {
 export interface ViewDocument {
   /** Set only where a test renders a browser's build to compare with (`markup.ts`, `refuseBrowserProgram`). */
   readonly rendersBrowserPrograms?: boolean;
-  cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, note: ((node: Node, id: string) => void) | undefined): ServerView;
+  cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, creations: Creations | undefined): ServerView;
 }
 
 const NO_RECORDS: readonly number[] = Object.freeze([]);
@@ -111,7 +121,7 @@ export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): S
     id = creations.next();
     for (let fragment = 0; fragment < template.fragments; fragment++) creations.next();
   }
-  return document.cloneView(template, namespace ?? 'html', id, creations?.note);
+  return document.cloneView(template, namespace ?? 'html', id, creations);
 }
 
 /**
@@ -128,17 +138,54 @@ export function viewSlot(
   indexed: boolean,
 ): ValueSlot | null {
   if (slot !== null) return slot;
-  // The site's number is taken at its first write, as `childSlot` takes it (`adoption.ts`).
-  const scopes = view.s ??= [];
-  if (scopes[k] === undefined) scopes[k] = reserveCreationScope() ?? null;
+  // The site's number is taken at its first write, as `childSlot` takes it (`adoption.ts`), from
+  // the numbering the view was cloned under. An unnumbered render takes none.
+  const creations = view.c;
+  let scopes: ServerView['s'] = null;
+  if (creations !== undefined) {
+    scopes = view.s ??= [];
+    if (scopes[k] === undefined) scopes[k] = reserveIn(creations);
+  }
   if (value === null || typeof value !== 'object') {
     view.t(k, textValue(value));
     return null;
   }
   // The hole's text so far is the region's until its first write, as the anchor's was.
   const content = view.v[k];
-  const region = new ViewRegion({ ...owner, namespace: view.n(k) }, indexed, scopes[k] ?? undefined, typeof content === 'string' ? content : '');
+  const region = new ViewRegion({ ...owner, namespace: view.n(k, owner.namespace ?? 'html') }, indexed, scopes?.[k] ?? undefined, typeof content === 'string' ? content : '');
   view.v[k] = region;
+  return region;
+}
+
+/**
+ * The server's `createCondRegion` for the placeholder at hole `k`: a record there that shows one
+ * branch (`view-cond.ts`), numbered under the number it takes now, as the browser's region takes
+ * one where it is created. A first branch that fails to build leaves the region disposed.
+ */
+export function viewCond(
+  view: ServerView,
+  k: number,
+  id: string,
+  pick: () => number,
+  branches: readonly (CondBranchFactory | null)[],
+): CondRegion {
+  // The browser's region creates its two comments, numbered, before it reserves its own number.
+  const creations = view.c;
+  let region: ViewCond;
+  if (creations === undefined) {
+    region = new ViewCond(id, pick, branches, undefined, undefined, undefined);
+  } else {
+    const open = creations.next();
+    const close = creations.next();
+    region = new ViewCond(id, pick, branches, reserveIn(creations), open, close);
+  }
+  view.v[k] = region;
+  try {
+    region.update();
+  } catch (failure) {
+    try { region.dispose(); } catch { /* Preserve the first branch's failure. */ }
+    throw failure;
+  }
   return region;
 }
 

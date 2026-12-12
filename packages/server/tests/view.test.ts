@@ -9,13 +9,14 @@ import {
   cloneTemplate,
   cloneView,
   createApplicationRuntime,
+  createCondRegion,
   createIndexedValueSlot,
   createKeyedRenderValue,
   createTemplateCache,
   createValueSlot,
   createViewTemplate,
+  viewCond,
   viewSlot,
-  type RenderProgram,
   getActiveEnvironment,
   numberedDocument,
   runWithApplicationRuntime,
@@ -28,6 +29,8 @@ import {
 import { StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
 import { stringTier, withBrowserPrograms } from '../src/view';
+
+type RenderProgram = Parameters<typeof createKeyedRenderValue>[0];
 
 interface Written {
   readonly html: string;
@@ -267,6 +270,69 @@ describe('server views', () => {
       }).html;
       expect(view).toBe(dom);
       expect(view).toContain(markers ? '<!--aw:list--><!--aw:value-->' : '<ul><li>C</li><li>A</li></ul>done');
+    }
+  });
+
+  // A server's conditional is a record in its placeholder's hole (`runtime/src/view-cond.ts`): it
+  // prints what the browser's region left between its comments, numbered the same, through a
+  // branch swap, an update in place, and a disposal that removes it.
+  it('write a conditional as the browser region writes its comments and branch', () => {
+    const outer: TemplateNode[] = [['p', 0, null], null, ['i', 0, 'after']];
+    const yes: TemplateNode[] = [['b', 0, '']];
+    const no: TemplateNode[] = ['no ', ['s', 0, 'way']];
+    const run = (markers: boolean, browser: boolean) => render(markers, () => {
+      let shown = 0;
+      let label = 'one';
+      const branch = (roots: TemplateNode[]) => () => {
+        if (browser) {
+          const clone = cloneTemplate(createTemplateCache(roots));
+          // One root clones as itself: its text is its first child.
+          const text = roots === yes ? walk(clone, [0]) as Text : null;
+          if (text !== null) text.data = label;
+          const nodes = clone.nodeType === 11 ? [...clone.childNodes] : [clone];
+          return { nodes, update() { if (text !== null) text.data = label; }, dispose() {} };
+        }
+        const view = cloneView(createViewTemplate(roots));
+        if (roots === yes) view.t(1, label);
+        return { nodes: [view as unknown as Node], update() { if (roots === yes) view.t(1, label); }, dispose() {} };
+      };
+      const branches = [branch(yes), branch(no), null];
+      let inner: { update(): void; dispose(): void };
+      let root: { update(): void; dispose(): void };
+      let made: unknown;
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        const slot = walk(clone, [0, 0]);
+        inner = createCondRegion(slot.parentNode!, 'c1', () => shown, branches, slot);
+        slot.parentNode!.removeChild(slot);
+        const rootSlot = walk(clone, [1]);
+        root = createCondRegion(rootSlot.parentNode!, 'c2', () => 2 - shown, branches, rootSlot);
+        rootSlot.parentNode!.removeChild(rootSlot);
+        made = clone;
+      } else {
+        const view = cloneView(createViewTemplate(outer));
+        inner = viewCond(view, 1, 'c1', () => shown, branches);
+        root = viewCond(view, 2, 'c2', () => 2 - shown, branches);
+        made = view;
+      }
+      // The same branch updates in place; another swaps; the root region leaves.
+      label = 'two';
+      inner.update();
+      shown = 1;
+      inner.update();
+      root.update();
+      const kept = inner;
+      shown = 0;
+      label = 'three';
+      kept.update();
+      root.dispose();
+      return made as StringRenderableNode;
+    }).html;
+
+    for (const markers of [false, true]) {
+      const view = run(markers, false);
+      expect(view).toBe(run(markers, true));
+      expect(view).toContain(markers ? '<!--aw:g:c1-->' : '<p><b>three</b></p><i>after</i>');
     }
   });
 

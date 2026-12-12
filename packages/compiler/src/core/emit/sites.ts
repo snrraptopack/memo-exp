@@ -411,26 +411,34 @@ export function emitSites(
     if (site.kind === 'conditional') {
       region = names.fresh('_conditional');
       const namespace = names.fresh('_branchNamespace');
-      mount.push(statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
-        namespace, runtime, slot: node,
-        inherited: context.namespace ?? stringLiteral(site.namespace),
-      }));
+      // A server view holds the region as a record in the placeholder's hole (`viewCond`).
+      const condHole = context.hole?.(site.node) ?? null;
+      const inherited = context.namespace ?? stringLiteral(site.namespace);
+      mount.push(condHole === null
+        ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
+          namespace, runtime, slot: node, inherited,
+        })
+        : statement('const $$namespace = $$view.n($$k, $$inherited);', {
+          namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
+        }));
       // A branch has its own namespace, so its slots need their own owner.
       const branchContext = { ...context, namespace, owner: undefined };
       const factories = site.branches.map((branch) => emitBranch(branch, value, plan, branchContext));
       if (context.source !== undefined) {
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
-      mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, () => $$value.index, $$branches, $$slot);', {
-        region,
-        runtime,
-        slot: node,
-        id: context.id,
-        suffix: stringLiteral(`:${region}`),
-        value,
-        branches: b.ArrayExpression({ elements: factories }),
-      }));
-      mount.push(statement('$$slot.remove();', { slot: node }));
+      const branches = b.ArrayExpression({ elements: factories });
+      const suffix = stringLiteral(`:${region}`);
+      if (condHole === null) {
+        mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, () => $$value.index, $$branches, $$slot);', {
+          region, runtime, slot: node, id: context.id, suffix, value, branches,
+        }));
+        mount.push(statement('$$slot.remove();', { slot: node }));
+      } else {
+        mount.push(statement('const $$region = $$runtime.viewCond($$view, $$k, $$id + $$suffix, () => $$value.index, $$branches);', {
+          region, runtime, view: condHole.view, k: numberLiteral(condHole.k), id: context.id, suffix, value, branches,
+        }));
+      }
       dispose.push(statement('$$region.dispose();', { region }));
     } else if (listener !== null && site.kind === 'event') {
       mount.push(statement('let $$listener = $$runtime.setListener($$node, $$event, void 0, $$value, $$batch);', {

@@ -147,7 +147,10 @@ export class ViewRegion implements ValueSlot {
     this.clear();
     this.open('aw:value');
     const owner = this.owner;
-    const entry = buildInScope(this.scope, 'v', () => captured.program.mount(captured.values, owner));
+    // Unnumbered (no markers), the mount needs no scope and no closure for one.
+    const entry = this.scope === undefined
+      ? captured.program.mount(captured.values, owner)
+      : buildInScope(this.scope, 'v', () => captured.program.mount(captured.values, owner));
     this.entry = entry;
     this.nodes = entry.nodes;
     this.program = captured.program;
