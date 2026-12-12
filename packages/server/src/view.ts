@@ -17,6 +17,7 @@ import type { Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
 import {
   escapeHtml,
+  numbered,
   rawText,
   StringComment,
   StringContainer,
@@ -864,6 +865,41 @@ class ViewPart implements StreamNode {
   }
 }
 
+/**
+ * HTML a server writes as given (`DocumentLike.htmlWriter`): a server page's, read again each
+ * time the page is written so a later generation is what the document gets
+ * (`runtime/src/content-region.ts`), and a page delivered as HTML (`session.ts`). A page's HTML is a
+ * numbered creation, so a browser adopting it takes its element.
+ */
+class ViewHtml implements StringRenderableNode {
+  readonly nodeType = 1;
+  parentNode: StringRenderableNode | null = null;
+  previousSibling: StringRenderableNode | null = null;
+  nextSibling: StringRenderableNode | null = null;
+  readonly firstChild = null;
+  readonly lastChild = null;
+  readonly textContent = null;
+
+  constructor(private readonly write: () => string) {}
+
+  toString(): string {
+    return numbered(this, this.write());
+  }
+
+  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
+  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+
+  cloneNode(): StringRenderableNode {
+    const snapshot = this.write();
+    return new ViewHtml(() => snapshot);
+  }
+}
+
+const HTML_WRITER = Object.freeze({
+  create: (write: () => string) => new ViewHtml(write) as unknown as Node,
+});
+
 /** How many `withBrowserPrograms` calls are running. */
 let browserPrograms = 0;
 
@@ -884,6 +920,7 @@ export function withBrowserPrograms<T>(run: () => T): T {
 /** A render's document: the string document's anchors, and views for the server program's templates. */
 class ServerDocument extends StringDocument implements ViewDocument {
   readonly rendersBrowserPrograms = browserPrograms > 0;
+  readonly htmlWriter = HTML_WRITER;
 
   cloneView(
     template: ViewTemplate,
@@ -901,7 +938,5 @@ class ServerDocument extends StringDocument implements ViewDocument {
 
 /** One string tier shared by result and stream rendering. */
 export function stringTier() {
-  const document = new ServerDocument();
-  return { mode: 'server-string' as const, document,
-    configureInitialBindings: () => document.useInitialBindings() };
+  return { mode: 'server-string' as const, document: new ServerDocument() };
 }

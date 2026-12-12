@@ -599,37 +599,6 @@ export class StringFragment extends StringContainer implements StringRenderableN
   }
 }
 
-/**
- * One retained leaf extent, with no interior server nodes. The compiler owns
- * escaping and the writer closure reads already-evaluated slot snapshots.
- * List anchors and reconciliation still use the ordinary pointer operations.
- */
-class StringHtmlChunk extends StringContainer implements StringRenderableNode {
-  readonly nodeType = 1;
-  textContent: string | null = null;
-
-  constructor(private readonly write: () => string) { super(); }
-
-  cloneNode(): StringRenderableNode {
-    const snapshot = this.write();
-    return new StringHtmlChunk(() => snapshot);
-  }
-
-  // A server page's HTML is a numbered creation (`runtime/src/content-region.ts`).
-  override toString(): string { return numbered(this, this.write()); }
-}
-
-const HTML_WRITER: NonNullable<DocumentLike['htmlWriter']> = Object.freeze({
-  create: (write: () => string) => new StringHtmlChunk(write) as unknown as Node,
-  text: escapeHtml,
-  classAttribute: (value: string) => value === '' ? '' : ' class="' + escapeAttribute(value) + '"',
-});
-// The retained writer and node serializer give empty bindings the same address.
-const INITIAL_HTML_WRITER: NonNullable<DocumentLike['htmlWriter']> = Object.freeze({
-  ...HTML_WRITER,
-  text: (value: string) => value === '' ? '<!--aw:empty-->' : escapeHtml(value),
-});
-
 const REFLECTED_BOOLEANS: ReadonlyArray<readonly [property: string, attribute: string]> = [
   ['checked', 'checked'],
   ['disabled', 'disabled'],
@@ -660,10 +629,6 @@ for (const [property, attribute] of REFLECTED_BOOLEANS) {
 }
 
 export class StringDocument implements DocumentLike {
-  htmlWriter = HTML_WRITER;
-
-  useInitialBindings(): void { this.htmlWriter = INITIAL_HTML_WRITER; }
-
   createComment(data: string): Comment {
     return new StringComment(data) as unknown as Comment;
   }

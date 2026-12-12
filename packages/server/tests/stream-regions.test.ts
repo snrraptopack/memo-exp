@@ -5,11 +5,12 @@ import '../../../test-support/dom';
  */
 import { afterEach, expect, it } from 'bun:test';
 import { RegionTracker, streamBootstrap } from '../src/stream-regions';
-import { StringDocument, writeCreations, type StringRenderableNode } from '../src/string-document';
+import { writeCreations, type StringRenderableNode } from '../src/string-document';
+import { stringTier } from '../src/view';
 
 /** A component's root element `<main>` (creation 0) holding a button (creation 3v:0). */
 function numberedRoot() {
-  const document = new StringDocument();
+  const document = stringTier().document;
   const ids = new WeakMap<object, string>();
   const main = document.createElement('main') as unknown as StringRenderableNode;
   const button = document.createElement('button') as unknown as StringRenderableNode;

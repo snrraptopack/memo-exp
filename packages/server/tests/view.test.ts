@@ -58,7 +58,6 @@ function render(markers: boolean, build: () => StringRenderableNode | StringRend
   const ids = new WeakMap<object, string>();
   // The oracle clones templates on the string document, as a browser's build does there.
   const tier = withBrowserPrograms(() => stringTier());
-  if (initial) tier.configureInitialBindings();
   const document = withoutViews ? new StringDocument() : tier.document;
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-${markers}`, {

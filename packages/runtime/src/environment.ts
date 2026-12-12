@@ -44,11 +44,13 @@ export interface DocumentLike {
   createDocumentFragment(): DocumentFragment;
   createRange?(): Range;
   getElementById(id: string): Element | null;
-  /** Experimental compiler-proven leaf output; absent on DOM/hydration tiers. */
+  /**
+   * A server's document: a node that prints `write()` as HTML when the page is written, so a
+   * later generation is what the document gets (a server page, `content-region.ts`; a page
+   * delivered as HTML, `packages/server/src/session.ts`). Absent in a browser.
+   */
   readonly htmlWriter?: {
     create(write: () => string): Node;
-    text(value: string): string;
-    classAttribute(value: string): string;
   };
 }
 

@@ -909,7 +909,7 @@ ended, five seconds later, and the page then failed its own settle budget. Four 
 - The browser's bootstrap applied a page's progress regions by marker ranges only; a compiled
   page's regions are numbered (`[2v:1r0v:0`), found as `swap` finds them.
 - The page's HTML is now one creation of the slot that shows it (`content-region.ts`): the server
-  numbers it (`StringHtmlChunk` writes its number), and a browser adopting the document takes that
+  numbers it (its leaf record, `ViewHtml` in `server/src/view.ts`, writes its number), and a browser adopting the document takes that
   element when the page's HTML has it as its one root, so its input keeps what was typed and its
   focus. `collectCreations` pools that element whole: the numbers inside are the page's own
   render's. Its styles follow it, parsed again.

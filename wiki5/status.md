@@ -173,8 +173,12 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     router that refused it, a 500. It is Not Found, by the router's own rule (`withinBasePath`).
     Checks: server 442, router 192, Vite Cloudflare host 4, base path built, server pages, native
     host, live SSR built, root 162.
-  - Still over anchors: content regions (server pages, through `htmlWriter`), a native form's
-    hidden fields.
+  - A server page's HTML is a leaf record (`ViewHtml`, `server/src/view.ts`), numbered as the
+    slot's creation that shows it. `htmlWriter` is one method; `StringHtmlChunk`, the unused text
+    and class writers and the session's initial-binding switch are gone. The stream-region tests
+    render pages on the server's document (`stringTier()`). Checks: server 442, root 162,
+    stress-lab 5, Vite server pages, progressive server pages, live SSR built.
+  - Still over anchors: a native form's hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
     segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it

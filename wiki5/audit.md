@@ -34,7 +34,7 @@ and `router/scroll-restoration.ts` (hand-written components returning a node),
 
 | Today | Replacement |
 | --- | --- |
-| `string-document.ts`: elements, texts, comments, fragments, `StringHtmlChunk` | Elements go with slice 3; the light texts, comments and containers stay as anchors until slice 5, then go |
+| `string-document.ts`: elements, texts, comments, fragments, `StringHtmlChunk` (a page's HTML; a leaf record, `ViewHtml`, since 2026-12-12) | Elements go with slice 3; the light texts, comments and containers stay as anchors until slice 5, then go |
 | `session.ts`: `numberedDocument` over the string document, creation ids in a WeakMap | Ids in a field of each record |
 | `stream-regions.ts`: scans `aw:g`/`aw:c`/`aw:l` comment ranges and compares their HTML | Region records with a dirty flag (slice 6) |
 | `dom.ts` (`renderWithDom`, LinkeDOM) | A test oracle only; checked in slice 7 |
