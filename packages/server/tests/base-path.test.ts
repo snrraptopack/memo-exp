@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import { createDefine, integrateApplication, serve } from '../src/index';
 import { createServerFunctionRoutes } from '../src/http-router';
 import { belowBase } from '../src/base-path';
+import { isLiveSocketUpgrade, prepareLiveSocket } from '../src/live-session';
 
 function application(base?: string) {
   const app = serve({ define: createDefine() });
@@ -52,6 +53,25 @@ describe('a server below a base', () => {
     expect(path('https://app.test/app/about')).toBe('/app/about');
     const untouched = new Request('https://app.test/app/about');
     expect(belowBase(untouched, '/app')).toBe(untouched);
+  });
+
+  it('opens a live session from a WebSocket handshake below the base, and behind a proxy', async () => {
+    // The handshake's mark stayed on the request the base or the proxy was taken from, so
+    // `/_aw/live` saw a plain GET and answered 405 (`websocket/upgrade.ts`, 2026-12-12).
+    const handshake = (url: string, headers: Record<string, string> = {}) => new Request(url, {
+      headers: { upgrade: 'websocket', connection: 'Upgrade', origin: 'https://app.test', ...headers },
+    });
+    const below = application('/app');
+    expect(isLiveSocketUpgrade(handshake('https://app.test/app/_aw/live'))).toBe(true);
+    const attach = await prepareLiveSocket(handshake('https://app.test/app/_aw/live'), (request) => below.fetch(request));
+    expect(typeof attach).toBe('function');
+    attach.cancel();
+
+    const proxied = serve({ define: createDefine(), trustProxy: true });
+    const forwarded = handshake('http://10.0.0.5:3000/_aw/live', { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'app.test' });
+    const behind = await prepareLiveSocket(forwarded, (request) => proxied.fetch(request));
+    expect(typeof behind).toBe('function');
+    behind.cancel();
   });
 
   it('keeps the query', () => {

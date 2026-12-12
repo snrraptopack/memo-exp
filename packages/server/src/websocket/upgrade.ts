@@ -6,6 +6,11 @@ import type { LiveBusConnection } from '../live-bus';
 // capability is on the in-memory request and cannot be set by an HTTP client.
 const UPGRADE = Symbol.for('auwla:socket-upgrade');
 const ROOM_PROBE = Symbol.for('auwla:socket-room-probe');
+/** A live session's WebSocket handshake (`live-session.ts`, `prepareLiveSocket`). */
+export const LIVE_SOCKET_PREPARE = Symbol.for('auwla:live-socket-prepare');
+
+/** Every mark a request being upgraded carries, which a request derived from it keeps. */
+const MARKS = [UPGRADE, ROOM_PROBE, LIVE_SOCKET_PREPARE] as const;
 
 export interface PreparedSocket {
   readonly room: string;
@@ -33,12 +38,16 @@ export function socketRoomProbe(request: Request): RoomProbeCapture | undefined 
   return Reflect.get(request, ROOM_PROBE) as RoomProbeCapture | undefined;
 }
 
-/** A request the server derived from one being upgraded (`forwarded.ts`) is upgraded too. */
+/**
+ * A request the server derived from one being upgraded (`forwarded.ts`, `base-path.ts`) is
+ * upgraded too: it keeps each of its marks, so a live handshake below a base or behind a proxy
+ * still reaches its session.
+ */
 export function carrySocketUpgrade(from: Request, to: Request): Request {
-  const capture = socketUpgrade(from);
-  if (capture !== undefined) Object.defineProperty(to, UPGRADE, { value: capture, configurable: true });
-  const probe = socketRoomProbe(from);
-  if (probe !== undefined) Object.defineProperty(to, ROOM_PROBE, { value: probe, configurable: true });
+  for (const mark of MARKS) {
+    const value = Reflect.get(from, mark) as unknown;
+    if (value !== undefined) Object.defineProperty(to, mark, { value, configurable: true });
+  }
   return to;
 }
 

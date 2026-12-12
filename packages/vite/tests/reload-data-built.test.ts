@@ -89,7 +89,8 @@ beforeAll(async () => {
   await (await createBuilder({ root: fixture, configFile: false, logLevel: 'silent', resolve: { preserveSymlinks: true },
     plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server' })] })).buildApp();
   const backend = await import(pathToFileURL(join(fixture, 'dist/server.js')).href);
-  host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: backend.default.fetch });
+  // Live reads go over the app's WebSocket (`/_aw/live`), as `bun dist/server.js` serves it.
+  host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: backend.default.fetch, websocket: backend.default.websocket });
   browser = await puppeteer.launch({ executablePath: chrome, headless: true });
 }, 120_000);
 
