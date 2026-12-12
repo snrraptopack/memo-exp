@@ -77,7 +77,10 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
   - The router's base path is a module global, so a built app loaded after
     `vite/tests/base-path-built` in one process rendered "outside router basePath '/app'". A
     runtime given a base keeps it (`noteOwnBasePath`, `router/src/own-routes.ts`). A server's
-    renders are given their application's base, and a server page renders at `/`.
+    renders are given their application's base, and a server page renders at `/`. The route
+    table was global the same way: the router keeps each by its base, and a render given a base
+    matches with that one (`routeTableAt`), so two applications hosted in one process keep their
+    own routes.
   - A live WebSocket below a base path or behind a proxy answered 405: the request derived for
     the base lost the handshake's mark (`carrySocketUpgrade` carries every mark). The built tests
     serve with `websocket`. `live-streaming` watches the live socket's frames instead of HTTP.

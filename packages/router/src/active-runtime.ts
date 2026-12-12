@@ -125,12 +125,35 @@ export function setActiveRouteRuntime(
 }
 
 /**
- * Records the compiled application's resolver for future activations and installs it on the
- * currently active runtime. Its matches need no validation: the compiler checked the table.
+ * Each compiled application's resolver, by the path it is mounted at (`/`, `/app`). The latest
+ * table is replayed onto runtimes that take the process's (`manifestResolver`). A server can host
+ * applications at several bases with one copy of this package (a host that mounts two apps): it
+ * gives each request's runtime its application's table (`routeTableAt`), which another
+ * application's later table cannot replace.
  */
-export function notePreparedManifestResolver(resolver: RouteResolver): () => void {
+const tablesAt = new Map<string, RouteResolver>();
+
+/**
+ * Records the compiled application's resolver, mounted at `basePath` (null: at `/`), for future
+ * activations and installs it on the currently active runtime. Its matches need no validation:
+ * the compiler checked the table.
+ */
+export function notePreparedManifestResolver(resolver: RouteResolver, basePath: string | null = null): () => void {
   manifestResolver = resolver;
+  tablesAt.set(basePath ?? '/', resolver);
   return getActiveRouteRuntime().replaceResolver(resolver);
+}
+
+/** An application with no table: no route matches. */
+const NO_ROUTES: RouteResolver = () => [];
+
+/**
+ * The route table of the application mounted at `basePath` (`/`, `/app`), as a server request's
+ * runtime takes it. An application whose modules installed none matches no route, even when
+ * another application in the process has a table.
+ */
+export function routeTableAt(basePath: string): RouteResolver {
+  return tablesAt.get(basePath) ?? NO_ROUTES;
 }
 
 /**

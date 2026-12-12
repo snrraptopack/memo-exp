@@ -94,8 +94,9 @@ export interface RenderOptions {
   url?: string;
   /**
    * The path the application is served below (`/app`, or `/`), which `url`'s routes are read
-   * below. `serve()` gives its application's, so another application in the process cannot change
-   * it. Omitted: the base the compiled route table declares.
+   * below. The render matches them with the route table compiled for that base, and with none
+   * when no table was. `serve()` gives its application's, so another application in the process
+   * cannot change either. Omitted: the latest compiled table, with the base it declares.
    */
   basePath?: string;
   /**

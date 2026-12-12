@@ -3,7 +3,9 @@
  * below the base, and they reach the same routes as at the root.
  */
 import { describe, expect, it } from 'bun:test';
-import { createDefine, integrateApplication, serve } from '../src/index';
+import { installRouteTable } from '@auwla/router/internal';
+import { createDefine, integrateApplication, renderToString, serve } from '../src/index';
+import { compileFixture } from './parity-harness';
 import { createServerFunctionRoutes } from '../src/http-router';
 import { belowBase } from '../src/base-path';
 import { isLiveSocketUpgrade, prepareLiveSocket } from '../src/live-session';
@@ -77,5 +79,33 @@ describe('a server below a base', () => {
   it('keeps the query', () => {
     expect(belowBase(new Request('https://app.test/app/_fn/notes/get?input=%7B%7D'), '/app').url)
       .toBe('https://app.test/_fn/notes/get?input=%7B%7D');
+  });
+});
+
+// A host that mounts two applications, with one copy of the router (a Vite build keeps the framework
+// packages external): each module evaluation installs its route table, and the router replayed
+// the latest onto every request, so the first application's pages matched the second's routes.
+describe('applications at two bases in one process', () => {
+  const routes = (name: string, page: string) => `
+    function Home() { return <h1>${name} home</h1>; }
+    function Page() { return <h1>${name} ${page}</h1>; }
+    function Missing() { return <h1>${name} missing</h1>; }
+    export function App() {
+      return <div><Home route="/" /><Page route="/${page}" /><Missing route="/*" /></div>;
+    }
+  `;
+
+  it('each renders with its own route table', async () => {
+    const first = await compileFixture('base-first', routes('First', 'about'), { routedEnvironment: 'server', base: '/first/' });
+    const second = await compileFixture('base-second', routes('Second', 'team'), { routedEnvironment: 'server', base: '/second/' });
+    try {
+      expect(renderToString(first.serverModule.App, { url: '/first/about', basePath: '/first' })).toContain('First about');
+      expect(renderToString(second.serverModule.App, { url: '/second/team', basePath: '/second' })).toContain('Second team');
+      expect(renderToString(first.serverModule.App, { url: '/first/team', basePath: '/first' })).toContain('First missing');
+      // No table was compiled for `/third`: no route matches, rather than another application's.
+      expect(renderToString(first.serverModule.App, { url: '/third/about', basePath: '/third' })).not.toContain('<h1>');
+    } finally {
+      installRouteTable([]);
+    }
   });
 });

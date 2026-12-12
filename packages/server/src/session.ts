@@ -38,6 +38,7 @@ import {
 import {
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
+  routeTableAt,
   serializeRoutedPreparationState,
 } from '@auwla/router/internal';
 import {
@@ -118,7 +119,8 @@ export class RenderSession {
       routeHistory: createMemoryRouteHistory({
         initialEntries: [options.url ?? '/'],
       }),
-      ...(options.basePath === undefined ? {} : { basePath: options.basePath }),
+      // An application's base names its table too (`RenderOptions.basePath`).
+      ...(options.basePath === undefined ? {} : { basePath: options.basePath, resolver: routeTableAt(options.basePath) }),
     });
     // Relative targets stay relative: the request's own fetch (serve()'s
     // in-memory dispatch, or the caller's) resolves them against the request.
