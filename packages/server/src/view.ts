@@ -14,7 +14,7 @@
  */
 import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
-import { ViewCond, ViewFused, ViewRegion } from '@auwla/runtime';
+import { ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
 import {
   escapeHtml,
   rawText,
@@ -392,7 +392,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
   n(k: number, inherited?: 'html' | 'svg'): 'html' | 'svg' {
     const hole = this.view.holes[k]!;
     // A root's parent in the browser is a fragment, which takes the namespace it inherits.
-    if (hole.suffix !== null && inherited !== undefined) return inherited;
+    if (hole.suffix !== null) return inherited ?? 'html';
     return hole.parentNamespace === SVG_NAMESPACE && hole.parentTag !== 'foreignObject' ? 'svg' : 'html';
   }
 
@@ -456,6 +456,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
       }
       if (content instanceof ViewFused) {
         for (const region of content.regions) regionParts(region, into);
+        continue;
+      }
+      if (content instanceof ViewRows) {
+        for (const row of content.list.committed()) into.push(row.entry.node as unknown as StreamNode);
         continue;
       }
       if (content instanceof ViewCond) {
@@ -554,6 +558,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
         const region = regions[index]!;
         after += regionContent(region, markers, initial) + endText(region.text, initial);
       }
+    } else if (content instanceof ViewRows) {
+      // A row list's rows go before its anchor, whose text nothing writes.
+      for (const row of content.list.committed()) before += (row.entry.node as unknown as StringRenderableNode).toString(markers, initial);
+      value = '';
     } else if (content instanceof ViewRegion) {
       // A region prints where its anchor was, and its end text as the anchor did.
       before = regionContent(content, markers, initial);
@@ -659,6 +667,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
         if (content instanceof HoleContainer) text += content.textContent;
         else if (content instanceof ViewRegion) text += regionText(content);
         else if (content instanceof ViewFused) for (const region of content.regions) text += regionText(region);
+        else if (content instanceof ViewRows) for (const row of content.list.committed()) text += row.entry.node.textContent ?? '';
         else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';
         else if (segment.op === TEXT) text += (content ?? '') as string;
       } else if (segment.op === OPEN) {

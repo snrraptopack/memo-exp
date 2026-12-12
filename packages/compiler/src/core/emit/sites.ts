@@ -125,9 +125,15 @@ export function emitSites(
     if (folded === null) {
       for (const slot of run) {
         const region = names.fresh('_route');
-        mount.push(statement('const $$region = $$runtime.routeSlot($$node, $$owner, $$eager, () => $$expression);', {
-          region, runtime, node: context.ref(slot.node), owner, eager, expression: slot.expression,
-        }));
+        // A server view writes the slot into the placeholder's hole (`viewRouteSlot`).
+        const routeHole = context.hole?.(slot.node) ?? null;
+        mount.push(routeHole === null
+          ? statement('const $$region = $$runtime.routeSlot($$node, $$owner, $$eager, () => $$expression);', {
+            region, runtime, node: context.ref(slot.node), owner, eager, expression: slot.expression,
+          })
+          : statement('const $$region = $$runtime.viewRouteSlot($$view, $$k, $$owner, $$eager, () => $$expression);', {
+            region, runtime, view: routeHole.view, k: numberLiteral(routeHole.k), owner, eager, expression: slot.expression,
+          }));
         update.push(statement('$$region.update();', { region }));
         dispose.push(...slot.dispose, statement('$$region.dispose();', { region }));
       }
@@ -188,7 +194,7 @@ export function emitSites(
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context)
+      ? emitRowList(site.rows, node, context, hole)
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);
@@ -602,11 +608,15 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
     // `else`, or the text of `cond ? <b /> : text`. The runtime has the one such branch
     // (`valueBranch`), so a site ships a call, not a copy of it. The owner's parts go one by one:
     // the runtime makes the owner only when the branch is built.
-    return buildExpression('$$runtime.valueBranch($$document, $$id, $$batch, $$entity, $$namespace, () => $$selected.value)', {
-      runtime, document, selected, id: context.id, batch: context.batch ?? buildExpression('null'),
+    const parts = {
+      runtime, selected, id: context.id, batch: context.batch ?? buildExpression('null'),
       entity: context.batch === null ? buildExpression('void 0') : context.entity,
       namespace: context.namespace ?? buildExpression('void 0'),
-    });
+    };
+    // A server's is a view holding a region (`viewValueBranch`), numbered as the browser's text is.
+    return names.server
+      ? buildExpression('$$runtime.viewValueBranch($$id, $$batch, $$entity, $$namespace, () => $$selected.value)', parts)
+      : buildExpression('$$runtime.valueBranch($$document, $$id, $$batch, $$entity, $$namespace, () => $$selected.value)', { ...parts, document });
   }
   const slots = emitNodes(branch.template, branch.sites, { names, runtime, document, namespace: context.namespace });
   const sites = emitSites({ ...plan, sites: branch.sites }, { ...context, ref: slots.ref, hole: slots.hole });
@@ -718,6 +728,12 @@ function writeValue(
     if (valueSlot !== null) {
       const { name: slot, owner, indexed } = valueSlot;
       if (valueSlot.always) {
+        // A server view holds the slot as a region in its hole (`viewRegion`, `runtime/src/view.ts`).
+        if (hole !== null) {
+          return [statement(`(${slot} ??= $$runtime.viewRegion($$view, $$k, $$owner, $$indexed)).write($$value);`, {
+            runtime, view: hole.view, k: numberLiteral(hole.k), value, owner, indexed: b.Literal({ value: indexed, raw: String(indexed) }),
+          })];
+        }
         const factory = indexed ? 'createIndexedValueSlot' : 'createValueSlot';
         return [statement(`(${slot} ??= $$runtime.${factory}($$node, $$owner)).write($$value);`, { runtime, node, owner, value })];
       }

@@ -18,7 +18,8 @@ import type { CreationScope } from './creation-scope';
 import { reserveIn } from './creation-scope';
 import { getActiveEnvironment } from './kernel';
 import type { TemplateNode } from './markup';
-import type { RenderOwner, ValueSlot } from './render-value';
+import { disposeSlot, routeWrites, type RenderOwner, type ValueSlot } from './render-value';
+import { createPrintedRowList, type PrintedRowList, type RowFactory, type RowKey } from './row-list';
 import { ViewRegion } from './view-region';
 import { ViewCond } from './view-cond';
 import type { CondBranchFactory, CondRegion } from './cond';
@@ -65,8 +66,8 @@ export interface ServerView {
   e(k: number): Element;
   /**
    * The namespace content at hole `k` is created in: its parent element's, as a browser's slot
-   * reads it from the node around its anchor (`renderNamespace`). A root's is `inherited`, given,
-   * as a browser's root sits in a fragment.
+   * reads it from the node around its anchor (`renderNamespace`). A root's is `inherited`, or
+   * `html`, as a browser's root sits in a fragment.
    */
   n(k: number, inherited?: 'html' | 'svg'): 'html' | 'svg';
   /**
@@ -89,7 +90,7 @@ export interface ViewDocument {
   cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, creations: Creations | undefined): ServerView;
 }
 
-const NO_RECORDS: readonly number[] = Object.freeze([]);
+const NO_RECORDS: readonly number[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
  * Whether the active document is a server's, which writes views. The runtime's own programs ask
@@ -109,6 +110,14 @@ export function createViewTemplate(roots: readonly TemplateNode[], records: read
  * browser's program makes for a root.
  */
 export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): ServerView {
+  return clone(template, namespace ?? 'html', true, false);
+}
+
+/**
+ * `cloned`: a template's clone, which tells the session its HTML carries numbers, as `cloneTemplate`
+ * does; a text the runtime creates does not. `fragmentFirst`: the browser made a fragment before it.
+ */
+function clone(template: ViewTemplate, namespace: 'html' | 'svg', cloned: boolean, fragmentFirst: boolean): ServerView {
   const environment = getActiveEnvironment();
   const document = unnumberedDocument(environment.document) as Partial<ViewDocument>;
   if (document.cloneView === undefined) {
@@ -117,11 +126,82 @@ export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): S
   const creations = environment.creations;
   let id: string | undefined;
   if (creations !== undefined) {
-    creations.cloned = true;
+    if (cloned) creations.cloned = true;
+    if (fragmentFirst) creations.next();
     id = creations.next();
     for (let fragment = 0; fragment < template.fragments; fragment++) creations.next();
   }
-  return document.cloneView(template, namespace ?? 'html', id, creations);
+  return document.cloneView(template, namespace, id, creations);
+}
+
+// Pure, so a browser bundle that imports only `rendersViews` from here drops them.
+const TEXT_VIEW = /* @__PURE__ */ createViewTemplate(['']);
+const TEXT_THEN_FRAGMENT = /* @__PURE__ */ createViewTemplate([''], [], 1);
+
+/**
+ * A view of one empty text root, for the runtime's own programs that make a text and a fragment
+ * to hold a slot in a browser (`valueBranch`, `<head>`, an opaque component): numbered as those two
+ * are, in the order the browser makes them. Its hole 0 takes the slot as a region (`viewRegion`).
+ */
+export function cloneTextView(fragmentFirst: boolean): ServerView {
+  return fragmentFirst ? clone(TEXT_VIEW, 'html', false, true) : clone(TEXT_THEN_FRAGMENT, 'html', false, false);
+}
+
+/*
+ * The runtime's own programs on a server (`view-bridge.ts`, installed by `server.ts`): each makes
+ * what the program's browser side makes, as a view, numbered alike, so the browser side carries
+ * only the call.
+ */
+
+/** A dynamic tag's or `Transition`'s element: one creation, its children a region in hole 1. */
+export interface HeldElement {
+  readonly element: Element;
+  readonly node: Node;
+  readonly content: ValueSlot;
+}
+
+/** A content holder: the view, and the slot for what it shows. */
+export interface HeldContent {
+  readonly node: Node;
+  readonly content: ValueSlot;
+}
+
+/** A `<head>` block's holder, showing a value as `childSlot` would and releasing it. */
+export interface HeldHead {
+  readonly holder: ServerView;
+  readonly show: (value: unknown) => void;
+  readonly release: () => void;
+}
+
+const elementViews = new Map<string, ViewTemplate>();
+
+/** `<tag>` holding its children, as the browser's `cloneTemplate([[tag, 0, '']])` and its slot. */
+export function viewElement(tag: string, namespace: 'html' | 'svg', owner: RenderOwner): HeldElement {
+  let template = elementViews.get(tag);
+  if (template === undefined) elementViews.set(tag, template = createViewTemplate([[tag, 0, '']], [0]));
+  const view = cloneView(template, namespace);
+  return { element: view.e(0), node: view as unknown as Node, content: viewRegion(view, 1, owner, false) };
+}
+
+/** An opaque component's content: the browser's fragment, then its text holding a slot. */
+export function viewContent(owner: RenderOwner): HeldContent {
+  const view = cloneTextView(true);
+  return { node: view as unknown as Node, content: viewRegion(view, 0, owner, false) };
+}
+
+/** A `<head>` block: the browser's fragment and text, the slot made by the first object (`viewSlot`). */
+export function viewHead(owner: RenderOwner): HeldHead {
+  const view = cloneTextView(true);
+  let slot: ValueSlot | null = null;
+  return {
+    holder: view,
+    show(value) {
+      (slot = viewSlot(slot, view, 0, value, owner, false))?.write(value);
+    },
+    release() {
+      slot = disposeSlot(slot);
+    },
+  };
 }
 
 /**
@@ -150,11 +230,86 @@ export function viewSlot(
     view.t(k, textValue(value));
     return null;
   }
+  return placeRegion(view, k, owner, indexed, scopes?.[k] ?? undefined);
+}
+
+/**
+ * The server's `createValueSlot` (or `createIndexedValueSlot`) for the text site at hole `k`: a
+ * region from its first write, text included, for a site whose slot must see every value (a source's
+ * site keeps the last ready one). Numbered as the browser's slot is, when it is created.
+ */
+export function viewRegion(view: ServerView, k: number, owner: RenderOwner, indexed: boolean): ValueSlot {
+  const creations = view.c;
+  return placeRegion(view, k, owner, indexed, creations === undefined ? undefined : reserveIn(creations));
+}
+
+function placeRegion(view: ServerView, k: number, owner: RenderOwner, indexed: boolean, scope: CreationScope | undefined): ViewRegion {
   // The hole's text so far is the region's until its first write, as the anchor's was.
   const content = view.v[k];
-  const region = new ViewRegion({ ...owner, namespace: view.n(k, owner.namespace ?? 'html') }, indexed, scopes?.[k] ?? undefined, typeof content === 'string' ? content : '');
+  const region = new ViewRegion({ ...owner, namespace: view.n(k, owner.namespace) }, indexed, scope, typeof content === 'string' ? content : '');
   view.v[k] = region;
   return region;
+}
+
+/**
+ * The server's `routeSlot` for the placeholder at hole `k`: the same reads and writes
+ * (`routeWrites`), into the hole through `viewSlot`, or a region from the first write when `eager`.
+ */
+export function viewRouteSlot(view: ServerView, k: number, owner: RenderOwner, eager: boolean, read: () => unknown): { update(): void; dispose(): void } {
+  let slot: ValueSlot | null = null;
+  return routeWrites(owner, read, (next) => {
+    if (eager) (slot ??= viewRegion(view, k, owner, false)).write(next);
+    else (slot = viewSlot(slot, view, k, next, owner, false))?.write(next);
+  }, () => {
+    slot = disposeSlot(slot);
+  });
+}
+
+/**
+ * The server's `valueBranch`: a view of one text root, which takes the numbers the browser's text
+ * and fragment take (`cloneTextView`), holding a region (`viewRegion`) that takes the slot's.
+ */
+export function viewValueBranch(
+  id: string,
+  batch: RenderOwner['batch'],
+  entity: RenderOwner['entity'],
+  namespace: RenderOwner['namespace'],
+  read: () => unknown,
+): CondBranchFactory {
+  return () => {
+    const view = cloneTextView(false);
+    const slot = viewRegion(view, 0, { id, batch, entity, namespace }, false);
+    slot.write(read());
+    return {
+      nodes: [view as unknown as Node],
+      update() { slot.write(read()); },
+      dispose() { slot.dispose(); },
+    };
+  };
+}
+
+/** A row list in its hole: the view prints its committed rows, then the hole's empty end text. */
+export class ViewRows {
+  constructor(readonly list: PrintedRowList) {}
+}
+
+/**
+ * The server's `createRowList` for the text site at hole `k`: the same list with no anchor
+ * (`createPrintedRowList`), numbered under the number it takes now, as the browser's list takes one
+ * where it is created.
+ */
+export function viewRowList(
+  view: ServerView,
+  k: number,
+  owner: RenderOwner,
+  key: RowKey | null,
+  create: RowFactory,
+  keyPath?: readonly string[] | null,
+): PrintedRowList {
+  const creations = view.c;
+  const list = createPrintedRowList(owner, key, create, keyPath, creations === undefined ? undefined : reserveIn(creations));
+  view.v[k] = new ViewRows(list);
+  return list;
 }
 
 /**

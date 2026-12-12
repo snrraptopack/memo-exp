@@ -22,11 +22,12 @@
 import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
 import { getActiveEnvironment } from './kernel';
 import { childSlot, createRenderValue, disposeSlot, type RenderOwner, type RenderProgram, type ValueSlot } from './render-value';
-import { isServerView } from './view';
+import { isServerView, rendersViews, type ServerView } from './view';
+import { serverViews } from './view-bridge';
 
 /** One mounted `<head>` block. */
 interface Block {
-  readonly holder: DocumentFragment;
+  readonly holder: DocumentFragment | ServerView;
   readonly depth: number;
   readonly order: number;
 }
@@ -53,15 +54,27 @@ function store(): HeadStore {
 
 const HEAD_PROGRAM: RenderProgram = {
   mount(values, owner) {
-    const document = getActiveEnvironment().document;
-    // Off the page: a fragment, one creation as an element was, so numbering is unchanged.
-    const holder = document.createDocumentFragment();
-    const anchor = document.createTextNode('');
-    holder.appendChild(anchor);
-    let slot: ValueSlot | null = null;
-    const show = (value: unknown) => {
-      (slot = childSlot(slot, anchor, value, owner, false))?.write(value);
-    };
+    // Off the page: a fragment, one creation as an element was, so numbering is unchanged. On a
+    // server, a view of the anchor taking the same two numbers holds the block (`viewHead`).
+    let holder: DocumentFragment | ServerView;
+    let show: (value: unknown) => void;
+    let release: () => void;
+    if (rendersViews()) {
+      ({ holder, show, release } = serverViews().head(owner));
+    } else {
+      const document = getActiveEnvironment().document;
+      const fragment = document.createDocumentFragment();
+      const anchor = document.createTextNode('');
+      fragment.appendChild(anchor);
+      holder = fragment;
+      let slot: ValueSlot | null = null;
+      show = (value) => {
+        (slot = childSlot(slot, anchor, value, owner, false))?.write(value);
+      };
+      release = () => {
+        slot = disposeSlot(slot);
+      };
+    }
     show(values[0]);
     const state = store();
     const block: Block = { holder, depth: depthOf(owner), order: ++state.order };
@@ -74,7 +87,7 @@ const HEAD_PROGRAM: RenderProgram = {
         reconcile(state);
       },
       dispose() {
-        slot = disposeSlot(slot);
+        release();
         state.blocks.delete(block);
         reconcile(state);
       },
@@ -126,7 +139,8 @@ function elementsOf(parent: Node): Element[] {
 }
 
 /** A block's tags. On a server they are written in views, which give their elements to read. */
-function tagsOf(holder: DocumentFragment): Element[] {
+function tagsOf(holder: DocumentFragment | ServerView): Element[] {
+  if (isServerView(holder)) return holder.elements();
   const tags: Element[] = [];
   for (const node of Array.from(holder.childNodes)) {
     if (isServerView(node)) tags.push(...node.elements());

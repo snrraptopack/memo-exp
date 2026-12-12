@@ -1,10 +1,11 @@
 /** Optional, document-scoped view transitions around Auwla DOM writes. */
 import { commit, getActiveApplicationRuntime, getActiveEnvironment, getExtensionStore, runInApplicationRuntime } from './kernel';
 import { cloneTemplate, createTemplateCache } from './markup';
-import { createRenderValue, createValueSlot, type RenderProgram } from './render-value';
+import { createRenderValue, createValueSlot, type RenderProgram, type ValueSlot } from './render-value';
 import { installRouteTransition, type TransitionLocation } from './route-transition';
 import { setAttributeValue } from './setters';
-import { cloneView, createViewTemplate, rendersViews } from './view';
+import { rendersViews } from './view';
+import { serverViews } from './view-bridge';
 
 export type { TransitionLocation } from './route-transition';
 
@@ -28,8 +29,6 @@ interface TransitionRegions {
 }
 
 const template = createTemplateCache([['div', 0, '']]);
-/** The same `<div>` on a server: hole 0 is the element's record, hole 1 its child's anchor. */
-const view = createViewTemplate([['div', 0, '']], [0]);
 const active = new WeakMap<Document, ViewTransition>();
 const nameProperty = 'view-transition-name';
 const applied = new WeakMap<HTMLElement, { value: string; priority: string; owner: object }>();
@@ -41,20 +40,20 @@ function regions() {
 const program: RenderProgram = {
   mount(values, owner) {
     // A server writes a view, numbered as the browser's clone, as a server program does (`view.ts`).
+    // Its children go before the `<div>`'s text; a server's view holds them as a region (`viewElement`).
     let element: HTMLElement;
-    let anchor: Text;
     let node: Node;
+    let child: ValueSlot;
     if (rendersViews()) {
-      const clone = cloneView(view);
-      element = clone.e(0) as HTMLElement;
-      anchor = clone.a(1) as Text;
-      node = clone as unknown as Node;
+      const held = serverViews().element('div', 'html', owner);
+      element = held.element as HTMLElement;
+      node = held.node;
+      child = held.content;
     } else {
       element = cloneTemplate(template) as HTMLElement;
-      anchor = element.firstChild as Text;
       node = element;
+      child = createValueSlot(element.firstChild as Text, owner);
     }
-    const child = createValueSlot(anchor, owner);
     const region = { element, props: values[0] as TransitionProps };
     const mounted = getActiveEnvironment().mode.startsWith('server-') ? undefined : regions();
 

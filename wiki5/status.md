@@ -123,7 +123,29 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     The views gate gives each case 180 s: a first module build under load once took 28 s, and the
     case it timed out ran its `finally` into the next, failing that one too. Checks: views gate
     and features 1,783, server 435, runtime 287, root 162, the bench gate.
-  - Still over anchors: route outlets, content regions.
+  - Then: every compiled slot is a record, so no compiled site asks for an anchor (`_view.a`).
+    A row list is the browser's `rowList` with no anchor (`ViewRows`, `viewRowList`); a slot written
+    on every update (`viewRegion`), a route outlet (`viewRouteSlot`) and a conditional's value
+    branch (`viewValueBranch`) are regions. The runtime's own programs (a host element's children,
+    a native component, `Transition`, `<head>`) make their server side through `view-bridge.ts`,
+    one call each, so browser bundles carry no view code: a browser entry using them is 54 bytes
+    smaller minified than before and 15 larger gzipped. A region shows the live contents of the fragment a program
+    left its nodes in, found by a suspended section that stayed on its fallback (`pages.test.ts`).
+    View tests compare each with the browser's path: row lists through moves, removals, an empty
+    list and new rows; route outlets; value branches; a program that changes its fragment.
+    Within that, the row list's checks for a server's list cost 25 bytes gzipped (decisions).
+    Checks: views gate and features 1,785, server 439 (view tests 19), runtime 287, router 192,
+    root 162, Vite built and server pages 24 (3 skipped without Chrome), stress-lab SSR 5,
+    jsx-plus style scopes 33, the bench gate.
+  - Found by a review of `04f084af`, fixed in `41a21d14`: a base with a trailing slash
+    (`basePath: '/app/'`) rendered an empty `<main>`, as the route table was looked up by the raw
+    string (from `109acf9d`); and a list's rows written straight in a `<table>` lost what was
+    typed in the first before hydration, as the parser's `<tbody>` was taken for the row
+    (`withinImpliedWrapper`, `adoption.ts`). The two-application base-path test fails when run from
+    the repository root, whose preload gives the process a browser `window` at `/`: the router
+    takes that as the browser's location, outside the base. A server has no `window`; the test
+    belongs to the server package, where it passes.
+  - Still over anchors: content regions, prepared regions, a native form's hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
     segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it

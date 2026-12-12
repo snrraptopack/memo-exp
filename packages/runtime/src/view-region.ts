@@ -38,8 +38,10 @@ export class ViewRegion implements ValueSlot {
   text: string;
   /** The opening comment's data while the region holds content other than text. */
   label: string | null = null;
-  /** What a stored JSX value or a page shows. */
-  nodes: readonly Node[] | null = null;
+  /** What a stored JSX value or a page shows, as it was mounted. */
+  private shown: readonly Node[] | null = null;
+  /** The fragment the shown nodes were left in, if they were (`holderOf`). */
+  private holder: ParentNode | null = null;
   /** A list's rows, in order. */
   rows: ViewRegion[] | null = null;
   /** As a row: its identity among its list's rows (`rowIdentity`). */
@@ -82,6 +84,12 @@ export class ViewRegion implements ValueSlot {
       this.lastReadyValue = next;
       this.hasReadyValue = true;
     }
+  }
+
+  /** What a stored JSX value or a page shows now. */
+  get nodes(): readonly Node[] | null {
+    const holder = this.holder;
+    return holder === null ? this.shown : Array.from(holder.childNodes);
   }
 
   first(): Node {
@@ -152,7 +160,7 @@ export class ViewRegion implements ValueSlot {
       ? captured.program.mount(captured.values, owner)
       : buildInScope(this.scope, 'v', () => captured.program.mount(captured.values, owner));
     this.entry = entry;
-    this.nodes = entry.nodes;
+    this.showNodes(entry.nodes);
     this.program = captured.program;
     this.key = captured.key;
   }
@@ -202,7 +210,12 @@ export class ViewRegion implements ValueSlot {
     const scope = this.scope;
     const mounted = buildInScope(scope, 'v', () => mountPage(value, scope?.creations));
     this.page = mounted;
-    this.nodes = mounted.nodes;
+    this.showNodes(mounted.nodes);
+  }
+
+  private showNodes(nodes: readonly Node[]): void {
+    this.shown = nodes;
+    this.holder = holderOf(nodes);
   }
 
   /**
@@ -223,7 +236,8 @@ export class ViewRegion implements ValueSlot {
     this.entry = null;
     this.page = null;
     this.rows = null;
-    this.nodes = null;
+    this.shown = null;
+    this.holder = null;
     this.label = null;
     this.program = null;
     this.key = undefined;
@@ -233,4 +247,17 @@ export class ViewRegion implements ValueSlot {
     retiredPage?.dispose();
     if (retiredRows !== null) for (const row of retiredRows) row.dispose();
   }
+}
+
+/**
+ * The fragment a program built its nodes in and left them in. A browser's slot moves them into the
+ * page, and a program that changes its content later does so through their parent: a prepared
+ * region (`prepared-region.ts`) puts its ready branch before its closing comment. On a server
+ * nothing moves them, so the fragment is the range the browser's slot would hold, and the region
+ * shows what it holds now. A compiled program's node is its view, in no fragment: its content
+ * changes in the view's holes.
+ */
+function holderOf(nodes: readonly Node[]): ParentNode | null {
+  const parent = nodes.length === 0 ? null : nodes[0]!.parentNode;
+  return parent !== null && parent.nodeType === 11 ? parent : null;
 }

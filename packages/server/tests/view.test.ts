@@ -12,13 +12,19 @@ import {
   createCondRegion,
   createIndexedValueSlot,
   createKeyedRenderValue,
+  createRowList,
   createTemplateCache,
   createValueSlot,
   createViewTemplate,
   fuseText,
+  routeSlot,
+  valueBranch,
   viewCond,
   viewFuse,
+  viewRouteSlot,
+  viewRowList,
   viewSlot,
+  viewValueBranch,
   getActiveEnvironment,
   numberedDocument,
   runWithApplicationRuntime,
@@ -379,6 +385,176 @@ describe('server views', () => {
       const view = run(markers, false);
       expect(view).toBe(run(markers, true));
       expect(view).toContain(markers ? '<!--aw:g:c1-->' : '<p><b>three</b></p><i>after</i>');
+    }
+  });
+
+  // A compiled row list in a server view is a record in its hole (`viewRowList`): it prints the
+  // rows the browser's list left before its anchor, numbered alike, through rows that move, leave
+  // and are made again, and an empty list.
+  it('write a row list as the browser list leaves its rows before the anchor', () => {
+    const outer: TemplateNode[] = [['ul', 0, ''], ['i', 0, 'after']];
+    const row: TemplateNode[] = [['li', 0, '']];
+    const owner = { id: 'rows', entity: undefined, batch: null };
+    const run = (markers: boolean, browser: boolean) => render(markers, () => {
+      const create = (item: unknown) => {
+        if (browser) {
+          const clone = cloneTemplate(createTemplateCache(row)) as ChildNode;
+          const text = walk(clone, [0]) as Text;
+          text.data = String(item);
+          return { node: clone, update(next: unknown) { text.data = String(next); } };
+        }
+        const view = cloneView(createViewTemplate(row));
+        view.t(1, String(item));
+        return { node: view as unknown as ChildNode, update(next: unknown) { view.t(1, String(next)); } };
+      };
+      const key = (item: unknown) => item;
+      let made: unknown;
+      let list;
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        list = createRowList(walk(clone, [0, 0]) as Text, owner, key, create, null);
+        made = clone;
+      } else {
+        const view = cloneView(createViewTemplate(outer));
+        list = viewRowList(view, 1, owner, key, create, null);
+        made = view;
+      }
+      list.map(['a', 'b', 'c']);
+      list.map(['c', 'a', 'd']);
+      list.map([]);
+      list.map(['e', 'a']);
+      return made as StringRenderableNode;
+    }).html;
+
+    for (const markers of [false, true]) {
+      const view = run(markers, false);
+      expect(view).toBe(run(markers, true));
+      if (!markers) expect(view).toBe('<ul><li>e</li><li>a</li></ul><i>after</i>');
+    }
+  });
+
+  // A route region (`viewRouteSlot`) writes the router's match as `routeSlot` does: a region from
+  // the first write when eager, the hole's text until content needs one otherwise.
+  it('write a route region as the browser route slot writes its range', () => {
+    const outer: TemplateNode[] = [['main', 0, ''], ''];
+    const shown: TemplateNode[] = [['h1', 0, 'Page']];
+    const owner = { id: 'route', entity: undefined, batch: { mark() {} } as never };
+    const page = (browser: boolean): RenderProgram => ({
+      mount() {
+        const node = browser ? cloneTemplate(createTemplateCache(shown)) : cloneView(createViewTemplate(shown)) as unknown as Node;
+        return { nodes: [node], update() {}, dispose() {} };
+      },
+    });
+    const run = (markers: boolean, browser: boolean) => render(markers, () => {
+      const value = createKeyedRenderValue(page(browser), [], 0);
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        routeSlot(walk(clone, [0, 0]) as Text, owner, true, () => value);
+        routeSlot(walk(clone, [1]) as Text, owner, false, () => 'plain').dispose();
+        return clone as unknown as StringRenderableNode;
+      }
+      const view = cloneView(createViewTemplate(outer));
+      viewRouteSlot(view, 1, owner, true, () => value);
+      viewRouteSlot(view, 2, owner, false, () => 'plain').dispose();
+      return view as unknown as StringRenderableNode;
+    }).html;
+
+    for (const markers of [false, true]) {
+      const view = run(markers, false);
+      expect(view).toBe(run(markers, true));
+      if (!markers) expect(view).toBe('<main><h1>Page</h1></main>plain');
+    }
+  });
+
+  // A conditional's branch that is a value (`cond ? <b /> : text`) is a view holding a region on a
+  // server (`viewValueBranch`): numbered as the browser's text and fragment, through an object and
+  // text again.
+  it('write a value branch as the browser one writes its text and slot', () => {
+    const outer: TemplateNode[] = [['p', 0, null]];
+    const item: TemplateNode[] = [['em', 0, 'shown']];
+    const owner = { id: 'branch', entity: undefined, batch: null };
+    const run = (markers: boolean, browser: boolean, again: boolean) => render(markers, () => {
+      let value: unknown = createKeyedRenderValue({
+        mount() {
+          const node = browser ? cloneTemplate(createTemplateCache(item)) : cloneView(createViewTemplate(item)) as unknown as Node;
+          return { nodes: [node], update() {}, dispose() {} };
+        },
+      }, [], 0);
+      const branch = browser
+        ? valueBranch(getActiveEnvironment().document, owner.id, null, undefined, undefined, () => value)
+        : viewValueBranch(owner.id, null, undefined, undefined, () => value);
+      let region: { update(): void };
+      let made: unknown;
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        const slot = walk(clone, [0]);
+        region = createCondRegion(slot.parentNode!, 'v1', () => 0, [branch, null], slot);
+        slot.parentNode!.removeChild(slot);
+        made = clone;
+      } else {
+        const view = cloneView(createViewTemplate(outer));
+        region = viewCond(view, 1, 'v1', () => 0, [branch, null]);
+        made = view;
+      }
+      if (again) {
+        value = 'text again';
+        region.update();
+      }
+      return made as StringRenderableNode;
+    }).html;
+
+    for (const markers of [false, true]) {
+      for (const again of [false, true]) {
+        const view = run(markers, false, again);
+        expect(view).toBe(run(markers, true, again));
+        if (!markers) expect(view).toBe(again ? '<p>text again</p>' : '<p><em>shown</em></p>');
+      }
+    }
+  });
+
+  // A program that leaves its nodes in the fragment it built them in, and changes them there later
+  // (a prepared region swapping in its ready branch), shows what the fragment holds now: the browser's
+  // slot moved them into its range, where the program's later change lands.
+  it('write a region whose program changes the nodes it left in their fragment', () => {
+    const outer: TemplateNode[] = [['section', 0, '']];
+    const owner = { id: 'later', entity: undefined, batch: null };
+    const run = (markers: boolean, browser: boolean) => render(markers, () => {
+      const document = getActiveEnvironment().document;
+      let ready: (() => void) | null = null;
+      const later: RenderProgram = {
+        mount() {
+          const fragment = document.createDocumentFragment();
+          const close = document.createComment('end');
+          const waiting = document.createTextNode('waiting');
+          for (const node of [document.createComment('start'), waiting, close]) fragment.appendChild(node);
+          ready = () => {
+            const shown = document.createElement('b');
+            shown.appendChild(document.createTextNode('ready'));
+            close.parentNode!.insertBefore(shown, close);
+            waiting.parentNode!.removeChild(waiting);
+          };
+          return { nodes: [...fragment.childNodes], update() {}, dispose() {} };
+        },
+      };
+      const value = createKeyedRenderValue(later, [], 0);
+      let made: unknown;
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        createValueSlot(walk(clone, [0]) as Text, owner).write(value);
+        made = clone;
+      } else {
+        const view = cloneView(createViewTemplate(outer));
+        viewSlot(null, view, 1, value, owner, false)!.write(value);
+        made = view;
+      }
+      ready!();
+      return made as StringRenderableNode;
+    }).html;
+
+    for (const markers of [false, true]) {
+      const view = run(markers, false);
+      expect(view).toBe(run(markers, true));
+      if (!markers) expect(view).toBe('<section><b>ready</b></section>');
     }
   });
 

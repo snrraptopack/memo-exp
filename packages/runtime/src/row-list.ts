@@ -18,7 +18,7 @@
  * its parent clears in one call.
  */
 import { createComputation, publishVersions, runningReadsChanged, trackRead } from './computation';
-import { buildInScope, reserveCreationScope } from './creation-scope';
+import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { lisPositions } from './list-order';
@@ -162,15 +162,48 @@ function available(row: Row | undefined, key: unknown, index: number, stamp: num
   return row !== undefined && row.taken !== stamp && !row.duplicate && sameIdentity(row, key, index);
 }
 
+/** A list whose committed rows a server's view prints in order (`view.ts`, `ViewRows`). */
+export interface PrintedRowList extends RowList {
+  /**
+   * The committed rows, in order: their nodes are what the browser's anchor has before it. The
+   * array itself, which the list replaces on commit: one method keeps browser lists small.
+   */
+  committed(): readonly { readonly entry: RowEntry }[];
+}
+
+/**
+ * A server's row list: the same reconciliation with no anchor (`view.ts`, `viewRowList`). Nothing
+ * reads where a row's node is, so nothing is placed, moved or detached; after every commit the
+ * committed rows are what the view prints. Removed rows are disposed in order (`disposeRow`), and
+ * a cleanup that throws stops the rest, as in a browser's list sharing its parent; the rows have
+ * left the committed rows either way, and such a throw during a settlement fails the render.
+ */
+export function createPrintedRowList(
+  owner: RenderOwner, key: RowKey | null, create: RowFactory,
+  keyPath: readonly string[] | null | undefined,
+  scope: CreationScope | undefined,
+): PrintedRowList {
+  return createRowList(null, owner, key, create, keyPath, scope);
+}
+
+/**
+ * A browser's row list, before `anchor`. A server's has none (`createPrintedRowList`), which is
+ * one function rather than a wrapper around a shared one, so a browser's bundle carries no call.
+ */
 export function createRowList(
-  anchor: Text, owner: RenderOwner, key: RowKey | null, create: RowFactory,
+  anchor: Text | null, owner: RenderOwner, key: RowKey | null, create: RowFactory,
   /**
    * The compiler-proven member chain from the item to its key, for routing. Null
    * when the items are records of plain fields (`optimize/closed-lists.ts`), whose
    * key needs no check that a field read gives the same value again.
    */
   keyPath?: readonly string[] | null,
-): RowList {
+  /**
+   * Each row is numbered under this list, by its index when it is built (`adoption.ts`). A server's
+   * view passes the number it reserved, or nothing when unnumbered, where this reserves none either.
+   */
+  scope: CreationScope | undefined = reserveCreationScope(),
+): PrintedRowList {
   let rows: Row[] = [];
   /** Rows created by a pass that threw before committing them. */
   let pending: Row[] | null = null;
@@ -185,8 +218,6 @@ export function createRowList(
   let holes = false;
   /** Compiled rows take `(item, index)` only if they read the index. */
   const indexed = create.length > 1;
-  /** Each row is numbered under this list, by its index when it is built (`adoption.ts`). */
-  const scope = reserveCreationScope();
 
   function stableKey(item: unknown, key: unknown): boolean {
     if (keyPath === null) return true;
@@ -232,10 +263,12 @@ export function createRowList(
     else remove?.();
   }
 
+  // `detach`, `holdsOnly`, `takeOut`, `place` and `insertRows` run only with an anchor: a server's
+  // list (`createPrintedRowList`) returns before each of their callers would reach them.
   function detach(row: Row): void {
     const node = row.entry.node;
     const parent = node.parentNode;
-    if (parent !== null && parent === anchor.parentNode) removeNode(parent, node);
+    if (parent !== null && parent === anchor!.parentNode) removeNode(parent, node);
   }
 
   /**
@@ -245,7 +278,7 @@ export function createRowList(
    * `ab37edf4`). A row staying to leave would be cut short.
    */
   function holdsOnly(removed: readonly Row[], remaining: number): boolean {
-    const parent = anchor.parentNode;
+    const parent = anchor!.parentNode;
     if (remaining !== 0 || parent === null || parent.lastChild !== anchor
       || parent.childNodes.length !== removed.length + 1) return false;
     for (const row of removed) {
@@ -257,7 +290,7 @@ export function createRowList(
 
   /** Take `removed` out: in one call when the parent holds only them, otherwise one by one. */
   function takeOut(removed: readonly Row[], remaining: number): void {
-    if (holdsOnly(removed, remaining)) (anchor.parentNode as ParentNode).replaceChildren(anchor);
+    if (holdsOnly(removed, remaining)) (anchor!.parentNode as ParentNode).replaceChildren(anchor!);
     else for (const row of removed) detach(row);
   }
 
@@ -266,6 +299,11 @@ export function createRowList(
    * that holds only these rows and the anchor clears in one call.
    */
   function removeRows(removed: readonly Row[], remaining: number): void {
+    // A server's: disposed in order, with nothing to take out (`createPrintedRowList`).
+    if (anchor === null) {
+      for (const row of removed) disposeRow(row);
+      return;
+    }
     // Inside a node an enclosing region removes, the rows go after that node has gone, by then
     // usually off the page (`removeUnlessEnclosed`).
     if (removedWithEnclosing(anchor)) {
@@ -462,7 +500,7 @@ export function createRowList(
     // No row is left to collide with, so the same ids can come back without a lookup.
     if (next.length === 0) greatest = -Infinity;
     for (const [, row] of replaced) identities?.set(row.identity, row);
-    if (!nothingStays && (!ordered || created.length > 0)) place(next);
+    if (!nothingStays && (!ordered || created.length > 0) && anchor !== null) place(next);
     // A matched row kept its key: another key value would have replaced it above. The
     // same rows in the same order at the same indexes have nothing to record.
     if (!ordered || created.length > 0 || next.length !== previous.length || indexes !== null || holes) {
@@ -481,7 +519,7 @@ export function createRowList(
       try {
         removeRows(removed, 0);
       } finally {
-        if (!disposed && next.length > 0) insertRows(next, 0, next.length - 1, anchor);
+        if (!disposed && next.length > 0 && anchor !== null) insertRows(next, 0, next.length - 1, anchor);
       }
       return;
     }
@@ -505,7 +543,7 @@ export function createRowList(
     // `lisPositions` returns a shared buffer; it is read before any other call.
     const kept = ordered ? null : lisPositions(sequence, 0, sequence.length);
     const stays = (position: number) => sequence[position]! >= 0 && (kept === null || kept[position] === true);
-    let before: Node = anchor;
+    let before: Node = anchor!;
     let position = next.length - 1;
     while (position >= 0) {
       if (stays(position)) {
@@ -523,12 +561,12 @@ export function createRowList(
 
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
-    const parent = anchor.parentNode!;
+    const parent = anchor!.parentNode!;
     if (start === end) {
       parent.insertBefore(next[start]!.entry.node, before);
       return;
     }
-    const fragment = anchor.ownerDocument.createDocumentFragment();
+    const fragment = anchor!.ownerDocument.createDocumentFragment();
     for (let index = start; index <= end; index++) fragment.appendChild(next[index]!.entry.node);
     parent.insertBefore(fragment, before);
   }
@@ -618,6 +656,9 @@ export function createRowList(
       invalidated = true;
       version++;
       publishVersions([versionKey]);
+    },
+    committed() {
+      return rows;
     },
     dispose() {
       if (disposed) return;

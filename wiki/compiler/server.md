@@ -230,12 +230,15 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
   `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
   (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
-  setters write (`_view.e(k)`), and a region's placeholder given an anchor (`_view.a(k)`). A text
-  site that comes to hold an object holds a region record in its hole instead of nodes between
-  anchors (`viewSlot`, `runtime/src/view-region.ts`), deciding as the browser's slot does; a
-  conditional, `Group` and sources included, holds its branch the same way (`viewCond`,
-  `runtime/src/view-cond.ts`, emitted by `core/emit/sites.ts` for a site with a hole), and a
-  fused text holding an object a region per part (`viewFuse`, `ViewFused`). Setup
+  setters write (`_view.e(k)`), and every region a record in its placeholder's hole, never nodes
+  between anchors. A text site that comes to hold an object holds a region (`viewSlot`,
+  `runtime/src/view-region.ts`), deciding as the browser's slot does, and so does a slot written on
+  every update (`viewRegion`) and a route outlet (`viewRouteSlot`). A conditional, `Group` and
+  sources included, holds its branch the same way (`viewCond`, `runtime/src/view-cond.ts`), a
+  value branch is a view holding a region (`viewValueBranch`), a fused text holding an object a
+  region per part (`viewFuse`, `ViewFused`), and a row list the browser's list with no anchor
+  (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). `core/emit/sites.ts` emits
+  these for a site with a hole. Setup
   and `_update` are the browser's. A view renders only on the server's document, so the server
   build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
   only in a browser: on the server's document it throws, naming the option

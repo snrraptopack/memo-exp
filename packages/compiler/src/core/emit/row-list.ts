@@ -17,16 +17,19 @@ import type { FunctionNode } from '../resolve/functions';
 import type { Names } from './names';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
-import { expression, statement, stringLiteral } from './quote';
-import { emitNodes } from './template';
+import { expression, numberLiteral, statement, stringLiteral } from './quote';
+import { emitNodes, type ViewHole } from './template';
 import { emitSites, renderOwner, type SitesContext } from './sites';
 import { destructuredProps } from '../../features/components/plan';
 import { emitMutations, seenEdits } from '../../features/handlers/mutations';
 
 type BlockStatement = Extract<Statement, { type: 'BlockStatement' }>;
 
-/** `const list = createRowList(anchor, owner, key, create);`, declared before the site is evaluated. */
-export function emitRowList(plan: RowListPlan, anchor: string, context: SitesContext): {
+/**
+ * `const list = createRowList(anchor, owner, key, create);`, declared before the site is evaluated.
+ * A server view's site holds it in its hole instead (`viewRowList`, `runtime/src/view.ts`).
+ */
+export function emitRowList(plan: RowListPlan, anchor: string, context: SitesContext, hole: ViewHole | null = null): {
   readonly list: string;
   readonly declarations: readonly Statement[];
 } {
@@ -55,11 +58,14 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
     name, init: copy(init, replacements),
   }));
   const namespace = names.fresh('_rowNamespace');
-  const declarations: Statement[] = [
-    statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
-      namespace, runtime, anchor, inherited: context.namespace ?? expression('void 0'),
-    }),
-  ];
+  const inherited = context.namespace ?? expression('void 0');
+  const declarations: Statement[] = [hole === null
+    ? statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
+      namespace, runtime, anchor, inherited,
+    })
+    : statement('const $$namespace = $$view.n($$k, $$inherited);', {
+      namespace, view: hole.view, k: numberLiteral(hole.k), inherited,
+    })];
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
 
   let body: Statement[];
@@ -118,11 +124,15 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
     keyPath.unshift(member.property.name);
     member = member.object;
   }
-  declarations.push(statement('const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
-    list, runtime, anchor, owner: renderOwner(context), key, create,
-    path: plan.routes.length === 0 ? expression('void 0')
-      : plan.moved !== undefined ? expression('null') : b.ArrayExpression({ elements: keyPath.map(stringLiteral) }),
-  }));
+  const path = plan.routes.length === 0 ? expression('void 0')
+    : plan.moved !== undefined ? expression('null') : b.ArrayExpression({ elements: keyPath.map(stringLiteral) });
+  declarations.push(hole === null
+    ? statement('const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
+      list, runtime, anchor, owner: renderOwner(context), key, create, path,
+    })
+    : statement('const $$list = $$runtime.viewRowList($$view, $$k, $$owner, $$key, $$create, $$path);', {
+      list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: renderOwner(context), key, create, path,
+    }));
   for (const binding of new Set(plan.routes.map((route) => route.binding))) {
     const local = context.versions.get(binding);
     const declared = binding.binding.declarations[0]!;
