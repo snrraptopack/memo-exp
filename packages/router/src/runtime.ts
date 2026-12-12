@@ -298,7 +298,7 @@ export function createRouteRuntime(
     const previous = activePreparation;
     setPreparation(null);
     previous?.abort(new DOMException('Route preparation was superseded', 'AbortError'));
-    historyHost.supersede(new DOMException('History retry was superseded', 'AbortError'));
+    historyHost.supersede(() => new DOMException('History retry was superseded', 'AbortError'));
     scrollCoordinator.cancel();
   }
 
@@ -1007,7 +1007,9 @@ export function createRouteRuntime(
   function dispose(): void {
     if (disposed) return;
     assertNotDeciding();
-    const reason = new DOMException('Route runtime was disposed', 'AbortError');
+    // Made only for a preparation or a history retry still waiting: a server render has neither.
+    let made: DOMException | undefined;
+    const reason = (): DOMException => made ??= new DOMException('Route runtime was disposed', 'AbortError');
     while (connectionCount > 0) disconnect();
     disconnectScroll?.();
     disconnectScroll = null;
@@ -1016,7 +1018,7 @@ export function createRouteRuntime(
     unsubscribeRouteHistory?.();
     unsubscribeRouteHistory = null;
     disposed = true;
-    activePreparation?.abort(reason);
+    activePreparation?.abort(reason());
     activePreparation = null;
     preparing = null;
     loadingPage.dispose();

@@ -1065,15 +1065,26 @@ describe('route runtime', () => {
     runtime.dispose();
   });
 
-  it('makes a location signal only when read, and aborts it on disposal either way', () => {
+  it('makes a location signal and an abort reason only when needed, and aborts a read signal on disposal', () => {
     // Since 2026-12-12 the controller is made on the first read, so a server render, which reads
     // none, builds no abort reason when it is disposed.
     const abort = spyOn(AbortController.prototype, 'abort');
+    // Nor an abort reason for a preparation or history retry that is not waiting.
+    const Native = globalThis.DOMException;
+    let made = 0;
+    globalThis.DOMException = class extends Native {
+      constructor(...args: ConstructorParameters<typeof DOMException>) {
+        super(...args);
+        made++;
+      }
+    } as typeof DOMException;
     try {
       const unread = createRouteRuntime(browserEnvironment());
       unread.navigate('/next');
+      made = 0;
       unread.dispose();
       expect(abort).not.toHaveBeenCalled();
+      expect(made).toBe(0);
       // A signal read after disposal is aborted, as before.
       expect(unread.route.signal.aborted).toBe(true);
 
@@ -1083,6 +1094,7 @@ describe('route runtime', () => {
       expect(signal.aborted).toBe(true);
     } finally {
       abort.mockRestore();
+      globalThis.DOMException = Native;
     }
   });
 

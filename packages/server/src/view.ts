@@ -653,9 +653,14 @@ export class ViewNode implements StringRenderableNode, ServerView {
         case ROOT:
           if (id !== undefined) out += `<!--[${id}${segment.suffix}-->`;
           break;
-        case TEXT:
-          out += this.text(segment, markers, initial, id);
+        case TEXT: {
+          // Most holes hold a site's text: written here, without the checks for what else a hole
+          // can hold.
+          const content = this.v[segment.k];
+          if (typeof content === 'string' && segment.suffix === null) out += endText(content, initial);
+          else out += this.text(segment, markers, initial, id);
           break;
+        }
         case COMMENT:
           out += this.comment(segment, markers, initial, id);
           break;

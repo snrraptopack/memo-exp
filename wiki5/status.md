@@ -182,6 +182,11 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     location signal is made when first read (`router/src/runtime.ts`). Table, fastest of five on
     this machine: 1.77 → 1.61 ms marked, 1.33 → 1.29 ms plain. Checks: server 442, router 193,
     compiler views gate and src 2,443, root 162, stress-lab 5.
+  - A text hole holding a string prints in the view's loop, without the checks for what else a
+    hole holds. Disposal builds an abort error only for what still waits: a route preparation or
+    history retry (`router/src/runtime.ts`), a render publication (`render-readiness.ts`). Table:
+    1.61 → 1.58 ms marked, 1.31 → 1.24 ms plain. Browser bytes: +20 raw, +19 gzip, −15 brotli.
+    Checks: server 442, runtime 289, router 193, compiler delivery 1,029, root 162.
   - Found on the way, by the linear-growth test failing in every full compiler run: two
     classification queries grew with the square of the module (`139f5bc8`).
   - Still over anchors: a native form's hidden fields.
