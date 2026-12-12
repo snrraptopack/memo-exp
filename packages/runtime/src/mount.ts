@@ -72,6 +72,16 @@ export function mountOnce<T>(key: string, start: () => T): T {
 }
 
 /**
+ * A module-level `mount(target, App)` in a server's build (`compiler/src/core/emit/dom.ts`): a
+ * server never mounts, so this does nothing, and the target is never evaluated (it may read the
+ * browser's `document`). It names the module's root, which a build's run stands in for to render
+ * the page that mounts its own root (`compiler/src/features/delivery/run.ts`).
+ */
+export function entryRoot(_component: unknown): undefined {
+  return undefined;
+}
+
+/**
  * Mount one compiled application root. A matching SSR root is adopted
  * automatically; a structural mismatch is discarded and mounted once.
  */

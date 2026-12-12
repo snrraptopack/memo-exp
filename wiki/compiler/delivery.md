@@ -107,6 +107,10 @@ and server rendering are one path.
    - The entry may import only the root component and framework packages. Any other import,
      `import './initialize'` too, runs code first that the build would not, and the page goes to
      the browser.
+   - A root mounted from its own file (`mount('root', App)` in `App.tsx`) is the component given
+     to that `mount`. The run renders the server's build, where a top-level `mount` is
+     `entryRoot(App)`: it names the root without evaluating the target, and the run stands in
+     for it (`run.ts`).
    - The run starts at the module the entry imports the root from, under the name it imports, not
      at the module that defines it. A module of re-exports in between (`import './initialize';
      export { App } from './App'`) then runs with its imports, as in the browser.

@@ -41,11 +41,13 @@ describe('a server view', () => {
     expect(code).not.toMatch(/_view\.a\(/);
   });
 
-  it('gives an element with sites a record, and a region its anchor', () => {
+  it('gives an element with sites a record, and a region a record in its hole', () => {
     const code = server(`export function App() { let on = false; return <main><button class={on ? 'on' : ''} onClick={() => on = !on}>go</button>{on && <i>on</i>}</main>; }`);
     expect(code).toMatch(/createViewTemplate\(\[.*\], \[\d+\]\)/);
     expect(code).toMatch(/const _button\d* = _view\.e\(\d+\);/);
-    expect(code).toMatch(/const _slot\d* = _view\.a\(\d+\);/);
+    // The conditional prints from its hole (`viewCond`); no anchor node is made.
+    expect(code).toMatch(/_MD\.viewCond\(_view, \d+, /);
+    expect(code).not.toMatch(/_view\.a\(/);
   });
 
   it('counts the fragment the browser program makes for a root region', () => {
@@ -53,5 +55,13 @@ describe('a server view', () => {
     const code = server(`export function App() { let on = false; return <>{on && <i>on</i>}</>; }`);
     expect(code).not.toContain('createDocumentFragment');
     expect(code).toMatch(/createViewTemplate\(\[null\], \[\], 1\)/);
+  });
+
+  it('returns an empty view for a component that renders nothing', () => {
+    // The browser returns an empty fragment, one numbered creation; the view takes its number and
+    // prints nothing, so the server makes no string node for it.
+    const code = server(`export function Nothing() { return <></>; }`);
+    expect(code).toContain('return _MD.emptyView();');
+    expect(code).not.toContain('createDocumentFragment');
   });
 });

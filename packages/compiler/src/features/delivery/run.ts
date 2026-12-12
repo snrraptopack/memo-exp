@@ -75,10 +75,14 @@ export function runAtBuild(
     get: (target, key) => (key === 'random' ? closedOff('Math.random') : Reflect.get(target, key)),
   });
   // A build never mounts into a document. The page's `mount(target, App)` hands the run its root
-  // instead, which is how a root mounted from its own file is found (`core/resolve/mounts.ts`).
+  // instead, which is how a root mounted from its own file is found (`core/resolve/mounts.ts`). The
+  // server's build writes a top-level one as `entryRoot(App)` (`core/emit/dom.ts`).
   let mounted: unknown;
   const standIns: Record<string, unknown> = {
     mount: (_target: unknown, component: unknown) => {
+      mounted = component;
+    },
+    entryRoot: (component: unknown) => {
       mounted = component;
     },
     mountOnce: (_key: unknown, start: () => unknown) => start(),

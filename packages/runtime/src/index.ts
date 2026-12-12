@@ -67,7 +67,7 @@ export type { EffectCallback } from './effect';
 export { cloneTemplate, createTemplateCache } from './markup';
 export type { TemplateNode } from './markup';
 export {
-  cloneView, createViewTemplate, viewCond, viewFuse, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
+  cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
   ViewFused, ViewRows,
 } from './view';
 export { ViewRegion } from './view-region';
@@ -104,7 +104,7 @@ export {
 export { rootNodes } from './jsx-dom';
 export { instanceId } from './instance-id';
 export { HydrationMismatchError } from './hydration-error';
-export { mount, mountOnce } from './mount';
+export { entryRoot, mount, mountOnce } from './mount';
 export { registerRootFactory, rootFactoryStore, whileApplicationMounted } from './mount-core';
 export type { ApplicationLifetime } from './mount-core';
 export type {

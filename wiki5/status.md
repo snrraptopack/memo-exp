@@ -145,6 +145,17 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     the repository root, whose preload gives the process a browser `window` at `/`: the router
     takes that as the browser's location, outside the base. A server has no `window`; the test
     belongs to the server package, where it passes.
+  - Then: a component that renders nothing returns an empty view on a server (`emptyView`), which
+    takes the number the browser's empty fragment takes. Found by a probe of every string node a
+    server render still makes, over the views gate, the server suite, root and stress-lab; what
+    remains is prepared regions (`Group`, `suspend`) and the data package's presentations.
+  - Found on the way: since `283a1f2d` the build's run of a page that mounts its own root
+    (`mount('root', App)` in `App.tsx`) found no root, as the server's build dropped the call,
+    so that page shipped its browser program instead of its HTML. The server's build names it,
+    `entryRoot(App)`, without evaluating the target. `src/core` was outside the views gate's
+    command; it runs with it now (`bun test tests/delivery src`), which also found
+    `project/incremental.ts` missing from its wiki page. Checks: compiler `src` and delivery
+    2,444 (1 skipped), server 439, runtime 287, root 162.
   - Still over anchors: content regions, prepared regions, a native form's hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's

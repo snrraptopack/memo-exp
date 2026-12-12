@@ -137,6 +137,15 @@ function clone(template: ViewTemplate, namespace: 'html' | 'svg', cloned: boolea
 // Pure, so a browser bundle that imports only `rendersViews` from here drops them.
 const TEXT_VIEW = /* @__PURE__ */ createViewTemplate(['']);
 const TEXT_THEN_FRAGMENT = /* @__PURE__ */ createViewTemplate([''], [], 1);
+const EMPTY_VIEW = /* @__PURE__ */ createViewTemplate([]);
+
+/**
+ * What a component that renders nothing returns on a server (`core/emit/dom.ts`, `returnNodes`): a
+ * view with no roots, which takes the number the browser's empty fragment takes and prints nothing.
+ */
+export function emptyView(): ServerView {
+  return clone(EMPTY_VIEW, 'html', false, false);
+}
 
 /**
  * A view of one empty text root, for the runtime's own programs that make a text and a fragment
