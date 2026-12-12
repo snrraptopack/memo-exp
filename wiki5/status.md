@@ -93,6 +93,22 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     it saw the edit the stale test expects nobody to see. The gate renders on fake timers, cleared
     after each case.
 
+- Slice 5, first step: value slots are region records (`ViewRegion`, `runtime/src/view-region.ts`),
+  printed by the view: no anchors, no moved rows. Rows are regions. Shared with the browser on the
+  way, each measured under Node 26 here: stored JSX and presentations carry what they hold in a
+  private field instead of a `WeakMap`, which cut `rowIdentity` from a fifth of the render to 1%; a
+  list's first reconciliation builds no lookup; a reserved number builds its id only when read.
+  Found while timing: each server render queued a build-scope microtask, which kept the render's
+  runtime alive until the caller's job ended (decisions, 2026-12-12).
+  - The table under Node 26 here, with encoding: 1.7 ms marked (11.5 ms at the start of the
+    branch, 3.9 ms before this step). Timings here vary by 2× with load; the VM decides.
+  - Checks: views gate and features 1,783, server 431, runtime 287, root 162, Vite built and
+    server pages 23, stress-lab SSR 5, jsx-plus style scopes 33, the bench gates. One full server
+    run failed `live-refresh` "two people never share a check" once; it passed alone and in two
+    full runs after.
+  - Still over anchors: conditionals, `Group` and sources, route outlets, fused text holding
+    objects, content regions. Next: those, then the writer (the row's record is a `StringElement`).
+
 ## Known, for later slices
 
 - Event-only elements get records; a record only for elements whose HTML a site changes.

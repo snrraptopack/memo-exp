@@ -26,17 +26,53 @@ export interface RenderEntry {
 export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
 }
-interface CapturedRender {
+export interface CapturedRender {
   readonly program: RenderProgram;
   readonly values: readonly unknown[];
   /** The root element's `key`; undefined when it has none. */
   readonly key: unknown;
 }
 
-// Metadata stays outside the authored value. Looking it up must not invoke a
-// getter or proxy trap on an ordinary object passed to a child slot.
-const captures = new WeakMap<object, CapturedRender>();
-const presentations = new WeakMap<object, { readonly shown: unknown; readonly retain: boolean }>();
+/** What a stored JSX value holds, and its identity among a list's rows once one is built. */
+interface Captured extends CapturedRender {
+  identity: string | undefined;
+}
+
+interface Presentation {
+  readonly shown: unknown;
+  readonly retain: boolean;
+}
+
+/**
+ * A stored JSX value. What it holds is in a private field: looking it up must not invoke a getter
+ * or proxy trap on an ordinary object passed to a child slot, and `#captured in value` runs
+ * neither (a proxy forwards no private name). Holding it in the value costs no table entry, as a
+ * `WeakMap` did, once per row of every list (`wiki5/decisions.md`).
+ */
+class StoredRender {
+  readonly #captured: Captured;
+
+  constructor(captured: Captured) {
+    this.#captured = captured;
+  }
+
+  static of(value: object): Captured | undefined {
+    return #captured in value ? value.#captured : undefined;
+  }
+}
+
+/** A pending or error policy's value, which a slot shows as presentation (`createPresentationValue`). */
+class StoredPresentation {
+  readonly #presentation: Presentation;
+
+  constructor(presentation: Presentation) {
+    this.#presentation = presentation;
+  }
+
+  static of(value: object): Presentation | undefined {
+    return #presentation in value ? value.#presentation : undefined;
+  }
+}
 
 /**
  * A pending/error policy is presentation, not a new committed value for this slot. The policy
@@ -45,18 +81,12 @@ const presentations = new WeakMap<object, { readonly shown: unknown; readonly re
  * so a write shows the policy again. Run later, by the slot, its reads would reach no computation.
  */
 export function createPresentationValue(show: () => unknown, retain = false): object {
-  const value = {};
-
-  presentations.set(value, { shown: show(), retain });
-
-  return value;
+  return new StoredPresentation({ shown: show(), retain });
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
 export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown): object {
-  const value = {};
-  captures.set(value, { program, values, key });
-  return value;
+  return new StoredRender({ program, values, key, identity: undefined });
 }
 
 /** Select the key from captures that have already evaluated in source order. */
@@ -92,11 +122,22 @@ function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
     open.delete(value);
     return shown;
   }
-  return captures.has(value) || presentations.has(value) || isRenderablePage(value) ? value : String(value);
+  return typeof value === 'object' && (StoredRender.of(value) !== undefined || StoredPresentation.of(value) !== undefined) || isRenderablePage(value) ? value : String(value);
 }
 
-function capturedOf(value: unknown): CapturedRender | undefined {
-  return value !== null && typeof value === 'object' ? captures.get(value) : undefined;
+function capturedOf(value: unknown): Captured | undefined {
+  return value !== null && typeof value === 'object' ? StoredRender.of(value) : undefined;
+}
+
+/**
+ * The stored JSX value `value` holds: its program, values and key. Shared by a browser's slot and a
+ * server's region (`view-region.ts`), so both decide alike what a value shows.
+ */
+export const capturedRender: (value: unknown) => CapturedRender | undefined = capturedOf;
+
+/** The presentation `value` is (`createPresentationValue`), or undefined for any other value. */
+export function presentationOf(value: unknown): Presentation | undefined {
+  return value !== null && typeof value === 'object' ? StoredPresentation.of(value) : undefined;
 }
 
 export function renderNamespace(parent: Node, namespace: 'html' | 'svg' = 'html'): 'html' | 'svg' {
@@ -195,7 +236,7 @@ interface Row {
  * one, its position otherwise, as the reference matches children
  * (`wiki/compiler/conditionals-and-lists.md`, "Lists").
  */
-function rowIdentity(item: unknown, index: number): string {
+export function rowIdentity(item: unknown, index: number): string {
   const captured = capturedOf(item);
   const key = captured?.key;
   if (key === undefined || key === null) return `#${index}`;
@@ -203,11 +244,8 @@ function rowIdentity(item: unknown, index: number): string {
   if (typeof key === 'object' || typeof key === 'function') return `key=${String(key)}`;
   // A value's primitive key never changes: build its identity once, which a
   // reused row value (`list-map.ts`) then keeps across updates.
-  let identity = keyIdentities.get(captured!);
-  if (identity === undefined) keyIdentities.set(captured!, identity = `key=${String(key)}`);
-  return identity;
+  return captured!.identity ??= `key=${String(key)}`;
 }
-const keyIdentities = new WeakMap<CapturedRender, string>();
 
 /**
  * Shows any child value at `text`, its end anchor: text, one stored JSX value,
@@ -344,14 +382,6 @@ export function childSlot(
   return slot ?? createSlot(text, owner, indexed, siteScopes.get(text));
 }
 const siteScopes = new WeakMap<Text, CreationScope | undefined>();
-
-/**
- * The slot a site makes for its first object, numbered under the scope it reserved at its first
- * write. A server view keeps that scope itself (`view.ts`, `viewSlot`), not per text node.
- */
-export function siteSlot(text: Text, owner: RenderOwner, indexed: boolean, scope: CreationScope | undefined): ValueSlot {
-  return createSlot(text, owner, indexed, scope);
-}
 
 function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
   /** Rows made so far: each row's slot is numbered under this one by the order it was made. */
@@ -546,7 +576,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         return;
       }
 
-      const presentation = value !== null && typeof value === 'object' ? presentations.get(value) : undefined;
+      const presentation = presentationOf(value);
       const next = presentation === undefined ? value
         : presentation.retain && hasReadyValue ? lastReadyValue
         : presentation.shown;

@@ -9,8 +9,13 @@ import {
   cloneTemplate,
   cloneView,
   createApplicationRuntime,
+  createIndexedValueSlot,
+  createKeyedRenderValue,
   createTemplateCache,
+  createValueSlot,
   createViewTemplate,
+  viewSlot,
+  type RenderProgram,
   getActiveEnvironment,
   numberedDocument,
   runWithApplicationRuntime,
@@ -210,6 +215,59 @@ describe('server views', () => {
         view.a(3);
       },
     });
+  });
+
+  // A server's value slot is a record in its hole (`runtime/src/view-region.ts`): what it prints
+  // must be what the browser's slot left between its anchors, through every kind of content.
+  it('write a region as the browser slot writes its range, through rows that move and leave, then text', () => {
+    const outer: TemplateNode[] = [['ul', 0, ''], ''];
+    const row: TemplateNode[] = [['li', 0, '']];
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const domRow: RenderProgram = {
+      mount(values) {
+        const clone = cloneTemplate(createTemplateCache(row));
+        const text = walk(clone, [0]) as Text;
+        text.data = String(values[1]);
+        return { nodes: [clone], update(next) { text.data = String(next[1]); }, dispose() {} };
+      },
+    };
+    const viewRow: RenderProgram = {
+      mount(values) {
+        const view = cloneView(createViewTemplate(row));
+        view.t(1, String(values[1]));
+        return { nodes: [view as unknown as Node], update(next) { view.t(1, String(next[1])); }, dispose() {} };
+      },
+    };
+    const rows = (program: RenderProgram, labels: readonly string[]) =>
+      labels.map((label) => createKeyedRenderValue(program, [label, label.toUpperCase()], 0));
+
+    for (const markers of [false, true]) {
+      const dom = render(markers, () => {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        const list = createIndexedValueSlot(walk(clone, [0, 0]) as Text, owner);
+        const root = createValueSlot(walk(clone, [1]) as Text, owner);
+        list.write(rows(domRow, ['a', 'b', 'c']));
+        root.write(rows(domRow, ['z'])[0]);
+        // A settlement: rows move and one leaves; the root region holds text again.
+        list.write(rows(domRow, ['c', 'a']));
+        root.write('done');
+        return clone as unknown as StringRenderableNode;
+      }).html;
+      const view = render(markers, () => {
+        const made = cloneView(createViewTemplate(outer));
+        const first = rows(viewRow, ['a', 'b', 'c']);
+        const list = viewSlot(null, made, 1, first, owner, true)!;
+        const zed = rows(viewRow, ['z'])[0];
+        const root = viewSlot(null, made, 2, zed, owner, false)!;
+        list.write(first);
+        root.write(zed);
+        list.write(rows(viewRow, ['c', 'a']));
+        root.write('done');
+        return made as unknown as StringRenderableNode;
+      }).html;
+      expect(view).toBe(dom);
+      expect(view).toContain(markers ? '<!--aw:list--><!--aw:value-->' : '<ul><li>C</li><li>A</li></ul>done');
+    }
   });
 
   it('take a number for each fragment the browser program makes for a root', () => {

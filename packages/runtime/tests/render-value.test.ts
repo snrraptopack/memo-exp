@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
-  childSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, type RenderProgram, type ValueSlot,
+  capturedRender, childSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, presentationOf,
+  rowIdentity, type RenderProgram, type ValueSlot,
 } from '../src/render-value';
 
 const document = new Window().document as unknown as Document;
@@ -234,6 +235,30 @@ it('does not call an authored array method to render its children', () => {
   output.slot.write(values);
   expect(output.root.textContent).toBe('child');
   output.slot.dispose();
+});
+
+// A JSX value carries what it holds in a private field: telling one from an authored object runs
+// none of that object's code, as the `WeakMap` it replaced ran none.
+it('tells stored JSX and presentations from an authored proxy without running its traps', () => {
+  const ran: string[] = [];
+  const watched = new Proxy({}, new Proxy({}, {
+    get: (_target, trap) => (...args: unknown[]) => {
+      ran.push(String(trap));
+      return Reflect[trap as keyof typeof Reflect](...(args as [object, PropertyKey]));
+    },
+  }));
+  expect(capturedRender(watched)).toBeUndefined();
+  expect(presentationOf(watched)).toBeUndefined();
+  expect(rowIdentity(watched, 3)).toBe('#3');
+  expect(ran).toEqual([]);
+
+  const program: RenderProgram = { mount: () => ({ nodes: [], update() {}, dispose() {} }) };
+  const stored = createRenderValue(program, ['a'], 7);
+  expect(capturedRender(stored)?.program).toBe(program);
+  expect(rowIdentity(stored, 0)).toBe('key=7');
+  // A proxy of a JSX value is an authored object, not the value.
+  expect(capturedRender(new Proxy(stored, {}))).toBeUndefined();
+  expect(presentationOf(createPresentationValue(() => 'shown'))?.shown).toBe('shown');
 });
 
 it('keeps a child site as text until an object, then stores its slot before the first write', () => {

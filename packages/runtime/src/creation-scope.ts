@@ -12,7 +12,8 @@ export interface CreationScope {
 
 export function reserveCreationScope(): CreationScope | undefined {
   const creations = getActiveEnvironment().creations;
-  return creations === undefined ? undefined : { creations, id: creations.next() };
+  if (creations === undefined) return undefined;
+  return creations.reserve?.() ?? { creations, id: creations.next() };
 }
 
 /**

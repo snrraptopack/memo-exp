@@ -13,6 +13,7 @@
  * the same creation numbers (`runtime/src/adoption.ts`), so a browser adopts it unchanged.
  */
 import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import { ViewRegion } from '@auwla/runtime';
 import {
   escapeHtml,
   rawText,
@@ -246,6 +247,52 @@ export class HoleContainer extends StringContainer implements StringRenderableNo
 }
 
 // ---------------------------------------------------------------------------------------------
+// Regions
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What a region prints before its end text (`runtime/src/view-region.ts`): what a browser's slot
+ * holds between its anchors. Its opening comment, written with markers, then what a stored JSX value
+ * or a page shows, or each row with its own end text.
+ */
+function regionContent(region: ViewRegion, markers: boolean, initial: boolean): string {
+  let out = markers && region.label !== null ? `<!--${region.label}-->` : '';
+  const nodes = region.nodes;
+  if (nodes !== null) {
+    for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
+  }
+  const rows = region.rows;
+  if (rows !== null) {
+    for (const row of rows) out += regionContent(row, markers, initial) + endText(row.text, initial);
+  }
+  return out;
+}
+
+/** A region's end text, as its anchor printed: an empty one marks itself among initial bindings. */
+function endText(text: string, initial: boolean): string {
+  return initial && text === '' ? '<!--aw:empty-->' : escapeHtml(text);
+}
+
+/** The text a region holds, as `textContent` reads the nodes a browser's slot would hold. */
+function regionText(region: ViewRegion): string {
+  let text = '';
+  const nodes = region.nodes;
+  if (nodes !== null) for (const node of nodes) text += node.textContent ?? '';
+  const rows = region.rows;
+  if (rows !== null) for (const row of rows) text += regionText(row);
+  return text + region.text;
+}
+
+/** The nodes a region holds, in order, as streaming walks them (`stream-regions.ts`). */
+function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
+  const nodes = region.nodes;
+  if (nodes !== null) for (const node of nodes) into.push(node as unknown as StreamNode);
+  const rows = region.rows;
+  if (rows !== null) for (const row of rows) regionParts(row, into);
+  return into;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The view
 // ---------------------------------------------------------------------------------------------
 
@@ -301,9 +348,15 @@ export class ViewNode implements StringRenderableNode, ServerView {
 
   t(k: number, text: string): void {
     const content = this.v[k];
-    // Once region code made the anchor, the anchor is what gets written.
+    // Once region code made the anchor, the anchor is what gets written; a region's end text is.
     if (content instanceof HoleContainer) (content.anchor as StringText).data = text;
+    else if (content instanceof ViewRegion) content.text = text;
     else this.v[k] = text;
+  }
+
+  n(k: number): 'html' | 'svg' {
+    const hole = this.view.holes[k]!;
+    return hole.parentNamespace === SVG_NAMESPACE && hole.parentTag !== 'foreignObject' ? 'svg' : 'html';
   }
 
   e(k: number): Element {
@@ -360,6 +413,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
   holeContents(from: number, to: number, into: StreamNode[]): StreamNode[] {
     for (let k = from; k < to; k++) {
       const content = this.v[k];
+      if (content instanceof ViewRegion) {
+        regionParts(content, into);
+        continue;
+      }
       if (!(content instanceof StringContainer)) continue;
       for (let child = content.firstChild; child !== null; child = child.nextSibling) into.push(child);
     }
@@ -440,11 +497,20 @@ export class ViewNode implements StringRenderableNode, ServerView {
   private text(segment: TextOp, markers: boolean, initial: boolean, id: string | undefined): string {
     const content = this.v[segment.k];
     if (content instanceof HoleContainer) return content.toString(markers, initial);
-    const value = (content ?? '') as string;
-    if (segment.suffix !== null && id !== undefined) {
-      return value === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + escapeHtml(value);
+    let before = '';
+    let value: string;
+    if (content instanceof ViewRegion) {
+      // A region prints where its anchor was, and its end text as the anchor did.
+      before = regionContent(content, markers, initial);
+      value = content.text;
+    } else {
+      value = (content ?? '') as string;
     }
-    return initial && value === '' ? '<!--aw:empty-->' : escapeHtml(value);
+    if (segment.suffix !== null && id !== undefined) {
+      // A root's number is its end text's, after what the region holds, as the browser numbers it.
+      return before + (value === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + escapeHtml(value));
+    }
+    return before + endText(value, initial);
   }
 
   private comment(segment: CommentOp, markers: boolean, initial: boolean, id: string | undefined): string {
@@ -534,6 +600,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
       if (segment.op === TEXT || segment.op === COMMENT) {
         const content = this.v[segment.k];
         if (content instanceof HoleContainer) text += content.textContent;
+        else if (content instanceof ViewRegion) text += regionText(content);
         else if (segment.op === TEXT) text += (content ?? '') as string;
       } else if (segment.op === OPEN) {
         const record = this.record(segment.k);

@@ -17,7 +17,8 @@ import type { CreationScope } from './creation-scope';
 import { reserveCreationScope } from './creation-scope';
 import { getActiveEnvironment } from './kernel';
 import type { TemplateNode } from './markup';
-import { fuseText, siteSlot, type RenderOwner, type ValueSlot } from './render-value';
+import { fuseText, type RenderOwner, type ValueSlot } from './render-value';
+import { ViewRegion } from './view-region';
 import { joinText, textValue } from './setters';
 import { unnumberedDocument } from './adoption-bridge';
 
@@ -53,6 +54,11 @@ export interface ServerView {
   t(k: number, text: string): void;
   /** The record of the element at hole `k`, written by the browser's setters. */
   e(k: number): Element;
+  /**
+   * The namespace content at hole `k` is created in: its parent element's, as a browser's slot
+   * reads it from the node around its anchor (`renderNamespace`).
+   */
+  n(k: number): 'html' | 'svg';
   /**
    * The elements a browser's clone has at its top level, read-only: its root elements (name,
    * attributes, text), and those a region at a root holds. A view has no child nodes, so code that
@@ -110,7 +116,8 @@ export function cloneView(template: ViewTemplate, namespace?: 'html' | 'svg'): S
 
 /**
  * The server's `childSlot` for the text site at hole `k`: text while the value is a primitive, and
- * from the first object on, the same slot a browser makes, over the hole's anchor.
+ * from the first object on, a region in the hole (`view-region.ts`), deciding as the browser's slot
+ * does.
  */
 export function viewSlot(
   slot: ValueSlot | null,
@@ -128,7 +135,11 @@ export function viewSlot(
     view.t(k, textValue(value));
     return null;
   }
-  return siteSlot(view.a(k) as Text, owner, indexed, scopes[k] ?? undefined);
+  // The hole's text so far is the region's until its first write, as the anchor's was.
+  const content = view.v[k];
+  const region = new ViewRegion({ ...owner, namespace: view.n(k) }, indexed, scopes[k] ?? undefined, typeof content === 'string' ? content : '');
+  view.v[k] = region;
+  return region;
 }
 
 /** The server's `fuseText` at hole `k`: one string while every part is text. */

@@ -41,6 +41,13 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
       items: readonly unknown[],
       operations: RowOperations<Row>,
     ): ListValues<Row> {
+      if (previous.length === 0) {
+        // Every row is new, so there is nothing to match: no lookup is built for them now. A later
+        // reconciliation indexes these rows, as it does rows it holds no index for, and finds what
+        // this one would have left: the first row of each identity.
+        cached = null;
+        return readListValues(items, (value, index) => operations.create(operations.identity(value, index)));
+      }
       const lookup = cached?.rows === previous ? cached.lookup : indexRows(previous);
       // Detach before a getter, key conversion or disposal can run authored
       // code. A throw leaves no cached partial index. A reentrant call gets

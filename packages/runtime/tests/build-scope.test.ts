@@ -48,6 +48,30 @@ it('disposes abandoned setup in its own application during queued recovery', () 
   });
 });
 
+// A queued microtask keeps the async context it was queued in, which holds the application's
+// runtime: one per server render kept every disposed render alive until the caller's job ended.
+it('queues one reset for every application a turn abandons setup in, past one disposed meanwhile', () => {
+  const first = create();
+  const second = createApplicationRuntime();
+  const queued: (() => void)[] = [];
+  const scheduler = spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => queued.push(callback));
+  for (const runtime of [first, second]) {
+    runWithApplicationRuntime(runtime, () => {
+      registerEntity({ id: 'setup', parent: null, render() {} });
+      createBuildScope().enter(() => unregisterSubtree('setup'));
+    });
+  }
+  scheduler.mockRestore();
+  expect(queued).toHaveLength(1);
+
+  // The second is disposed before the reset runs: its frames left with it, and the first's still settle.
+  second.dispose();
+  for (const recover of queued) recover();
+  runWithApplicationRuntime(first, () => {
+    expect(getEntity('setup')).toBeUndefined();
+  });
+});
+
 it('restores abandoned setup and partial edits in the captured application', () => {
   const first = create();
   const second = create();

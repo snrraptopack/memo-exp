@@ -19,6 +19,7 @@ import type { DocumentLike } from './environment';
 import { getActiveEnvironment, runWithRenderEnvironment } from './kernel';
 import { installAdoptionTemplateRuntime, preserveAdoptedAttribute, setPreservedAdoptedAttributes } from './adoption-bridge';
 import type { TemplateNode } from './markup';
+import type { CreationScope } from './creation-scope';
 import { HydrationMismatchError } from './hydration-error';
 
 export interface Creations {
@@ -26,6 +27,8 @@ export interface Creations {
   next(): string;
   /** Runs `build` with its creations numbered under `scope`, from 0, and restores the numbering. */
   within<T>(scope: string, build: () => T): T;
+  /** Takes the next number for a region, as `next` does, building its id only when it is read. */
+  reserve?(): CreationScope;
   /** Server: remember a created node's number, to write it into the HTML. */
   note?(node: Node, id: string): void;
   /** Browser: the server's node for creation `id`, while adopting. */
@@ -56,22 +59,41 @@ function shouldDeferAttributeRemoval(element: Element, name: string): boolean {
  * built. So content the server builds late, such as a branch streamed once its data settles,
  * gets the numbers the browser gives it at once, and the numbers after it are not moved.
  */
-function numbering(): Pick<Creations, 'next' | 'within'> {
+function numbering(): Pick<Creations, 'next' | 'within' | 'reserve'> {
   let prefix = '';
   let count = 0;
   return {
     next: () => prefix + count++,
+    reserve(this: Creations) {
+      return new ReservedScope(this, prefix, count++);
+    },
     within(scope, build) {
-      const saved = [prefix, count] as const;
+      const savedPrefix = prefix;
+      const savedCount = count;
       prefix = `${scope}:`;
       count = 0;
       try {
         return build();
       } finally {
-        [prefix, count] = saved;
+        prefix = savedPrefix;
+        count = savedCount;
       }
     },
   };
+}
+
+/**
+ * A region's number, taken now and written out only when read. Each text site of every row
+ * reserves one (`reserveCreationScope`), and most never hold anything but text, so never read it.
+ */
+class ReservedScope implements CreationScope {
+  #id: string | undefined;
+
+  constructor(readonly creations: Creations, private readonly prefix: string, private readonly n: number) {}
+
+  get id(): string {
+    return this.#id ??= this.prefix + this.n;
+  }
 }
 
 /** Numbers that only count, and remember each node's number for the server's HTML. */

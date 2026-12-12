@@ -230,7 +230,9 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
   `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
   (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
-  setters write (`_view.e(k)`), and a region's placeholder given an anchor (`_view.a(k)`). Setup
+  setters write (`_view.e(k)`), and a region's placeholder given an anchor (`_view.a(k)`). A text
+  site that comes to hold an object holds a region record in its hole instead of nodes between
+  anchors (`viewSlot`, `runtime/src/view-region.ts`), deciding as the browser's slot does. Setup
   and `_update` are the browser's. A view renders only on the server's document, so the server
   build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
   only in a browser: on the server's document it throws, naming the option

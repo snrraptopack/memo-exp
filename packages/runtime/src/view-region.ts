@@ -1,0 +1,233 @@
+/**
+ * A server's value slot (`wiki5/design.md`, item 3): what a child site shows, held as a record in its
+ * view's hole instead of as nodes between two anchors.
+ *
+ * A browser's slot (`render-value.ts`, `createSlot`) sits at a text node, its end anchor. Content
+ * other than text goes between an opening comment (`aw:value`, `aw:list`, `aw:page`) and that text,
+ * and a list's rows are slots at text nodes of their own, moved into order. On a server nothing
+ * reads those nodes: they exist to be printed. A region holds the same content as fields (the
+ * opening comment's label, the nodes a stored JSX value or a page shows, its rows, the end text),
+ * and the server's view prints them where the nodes would have been (`packages/server/src/view.ts`).
+ * Rows are kept in order, so nothing moves.
+ *
+ * The decisions are the browser's: what a value shows (`presentationOf`, `capturedRender`), when a
+ * stored JSX value updates in place, row identity and matching (`rowIdentity`, `reconcileList`,
+ * `createRetainedListIndex`), and numbering (`buildInScope`, a row's scope by the order it was
+ * made). What differs is only where the content goes, and that removing it removes nothing visible.
+ */
+import { buildInScope, type CreationScope } from './creation-scope';
+import type { MountedPage } from './content-region';
+import { reconcileList, type RowOperations } from './list-values';
+import { createRetainedListIndex, type RetainedListIndex } from './list-index';
+import { takeVerified } from './list-map';
+import { isRenderablePage, mountPage } from './page-bridge';
+import {
+  capturedRender,
+  presentationOf,
+  rowIdentity,
+  type CapturedRender,
+  type RenderEntry,
+  type RenderOwner,
+  type RenderProgram,
+  type ValueSlot,
+} from './render-value';
+import { textValue } from './setters';
+
+export class ViewRegion implements ValueSlot {
+  /** The end anchor's text: what the region shows while it holds text, `''` otherwise. */
+  text: string;
+  /** The opening comment's data while the region holds content other than text. */
+  label: string | null = null;
+  /** What a stored JSX value or a page shows. */
+  nodes: readonly Node[] | null = null;
+  /** A list's rows, in order. */
+  rows: ViewRegion[] | null = null;
+  /** As a row: its identity among its list's rows (`rowIdentity`). */
+  identity = '';
+
+  private program: RenderProgram | null = null;
+  private key: unknown;
+  /** The stored JSX value last shown through `writeProgram`. */
+  private current: unknown;
+  private entry: RenderEntry | null = null;
+  private page: MountedPage | null = null;
+  private rowIndex: RetainedListIndex<ViewRegion> | null = null;
+  private rowOperations: RowOperations<ViewRegion> | null = null;
+  /** Rows made so far: each row is numbered under this region by the order it was made. */
+  private rowsMade = 0;
+  private disposed = false;
+  private hasReadyValue = false;
+  private lastReadyValue: unknown;
+
+  constructor(
+    /** The owner a stored JSX value mounts with, its namespace the region's. */
+    private readonly owner: RenderOwner,
+    private readonly indexed: boolean,
+    private readonly scope: CreationScope | undefined,
+    text: string,
+  ) {
+    this.text = text;
+  }
+
+  write(value: unknown): void {
+    if (this.disposed) return;
+    const presentation = presentationOf(value);
+    const next = presentation === undefined ? value
+      : presentation.retain && this.hasReadyValue ? this.lastReadyValue
+      : presentation.shown;
+
+    this.show(next);
+
+    if (presentation === undefined) {
+      this.lastReadyValue = next;
+      this.hasReadyValue = true;
+    }
+  }
+
+  first(): Node {
+    throw new Error('auwla: a server region has no nodes to move');
+  }
+
+  moveBefore(): void {
+    throw new Error('auwla: a server region has no nodes to move');
+  }
+
+  dispose(): void {
+    this.clear();
+    this.lastReadyValue = undefined;
+    this.hasReadyValue = false;
+    this.disposed = true;
+  }
+
+  remove(): void {
+    this.dispose();
+  }
+
+  private show(value: unknown): void {
+    if (Array.isArray(value)) {
+      this.writeList(value);
+      return;
+    }
+
+    if (isRenderablePage(value)) {
+      this.writePage(value);
+      this.current = undefined;
+      return;
+    }
+
+    const captured = capturedRender(value);
+    if (captured === undefined) {
+      this.clear();
+      this.text = textValue(value);
+      this.current = undefined;
+      return;
+    }
+
+    // A row cache reused this exact value, verified unchanged, with no edit since (`list-map.ts`).
+    if (value === this.current && this.entry !== null && takeVerified(value as object)) return;
+
+    this.writeProgram(captured);
+    this.current = value;
+  }
+
+  /** Opens the region for content other than text, as `open` writes the comment before the anchor. */
+  private open(label: string): void {
+    this.text = '';
+    this.label = label;
+  }
+
+  private writeProgram(captured: CapturedRender): void {
+    // The same JSX expression evaluated again changes its captures, not its identity; a new key
+    // is a new identity, so it mounts again.
+    if (this.program === captured.program && Object.is(this.key, captured.key) && this.entry !== null) {
+      this.entry.update(captured.values);
+      return;
+    }
+
+    this.clear();
+    this.open('aw:value');
+    const owner = this.owner;
+    const entry = buildInScope(this.scope, 'v', () => captured.program.mount(captured.values, owner));
+    this.entry = entry;
+    this.nodes = entry.nodes;
+    this.program = captured.program;
+    this.key = captured.key;
+  }
+
+  private writeList(items: readonly unknown[]): void {
+    if (this.rows === null) {
+      this.clear();
+      this.open('aw:list');
+      this.rows = [];
+    }
+
+    // The operations belong to the list, not to each update.
+    this.rowOperations ??= {
+      identity: rowIdentity,
+      create: (identity) => {
+        const scope = this.scope;
+        const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${this.rowsMade++}` };
+        const row = new ViewRegion(this.owner, this.indexed, rowScope, '');
+        row.identity = identity;
+        return row;
+      },
+      remove(row) {
+        row.remove();
+      },
+    };
+    if (this.indexed) this.rowIndex ??= createRetainedListIndex<ViewRegion>();
+    const next = this.rowIndex === null
+      ? reconcileList(this.rows, items, this.rowOperations)
+      : this.rowIndex.reconcile(this.rows, items, this.rowOperations);
+
+    // In order already: a browser moves its rows to match, which a region need not.
+    const rows = next.rows;
+    this.rows = rows;
+    for (let index = 0; index < rows.length; index++) rows[index]!.write(next.values[index]);
+  }
+
+  /** A server page (`page(...)` returned by a server function), as the browser's slot shows one. */
+  private writePage(value: Parameters<MountedPage['update']>[0]): void {
+    const page = this.page;
+    if (page !== null && page.accepts(value)) {
+      page.update(value);
+      return;
+    }
+    if (page !== null && page.holds(value)) return;
+    this.clear();
+    this.open('aw:page');
+    const scope = this.scope;
+    const mounted = buildInScope(scope, 'v', () => mountPage(value, scope?.creations));
+    this.page = mounted;
+    this.nodes = mounted.nodes;
+  }
+
+  /**
+   * Drops the content and disposes what held it, as the browser's slot disposes before it removes
+   * the range (`disposeBeforeRemoving`). Removing prints nothing on a server, so the content goes
+   * first, and a disposal that throws still leaves none.
+   */
+  private clear(): void {
+    // Content other than text opens with a label (`open`), so a region without one holds none:
+    // every row's first write, and every text after text, ends here.
+    if (this.label === null) return;
+    this.rowIndex?.clear();
+    this.rowIndex = null;
+    this.rowOperations = null;
+    const retired = this.entry;
+    const retiredPage = this.page;
+    const retiredRows = this.rows;
+    this.entry = null;
+    this.page = null;
+    this.rows = null;
+    this.nodes = null;
+    this.label = null;
+    this.program = null;
+    this.key = undefined;
+    this.current = undefined;
+    if (retired === null && retiredPage === null && retiredRows === null) return;
+    retired?.dispose();
+    retiredPage?.dispose();
+    if (retiredRows !== null) for (const row of retiredRows) row.dispose();
+  }
+}
