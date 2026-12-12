@@ -535,4 +535,83 @@ describe('@auwla/auth d1Store in real workerd (Miniflare D1)', () => {
     }));
     expect(oldPw.status).toBe(401);
   });
+
+  it('keeps the first device signed in when a second magic link that also read the account unverified finishes after it', async () => {
+    const db = (await mf.getD1Database('DB')) as unknown as D1DatabaseLike;
+    const baseStore = d1Store(db);
+    await baseStore.migrate();
+
+    // Both redemptions read the account unverified; the first then finishes, cookie and all,
+    // before the second goes on to claim it.
+    let armed = false;
+    let unverifiedReads = 0;
+    let releaseFirst!: () => void;
+    const bothRead = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let releaseSecond!: () => void;
+    const firstSignedIn = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    let sessionsMade = 0;
+
+    const store: AuthStore<AuthUser> = {
+      ...baseStore,
+      async getUserById(id) {
+        const result = await baseStore.getUserById(id);
+        if (armed && result && !result.user.emailVerified) {
+          unverifiedReads += 1;
+          if (unverifiedReads === 1) {
+            await bothRead;
+          } else {
+            armed = false;
+            releaseFirst();
+            await firstSignedIn;
+          }
+        }
+        return result;
+      },
+      async createSession(session) {
+        const ok = await baseStore.createSession(session);
+        if (armed || unverifiedReads === 2) {
+          sessionsMade += 1;
+          if (sessionsMade === 1) releaseSecond();
+        }
+        return ok;
+      },
+    };
+
+    const magicTokens: string[] = [];
+    const define = createDefine();
+    const auth = createAuth(define, {
+      store,
+      secret: TEST_SECRET,
+      requireEmailVerification: false,
+      email: { sendMagicLink({ token }) { magicTokens.push(token); } },
+    });
+    const app = serve({ define });
+    const post = (path: string, body: unknown) => app.fetch(new Request(`https://worker.test${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://worker.test' },
+      body: JSON.stringify(body),
+    }));
+    app.post('/signup', async (ctx) => auth.signUp(ctx, await ctx.request.json()));
+    app.post('/magic/send', async (ctx) => auth.sendMagicLink(ctx, (await ctx.request.json() as { email: string }).email));
+    app.post('/magic/verify', async (ctx) => auth.verifyMagicLink(ctx, (await ctx.request.json() as { token: string }).token));
+    app.get('/me', auth.require(), async (ctx) => Response.json((await auth.session(ctx))?.user));
+    const me = async (cookie: string) => (await app.fetch(new Request('https://worker.test/me', { headers: { cookie } }))).status;
+
+    expect((await post('/signup', { email: 'in-turn@example.com', password: 'unverified-password-1' })).status).toBe(201);
+    await post('/magic/send', { email: 'in-turn@example.com' });
+    await post('/magic/send', { email: 'in-turn@example.com' });
+    await flushMicrotasks();
+    expect(magicTokens).toHaveLength(2);
+
+    armed = true;
+    const [first, second] = await Promise.all([
+      post('/magic/verify', { token: magicTokens[0]! }),
+      post('/magic/verify', { token: magicTokens[1]! }),
+    ]);
+    expect(unverifiedReads).toBe(2);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const cookies = [first, second].map((response) => (response.headers.getSetCookie?.() ?? [])[0]!.split(';')[0]!);
+    expect(await me(cookies[0]!)).toBe(200);
+    expect(await me(cookies[1]!)).toBe(200);
+  });
 });

@@ -576,6 +576,11 @@ export interface AppUser extends AuthUser {
   readonly role: 'admin' | 'member';
 }
 
+/** Your SQL client, or a small wrapper around it that reports how many rows a statement changed. */
+interface SqlClient {
+  query(sql: string, params: readonly unknown[]): Promise<{ readonly rowCount: number }>;
+}
+
 export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
   return {
     async getUserById(id) {
@@ -595,19 +600,23 @@ export function customSqlAuthStore(db: SqlClient): AuthStore<AppUser> {
        */
     },
 
+    // Security-critical: do not insert unconditionally. When `sessionVersion` is given, the
+    // insert and the version check are one statement, so a sign-up or sign-in paused while the
+    // account's credentials were reset or claimed gets no session. Return `true` only when a row
+    // was inserted; `false` (or anything but `true`) issues no cookie.
     async createSession(session) {
-      /*
-       * IMPORTANT: When `session.sessionVersion !== undefined`, atomically check that
-       * `users.session_version` has not changed since authentication began, and return `false`
-       * without inserting if credentials were reset or claimed concurrently:
-       *
-       *   INSERT INTO sessions (id, user_id, expires_at, session_version)
-       *   SELECT $1, $2, $3, session_version
-       *   FROM users
-       *   WHERE id = $2 AND session_version = $4
-       *
-       * Return `result.rowCount > 0` (must return `boolean`).
-       */
+      const result = session.sessionVersion === undefined
+        ? await db.query(
+          `INSERT INTO sessions (id, user_id, expires_at, session_version)
+           SELECT $1, $2, $3, session_version FROM users WHERE id = $2`,
+          [session.id, session.userId, session.expiresAt],
+        )
+        : await db.query(
+          `INSERT INTO sessions (id, user_id, expires_at, session_version)
+           SELECT $1, $2, $3, session_version FROM users WHERE id = $2 AND session_version = $4`,
+          [session.id, session.userId, session.expiresAt, session.sessionVersion],
+        );
+      return result.rowCount > 0;
     },
     async getSession(id) {
       /* SELECT id, user_id, expires_at, session_version FROM sessions WHERE id = $1 (return null if expired) */
