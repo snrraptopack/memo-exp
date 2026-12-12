@@ -4,8 +4,8 @@
  * A server program clones a view where the browser's program clones a template
  * (`runtime/src/view.ts`). The view holds only what can change: one hole per node of the template,
  * in document order. A text site's hole holds its text, an element with dynamic sites holds a record
- * that the browser's own setters write (`element-record.ts`), and a hole the runtime's region code
- * needs as a node holds a container with that node as its anchor. Every other node is a constant
+ * that the browser's own setters write (`element-record.ts`), and a region's placeholder holds the
+ * region's record (`runtime/src/view-region.ts`, `view-cond.ts`). Every other node is a constant
  * string, written once per namespace when the template is first used.
  *
  * Writing a view prints what a browser's clone of the template holds: the same start tags, the same
@@ -18,12 +18,8 @@ import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from 
 import { escapeHtml, rawText, ViewElement, type TagInfo } from './element-record';
 import {
   numbered,
-  StringComment,
-  StringContainer,
   StringDocument,
   StringElement,
-  StringText,
-  stringNodeFactory,
   writingCreations,
   type StringRenderableNode,
 } from './string-document';
@@ -72,14 +68,13 @@ interface CloseOp {
 
 type Segment = string | RootOp | TextOp | CommentOp | OpenOp | CloseOp;
 
-/** What `a(k)` and `e(k)` need to know about a hole. */
+/** What `e(k)` and `n(k)` need to know about a hole. */
 interface Hole {
-  readonly kind: typeof TEXT | typeof COMMENT | typeof OPEN;
   /** An element's tag as written, and the namespace it is created in. */
   readonly tag: string;
   readonly namespace: string;
   readonly statics: readonly string[];
-  /** For a text or comment: the element it sits in, which region code reads for its namespace. */
+  /** For a text or comment: the element it sits in, whose namespace its content takes (`n(k)`). */
   readonly parentNamespace: string;
   readonly parentTag: string;
   readonly suffix: RootSuffix;
@@ -137,15 +132,14 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     const k = holes.length;
 
     if (node === null || node === '') {
-      const kind = node === null ? COMMENT : TEXT;
-      holes.push({ kind, tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
-      push({ op: kind, k, suffix });
+      holes.push({ tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
+      push({ op: node === null ? COMMENT : TEXT, k, suffix });
       return;
     }
 
     if (typeof node === 'string') {
       // A constant text is a node too: it keeps its hole number, though nothing writes it.
-      holes.push({ kind: TEXT, tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
+      holes.push({ tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
       if (suffix !== null) push({ op: ROOT, suffix });
       push(escapeHtml(node));
       return;
@@ -155,7 +149,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     const elementSpace = tag === 'svg' ? 'svg' : own;
     const elementNamespace = elementSpace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE;
     const statics = node[1] === 0 ? NO_STATICS : node[1];
-    holes.push({ kind: OPEN, tag, namespace: elementNamespace, statics, parentNamespace, parentTag, suffix });
+    holes.push({ tag, namespace: elementNamespace, statics, parentNamespace, parentTag, suffix });
     if (suffix !== null) push({ op: ROOT, suffix });
 
     const element = staticElement(tag, elementNamespace, statics);
@@ -200,50 +194,6 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
 function compiled(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
   if (namespace === 'svg') return (template.svg ??= compileView(template, 'svg')) as CompiledView;
   return (template.html ??= compileView(template, 'html')) as CompiledView;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Anchors for region code
-// ---------------------------------------------------------------------------------------------
-
-/**
- * A hole the runtime's region code took as a node: its anchor (the text or comment that was the
- * template's placeholder) and what region code inserts before it. Region code reads the element
- * around it for its namespace (`renderNamespace`), so it reports that element's.
- */
-export class HoleContainer extends StringContainer implements StringRenderableNode {
-  readonly nodeType = 1;
-
-  constructor(
-    readonly namespaceURI: string,
-    readonly localName: string,
-    readonly anchor: StringRenderableNode,
-  ) {
-    super();
-    this.appendChild(anchor);
-  }
-
-  get tagName(): string {
-    return this.localName;
-  }
-
-  get textContent(): string {
-    let text = '';
-    for (let child = this.firstChild; child !== null; child = child.nextSibling) text += child.textContent ?? '';
-    return text;
-  }
-
-  cloneNode(): StringRenderableNode {
-    throw new Error('auwla: a view hole is not cloned');
-  }
-
-  override toString(markers: boolean, initialTexts = false): string {
-    let out = '';
-    for (let child = this.firstChild; child !== null; child = child.nextSibling) {
-      out += child.toString(markers, initialTexts);
-    }
-    return out;
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -500,26 +450,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
     this.v = new Array(this.view.holes.length);
   }
 
-  a(k: number): Node {
-    const content = this.v[k];
-    if (content instanceof HoleContainer) return content.anchor as unknown as Node;
-
-    const hole = this.view.holes[k]!;
-    const anchor: StringRenderableNode = hole.kind === TEXT
-      ? new StringText(typeof content === 'string' ? content : '')
-      : new StringComment('');
-    this.v[k] = new HoleContainer(hole.parentNamespace, hole.parentTag, anchor);
-    // A root's number is its anchor's, written where the anchor ends up: after what a region puts
-    // before it, as the browser's own text or comment root is numbered.
-    if (hole.suffix !== null && this.id !== undefined) this.c?.note?.(anchor as unknown as Node, this.id + hole.suffix);
-    return anchor as unknown as Node;
-  }
-
   t(k: number, text: string): void {
     const content = this.v[k];
-    // Once region code made the anchor, the anchor is what gets written; a region's end text is.
-    if (content instanceof HoleContainer) (content.anchor as StringText).data = text;
-    else if (content instanceof ViewRegion) content.text = text;
+    // A region in the hole prints the text as its end text, where the browser's anchor holds it.
+    if (content instanceof ViewRegion) content.text = text;
     else this.v[k] = text;
   }
 
@@ -542,10 +476,6 @@ export class ViewNode implements StringRenderableNode, ServerView {
 
   get textContent(): string {
     return this.textOf(0, this.view.segments.length);
-  }
-
-  get ownerDocument(): unknown {
-    return stringNodeFactory();
   }
 
   appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
@@ -580,7 +510,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
     return parts;
   }
 
-  /** The nodes holes `[from, to)` hold: what region code put in an anchor's place or a record. */
+  /** The nodes holes `[from, to)` hold: what their region records show. */
   holeContents(from: number, to: number, into: StreamNode[]): StreamNode[] {
     for (let k = from; k < to; k++) {
       const content = this.v[k];
@@ -598,10 +528,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
       }
       if (content instanceof ViewCond) {
         for (const node of content.nodes ?? []) into.push(node as unknown as StreamNode);
-        continue;
       }
-      if (!(content instanceof StringContainer)) continue;
-      for (let child = content.firstChild; child !== null; child = child.nextSibling) into.push(child);
     }
     return into;
   }
@@ -681,7 +608,6 @@ export class ViewNode implements StringRenderableNode, ServerView {
 
   private text(segment: TextOp, markers: boolean, initial: boolean, id: string | undefined): string {
     const content = this.v[segment.k];
-    if (content instanceof HoleContainer) return content.toString(markers, initial);
     let before = '';
     let value: string;
     let after = '';
@@ -714,7 +640,6 @@ export class ViewNode implements StringRenderableNode, ServerView {
 
   private comment(segment: CommentOp, markers: boolean, initial: boolean, id: string | undefined): string {
     const content = this.v[segment.k];
-    if (content instanceof HoleContainer) return content.toString(markers, initial);
     // A conditional took the placeholder's place, as the browser's removes it.
     if (content instanceof ViewCond) return condHtml(content, markers, initial, id !== undefined);
     const html = markers ? '<!---->' : '';
@@ -795,8 +720,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
       }
       if (segment.op === TEXT || segment.op === COMMENT) {
         const content = this.v[segment.k];
-        if (content instanceof HoleContainer) text += content.textContent;
-        else if (content instanceof ViewRegion) text += regionText(content);
+        if (content instanceof ViewRegion) text += regionText(content);
         else if (content instanceof ViewFused) for (const region of content.regions) text += regionText(region);
         else if (content instanceof ViewRows) for (const row of content.list.committed()) text += row.entry.node.textContent ?? '';
         else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';

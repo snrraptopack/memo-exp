@@ -211,6 +211,13 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     literal HTML, what the oracle printed, with their branches as views where the browser's
     programs made nodes through the document. `withBrowserPrograms` and `rendersBrowserPrograms`
     are gone: a server's document refuses every browser program, and is never numbered.
+  - Slice 7, third step: anchors go. A dev server build noted its sites for the devtools, and each
+    note asked a text for its anchor (`_view.a(k)`), so a dev server rendered texts through
+    anchors and production through holes; a server build notes none now (`template.test.ts`). A
+    view declares a text or region's node as `NO_NODE` (`core/emit/locals.ts`), dropped unread or
+    the compile fails. `a(k)`, `HoleContainer` and the region's fragment holder (`holderOf`) are
+    gone. Checks: views gate 1,016, compiler src 1,421 (two timeouts under load, which pass
+    alone), server 440, runtime 289.
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session

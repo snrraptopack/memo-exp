@@ -14,6 +14,9 @@ import { findAll } from '../syntax';
  * a chain (`const _text2 = _text.nextSibling`), so the declarations are visited
  * last to first, and one counts as read only by what is kept. A candidate's
  * initializer reads only candidates declared before it, as every caller's do.
+ *
+ * A candidate initialized to `NO_NODE` stands for a node the view does not have (`template.ts`,
+ * a server view's text or region): it must go, and one that stays is a compiler bug.
  */
 export function withoutUnusedLocals(body: readonly Statement[], candidates: readonly string[]): Statement[] {
   const candidate = new Set(candidates);
@@ -43,7 +46,17 @@ export function withoutUnusedLocals(body: readonly Statement[], candidates: read
       dropped.add(entry);
       continue;
     }
+    if (standsForNoNode(entry)) throw new Error(`auwla: a server view has no node for \`${name}\`, which the program reads`);
     for (const read of reads(entry)) used.add(read);
   }
   return body.filter((entry) => !dropped.has(entry));
+}
+
+/** The initializer of a local whose node a server view does not have (`template.ts`). */
+export const NO_NODE = '__aw_no_node';
+
+function standsForNoNode(entry: Statement): boolean {
+  if (!is.VariableDeclaration(entry)) return false;
+  const init = entry.declarations[0]?.init;
+  return init != null && is.Identifier(init) && init.name === NO_NODE;
 }

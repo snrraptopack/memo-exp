@@ -45,7 +45,7 @@ export interface ViewTemplate {
 
 /** One clone of a view template on the server. */
 export interface ServerView {
-  /** Each hole's content: a text's string, an element's record, or the container of an anchor. */
+  /** Each hole's content: a text's string, an element's record, or a region's record. */
   readonly v: unknown[];
   /**
    * The creation scope each child site reserved at its first write (`childSlot` keeps the same
@@ -59,9 +59,7 @@ export interface ServerView {
    * that cloned the view, so it is the active environment's without looking that up again.
    */
   readonly c: Creations | undefined;
-  /** The node region code inserts before at hole `k`: a text, or a comment for a region. */
-  a(k: number): Node;
-  /** Writes the text at hole `k`: into the hole, or into its anchor once `a(k)` made one. */
+  /** Writes the text at hole `k`: into the hole, or as the end text of the region it holds. */
   t(k: number, text: string): void;
   /** The record of the element at hole `k`, written by the browser's setters. */
   e(k: number): Element;

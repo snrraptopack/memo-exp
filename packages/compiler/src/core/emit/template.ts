@@ -7,6 +7,7 @@
 import { b, type Expression, type Statement } from 'yuku';
 import type { Site, Template } from '../plan';
 import type { Names } from './names';
+import { NO_NODE } from './locals';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 
 export interface TemplateNames {
@@ -156,10 +157,11 @@ function follows(template: Template, previous: number, next: number): boolean {
 
 /**
  * A server program's template: a view (`runtime/src/view.ts`), one record with a hole per node, in
- * document order. Nothing walks to a node. A site's node is declared from its hole: an element's
- * record (`e(k)`), written by the browser's setters, or a text or region's anchor (`a(k)`) for
- * runtime code that needs a node. Each declaration is navigation, dropped when nothing reads it, so
- * a text written straight into its hole (`hole`, `sites.ts`) makes no anchor.
+ * document order. Nothing walks to a node. An element's site node is its record (`e(k)`), written
+ * by the browser's setters. A text or region has no node: its site writes its hole (`hole`,
+ * `sites.ts`), and its declaration stands for nothing (`NO_NODE`, `locals.ts`). Each declaration is
+ * navigation, dropped when nothing reads it; reading one that stands for nothing fails the compile.
+ * Until 2026-12-12 a text or region had an anchor (`a(k)`), which only a dev build's site notes read.
  *
  * The view is the one node a caller inserts: roots that are texts or regions stay in it, so no
  * fragment is made for them.
@@ -218,7 +220,7 @@ function emitViewNodes(template: Template, sites: readonly Site[], texts: Readon
     const k = numberLiteral(holes.get(index)!);
     output.push(node.kind === 'element'
       ? statement('const $$name = $$view.e($$k);', { name, view, k })
-      : statement('const $$name = $$view.a($$k);', { name, view, k }));
+      : statement('const $$name = $$none;', { name, none: NO_NODE }));
     navigation.push(name);
     declared.set(index, name);
   }

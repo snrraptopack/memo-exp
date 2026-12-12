@@ -57,6 +57,15 @@ describe('a server view', () => {
     expect(code).toMatch(/createViewTemplate\(\[null\], \[\], 1\)/);
   });
 
+  it('notes no site in a dev server build, so no text asks for a node', () => {
+    // The devtools read a browser's nodes; a dev server's build noted each site on its anchor,
+    // the one use of `a(k)` left (2026-12-12).
+    const code = compileModules({ './App.tsx': `export function App() { let n = 1; return <p onClick={() => n++}>a {n} b</p>; }` },
+      { routedEnvironment: 'server', hot: true })['./App.tsx']!;
+    expect(code).not.toContain('noteSite');
+    expect(code).not.toMatch(/_view\.a\(/);
+  });
+
   it('returns an empty view for a component that renders nothing', () => {
     // The browser returns an empty fragment, one numbered creation; the view takes its number and
     // prints nothing, so the server makes no string node for it.

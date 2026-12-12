@@ -191,16 +191,6 @@ describe('server views', () => {
     expectHtml({ roots: [['i', 0], ''] }, '<i></i>', '<!--[0.0--><i></i><!--[0.1/-->');
   });
 
-  it('number a root anchor where it ends up, after what a region puts before it', () => {
-    expectHtml({
-      roots: [['i', 0], ''],
-      write: (made) => {
-        const anchor = made.a(1);
-        anchor.parentNode!.insertBefore(anchor.ownerDocument!.createComment('aw:value'), anchor);
-      },
-    }, '<i></i>', '<!--[0.0--><i></i><!--aw:value--><!--[0.1/-->');
-  });
-
   it('choose the option a select was given, from its own template', () => {
     expectHtml({
       roots: [['select', ['name', 's'], ['option', ['value', 'a'], 'A'], ['option', 0, ' b  '], ['option', ['value', 'b', 'selected', ''], 'B2']]],
@@ -231,18 +221,6 @@ describe('server views', () => {
       '<!--[0.0--><svg viewBox="0 0 1 1"><path strokeWidth="2"></path></svg><!--[0.1--><div datax="y"></div>',
     );
     expectHtml({ roots: [['g', ['viewBox', '0 0 1 1']]], namespace: 'svg' }, '<g viewBox="0 0 1 1"></g>', '<!--[0--><g viewBox="0 0 1 1"></g>');
-  });
-
-  it('write a text into its anchor once region code made one, and the anchor starts with the text', () => {
-    expectHtml({
-      roots: [['p', 0, '', ' / ', '']],
-      write: (made) => {
-        made.a(1);
-        made.t(1, 'later');
-        made.t(3, 'first');
-        made.a(3);
-      },
-    }, '<p>later / first</p>', '<!--[0--><p>later / first</p>');
   });
 
   // A server's value slot is a record in its hole (`runtime/src/view-region.ts`): it prints what the

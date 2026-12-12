@@ -231,7 +231,9 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       replacements.set(call, expression('$$runtime.mountOnce($$key, () => $$call)', { runtime, key, call }));
     }
   });
-  const notes = options.hot === true ? siteNotes(plan, module.source) : undefined;
+  // Site notes are the devtools' (`runtime/src/site-notes.ts`), which read a browser's nodes. A
+  // server's build notes none: its texts have no node to note.
+  const notes = options.hot === true && options.routedEnvironment !== 'server' ? siteNotes(plan, module.source) : undefined;
   for (const call of plan.calls) {
     if (plan.sourceFlow?.groups.includes(call)) {
       continue;

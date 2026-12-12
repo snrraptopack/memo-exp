@@ -231,7 +231,10 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
   (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
   setters write (`_view.e(k)`), and every region a record in its placeholder's hole, never nodes
-  between anchors. A text site that comes to hold an object holds a region (`viewSlot`,
+  between anchors. A text or region has no node: its declaration stands for none (`NO_NODE`,
+  `core/emit/locals.ts`) and must be dropped as unread navigation, or the compile fails. A server
+  build notes no sites for the devtools, even a dev one: until 2026-12-12 its notes were the one
+  reader of a text's anchor (`_view.a(k)`), so a dev server rendered texts another way. A text site that comes to hold an object holds a region (`viewSlot`,
   `runtime/src/view-region.ts`), deciding as the browser's slot does, and so does a slot written on
   every update (`viewRegion`) and a route outlet (`viewRouteSlot`). A conditional, `Group` and
   sources included, holds its branch the same way (`viewCond`, `runtime/src/view-cond.ts`), a
