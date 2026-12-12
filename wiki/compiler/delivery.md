@@ -187,6 +187,13 @@ calls for a template's nodes. Instead (`packages/runtime/src/adoption.ts`):
    that cloned a template is numbered, so the old compiler's HTML is unchanged.
 3. **Pool them.** Before the program runs, the browser detaches every numbered node into a pool
    (`collectCreations`). What is left of each is its template's own nodes, in the shape its clone has.
+   A row the program put straight in a `<table>` parses inside a `<tbody>` the parser opens after
+   the row's number, holding every row after it too (a `<colgroup>` for a `<col>`). That wrapper
+   is removed and its children left in its place (`withoutParsedWrapper`), so the row is the
+   number's node and a static row after it is where its template has it. A `<tbody>` or
+   `<colgroup>` the program made parses the same, so its number is marked `<!--[N^-->`. Before
+   2026-12-12 the wrapper was pooled whole and the static rows after the first were made again,
+   losing what was typed in them ("keeps a static row after the rows of a list").
 4. **Run a client render.** Creation N takes pooled node N when it has the expected shape
    (`adoptTemplate`): static text and attributes are reset to the template's, a text the parser
    merged or a comment the program removed is made again, anything extra goes. A root that is an
@@ -256,7 +263,10 @@ numbered elements. After each settlement the tracker compares every numbered ele
 it sent. One whose own HTML changed (with the numbered elements inside it left out) is sent whole, as
 `<template data-aw-region="[N">`; one whose change is all inside its numbered elements sends those
 instead. Before the program runs, the inline script replaces the marker `<!--[N-->` and the element
-after it with the template's copy, which carries the same numbers, so adoption then reuses it. A
+after it with the template's copy, which carries the same numbers, so adoption then reuses it. An
+svg element's HTML is sent inside an `<svg>` (`parsedInPlace`), since a `<template>` parses a bare
+`<g>` as an HTML element; the script, and a mounted page's `updatePageRegions`, take what the
+wrapper holds (2026-12-12). A
 change outside any numbered element is not streamed: its data arrives, and the client render shows it.
 Before this, the tracker looked only for marker ranges, and a page from this compiler streamed data but no
 HTML (`tests/ssr-region-streaming.test.ts`).

@@ -88,6 +88,24 @@ it('fills numbered regions, as a compiled page sends them, again and again', () 
   slot.dispose();
 });
 
+it('fills a region inside an svg with svg elements', () => {
+  // The server sends an svg region's HTML in an `<svg>` (`server/src/stream-regions.ts`): parsed
+  // bare in a `<template>`, `<g>` is an HTML element, which draws nothing (a review of `fb3e5f2d`).
+  const drawing = '<div><svg><!--[1--><g><circle r="1"></circle></g></svg></div>';
+  const at = (sequence: number, regions: NonNullable<PageContent['progress']>['regions']) =>
+    acceptPageContent({ $aw: 'page', version: 1, id: 'board', html: drawing, progress: { id: 'first', sequence, complete: false, regions } });
+  const { host, slot } = site();
+  slot.write(at(1, []));
+  slot.write(at(2, [{ id: '[1', html: '<svg><!--[1--><g><circle r="5"></circle></g></svg>', sequence: 2 }]));
+  const svg = 'http://www.w3.org/2000/svg';
+  expect(host.querySelectorAll('svg')).toHaveLength(1);
+  expect(host.querySelector('g')?.namespaceURI).toBe(svg);
+  expect(host.querySelector('circle')?.namespaceURI).toBe(svg);
+  expect(host.querySelector('circle')?.getAttribute('r')).toBe('5');
+  expect(host.querySelector('g')?.previousSibling?.nodeValue).toBe('[1');
+  slot.dispose();
+});
+
 it("adopts the server's page element, so what the user typed in it survives hydration", () => {
   // As the server numbers it (`content-region.ts`): the slot's region takes 0 and the page's HTML
   // 0v:0. The [0] inside is the page's own render's number, which the program's must not meet.

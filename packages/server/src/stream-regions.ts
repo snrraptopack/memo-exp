@@ -30,6 +30,8 @@ export interface StreamNode {
   readonly firstChild: StreamNode | null;
   readonly nextSibling: StreamNode | null;
   readonly creation?: string;
+  /** An element's namespace; HTML when absent. */
+  readonly namespaceURI?: string;
   streamParts?(): StreamNode[];
   toString(markers: boolean, initialTexts?: boolean): string;
 }
@@ -147,11 +149,24 @@ export class RegionTracker {
         this.#sentOwn.set(id, own);
         continue;
       }
-      if (previous !== undefined) changed.push({ id: `[${id}`, html });
+      if (previous !== undefined) changed.push({ id: `[${id}`, html: parsedInPlace(node, html) });
       this.#recordCreations([node]);
     }
   }
 
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/**
+ * A changed region's HTML as the browser parses it in a `<template>` (`CLIENT_STREAM`,
+ * `runtime/src/page-regions.ts`): an svg element's inside an `<svg>`, since bare a `<g>` or a
+ * `<circle>` parses as an HTML element, which draws nothing. A region's HTML starts with its
+ * number, so the browser reads an element first as this wrapper and takes what it holds. Before
+ * 2026-12-12 a region inside an `<svg>` stopped drawing once its data settled.
+ */
+function parsedInPlace(node: StreamNode, html: string): string {
+  return node.namespaceURI === SVG_NAMESPACE ? `<svg>${html}</svg>` : html;
 }
 
 /** Pending outcomes the response will still deliver; the browser must not refetch them. */
@@ -203,12 +218,14 @@ function inlineScript(source: string, nonce: string | undefined): string {
  */
 const CLIENT_STREAM = `(function(){var K=Symbol.for("auwla:stream");` +
   // A region (`[N`) is the element after its marker, within `scope`: `content` holds the marker
-  // and the element again, so a later chunk finds it too. A progressive page's regions are found
-  // in its own element, as a mounted page finds them (`runtime/src/page-regions.ts`). Until
-  // 2026-12-12 marker ranges (`aw:g:`) were looked for too, which a server program never sends.
-  `function swap(scope,id,content){var walker=document.createTreeWalker(scope,128),node,open;` +
+  // and the element again, so a later chunk finds it too, inside an `<svg>` for an svg element
+  // (`parsedInPlace`). A progressive page's regions are found in its own element, as a mounted
+  // page finds them (`runtime/src/page-regions.ts`). Until 2026-12-12 marker ranges (`aw:g:`) were
+  // looked for too, which a server program never sends.
+  `function swap(scope,id,content){var walker=document.createTreeWalker(scope,128),node,open,first;` +
   `while(node=walker.nextNode())if(node.data===id){open=node.nextSibling;` +
-  `if(open&&open.nodeType===1){open.parentNode.removeChild(open);node.parentNode.replaceChild(content,node)}return}}` +
+  `if(open&&open.nodeType===1){first=content.firstChild;if(first.nodeType===1)content=first;` +
+  `node.remove();open.replaceWith.apply(open,content.childNodes)}return}}` +
   `function pages(state){state.sources.forEach(function(record){var value=record.snapshot.data,p=value&&value.progress;` +
   `if(record.contractId!=="aw-fetch/v1:page:1"||record.snapshot.status!=="success"||!p)return;` +
   `document.querySelectorAll("[data-aw-page-render]").forEach(function(root){` +

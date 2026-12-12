@@ -178,6 +178,54 @@ it("takes a list's first row from the tbody the parser put around it, with what 
   expect([...host.querySelectorAll('tr')].map((row) => row.firstElementChild!.textContent)).toEqual(['1', '2', '3']);
 });
 
+it('keeps a static row after the rows of a list, and what was typed in it', async () => {
+  // The `<tbody>` the parser opens at the first row holds the static row after the list too.
+  // Adoption took that `<tbody>` as the first row's node and dropped it, static row and all, so the
+  // table's template made the row again: what was typed in it was lost (a review of `fb3e5f2d`).
+  const { App } = await load('implied-tbody-static-after', `export function App() {
+    let rows = [1, 2];
+    return <main><table>{rows.map((row) => <tr><td>{row}</td></tr>)}<tr><td><input value="3" /></td></tr></table><button onClick={() => rows.push(3)}>+</button></main>;
+  }`);
+  let input: HTMLInputElement | null = null;
+  let first: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    expect(parsed.querySelectorAll('tbody')).toHaveLength(1);
+    first = parsed.querySelector('tr');
+    input = parsed.querySelector('input');
+    input!.value = 'Typed before hydration';
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('tr')).toBe(first);
+  expect(host.querySelector('input')).toBe(input);
+  expect(host.querySelector('input')!.value).toBe('Typed before hydration');
+  expect(host.querySelector('tbody')).toBeNull();
+  host.querySelector('button')!.click();
+  expect([...host.querySelectorAll('tr')].map((row) => row.firstElementChild!.textContent)).toEqual(['1', '2', '3', '']);
+});
+
+it('takes a tbody the program made, which the parser cannot tell from one it adds', async () => {
+  // `<!--[N--><tbody><tr>` and `<!--[N--><tr>` parse to the same tree, so the server marks a made
+  // `<tbody>` (`<!--[N^-->`): unmarked, the browser takes the row inside for creation N.
+  const { App } = await load('made-tbody', `export function App() {
+    let shown = true;
+    return <main><table>{shown && <tbody><tr><td><input /></td></tr></tbody>}<tr><td>after</td></tr></table><button onClick={() => shown = !shown}>toggle</button></main>;
+  }`);
+  let body: Element | null = null;
+  let input: HTMLInputElement | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    body = parsed.querySelector('tbody');
+    input = parsed.querySelector('input');
+    input!.value = 'Typed before hydration';
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('tbody')).toBe(body);
+  expect(host.querySelector('input')!.value).toBe('Typed before hydration');
+  expect(host.querySelector('table')!.lastElementChild!.textContent).toBe('after');
+  host.querySelector('button')!.click();
+  expect(host.querySelector('tbody')).toBeNull();
+  expect(host.querySelectorAll('tr')).toHaveLength(1);
+});
+
 it("takes a list's first column from the colgroup the parser put around it", async () => {
   const { App } = await load('implied-colgroup-cols', `export function App() {
     let widths = ['10', '20'];

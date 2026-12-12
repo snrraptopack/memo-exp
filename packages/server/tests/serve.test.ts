@@ -434,6 +434,33 @@ describe('serve', () => {
     await waitFor(() => expect(outcomes).toEqual(['complete']));
   });
 
+  it('streams a region inside an svg so its template parses it as svg', async () => {
+    // A `<g>` parsed bare in a `<template>` is an HTML element, which draws nothing: the settled
+    // circle stopped drawing (a review of `fb3e5f2d`).
+    const fixture = await compileFixture('serve-svg-region-stream', `
+      import { $fetch, Group } from '@auwla/data';
+      function Spinner() {
+        return <circle r="1" />;
+      }
+      export function App() {
+        const shape = $fetch('/api/shape');
+        return <main><svg><Group pending={Spinner}><g><circle r={shape.r} /></g></Group></svg></main>;
+      }
+    `);
+    const app = serve({ define: createDefine() });
+    app.get('/api/shape', async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return { r: 5 };
+    });
+    app.ssr(fixture.serverModule.App, { mode: 'stream' });
+    internals(app).installDocumentTemplate('<!doctype html><body><div id="app"><!--ssr-outlet--></div></body>');
+
+    const html = await (await app.fetch(new Request('https://app.test/'))).text();
+    const sent = [...html.matchAll(/<template data-aw-region="[^"]*">([\s\S]*?)<\/template>/g)].map((match) => match[1]!);
+    // The group's view is the region that settled; it comes inside an `<svg>`, numbered as before.
+    expect(sent).toEqual(['<svg><!--[1r0v:0--><g><circle r="5"></circle></g></svg>']);
+  });
+
   it('rejects duplicate SSR fallbacks and ambiguous scoped registrations', () => {
     const app = serve({ define: createDefine() });
     const component = vi.fn();

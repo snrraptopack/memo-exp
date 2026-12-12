@@ -255,6 +255,18 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     too), disposal 7%. Against the hand-written writer timed beside it the table is about 6× slower
     (0.47 ms and 2.8 ms under today's load). Reaching the target needs design items 2 and 5:
     compiled writers for views, and element records that are not `StringElement`s.
+  - A review of `fb3e5f2d` (in Edge), two fixes. Rows a list puts straight in a `<table>`,
+    followed by a static row: the `<tbody>` the parser opens holds both, adoption pooled it as the
+    first row's node, and the static row was made again, losing what was typed in it. Collection
+    now removes the parser's wrapper; a `<tbody>` the program made is marked `<!--[N^-->`. A
+    region streamed inside an `<svg>`: its `<template>` parsed `<g>` as HTML, in the bootstrap and
+    in a mounted page's updater. The server now sends an svg region inside an `<svg>`. Tests:
+    `compiler/tests/delivery/adopt.test.ts`, `server/tests/stream-regions.test.ts`,
+    `server/tests/serve.test.ts`, `tests/progressive-page-content.test.ts`.
+  - The user's harness on `fb3e5f2d` (Node 22, 1,000 rows, HTML byte-identical to 0.1.3's):
+    695 renders/s marked (p50 1.22 ms), 861 plain (0.98 ms), against 91 and 94 for 0.1.3; Vue
+    2,793, Svelte 2,584, Solid 2,464 (p50 about 0.32 ms). Its profile: the row list's region set
+    up and disposed per render (`show`, `dispose`, `reconcile`), 12% in the collector.
 
 ## Known, for later slices
 

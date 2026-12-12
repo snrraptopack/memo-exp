@@ -24,11 +24,14 @@ export function updatePageRegions(root: Element, previous: PageContent, next: Pa
     const element = marker?.nextSibling;
     // A later parent record may have removed/replaced this descendant.
     if (element == null || element.nodeType !== 1) continue;
-    // The region's HTML is its marker and its element again, so a later record finds it too.
+    // The region's HTML is its marker and its element again, so a later record finds it too. An
+    // svg element's comes inside an `<svg>`, so it parses as svg (`server/src/stream-regions.ts`,
+    // `parsedInPlace`): its HTML starts with its number, so an element first is that wrapper.
     const template = root.ownerDocument.createElement('template');
     template.innerHTML = region.html;
-    element.parentNode!.removeChild(element);
-    marker!.parentNode!.replaceChild(template.content, marker!);
+    const first = template.content.firstChild!;
+    marker!.remove();
+    (element as Element).replaceWith(...(first.nodeType === 1 ? first : template.content).childNodes);
   }
   root.setAttribute('data-aw-page-sequence', String(progress.sequence));
 }

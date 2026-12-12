@@ -15,7 +15,7 @@ class TestElement implements StreamNode {
   readonly nextSibling = null;
   readonly children: StreamNode[] = [];
 
-  constructor(private readonly tag: string) {}
+  constructor(private readonly tag: string, readonly namespaceURI?: string) {}
 
   streamParts(): StreamNode[] {
     return this.children;
@@ -129,4 +129,49 @@ it('replaces a numbered region with its template, marker and all, before the pro
   expect(document.querySelector('main')?.previousSibling?.nodeValue).toBe('[0');
   expect(document.querySelector('template')).toBeNull();
   expect(document.querySelector('input')).toBe(input);
+});
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+it('sends a region in an svg inside an `<svg>`, so a template parses it as svg', () => {
+  // Parsed bare in a `<template>`, a `<g>` is an HTML element, which draws nothing (a review of
+  // `fb3e5f2d`). The region's HTML starts with its number, so an element first is the wrapper.
+  const ids = new WeakMap<object, string>();
+  const root = new TestElement('svg', SVG);
+  const group = new TestElement('g', SVG);
+  root.children.push(group);
+  ids.set(group, '1');
+  const tracker = new RegionTracker(root, (node) => writeCreations(ids, () => node.toString(true)), (node) => ids.get(node));
+  group.children.push(new TestElement('circle', SVG));
+  expect(tracker.changes()).toEqual([{ id: '[1', html: '<svg><!--[1--><g><circle></circle></g></svg>' }]);
+});
+
+it('fills a region inside an svg with svg elements, before the program mounts', () => {
+  document.body.innerHTML = '<svg><!--[1--><g><circle r="1"></circle></g></svg>'
+    + '<template data-aw-region="[1"><svg><!--[1--><g><circle r="5"></circle></g></svg></template><script></script>';
+  patch(['[1']);
+
+  expect(document.querySelectorAll('svg')).toHaveLength(1);
+  expect(document.querySelector('g')?.namespaceURI).toBe(SVG);
+  expect(document.querySelector('circle')?.namespaceURI).toBe(SVG);
+  expect(document.querySelector('circle')?.getAttribute('r')).toBe('5');
+  expect(document.querySelector('g')?.previousSibling?.nodeValue).toBe('[1');
+});
+
+it("fills a progressive page's region inside an svg with svg elements, before the program mounts", () => {
+  const state = { formatVersion: 1, sources: [{
+    sourceId: 'page', contractId: 'aw-fetch/v1:page:1', requestFingerprint: 'page',
+    snapshot: { status: 'success', data: { $aw: 'page', version: 1, id: 'p', html: '',
+      progress: { id: 'g', sequence: 2, complete: false,
+        regions: [{ id: '[2v:1', html: '<svg><!--[2v:1--><g><circle r="5"></circle></g></svg>', sequence: 2 }] } } },
+  }] };
+  document.body.innerHTML = '<script type="application/aw+json" data-aw-root="app">{"version":1}</script>'
+    + generation(1, '<svg><!--[2v:1--><g><circle r="1"></circle></g></svg>')
+    + `<script type="application/aw+json" data-aw-delta="app">${JSON.stringify(state)}</script><script></script>`;
+  patch([]);
+
+  expect(document.querySelectorAll('svg')).toHaveLength(1);
+  expect(document.querySelector('g')?.namespaceURI).toBe(SVG);
+  expect(document.querySelector('circle')?.namespaceURI).toBe(SVG);
+  expect(document.querySelector('circle')?.getAttribute('r')).toBe('5');
 });

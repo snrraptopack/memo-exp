@@ -110,6 +110,17 @@ function staticElement(tag: string, namespace: string, statics: readonly string[
   return element;
 }
 
+/**
+ * `^` after the number of a `<tbody>` or `<colgroup>` the program made. A row or column the program
+ * puts straight in a `<table>` parses inside one the parser adds, so `<!--[N--><tbody><tr>` and
+ * `<!--[N--><tr>` give the same tree. The browser reads an unmarked number before such a wrapper as
+ * the row's (`runtime/src/adoption.ts`, `collectCreations`); a made wrapper is the rarer case, so
+ * it carries the mark.
+ */
+function madeWrapperMark(tag: string): string {
+  return tag === 'tbody' || tag === 'colgroup' ? '^' : '';
+}
+
 function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
   const records = new Set(template.records);
   const segments: Segment[] = [];
@@ -146,7 +157,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     const elementNamespace = elementSpace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE;
     const statics = node[1] === 0 ? NO_STATICS : node[1];
     holes.push({ tag, namespace: elementNamespace, statics, parentNamespace, parentTag, suffix });
-    if (suffix !== null) push({ op: ROOT, suffix });
+    if (suffix !== null) push({ op: ROOT, suffix: suffix + madeWrapperMark(tag) });
 
     const element = staticElement(tag, elementNamespace, statics);
     const info = element.tag;
@@ -500,7 +511,9 @@ export class ViewNode implements ServerNode, ServerView {
   streamParts(): StreamNode[] {
     const parts: StreamNode[] = [];
     for (const root of this.view.roots) {
-      if (root.element && this.id !== undefined) parts.push(new ViewPart(this, root, this.id + root.suffix));
+      if (root.element && this.id !== undefined) {
+        parts.push(new ViewPart(this, root, this.id + root.suffix, this.view.holes[root.k]!.namespace));
+      }
       else this.holeContents(root.k, root.end, parts);
     }
     return parts;
@@ -772,7 +785,12 @@ class ViewPart implements StreamNode {
   readonly firstChild = null;
   readonly nextSibling = null;
 
-  constructor(private readonly view: ViewNode, private readonly root: RootExtent, readonly creation: string) {}
+  constructor(
+    private readonly view: ViewNode,
+    private readonly root: RootExtent,
+    readonly creation: string,
+    readonly namespaceURI: string,
+  ) {}
 
   streamParts(): StreamNode[] {
     return this.view.holeContents(this.root.k, this.root.end, []);
