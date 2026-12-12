@@ -156,7 +156,20 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     command; it runs with it now (`bun test tests/delivery src`), which also found
     `project/incremental.ts` missing from its wiki page. Checks: compiler `src` and delivery
     2,444 (1 skipped), server 439, runtime 287, root 162.
-  - Still over anchors: content regions, prepared regions, a native form's hidden fields.
+  - Then: a prepared region (`Group`, `suspend`) is a record on a server (`ViewPrepared`,
+    `server/src/view.ts`). Its decisions stay one function (`createPreparedRegion`); only its
+    range differs, today's two comments in a browser (`domRange`), the record on a server, made
+    through the bridge (`viewPrepared`), numbered as the browser's holder, comments and each
+    draft's fragment are. The data package's presentations and an opaque component share one
+    content holder (`createContentHolder`), a view on a server. A view test compares the record
+    with the browser's range through its fallback, a failed draft kept off the page, that draft
+    published, and disposal; another, a published draft whose request fails before its
+    activation, taken back off the page and published again. A browser entry using components,
+    lists, prepared regions and the data package's suspend values: 120 bytes smaller minified, 48
+    larger gzipped, 30 larger with brotli (decisions). Checks: server 441 (view tests 21), data
+    229, runtime 287, root 162.
+  - Still over anchors: content regions (server pages, through `htmlWriter`), a native form's
+    hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
     segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it

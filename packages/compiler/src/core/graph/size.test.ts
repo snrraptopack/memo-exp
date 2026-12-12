@@ -30,10 +30,19 @@ function classifyTime(count: number): number {
   return performance.now() - start;
 }
 
+/** The fastest of `runs` classifications: a collection or another test's load only adds time. */
+function fastest(count: number, runs: number): number {
+  let best = Infinity;
+  for (let run = 0; run < runs; run++) best = Math.min(best, classifyTime(count));
+  return best;
+}
+
 it('classification time grows linearly with the module', () => {
   classifyTime(200); // warm up the JIT
-  const small = Math.min(classifyTime(200), classifyTime(200));
-  const large = Math.min(classifyTime(800), classifyTime(800));
+  // Two runs each failed the bound in the full compiler run under load (10.3x, 2026-12-12) and
+  // passed alone; five leave a pause out of at least one.
+  const small = fastest(200, 5);
+  const large = fastest(800, 5);
   // Four times the code: linear is about 4x, quadratic about 16x.
   expect(large / small).toBeLessThan(10);
 }, 60_000);

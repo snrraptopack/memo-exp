@@ -238,7 +238,11 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   value branch is a view holding a region (`viewValueBranch`), a fused text holding an object a
   region per part (`viewFuse`, `ViewFused`), and a row list the browser's list with no anchor
   (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). `core/emit/sites.ts` emits
-  these for a site with a hole. Setup
+  these for a site with a hole. The runtime's own programs make theirs through
+  `runtime/src/view-bridge.ts`, and a prepared region (`Group`, `suspend`) is a record the
+  server's document makes (`ViewPrepared`, `packages/server/src/view.ts`), sharing the browser's
+  decisions (`createPreparedRegion`). A component that renders nothing is an empty view
+  (`emptyView`). Setup
   and `_update` are the browser's. A view renders only on the server's document, so the server
   build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
   only in a browser: on the server's document it throws, naming the option

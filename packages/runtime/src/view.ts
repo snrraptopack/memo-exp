@@ -25,6 +25,7 @@ import { ViewCond } from './view-cond';
 import type { CondBranchFactory, CondRegion } from './cond';
 import { joinText, textValue } from './setters';
 import { unnumberedDocument } from './adoption-bridge';
+import type { PreparedRange } from './prepared-region';
 
 /** A template as a server program describes it: the browser's description, and which elements get records. */
 export interface ViewTemplate {
@@ -88,6 +89,12 @@ export interface ViewDocument {
   /** Set only where a test renders a browser's build to compare with (`markup.ts`, `refuseBrowserProgram`). */
   readonly rendersBrowserPrograms?: boolean;
   cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, creations: Creations | undefined): ServerView;
+  /**
+   * A prepared region's range as a record (`viewPrepared`): `label` is its opening comment's data,
+   * and the ids the numbers its two comments took. Staging a draft takes the number of the
+   * browser's fragment for it.
+   */
+  preparedRange(label: string, openId: string | undefined, closeId: string | undefined): PreparedRange;
 }
 
 const NO_RECORDS: readonly number[] = /* @__PURE__ */ Object.freeze([]);
@@ -196,6 +203,23 @@ export function viewElement(tag: string, namespace: 'html' | 'svg', owner: Rende
 export function viewContent(owner: RenderOwner): HeldContent {
   const view = cloneTextView(true);
   return { node: view as unknown as Node, content: viewRegion(view, 0, owner, false) };
+}
+
+/**
+ * A prepared region's range (`prepared-region.ts`): the server document's record, numbered as the
+ * browser's creations are. Without a parent the browser's range makes its own fragment first
+ * (`ownHolder`), then its two comments; each draft's fragment takes its number when it is staged.
+ * Undefined when the active document renders no views: the region then takes the browser's range.
+ */
+export function viewPrepared(id: string, ownHolder: boolean): PreparedRange | undefined {
+  if (!rendersViews()) return undefined;
+  const environment = getActiveEnvironment();
+  const document = unnumberedDocument(environment.document) as unknown as ViewDocument;
+  const creations = environment.creations;
+  if (creations === undefined) return document.preparedRange(`aw:g:${id}`, undefined, undefined);
+  if (ownHolder) creations.next();
+  const open = creations.next();
+  return document.preparedRange(`aw:g:${id}`, open, creations.next());
 }
 
 /** A `<head>` block: the browser's fragment and text, the slot made by the first object (`viewSlot`). */

@@ -12,9 +12,9 @@
  * same start tags (made by a `StringElement`), the same text escaping and empty-text addresses, and
  * the same creation numbers (`runtime/src/adoption.ts`), so a browser adopts it unchanged.
  */
-import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import type { PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
-import { ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
+import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
 import {
   escapeHtml,
   rawText,
@@ -289,16 +289,151 @@ function endText(text: string, initial: boolean): string {
  */
 function condHtml(cond: ViewCond, markers: boolean, initial: boolean, numbered: boolean): string {
   if (cond.removed) return '';
+  return rangeHtml(cond.label, cond.openId, cond.closeId, cond.nodes, markers, initial, numbered);
+}
+
+/**
+ * Nodes between an opening comment with data `label` and a closing `/aw`, as a browser's range
+ * holds them: a conditional's (`condHtml`) or a prepared region's (`ViewPrepared`). Each comment
+ * carries the number it took as a creation when the render is numbered.
+ */
+function rangeHtml(
+  label: string,
+  openId: string | undefined,
+  closeId: string | undefined,
+  nodes: readonly Node[] | null,
+  markers: boolean,
+  initial: boolean,
+  numbered: boolean,
+): string {
   // As a comment node prints its data, none that could end the comment early.
-  const label = cond.label;
   const open = markers && !label.includes('-->') && !label.endsWith('-') ? `<!--${label}-->` : '';
-  let out = numbered ? mark(cond.openId, open) : open;
-  const nodes = cond.nodes;
+  let out = numbered ? mark(openId, open) : open;
   if (nodes !== null) {
     for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
   }
   const close = markers ? '<!--/aw-->' : '';
-  return out + (numbered ? mark(cond.closeId, close) : close);
+  return out + (numbered ? mark(closeId, close) : close);
+}
+
+/**
+ * A server's prepared region (`runtime/src/prepared-region.ts`, `Group` and `suspend`): the range
+ * its decisions write, as a record. A browser's range keeps the nodes it shows between two comments
+ * and stages a draft in a fragment off the page; this keeps both lists and prints the shown one
+ * between the same comments, numbered as the browser's creations are (`viewPrepared`). It is a
+ * region's node, so it prints where the region puts it, and streaming walks what it shows.
+ */
+export class ViewPrepared implements StringRenderableNode, StreamNode {
+  readonly nodeType = 1;
+  parentNode: StringRenderableNode | null = null;
+  previousSibling: StringRenderableNode | null = null;
+  nextSibling: StringRenderableNode | null = null;
+  readonly firstChild = null;
+  readonly lastChild = null;
+
+  /** What the range shows. */
+  private shown: Node[] = [];
+  /** The draft staged off the page. */
+  private staged: Node[] = [];
+  /** Taken away, its comments with it: it prints nothing. */
+  private removed = false;
+
+  constructor(
+    private readonly label: string,
+    private readonly openId: string | undefined,
+    private readonly closeId: string | undefined,
+  ) {}
+
+  /** Its operations, in the order the region takes them apart (`PreparedRange`). */
+  range(): PreparedRange {
+    return [
+      () => this.nodes(),
+      (nodes) => this.show(nodes),
+      () => this.clear(),
+      () => this.remove(),
+      () => this.stage(),
+      (nodes) => this.hold(nodes),
+      () => this.publish(),
+      () => this.withdraw(),
+      () => this.release(),
+    ];
+  }
+
+  nodes(): Node[] {
+    return [this as unknown as Node];
+  }
+
+  show(nodes: readonly Node[]): void {
+    this.shown.push(...nodes);
+  }
+
+  clear(): void {
+    this.shown = [];
+  }
+
+  remove(): void {
+    this.shown = [];
+    this.removed = true;
+  }
+
+  /** The browser's draft fragment is a creation: it takes its number, and prints nothing. */
+  stage(): void {
+    getActiveEnvironment().creations?.next();
+    this.staged = [];
+  }
+
+  hold(nodes: readonly Node[]): void {
+    this.staged.push(...nodes);
+  }
+
+  publish(): void {
+    this.shown = this.staged;
+    this.staged = [];
+  }
+
+  withdraw(): void {
+    this.staged.push(...this.shown);
+    this.shown = [];
+  }
+
+  release(): void {
+    this.staged = [];
+  }
+
+  get textContent(): string {
+    let text = '';
+    for (const node of this.shown) text += node.textContent ?? '';
+    return text;
+  }
+
+  /** The elements it shows, as a view's `elements` reads a region's (`<head>`). */
+  elements(into: Element[]): void {
+    for (const node of this.shown) elementsOf(node as unknown as StringRenderableNode, into);
+  }
+
+  streamParts(): StreamNode[] {
+    return this.shown as unknown as StreamNode[];
+  }
+
+  toString(markers: boolean, initialTexts = false): string {
+    if (this.removed) return '';
+    return rangeHtml(this.label, this.openId, this.closeId, this.shown, markers, initialTexts, writingCreations());
+  }
+
+  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
+  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+
+  cloneNode(): StringRenderableNode {
+    throw new Error('auwla: a prepared region is not cloned');
+  }
+}
+
+/** The elements `node` puts at its level: itself, or what a view or a prepared region shows there. */
+function elementsOf(node: StringRenderableNode, into: Element[]): void {
+  if (node instanceof ViewNode) into.push(...node.elements());
+  else if (node instanceof ViewPrepared) node.elements(into);
+  else if (node instanceof StringElement) into.push(node as unknown as Element);
 }
 
 /** A creation's number in front of what it prints, as `numbered` writes a node's. */
@@ -484,10 +619,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
         elements.push(this.rootTag(root) as unknown as Element);
         continue;
       }
-      for (const node of this.holeContents(root.k, root.end, [])) {
-        if (node instanceof ViewNode) elements.push(...node.elements());
-        else if (node instanceof StringElement) elements.push(node as unknown as Element);
-      }
+      for (const node of this.holeContents(root.k, root.end, [])) elementsOf(node as StringRenderableNode, elements);
     }
     return elements;
   }
@@ -760,6 +892,10 @@ class ServerDocument extends StringDocument implements ViewDocument {
     creations: Creations | undefined,
   ): ServerView {
     return new ViewNode(template, namespace, id, creations);
+  }
+
+  preparedRange(label: string, openId: string | undefined, closeId: string | undefined): PreparedRange {
+    return new ViewPrepared(label, openId, closeId).range();
   }
 }
 

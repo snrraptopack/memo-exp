@@ -6,13 +6,14 @@
  * the same component and key again sends the new props through that cell. A
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
-import { getActiveEnvironment, getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
+import { getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
 import { cleanup, ownCleanup } from './cleanup';
 import { mountRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
 import { cloneTemplate, createTemplateCache } from './markup';
 import { rendersViews } from './view';
 import { serverViews } from './view-bridge';
+import { createContentHolder } from './content-holder';
 import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
@@ -360,21 +361,8 @@ function nativeComponentProgram(component: Function): RenderProgram {
       const batch = createWriteBatch(entity);
       const scope = createBuildScope();
       const computation = createComputation(batch.mark, entity);
-      // What it shows goes before a text in a fragment; on a server, into a view of that text, which
-      // takes the fragment's and the text's numbers in the same order (`viewContent`).
-      const contentOwner = { ...owner, id, entity, batch };
-      let fragment: DocumentFragment | null = null;
-      let content: ValueSlot;
-      let view: Node | null = null;
-      if (rendersViews()) {
-        ({ node: view, content } = serverViews().content(contentOwner));
-      } else {
-        const document = getActiveEnvironment().document;
-        fragment = document.createDocumentFragment();
-        const anchor = document.createTextNode('');
-        fragment.appendChild(anchor);
-        content = createValueSlot(anchor, contentOwner);
-      }
+      // What it shows goes before a text in a fragment; on a server, into a view of that text.
+      const [content, contentNodes] = createContentHolder({ ...owner, id, entity, batch });
 
       function render(): void {
         const frame = scope.enter(() => {
@@ -399,9 +387,8 @@ function nativeComponentProgram(component: Function): RenderProgram {
       render();
       batch.activate();
       mounted = true;
-      const nodes = fragment === null ? [view!] : Array.from(fragment.childNodes);
       return {
-        nodes,
+        nodes: contentNodes(),
         update(next) {
           values = next;
           render();

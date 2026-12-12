@@ -10,6 +10,7 @@ import {
   cloneView,
   createApplicationRuntime,
   createCondRegion,
+  createPreparedRegion,
   createIndexedValueSlot,
   createKeyedRenderValue,
   createRowList,
@@ -26,6 +27,10 @@ import {
   viewSlot,
   viewValueBranch,
   getActiveEnvironment,
+  getEntity,
+  readPreparationScope,
+  registerEntity,
+  setScheduler,
   numberedDocument,
   runWithApplicationRuntime,
   serverCreations,
@@ -34,7 +39,7 @@ import {
   type ServerView,
   type TemplateNode,
 } from '@auwla/runtime/server';
-import { StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
+import { StringDocument, StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
 import { stringTier, withBrowserPrograms } from '../src/view';
 
@@ -44,26 +49,89 @@ interface Written {
   readonly html: string;
 }
 
-/** Renders `build` in a server runtime, numbered when `markers`, and writes what it returns. */
-function render(markers: boolean, build: () => StringRenderableNode | StringRenderableNode[], initial = false): Written {
+/**
+ * Renders `build` in a server runtime, numbered when `markers`, and writes what it returns.
+ * `withoutViews`: on a string document that renders no views, where the runtime's own programs
+ * take their browser side, as a browser's would.
+ */
+function render(markers: boolean, build: () => StringRenderableNode | StringRenderableNode[], initial = false, withoutViews = false): Written {
   const ids = new WeakMap<object, string>();
   // The oracle clones templates on the string document, as a browser's build does there.
   const tier = withBrowserPrograms(() => stringTier());
   if (initial) tier.configureInitialBindings();
+  const document = withoutViews ? new StringDocument() : tier.document;
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-${markers}`, {
     mode: 'server-string',
-    document: creations === undefined ? tier.document : numberedDocument(tier.document, creations),
+    document: creations === undefined ? document : numberedDocument(document, creations),
     effects: 'disabled',
     refs: 'disabled',
     ...(creations === undefined ? {} : { creations }),
   });
-  return runWithApplicationRuntime(runtime, () => {
-    const built = build();
-    const nodes = Array.isArray(built) ? built : [built];
-    const write = () => nodes.map((node) => node.toString(markers, initial)).join('');
-    return { html: markers ? writeCreations(ids, write) : write() };
+  return runWithApplicationRuntime(runtime, () => writeNodes(build(), ids, markers, initial));
+}
+
+function writeNodes(built: StringRenderableNode | StringRenderableNode[], ids: WeakMap<object, string>, markers: boolean, initial: boolean): Written {
+  const nodes = Array.isArray(built) ? built : [built];
+  const write = () => nodes.map((node) => node.toString(markers, initial)).join('');
+  return { html: markers ? writeCreations(ids, write) : write() };
+}
+
+type SourceStatus = 'pending' | 'success' | 'error';
+
+/**
+ * A prepared region in a `<section>`, made in the active runtime, whose draft reads one source that
+ * starts pending: `waiting` while it is, `failed` on its error, `<b>ready</b>` once it is ready.
+ * `change` sets the source's status and updates the region, as the program's next render does.
+ */
+function preparedRegion() {
+  // A source's change reaches the region in the same turn.
+  setScheduler((work) => work());
+  const document = getActiveEnvironment().document;
+  let status: SourceStatus = 'pending';
+  let invalidate = () => {};
+  const cause = new Error('offline');
+  const dependency = {
+    key: {},
+    snapshot: () => ({ status, error: cause }),
+    subscribe(listen: () => void) { invalidate = listen; return () => {}; },
+  };
+  const text = (value: string) => ({ nodes: [document.createTextNode(value) as Node], update() {} });
+  const region = createPreparedRegion(undefined, 'p1', () => {
+    const read = () => readPreparationScope('p1', 'read', () => {
+      getEntity('p1')!.preparation!.consume(dependency);
+    });
+    registerEntity({ id: 'p1', parent: null, render: read });
+    read();
+    const content = document.createElement('b');
+    content.appendChild(document.createTextNode('ready'));
+    return { nodes: [content], update() {} };
+  }, () => text('waiting'), () => text('failed'));
+  const holder = document.createElement('section');
+  for (const node of region.nodes()) holder.appendChild(node);
+  const change = (next: SourceStatus) => {
+    status = next;
+    invalidate();
+    region.update();
+  };
+  return { region, holder: holder as unknown as StringRenderableNode, change };
+}
+
+/** `render`, for a build that finishes after the microtasks it waits for. */
+async function renderLater(markers: boolean, build: () => Promise<StringRenderableNode>, withoutViews: boolean): Promise<Written> {
+  const ids = new WeakMap<object, string>();
+  const tier = withBrowserPrograms(() => stringTier());
+  const document = withoutViews ? new StringDocument() : tier.document;
+  const creations = markers ? serverCreations(ids) : undefined;
+  const runtime = createApplicationRuntime(`view-test-later-${markers}`, {
+    mode: 'server-string',
+    document: creations === undefined ? document : numberedDocument(document, creations),
+    effects: 'disabled',
+    refs: 'disabled',
+    ...(creations === undefined ? {} : { creations }),
   });
+  const built = await runWithApplicationRuntime(runtime, build);
+  return writeNodes(built, ids, markers, false);
 }
 
 /** Node `path` of a clone, by child positions from its roots (several roots arrive in a fragment). */
@@ -555,6 +623,58 @@ describe('server views', () => {
       const view = run(markers, false);
       expect(view).toBe(run(markers, true));
       if (!markers) expect(view).toBe('<section><b>ready</b></section>');
+    }
+  });
+
+  // A prepared region (`Group`, `suspend`) is a record on a server (`ViewPrepared`): its decisions
+  // are the browser's, and it prints what the browser's comments hold, numbered alike, through its
+  // pending fallback, its error while the failed draft is kept off the page, that draft published
+  // once its request recovers, and disposal.
+  it('write a prepared region as the browser range holds its fallback, draft and error', () => {
+    const run = (markers: boolean, browser: boolean, steps: number) => render(markers, () => {
+      const { region, holder, change } = preparedRegion();
+      const changes: SourceStatus[] = ['error', 'success'];
+      for (const next of changes.slice(0, steps)) change(next);
+      if (steps > changes.length) region.dispose();
+      return holder;
+    }, false, browser).html;
+
+    const expected = [
+      '<section>waiting</section>',
+      '<section>failed</section>',
+      '<section><b>ready</b></section>',
+      '<section></section>',
+    ];
+    for (const markers of [false, true]) {
+      for (let steps = 0; steps < expected.length; steps++) {
+        const view = run(markers, false, steps);
+        expect(view).toBe(run(markers, true, steps));
+        if (!markers) expect(view).toBe(expected[steps]!);
+        // Its comments carry their numbers until it is disposed, which takes them away.
+        else expect(view.includes('<!--aw:g:p1-->')).toBe(steps < 3);
+      }
+    }
+  });
+
+  // A published draft whose request fails before its activation runs goes back off the page
+  // (`withdraw`), and is published again from there once the request recovers.
+  it('write a prepared region whose published draft fails before activation, then recovers', async () => {
+    const run = async (markers: boolean, browser: boolean, steps: number) => (await renderLater(markers, async () => {
+      const { holder, change } = preparedRegion();
+      change('success');
+      change('error');
+      // The activation waits a microtask, then finds the request failed.
+      await Promise.resolve();
+      if (steps > 0) change('success');
+      return holder;
+    }, browser)).html;
+
+    for (const markers of [false, true]) {
+      for (const steps of [0, 1]) {
+        const view = await run(markers, false, steps);
+        expect(view).toBe(await run(markers, true, steps));
+        if (!markers) expect(view).toBe(steps === 0 ? '<section>failed</section>' : '<section><b>ready</b></section>');
+      }
     }
   });
 

@@ -43,6 +43,9 @@ export type {
 export { cleanup, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
 export { createPreparedRegion } from './prepared-region';
+export type { PreparedRange } from './prepared-region';
+export { createContentHolder } from './content-holder';
+export type { ContentHolder } from './content-holder';
 export { isPageContent, acceptPageContent } from './page-content';
 export type { PageContent } from './page-content';
 export { registerPageComponent } from './page-bindings';
