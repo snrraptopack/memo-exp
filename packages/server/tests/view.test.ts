@@ -31,14 +31,14 @@ import {
   type ServerView,
   type TemplateNode,
 } from '@auwla/runtime/server';
-import { StringElement, writeCreations, type StringRenderableNode } from '../src/string-document';
-import { RegionTracker } from '../src/stream-regions';
-import { stringTier } from '../src/view';
+import { writeCreations } from '../src/creation-numbers';
+import { RegionTracker, type StreamNode } from '../src/stream-regions';
+import { stringTier, type ServerNode } from '../src/view';
 
 type RenderProgram = Parameters<typeof createKeyedRenderValue>[0];
 
 /** Renders `build` in a server runtime, numbered when `markers`, and writes what it returns. */
-function render(markers: boolean, build: () => StringRenderableNode | StringRenderableNode[], initial = false): string {
+function render(markers: boolean, build: () => ServerNode | ServerNode[], initial = false): string {
   const ids = new WeakMap<object, string>();
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-${markers}`, {
@@ -52,7 +52,7 @@ function render(markers: boolean, build: () => StringRenderableNode | StringRend
 }
 
 /** `render`, for a build that finishes after the microtasks it waits for. */
-async function renderLater(markers: boolean, build: () => Promise<StringRenderableNode>): Promise<string> {
+async function renderLater(markers: boolean, build: () => Promise<ServerNode>): Promise<string> {
   const ids = new WeakMap<object, string>();
   const creations = markers ? serverCreations(ids) : undefined;
   const runtime = createApplicationRuntime(`view-test-later-${markers}`, {
@@ -66,7 +66,7 @@ async function renderLater(markers: boolean, build: () => Promise<StringRenderab
   return writeNodes(built, ids, markers, false);
 }
 
-function writeNodes(built: StringRenderableNode | StringRenderableNode[], ids: WeakMap<object, string>, markers: boolean, initial: boolean): string {
+function writeNodes(built: ServerNode | ServerNode[], ids: WeakMap<object, string>, markers: boolean, initial: boolean): string {
   const nodes = Array.isArray(built) ? built : [built];
   const write = () => nodes.map((node) => node.toString(markers, initial)).join('');
   return markers ? writeCreations(ids, write) : write();
@@ -90,7 +90,7 @@ function written(test: Case, markers: boolean, initial = false): string {
   return render(markers, () => {
     const made = view(test.roots, test.records, test.namespace);
     test.write?.(made);
-    return made as unknown as StringRenderableNode;
+    return made as unknown as ServerNode;
   }, initial);
 }
 
@@ -137,7 +137,7 @@ function preparedRegion() {
     invalidate();
     region.update();
   };
-  return { region, holder: holder as unknown as StringRenderableNode, change };
+  return { region, holder: holder as unknown as ServerNode, change };
 }
 
 describe('server views', () => {
@@ -214,6 +214,39 @@ describe('server views', () => {
     '<!--[0.0--><script>if (a < b) "\\u003C/script>"</script><!--[0.1--><style>a > b {}</style>');
   });
 
+  // From the string document's tests, which went with it (2026-12-12).
+  it('write raw text unforgeable in any case, and a title escaped', () => {
+    const roots: TemplateNode[] = [['style', 0, ''], ['script', 0, ''], ['title', 0, '']];
+    const write = (made: ServerView) => {
+      made.v[1] = 'a{content:"</STYLE><b>"}';
+      made.v[3] = 'if (a < b && c > d) run("</script><img>", "<!--")';
+      made.v[5] = 'a < b & c';
+    };
+    expect(written({ roots, write }, false)).toBe(
+      '<style>a{content:"\\3C /STYLE><b>"}</style>'
+      + '<script>if (a < b && c > d) run("\\u003C/script><img>", "\\u003C!--")</script>'
+      + '<title>a &lt; b &amp; c</title>',
+    );
+  });
+
+  it('write an SVG element name with its case, and HTML inside a foreignObject as HTML', () => {
+    // Lowercased, `<foreignobject>` is a different element to a reader that is not an HTML parser
+    // (one adjusts known SVG names back), and adoption found no `foreignObject` (2026-12-11).
+    expect(written({ roots: [['svg', 0, ['linearGradient', 0], ['foreignObject', 0, ['DIV', 0, 'html']]]] }, false))
+      .toBe('<svg><linearGradient></linearGradient><foreignObject><div>html</div></foreignObject></svg>');
+    // HTML's void elements are HTML's: a foreign `<img>` still gets its end tag.
+    expect(written({ roots: [['img', 0]], namespace: 'svg' }, false)).toBe('<img></img>');
+  });
+
+  it('choose an option in an optgroup by value, and one without a value by its text', () => {
+    const roots: TemplateNode[] = [['select', 0, ['option', ['value', 'a'], 'A'], ['optgroup', 0, ['option', ['value', 'b'], 'B']], ['option', 0, ' C ']]];
+    const choose = (value: string): Case => ({ roots, records: [0], write: (made) => { (made.e(0) as HTMLSelectElement).value = value; } });
+    expect(written(choose('b'), false)).toBe(
+      '<select><option value="a">A</option><optgroup><option value="b" selected>B</option></optgroup><option> C </option></select>',
+    );
+    expect(written(choose('C'), false)).toContain('<option selected> C </option>');
+  });
+
   it('keep SVG attribute case, and lowercase HTML attributes', () => {
     expectHtml(
       { roots: [['svg', ['viewBox', '0 0 1 1'], ['path', ['strokeWidth', '2']]], ['div', ['dataX', 'y']]] },
@@ -248,7 +281,7 @@ describe('server views', () => {
       // A settlement: rows move and one leaves; the root region holds text again.
       list.write(rows(['c', 'a']));
       root.write('done');
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     });
     expect(run(false)).toBe('<ul><li>C</li><li>A</li></ul>done');
     expect(run(true)).toBe('<!--[0.0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>C</li><!--aw:value--><!--[1r0v:0--><li>A</li></ul><!--[0.1-->done');
@@ -274,7 +307,7 @@ describe('server views', () => {
       inner = viewFuse(inner, made, 1, parts('one'), owner);
       viewFuse(null, made, 2, parts('two'), owner);
       viewFuse(inner, made, 1, ['c ', 'text again', [], ''], owner);
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     }, initial);
 
     expect(run(false, false)).toBe('<p>c text again</p>a <em>two</em> b');
@@ -314,7 +347,7 @@ describe('server views', () => {
       label = 'three';
       inner.update();
       root.dispose();
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     });
 
     expect(run(false)).toBe('<p><b>three</b></p><i>after</i>');
@@ -340,7 +373,7 @@ describe('server views', () => {
       list.map(['c', 'a', 'd']);
       list.map([]);
       list.map(['e', 'a']);
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     });
 
     expect(run(false)).toBe('<ul><li>e</li><li>a</li></ul><i>after</i>');
@@ -362,7 +395,7 @@ describe('server views', () => {
       const made = view(outer);
       viewRouteSlot(made, 1, owner, true, () => value);
       viewRouteSlot(made, 2, owner, false, () => 'plain').dispose();
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     });
 
     expect(run(false)).toBe('<main><h1>Page</h1></main>plain');
@@ -387,7 +420,7 @@ describe('server views', () => {
         value = 'text again';
         region.update();
       }
-      return made as unknown as StringRenderableNode;
+      return made as unknown as ServerNode;
     });
 
     expect(run(false, false)).toBe('<p><em>shown</em></p>');
@@ -454,7 +487,7 @@ describe('server views', () => {
     const run = (markers: boolean) => render(markers, () => [
       cloneView(createViewTemplate([['i', 0, 'first']], [], 1)),
       view([['b', 0, 'next']]),
-    ] as unknown as StringRenderableNode[]);
+    ] as unknown as ServerNode[]);
     expect(run(false)).toBe('<i>first</i><b>next</b>');
     expect(run(true)).toBe('<!--[0--><i>first</i><!--[2--><b>next</b>');
   });
@@ -466,12 +499,10 @@ describe('server views', () => {
       mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations,
     });
     const changes = runWithApplicationRuntime(runtime, () => {
+      // The view is the root, as a session's root component returns it.
       const made = view([['h1', 0, ''], ['p', 0, '']]);
-      // A host holds the view, as the session's root does.
-      const host = new StringElement('main');
-      host.appendChild(made as unknown as StringRenderableNode);
       const tracker = new RegionTracker(
-        host as unknown as StringRenderableNode,
+        made as unknown as StreamNode,
         (node) => writeCreations(ids, () => node.toString(true, false)),
         (node) => ids.get(node),
       );

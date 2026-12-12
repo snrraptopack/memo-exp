@@ -28,7 +28,7 @@ per-run cleanup captures, remain unchanged (`effects.md`, `refs.md`).
 | `tests/reference/typescript.ts` | Lowers TypeScript with TypeScript itself (`typescript/sync`), so the reference shares no lowering with the compiler |
 | `tests/reference/syntax-rules.ts` | The reference's own rules for methods that only read and literals that update field by field |
 | `tests/delivery/adopt.test.ts` | A browser adopting the compiler's server HTML through `mount` |
-| `tests/delivery/views.test.ts` | Every case rendered on the server by the browser's build (string document) and by the server's build (views): the HTML must be the same (`server.md`, "Server build"). Minutes; runs in the `cases` job. `CASES=core,refs` picks case files |
+| `tests/delivery/views.test.ts` | Every case's server build rendered with markers and without: the plain HTML must be the marked HTML without its comments, or both renders throw the same error (`server.md`, "Server build"). Until 2026-12-12 it compared with the browser's build on the string document. Minutes; runs in the `cases` job. `CASES=core,refs` picks case files |
 | `tests/harness/case.ts` | The `Case` and `Step` types, optional `check(container, observation)` assertions, and `defer(name)` for async cases |
 | `tests/harness/run.ts` | `behaves(name, case)`: runs the case on the reference and on a compiler, compares after each step. An exception in an event handler fails the run (the DOM only reports it as a window `error` event). `disposeRuns()` cleans up after a failed run |
 | `tests/harness/server-functions.ts` | Server function client modules, generated from `define.function` files by the framework's own generator |

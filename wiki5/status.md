@@ -223,6 +223,16 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     marker ranges only, as the stream bootstrap did before 2026-11-22; it finds the marker now
     (`tests/progressive-page-content.test.ts` failed before). `pages.test.ts` checks that each
     region's HTML starts with its marker. Browser bytes: −294 raw, −115 gzip, −75 brotli.
+  - Slice 7, fourth step: the string document is deleted. The server's document (`ServerDocument`,
+    `server/src/view.ts`) clones views, makes records for the elements a program makes itself and
+    writes a page's HTML; asked for a text, a comment or a fragment it throws, naming the server
+    build. The creation-number writer moved to `creation-numbers.ts`, and a render's nodes are
+    `ServerNode`s (`element-record.ts`). Streaming has one path, numbered elements: the marker
+    ranges it looked for in a page without numbers were the old compiler's, and a server
+    program's comments are text in its views, so none was found. The stream bootstrap, sent with
+    every streamed page, lost its marker-range search: 3,520 → 2,310 bytes, 1,191 → 972 gzip,
+    1,007 → 803 brotli. The string document's serialization tests are view tests now (raw text in
+    any case, a title, SVG names, an optgroup's options); its tree tests went with its tree.
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session

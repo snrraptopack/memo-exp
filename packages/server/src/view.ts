@@ -12,18 +12,14 @@
  * text escaping and empty-text addresses, and the same creation numbers (`runtime/src/adoption.ts`),
  * so a browser adopts it unchanged.
  */
-import type { PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import type { DocumentLike, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
-import { escapeHtml, rawText, ViewElement, type TagInfo } from './element-record';
-import {
-  numbered,
-  StringDocument,
-  StringElement,
-  writingCreations,
-  type StringRenderableNode,
-} from './string-document';
+import { escapeHtml, rawText, ViewElement, type ServerNode, type TagInfo } from './element-record';
+import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
+
+export type { ServerNode };
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -209,7 +205,7 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   let out = markers && region.label !== null ? LABELS[region.label] ?? `<!--${region.label}-->` : '';
   const nodes = region.nodes;
   if (nodes !== null) {
-    for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
+    for (const node of nodes) out += (node as unknown as ServerNode).toString(markers, initial);
   }
   const rows = region.rows;
   if (rows !== null) {
@@ -259,7 +255,7 @@ function rangeHtml(
   const open = markers && !label.includes('-->') && !label.endsWith('-') ? `<!--${label}-->` : '';
   let out = numbered ? mark(openId, open) : open;
   if (nodes !== null) {
-    for (const node of nodes) out += (node as unknown as StringRenderableNode).toString(markers, initial);
+    for (const node of nodes) out += (node as unknown as ServerNode).toString(markers, initial);
   }
   const close = markers ? '<!--/aw-->' : '';
   return out + (numbered ? mark(closeId, close) : close);
@@ -272,11 +268,11 @@ function rangeHtml(
  * between the same comments, numbered as the browser's creations are (`viewPrepared`). It is a
  * region's node, so it prints where the region puts it, and streaming walks what it shows.
  */
-export class ViewPrepared implements StringRenderableNode, StreamNode {
+export class ViewPrepared implements ServerNode, StreamNode {
   readonly nodeType = 1;
-  parentNode: StringRenderableNode | null = null;
-  previousSibling: StringRenderableNode | null = null;
-  nextSibling: StringRenderableNode | null = null;
+  parentNode: ViewElement | null = null;
+  readonly previousSibling = null;
+  readonly nextSibling = null;
   readonly firstChild = null;
   readonly lastChild = null;
 
@@ -357,7 +353,7 @@ export class ViewPrepared implements StringRenderableNode, StreamNode {
 
   /** The elements it shows, as a view's `elements` reads a region's (`<head>`). */
   elements(into: Element[]): void {
-    for (const node of this.shown) elementsOf(node as unknown as StringRenderableNode, into);
+    for (const node of this.shown) elementsOf(node as unknown as ServerNode, into);
   }
 
   streamParts(): StreamNode[] {
@@ -369,20 +365,20 @@ export class ViewPrepared implements StringRenderableNode, StreamNode {
     return rangeHtml(this.label, this.openId, this.closeId, this.shown, markers, initialTexts, writingCreations());
   }
 
-  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
-  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
-  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  appendChild(child: ServerNode): ServerNode { return child; }
+  insertBefore(node: ServerNode): ServerNode { return node; }
+  removeChild(child: ServerNode): ServerNode { return child; }
 
-  cloneNode(): StringRenderableNode {
+  cloneNode(): ServerNode {
     throw new Error('auwla: a prepared region is not cloned');
   }
 }
 
 /** The elements `node` puts at its level: itself, or what a view or a prepared region shows there. */
-function elementsOf(node: StringRenderableNode, into: Element[]): void {
+function elementsOf(node: ServerNode, into: Element[]): void {
   if (node instanceof ViewNode) into.push(...node.elements());
   else if (node instanceof ViewPrepared) node.elements(into);
-  else if (node instanceof StringElement || node instanceof ViewElement) into.push(node as unknown as Element);
+  else if (node instanceof ViewElement) into.push(node as unknown as Element);
 }
 
 /** A creation's number in front of what it prints, as `numbered` writes a node's. */
@@ -426,11 +422,11 @@ function textOfHtml(html: string): string {
   return html.replace(TAGS, '').replace(ENTITIES, (_entity, name: string) => ENTITY_TEXT[name]!);
 }
 
-export class ViewNode implements StringRenderableNode, ServerView {
+export class ViewNode implements ServerNode, ServerView {
   readonly nodeType = 1;
-  parentNode: StringRenderableNode | null = null;
-  previousSibling: StringRenderableNode | null = null;
-  nextSibling: StringRenderableNode | null = null;
+  parentNode: ViewElement | null = null;
+  readonly previousSibling = null;
+  readonly nextSibling = null;
   readonly firstChild = null;
   readonly lastChild = null;
 
@@ -478,12 +474,12 @@ export class ViewNode implements StringRenderableNode, ServerView {
     return this.textOf(0, this.view.segments.length);
   }
 
-  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
-  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
-  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  appendChild(child: ServerNode): ServerNode { return child; }
+  insertBefore(node: ServerNode): ServerNode { return node; }
+  removeChild(child: ServerNode): ServerNode { return child; }
   remove(): void { this.parentNode?.removeChild(this); }
 
-  cloneNode(): StringRenderableNode {
+  cloneNode(): ServerNode {
     throw new Error('auwla: a view is not cloned');
   }
 
@@ -545,7 +541,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
         elements.push(this.rootTag(root) as unknown as Element);
         continue;
       }
-      for (const node of this.holeContents(root.k, root.end, [])) elementsOf(node as StringRenderableNode, elements);
+      for (const node of this.holeContents(root.k, root.end, [])) elementsOf(node as unknown as ServerNode, elements);
     }
     return elements;
   }
@@ -622,7 +618,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
       }
     } else if (content instanceof ViewRows) {
       // A row list's rows go before its anchor, whose text nothing writes.
-      for (const row of content.list.committed()) before += (row.entry.node as unknown as StringRenderableNode).toString(markers, initial);
+      for (const row of content.list.committed()) before += (row.entry.node as unknown as ServerNode).toString(markers, initial);
       value = '';
     } else if (content instanceof ViewRegion) {
       // A region prints where its anchor was, and its end text as the anchor did.
@@ -793,11 +789,11 @@ class ViewPart implements StreamNode {
  * (`runtime/src/content-region.ts`), and a page delivered as HTML (`session.ts`). A page's HTML is a
  * numbered creation, so a browser adopting it takes its element.
  */
-class ViewHtml implements StringRenderableNode {
+class ViewHtml implements ServerNode {
   readonly nodeType = 1;
-  parentNode: StringRenderableNode | null = null;
-  previousSibling: StringRenderableNode | null = null;
-  nextSibling: StringRenderableNode | null = null;
+  parentNode: ViewElement | null = null;
+  readonly previousSibling = null;
+  readonly nextSibling = null;
   readonly firstChild = null;
   readonly lastChild = null;
   readonly textContent = null;
@@ -808,11 +804,11 @@ class ViewHtml implements StringRenderableNode {
     return numbered(this, this.write());
   }
 
-  appendChild(child: StringRenderableNode): StringRenderableNode { return child; }
-  insertBefore(node: StringRenderableNode): StringRenderableNode { return node; }
-  removeChild(child: StringRenderableNode): StringRenderableNode { return child; }
+  appendChild(child: ServerNode): ServerNode { return child; }
+  insertBefore(node: ServerNode): ServerNode { return node; }
+  removeChild(child: ServerNode): ServerNode { return child; }
 
-  cloneNode(): StringRenderableNode {
+  cloneNode(): ServerNode {
     const snapshot = this.write();
     return new ViewHtml(() => snapshot);
   }
@@ -822,8 +818,17 @@ const HTML_WRITER = Object.freeze({
   create: (write: () => string) => new ViewHtml(write) as unknown as Node,
 });
 
-/** A render's document: the string document's anchors, and views for the server program's templates. */
-class ServerDocument extends StringDocument implements ViewDocument {
+/** What a server program never makes through its document: every node it prints is a record. */
+function noNode(kind: string): never {
+  throw new Error(`auwla: a server program creates no ${kind} through the document; it renders views (\`routedEnvironment: 'server'\`)`);
+}
+
+/**
+ * A render's document: views for the server program's templates, records for what it makes
+ * itself, and a page's HTML (`htmlWriter`). Until 2026-12-12 it was the string document, a DOM of
+ * strings; the server's programs had stopped making its nodes.
+ */
+class ServerDocument implements DocumentLike, ViewDocument {
   readonly htmlWriter = HTML_WRITER;
 
   cloneView(
@@ -843,12 +848,28 @@ class ServerDocument extends StringDocument implements ViewDocument {
    * An element a server program makes itself, which no template gives: a native form's hidden
    * fields (`runtime/src/server-form-action.ts`), appended to the form's record.
    */
-  override createElement(tagName: string): Element {
+  createElement(tagName: string): Element {
     return new ViewElement(tagName) as unknown as Element;
   }
 
-  override createElementNS(namespaceURI: string, qualifiedName: string): Element {
+  createElementNS(namespaceURI: string, qualifiedName: string): Element {
     return new ViewElement(qualifiedName, namespaceURI) as unknown as Element;
+  }
+
+  createTextNode(): Text {
+    return noNode('text node');
+  }
+
+  createComment(): Comment {
+    return noNode('comment');
+  }
+
+  createDocumentFragment(): DocumentFragment {
+    return noNode('fragment');
+  }
+
+  getElementById(): Element | null {
+    return null;
   }
 }
 

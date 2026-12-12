@@ -84,10 +84,11 @@ What works: static content costs nothing, since 60 cards ship the same JS as one
 ### Run the program, rather than model it
 
 Instead of a symbolic evaluator, the compiler runs the program at build time, in a closed world,
-and reads what it renders. It runs the **compiled** program, the same one the browser would run, on
-the server's string document (`packages/server/src/string-document.ts`). So there is no second
+and reads what it renders. It runs the **compiled** server program, built from the same plan as the
+browser's, on the server's document (`packages/server/src/view.ts`): views and records the
+browser's own decisions and setters write (`server.md`, "Server build"). So there is no second
 implementation of lists, slots or attributes that could differ from the browser's, and a static page
-and server rendering are one path.
+and server rendering are one path. Until 2026-12-12 that document was a DOM of strings.
 
 1. **Close the world.** A compiled module sees only the runtime, other compiled modules and the
    globals it is given. A name that is not allowed is passed in as a value that stops the run when
@@ -181,7 +182,7 @@ calls for a template's nodes. Instead (`packages/runtime/src/adoption.ts`):
      number at its first write, which every render makes at mount, though it makes its slot only for
      the first object.
 2. **Write them.** With `markers: true`, the server writes `<!--[N-->` before creation N
-   (`writeCreations`, `packages/server/src/string-document.ts`), and `<!--[N/-->` for one HTML cannot
+   (`writeCreations`, `packages/server/src/creation-numbers.ts`), and `<!--[N/-->` for one HTML cannot
    hold, such as an empty text. A template with several roots numbers them `N.0`, `N.1`. Only output
    that cloned a template is numbered, so the old compiler's HTML is unchanged.
 3. **Pool them.** Before the program runs, the browser detaches every numbered node into a pool

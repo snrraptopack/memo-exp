@@ -124,7 +124,19 @@ export function noteEventListeners(): number {
 
 type Style = Record<string, string> & { cssText?: string };
 
-export class ViewElement {
+/**
+ * A node of a server render: a view, an element record, or a node a region shows (a prepared
+ * region, a page's HTML, `view.ts`). It prints itself; its parent is the record it was appended
+ * to, if any.
+ */
+export interface ServerNode {
+  readonly nodeType: number;
+  parentNode: ViewElement | null;
+  readonly textContent: string | null;
+  toString(markers: boolean, initialTexts?: boolean): string;
+}
+
+export class ViewElement implements ServerNode {
   readonly nodeType = 1;
   /** The record a program appended this one to (a form's hidden field), or none. */
   parentNode: ViewElement | null = null;
@@ -140,7 +152,7 @@ export class ViewElement {
   private readonly info: TagInfo;
   private replacedText = '';
   /** What a program appended after the template's children, in order. */
-  private appended: ViewElement[] | null = null;
+  private appended: ServerNode[] | null = null;
   // Most elements carry neither attributes nor inline style; allocate lazily.
   private ownAttributes: Map<string, string> | null = null;
   private ownStyle: Style | null = null;
@@ -179,7 +191,7 @@ export class ViewElement {
     this.replacedText = text;
   }
 
-  get firstChild(): ViewElement | null {
+  get firstChild(): ServerNode | null {
     return this.appended?.[0] ?? null;
   }
 
@@ -188,14 +200,14 @@ export class ViewElement {
     return (this.childrenReplaced && this.replacedText !== '') || (this.appended !== null && this.appended.length > 0);
   }
 
-  appendChild<T extends ViewElement>(child: T): T {
+  appendChild<T extends ServerNode>(child: T): T {
     if (child.parentNode !== null) child.parentNode.removeChild(child);
     (this.appended ??= []).push(child);
     child.parentNode = this;
     return child;
   }
 
-  removeChild<T extends ViewElement>(child: T): T {
+  removeChild<T extends ServerNode>(child: T): T {
     const index = this.appended?.indexOf(child) ?? -1;
     if (index !== -1) {
       this.appended!.splice(index, 1);

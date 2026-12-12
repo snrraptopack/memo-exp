@@ -50,7 +50,7 @@ import { nextDataRuntimeSettlement, restoreServerForm } from '@auwla/data/intern
 import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
-import { writeCreations, type StringRenderableNode } from './string-document';
+import { writeCreations } from './creation-numbers';
 
 /**
  * How data settlement concluded:
@@ -325,10 +325,10 @@ export class RenderSession {
   }
 
   /**
-   * A node's HTML. Compiler output (it clones templates) carries each created node's number,
-   * which a browser adopts (`runtime/src/adoption.ts`); the old compiler's output does not.
+   * A node's HTML. A render that cloned a template carries each created node's number, which a
+   * browser adopts (`runtime/src/adoption.ts`).
    */
-  serialize(node: Pick<StringRenderableNode, 'toString'>, markers = this.markers, initialBindings = this.initialBindings): string {
+  serialize(node: { toString(markers: boolean, initialTexts?: boolean): string }, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
     return this.creations?.cloned === true ? writeCreations(this.creationIds, write) : write();
   }
