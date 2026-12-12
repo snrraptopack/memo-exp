@@ -21,7 +21,7 @@ import { createStorage } from '@auwla/runtime';
 import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { trackRouteRead } from './route-reads';
-import { hasOwnRoutes } from './own-routes';
+import { hasOwnBasePath, hasOwnRoutes } from './own-routes';
 import type {
   RouteResolver,
   RouteState,
@@ -69,9 +69,12 @@ let applicationBasePath: string | null = null;
 /** The base each runtime was given, so one is applied once and a changed one again. */
 const basePathApplied = new WeakMap<RouteRuntime, string>();
 
-/** Gives `runtime` the application's base, like the table: a runtime with routes of its own keeps its own. */
+/**
+ * Gives `runtime` the application's base, like the table: a runtime with routes or a base of its
+ * own keeps its own.
+ */
 function replayBasePath(runtime: RouteRuntime): void {
-  if (hasOwnRoutes(runtime)) return;
+  if (hasOwnRoutes(runtime) || hasOwnBasePath(runtime)) return;
   const applied = basePathApplied.get(runtime);
   if (applicationBasePath === null) {
     // Mounted at `/` again (a table installed without a base): undo a base this gave it.

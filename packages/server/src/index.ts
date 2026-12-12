@@ -93,6 +93,12 @@ export interface RenderOptions {
    */
   url?: string;
   /**
+   * The path the application is served below (`/app`, or `/`), which `url`'s routes are read
+   * below. `serve()` gives its application's, so another application in the process cannot change
+   * it. Omitted: the base the compiled route table declares.
+   */
+  basePath?: string;
+  /**
    * Fetch implementation backing the request-local data runtime (`$fetch`).
    * Defaults to globalThis.fetch; inject a deterministic
    * implementation for tests.

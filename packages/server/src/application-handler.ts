@@ -155,6 +155,12 @@ export interface ApplicationHandlerOptions<
   readonly onTrace?: TraceHook;
   /** The path the application is served below (`/app`), taken off its own endpoints (`base-path.ts`). */
   readonly base?: string;
+  /**
+   * The base a built application's pages read their routes below: its `base`, or `/`. Set for an
+   * application a tool integrated (`integration.ts`); its renders keep it, whatever another
+   * application in the process declared. Omitted: the compiled route table's (`RenderOptions.basePath`).
+   */
+  readonly applicationBase?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -468,6 +474,7 @@ async function renderPage<
     ...(policy.deadline === undefined ? {} : { deadline: policy.deadline }),
     ...(nonce === undefined ? {} : { nonce }),
     url: context.url.pathname + context.url.search,
+    ...(options.applicationBase === undefined ? {} : { basePath: options.applicationBase }),
     fetch: createServerFetch(router, context, options.fetch ?? globalThis.fetch),
     routedContext: context,
     ...(nativeForm === undefined ? {} : { nativeForm }),

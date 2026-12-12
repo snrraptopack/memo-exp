@@ -118,6 +118,7 @@ export class RenderSession {
       routeHistory: createMemoryRouteHistory({
         initialEntries: [options.url ?? '/'],
       }),
+      ...(options.basePath === undefined ? {} : { basePath: options.basePath }),
     });
     // Relative targets stay relative: the request's own fetch (serve()'s
     // in-memory dispatch, or the caller's) resolves them against the request.

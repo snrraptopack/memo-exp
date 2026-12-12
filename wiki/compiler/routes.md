@@ -558,7 +558,11 @@ written from `/`; the prefix belongs to where the app is served, not to its rout
   (`packages/router/src/active-runtime.ts`): the runtime made before any application code ran
   (the browser's default one) reads its pathname again under the base (`replaceBasePath`,
   `runtime.ts`), and every runtime activated later gets it before the table, as a server request's
-  does. A runtime with routes of its own keeps its own base, as it keeps its own routes. A table
+  does. A runtime with routes of its own keeps its own base, as it keeps its own routes, and so
+  does one created with a `basePath` (`own-routes.ts`). `serve()` gives each request's runtime its
+  integrated application's base, or `/`, so another application in the process (a test loading
+  several built apps) cannot move it; a page a server function returns reads its routes from `/`,
+  since the function's path has the base taken off (2026-12-12). A table
   without the argument mounts the application at `/` again (2026-11-21): an application has one
   table, so a hot update that removed `base` must not keep the old prefix.
   `navigate('/about')` writes the base in front; a link outside the base is a document navigation.

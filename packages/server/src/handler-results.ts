@@ -46,7 +46,9 @@ export async function serverFunctionValue(
   }
   const { renderServerPage, serverPageResponse, serverPageUpdates, serverPageStreamResponse } = await import('./page');
   const options = {
-    url: context.url.href, signal: context.request.signal, routedContext: context,
+    // The function's own path, at the root: a base the app is served below was taken off it
+    // (`base-path.ts`), so the page reads its routes from `/`, not below the base.
+    url: context.url.href, basePath: '/', signal: context.request.signal, routedContext: context,
     ...(pageFetches.has(fetchContext) ? { fetch: pageFetches.get(fetchContext)! } : {}),
   };
   if (context.request.headers.get('x-aw-page-stream') === '1' && context.request.headers.get('x-aw-stream') !== 'snapshot') {
