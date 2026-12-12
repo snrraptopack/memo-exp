@@ -77,13 +77,11 @@ let sessionSequence = 0;
  * Whether what renders on `document` creates nodes, which the browser numbers as it creates them
  * (`runtime/src/adoption.ts`, `numberedDocument`). A server program creates views and records, each
  * taking its numbers from `creations` (`runtime/src/view.ts`), so the server's own document is not
- * numbered and its clones pay no proxy. Only a document that renders a browser's program, the
- * string document the oracle tests compare with, still numbers its nodes; it goes with slice 7
- * (`wiki5/plan.md`).
+ * numbered and its clones pay no proxy. Only a DOM the reference renderer is given (`dom.ts`),
+ * where a browser's program renders, numbers its nodes.
  */
 function rendersNodes(document: DocumentLike): boolean {
-  const views = document as Partial<ViewDocument>;
-  return views.cloneView === undefined || views.rendersBrowserPrograms === true;
+  return (document as Partial<ViewDocument>).cloneView === undefined;
 }
 
 function abortReason(signal: AbortSignal): unknown {

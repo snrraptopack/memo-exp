@@ -86,8 +86,6 @@ export function isServerView(node: unknown): node is ServerView {
 
 /** What a server document provides; a browser document has none. */
 export interface ViewDocument {
-  /** Set only where a test renders a browser's build to compare with (`markup.ts`, `refuseBrowserProgram`). */
-  readonly rendersBrowserPrograms?: boolean;
   cloneView(template: ViewTemplate, namespace: 'html' | 'svg', id: string | undefined, creations: Creations | undefined): ServerView;
   /**
    * A prepared region's range as a record (`viewPrepared`): `label` is its opening comment's data,

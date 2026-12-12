@@ -898,26 +898,8 @@ const HTML_WRITER = Object.freeze({
   create: (write: () => string) => new ViewHtml(write) as unknown as Node,
 });
 
-/** How many `withBrowserPrograms` calls are running. */
-let browserPrograms = 0;
-
-/**
- * Renders made inside `run` may render a browser's build through the string document, which a
- * server otherwise refuses (`runtime/src/markup.ts`). For tests that compare a server build's views
- * with it (`compiler/tests/delivery/views.test.ts`) until the string document goes (`wiki5/plan.md`).
- */
-export function withBrowserPrograms<T>(run: () => T): T {
-  browserPrograms++;
-  try {
-    return run();
-  } finally {
-    browserPrograms--;
-  }
-}
-
 /** A render's document: the string document's anchors, and views for the server program's templates. */
 class ServerDocument extends StringDocument implements ViewDocument {
-  readonly rendersBrowserPrograms = browserPrograms > 0;
   readonly htmlWriter = HTML_WRITER;
 
   cloneView(
@@ -935,17 +917,14 @@ class ServerDocument extends StringDocument implements ViewDocument {
 
   /**
    * An element a server program makes itself, which no template gives: a native form's hidden
-   * fields (`runtime/src/server-form-action.ts`), appended to the form's record. A browser's program
-   * rendered here for a test to compare with makes the string document's own.
+   * fields (`runtime/src/server-form-action.ts`), appended to the form's record.
    */
   override createElement(tagName: string): Element {
-    return this.rendersBrowserPrograms ? super.createElement(tagName) : new ViewElement(tagName) as unknown as Element;
+    return new ViewElement(tagName) as unknown as Element;
   }
 
   override createElementNS(namespaceURI: string, qualifiedName: string): Element {
-    return this.rendersBrowserPrograms
-      ? super.createElementNS(namespaceURI, qualifiedName)
-      : new ViewElement(qualifiedName, namespaceURI) as unknown as Element;
+    return new ViewElement(qualifiedName, namespaceURI) as unknown as Element;
   }
 }
 

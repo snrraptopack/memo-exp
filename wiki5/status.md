@@ -204,6 +204,13 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     in server programs, only those hidden fields (records now). Every other one came from a test's
     browser program, the oracle. No compiler case's server program asks a view for an anchor
     (`a(k)`, 0 of 4,160 programs).
+  - Slice 7, second step: the oracle goes. The views gate renders each case's server build with
+    markers and without, and the plain HTML must be the marked HTML without its comments; a case
+    that cannot render synchronously must throw the same error both ways (four do: a text-only
+    root, three routes read before their preparation). 1,016 pass. The server's view tests expect
+    literal HTML, what the oracle printed, with their branches as views where the browser's
+    programs made nodes through the document. `withBrowserPrograms` and `rendersBrowserPrograms`
+    are gone: a server's document refuses every browser program, and is never numbered.
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session
@@ -229,6 +236,6 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 
 ## Next
 
-Slice 7: the oracle goes (the views gate becomes "plain is marked without its comments", which
-holds for all 1,012 cases, with the delivered cases' adoption check), then anchors, the numbering
-proxy and the string document.
+Slice 7: anchors (`a(k)`, and the site notes that still ask for them in a dev server build), what
+only browser programs did on a server (`holderOf`, marker-range streaming), then the string
+document.

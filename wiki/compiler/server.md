@@ -246,9 +246,10 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   and `_update` are the browser's. A view renders only on the server's document, so the server
   build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
   only in a browser: on the server's document it throws, naming the option
-  (`refuseBrowserProgram`, `runtime/src/markup.ts`). Every case renders both ways in
-  `tests/delivery/views.test.ts`, which must give the same HTML; that test alone renders the
-  browser's build on the server, inside `withBrowserPrograms` (`@auwla/server/internal`).
+  (`refuseBrowserProgram`, `runtime/src/markup.ts`). Every case's server build renders with
+  markers and without in `tests/delivery/views.test.ts`: the plain HTML must be the marked HTML
+  without its comments. The delivered cases check that a browser adopts it. Until 2026-12-12 that
+  test compared with the browser's build rendered on the string document.
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.
