@@ -52,6 +52,8 @@ function componentUses(resolved: Resolved, components: ReadonlySet<FunctionNode>
   // Where each component is defined, and whether code outside the program can call it.
   for (const entry of resolved.modules) {
     const module = entry.module;
+    // Resolved once per module: asking for each component made this grow with components × exports.
+    let exportedBindings: ReadonlySet<unknown> | undefined;
     for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
       if (!components.has(fn as FunctionNode)) {
         continue;
@@ -60,8 +62,8 @@ function componentUses(resolved: Resolved, components: ReadonlySet<FunctionNode>
       const binding = name === null ? null : module.bindingOf(name);
       // Code outside the program can call only what a module exports, and only if the module is
       // reachable from outside (`usedOutside`). A function with no name is not followed here.
-      const exported = binding === null
-        || module.exportedNames().some((exportedName) => module.resolveExport(exportedName)?.binding === binding);
+      exportedBindings ??= new Set(module.exportedNames().map((exportedName) => module.resolveExport(exportedName)?.binding));
+      const exported = binding === null || exportedBindings.has(binding);
       uses.set(fn as FunctionNode, { module: entry, tag: false, other: exported && resolved.usedOutside(module, binding) });
     }
   }

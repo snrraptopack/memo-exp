@@ -1,7 +1,7 @@
 /** Initializers and body builders, kept separately from later takeover candidates. */
 import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, referencesWithin } from '../../core/syntax';
 import type { Binding, Module, Resolved } from '../../core/resolve';
 import { declaringRunner, isRuntimeBinding, runnerOf } from '../../core/resolve';
 import { lifecycleKind } from '../../core/resolve/ambient';
@@ -228,11 +228,8 @@ export function cannotReplay(module: Module, root: Node, owner?: Node | null): b
  * would reference that block-local binding (or its `_read_*` helper) out of scope.
  */
 function readsOuterBlockLocal(module: Module, root: Node, owner: Node | null): boolean {
-  for (const reference of module.references) {
+  for (const reference of referencesWithin(module, root)) {
     if (reference.inTypePosition || reference.binding === null) {
-      continue;
-    }
-    if (reference.node.start < root.start || reference.node.end > root.end) {
       continue;
     }
 

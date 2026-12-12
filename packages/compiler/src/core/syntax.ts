@@ -80,6 +80,36 @@ export function isNamespaceImport(entry: Import): boolean {
   return entry.kind === 'namespace' || entry.kind === 'importEquals';
 }
 
+const byPosition = new WeakMap<Module, readonly Reference[]>();
+
+/**
+ * The module's references inside `root`, in source order. A question asked once per statement
+ * reads only the statement's own references this way: scanning all of the module's for each made
+ * classification grow with the square of the module (1,600 components took 12.8 s, 2026-12-12).
+ */
+export function referencesWithin(module: Module, root: Node): readonly Reference[] {
+  let references = byPosition.get(module);
+  if (references === undefined) {
+    references = [...module.references].sort((a, b) => a.node.start - b.node.start);
+    byPosition.set(module, references);
+  }
+  // The first reference starting at or after the root's start.
+  let low = 0;
+  let high = references.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (references[middle]!.node.start < root.start) low = middle + 1;
+    else high = middle;
+  }
+  const within: Reference[] = [];
+  for (let index = low; index < references.length; index++) {
+    const reference = references[index]!;
+    if (reference.node.start >= root.end) break;
+    if (reference.node.end <= root.end) within.push(reference);
+  }
+  return within;
+}
+
 const unresolved = new WeakMap<Module, readonly Reference[]>();
 
 /** The module's names with no binding, such as globals, in source order. */

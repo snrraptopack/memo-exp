@@ -299,7 +299,12 @@ Planning reuses classification's dependency cache and component identities.
 **Speed.** A query must never scan the whole module once per binding, call or
 function: before `InputQueries` and the one-pass summaries, 200 one-line
 components took 23 seconds to classify; now 800 take under half a second.
-`size.test.ts` guards this.
+`size.test.ts` guards this, at 200 and 1,600 components: two scans that grew
+faster showed only at the larger size (2026-12-12). A question about one
+statement's references reads them through `referencesWithin` (`core/syntax.ts`),
+the module's references by position. `componentUses` resolves a module's exports
+once, not once for each component. 1,600 components took 12.8 s before and take
+0.75 s now.
 
 | Node | Owner | Comes from |
 | --- | --- | --- |

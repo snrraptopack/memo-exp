@@ -39,10 +39,12 @@ function fastest(count: number, runs: number): number {
 
 it('classification time grows linearly with the module', () => {
   classifyTime(200); // warm up the JIT
-  // Two runs each failed the bound in the full compiler run under load (10.3x, 2026-12-12) and
-  // passed alone; five leave a pause out of at least one.
-  const small = fastest(200, 5);
-  const large = fastest(800, 5);
-  // Four times the code: linear is about 4x, quadratic about 16x.
-  expect(large / small).toBeLessThan(10);
+  // On 2026-12-12 this failed in the full compiler run (10.3x, then 12.2x at four times the code)
+  // and passed alone: two scans of the whole module for each statement or component
+  // (`referencesWithin`, `componentUses`) showed only at larger sizes. 1,600 components took 12.8 s,
+  // 78 times as long as 200; now 0.75 s, 4.4 times.
+  const small = fastest(200, 3);
+  const large = fastest(1600, 3);
+  // Eight times the code: linear is about 8x, quadratic about 64x.
+  expect(large / small).toBeLessThan(24);
 }, 60_000);
