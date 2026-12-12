@@ -47,6 +47,7 @@ import {
   type DataRuntime,
 } from '@auwla/data';
 import { nextDataRuntimeSettlement, restoreServerForm } from '@auwla/data/internal';
+import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
 import { writeCreations, type StringRenderableNode } from './string-document';
@@ -71,6 +72,19 @@ export interface SessionTier {
 const DEFAULT_SETTLE_TIMEOUT = 5000;
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 let sessionSequence = 0;
+
+/**
+ * Whether what renders on `document` creates nodes, which the browser numbers as it creates them
+ * (`runtime/src/adoption.ts`, `numberedDocument`). A server program creates views and records, each
+ * taking its numbers from `creations` (`runtime/src/view.ts`), so the server's own document is not
+ * numbered and its clones pay no proxy. Only a document that renders a browser's program, the
+ * string document the oracle tests compare with, still numbers its nodes; it goes with slice 7
+ * (`wiki5/plan.md`).
+ */
+function rendersNodes(document: DocumentLike): boolean {
+  const views = document as Partial<ViewDocument>;
+  return views.cloneView === undefined || views.rendersBrowserPrograms === true;
+}
 
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Server render aborted', 'AbortError');
@@ -106,7 +120,7 @@ export class RenderSession {
     this.creations = creations;
     this.applicationRuntime = createApplicationRuntime(`ssr-${++sessionSequence}`, {
       mode: tier.mode,
-      document: creations === undefined ? tier.document : numberedDocument(tier.document, creations),
+      document: creations !== undefined && rendersNodes(tier.document) ? numberedDocument(tier.document, creations) : tier.document,
       effects: 'disabled',
       refs: 'disabled',
       ...(creations === undefined ? {} : { creations }),

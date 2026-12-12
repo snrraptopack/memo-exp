@@ -232,8 +232,20 @@ export function createRouteRuntime(
   let matches: readonly RouteMatch[] = Object.freeze([]);
   let params: Readonly<Record<string, string>> = Object.freeze({});
   let query = readonlyQuery(url.search);
-  let controller = new AbortController();
-  let controllerAccessed = false;
+  /**
+   * The current location's controller, made when its signal is first read. A location whose signal
+   * nobody read has nothing to abort, so a server render, which reads none, makes no controller
+   * and builds no abort reason when it is disposed.
+   */
+  let controller: AbortController | null = null;
+  const locationSignal = (): AbortSignal => {
+    if (controller === null) {
+      controller = new AbortController();
+      // Read after disposal, it is aborted, as the disposed runtime's always was.
+      if (disposed) controller.abort();
+    }
+    return controller.signal;
+  };
   let connectionCount = 0;
   let disposed = false;
   let resolver: RouteResolver | null = options.resolver ?? null;
@@ -316,10 +328,7 @@ export function createRouteRuntime(
     get params() { return params; },
     get matches() { return matches; },
     get matched() { return matches.at(-1) ?? null; },
-    get signal() {
-      controllerAccessed = true;
-      return controller.signal;
-    },
+    get signal() { return locationSignal(); },
     get pending() { return loadingPage.next !== null; },
     get next() { return loadingPage.next; },
   });
@@ -333,10 +342,7 @@ export function createRouteRuntime(
       hash: url.hash,
       state,
       navigationType,
-      get signal() {
-        controllerAccessed = true;
-        return controller.signal;
-      },
+      get signal() { return locationSignal(); },
       skippedRoutes: skippedAt(pathname),
     });
   }
@@ -465,11 +471,8 @@ export function createRouteRuntime(
     const previousController = controller;
     const previousMatches = matches;
     const previousReady = pendingRenderReady;
-    const hadAccessedController = controllerAccessed;
-    if (hadAccessedController) {
-      controller = new AbortController();
-      controllerAccessed = false;
-    }
+    // A signal handed out belongs to the location it was read at; the next location makes its own.
+    if (previousController !== null) controller = null;
     url = next;
     pathname = nextPathname;
     state = nextState;
@@ -484,10 +487,9 @@ export function createRouteRuntime(
       state = previousState;
       navigationType = previousNavigationType;
       query = previousQuery;
-      if (hadAccessedController) {
-        controller.abort();
+      if (previousController !== null) {
+        controller?.abort();
         controller = previousController;
-        controllerAccessed = hadAccessedController;
       }
       throw error;
     }
@@ -498,9 +500,7 @@ export function createRouteRuntime(
       matches = prepared.matches;
       params = prepared.params;
     }
-    if (hadAccessedController) {
-      previousController.abort();
-    }
+    previousController?.abort();
     locationRevision++;
     let ready: Promise<void> | undefined;
     try {
@@ -1022,7 +1022,7 @@ export function createRouteRuntime(
     loadingPage.dispose();
     waitingListeners.clear();
     historyHost.supersede(reason);
-    controller.abort();
+    controller?.abort();
     selectedListeners.clear();
     controls.dispose?.();
     resolver = null;

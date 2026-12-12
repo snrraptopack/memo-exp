@@ -178,6 +178,12 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     and class writers and the session's initial-binding switch are gone. The stream-region tests
     render pages on the server's document (`stringTier()`). Checks: server 442, root 162,
     stress-lab 5, Vite server pages, progressive server pages, live SSR built.
+  - The server program's document is not numbered (`rendersNodes`, `session.ts`), and a route's
+    location signal is made when first read (`router/src/runtime.ts`). Table, fastest of five on
+    this machine: 1.77 → 1.61 ms marked, 1.33 → 1.29 ms plain. Checks: server 442, router 193,
+    compiler views gate and src 2,443, root 162, stress-lab 5.
+  - Found on the way, by the linear-growth test failing in every full compiler run: two
+    classification queries grew with the square of the module (`139f5bc8`).
   - Still over anchors: a native form's hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
