@@ -168,6 +168,11 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     lists, prepared regions and the data package's suspend values: 120 bytes smaller minified, 48
     larger gzipped, 30 larger with brotli (decisions). Checks: server 441 (view tests 21), data
     229, runtime 287, root 162.
+  - Found on the way, by the Cloudflare Worker test: since `c66a7307` gave each render its
+    application's base, a page request outside the base (`/` for an app at `/demo/`) reached a
+    router that refused it, a 500. It is Not Found, by the router's own rule (`withinBasePath`).
+    Checks: server 442, router 192, Vite Cloudflare host 4, base path built, server pages, native
+    host, live SSR built, root 162.
   - Still over anchors: content regions (server pages, through `htmlWriter`), a native form's
     hidden fields.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its

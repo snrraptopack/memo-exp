@@ -76,6 +76,29 @@ describe('a server below a base', () => {
     behind.cancel();
   });
 
+  // A page outside the application's base is none of its pages. Since each render was given the
+  // base (`c66a7307`), its router threw for one, and the request answered 500 with the TypeError.
+  it('answers a page outside the base Not Found, and renders those below it', async () => {
+    const { serverModule } = await compileFixture('base-outside', 'export function App() { return <h1>Inside</h1>; }', { routedEnvironment: 'server', base: '/demo/' });
+    for (const base of ['/demo', '/demo/']) {
+      const app = integrateApplication(serve({ define: createDefine() }), {
+        routes: [],
+        document: () => '<!doctype html><html><head></head><body><div id="root"><!--ssr-outlet--></div></body></html>',
+        assets: () => undefined,
+        base,
+      });
+      app.ssr(serverModule.App);
+      for (const path of ['/', '/other', '/demonstration']) {
+        expect((await app.fetch(new Request('https://app.test' + path))).status).toBe(404);
+      }
+      for (const path of ['/demo', '/demo/', '/demo/page']) {
+        const response = await app.fetch(new Request('https://app.test' + path));
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain('<h1>Inside</h1>');
+      }
+    }
+  });
+
   it('keeps the query', () => {
     expect(belowBase(new Request('https://app.test/app/_fn/notes/get?input=%7B%7D'), '/app').url)
       .toBe('https://app.test/_fn/notes/get?input=%7B%7D');

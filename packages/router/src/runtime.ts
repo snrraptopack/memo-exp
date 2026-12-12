@@ -124,6 +124,26 @@ function staticBasePath(value: string): string {
   return basePath;
 }
 
+/** The route pathname of `pathname` below a validated `basePath`, or null outside it. */
+function pathBelowBase(pathname: string, basePath: string): string | null {
+  const normalized = normalizeRoutePath(pathname);
+  if (basePath === '/') return normalized;
+  if (normalized === basePath) return '/';
+  if (normalized.startsWith(`${basePath}/`)) {
+    return normalized.slice(basePath.length);
+  }
+  return null;
+}
+
+/**
+ * Whether `pathname` is at or below `basePath` (`/app` or `/app/`), as a router with that base
+ * reads it. A server asks before it renders a page (`@auwla/server`, `application-handler.ts`):
+ * one outside its application's base is not one of its pages.
+ */
+export function withinBasePath(pathname: string, basePath: string): boolean {
+  return pathBelowBase(pathname, staticBasePath(basePath)) !== null;
+}
+
 export function createRouteRuntime(
   options: RouteRuntimeOptions = {},
   resolveDefinitions?: (definitions: readonly (RoutePatternDefinition | string)[]) => RouteResolver,
@@ -136,13 +156,7 @@ export function createRouteRuntime(
   let basePath = staticBasePath(options.basePath ?? '/');
 
   function applicationPathname(pathname: string): string | null {
-    const normalized = normalizeRoutePath(pathname);
-    if (basePath === '/') return normalized;
-    if (normalized === basePath) return '/';
-    if (normalized.startsWith(`${basePath}/`)) {
-      return normalized.slice(basePath.length);
-    }
-    return null;
+    return pathBelowBase(pathname, basePath);
   }
 
   /** The route pathname of a URL that must be inside the application. */

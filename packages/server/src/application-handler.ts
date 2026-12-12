@@ -6,7 +6,7 @@
  */
 import { createStorage, rootFactoryStore } from '@auwla/runtime/server';
 import { normalizeRoutePath, resolveRoutePath } from '@auwla/router';
-import { RoutedPreparationRedirectError } from '@auwla/router/internal';
+import { RoutedPreparationRedirectError, withinBasePath } from '@auwla/router/internal';
 import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 import {
   createServerRouter,
@@ -449,7 +449,10 @@ async function renderPage<
     const source = await options.resolveDocumentTemplate(context.request);
     if (source !== undefined) template = splitDocumentTemplate(source);
   }
-  if (target === undefined || template === undefined) {
+  // A page outside the application's base is none of its pages: its router would refuse the URL.
+  // Until 2026-12-12 the render threw for it (`c66a7307` gave each render the base), a 500.
+  if (target === undefined || template === undefined
+    || (options.applicationBase !== undefined && !withinBasePath(context.url.pathname, options.applicationBase))) {
     return new Response('Not Found', { status: 404 });
   }
 

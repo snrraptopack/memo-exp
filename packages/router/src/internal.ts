@@ -13,6 +13,7 @@ import {
   setApplicationBasePath,
 } from './active-runtime';
 export { routeTableAt } from './active-runtime';
+export { withinBasePath } from './runtime';
 import type { RouteListener } from './types';
 import {
   invokeServerRoutedPreparation,

@@ -155,8 +155,11 @@ describe('Cloudflare Worker host', () => {
     const root = await project(kind);
     const origin = await start(root, 'production');
     expect(await (await fetch(origin + '/api/native')).json()).toMatchObject({ label: 'before', message: 'binding', worker: 'function', bun: 'undefined', context: 'function' });
-    const html = await (await fetch(origin)).text();
+    // An application at `/demo/` has its pages there; `/` is outside it, and Not Found.
+    const page = kind === 'worker' ? '/demo/' : '/';
+    const html = await (await fetch(origin + page)).text();
     expect(html).toContain('<h1>Before</h1>');
+    if (kind === 'worker') expect((await fetch(origin + '/')).status).toBe(404);
     expect(html).not.toContain('/@vite/client');
     const script = /<script[^>]+src="([^"]+)"/.exec(html)![1];
     expect((await fetch(origin + script)).headers.get('content-type')).toContain('javascript');
