@@ -9,7 +9,8 @@ import { registerEntity, unregisterSubtree } from '../packages/runtime/src/kerne
 import { adoptRoot } from '../packages/runtime/src/adoption';
 
 afterEach(() => { unregisterSubtree('one'); unregisterSubtree('two'); document.body.replaceChildren(); });
-const shell = '<div><h1>Static</h1><input value="initial"><section><!--aw:g:summary--><i>Summary loading</i><!--/aw--></section><aside><!--aw:g:notes--><i>Notes loading</i><!--/aw--></aside></div>';
+// A compiled page's regions are its numbered elements (`server/src/stream-regions.ts`).
+const shell = '<div><h1>Static</h1><input value="initial"><!--[1--><section><i>Summary loading</i></section><!--[2--><aside><i>Notes loading</i></aside></div>';
 function value(sequence: number, regions: NonNullable<PageContent['progress']>['regions'] = [], complete = false, generation = 'first'): PageContent {
   return acceptPageContent({ $aw: 'page', version: 1, id: 'board', html: shell, progress: { id: generation, sequence, complete, regions } });
 }
@@ -31,7 +32,7 @@ it('fills only ready regions and retains static nodes, typed input and sibling l
   const heading = host.querySelector('h1'), input = host.querySelector('input')!;
   input.value = 'unsaved';
   input.focus();
-  const summary = { id: 'summary', html: '<p>Summary ready 🌍</p>', sequence: 2 };
+  const summary = { id: '[1', html: '<!--[1--><section><p>Summary ready 🌍</p></section>', sequence: 2 };
   slot.write(value(2, [summary]));
   expect(host.querySelector('section')?.textContent).toBe('Summary ready 🌍');
   expect(host.querySelector('aside')?.textContent).toBe('Notes loading');
@@ -39,22 +40,52 @@ it('fills only ready regions and retains static nodes, typed input and sibling l
   expect(host.querySelector('input')).toBe(input);
   expect(input.value).toBe('unsaved');
   expect(document.activeElement).toBe(input);
-  slot.write(value(4, [summary, { id: 'notes', html: '<p>Notes ready</p>', sequence: 3 }], true));
+  slot.write(value(4, [summary, { id: '[2', html: '<!--[2--><aside><p>Notes ready</p></aside>', sequence: 3 }], true));
   expect(host.querySelector('aside')?.textContent).toBe('Notes ready');
   expect(host.querySelector('input')).toBe(input);
   slot.dispose();
   expect(host.querySelector('div')).toBeNull();
 });
 
-it('scopes equal compiler range IDs to their own mounted page and handles skipped frames', () => {
+it('scopes equal region numbers to their own mounted page and handles skipped frames', () => {
   const one = site('one'), two = site('two');
   one.slot.write(value(1));
   two.slot.write(value(1));
-  one.slot.write(value(3, [{ id: 'summary', html: '<p>Ready</p>', sequence: 2 }, { id: 'notes', html: '<p>Done</p>', sequence: 3 }], true));
+  one.slot.write(value(3, [
+    { id: '[1', html: '<!--[1--><section><p>Ready</p></section>', sequence: 2 },
+    { id: '[2', html: '<!--[2--><aside><p>Done</p></aside>', sequence: 3 },
+  ], true));
   expect(one.host.querySelector('aside')?.textContent).toBe('Done');
   expect(two.host.querySelector('aside')?.textContent).toBe('Notes loading');
   one.slot.dispose();
   two.slot.dispose();
+});
+
+it('fills numbered regions, as a compiled page sends them, again and again', () => {
+  // A compiled page's regions are its numbered elements (`server/src/stream-regions.ts`): a
+  // region's id is its marker's data, and its HTML the marker and the element. Before 2026-12-12
+  // only marker ranges were found, so a mounted page never filled in.
+  const numbered = '<div><h1>Static</h1><input value="initial"><!--[1--><section><i>Summary loading</i></section>'
+    + '<!--[2--><aside><i>Notes loading</i></aside></div>';
+  const at = (sequence: number, regions: NonNullable<PageContent['progress']>['regions'], complete = false) =>
+    acceptPageContent({ $aw: 'page', version: 1, id: 'board', html: numbered, progress: { id: 'first', sequence, complete, regions } });
+  const { host, slot } = site();
+  slot.write(at(1, []));
+  const input = host.querySelector('input')!;
+  input.value = 'unsaved';
+  const summary = { id: '[1', html: '<!--[1--><section><p>Summary ready</p></section>', sequence: 2 };
+  slot.write(at(2, [summary]));
+  expect(host.querySelector('section')?.textContent).toBe('Summary ready');
+  expect(host.querySelector('aside')?.textContent).toBe('Notes loading');
+  expect(host.querySelector('input')).toBe(input);
+  expect(input.value).toBe('unsaved');
+  // The marker comes back with the region, so a later frame finds it again.
+  slot.write(at(4, [summary, { id: '[2', html: '<!--[2--><aside>Notes ready</aside>', sequence: 3 },
+    { id: '[1', html: '<!--[1--><section>Summary final</section>', sequence: 4 }], true));
+  expect(host.querySelector('aside')?.textContent).toBe('Notes ready');
+  expect(host.querySelector('section')?.textContent).toBe('Summary final');
+  expect(host.querySelectorAll('section')).toHaveLength(1);
+  slot.dispose();
 });
 
 it("adopts the server's page element, so what the user typed in it survives hydration", () => {

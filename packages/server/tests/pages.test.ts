@@ -118,6 +118,9 @@ describe('request-owned server page rendering foundation', () => {
     pending.get('/summary')!(Response.json({label:'Summary ready'}));
     const second=await next;expect(second.value?.html).toContain('Summary ready');expect(second.value?.html).toContain('Loading section');
     expect(second.value?.progress?.regions.length).toBeGreaterThan(0);
+    // Each region is a numbered element: its HTML starts with its marker, whose data is its id,
+    // which a mounted page finds it by (`runtime/src/page-regions.ts`).
+    for(const region of second.value!.progress!.regions)expect(region.html.startsWith(`<!--${region.id}-->`)).toBe(true);
     pending.get('/notes')!(Response.json({label:'Notes ready'}));
     let final=second.value;
     for await(const value of frames)final=value;

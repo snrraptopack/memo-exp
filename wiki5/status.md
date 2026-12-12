@@ -218,6 +218,11 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     the compile fails. `a(k)`, `HoleContainer` and the region's fragment holder (`holderOf`) are
     gone. Checks: views gate 1,016, compiler src 1,421 (two timeouts under load, which pass
     alone), server 440, runtime 289.
+  - Found on the way: a progressive page mounted in the browser never filled in. A compiled
+    page's regions are numbered (`[2v:1r0v:0`), and the runtime's `updatePageRegions` looked for
+    marker ranges only, as the stream bootstrap did before 2026-11-22; it finds the marker now
+    (`tests/progressive-page-content.test.ts` failed before). `pages.test.ts` checks that each
+    region's HTML starts with its marker. Browser bytes: −294 raw, −115 gzip, −75 brotli.
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session
