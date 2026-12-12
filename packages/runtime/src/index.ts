@@ -66,7 +66,7 @@ export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
 export type { TemplateNode } from './markup';
-export { cloneView, createViewTemplate, viewCond, viewFuse, viewSlot } from './view';
+export { cloneView, createViewTemplate, viewCond, viewFuse, viewSlot, ViewFused } from './view';
 export { ViewRegion } from './view-region';
 export { ViewCond } from './view-cond';
 export type { ServerView, ViewDocument, ViewTemplate } from './view';

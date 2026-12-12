@@ -118,5 +118,8 @@ collected.forEach(({ file, name, testCase }, index) => {
       jest.clearAllTimers();
       jest.useRealTimers();
     }
-  });
+    // Each case builds its module twice; a first build here has taken over a minute under load. A
+    // case timed out at the default runs its `finally` once the next has begun, ending that one's
+    // fake timers, so one slow build failed two cases.
+  }, 180_000);
 });

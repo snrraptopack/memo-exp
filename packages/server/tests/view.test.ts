@@ -15,7 +15,9 @@ import {
   createTemplateCache,
   createValueSlot,
   createViewTemplate,
+  fuseText,
   viewCond,
+  viewFuse,
   viewSlot,
   getActiveEnvironment,
   numberedDocument,
@@ -270,6 +272,50 @@ describe('server views', () => {
       }).html;
       expect(view).toBe(dom);
       expect(view).toContain(markers ? '<!--aw:list--><!--aw:value-->' : '<ul><li>C</li><li>A</li></ul>done');
+    }
+  });
+
+  // A fused text holding an object is a region per part (`ViewFused`): what the browser's slots
+  // left at the site's text and at the texts it created for the parts after it, numbered alike.
+  it('write fused text with an object as the browser expands it, in an element and at a root', () => {
+    const outer: TemplateNode[] = [['p', 0, ''], ''];
+    const item: TemplateNode[] = [['em', 0, '']];
+    const owner = { id: 'fused', entity: undefined, batch: null };
+    const program = (browser: boolean): RenderProgram => ({
+      mount(values) {
+        if (browser) {
+          const clone = cloneTemplate(createTemplateCache(item));
+          (walk(clone, [0]) as Text).data = String(values[0]);
+          return { nodes: [clone], update() {}, dispose() {} };
+        }
+        const view = cloneView(createViewTemplate(item));
+        view.t(1, String(values[0]));
+        return { nodes: [view as unknown as Node], update() {}, dispose() {} };
+      },
+    });
+    const run = (markers: boolean, initial: boolean, browser: boolean) => render(markers, () => {
+      const shown = program(browser);
+      const parts = (label: string) => ['a ', createKeyedRenderValue(shown, [label], 0), '', ' b'];
+      if (browser) {
+        const clone = cloneTemplate(createTemplateCache(outer));
+        let inner = fuseText(null, walk(clone, [0, 0]) as Text, ['plain'], owner);
+        inner = fuseText(inner, walk(clone, [0, 0]) as Text, parts('one'), owner);
+        fuseText(null, walk(clone, [1]) as Text, parts('two'), owner);
+        fuseText(inner, walk(clone, [0, 0]) as Text, ['c ', 'text again', [], ''], owner);
+        return clone as unknown as StringRenderableNode;
+      }
+      const view = cloneView(createViewTemplate(outer));
+      let inner = viewFuse(null, view, 1, ['plain'], owner);
+      inner = viewFuse(inner, view, 1, parts('one'), owner);
+      viewFuse(null, view, 2, parts('two'), owner);
+      viewFuse(inner, view, 1, ['c ', 'text again', [], ''], owner);
+      return view as unknown as StringRenderableNode;
+    }, initial).html;
+
+    for (const [markers, initial] of [[false, false], [true, false], [true, true]] as const) {
+      const view = run(markers, initial, false);
+      expect(view).toBe(run(markers, initial, true));
+      if (!markers) expect(view).toBe('<p>c text again</p>a <em>two</em> b');
     }
   });
 

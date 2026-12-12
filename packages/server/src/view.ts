@@ -14,7 +14,7 @@
  */
 import type { ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
-import { ViewCond, ViewRegion } from '@auwla/runtime';
+import { ViewCond, ViewFused, ViewRegion } from '@auwla/runtime';
 import {
   escapeHtml,
   rawText,
@@ -454,6 +454,10 @@ export class ViewNode implements StringRenderableNode, ServerView {
         regionParts(content, into);
         continue;
       }
+      if (content instanceof ViewFused) {
+        for (const region of content.regions) regionParts(region, into);
+        continue;
+      }
       if (content instanceof ViewCond) {
         for (const node of content.nodes ?? []) into.push(node as unknown as StreamNode);
         continue;
@@ -540,7 +544,17 @@ export class ViewNode implements StringRenderableNode, ServerView {
     if (content instanceof HoleContainer) return content.toString(markers, initial);
     let before = '';
     let value: string;
-    if (content instanceof ViewRegion) {
+    let after = '';
+    if (content instanceof ViewFused) {
+      // The first part ends at the site's own text; each further one at a text of its own.
+      const regions = content.regions;
+      before = regionContent(regions[0]!, markers, initial);
+      value = regions[0]!.text;
+      for (let index = 1; index < regions.length; index++) {
+        const region = regions[index]!;
+        after += regionContent(region, markers, initial) + endText(region.text, initial);
+      }
+    } else if (content instanceof ViewRegion) {
       // A region prints where its anchor was, and its end text as the anchor did.
       before = regionContent(content, markers, initial);
       value = content.text;
@@ -549,9 +563,9 @@ export class ViewNode implements StringRenderableNode, ServerView {
     }
     if (segment.suffix !== null && id !== undefined) {
       // A root's number is its end text's, after what the region holds, as the browser numbers it.
-      return before + (value === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + escapeHtml(value));
+      return before + (value === '' ? `<!--[${id}${segment.suffix}/-->` : `<!--[${id}${segment.suffix}-->` + escapeHtml(value)) + after;
     }
-    return before + endText(value, initial);
+    return before + endText(value, initial) + after;
   }
 
   private comment(segment: CommentOp, markers: boolean, initial: boolean, id: string | undefined): string {
@@ -644,6 +658,7 @@ export class ViewNode implements StringRenderableNode, ServerView {
         const content = this.v[segment.k];
         if (content instanceof HoleContainer) text += content.textContent;
         else if (content instanceof ViewRegion) text += regionText(content);
+        else if (content instanceof ViewFused) for (const region of content.regions) text += regionText(region);
         else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';
         else if (segment.op === TEXT) text += (content ?? '') as string;
       } else if (segment.op === OPEN) {

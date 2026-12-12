@@ -234,7 +234,8 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   site that comes to hold an object holds a region record in its hole instead of nodes between
   anchors (`viewSlot`, `runtime/src/view-region.ts`), deciding as the browser's slot does; a
   conditional, `Group` and sources included, holds its branch the same way (`viewCond`,
-  `runtime/src/view-cond.ts`, emitted by `core/emit/sites.ts` for a site with a hole). Setup
+  `runtime/src/view-cond.ts`, emitted by `core/emit/sites.ts` for a site with a hole), and a
+  fused text holding an object a region per part (`viewFuse`, `ViewFused`). Setup
   and `_update` are the browser's. A view renders only on the server's document, so the server
   build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
   only in a browser: on the server's document it throws, naming the option

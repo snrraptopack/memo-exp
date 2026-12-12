@@ -18,7 +18,7 @@ import type { CreationScope } from './creation-scope';
 import { reserveIn } from './creation-scope';
 import { getActiveEnvironment } from './kernel';
 import type { TemplateNode } from './markup';
-import { fuseText, type RenderOwner, type ValueSlot } from './render-value';
+import type { RenderOwner, ValueSlot } from './render-value';
 import { ViewRegion } from './view-region';
 import { ViewCond } from './view-cond';
 import type { CondBranchFactory, CondRegion } from './cond';
@@ -189,7 +189,10 @@ export function viewCond(
   return region;
 }
 
-/** The server's `fuseText` at hole `k`: one string while every part is text. */
+/**
+ * The server's `fuseText` at hole `k`: one string while every part is text, then a region for each
+ * part (`ViewFused`).
+ */
 export function viewFuse(
   fused: readonly ValueSlot[] | null,
   view: ServerView,
@@ -197,9 +200,34 @@ export function viewFuse(
   parts: readonly unknown[],
   owner: RenderOwner,
 ): readonly ValueSlot[] | null {
-  if (fused === null && !parts.some((part) => part !== null && typeof part === 'object')) {
-    view.t(k, joinText(parts));
-    return null;
+  if (fused === null) {
+    if (!parts.some((part) => part !== null && typeof part === 'object')) {
+      view.t(k, joinText(parts));
+      return null;
+    }
+    fused = expandFused(view, k, parts.length, owner);
   }
-  return fuseText(fused, view.a(k) as Text, parts, owner);
+  for (let index = 0; index < fused.length; index++) fused[index]!.write(parts[index]);
+  return fused;
+}
+
+/**
+ * A fused text holding an object, as a record in its hole: one region per part, as the browser's
+ * `expandFused` makes a slot per part (`render-value.ts`), each reserving its number in order. The
+ * browser's first slot ends at the site's own text, each further one at a text it creates through
+ * the text's own document, which numbers nothing.
+ */
+export class ViewFused {
+  constructor(readonly regions: readonly ViewRegion[]) {}
+}
+
+function expandFused(view: ServerView, k: number, count: number, owner: RenderOwner): readonly ValueSlot[] {
+  const creations = view.c;
+  const regionOwner = { ...owner, namespace: view.n(k, owner.namespace ?? 'html') };
+  const regions: ViewRegion[] = [];
+  for (let index = 0; index < count; index++) {
+    regions.push(new ViewRegion(regionOwner, true, creations === undefined ? undefined : reserveIn(creations), ''));
+  }
+  view.v[k] = new ViewFused(regions);
+  return regions;
 }

@@ -117,7 +117,13 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
   - Found on the way: a trace's `startTime` was `performance.timeOrigin + performance.now()`,
     which drifts from `Date.now()` as a process runs; a full server run here failed its bound. It
     is the wall clock at the end less the duration now, tested with a drifted monotonic clock.
-  - Still over anchors: route outlets, fused text holding objects, content regions.
+  - Then: a fused text holding an object is a record too (`ViewFused`, `runtime/src/view.ts`): a
+    region per part, each reserving its number in the order the browser's slots do; the texts
+    the browser creates between them come from the text's own document, so they take none.
+    The views gate gives each case 180 s: a first module build under load once took 28 s, and the
+    case it timed out ran its `finally` into the next, failing that one too. Checks: views gate
+    and features 1,783, server 435, runtime 287, root 162, the bench gate.
+  - Still over anchors: route outlets, content regions.
   - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
     segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it
