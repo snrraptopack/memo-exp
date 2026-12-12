@@ -61,14 +61,28 @@ it.skipIf(!chrome)('keeps live notes in sync across browsers and protects both o
         }
       });
     }
-    // Each page opens one shared live connection; later reads join it through controls.
+    // Each page opens one shared live connection, a WebSocket to `/_aw/live`; later reads join it
+    // through controls sent on it (`data/src/live-multiplex.ts`). Over HTTP, the fallback, a
+    // control is a request, and the first one has no session yet.
     const sessions: string[] = [];
     const subscriptions: string[] = [];
+    const subscribed = (control: { subscribe?: { url: string }[] }) => {
+      subscriptions.push(...(control.subscribe ?? []).map((item) => item.url));
+    };
     viewer.on('request', (request) => {
       if (request.headers()['x-aw-multiplex'] !== '1') return;
       const control = JSON.parse(request.postData()!) as { session?: string; subscribe: { url: string }[] };
-      subscriptions.push(...control.subscribe.map((item) => item.url));
+      subscribed(control);
       if (!control.session) sessions.push(request.url());
+    });
+    const sockets = await viewer.createCDPSession();
+    await sockets.send('Network.enable');
+    sockets.on('Network.webSocketCreated', ({ url }) => {
+      if (new URL(url).pathname.endsWith('/_aw/live')) sessions.push(url);
+    });
+    sockets.on('Network.webSocketFrameSent', ({ response }) => {
+      const control = JSON.parse(response.payloadData) as { subscribe?: { url: string }[] };
+      subscribed(control);
     });
     const cdp = await writer.createCDPSession();
     await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/_fn/notes/postNote', requestStage: 'Response' }] });
