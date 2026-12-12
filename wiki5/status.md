@@ -233,6 +233,12 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     every streamed page, lost its marker-range search: 3,520 → 2,310 bytes, 1,191 → 972 gzip,
     1,007 → 803 brotli. The string document's serialization tests are view tests now (raw text in
     any case, a title, SVG names, an optgroup's options); its tree tests went with its tree.
+  - Slice 7's exit checks, run here: compiler cases 1,016 (delivered mode, no adoption mismatch),
+    compiler delivery 1,033 (views gate and adoption), compiler src 2,471 (two 5 s timeouts under
+    load, which pass alone), server 436, runtime 289, root 163, stress-lab 175 (from the root,
+    whose preload gives it a DOM), Vite server pages, progressive pages (dev and production, in
+    Edge: `AUWLA_CHROME_PATH`), live SSR built, native host, Cloudflare host, base path built. The
+    bench gate (`bench:ssr:throughput --quick`) prints `expected.ts`'s HTML.
   - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
     (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
     reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session
@@ -258,6 +264,6 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 
 ## Next
 
-Slice 7: anchors (`a(k)`, and the site notes that still ask for them in a dev server build), what
-only browser programs did on a server (`holderOf`, marker-range streaming), then the string
-document.
+The plan's slices are done. The user tests the branch on a real app and times the table on the
+VM (`bun run bench:ssr:throughput`, after building the packages). The bench target (0.5 ms) needs
+design items 2 and 3: compiled writers for views, and stateless rows as values.
