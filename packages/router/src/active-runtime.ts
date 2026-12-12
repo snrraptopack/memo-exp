@@ -22,6 +22,7 @@ import { defaultRouteRuntime } from './default-runtime';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { trackRouteRead } from './route-reads';
 import { hasOwnBasePath, hasOwnRoutes } from './own-routes';
+import { normalizeRoutePath } from './path';
 import type {
   RouteResolver,
   RouteState,
@@ -140,8 +141,16 @@ const tablesAt = new Map<string, RouteResolver>();
  */
 export function notePreparedManifestResolver(resolver: RouteResolver, basePath: string | null = null): () => void {
   manifestResolver = resolver;
-  tablesAt.set(basePath ?? '/', resolver);
+  tablesAt.set(tableKey(basePath ?? '/'), resolver);
   return getActiveRouteRuntime().replaceResolver(resolver);
+}
+
+/**
+ * A base's key, as the router matches it (`normalizeRoutePath`): `/app/` and `/app` name one table,
+ * whichever spelling the build and the server were given.
+ */
+function tableKey(basePath: string): string {
+  return normalizeRoutePath(basePath);
 }
 
 /** An application with no table: no route matches. */
@@ -153,7 +162,7 @@ const NO_ROUTES: RouteResolver = () => [];
  * another application in the process has a table.
  */
 export function routeTableAt(basePath: string): RouteResolver {
-  return tablesAt.get(basePath) ?? NO_ROUTES;
+  return tablesAt.get(tableKey(basePath)) ?? NO_ROUTES;
 }
 
 /**

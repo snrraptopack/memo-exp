@@ -154,6 +154,56 @@ it('takes a table the parser gave a tbody, and leaves the rows where the program
   expect(host.querySelector('td')!.textContent).toBe('2');
 });
 
+it("takes a list's first row from the tbody the parser put around it, with what was typed in it", async () => {
+  // The rows' numbers are comments: the first stays in the `<table>`, and its row goes into the
+  // `<tbody>` the parser opens, so the number's next node is the `<tbody>`. The row was made again,
+  // and what was typed in it was lost (a review of `04f084af`).
+  const { App } = await load('implied-tbody-rows', `export function App() {
+    let rows = [1, 2];
+    return <main><table>{rows.map((row) => <tr><td>{row}</td><td><input /></td></tr>)}</table><button onClick={() => rows.push(3)}>+</button></main>;
+  }`);
+  let input: HTMLInputElement | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    expect(parsed.querySelector('tbody')).not.toBeNull();
+    input = parsed.querySelector('input');
+    input!.value = 'Typed before hydration';
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('input')).toBe(input);
+  expect(host.querySelector('input')!.value).toBe('Typed before hydration');
+  // The rows are where the program puts them: straight in the table.
+  expect(host.querySelector('tbody')).toBeNull();
+  expect(host.querySelector('table')!.firstElementChild!.tagName).toBe('TR');
+  host.querySelector('button')!.click();
+  expect([...host.querySelectorAll('tr')].map((row) => row.firstElementChild!.textContent)).toEqual(['1', '2', '3']);
+});
+
+it("takes a list's first column from the colgroup the parser put around it", async () => {
+  const { App } = await load('implied-colgroup-cols', `export function App() {
+    let widths = ['10', '20'];
+    return <main><table>{widths.map((width) => <col width={width} />)}<tr><td>a</td></tr></table><button onClick={() => widths.push('30')}>+</button></main>;
+  }`);
+  let first: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    // A browser's parser keeps the first number in the table and opens a `<colgroup>` at the
+    // first `<col>`; the later numbers and columns go into it. This test DOM puts the columns
+    // before the table instead, so the table is made here as a browser makes it.
+    const table = parsed.querySelector('table')!;
+    const [one, two] = [...parsed.querySelectorAll('col')];
+    const numbers = [...table.childNodes].filter((node) => node.nodeType === 8);
+    expect(numbers).toHaveLength(2);
+    const group = document.createElement('colgroup');
+    numbers[0]!.after(group);
+    group.append(one!, numbers[1]!, two!);
+    first = one!;
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('col')).toBe(first);
+  expect(host.querySelector('colgroup')).toBeNull();
+  host.querySelector('button')!.click();
+  expect([...host.querySelectorAll('col')].map((col) => col.getAttribute('width'))).toEqual(['10', '20', '30']);
+});
+
 it("takes a component's roots when one is an empty text", async () => {
   // A list at the roots writes its rows before an empty text, which HTML cannot hold: the server
   // numbers it `<!--[N.0/-->`, and the other roots were reported as not created (2026-12-11).

@@ -102,6 +102,8 @@ describe('applications at two bases in one process', () => {
       expect(renderToString(first.serverModule.App, { url: '/first/about', basePath: '/first' })).toContain('First about');
       expect(renderToString(second.serverModule.App, { url: '/second/team', basePath: '/second' })).toContain('Second team');
       expect(renderToString(first.serverModule.App, { url: '/first/team', basePath: '/first' })).toContain('First missing');
+      // A base names its table however it is spelled, as the router matches it.
+      expect(renderToString(first.serverModule.App, { url: '/first/about', basePath: '/first/' })).toContain('First about');
       // No table was compiled for `/third`: no route matches, rather than another application's.
       expect(renderToString(first.serverModule.App, { url: '/third/about', basePath: '/third' })).not.toContain('<h1>');
     } finally {

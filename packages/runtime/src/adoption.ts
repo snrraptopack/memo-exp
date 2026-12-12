@@ -211,7 +211,8 @@ export function adoptTemplate(
   // 2026-12-11 the whole template was built again, and its other roots were reported as not created.
   const take = (at: string, root: TemplateNode): Node | undefined => {
     const taken = creations.take!(at);
-    if (taken !== undefined || (root !== '' && root !== null)) return taken;
+    if (taken !== undefined) return withinImpliedWrapper(taken, root);
+    if (root !== '' && root !== null) return taken;
     const document = unnumbered(getActiveEnvironment().document);
     return root === '' ? document.createTextNode('') : document.createComment('');
   };
@@ -337,6 +338,23 @@ function withoutImpliedWrapper(table: Element, child: Element, expected: string)
   const after = child.nextSibling;
   table.removeChild(child);
   return first ?? after;
+}
+
+/**
+ * A created row or column the server wrote straight in a `<table>`: its number is a comment, which
+ * the parser keeps in the table, and the row goes into the `<tbody>` (or `<colgroup>`) the parser
+ * opens after it. So the number's node is that wrapper. The creation is the row inside it, taken
+ * out; the wrapper, which the program never built, is dropped (`collectCreations` detached it).
+ */
+function withinImpliedWrapper(node: Node, root: TemplateNode): Node {
+  if (root === null || typeof root === 'string') return node;
+  const wrapper = IMPLIED_IN_TABLE[root[0]];
+  if (wrapper === undefined || node.nodeType !== 1 || (node as Element).localName !== wrapper
+    || (node as Element).attributes.length > 0) return node;
+  const inner = (node as Element).firstElementChild;
+  if (inner === null || inner.localName !== root[0]) return node;
+  node.removeChild(inner);
+  return inner;
 }
 
 /**
