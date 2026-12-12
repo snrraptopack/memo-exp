@@ -140,7 +140,7 @@ A route handler returns a `Response`, or any other value to send as JSON.
 | `mode` | `'resolve'` (default): wait for data. `'stream'`: send at once, then each part as its data arrives. `'shell'`: send loading states |
 | `delivery` | `'stream'` (default) sends the document progressively when the mode supports it. `'buffer'` holds the document until rendering finishes, and settles `'stream'` mode like `'resolve'` |
 | `timeout` | Milliseconds to wait for data |
-| `deadline` | Milliseconds for the whole render |
+| `deadline` | Milliseconds for the whole render. In `'resolve'` mode, a render still running then answers 500 with the page's document, and the browser renders the page |
 | `nonce(request)` | This request's Content Security Policy nonce, for the inline scripts of `'stream'` mode and a server-rendered page's styles. See [Security](../security.md#content-security-policy) |
 | `markers` | `false` to leave out what the browser needs to take over the page |
 
