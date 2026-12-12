@@ -190,7 +190,17 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
   - Found on the way, by the linear-growth test failing in every full compiler run: two
     classification queries grew with the square of the module (`139f5bc8`).
   - Still over anchors: a native form's hidden fields.
-  - Where the table's time goes now (Node 26 profile): building 37% (each row's mount 20%: its
+  - Where the table's time goes after `429f79b6` (Node 26, 1.58 ms marked): building the list 31%
+    (each row's mount 16.5%: its two text slots 5.7%, its clone 4.2%, its `<tr>` record 3.3%;
+    reconciling the keys 5.5%), printing 22%, encoding the string 18%, disposal 6%, the session
+    4%. No single cost is left above 6%. A hand-written writer for the row, patched in, prints the
+    same bytes about 0.3 ms faster, the ceiling for compiled writers (design item 2). Lighter
+    element records save at most the record's 3.3%: the browser's setters must still write them
+    through the Element API (decisions, 2026-12-11), so item 5 is needed for slice 7, not for speed.
+    What remains is the per-row machinery the server shares with the browser (a program instance,
+    a creation scope, a keyed entry per row). Design item 3's "a row with no state is just its
+    values array" is the step that removes it.
+  - Before, at slice 5's start (Node 26 profile): building 37% (each row's mount 20%: its
     view, its `<tr>` record as a `StringElement`, two sites; the list 8%), printing 24% (the view's
     segment interpreter, the record's start tag), encoding the string 17% (the ideal writer pays it
     too), disposal 7%. Against the hand-written writer timed beside it the table is about 6× slower
