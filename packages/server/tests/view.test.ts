@@ -26,6 +26,7 @@ import {
   serverCreations,
   setAttributeValue,
   setClassAttribute,
+  textValue,
   setFormAction,
   registerNativeFormAction,
   type ServerView,
@@ -285,6 +286,49 @@ describe('server views', () => {
     });
     expect(run(false)).toBe('<ul><li>C</li><li>A</li></ul>done');
     expect(run(true)).toBe('<!--[0.0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>C</li><!--aw:value--><!--[1r0v:0--><li>A</li></ul><!--[0.1-->done');
+  });
+
+  it("give a written row's text what its hole prints, and refuse cuts that are not the template's", () => {
+    // A writer (`PrintedProgram.write`, as `emitPrintedWriter` emits one): its record by the
+    // mount's setter, its texts by the server's `text`, which takes the raw value and skips the
+    // escape only where no character could need one.
+    const row = createViewTemplate([['li', ['title', 'a&b'], ['b', 0, ''], ' & ', '']], [0]);
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[0]);
+      made.t(2, textValue(values[1]));
+      made.t(4, textValue(values[2]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const written = (cuts: readonly number[]): RenderProgram => ({
+      ...mounted,
+      print: {
+        template: row, values: [0, 1, 2], fill: writes, cuts,
+        write(values, statics, text, element, markers) {
+          const record = element(0);
+          setClassAttribute(record, values[0]);
+          return statics[0] + record.openTag(markers) + statics[1] + text(values[1]) + statics[2] + text(values[2]) + statics[3];
+        },
+      },
+    });
+    const texts: unknown[] = [0, -1.5, 1e21, NaN, 'a<b&c>', '', null, undefined, true, false, 10n, ' '];
+    const run = (program: RenderProgram, markers: boolean, initial: boolean) => render(markers, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      list.write(texts.map((value, index) => createKeyedRenderValue(program, [index % 2 ? 'odd' : null, value, texts[texts.length - 1 - index]], index)));
+      return made as unknown as ServerNode;
+    }, initial);
+    for (const markers of [false, true]) {
+      for (const initial of [false, true]) expect(run(written([0, 2, 4]), markers, initial)).toBe(run(mounted, markers, initial));
+    }
+    expect(run(written([0, 2, 4]), true, true)).toContain('<li class="odd" title="a&amp;b"><b>-1.5</b> &amp; 10</li>');
+    // A writer given another program's cuts is a compiler bug: refused, never printed wrong.
+    expect(() => run(written([0, 4]), false, false)).toThrow("a written row's cuts (0, 4) are not its template's");
   });
 
   // A stateless row is kept as its values (`PrintedProgram`) and printed into one view per template;

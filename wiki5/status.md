@@ -297,8 +297,15 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 ## Next
 
 The user times the table on the VM (`bun run bench:ssr:throughput`, after building the
-packages). A list's first write now keeps printable rows as their values, with no region or
-matching per row (decisions, 2026-12-13). Left for the bench target (0.5 ms): compiled writers
-for printed rows (design item 2: the view writer and the row concatenation were 29% of `render`
-in the user's profile), the captured record per row the app's `Array.from` makes, and printing
-compiled row lists.
+packages). Done since `2a05c3dc` (decisions, 2026-12-13): a list's first write keeps printable
+rows as their values; printed rows are written by compiled writers (design item 2); constant HTML
+is one flat string per segment.
+
+How to measure on this machine, which drifts with heat: `bench/ssr/dist/ab3.ts` (gitignored)
+interleaves two server builds render by render (`packages/server/dist` and a copy in `dist-b`),
+each with its own instance of the app, since a template caches the view a server compiles from
+it. A side-by-side run of 700 ms rounds was too noisy to rank changes of 10%.
+
+Where the table's time goes now (profile, 2026-12-13): encoding the string about a third, the
+writer's texts (escape) and records, the row values the app's `Array.from` builds, the list's
+first write. Left: compiled row lists (`viewRowList`, `.map` over state) still mount each row.

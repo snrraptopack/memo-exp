@@ -76,9 +76,28 @@ describe('a server view', () => {
     expect(code).toMatch(/print: \{ template: _template\d*, values: \[1, 2, 3\], fill\(/);
     expect(code).toMatch(/_MD\.setClassAttribute\(_record\d*, _value\d+\);/);
     expect(code).toMatch(/_MD\.setAttributeValue\(_record\d*, "title", _value\d+\);/);
-    expect(code).toMatch(/_view\d+\.t\(\d+, _MD\.textValue\(_value\d+\)\);\s+\} \} \};/);
+    expect(code).toMatch(/_view\d+\.t\(\d+, _MD\.textValue\(_value\d+\)\);\s+\}, cuts: \[0, 1\], write\(/);
+    // The writer (`emitPrintedWriter`): the same setters on a fresh record, the text site's raw value
+    // to the server's `text`, and one expression of the constant HTML between the cuts.
+    expect(code).toMatch(/const (_record\d+) = _element\d*\(0\);\s+_MD\.setClassAttribute\(\1, _value\d+\);/);
+    expect(code).toMatch(/const (_value\d+) = _values\d+\[3\];\s+return (_statics\d*)\[0\] \+ _record\d+\.openTag\(_markers\d*\) \+ \2\[1\] \+ _text\d*\(\1\) \+ \2\[2\];/);
     // The browser's build has no such field.
     expect(compile(`export function App({ label }) { const item = <li>{label}</li>; return <ul>{item}</ul>; }`)).not.toContain('print:');
+  });
+
+  it('prints through the view a row whose HTML the writer cannot give', () => {
+    // Several roots, an element written with its own rules, a property that can set children: a
+    // fill, and no writer.
+    for (const item of [
+      '<><b>{label}</b><i /></>',
+      '<li><select value={label}><option>a</option></select></li>',
+      '<li innerHTML={label} />',
+      '<li><input value={label} /></li>',
+    ]) {
+      const code = server(`export function App({ label }) { const item = ${item}; return <ul>{item}</ul>; }`);
+      expect(code).toContain('print: {');
+      expect(code).not.toContain(', cuts: ');
+    }
   });
 
   it('mounts a stored value that needs more than its values: a listener, a ref', () => {

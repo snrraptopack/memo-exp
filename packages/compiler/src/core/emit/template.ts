@@ -46,6 +46,12 @@ export interface NodesEmit {
   hole(index: number): ViewHole | null;
   /** In a server program, the view template's module-level name (`createViewTemplate`). */
   readonly template?: string;
+  /**
+   * In a server program, the holes a written row puts its values in (`ViewCut`), in document order;
+   * null when its HTML needs the view's interpreter: several roots, a root that is not an element,
+   * a region, or an element written with its own rules (`option`, `select`, `script`, `style`).
+   */
+  readonly cuts?: readonly ViewCut[] | null;
 }
 
 /** A template node's place in a server view (`runtime/src/view.ts`). */
@@ -53,6 +59,23 @@ export interface ViewHole {
   readonly view: string;
   readonly k: number;
 }
+
+/**
+ * A hole where a server's written row puts something between its constant HTML
+ * (`server/src/view.ts`, `printPlan`): a record's start tag, or a text (`node`, the template node).
+ */
+export interface ViewCut {
+  readonly k: number;
+  readonly text: boolean;
+  readonly node: number;
+}
+
+/**
+ * Elements a server view writes through its interpreter whatever their sites: an option's
+ * selection, a select's value, the raw text of a script or style (`server/src/view.ts`, `needsOps`).
+ * A row holding one is printed through its view; the server checks the cuts it is given.
+ */
+const INTERPRETED_TAGS: ReadonlySet<string> = new Set(['option', 'select', 'script', 'style']);
 
 /**
  * A template's nodes and its sites' text nodes. Text slots are text nodes in
@@ -236,7 +259,29 @@ function emitViewNodes(template: Template, sites: readonly Site[], texts: Readon
     navigation,
     hole: (index) => ({ view, k: holes.get(index)! }),
     template: cache,
+    cuts: viewCuts(template, holes, new Set(records), texts),
   };
+}
+
+/** The holes a written row fills (`NodesEmit.cuts`), from the holes in document order. */
+function viewCuts(template: Template, holes: ReadonlyMap<number, number>, records: ReadonlySet<number>, texts: ReadonlySet<number>): ViewCut[] | null {
+  if (template.roots.length !== 1 || template.nodes[template.roots[0]!]!.kind !== 'element') return null;
+  const cuts: ViewCut[] = [];
+  for (const [node, k] of holes) {
+    const shape = template.nodes[node]!;
+    if (shape.kind === 'element') {
+      if (INTERPRETED_TAGS.has(shape.tag)) return null;
+      if (records.has(k)) cuts.push({ k, text: false, node });
+    } else if (shape.kind === 'placeholder') {
+      // A placeholder that is no text is a region's comment.
+      if (!texts.has(node)) return null;
+      cuts.push({ k, text: true, node });
+    } else if (shape.text === '') {
+      // An empty constant text is a hole too (`describe`), written empty.
+      cuts.push({ k, text: true, node });
+    }
+  }
+  return cuts;
 }
 
 function missing(index: number): never {

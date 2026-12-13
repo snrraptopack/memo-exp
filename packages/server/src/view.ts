@@ -14,13 +14,14 @@
  */
 import type { DocumentLike, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
-import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
+import { getActiveEnvironment, textValue, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
 import { escapeHtml, rawText, ViewElement, type ServerNode, type TagInfo } from './element-record';
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
 
 /** A stored JSX value's program, values and key, as a region keeps a printed row. */
 type CapturedRender = NonNullable<ViewRegion['printed']>;
+type PrintedProgram = NonNullable<CapturedRender['program']['print']>;
 
 export type { ServerNode };
 
@@ -192,7 +193,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     let open: OpenOp | null = null;
     if (viaOps) {
       open = shaped<OpenOp>({
-        op: OPEN, k, info, open: element.openTag(false), value: element.getAttribute('value'), statics,
+        op: OPEN, k, info, open: flat(element.openTag(false)), value: element.getAttribute('value'), statics,
         at: segments.length, close: -1, plain: !needsOps(info.tag),
       });
       push(open);
@@ -206,7 +207,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
 
     if (open !== null) {
       open.close = segments.length;
-      push(shaped<CloseOp>({ op: CLOSE, k, info, children: childCount > 0, end: info.isVoid && childCount === 0 ? '' : `</${info.tag}>` }));
+      push(shaped<CloseOp>({ op: CLOSE, k, info, children: childCount > 0, end: info.isVoid && childCount === 0 ? '' : flat(`</${info.tag}>`) }));
     } else if (!(info.isVoid && childCount === 0)) {
       push(`</${info.tag}>`);
     }
@@ -225,7 +226,22 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     const creation = element ? suffix + madeWrapperMark(root[0]) : suffix;
     roots.push({ element, suffix: creation, from, to: segments.length, k, end: holes.length });
   });
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index]!;
+    if (typeof segment === 'string') segments[index] = flat(segment);
+  }
   return { segments, holes, roots };
+}
+
+/**
+ * `text` as one string, not a rope. Constant HTML is joined from its parts with `+`, which leaves
+ * the parts linked; each row that puts it in the page links them again, and encoding the page then
+ * walks them once per row: 0.2 ms of the 1,000-row table's encoding, where the whole page flat
+ * encodes in 0.07 ms (`bench/ssr`, 2026-12-13). Read back from JSON, it is a new string in one
+ * piece. The value is the same either way; this only changes how the engine holds it.
+ */
+function flat(text: string): string {
+  return text.length < 13 ? text : JSON.parse(JSON.stringify(text)) as string;
 }
 
 function compiled(template: ViewTemplate, namespace: 'html' | 'svg'): CompiledView {
@@ -248,7 +264,9 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   if (nodes !== null) {
     for (const node of nodes) out += (node as unknown as ServerNode).toString(markers, initial);
   }
-  if (region.printed !== null) out += printedView(region.printed, region.printedId, region.namespace).toString(markers, initial);
+  if (region.printed !== null) {
+    out += rowHtml(region.printed, writingCreations() ? region.printedId : undefined, region.namespace, markers, initial);
+  }
   const rows = region.rows;
   if (rows !== null) {
     for (const row of rows) out += regionContent(row, markers, initial) + endText(row.text, initial);
@@ -259,8 +277,9 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
     const open = markers ? LABELS['aw:value']! : '';
     const end = endText('', initial);
     const namespace = region.namespace;
+    const numbered = writingCreations();
     for (let index = 0; index < printedRows.length; index++) {
-      out += open + printedView(printedRows[index]!, region.printedRowId(index), namespace).toString(markers, initial) + end;
+      out += open + rowHtml(printedRows[index]!, numbered ? region.printedRowId(index) : undefined, namespace, markers, initial) + end;
     }
   }
   return out;
@@ -290,6 +309,108 @@ function printedView(captured: CapturedRender, id: string | undefined, namespace
 }
 
 /**
+ * A written row's template as its writer takes it (`PrintedProgram.write`): the constant HTML
+ * between its cuts, the suffix of its root's number, and a fresh record for an element's hole.
+ */
+interface PrintPlan {
+  readonly statics: readonly string[];
+  readonly suffix: string;
+  element(k: number): ViewElement;
+}
+
+/** Each compiled view's plans by their cuts, made at a first written row: each set is checked. */
+const printPlans = new WeakMap<CompiledView, Map<string, PrintPlan>>();
+
+/**
+ * The plan for a written row of `view`: its segments after its root's number, the constant ones
+ * joined, cut where the writer puts a value. The cuts must be the view's own: a text hole's `TEXT`,
+ * a record's `OPEN`, in order. A record's `CLOSE` is its end tag, since no site of a written row
+ * gives an element children (`compiler`, `emitPrintedWriter`). Anything else is a compiler bug, and
+ * throws rather than print a page the browser's program would not make.
+ */
+function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
+  let plans = printPlans.get(view);
+  if (plans === undefined) printPlans.set(view, plans = new Map());
+  const key = cuts.join(',');
+  const known = plans.get(key);
+  if (known !== undefined) return known;
+  const mismatch = () => new Error(`auwla: a written row's cuts (${cuts.join(', ')}) are not its template's; this is a compiler bug`);
+  const segments = view.segments;
+  const root = segments[0];
+  if (view.roots.length !== 1 || root === undefined || typeof root === 'string' || root.op !== ROOT) throw mismatch();
+  const statics = [''];
+  let cut = 0;
+  for (let index = 1; index < segments.length; index++) {
+    const segment = segments[index]!;
+    if (typeof segment === 'string') {
+      statics[cut] += segment;
+    } else if (segment.op === CLOSE) {
+      statics[cut] += segment.end;
+    } else if ((segment.op === TEXT && segment.suffix === null || segment.op === OPEN && segment.plain) && segment.k === cuts[cut]) {
+      cut++;
+      statics.push('');
+    } else {
+      throw mismatch();
+    }
+  }
+  if (cut !== cuts.length) throw mismatch();
+  const holes = view.holes;
+  const plan: PrintPlan = {
+    // Each row links these into the page: one piece each (`flat`).
+    statics: statics.map(flat),
+    suffix: root.suffix,
+    element(k) {
+      const hole = holes[k]!;
+      return staticElement(hole.tag, hole.namespace, hole.statics);
+    },
+  };
+  plans.set(key, plan);
+  return plan;
+}
+
+/**
+ * How a written row prints a text site's value: as its hole prints the fill's `textValue(value)`
+ * (`endText`), with and without initial bindings. A string is its own text; a number's has no
+ * character to escape and is never empty, so it is printed as it is.
+ */
+function writtenText(value: unknown): string {
+  if (typeof value === 'string') return endText(value, false);
+  if (typeof value === 'number') return String(value);
+  return endText(textValue(value), false);
+}
+function writtenInitialText(value: unknown): string {
+  if (typeof value === 'string') return endText(value, true);
+  if (typeof value === 'number') return String(value);
+  return endText(textValue(value), true);
+}
+
+/** The plan last used, by program and namespace: a list's rows are mostly of one program. */
+let lastPrint: PrintedProgram | null = null;
+let lastNamespace: 'html' | 'svg' = 'html';
+let lastPlan: PrintPlan | null = null;
+
+/**
+ * A printed row's HTML, numbered `id` (given only while the page is numbered, `writingCreations`):
+ * written from its values when its program has a writer, otherwise its print view's, filled.
+ */
+function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', markers: boolean, initial: boolean): string {
+  const print = captured.program.print!;
+  const write = print.write;
+  if (write === undefined) return printedView(captured, id, namespace).toString(markers, initial);
+  let plan = lastPlan;
+  if (print !== lastPrint || namespace !== lastNamespace || plan === null) {
+    plan = printPlan(compiled(print.template, namespace), print.cuts!);
+    lastPrint = print;
+    lastNamespace = namespace;
+    lastPlan = plan;
+  }
+  const mark = id === undefined ? '' : '<!--[' + id + plan.suffix + '-->';
+  // A record answers the Element API the browser's setters use (`element-record.ts`).
+  const element = plan.element as unknown as Parameters<typeof write>[3];
+  return mark + write(captured.values, plan.statics, initial ? writtenInitialText : writtenText, element, markers);
+}
+
+/**
  * A printed row's root element as streaming walks it (`ViewNode.streamParts`): it fills the print
  * view again each time it is written, since other rows share that view.
  */
@@ -313,6 +434,10 @@ class PrintedPart implements StreamNode {
   }
 
   toString(markers: boolean, initialTexts = false): string {
+    // A written row has one root, so its root's HTML is the row's.
+    if (this.captured.program.print!.write !== undefined) {
+      return rowHtml(this.captured, writingCreations() ? this.id : undefined, this.namespace, markers, initialTexts);
+    }
     return printedView(this.captured, this.id, this.namespace).writeRoot(this.root, markers, initialTexts);
   }
 

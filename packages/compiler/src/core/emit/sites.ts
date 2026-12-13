@@ -10,7 +10,7 @@ import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitSelection, type EmitOnce } from '../../features/conditionals/dom';
-import { emitNodes, type ViewHole } from './template';
+import { emitNodes, type ViewCut, type ViewHole } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
@@ -724,38 +724,42 @@ function worthSharing(expression: Expression, authored: Node): boolean {
 export function emitPrintedFill(
   sites: readonly Site[],
   hole: (index: number) => ViewHole | null,
+  cuts: readonly ViewCut[] | null,
   names: Names,
   runtime: string,
 ): PrintedFill | null {
   const lastSiteByKey = new Map<string, Site>();
   for (const site of sites) lastSiteByKey.set(siteKey(site), site);
 
-  const values = names.fresh('_values');
-  const view = names.fresh('_view');
-  const checked: number[] = [];
-  const body: Statement[] = [];
-  const records = new Map<number, string>();
+  const written: { site: Site; index: number; k: number }[] = [];
   for (const [index, site] of sites.entries()) {
     if (site.kind === 'key') continue;
     if (!printable(site)) return null;
     if (lastSiteByKey.get(siteKey(site)) !== site) continue;
     const place = hole(site.node);
     if (place === null) return null;
-    const at = { view, k: place.k };
+    written.push({ site, index, k: place.k });
+  }
+
+  const values = names.fresh('_values');
+  const view = names.fresh('_view');
+  const body: Statement[] = [];
+  const records = new Map<number, string>();
+  for (const { site, index, k } of written) {
     const value = names.fresh('_value');
     body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
     let node = view;
     if (site.kind !== 'text') {
-      node = records.get(place.k) ?? names.fresh('_record');
-      if (!records.has(place.k)) {
-        records.set(place.k, node);
-        body.push(statement('const $$node = $$view.e($$k);', { node, view, k: numberLiteral(place.k) }));
+      node = records.get(k) ?? names.fresh('_record');
+      if (!records.has(k)) {
+        records.set(k, node);
+        body.push(statement('const $$node = $$view.e($$k);', { node, view, k: numberLiteral(k) }));
       }
     }
-    body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, at));
-    checked.push(index);
+    body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, { view, k }));
   }
-  return { checked, values, view, body };
+  const writer = cuts === null ? null : emitPrintedWriter(written, cuts, names, runtime);
+  return { checked: written.map(({ index }) => index), values, view, body, writer };
 }
 
 export interface PrintedFill {
@@ -765,6 +769,80 @@ export interface PrintedFill {
   readonly values: string;
   readonly view: string;
   readonly body: Statement[];
+  /** The row written as a string from its values, where its sites and template allow. */
+  readonly writer: PrintedWriter | null;
+}
+
+/**
+ * `write(values, statics, text, element, markers)`: a printed row's HTML in one expression
+ * (`wiki5/design.md`, item 2), without its view or the view's interpreter. The server gives it the
+ * template's constant HTML between the cuts (`statics`, from its own view of the template, which
+ * checks the cuts: `server/src/view.ts`, `printPlan`), how a text site's value prints (`text`: the
+ * `textValue` the fill gives its hole, escaped) and a fresh record for an element (`element`). A
+ * record is written by the mount's own setters (`writeValue`), so an element's HTML still has one
+ * implementation (decisions, 2026-12-11).
+ */
+export interface PrintedWriter {
+  readonly cuts: readonly number[];
+  readonly params: readonly [values: string, statics: string, text: string, element: string, markers: string];
+  readonly body: Statement[];
+}
+
+/**
+ * The writer for `written` sites, or null when a site's write could change more than a start tag
+ * or a text: a property (`value`, `innerHTML`, `textContent`) can set an element's children.
+ */
+function emitPrintedWriter(
+  written: readonly { site: Site; index: number; k: number }[],
+  cuts: readonly ViewCut[],
+  names: Names,
+  runtime: string,
+): PrintedWriter | null {
+  if (written.some(({ site }) => site.kind === 'property')) return null;
+  const values = names.fresh('_values');
+  const statics = names.fresh('_statics');
+  const text = names.fresh('_text');
+  const element = names.fresh('_element');
+  const markers = names.fresh('_markers');
+  const body: Statement[] = [];
+  const records = new Map<number, string>();
+  const texts = new Map<number, string>();
+  for (const { site, index, k } of written) {
+    const value = names.fresh('_value');
+    body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
+    if (site.kind === 'text') {
+      // The server prints the value as the fill's hole would hold it (`viewText`), escaped.
+      texts.set(k, value);
+      continue;
+    }
+    let node = records.get(k);
+    if (node === undefined) {
+      node = names.fresh('_record');
+      records.set(k, node);
+      body.push(statement('const $$node = $$element($$k);', { node, element, k: numberLiteral(k) }));
+    }
+    body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, null));
+  }
+
+  // The constant HTML around each cut, in order: `statics[i]` before cut `i`, the last after all.
+  const parts = [`${statics}[0]`];
+  cuts.forEach((cut, at) => {
+    if (cut.text) {
+      // A text no site writes is an empty constant one.
+      parts.push(`${text}(${texts.get(cut.k) ?? "''"})`);
+    } else {
+      // A record no printed site writes (a key's, a listener's) prints its template's start tag.
+      parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`);
+    }
+    parts.push(`${statics}[${at + 1}]`);
+  });
+  body.push(b.ReturnStatement({ argument: buildExpression(parts.join(' + ')) }) as Statement);
+  return { cuts: cuts.map((cut) => cut.k), params: [values, statics, text, element, markers], body };
+}
+
+/** The text a view's hole holds for a text site's `value`: as a slot writes a value that is not an object. */
+function viewText(runtime: string, value: string): Expression {
+  return buildExpression('$$runtime.textValue($$value)', { runtime, value });
 }
 
 /** Whether a site's write needs nothing but its value (`emitPrintedFill`). */
@@ -821,7 +899,7 @@ function writeValue(
     // Every caller compared the value first, so reading the node's text back would only
     // build a string to compare again.
     if (hole !== null) {
-      return [statement('$$view.t($$k, $$runtime.textValue($$value));', { runtime, view: hole.view, k: numberLiteral(hole.k), value })];
+      return [statement('$$view.t($$k, $$text);', { view: hole.view, k: numberLiteral(hole.k), text: viewText(runtime, value) })];
     }
     return [statement('$$node.data = $$runtime.textValue($$value);', { runtime, node, value })];
   }

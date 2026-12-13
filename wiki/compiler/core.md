@@ -551,6 +551,16 @@ keeps such a row's values and prints it from one shared view
 (`wiki5/decisions.md`, 2026-12-13). `views.test.ts` renders each case with
 `print` removed too and requires the same HTML.
 
+Where the template has one element root, no region, no `option`, `select`,
+`script` or `style`, and no property site, `print` also carries `cuts` and
+`write(values, statics, text, element, markers)` (`emitPrintedWriter`,
+`sites.ts`; cuts from `viewCuts`, `template.ts`): the row's HTML in one
+expression. The cuts are the holes it fills in document order, each record's
+start tag and each text; the server gives the constant HTML between them from
+its own view of the template and throws if the cuts are not that view's. A
+record is written by the same `writeValue` as the fill; a text site passes its
+raw value to `text`.
+
 The current emitters keep each operation on its own line and use named helpers
 for site inputs, guarded statements, render entries and program declarations.
 Comments describe ownership and evaluation-order constraints at their boundaries.

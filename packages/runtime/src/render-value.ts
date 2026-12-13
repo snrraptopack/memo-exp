@@ -40,6 +40,26 @@ export interface PrintedProgram {
   readonly template: ViewTemplate;
   readonly values: readonly number[];
   fill(values: readonly unknown[], view: ServerView): void;
+  /**
+   * The row's HTML from its values, with no view (`compiler`, `emitPrintedWriter`), where its
+   * template and sites allow: `statics` is the template's constant HTML between `cuts`, the holes
+   * it writes, as the server's view of the template gives it, which checks them; `text` prints a
+   * text site's value as its hole would print it (`textValue`, escaped); `element(k)` is a fresh
+   * record for hole `k`, which the mount's setters write.
+   */
+  readonly cuts?: readonly number[];
+  write?(
+    values: readonly unknown[],
+    statics: readonly string[],
+    text: (value: unknown) => string,
+    element: (k: number) => PrintedElement,
+    markers: boolean,
+  ): string;
+}
+
+/** A server's element record, as a printed row's writer uses it (`server/src/element-record.ts`). */
+export interface PrintedElement extends Element {
+  openTag(markers: boolean): string;
 }
 export interface CapturedRender {
   readonly program: RenderProgram;
