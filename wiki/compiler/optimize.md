@@ -566,7 +566,8 @@ pass recovers the outer one's new rows and commits, and the outer pass stops.
 A row can also be `<Row key={…} a={…} />` for a **leaf component**: a
 module-level declaration, never reassigned, with at most one parameter, either a
 plain name or a plain destructuring of it (`{ item, active: on }`), no setup
-statements, local state, derivations, writes, edits, takeovers or refs, and one
+apart from local listener declarations, no local state, derivations, writes,
+edits, takeovers or refs, and one
 element root. A call the method facts lowered to a plain read is not an edit
 (`String(props.item.id)`, `props.tags.join('+')`; since 2026-12-05, `wiki3/decisions.md`), but
 a mapping call that renders rows is: a leaf has no list of its own. Its instance does nothing
@@ -574,6 +575,12 @@ but show its props, so
 `RowComponents` (`core/emit/row-list.ts`) compiles its template once more at
 module level as `function _Row_row(props, owner)`, where its names resolve as
 written.
+
+`onlyLocalListeners` accepts function declarations and const function literals
+used only as direct event values. The row factory copies them once beside the
+live prop bindings. Calls during rendering, uses outside events, rebinding and
+dynamic scope keep normal component setup. Tests update a keyed cell and click
+the same element before and after, in both optimization modes.
 
 A destructured field becomes a local of the row, and the row's update assigns each
 one from the new props object before its sites run. Only a field that reads a named

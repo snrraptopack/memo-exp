@@ -598,6 +598,41 @@ it.each([true, false])('takes a module-level copy of a copy of a component as a 
   expect(host.querySelector('ul')!.textContent).toBe('2');
 });
 
+for (const handler of [
+  'function onClick(e) { e.currentTarget.title = text; e.stopPropagation(); }',
+  'const onClick = (e) => { e.currentTarget.title = text; e.stopPropagation(); };',
+]) {
+  it(`keeps a local listener on a compiled row and reads fresh props: ${handler}`, async () => {
+    const source = `
+      function Cell({ text }) {
+        ${handler}
+        return <li onClick={onClick}>{text}</li>;
+      }
+      export function App() {
+        let items = [{ id: 1, text: 'first' }];
+        return <main>
+          <button id="edit" onClick={() => items = [{ id: 1, text: 'second' }]} />
+          <ul>{items.map(item => <Cell key={item.id} text={item.text} />)}</ul>
+        </main>;
+      }`;
+    expect(compile(source, true).includes('_Cell_row(')).toBe(true);
+    for (const optimize of [true, false]) {
+      const { host, click } = await mount(source, optimize);
+      const cell = host.querySelector('li')!;
+      let bubbled = false;
+      host.querySelector('ul')!.addEventListener('click', () => { bubbled = true; });
+      cell.click();
+      expect(cell.title).toBe('first');
+      click('edit');
+      expect(cell === host.querySelector('li')).toBe(true);
+      cell.click();
+      expect(cell.title).toBe('second');
+      expect(bubbled).toBe(false);
+      clearCompiledApps();
+    }
+  });
+}
+
 it('compiles only leaf components as rows', () => {
   const source = (item: string) => `
     let rows = [{ id: 1 }];
@@ -608,6 +643,8 @@ it('compiles only leaf components as rows', () => {
   expect(compile(source('function Item(props) { return <li>{props.row.id}</li>; }'), true)).toContain('_Item_row(');
   expect(compile(source('function Item(props) { let n = 0; return <li onClick={() => n++}>{n}</li>; }'), true)).not.toContain('_Item_row(');
   expect(compile(source('function Item(props) { const label = props.row.id + 1; return <li>{label}</li>; }'), true)).not.toContain('_Item_row(');
+  expect(compile(source('function Item(props) { function label() { return props.row.id; } return <li>{label()}</li>; }'), true)).not.toContain('_Item_row(');
+  expect(compile(source('function Item(props) { function click() {} return <li onClick={click} title={click.name}/>; }'), true)).not.toContain('_Item_row(');
   // A destructuring leaf is a row when each field only reads a named prop into a name.
   expect(compile(source('function Item({ row }) { return <li>{row.id}</li>; }'), true)).toContain('_Item_row(');
   expect(compile(source('function Item({ row: r, "row": s }) { return <li>{r.id}{s.id}</li>; }'), true)).toContain('_Item_row(');

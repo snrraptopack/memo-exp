@@ -6,7 +6,7 @@ The [browser probes](findings.md) exposed missing work and identity checks.
 1. Done. Share list matching and movement across compiled elements and general values.
 2. Done. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
 3. Done. Check the cached row timestamp against unrelated and in-place edits.
-4. Investigate class calls and local handler declarations under the existing safety rules.
+4. Local handlers done. Investigate class calls under the existing safety rules.
 5. Check the combined changes in browser builds, including focus, teardown and updates.
 
 ## Shared reconciliation
@@ -38,3 +38,10 @@ stale text when a proxy edited an already visited leaf during inspection. Both
 failed before the fix. Reuse now requires a complete check with a stable clock.
 44 runtime list-map, mutation and mutation-roots tests and 7 compiler row-reuse
 tests passed after rebuilding the runtime. Its build type check passed.
+
+## Leaf handlers
+
+Both a function declaration and a const arrow used as a direct event listener
+missed the compiled row factory before the change. Both now retain their element,
+read replaced props and stop propagation. 68 compiler row-list and row-reuse
+tests passed with the compiler type check. Other setup still takes the full path.

@@ -224,6 +224,9 @@ export class RowComponents {
         ...(component.mutations.length === 0 ? [] : [statement('const $$invalidate = $$owner.invalidate;', { invalidate, owner })]),
         ...fields.map(({ key, local }) => statement('let $$local = $$props[$$key];', { local: local.name, props, key: stringLiteral(key) })),
         ...handlers.declarations,
+        // The leaf proof permits only listener declarations here. Copy them
+        // once beside the live prop bindings their bodies close over.
+        ...component.setup.map(local => copy(local, handlers.replacements)),
         ...body,
       ], [document, id, batch, entity, namespace]);
     }
