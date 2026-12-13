@@ -26,6 +26,8 @@ const keyedIndexes = new WeakMap<object, KeyedIndex>();
 
 /** A running computation. Maps and sets are created on first use: most sites track nothing. */
 interface Frame {
+  /** A saved scope can refer to this frame again after the current read. */
+  captured?: boolean;
   dependencies: Map<object, Dependency> | null;
   /** Bindings this run assigned as its own output (`noteOwnOutput`). */
   writes: Set<object> | null;
@@ -275,6 +277,7 @@ export function resetComputationScope(): void {
 export function captureComputationScope(): () => void {
   const state = store();
   const frame = state.current;
+  if (frame !== null) frame.captured = true;
   const notifying = state.notifying;
   return () => {
     state.current = frame;
@@ -297,6 +300,7 @@ recoveryHooks.captureComputations = captureComputationScope;
  * A computation runs as its own frame; it is never begun again while running.
  */
 class Computation implements Frame {
+  declare captured?: boolean;
   dependencies: Map<object, Dependency> | null = null;
   writes: Set<object> | null = null;
   edited: Set<object> | null = null;
@@ -434,6 +438,13 @@ class Computation implements Frame {
     readers.add(this);
     if (dependency.seen === 1) index.matched.add(this);
     (this.keyedSubscriptions ??= []).push({ index, equals });
+  }
+
+  /** A row can lend its finished collector to the next item only if no
+   * tracked read, write history or saved scope belongs to it. */
+  reusableForRow(): boolean {
+    return !this.running && !this.captured && this.dependencies === null
+      && this.writes === null && this.edited === null && this.notify === undefined;
   }
 
   changed(): boolean {

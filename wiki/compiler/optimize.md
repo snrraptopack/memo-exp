@@ -450,10 +450,14 @@ its reads with the computation around the call, so the site still re-runs when
 any of them changes. The result has native `map`'s shape: the same length and
 holes, and the same `thisArg` and arguments.
 
-The cache retains its previous rows in occurrence order. An unchanged prefix
-already identifies the first unused occurrence, so it is consumed directly.
-Only the first mismatch builds a temporary lookup of the remaining old suffix.
+The cache retains previous rows in occurrence order. Check skipped occurrences
+before advancing through the previous array, indexing only the rows bypassed
+while looking for the next match. A queue with a read position keeps duplicates
+in original order, even if later gaps add more occurrences of the same item.
 Initial creation, unchanged mappings, append and truncation need no matching map.
+Within one pass an empty finished computation can collect the next callback's
+reads. A row with a dependency, write, edit or captured computation scope
+retains its own collector. A nested call starts a separate pass.
 This replaces generation bookkeeping that reduced allocation but regressed
 creation in the controlled runner comparison; allocation counts alone are not
 performance evidence.

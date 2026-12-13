@@ -20,3 +20,5 @@ syntaxes, a table with event handlers and a recursive tree with a class store.
 See [the results and reproduction steps](status.md#browser-verification).
 The [second round](round-two.md) starts with the benchmark machine's measurements
 at `ffc26de2` and records the work removed since then.
+The [third round](round-three.md) starts with the same-session comparison
+of `9ad909b6` and `ffc26de2`.

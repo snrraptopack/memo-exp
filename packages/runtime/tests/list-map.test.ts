@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'bun:test';
 import { createRowCache, takeVerified } from '../src/list-map';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 import { mutationTarget } from '../src/mutation';
+import { getExtensionStore } from '../src/kernel';
 
 const NativeMap = globalThis.Map;
 afterEach(() => {
@@ -19,6 +20,57 @@ function counted() {
 }
 
 const items = (count: number) => Array.from({ length: count }, (_, id) => ({ id }));
+
+it('uses one empty collector per pass and retains tracked reads only on their own row', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const frames = new Set<object>();
+  const calls: number[] = [];
+  let version = 0;
+  const read = () => version;
+  function render(item: { id: number }) {
+    calls.push(item.id);
+    const state = getExtensionStore<{ current: object }>('aw:computation', () => { throw new Error('no frame'); });
+    frames.add(state.current);
+    if (item.id === 50) trackRead(read, version);
+    return { id: item.id };
+  }
+  cache.map(rows, render);
+  expect(frames.size).toBe(2);
+  calls.length = 0;
+  version++;
+  cache.map(rows, render);
+  expect(calls).toEqual([50]);
+});
+
+it('indexes only skipped items while filtering and can still consume them later', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const { callback } = counted();
+  const original = cache.map(rows, callback);
+  const kept = rows.filter((_, i) => i % 2 === 0);
+  const indexed: unknown[] = [];
+  globalThis.Map = class extends NativeMap {
+    override set(key: unknown, value: unknown) {
+      indexed.push(key);
+      return super.set(key, value);
+    }
+  } as MapConstructor;
+  const result = cache.map([...kept, rows[1], rows[99]], callback);
+  globalThis.Map = NativeMap;
+  expect(result[50]).toBe(original[1]);
+  expect(result[51]).toBe(original[99]);
+  expect(indexed.length).toBe(49);
+});
+
+it('consumes skipped duplicates in original occurrence order across successive gaps', () => {
+  const cache = createRowCache(false);
+  const [a, b, c] = items(3);
+  const { callback } = counted();
+  const first = cache.map([a, a, b, a, c, a], callback);
+  const next = cache.map([b, a, c, a, a, a], callback);
+  [2, 0, 4, 1, 3, 5].forEach((old, index) => expect(next[index]).toBe(first[old]));
+});
 
 it('verifies a shared subtree once after an unrelated edit, then observes a real nested edit', () => {
   let visits = 0;
