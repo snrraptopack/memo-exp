@@ -1,19 +1,9 @@
 /** Browser correctness gates for wiki6. No timing samples.
  * Build packages/runtime first, then run bun bench/ui-bench/check.ts. */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { build } from 'esbuild';
+import { browserBundle, executablePath } from './browser';
 import puppeteer from 'puppeteer-core';
 import { compileModules } from '@auwla/compiler';
-
-const executablePath = [
-  process.env.PUPPETEER_EXECUTABLE_PATH,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/chromium',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].find(path => path && existsSync(path));
-if (!executablePath) throw new Error('auwla: set PUPPETEER_EXECUTABLE_PATH to a Chromium browser');
 
 const lists = (extended: boolean) => `
   import { read } from './store';
@@ -102,22 +92,7 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
     assert.match(output['./store.ts']!, /ownedTarget\(/);
   }
   if (source === table && optimize) assert.match(output[app]!, /_Cell_row\(/);
-  const result = await build({
-    entryPoints: ['./main.ts'], bundle: true, platform: 'browser', write: false,
-    plugins: [{
-      name: 'compiled-app',
-      setup(build) {
-        build.onResolve({ filter: /^\.\// }, args => {
-          if (args.kind !== 'entry-point' && args.namespace !== 'app') return;
-          return { path: args.path === './store' ? './store.ts' : args.path, namespace: 'app' };
-        });
-        build.onLoad({ filter: /.*/, namespace: 'app' }, args => ({
-          contents: output[args.path]!, loader: 'ts', resolveDir: process.cwd(),
-        }));
-      },
-    }],
-  });
-  return result.outputFiles[0]!.text;
+  return browserBundle(output);
 }
 
 declare global {

@@ -12,8 +12,9 @@ The detailed contracts live in [lists](../wiki/compiler/conditionals-and-lists.m
 and the [JSX+ draft](../wiki2/spec/semantics.md). [Wiki 3](../wiki3/README.md) explains
 the existing write barriers and the tradeoffs of tracking reads.
 
-Record correctness and work counts here. Run local benchmarks only for correctness.
-The user runs timing comparisons elsewhere. Keep timings from different machines separate.
+Record correctness and work counts here. The user approved focused local profiles
+and short timings for this investigation. Keep long comparisons on the benchmark
+machine and timings from different machines separate.
 
 The [browser check](../bench/ui-bench/check.ts) covers five list shapes in both
 syntaxes, a table with event handlers and a recursive tree with a class store.
@@ -22,3 +23,4 @@ The [second round](round-two.md) starts with the benchmark machine's measurement
 at `ffc26de2` and records the work removed since then.
 The [third round](round-three.md) starts with the same-session comparison
 of `9ad909b6` and `ffc26de2`.
+The [fourth round](round-four.md) adds local UIBench checks, paired runs and CPU profiles.
