@@ -23,7 +23,7 @@ import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
-import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
 import type { RenderOwner } from './render-value';
 
 export interface RowEntry {
@@ -187,10 +187,6 @@ export function createRowList(
   }
 
   /**
-   * A row's node leaves only the list's own parent, as a slot removes only its own range. One with
-   * `leave` stays where it is until it has left (`leave.ts`); the rows around it are placed as usual.
-   */
-  /**
    * A row's disposal, then its node's removal (`remove`; none when an enclosing region removes it):
    * what the row holds leaves with it.
    */
@@ -200,10 +196,17 @@ export function createRowList(
     else remove?.();
   }
 
-  function detach(row: Row): void {
-    const node = row.entry.node;
-    const parent = node.parentNode;
-    if (parent !== null && parent === anchor.parentNode) removeNode(parent, node);
+  function disposeAndDetach(row: Row): void {
+    if (leaveInUse()) {
+      disposeRow(row, () => removeOwnedNode(anchor, row.entry.node));
+      return;
+    }
+    // Avoid building a removal frame and closures for every nested cell.
+    try {
+      row.entry.dispose?.();
+    } finally {
+      removeOwnedNode(anchor, row.entry.node);
+    }
   }
 
   /**
@@ -214,8 +217,13 @@ export function createRowList(
    */
   function holdsOnly(removed: readonly Row[], remaining: number): boolean {
     const parent = anchor.parentNode;
-    if (remaining !== 0 || parent === null || parent.lastChild !== anchor
-      || parent.childNodes.length !== removed.length + 1) return false;
+    if (remaining !== 0 || parent === null || parent.lastChild !== anchor) return false;
+    // A static child or a preceding slot's text anchor rules out a bulk
+    // clear. Avoid materializing a live NodeList just before all the edits.
+    // Duplicates may be disposed out of DOM order, so check membership.
+    const first = parent.firstChild;
+    if (first !== removed[0]?.entry.node && !removed.some(row => row.entry.node === first)) return false;
+    if (parent.childNodes.length !== removed.length + 1) return false;
     for (const row of removed) {
       if (row.entry.node.parentNode !== parent) return false;
       if (leaveInUse() && staysToLeave(row.entry.node)) return false;
@@ -226,7 +234,7 @@ export function createRowList(
   /** Take `removed` out: in one call when the parent holds only them, otherwise one by one. */
   function takeOut(removed: readonly Row[], remaining: number): void {
     if (holdsOnly(removed, remaining)) (anchor.parentNode as ParentNode).replaceChildren(anchor);
-    else for (const row of removed) detach(row);
+    else for (const row of removed) removeOwnedNode(anchor, row.entry.node);
   }
 
   /**
@@ -242,7 +250,7 @@ export function createRowList(
       return;
     }
     if (!holdsOnly(removed, remaining)) {
-      for (const row of removed) disposeRow(row, () => detach(row));
+      for (const row of removed) disposeAndDetach(row);
       return;
     }
     // Rows with nothing to dispose hold no region and run no code: no frame, and the check just
@@ -427,7 +435,7 @@ export function createRowList(
     }
     if (removed.length > 0) removeRows(removed, next.length);
     // A value slot writes its rows after the unmatched ones are removed.
-    for (const [old] of replaced) disposeRow(old, () => detach(old));
+    for (const [old] of replaced) disposeAndDetach(old);
   }
 
   /** A run of new or moved rows goes in as one fragment, as the old list did. */

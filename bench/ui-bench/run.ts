@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import puppeteer, { type Page } from 'puppeteer-core';
 import { executablePath } from './browser';
+import { mean, report } from './report';
 import { cache, checkMatrix, compileApp, loadApp, type Samples, type Store } from './harness';
 
 const args = process.argv.slice(2);
@@ -36,11 +37,6 @@ if (selected && !stores.some(store => selected === store)) throw Error('Expected
 if (profile && !focus) throw Error('Supply --focus=... to profile specific cases');
 if (filter !== undefined && (!filter || !iterations)) throw Error('Supply --iterations=N with a nonempty upstream filter');
 if (full && !iterations || focus && iterations) throw Error('Use --iterations=N for upstream timing or --focus=... for JS diagnostics');
-
-function median(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
-}
 
 async function replay(page: Page, repeat: number) {
   return page.evaluate(({ pattern, repeat }) => {
@@ -108,7 +104,6 @@ if (iterations || focus) {
   for (const build of builds) writeFileSync(join(directory, build.name + '.js'), build.bundle);
 }
 const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 180000 });
-const reports = new Map<string, Samples>();
 try {
   console.log(await browser.version(), focus ? 'focused JS replay' : iterations ? full ? 'full render' : 'upstream JS' : 'desktop checks');
   for (let pass = 1; pass <= passes; pass++) {
@@ -118,9 +113,6 @@ try {
         if (focus) await replay(page, 5);
         if (iterations || focus) {
           const batch = focus ? await replay(page, rounds) : samples;
-          const all = reports.get(name) ?? {};
-          for (const [key, values] of Object.entries(batch)) (all[key] ??= []).push(...values);
-          reports.set(name, all);
           console.log(name, 'pass', pass, 'geometric mean of case medians (ms)', mean(batch));
           writeFileSync(join(directory, name + '-' + pass + '.json'), JSON.stringify({ args, version: await browser.version(), batch }));
         }
@@ -135,14 +127,4 @@ try {
 } finally {
   await browser.close();
 }
-for (const [name, samples] of reports) {
-  const entries = Object.entries(samples);
-  if (entries.length <= 16) console.log(name, entries.map(([key, values]) => key + ' ' + median(values).toFixed(3)).join(', '));
-  console.log(name, 'combined (ms)', mean(samples));
-}
-
-function mean(samples: Samples) {
-  const medians = Object.values(samples).map(median);
-  if (medians.some(n => n === 0)) return 'below clock resolution';
-  return Math.exp(medians.reduce((sum, n) => sum + Math.log(n), 0) / medians.length).toFixed(4);
-}
+if (iterations || focus) report(directory);

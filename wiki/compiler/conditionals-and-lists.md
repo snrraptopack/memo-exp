@@ -195,6 +195,16 @@ scope, and a folded tail that never updated.
   consumed once and expires on mutation, even for frozen JSX. Arbitrary
   callback results still use a weak map. See the `render-value` and
   `list-map` runtime tests.
+
+  When a compiled list shares a parent with an earlier child or text
+  anchor, first check whether the list owns the first child. An unrelated
+  sibling rules out bulk removal without reading a live `childNodes` list.
+  Disposal order can differ from DOM order for duplicates. Keep the full
+  ownership check for eligible parents. For individual removals, dispose
+  each row before detaching it even when a later cleanup can throw. Check
+  the node's parent against the current anchor and honor a transition
+  installed during cleanup. See the `row-list` and `leave` runtime tests.
+
   A text site reserves its creation number on the first write, including
   a primitive. Only an actual numbered scope needs a weak map entry. The
   browser's ordinary creation path can leave the map empty.

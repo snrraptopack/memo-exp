@@ -63,6 +63,29 @@ it('removes an element without leave at once', () => {
   expect(host.querySelector('b')).not.toBeNull();
 });
 
+it('honors leave installed by the cleanup of a direct row', async () => {
+  const end = document.createTextNode('');
+  document.body.append(end);
+  const output = createIndexedValueSlot(end, { id: 'late', entity: undefined, batch: null });
+  const node = document.createElement('p');
+  let finish!: () => void;
+  output.write([createRenderValue({
+    mount: () => ({
+      nodes: [node],
+      update() {},
+      dispose() {
+        setLeave(node, () => new Promise<void>(resolve => { finish = resolve; }));
+      },
+    }),
+  }, [], 1, true)]);
+  output.write([]);
+  expect(node.isConnected).toBe(true);
+  finish();
+  await settle();
+  expect(node.isConnected).toBe(false);
+  output.dispose();
+});
+
 it('keeps an element with a leave class until the animations that class started end', async () => {
   const first = document.createElement('p');
   setLeave(first, 'closing');

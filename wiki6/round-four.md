@@ -40,6 +40,9 @@ only synchronous `update(to)` after `update(from)`. This excludes painting
 and changes scheduling and GC behavior. Compare only like runs. Each result
 is the geometric mean of per-case medians. Combined medians pool the passes.
 The printed run directory contains the exact bundles and raw samples by pass.
+The runner prints results by group. To reopen the group table without
+repeating a run, use `bun bench/ui-bench/report.ts <numeric-run-directory-name>`.
+The report rejects unequal case sets or sample counts across builds.
 `--profile` adds a separate replay and writes Chrome CPU profiles. The summary
 counts self samples beneath `targetUpdate`, excluding setup. Use `--source`
 for readable function names in diagnostic profiles. Use the default built
@@ -101,3 +104,44 @@ group passed 98 tests including comparisons to the reference model.
 A short two-pass replay against `737e7436` covered all 40 filter and single
 edit cases and both stores. The setter filter result was essentially flat
 (0.132 to 0.131 ms). Treat the work counts as the regression checks.
+
+## Mixed children and removal
+
+In the supplied table the ID cell leaves its text anchor beside the
+mapped cells. Calling `replaceChildren` on that row would disturb a sibling.
+The browser check used to count 100 requests for live `tr.childNodes`
+collections across filtering 50 rows and clearing the rest. It now counts
+zero. The runtime checks the first child before asking for that collection.
+Individual disposal avoids allocating callbacks when transitions are
+inactive. It still checks ownership and transitions after cleanup.
+One test moves a cell and then throws during disposal of the next one.
+Another starts an exit in cleanup. Both pass.
+
+### Final short runs against the saved a2d3f354 bundle
+
+The table shows before and after in ms using the upstream JS scheduler,
+two passes in opposite orders. Each selection ran in a separate session.
+The last two columns give the geometric means of per-case medians.
+
+| Selection | Cases | Iterations per pass | Setter | Class |
+| --- | ---: | ---: | ---: | ---: |
+| Single tree edits | 24 | 4 | 0.441 → 0.397 | 0.447 → 0.444 |
+| Table filter | 16 | 5 | 0.574 → 0.497 | 0.589 → 0.535 |
+| Table clear | 4 | 4 | 2.328 → 2.156 | 2.226 → 2.072 |
+| Tree clear | 5 | 4 | 3.633 → 3.829 | 3.836 → 4.050 |
+| Table clear, repeat | 4 | 5 | 1.983 → 1.985 | 2.362 → 2.049 |
+| Tree clear, repeat | 5 | 5 | 3.245 → 3.976 | 3.895 → 3.341 |
+
+Both filter passes favored the changes for both stores. The setter's tree
+edits improved in both passes. Class tree edits were flat. Removal remains
+unresolved. In particular, the setter's tree clear was slower in both short
+sessions. A profile of the updated setter clearing 500 leaves put 38% of
+198 samples in `removeChild`, 11% in owner cleanup and 10% in subtree
+unregistration. Emptying a shared parent blindly would break ownership and
+cleanup order. Further batching needs evidence that no intervening cleanup
+can observe or move a sibling, including during failure and reentry.
+
+Final verification covered 196 runtime and 343 compiler tests, the TSX
+and JSX+ browser gate, all 96 DOM checks per store and package type checks.
+One case exercised full render mode. These short JS selections cover 49
+distinct cases. There is no new overall or cross-framework score.

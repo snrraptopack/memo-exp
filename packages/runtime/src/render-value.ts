@@ -11,7 +11,7 @@ import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
-import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeUnlessEnclosed } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeOwnedNode, removeUnlessEnclosed } from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -237,12 +237,16 @@ function removeBounded(entry: RenderEntry, end: Text): void {
     return;
   }
   const node = entry.nodes[0]!;
+  if (!leaveInUse()) {
+    try {
+      entry.dispose();
+    } finally {
+      removeOwnedNode(end, node);
+    }
+    return;
+  }
   disposeBeforeRemoving(entry.nodes, () => entry.dispose(), () => {
-    removeUnlessEnclosed(node, () => {
-      // A cleanup on this row or an earlier sibling can move it elsewhere.
-      const parent = end.parentNode;
-      if (parent !== null && node.parentNode === parent) removeNode(parent, node);
-    });
+    removeUnlessEnclosed(node, () => removeOwnedNode(end, node));
   });
 }
 

@@ -166,14 +166,24 @@ function checkTable() {
   const same = body.rows[0] === last && last.cells[1] === cell;
   const count = body.querySelectorAll('td').length;
   const retained = [...body.rows].filter((_, index) => index % 2 === 0);
+  const children = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes')!;
+  let rowCollections = 0;
+  Object.defineProperty(Node.prototype, 'childNodes', {
+    ...children,
+    get(this: Node) {
+      if (this.nodeName === 'TR') rowCollections++;
+      return children.get!.call(this);
+    },
+  });
   window.update(rotated.filter((_, index) => index % 2 === 0));
   Object.keys = keys;
   const filtered = retained.every((row, index) => body.rows[index] === row) && body.rows.length === 50;
   const filterRemoved = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
   observer.disconnect();
   window.update([]);
+  Object.defineProperty(Node.prototype, 'childNodes', children);
   return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length,
-    propScans, filtered, filterRemoved, comments };
+    propScans, filtered, filterRemoved, comments, rowCollections };
 }
 
 function checkTree() {
@@ -271,7 +281,7 @@ try {
     assert.deepEqual(tableResult, {
       removed: optimize ? 1 : 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
       propScans: optimize ? 0 : 300, filtered: true, filterRemoved: optimize ? 50 : 150,
-      comments: optimize ? 1 : 701,
+      comments: optimize ? 1 : 701, rowCollections: 0,
     });
     await cells.close();
   }

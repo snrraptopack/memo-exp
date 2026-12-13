@@ -401,6 +401,35 @@ it('skips holes and keeps their indexes, as native map does', () => {
   expect(rows().map((row) => [row.item.label, row.index])).toEqual([['b', 1], ['d', 3]]);
 });
 
+it('preserves a preceding anchor, a row moved by cleanup and disposal order through a failure', () => {
+  const parent = document.createElement('tr');
+  const before = document.createTextNode('');
+  const anchor = document.createTextNode('');
+  parent.append(before, anchor);
+  const other = document.createElement('tr');
+  const log: string[] = [];
+  const list = createRowList(anchor, owner, null, item => {
+    const node = document.createElement('td');
+    node.textContent = String(item);
+    return {
+      node,
+      update() {},
+      dispose() {
+        log.push(parent.textContent!);
+        if (item === 'b') other.append(node);
+        if (item === 'c') throw Error('cleanup failed');
+      },
+    };
+  });
+  list.map(['a', 'b', 'c']);
+  expect(() => list.dispose()).toThrow('cleanup failed');
+  expect(log).toEqual(['abc', 'bc', 'c']);
+  expect(other.textContent).toBe('b');
+  expect([...parent.childNodes]).toEqual([before, anchor]);
+  list.dispose();
+  expect(log).toHaveLength(3);
+});
+
 it('moves rows to the new order and clears a list that is its whole parent at once', () => {
   const { parent, anchor, list, rows, log } = harness();
   const items = Array.from({ length: 6 }, (_, key) => ({ key, label: String(key) }));
