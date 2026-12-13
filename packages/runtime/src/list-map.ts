@@ -22,6 +22,7 @@
 import { createComputation } from './computation';
 import { mutationTime, rowNeedsEvaluation } from './mutation';
 import { readListLength } from './list-values';
+import { RenderValue } from './render-capture';
 
 interface Row {
   readonly item: unknown;
@@ -31,7 +32,7 @@ interface Row {
   readonly computation: ReturnType<typeof createComputation> | null;
 }
 
-/** Results the cache returned unchanged, with the mutation time it verified them at. */
+/** Only non-JSX results need an external record. Never modify authored objects. */
 const verified = new WeakMap<object, number>();
 
 /**
@@ -39,7 +40,12 @@ const verified = new WeakMap<object, number>();
  * verified, and nothing at all was edited since. A value slot writing the same
  * value again may then skip re-checking it; once only.
  */
-export function takeVerified(value: object): boolean {
+export function takeVerified(value: object, capture = RenderValue.read(value)): boolean {
+  if (capture !== undefined) {
+    const time = capture.verifiedAt;
+    capture.verifiedAt = undefined;
+    return time === mutationTime();
+  }
   const time = verified.get(value);
   verified.delete(value);
   return time === mutationTime();
@@ -192,7 +198,9 @@ export function createRowCache(usesIndex: boolean): RowCache {
           available = computation.reusableForRow() ? computation : null;
           row = { item, index, result: value, time, computation: available === null ? computation : null };
         } else if (typeof row.result === 'object' && row.result !== null) {
-          verified.set(row.result, mutationTime());
+          const capture = RenderValue.read(row.result);
+          if (capture === undefined) verified.set(row.result, mutationTime());
+          else capture.verifiedAt = mutationTime();
         }
         row.computation?.share();
         result[index] = row.result;

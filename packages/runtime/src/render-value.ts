@@ -7,6 +7,7 @@ import type { RowOperations } from './list-values';
 import { placeRows } from './list-order';
 import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
+import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
@@ -27,17 +28,7 @@ export interface RenderEntry {
 export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
 }
-interface CapturedRender {
-  readonly bounded: boolean;
-  readonly program: RenderProgram;
-  readonly values: readonly unknown[];
-  /** The root element's `key`; undefined when it has none. */
-  readonly key: unknown;
-}
 
-// Metadata stays outside the authored value. Looking it up must not invoke a
-// getter or proxy trap on an ordinary object passed to a child slot.
-const captures = new WeakMap<object, CapturedRender>();
 const presentations = new WeakMap<object, { readonly shown: unknown; readonly retain: boolean }>();
 
 /**
@@ -56,9 +47,7 @@ export function createPresentationValue(show: () => unknown, retain = false): ob
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
 export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, bounded = false): object {
-  const value = {};
-  captures.set(value, { program, values, key, bounded });
-  return value;
+  return new RenderValue({ program, values, key, bounded, verifiedAt: undefined });
 }
 
 /** Select the key from captures that have already evaluated in source order. */
@@ -94,11 +83,11 @@ function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
     open.delete(value);
     return shown;
   }
-  return captures.has(value) || presentations.has(value) || isRenderablePage(value) ? value : String(value);
+  return RenderValue.read(value) !== undefined || presentations.has(value) || isRenderablePage(value) ? value : String(value);
 }
 
 function capturedOf(value: unknown): CapturedRender | undefined {
-  return value !== null && typeof value === 'object' ? captures.get(value) : undefined;
+  return value !== null && typeof value === 'object' ? RenderValue.read(value) : undefined;
 }
 
 export function renderNamespace(parent: Node, namespace: 'html' | 'svg' = 'html'): 'html' | 'svg' {
@@ -577,7 +566,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       }
       const captured = capturedOf(value);
       if (row.entry !== null) {
-        if (value === row.value && takeVerified(value as object)) continue;
+        if (value === row.value && takeVerified(value as object, captured)) continue;
         const old = capturedOf(row.value)!;
         if (old.program === captured?.program && Object.is(old.key, captured.key)) {
           row.entry.update(captured.values);
@@ -655,7 +644,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
     // A row cache reused this exact value, verified unchanged, with no edit
     // since (`list-map.ts`): updating it again would find nothing to do.
-    if (value === currentValue && entry !== null && takeVerified(value as object)) {
+    if (value === currentValue && entry !== null && takeVerified(value as object, captured)) {
       return;
     }
 

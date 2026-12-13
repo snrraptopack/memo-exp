@@ -180,6 +180,16 @@ scope, and a folded tail that never updated.
   write supersedes the interrupted list read. A proxy's `has` trap can do
   this before the item getter runs, so both representations check for a newer
   write between those operations. Nested arrays are nested lists.
+  Stored JSX has a private field installed on a plain object
+  (`runtime/src/render-capture.ts`). Its prototype and own keys stay those
+  of `{}`. A brand check has no observable property reads, even on a proxy.
+  Spreading the value, wrapping it or using it as a prototype does not copy
+  its identity. This avoids a weak map insertion per evaluation while still
+  evaluating conditional decisions and keys in source order. All slots own
+  their own DOM. Row cache verification uses the same hidden record, is
+  consumed once and expires on mutation, even for frozen JSX. Arbitrary
+  callback results still use a weak map. See the `render-value` and
+  `list-map` runtime tests.
   A text site reserves its creation number on the first write, including
   a primitive. Only an actual numbered scope needs a weak map entry. The
   browser's ordinary creation path can leave the map empty.

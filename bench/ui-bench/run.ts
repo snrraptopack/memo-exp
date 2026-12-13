@@ -21,6 +21,7 @@ function count(name: string, fallback: number) {
 const baseline = label('baseline');
 const snapshot = label('save');
 const focus = option('focus');
+const filter = option('filter');
 const profile = args.includes('--profile');
 const source = args.includes('--source');
 const full = args.includes('--full');
@@ -33,6 +34,7 @@ if (source && (!profile || baseline || snapshot)) throw Error('Use --source with
 if (baseline === 'current' || snapshot === 'current') throw Error('The label current is reserved');
 if (selected && !stores.some(store => selected === store)) throw Error('Expected --store=class or --store=setter');
 if (profile && !focus) throw Error('Supply --focus=... to profile specific cases');
+if (filter !== undefined && (!filter || !iterations)) throw Error('Supply --iterations=N with a nonempty upstream filter');
 if (full && !iterations || focus && iterations) throw Error('Use --iterations=N for upstream timing or --focus=... for JS diagnostics');
 
 function median(values: number[]) {
@@ -111,9 +113,8 @@ try {
   console.log(await browser.version(), focus ? 'focused JS replay' : iterations ? full ? 'full render' : 'upstream JS' : 'desktop checks');
   for (let pass = 1; pass <= passes; pass++) {
     for (const { name, bundle } of builds) {
-      const { page, samples } = await loadApp(browser, bundle, iterations, full);
+      const { page, samples } = await loadApp(browser, bundle, iterations, full, filter);
       try {
-        if (iterations && Object.keys(samples).length !== 96) throw Error('Missing upstream cases');
         if (focus) await replay(page, 5);
         if (iterations || focus) {
           const batch = focus ? await replay(page, rounds) : samples;

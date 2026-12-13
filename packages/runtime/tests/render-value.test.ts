@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
-  childSlot, createIndexedValueSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, type RenderProgram, type ValueSlot,
+  childSlot, convertShown, createIndexedValueSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, type RenderProgram, type ValueSlot,
 } from '../src/render-value';
 
 const document = new Window().document as unknown as Document;
@@ -12,6 +12,43 @@ function slot() {
   root.append(text);
   return { root, slot: createValueSlot(text, { id: 'value', entity: undefined, batch: null }) };
 }
+
+it('keeps JSX opaque without registering each new capture in a weak map', () => {
+  const program: RenderProgram = {
+    mount(values) {
+      return { nodes: [document.createTextNode(String(values[0]))], update() {}, dispose() {} };
+    },
+  };
+  const set = WeakMap.prototype.set;
+  let writes = 0;
+  let value: object;
+  try {
+    WeakMap.prototype.set = function (key, entry) {
+      writes++;
+      set.call(this, key, entry);
+      return this;
+    };
+    value = createRenderValue(program, ['mounted']);
+  } finally {
+    WeakMap.prototype.set = set;
+  }
+  expect(writes).toBe(0);
+  expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+  expect(Reflect.ownKeys(value)).toEqual([]);
+  expect(convertShown({ ...value })).toBe('[object Object]');
+  expect(convertShown(Object.create(value))).toBe('[object Object]');
+  expect(convertShown(new Proxy(value, {
+    has() { throw Error('unexpected lookup'); },
+    get(target, key) {
+      if (key !== Symbol.toPrimitive && key !== 'toString' && key !== Symbol.toStringTag) throw Error('unexpected read');
+      return Reflect.get(target, key);
+    },
+  }))).toBe('[object Object]');
+  const { root, slot: output } = slot();
+  output.write(Object.freeze(value));
+  expect(root.textContent).toBe('mounted');
+  output.dispose();
+});
 
 it('retains the last ready value through replacement without caching loading or error UI', () => {
   const { root, slot: output } = slot();

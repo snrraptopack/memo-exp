@@ -48,3 +48,45 @@ runtime for timing comparisons.
 For a longer run on the benchmark machine, use `--iterations=10` instead
 of `--focus` to run the upstream scheduler and all 96 cases. Add `--full`
 to select its full render mode. These commands measure Auwla only.
+For short runs with the same upstream scheduling, `--iterations=4 --filter='(1)]'`
+selects the 24 single tree edits. This is a literal substring. Use
+`--filter='/filter/'` for table filters and `--filter='/removeAll'` for clears.
+
+## Where the time went
+
+On this machine in Edge 159, the source profile for a single prepend to
+500 leaves found 41% of 539 update samples in `createRenderValue`. Every
+conditional row evaluated its branch and key, then inserted a temporary
+object in a weak map. The [capture representation](../wiki/compiler/conditionals-and-lists.md)
+now avoids that insertion. In the first paired replay of 24 single edits
+(26 repeats per case per pass, reversed second pass), the geometric mean of
+case medians fell from 0.085 to 0.036 ms for the setter and 0.091 to 0.046 ms
+for the class. Both passes favored the change. This measures synchronous
+updates after warmup, separate from the upstream frame scheduler.
+
+The 100-row filter and clear profiles attributed about 29% and 34% of
+update samples to `removeChild`. Removal also unregisters entities, disposes
+the nested cells and checks which nodes still belong to the list. The
+setter and class use the same disposal path. Retained rows also paid for
+one weak map insertion per verification. The 100-row reuse regression
+test counts 100 before and zero after moving verification into the capture.
+
+## Short scheduled comparisons
+
+The following pairs used the upstream JS scheduler in Edge 159, fresh pages
+and reversed order on the second pass. Each row compares the saved
+`a2d3f354` bundle with both capture changes. Each group ran separately.
+
+| Group | Cases | Iterations per pass | Setter before → after (ms) | Class before → after (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Single tree edits | 24 | 4 | 0.448 → 0.384 | 0.462 → 0.437 |
+| Table filter | 16 | 3 | 0.597 → 0.524 | 0.620 → 0.618 |
+| Table clear | 4 | 5 | 2.338 → 2.224 | unmeasured |
+| Tree clear | 5 | 5 | 3.645 → 3.776 | unmeasured |
+
+The setter improved on single tree edits in both passes. The short runs
+give weak evidence for small differences. The two passes disagreed on the
+direction of the combined clear result. Do not infer an overall score,
+a cross-framework ranking or a fix for removal costs from these samples.
+192 runtime and 343 compiler tests passed, as did the browser work checks,
+the 96-case matrix for each store and the package type checks.

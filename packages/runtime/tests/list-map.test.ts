@@ -3,6 +3,7 @@ import { createRowCache, takeVerified } from '../src/list-map';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 import { mutationTarget } from '../src/mutation';
 import { getExtensionStore } from '../src/kernel';
+import { createRenderValue } from '../src/render-value';
 
 const NativeMap = globalThis.Map;
 afterEach(() => {
@@ -407,6 +408,30 @@ it('recomputes a row whose tracked read changed and shares every row read with t
   outer.end();
   expect(calls).toBe(0);
   expect(outer.dependsOn(key)).toBe(true);
+});
+
+it('verifies frozen JSX once without inserting every surviving row in a weak map', () => {
+  const cache = createRowCache(false);
+  const rows = items(100);
+  const render = () => Object.freeze(createRenderValue({ mount() { throw Error('unused'); } }, []));
+  const first = cache.map(rows, render);
+  const original = WeakMap.prototype.set;
+  let writes = 0;
+  try {
+    WeakMap.prototype.set = function (key, entry) {
+      if (first.includes(key)) writes++;
+      original.call(this, key, entry);
+      return this;
+    };
+    cache.map(rows, render);
+  } finally {
+    WeakMap.prototype.set = original;
+  }
+  expect(writes).toBe(0);
+  expect(takeVerified(first[0] as object)).toBe(true);
+  expect(takeVerified(first[0] as object)).toBe(false);
+  mutationTarget({}, 'x', () => {}).value = 1;
+  expect(takeVerified(first[1] as object)).toBe(false);
 });
 
 it('marks a reused result verified only until anything is edited', () => {

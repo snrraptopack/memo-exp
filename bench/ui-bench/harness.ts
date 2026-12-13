@@ -80,7 +80,7 @@ declare global {
 
 /** Use the upstream entry point unchanged. A filtered smoke run also initializes
  * its complete desktop matrix, which the checks and profiling probes replay. */
-export async function loadApp(browser: Browser, bundle: string, iterations: number, full: boolean) {
+export async function loadApp(browser: Browser, bundle: string, iterations: number, full: boolean, filter?: string) {
   const page = await browser.newPage();
   try {
     await page.setViewport({ width: 1280, height: 800 });
@@ -98,14 +98,22 @@ export async function loadApp(browser: Browser, bundle: string, iterations: numb
     await page.addStyleTag({ content: await asset('styles.css') });
     await page.addScriptTag({ content: await asset('uibench.js') });
     await page.addScriptTag({ content: bundle + '\n//# sourceURL=auwla-app.js' });
-    const samples = await page.evaluate(({ iterations, full }) => new Promise<Samples>((resolve, reject) => {
+    const samples = await page.evaluate(({ iterations, full, filter }) => new Promise<Samples>((resolve, reject) => {
       window.addEventListener('error', e => reject(new Error(e.message)));
       const bench = window.uibench;
       bench.init('Auwla', 'workspace');
       bench.config.iterations = iterations || 1;
       bench.config.fullRenderTime = full;
-      bench.run(window.update, resolve, iterations ? undefined : 'table/[100,4]/render');
-    }), { iterations, full });
+      bench.run(window.update, results => {
+        const expected = bench.config.tests.filter(test => !filter || test.name.includes(filter));
+        if (!expected.length || Object.keys(results).length !== expected.length ||
+            expected.some(test => results[test.name]?.length !== bench.config.iterations)) {
+          reject(Error('Unexpected sample count for ' + (filter || 'all 96 cases')));
+          return;
+        }
+        resolve(results);
+      }, filter);
+    }), { iterations, full, filter: iterations ? filter : 'table/[100,4]/render' });
     return { page, samples };
   } catch (error) {
     await page.close();
