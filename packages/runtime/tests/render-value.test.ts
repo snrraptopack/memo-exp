@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
-  childSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, type RenderProgram, type ValueSlot,
+  childSlot, createIndexedValueSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, type RenderProgram, type ValueSlot,
 } from '../src/render-value';
 
 const document = new Window().document as unknown as Document;
@@ -162,6 +162,55 @@ it('renders an array as rows, keeping keyed rows through reorder, insert and rem
   expect(log).toEqual(['mount:a', 'mount:b', 'mount:c', 'mount:d', 'dispose:c', 'dispose:a', 'dispose:b']);
   output.slot.dispose();
   expect(output.root.textContent).toBe('');
+});
+
+for (const create of [createValueSlot, createIndexedValueSlot]) {
+  it(`${create.name} leaves retained ranges attached on insert and moves only one on rotation`, () => {
+    const root = document.createElement('div');
+    const end = document.createTextNode('');
+    root.append(end);
+    const output = create(end, { id: 'rows', entity: undefined, batch: null });
+    const program = item([]);
+    const show = (keys: string) => output.write([...keys].map(key => createRenderValue(program, [key], key)));
+    show('abcd');
+    const original = [...root.children];
+    const observer = new document.defaultView!.MutationObserver(() => {});
+    observer.observe(root, { childList: true });
+    const removed = () => observer.takeRecords().flatMap(record => [...record.removedNodes]);
+    show('xabyd');
+    expect(root.textContent).toBe('xabyd');
+    expect(removed().filter(node => node.nodeType === 1).map(node => node.textContent)).toEqual(['c']);
+    show('dxaby');
+    expect(root.textContent).toBe('dxaby');
+    const moved = removed();
+    expect(moved.length).toBe(3);
+    expect(moved.includes(original[3]!)).toBe(true);
+    show('xdaby');
+    expect(removed().length).toBe(3);
+    show('zxdaby');
+    expect(removed().length).toBe(0);
+    expect(root.children[3]).toBe(original[0]!);
+    observer.disconnect();
+    output.dispose();
+  });
+}
+
+it('an interrupted array read leaves no extra anchors and a reentrant write wins', () => {
+  const output = slot();
+  output.slot.write(['a']);
+  const count = output.root.childNodes.length;
+  const bad = ['a', 'b', 'c'];
+  Object.defineProperty(bad, 2, { get() { throw new Error('read'); } });
+  expect(() => output.slot.write(bad)).toThrow('read');
+  expect(output.root.childNodes.length).toBe(count);
+  const nested = ['outer'];
+  Object.defineProperty(nested, 0, { get() {
+    output.slot.write(['inner']);
+    return 'outer';
+  } });
+  output.slot.write(nested);
+  expect(output.root.textContent).toBe('inner');
+  output.slot.dispose();
 });
 
 it('matches unkeyed rows by position, and renders nested arrays and primitives', () => {

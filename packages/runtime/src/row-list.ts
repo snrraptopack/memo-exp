@@ -21,7 +21,8 @@ import { createComputation, publishVersions, runningReadsChanged, trackRead } fr
 import { buildInScope, reserveCreationScope } from './creation-scope';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
-import { lisPositions } from './list-order';
+import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
+import { placeRows } from './list-order';
 import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
 import type { RenderOwner } from './render-value';
 
@@ -39,20 +40,13 @@ export type RowKey = (item: unknown, index: number) => unknown;
 /** Create a row and evaluate its sites, except the key. */
 export type RowFactory = (item: unknown, index: number) => RowEntry;
 
-interface Row {
+interface Row extends ListRow {
   readonly entry: RowEntry;
   /** Last item supplied to the entry; targeted refreshes must keep its index. */
   item: unknown;
-  identity: Identity;
   /** The key last evaluated; a primitive key that stays the same keeps its identity. */
   key: unknown;
   index: number;
-  /** Position in the committed list; -1 for a row created by the running pass. */
-  position: number;
-  /** An earlier committed row has the same identity, so this one is never reused. */
-  duplicate: boolean;
-  /** The pass that matched or created it; a row is matched at most once per pass. */
-  taken: number;
 }
 
 /**
@@ -125,41 +119,8 @@ interface Route {
   ready: boolean;
 }
 
-/**
- * A row's identity: the key as a string, by value (`1` and `'1'` are one identity),
- * or its position without a key. Building a string per row costs real time on a large
- * list, so a number stands for itself and a string spelling that number becomes it.
- */
-type Identity = number | string;
-
-function identityOf(key: unknown, index: number): Identity {
-  if (key === undefined || key === null) return `#${index}`;
-  if (typeof key === 'number' && Number.isFinite(key)) return key;
-
-  const text = String(key);
-  const first = text.charCodeAt(0);
-
-  // Only a digit or `-` can start a canonical finite number.
-  if ((first >= 48 && first <= 57) || first === 45) {
-    const value = +text;
-    if (Number.isFinite(value) && String(value) === text) return value;
-  }
-  // `#<index>` is a position. Doubling a key's leading `#` keeps every key apart
-  // from every position, and from every other key.
-  return first === 35 ? `#${text}` : text;
-}
-
-/** Whether `row` has the identity of `key` at `index`, without a string when that is decidable. */
-function sameIdentity(row: Row, key: unknown, index: number): boolean {
-  if (key === undefined || key === null) return (row.key === undefined || row.key === null) && row.index === index;
-  // Converting an object key may run its `toString`, so it runs every time.
-  if (key === row.key && typeof key !== 'object' && typeof key !== 'function') return true;
-  return identityOf(key, index) === row.identity;
-}
-
-/** An untaken first occurrence with the identity of `key` at `index`. */
-function available(row: Row | undefined, key: unknown, index: number, stamp: number): row is Row {
-  return row !== undefined && row.taken !== stamp && !row.duplicate && sameIdentity(row, key, index);
+function firstNode(row: Row): Node {
+  return row.entry.node;
 }
 
 export function createRowList(
@@ -304,29 +265,15 @@ export function createRowList(
    */
   let greatest = -Infinity;
 
-  function lookup(): Map<Identity, Row> {
-    if (identities === null) {
-      identities = new Map();
-      // The running pass may have created rows before anything needed the index.
-      // Committed rows go last: a row replacing one of them only takes over on commit.
-      for (const row of pending ?? []) if (!row.duplicate) identities.set(row.identity, row);
-      for (const row of rows) if (!row.duplicate) identities.set(row.identity, row);
-    }
-    return identities;
-  }
-
-  function forget(row: Row): void {
-    if (identities?.get(row.identity) === row) identities.delete(row.identity);
-  }
-
   function recover(): void {
     // A key or row expression threw during the last pass. Its new rows were
     // never placed or committed; the committed rows still show valid items.
     if (pending === null) return;
     const created = pending;
     pending = null;
+    // An interrupted pass may have inserted new identities in the retained map.
+    identities = null;
     for (const row of created) {
-      forget(row);
       disposeRow(row, () => row.entry.node.parentNode?.removeChild(row.entry.node));
     }
   }
@@ -344,76 +291,60 @@ export function createRowList(
     settled = false;
     invalidated = false;
     const previous = rows;
-    const length = readListLength(array);
     const next: Row[] = [];
     // Applied on commit: a pass that throws leaves the committed rows as they were.
     // A row's index is its position in `next` unless the array has holes.
     let indexes: number[] | null = null;
-    const created: Row[] = [];
+    const stamp = ++pass;
+    const matches = new ListPass(previous, stamp, identities, greatest);
+    const created = matches.created;
     /** Matched rows whose key value changed, with the rows that replace them. */
     const replaced: [old: Row, row: Row][] = [];
     pending = created;
-    const stamp = ++pass;
-    let ordered = true;
     let routeable = routes !== null && key !== null;
-    let last = -1;
     // A getter read by a key or row can render this site again, or dispose it.
     // The nested pass recovers this one's new rows and reconciles from the
     // committed rows; this pass then stops without committing anything.
     const superseded = (): boolean => pending !== created || disposed;
+    const length = readListLength(array);
+    if (superseded()) return;
     for (let index = 0; index < length; index++) {
-      if (!dense && !(index in array)) continue;
+      if (!dense && !(index in array)) {
+        if (superseded()) return;
+        continue;
+      }
       if (indexes === null && index !== next.length) indexes = next.map((_, position) => position);
       const item = array[index];
-      let row: Row | undefined = previous[last + 1];
+      if (superseded()) return;
+      let row = previous[matches.last + 1];
       // The same item in the next row or the one before: unedited, so its key is
       // the same too, and neither the key nor the row needs evaluating.
       if (trusted && key !== null && kept(item)) {
-        if (row === undefined || row.item !== item || row.taken === stamp || row.duplicate) row = previous[last - 1];
+        if (row === undefined || row.item !== item || row.taken === stamp || row.duplicate) {
+          row = previous[matches.last - 1];
+        }
         if (row !== undefined && row.item === item && row.taken !== stamp && !row.duplicate && (!indexed || row.index === index)) {
-          row.taken = stamp;
-          if (row.position < last) ordered = false;
-          last = row.position;
+          matches.keep(row);
           if (routeable && !canRoute) routeable = false;
           next.push(row);
           indexes?.push(index);
           continue;
         }
-        row = previous[last + 1];
       }
       const rowKey = key === null ? undefined : key(item, index);
       if (superseded()) return;
-      // First-unused matching: a committed row that is not a duplicate is the
-      // only first occurrence of its identity, so any such untaken row whose
-      // identity agrees is the match. Try the rows after and before the last
-      // match (unchanged, shifted, inserted or reversed runs); else look it up.
-      if (!available(row, rowKey, index, stamp)) row = previous[last - 1];
-      let identity: Identity | null = null;
-      let duplicate = false;
-      if (!available(row, rowKey, index, stamp)) {
-        if (typeof rowKey === 'number' && rowKey > greatest && rowKey !== Infinity) {
-          identity = rowKey;
-          row = undefined;
-        } else {
-          identity = identityOf(rowKey, index);
-          row = lookup().get(identity);
-          // Taken already by an earlier item (or created by it): a duplicate.
-          if (row !== undefined && row.taken === stamp) {
-            duplicate = true;
-            row = undefined;
-          }
-        }
-      }
+      // Key conversion may reenter, so do it once, before consulting the index.
+      const samePrimitive = row !== undefined && row.key === rowKey
+        && typeof rowKey !== 'object' && typeof rowKey !== 'function'
+        && (rowKey !== undefined || row.index === index);
+      const identity = samePrimitive ? row!.identity : identityOf(rowKey, index);
+      if (superseded()) return;
+      row = matches.take(identity);
       let old: Row | undefined;
-      if (row !== undefined) {
-        row.taken = stamp;
-        if (!Object.is(row.key, rowKey)) {
-          // Same identity, another key value (`1` after `'1'`, `-0` after `0`):
-          // a value slot mounts its row again (`render-value.ts`, `writeProgram`).
-          old = row;
-          identity ??= row.identity;
-          row = undefined;
-        }
+      if (row !== undefined && !Object.is(row.key, rowKey)) {
+        // A shared string identity with a different raw key remounts the program.
+        old = row;
+        row = undefined;
       }
       if (row === undefined) {
         const entry = buildInScope(scope, `r${index}`, () => create(item, index));
@@ -421,14 +352,11 @@ export function createRowList(
           entry.dispose?.();
           return;
         }
-        row = { entry, item, identity: identity!, key: rowKey, index, position: -1, duplicate, taken: stamp };
-        created.push(row);
-        if (typeof identity === 'number' && identity > greatest) greatest = identity;
+        row = { entry, item, identity, key: rowKey, index, position: -1, duplicate: matches.duplicate, taken: stamp };
+        matches.add(row, old !== undefined);
         if (old !== undefined) replaced.push([old, row]);
-        else if (!duplicate) identities?.set(row.identity, row);
       } else {
-        if (row.position < last) ordered = false;
-        last = row.position;
+        matches.keep(row);
         // Found by key, further away: the same reasoning holds.
         if (!kept(item) || row.item !== item || (indexed && row.index !== index)) {
           row.item = item;
@@ -449,20 +377,19 @@ export function createRowList(
 
     // Commit. Authored code runs again only in the removed rows' disposal.
     pending = null;
-    // The general order: unmatched first occurrences, then old duplicates.
-    const removed: Row[] = [];
-    for (const row of previous) if (row.taken !== stamp && !row.duplicate) removed.push(row);
-    for (const row of previous) if (row.taken !== stamp && row.duplicate) removed.push(row);
+    const removed = matches.removed();
+    const ordered = matches.ordered;
+    identities = matches.identities;
+    greatest = matches.greatest;
     // With no old row staying, they leave first, as the general path removes them
     // before it mounts anything. The parent then holds only them, and clears in one call.
     const nothingStays = removed.length > 0 && removed.length === previous.length && replaced.length === 0;
-    // Forgetting every row one by one costs more than building the index again.
-    if (nothingStays || next.length === 0) identities = null;
-    else for (const row of removed) forget(row);
     // No row is left to collide with, so the same ids can come back without a lookup.
     if (next.length === 0) greatest = -Infinity;
     for (const [, row] of replaced) identities?.set(row.identity, row);
-    if (!nothingStays && (!ordered || created.length > 0)) place(next);
+    if (!nothingStays && (!ordered || created.length > 0)) {
+      placeRows(next, ordered, anchor, firstNode, insertRows);
+    }
     // A matched row kept its key: another key value would have replaced it above. The
     // same rows in the same order at the same indexes have nothing to record.
     if (!ordered || created.length > 0 || next.length !== previous.length || indexes !== null || holes) {
@@ -488,37 +415,6 @@ export function createRowList(
     if (removed.length > 0) removeRows(removed, next.length);
     // A value slot writes its rows after the unmatched ones are removed.
     for (const [old] of replaced) disposeRow(old, () => detach(old));
-  }
-
-  /** Insert new rows and move retained ones, keeping the longest ordered run in place. */
-  function place(next: readonly Row[]): void {
-    const sequence: number[] = [];
-    let ordered = true;
-    let last = -1;
-    for (const row of next) {
-      sequence.push(row.position);
-      if (row.position >= 0) {
-        if (row.position < last) ordered = false;
-        last = row.position;
-      }
-    }
-    // `lisPositions` returns a shared buffer; it is read before any other call.
-    const kept = ordered ? null : lisPositions(sequence, 0, sequence.length);
-    const stays = (position: number) => sequence[position]! >= 0 && (kept === null || kept[position] === true);
-    let before: Node = anchor;
-    let position = next.length - 1;
-    while (position >= 0) {
-      if (stays(position)) {
-        before = next[position]!.entry.node;
-        position--;
-        continue;
-      }
-      let start = position;
-      while (start > 0 && !stays(start - 1)) start--;
-      insertRows(next, start, position, before);
-      before = next[start]!.entry.node;
-      position = start - 1;
-    }
   }
 
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
@@ -591,7 +487,8 @@ export function createRowList(
         // Primitive row keys cannot strictly equal an object, null or undefined.
         // In particular, never coerce an authored object to perform this lookup.
         if (value === null || value === undefined || typeof value === 'object' || typeof value === 'function') return;
-        const row = lookup().get(identityOf(value, 0));
+        identities ??= new ListPass(rows, pass, null).lookup();
+        const row = identities.get(identityOf(value, 0));
         if (row !== undefined && row.key === value) affected.add(row);
       };
       for (const route of changed) {

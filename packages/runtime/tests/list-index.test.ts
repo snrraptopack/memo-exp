@@ -1,7 +1,8 @@
 /** Native first-unused behavior and retained-index work, without timing claims. */
 import { afterEach, expect, it } from 'bun:test';
 import { createRetainedListIndex } from '../src/list-index';
-import { reconcileList, type RowOperations } from '../src/list-values';
+import type { RowOperations } from '../src/list-values';
+import { reconcileList } from './reference-list';
 
 interface Row {
   readonly identity: string;

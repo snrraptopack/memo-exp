@@ -21,7 +21,8 @@ place.
 | `core/emit/render-value.ts` | Hoists a compiled binding program for stored JSX and captures its inputs at the authored expression |
 | `packages/runtime/src/render-value.ts` | Mounts captured programs independently per consumer, updates matching programs in place and disposes replaced ranges |
 | `packages/runtime/src/list-values.ts` | General first-unused row matching and native array-child traversal: holes, inherited indices and one read per present child |
-| `packages/runtime/src/list-index.ts` | Retains private row identities between updates, with first-unused matching, exact teardown order and exception/reentry recovery |
+| `packages/runtime/src/list-index.ts` | Shared key conversion, first occurrence matching, removal order and the value-slot adapter |
+| `packages/runtime/src/list-order.ts` | Shared placement of inserted and displaced runs using old positions and the longest increasing subsequence |
 | `optimize/retained-list-index.ts` | Chooses indexed child-value slots on a fresh plan; native calls and observation stay unchanged |
 | `optimize/mapping-calls.ts` | Recognizes the row-producing call shapes, `items.map(row)` and the intrinsic `Array.from(items, row)` (`optimize.md`, "Row lists") |
 | `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element, after any plain `const` names (`optimize.md`, "Row lists") |
@@ -161,8 +162,12 @@ scope, and a folded tail that never updated.
   matches by its element's `key` (captured with the stored JSX), or by position
   without one, as the reference matches children. A matched row is written
   again: the same program updates in place, and another program or a new key
-  mounts anew. Unmatched rows are removed, and ranges move into order from the
-  end. Nested arrays are nested lists. Markup a conditional cannot template (a
+  mounts anew. Both representations use `ListPass` and `placeRows`. Matched rows
+  in increasing order stay attached. An actual permutation keeps one longest
+  increasing subsequence. Value slots insert detached anchors at the final position
+  and move existing live ranges. A failed getter leaves no extra anchor. A nested
+  write supersedes the interrupted list read. Nested arrays are nested lists.
+  Markup a conditional cannot template (a
   call or a list) is a value branch. A component used for its value
   (`items.map(Row)`) fails with Phase 6 until components return markup.
 - **A value branch is one runtime function** (`valueBranch(document, id, batch, entity,

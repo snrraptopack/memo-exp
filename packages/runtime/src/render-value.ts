@@ -3,8 +3,9 @@ import type { Entity } from './kernel';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
-import { reconcileList, type RowOperations } from './list-values';
-import { createRetainedListIndex, type RetainedListIndex } from './list-index';
+import type { RowOperations } from './list-values';
+import { placeRows } from './list-order';
+import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
@@ -185,9 +186,20 @@ export function disposeFused(fused: readonly ValueSlot[] | null): readonly Value
 
 /** One row of a list: its identity and the slot that renders it. */
 interface Row {
-  readonly identity: string;
+  readonly identity: Identity;
   readonly slot: ValueSlot;
   readonly text: Text;
+}
+
+function firstNode(entry: { row: Row }): Node {
+  return entry.row.slot.first();
+}
+
+function insertRanges(entries: readonly { row: Row }[], start: number, end: number, before: Node): void {
+  for (let i = start; i <= end; i++) {
+    const row = entries[i]!.row;
+    if (nextStaying(row.text) !== before) row.slot.moveBefore(before);
+  }
 }
 
 /**
@@ -195,19 +207,9 @@ interface Row {
  * one, its position otherwise, as the reference matches children
  * (`wiki/compiler/conditionals-and-lists.md`, "Lists").
  */
-function rowIdentity(item: unknown, index: number): string {
-  const captured = capturedOf(item);
-  const key = captured?.key;
-  if (key === undefined || key === null) return `#${index}`;
-  // Converting an object key may run its `toString`, so it runs every time.
-  if (typeof key === 'object' || typeof key === 'function') return `key=${String(key)}`;
-  // A value's primitive key never changes: build its identity once, which a
-  // reused row value (`list-map.ts`) then keeps across updates.
-  let identity = keyIdentities.get(captured!);
-  if (identity === undefined) keyIdentities.set(captured!, identity = `key=${String(key)}`);
-  return identity;
+function rowIdentity(item: unknown, index: number): Identity {
+  return identityOf(capturedOf(item)?.key, index);
 }
-const keyIdentities = new WeakMap<CapturedRender, string>();
 
 /**
  * Shows any child value at `text`, its end anchor: text, one stored JSX value,
@@ -356,6 +358,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
   let rows: Row[] | null = null;
   let rowIndex: RetainedListIndex<Row> | null = null;
   let rowOperations: RowOperations<Row> | null = null;
+  let revision = 0;
   let openingAnchor: Comment | null = null;
   /** Server page content shown here (`content-region.ts`, `mountPage`). */
   let page: MountedPage | null = null;
@@ -442,6 +445,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
   }
 
   function writeList(items: readonly unknown[]): void {
+    const writing = revision;
     if (rows === null) {
       clear();
       open('aw:list');
@@ -455,7 +459,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       identity: rowIdentity,
       create(identity) {
         const anchor = text.ownerDocument.createTextNode('');
-        text.parentNode!.insertBefore(anchor, text);
+        // Keep this detached until matching succeeds. A later getter can throw.
         const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${rowsMade++}` };
         return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor };
       },
@@ -463,24 +467,19 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         row.slot.remove();
       },
     };
-    if (indexed) {
-      rowIndex ??= createRetainedListIndex<Row>();
-    }
-    const next = rowIndex === null
-      ? reconcileList(rows, items, rowOperations)
-      : rowIndex.reconcile(rows, items, rowOperations);
-
-    // Place rows from the end, moving only a row not already before the next.
-    let reference: Node = text;
-    for (let index = next.rows.length - 1; index >= 0; index--) {
-      const row = next.rows[index]!;
-      // A row leaving with `leave` between two rows doesn't put the first out of place.
-      if (nextStaying(row.text) !== reference) row.slot.moveBefore(reference);
-      reference = row.slot.first();
+    const index = rowIndex ??= createRetainedListIndex<Row>();
+    const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);
+    if (writing !== revision) return;
+    if (!indexed) index.clear();
+    if (next.inserted || !next.ordered) {
+      placeRows(next.entries, next.ordered, text, firstNode, insertRanges);
     }
 
+    if (writing !== revision) return;
     rows = next.rows;
-    rows.forEach((row, index) => row.slot.write(next.values[index]));
+    for (let i = 0; i < rows.length && writing === revision; i++) {
+      rows[i]!.slot.write(next.values[i]);
+    }
   }
 
   /**
@@ -538,6 +537,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         return;
       }
 
+      const writing = ++revision;
       const presentation = value !== null && typeof value === 'object' ? presentations.get(value) : undefined;
       const next = presentation === undefined ? value
         : presentation.retain && hasReadyValue ? lastReadyValue
@@ -545,6 +545,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
       show(next);
 
+      if (writing !== revision) return;
       if (presentation === undefined) {
         lastReadyValue = next;
         hasReadyValue = true;
@@ -565,6 +566,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       }
     },
     dispose() {
+      revision++;
       clear();
       lastReadyValue = undefined;
       hasReadyValue = false;

@@ -166,7 +166,7 @@ Neither the authored AST nor its graph identities change.
 `packages/runtime/src/list-index.ts` retains the first row for each identity.
 Every reconciliation uses a fresh identity token to consume each old row at most
 once. Unmatched primary rows are disposed in old row order, followed by old
-duplicates in their old order, exactly as `list-values.ts` does. A cache is valid
+duplicates in their old order, checked against `runtime/tests/reference-list.ts`. A cache is valid
 only for the exact private row array it indexed. It detaches before authored
 getters, key coercion or cleanup can run; a throw discards partial indexing, and
 reentrant calls use independent records. Slot clearing releases the cache.
@@ -177,7 +177,10 @@ path makes no assumption about the array-producing expression, method names,
 callbacks, object aliases or key types. Native calls and mutation observation
 remain intact. It still traverses rows and allocates next-row/value arrays;
 render-value captures, row callbacks and opaque snapshots are not removed by
-this pass. The retained map adds one private record per distinct live identity.
+this pass. Value slots keep a record per row, including the old position.
+Both strategies use the compiled rows' matcher and placement planner. The retained
+strategy keeps the index across updates. Converting an object key happens once
+before matching because its conversion can have side effects or reenter.
 
 `runtime/tests/list-index.test.ts` checks duplicate/state/disposal behavior,
 throwing keys, reentry, inherited getters and 3,375 three-step sequences of
@@ -531,7 +534,7 @@ and `foreignObject` in both destinations through edits, reorder and clear, again
 the reference and both optimizer modes.
 
 `runtime/src/row-list.ts` reconciles with the general path's identity and order
-(`list-values.ts`, `list-index.ts`, `render-value.ts`): `key=` and the key as a
+(`list-values.ts`, `list-index.ts`, `render-value.ts`): the key as a
 string, or `#index`; each identity reuses its first old row; old duplicates are
 never reused; unmatched rows are removed in old order, then old duplicates; a
 reused identity whose key value changed by `Object.is` (`1` after `'1'`) mounts

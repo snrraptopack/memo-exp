@@ -1,11 +1,13 @@
-/** Array-child traversal and row matching, independent of authored method names. */
+import type { Identity } from './list-index';
+
+/** Array-child traversal, independent of authored method names. */
 export interface ValueRow {
-  readonly identity: string;
+  readonly identity: Identity;
 }
 
 export interface RowOperations<Row extends ValueRow> {
-  identity(value: unknown, index: number): string;
-  create(identity: string): Row;
+  identity(value: unknown, index: number): Row['identity'];
+  create(identity: Row['identity']): Row;
   remove(row: Row): void;
 }
 
@@ -35,52 +37,19 @@ export function readListLength(items: readonly unknown[]): number {
 export function readListValues<Row extends ValueRow>(
   items: readonly unknown[],
   take: (value: unknown, index: number) => Row,
+  superseded?: () => boolean,
 ): ListValues<Row> {
   const rows: Row[] = [];
   const values: unknown[] = [];
   const length = readListLength(items);
-  for (let index = 0; index < length; index++) {
+  for (let index = 0; index < length && !superseded?.(); index++) {
     if (!(index in items)) {
       continue;
     }
     const value = items[index];
+    if (superseded?.()) break;
     rows.push(take(value, index));
     values.push(value);
   }
   return { rows, values };
-}
-
-/** General first-unused matching, with a new lookup for every reconciliation. */
-export function reconcileList<Row extends ValueRow>(
-  previous: readonly Row[],
-  items: readonly unknown[],
-  operations: RowOperations<Row>,
-): ListValues<Row> {
-  const unused = new Map<string, Row>();
-  const duplicates: Row[] = [];
-  for (const row of previous) {
-    if (unused.has(row.identity)) {
-      duplicates.push(row);
-    } else {
-      unused.set(row.identity, row);
-    }
-  }
-
-  const next = readListValues(items, (value, index) => {
-    const identity = operations.identity(value, index);
-    const row = unused.get(identity);
-    if (row !== undefined) {
-      unused.delete(identity);
-      return row;
-    }
-    return operations.create(identity);
-  });
-
-  for (const row of unused.values()) {
-    operations.remove(row);
-  }
-  for (const row of duplicates) {
-    operations.remove(row);
-  }
-  return next;
 }

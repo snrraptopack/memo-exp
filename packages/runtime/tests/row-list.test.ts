@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createRowList, type RowEntry } from '../src/row-list';
-import { reconcileList } from '../src/list-values';
+import { reconcileList } from './reference-list';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 
 const document = new Window().document as unknown as Document;
@@ -414,6 +414,20 @@ it('moves rows to the new order and clears a list that is its whole parent at on
   expect([...parent.childNodes]).toEqual([anchor]);
   // In the committed order, as the general path removes unmatched rows.
   expect(log).toEqual(['dispose 6', 'dispose 2', 'dispose 3', 'dispose 4', 'dispose 5', 'dispose 1']);
+});
+
+it('converts an object key once even when it misses both neighboring rows', () => {
+  const { list, rows } = harness();
+  let reads = 0;
+  const key = { toString() { return ++reads === 1 ? 'd' : 'a'; } };
+  const items = [...'abcd'].map(key => ({ key, label: key }));
+  list.map(items);
+  const last = rows()[3]!;
+  list.map([items[1]!, { key, label: 'new' }]);
+  expect(reads).toBe(1);
+  expect(rows()[1]!.id).not.toBe(last.id);
+  expect(rows()[1]!.item.label).toBe('new');
+  list.dispose();
 });
 
 it('recovers from a throwing key: new rows are disposed and the committed rows stay', () => {

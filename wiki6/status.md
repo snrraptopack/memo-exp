@@ -3,10 +3,20 @@
 Baseline `b1090740`. On 2026-12-13 the compiler type check and 213 focused tests passed.
 The [browser probes](findings.md) exposed missing work and identity checks.
 
-1. Share list matching and movement across compiled elements and general values.
+1. Done. Share list matching and movement across compiled elements and general values.
 2. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
 3. Check the cached row timestamp against unrelated and in-place edits.
 4. Investigate class calls and local handler declarations under the existing safety rules.
 5. Check the combined changes in browser builds, including focus, teardown and updates.
 
-Update this page with the tests, remaining risks and evidence for each step.
+## Shared reconciliation
+
+Four red tests at the base showed extra removals on both slot strategies, an abandoned
+anchor on a throwing read and two conversions of an object key. They pass with
+`ListPass` and `placeRows`. The old independent matcher now lives in the runtime tests
+as an oracle. The compiler still owns the proof that a row is one element.
+
+On 2026-12-13 `bun check -p packages/runtime/tsconfig.build.json` and the runtime build
+passed. In the runtime, 93 tests passed in row-list, render-value, list-index, leave
+and route-slot. In the compiler, 228 tests passed in row-lists.dom, row-reuse.dom and
+the three conditionals-and-lists case files. Browser verification follows the JSX+ step.
