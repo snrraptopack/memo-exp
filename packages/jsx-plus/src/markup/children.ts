@@ -366,8 +366,7 @@ class ChildReader {
   /**
    * `for (const binding of iterable) { ... }` becomes
    * `Array.from(iterable, (binding) => row)` (S-FOR). A body that is exactly one
-   * element or fragment is the row, so its `key` is the row key; any other
-   * body becomes a fragment per iteration. A body that declares a `const`
+   * element, fragment or conditional is the row. A body that declares a `const`
    * becomes `(binding) => { const …; return row; }`, so each row owns its
    * values (S-DECLARE).
    */
@@ -383,11 +382,7 @@ class ChildReader {
     const iterable = this.expressionView(base + node.right.start, this.authoredEnd(base + node.right.end));
     const body = this.block(node.body, base, 'Loop');
 
-    const shown = body.view.children.filter((child) => child.kind !== 'declaration');
-    const only = shown.length === 1 ? shown[0]! : undefined;
-    let row = only?.kind === 'element' || only?.kind === 'fragment'
-      ? body.pieces
-      : [generated('<>'), ...body.pieces, generated('</>')];
+    let row = this.row(body);
     if (body.declarations.length > 0) {
       row = [...declarationsBefore(body.declarations), ...row, generated('; }')];
     }
@@ -403,15 +398,25 @@ class ChildReader {
     };
   }
 
+  /** A generated fragment would hide the selected element's key from the list.
+   * Keep real groups together. The test and key stay in their original order. */
+  private row(block: ReadBlock): Piece[] {
+    const shown = block.view.children.filter(child => child.kind !== 'declaration');
+    const only = shown.length === 1 ? shown[0] : undefined;
+    if (only?.kind === 'element' || only?.kind === 'fragment') return block.pieces;
+    if (only?.kind === 'if') return this.context.conditionalRows.get(only)!();
+    return [generated('<>'), ...block.pieces, generated('</>')];
+  }
+
   /**
-   * A branch's markup as `<>...</>`, or, when it declares a `const`,
+   * A branch's markup as a row or `<>...</>`, or, when it declares a `const`,
    * `(() => { const …; return <>...</>; })()` (S-DECLARE). Only `const`s are
    * allowed there and `return`/`break`/`continue` are refused, so the arrow
    * changes nothing else: `this`, `arguments` and TypeScript's narrowing of
    * the test reach into it.
    */
-  private branch(block: ReadBlock): Piece[] {
-    const markup = [generated('<>'), ...block.pieces, generated('</>')];
+  private branch(block: ReadBlock, row: boolean): Piece[] {
+    const markup = row ? this.row(block) : [generated('<>'), ...block.pieces, generated('</>')];
     if (block.declarations.length === 0) return markup;
     return [generated('(() => '), ...declarationsBefore(block.declarations), ...markup, generated('; })()')];
   }
@@ -426,24 +431,23 @@ class ChildReader {
 
     // The authored `if (...)` groups the entire test. Keep that grouping when
     // lowering to a ternary, including assignment, comma and nested ternaries.
-    const pieces = [
-      generated('('), ...this.expressionPieces(test), generated(')?'),
-      ...this.branch(consequent), generated(':'),
-    ];
-    if (alternate === null) {
-      pieces.push(generated('null'));
-    } else if ('declarations' in alternate) {
-      pieces.push(...this.branch(alternate));
-    } else {
-      pieces.push(...alternate.pieces);
-    }
-
-    return {
-      view: {
-        kind: 'if', range: [base + node.start, base + node.end], test,
-        consequent: consequent.view, alternate: alternate?.view ?? null,
-      },
-      pieces,
+    const prefix = [generated('('), ...this.expressionPieces(test), generated(')?')];
+    const emit = (row: boolean): Piece[] => {
+      const pieces = [...prefix, ...this.branch(consequent, row), generated(':')];
+      if (alternate === null) {
+        pieces.push(generated('null'));
+      } else if ('declarations' in alternate) {
+        pieces.push(...this.branch(alternate, row));
+      } else {
+        pieces.push(...(row ? this.context.conditionalRows.get(alternate.view)!() : alternate.pieces));
+      }
+      return pieces;
     };
+    const view: IfView = {
+      kind: 'if', range: [base + node.start, base + node.end], test,
+      consequent: consequent.view, alternate: alternate?.view ?? null,
+    };
+    this.context.conditionalRows.set(view, () => emit(true));
+    return { view, pieces: emit(false) };
   }
 }

@@ -4,7 +4,7 @@ Baseline `b1090740`. On 2026-12-13 the compiler type check and 213 focused tests
 The [browser probes](findings.md) exposed missing work and identity checks.
 
 1. Done. Share list matching and movement across compiled elements and general values.
-2. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
+2. Done. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
 3. Check the cached row timestamp against unrelated and in-place edits.
 4. Investigate class calls and local handler declarations under the existing safety rules.
 5. Check the combined changes in browser builds, including focus, teardown and updates.
@@ -20,3 +20,13 @@ On 2026-12-13 `bun check -p packages/runtime/tsconfig.build.json` and the runtim
 passed. In the runtime, 93 tests passed in row-list, render-value, list-index, leave
 and route-slot. In the compiler, 228 tests passed in row-lists.dom, row-reuse.dom and
 the three conditionals-and-lists case files. Browser verification follows the JSX+ step.
+
+## Conditional rows
+
+Revision 12 of S-FOR covers branches, including nested conditionals, declarations and
+authored groups. The three new normalization expectations failed before the change.
+93 JSX+ loop and compile tests pass, including FOR-003 in both optimization modes.
+`bun wiki2/spec/check.ts` checked 60 fixtures including 36 JSX baseline executions.
+The task-board test revealed an independent strict wrapper error with callback
+`arguments`. The compiler now keeps this function-local binding out of injected
+globals. Added the missing incremental project cache entry found by the structure check.

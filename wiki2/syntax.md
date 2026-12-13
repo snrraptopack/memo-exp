@@ -13,6 +13,11 @@ and refs already exist. New code changes their source spelling and direct child
 control flow without mixing implementation into those existing package sources.
 See [architecture.md](architecture.md).
 
+In S-FOR revision 12, `markup/children.ts` retains a conditional's row form in
+`MarkupContext.conditionalRows` until it knows the enclosing block. A sole conditional
+returns the selected row directly. Normal sibling groups and authored fragments keep
+their boundaries. FOR-003 checks node identity in both compiler modes.
+
 ## Current contract
 
 - Literal child text is quoted: `<p>"Hello"</p>`.

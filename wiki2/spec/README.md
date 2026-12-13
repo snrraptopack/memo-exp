@@ -1,6 +1,6 @@
 # JSX+ language extension specification
 
-Version: **0.1-draft**, revision **11**. Initial core profile. Created: 2026-11-11.
+Version: **0.1-draft**, revision **12**. Initial core profile. Created: 2026-11-11.
 Implementation: **first slice built** in the separate `packages/jsx-plus` package.
 It normalizes the tested subset to standard TSX and calls the compiler's public
 API. The compiler continues to receive ordinary TSX; its grammar stays unchanged.

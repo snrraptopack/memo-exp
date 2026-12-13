@@ -149,6 +149,8 @@ scope, and a folded tail that never updated.
   runtime checks and the sparse/overridden-method comparisons retain the expected
   behavior for both compiler strategies.
 - **The general rule:** any child expression whose value is an array is a list.
+  [JSX+ conditional loops](../../wiki2/spec/semantics.md) pass the selected row
+  directly so its key participates in the same matching as a TSX ternary.
   When what it reads changes, it is evaluated again and its rows are reconciled: by
   `key` when rows have one, otherwise by position. That covers:
   - `items.map(…)`, including callbacks that use the third argument `(item, i, all)`;
