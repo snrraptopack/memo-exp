@@ -1,0 +1,258 @@
+/** Browser correctness gates for wiki6. No timing samples.
+ * Build packages/runtime first, then run bun bench/ui-bench/check.ts. */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { build } from 'esbuild';
+import puppeteer from 'puppeteer-core';
+import { compileModules } from '@auwla/compiler';
+
+const executablePath = [
+  process.env.PUPPETEER_EXECUTABLE_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find(path => path && existsSync(path));
+if (!executablePath) throw new Error('auwla: set PUPPETEER_EXECUTABLE_PATH to a Chromium browser');
+
+const lists = (extended: boolean) => `
+  import { read } from './store';
+  function A({item}) { return <li class="a">${extended ? 'item.id' : '{item.id}'}</li>; }
+  function B({item}) { return <li class="b">${extended ? 'item.id' : '{item.id}'}</li>; }
+  function Either({item}) {
+    return <>${extended
+      ? 'if (item.big) { <B item={item}/> } else { <A item={item}/> }'
+      : '{item.big ? <B item={item}/> : <A item={item}/>}'}</>;
+  }
+  export function App() {
+    const items = read();
+    return <main>
+      <ul id="plain">${extended
+        ? 'for (const item of items) { <li key={item.id} class="a">item.id</li> }'
+        : '{items.map(item => <li key={item.id} class="a">{item.id}</li>)}'}</ul>
+      <ul id="component">${extended
+        ? 'for (const item of items) { <A key={item.id} item={item} /> }'
+        : '{items.map(item => <A key={item.id} item={item}/>)}'}</ul>
+      <ul id="attribute">${extended
+        ? 'for (const item of items) { <li data-id={item.id} key={item.id} class="a">item.id</li> }'
+        : '{items.map(item => <li data-id={item.id} key={item.id} class="a">{item.id}</li>)}'}</ul>
+      <ul id="branch">${extended
+        ? 'for (const item of items) { if (item.big) { <B key={item.id} item={item} /> } else { <A key={item.id} item={item} /> } }'
+        : '{items.map(item => item.big ? <B key={item.id} item={item}/> : <A key={item.id} item={item}/>)}'}</ul>
+      <ul id="wrapped">${extended
+        ? 'for (const item of items) { <Either key={item.id} item={item}/> }'
+        : '{items.map(item => <Either key={item.id} item={item}/>)}'}</ul>
+    </main>;
+  }`;
+
+const table = `
+  import { read } from './store';
+  function Cell({text}) {
+    function onClick(e) { e.currentTarget.title = text; e.stopPropagation(); }
+    return <td onClick=onClick>text</td>;
+  }
+  function Row({item}) {
+    return <tr data-id={item.id}>
+      <Cell text={'#' + item.id} />
+      for (const cell of item.props) { <Cell text={cell} /> }
+    </tr>;
+  }
+  export function App() {
+    const items = read();
+    return <table><tbody>for (const item of items) { <Row key={item.id} item={item} /> }</tbody></table>;
+  }`;
+
+const tree = `
+  import { store } from './store';
+  function Leaf({data}) { return <li>data.id</li>; }
+  function Tree({data}) {
+    return <ul>
+      for (const child of data.children) {
+        if (child.container) { <Tree key={child.id} data={child} /> }
+        else { <Leaf key={child.id} data={child} /> }
+      }
+    </ul>;
+  }
+  export function App() {
+    const data = store.state;
+    return <main><Tree data={data.root}/></main>;
+  }`;
+
+async function bundle(extended: boolean, optimize: boolean, source = lists(extended)) {
+  const app = extended ? './App.auwla' : './App.tsx';
+  const recursive = source === tree;
+  const output = compileModules({
+    [app]: source,
+    './store.ts': recursive
+      ? 'class Store { state = null; set(next) { this.state = next; } } export const store = new Store();'
+      : 'let current = []; export function set(next) { current = next; } export function read() { return current; }',
+    './main.ts': `
+      import { setScheduler, mount } from '@auwla/runtime';
+      import { App } from '${app}';
+      import { ${recursive ? 'store' : 'set'} } from './store';
+      setScheduler(run => run());
+      let mounted = false;
+      window.update = state => {
+        ${recursive ? 'store.set(state)' : 'set(state)'};
+        if (!mounted) { mount('app', App); mounted = true; }
+      };`,
+  }, { entries: ['./main.ts'], optimize });
+  if (recursive) {
+    assert.doesNotMatch(output['./main.ts']!, /observeMutation\(/);
+    assert.match(output['./store.ts']!, /ownedTarget\(/);
+  }
+  if (source === table) assert.match(output[app]!, /_Cell_row\(/);
+  const result = await build({
+    entryPoints: ['./main.ts'], bundle: true, platform: 'browser', write: false,
+    plugins: [{
+      name: 'compiled-app',
+      setup(build) {
+        build.onResolve({ filter: /^\.\// }, args => {
+          if (args.kind !== 'entry-point' && args.namespace !== 'app') return;
+          return { path: args.path === './store' ? './store.ts' : args.path, namespace: 'app' };
+        });
+        build.onLoad({ filter: /.*/, namespace: 'app' }, args => ({
+          contents: output[args.path]!, loader: 'ts', resolveDir: process.cwd(),
+        }));
+      },
+    }],
+  });
+  return result.outputFiles[0]!.text;
+}
+
+declare global {
+  interface Window { update(value: unknown): void }
+}
+
+function checkList(id: string) {
+  const conditional = id === 'branch' || id === 'wrapped';
+  const rows = Array.from({ length: 100 }, (_, id) => ({ id, big: id % 2 === 1 }));
+  const root = document.getElementById(id)!;
+  const elements = () => [...root.children] as HTMLElement[];
+  const before = elements();
+  const focused = before[40]!;
+  focused.tabIndex = 0;
+  focused.focus();
+  const observer = new MutationObserver(() => {});
+  observer.observe(root, { childList: true, subtree: true });
+  function show(items: typeof rows) {
+    window.update(items);
+    const after = elements();
+    if (after.length !== items.length || after.some((node, i) =>
+      node.textContent !== String(items[i]!.id) || node.className !== (conditional && items[i]!.big ? 'b' : 'a')
+      || (id === 'attribute' && node.dataset.id !== String(items[i]!.id)))) {
+      throw new Error('auwla: wrong row order, branch or text');
+    }
+    const records = observer.takeRecords();
+    return {
+      added: records.reduce((n, r) => n + r.addedNodes.length, 0),
+      removed: records.reduce((n, r) => n + r.removedNodes.length, 0),
+      kept: before.filter(node => after.includes(node)).length,
+    };
+  }
+  const prepend = show([{ id: 100, big: false }, ...rows]);
+  const focus = document.activeElement === focused;
+  show(rows);
+  const rotate = show([rows[99]!, ...rows.slice(0, 99)]);
+  show(rows);
+  const change = show(rows.map(row => row.id === 30 ? { ...row, big: !row.big } : row));
+  show([]);
+  const cleared = root.children.length === 0;
+  show(rows);
+  observer.disconnect();
+  return { prepend, focus, rotate, change, cleared };
+}
+
+function checkTable() {
+  const items = Array.from({ length: 100 }, (_, id) => ({ id, props: ['a', 'b', 'c', 'd'] }));
+  window.update(items);
+  const body = document.querySelector('tbody')!;
+  const last = body.rows[99]!;
+  const cell = last.cells[1]!;
+  let bubbled = false;
+  body.addEventListener('click', () => { bubbled = true; });
+  cell.click();
+  const before = cell.title;
+  const observer = new MutationObserver(() => {});
+  observer.observe(body, { childList: true });
+  window.update([{ id: 99, props: ['updated', 'b', 'c', 'd'] }, ...items.slice(0, 99)]);
+  const removed = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
+  observer.disconnect();
+  cell.click();
+  const same = body.rows[0] === last && last.cells[1] === cell;
+  const count = body.querySelectorAll('td').length;
+  window.update([]);
+  return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length };
+}
+
+function checkTree() {
+  const nodes = new Set<object>();
+  function make(depth: number): object {
+    const node = { id: nodes.size, container: depth > 0, children: null as object[] | null };
+    nodes.add(node);
+    if (depth) node.children = Array.from({ length: 5 }, () => make(depth - 1));
+    return node;
+  }
+  const root = make(3) as { children: object[] };
+  window.update({ root });
+  const leaves = [...document.querySelectorAll('li')];
+  const own = Reflect.ownKeys;
+  let visits = 0;
+  Reflect.ownKeys = object => {
+    if (nodes.has(object)) visits++;
+    return own(object);
+  };
+  window.update({ root });
+  Reflect.ownKeys = own;
+  const observer = new MutationObserver(() => {});
+  observer.observe(document.querySelector('main')!, { childList: true, subtree: true });
+  window.update({ root: { ...root, children: [make(0), ...root.children] } });
+  const removed = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
+  observer.disconnect();
+  return { visits, removed, kept: leaves.filter(n => n.isConnected).length, count: document.querySelectorAll('li').length };
+}
+
+const browser = await puppeteer.launch({ executablePath, headless: true });
+try {
+  for (const extended of [false, true]) {
+    for (const optimize of [false, true]) {
+      const page = await browser.newPage();
+      await page.setContent('<div id="app"></div>');
+      await page.addScriptTag({ content: await bundle(extended, optimize) });
+      await page.evaluate(() => window.update(Array.from({ length: 100 }, (_, id) => ({ id, big: id % 2 === 1 }))));
+      for (const id of ['plain', 'component', 'attribute', 'branch', 'wrapped']) {
+        const result = await page.evaluate(checkList, id);
+        const width = result.prepend.added;
+        console.log(`${extended ? 'auwla' : 'tsx'} optimize=${optimize} ${id}`, JSON.stringify(result));
+        assert.equal(result.prepend.kept, 100);
+        assert.ok(width > 0 && width <= (id === 'wrapped' ? 7 : 3));
+        assert.equal(result.prepend.removed, 0);
+        assert.equal(result.focus, true);
+        assert.deepEqual(result.rotate, { kept: 100, added: width, removed: width });
+        assert.equal(result.change.kept, id === 'branch' || id === 'wrapped' ? 99 : 100);
+        assert.equal(result.cleared, true);
+      }
+      await page.close();
+    }
+  }
+  const cells = await browser.newPage();
+  await cells.setContent('<div id="app"></div>');
+  await cells.addScriptTag({ content: await bundle(true, true, table) });
+  const tableResult = await cells.evaluate(checkTable);
+  console.log('Table', tableResult);
+  assert.deepEqual(tableResult, {
+    removed: 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
+  });
+  await cells.close();
+  const page = await browser.newPage();
+  await page.setContent('<div id="app"></div>');
+  await page.addScriptTag({ content: await bundle(true, true, tree) });
+  const result = await page.evaluate(checkTree);
+  console.log(result);
+  assert.equal(result.kept, 125);
+  assert.equal(result.count, 126);
+  assert.equal(result.removed, 0);
+  assert.equal(result.visits, 0);
+} finally {
+  await browser.close();
+}

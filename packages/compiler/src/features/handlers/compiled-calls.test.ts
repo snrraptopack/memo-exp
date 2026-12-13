@@ -42,7 +42,7 @@ it('keeps the receiver barrier without snapshotting a closed store and its input
     './View.tsx': "import { store as data } from './store'; export function View() { const s = data.state; return <p>{s}</p>; }",
   }, { entries: ['./main.ts', './View.tsx'] });
   expect(out['./main.ts']).not.toContain('observeMutation(');
-  expect(out['./store.ts']).toContain('ownedTarget(this, "state", _mutated_store)');
+  expect(out['./store.ts']).toContain('ownedTarget(this, "state", _mutated_store, true)');
 });
 
 it('keeps observation when the instance, method, or constructor can escape', () => {

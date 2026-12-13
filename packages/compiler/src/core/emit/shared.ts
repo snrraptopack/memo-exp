@@ -131,7 +131,7 @@ export function emitShared(
     for (const [target, binding] of plan.storeTargets) {
       const notify = owner?.notifiers.get(binding);
       if (notify === undefined || !is.MemberExpression(target) || !is.Identifier(target.property)) continue;
-      state.replacements.set(target, expression('$$runtime.ownedTarget(this, $$key, $$notify).value', {
+      state.replacements.set(target, expression('$$runtime.ownedTarget(this, $$key, $$notify, true).value', {
         runtime, key: stringLiteral(target.property.name), notify,
       }));
     }

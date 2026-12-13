@@ -221,6 +221,11 @@ Inheritance, a method replacement, exposing the constructor or receiver,
 dynamic scope and unproven exports keep ordinary observation. A field value
 can escape and later change. Its own edits still go through the normal barriers.
 With a module notifier in the client, the receiver write uses `ownedTarget`.
+Its fourth argument marks a private receiver. Replacing the field advances
+the write epoch and publishes the binding version. It leaves the mutation
+clock for shared objects alone because no row or prop can hold that receiver.
+The runtime still updates indexed roots and tracks edits to the field value.
+Other owned writes retain their object stamp.
 Request-owned state keeps the ordinary receiver barrier. A changed proof is a
 cross-module dependency for [incremental builds](project.md).
 

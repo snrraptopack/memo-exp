@@ -14,3 +14,7 @@ the existing write barriers and the tradeoffs of tracking reads.
 
 Record correctness and work counts here. Run local benchmarks only for correctness.
 The user runs timing comparisons elsewhere. Keep timings from different machines separate.
+
+The [browser check](../bench/ui-bench/check.ts) covers five list shapes in both
+syntaxes, a table with event handlers and a recursive tree with a class store.
+See [the results and reproduction steps](status.md#browser-verification).

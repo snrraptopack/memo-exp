@@ -1624,11 +1624,12 @@ export function mutationTarget(object: any, key: any, notify: () => void) {
 
 /**
  * `store.state = next`, where the compiler proved that the object `store` holds is reachable
- * only through `store` (`compiler/src/optimize/owned-objects.ts`): a literal never reassigned,
- * never passed, returned, stored or called as a method. No other root can hold it, so the edit
+ * only through `store`. This covers a literal in `compiler/src/optimize/owned-objects.ts`
+ * and a private receiver in `compiler/src/features/handlers/store-methods.ts`.
+ * No other root can hold it, so the edit
  * looks up no other root to walk; roots already indexed as holding it still record it.
  */
-export function ownedTarget(object: any, key: any, notify: () => void) {
+export function ownedTarget(object: any, key: any, notify: () => void, privateReceiver = false) {
   const property = propertyKey(key);
   return {
     get value() { return object[property]; },
@@ -1638,7 +1639,11 @@ export function ownedTarget(object: any, key: any, notify: () => void) {
       const same = own !== undefined && 'value' in own && Object.is(own.value, value);
       object[property] = value;
       if (same) return;
-      stamp(object);
+      // A proven private receiver cannot itself occur in a prop, row or
+      // dependency value. Its binding version reports the replacement. Its
+      // fields can escape, so keep reachability current for later alias edits.
+      if (privateReceiver) advanceWriteEpoch();
+      else stamp(object);
       notify();
       notifyAliases({ one: object, many: null }, edit, notify, true);
     },

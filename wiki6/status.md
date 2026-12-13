@@ -7,7 +7,7 @@ The [browser probes](findings.md) exposed missing work and identity checks.
 2. Done. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
 3. Done. Check the cached row timestamp against unrelated and in-place edits.
 4. Done. Optimize private setter calls and local listener declarations.
-5. Check the combined changes in browser builds, including focus, teardown and updates.
+5. Done. Check the combined changes in browser builds, including focus, teardown and updates.
 
 ## Shared reconciliation
 
@@ -19,7 +19,7 @@ as an oracle. The compiler still owns the proof that a row is one element.
 On 2026-12-13 `bun check -p packages/runtime/tsconfig.build.json` and the runtime build
 passed. In the runtime, 93 tests passed in row-list, render-value, list-index, leave
 and route-slot. In the compiler, 228 tests passed in row-lists.dom, row-reuse.dom and
-the three conditionals-and-lists case files. Browser verification follows the JSX+ step.
+the three conditionals-and-lists case files, including adoption of server HTML.
 
 ## Conditional rows
 
@@ -55,3 +55,46 @@ without a local use, so forwarding modules keep observation too. The incremental
 test compares hot and cold builds when another importer gains and loses an escape.
 63 handler, alias, mutation, project and compiled-call case tests passed, including
 edits through aliases of a field value. The compiler type check passed.
+
+The first browser run after removing snapshots still enumerated all 156 data
+nodes once. Stamping the private instance advanced the shared mutation clock.
+Only a proven private receiver with a module notifier now skips this stamp.
+The write still publishes its binding and maintains indexed aliases. A runtime
+test checks both the unchanged clock and the next write through an alias.
+125 focused compiler tests passed across handler cases and structure checks.
+
+## Browser verification
+
+On 2026-12-13, from the repository root, in Edge with a synchronous scheduler
+
+```sh
+bun run --cwd packages/runtime build
+bun check -p bench/ui-bench/tsconfig.json
+bun bench/ui-bench/check.ts
+```
+
+Prepending to 100 rows kept every element and keyboard focus in all 20 combinations.
+Counts include anchor nodes. Each cell shows added / removed nodes.
+
+| Row | TSX and JSX+ optimized | TSX and JSX+ general |
+| --- | ---: | ---: |
+| Element with key first | 1 / 0 | 3 / 0 |
+| Simple component | 1 / 0 | 3 / 0 |
+| Dynamic attribute before key | 3 / 0 | 3 / 0 |
+| Conditional returning keyed components | 3 / 0 | 3 / 0 |
+| Keyed component with conditional root | 7 / 0 | 7 / 0 |
+
+Moving the last row to the front moved one range in each case. Changing one
+branch kept the other 99 elements. Each list cleared and repopulated correctly.
+
+The optimized JSX+ table retained its row and cell after rotation, with
+three nodes removed for the move. Its named click listener read the new text
+and stopped propagation. Clearing the table removed all 100 rows and 500 cells.
+The optimized JSX+ tree kept all 125 leaves when one was prepended and removed
+zero nodes. Replacing the wrapper around the same tree caused zero calls to
+`Reflect.ownKeys` on its 156 nodes. This measures enumerations, not total work.
+
+The combined runtime checks passed 153 tests across 10 files, including leave
+transitions and teardown. The JSX+ projection and loop checks passed 34 tests.
+Compare these counts with [the baseline](findings.md). Timing all 96 UIBench
+cases on the benchmark machine remains open.
