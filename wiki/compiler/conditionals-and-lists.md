@@ -168,7 +168,9 @@ scope, and a folded tail that never updated.
   in increasing order stay attached. An actual permutation keeps one longest
   increasing subsequence. Value slots insert detached anchors at the final position
   and move existing live ranges. A failed getter leaves no extra anchor. A nested
-  write supersedes the interrupted list read. Nested arrays are nested lists.
+  write supersedes the interrupted list read. A proxy's `has` trap can do
+  this before the item getter runs, so both representations check for a newer
+  write between those operations. Nested arrays are nested lists.
   Markup a conditional cannot template (a
   call or a list) is a value branch. A component used for its value
   (`items.map(Row)`) fails with Phase 6 until components return markup.

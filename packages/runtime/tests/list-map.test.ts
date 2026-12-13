@@ -30,7 +30,7 @@ it('verifies a shared subtree once after an unrelated edit, then observes a real
     },
   });
   const cache = createRowCache(false);
-  const render = () => cache.map([tree], item => ({ label: item.leaf.label }))[0];
+  const render = () => cache.map([tree], (item: typeof tree) => ({ label: item.leaf.label }))[0];
   const before = render();
   mutationTarget({}, 'unrelated', () => {}).value = true;
   expect(render()).toBe(before);
@@ -57,7 +57,7 @@ it('does not verify past a write during inspection or an unreadable subtree', ()
   });
   const tree = { leaf, guard };
   const cache = createRowCache(false);
-  const render = () => cache.map([tree], item => ({ label: item.leaf.label }))[0];
+  const render = () => cache.map([tree], (item: typeof tree) => ({ label: item.leaf.label }))[0];
   expect(render()).toEqual({ label: 'a' });
   mutationTarget({}, 'unrelated', () => {}).value = true;
   inspect = true;

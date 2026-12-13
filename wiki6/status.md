@@ -94,7 +94,16 @@ The optimized JSX+ tree kept all 125 leaves when one was prepended and removed
 zero nodes. Replacing the wrapper around the same tree caused zero calls to
 `Reflect.ownKeys` on its 156 nodes. This measures enumerations, not total work.
 
-The combined runtime checks passed 153 tests across 10 files, including leave
+The combined runtime checks passed 159 tests across 10 files, including leave
 transitions and teardown. The JSX+ projection and loop checks passed 34 tests.
 Compare these counts with [the baseline](findings.md). Timing all 96 UIBench
 cases on the benchmark machine remains open.
+
+## Final list review
+
+Six additional regression tests cover a proxy replacing the list during an
+index presence check in both representations, a positional key moving with an
+unedited item, object key conversion, edits made during that conversion and
+a change from positive to negative zero. The tests failed before their fixes.
+The browser counts above held after rebuilding the runtime. All 230 tests
+in the five compiler list files passed on the final run.

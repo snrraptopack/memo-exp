@@ -195,6 +195,23 @@ for (const create of [createValueSlot, createIndexedValueSlot]) {
   });
 }
 
+it('stops before reading an index when a proxy presence check replaces the value', () => {
+  const output = slot();
+  const outer = new Proxy(['outer'], {
+    has(target, key) {
+      if (key === '0') output.slot.write(['inner']);
+      return Reflect.has(target, key);
+    },
+    get(target, key) {
+      if (key === '0') throw new Error('superseded read');
+      return Reflect.get(target, key);
+    },
+  });
+  output.slot.write(outer);
+  expect(output.root.textContent).toBe('inner');
+  output.slot.dispose();
+});
+
 it('an interrupted array read leaves no extra anchors and a reentrant write wins', () => {
   const output = slot();
   output.slot.write(['a']);

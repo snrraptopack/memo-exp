@@ -301,6 +301,10 @@ What it buys, with nothing checked at runtime:
 
 - `RowListPlan.moved`: `list.map(rows, unedited)` (or `list.from`). A pass skips rows keeping their item,
   and their index if they read one, unless an edit since the last pass changed that item.
+  Item equality uses `Object.is` so changing the sign of zero updates the row.
+  Null and undefined keys use the source index even when the row body ignores it.
+  Object and function keys still undergo string conversion every pass. Check
+  for edits again after conversion because it can run user code.
   Each edit counts and names its item: `rows[i].label = x` is
   `(_item = rows[i], _edited_rows(_item, _item.label = x))`, which holds the item where
   the store evaluates it, and records the edit's count in `_editedAt_rows`. The list

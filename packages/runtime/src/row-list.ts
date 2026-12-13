@@ -123,6 +123,13 @@ function firstNode(row: Row): Node {
   return row.entry.node;
 }
 
+/** An absent key depends on position. Object keys run authored conversion. */
+function canReuseKey(row: Row, index: number, indexed: boolean): boolean {
+  if (row.key === null || row.key === undefined) return row.index === index;
+  if (typeof row.key === 'object' || typeof row.key === 'function') return false;
+  return !indexed || row.index === index;
+}
+
 export function createRowList(
   anchor: Text, owner: RenderOwner, key: RowKey | null, create: RowFactory,
   /**
@@ -309,21 +316,24 @@ export function createRowList(
     const length = readListLength(array);
     if (superseded()) return;
     for (let index = 0; index < length; index++) {
-      if (!dense && !(index in array)) {
+      if (!dense) {
+        const present = index in array;
         if (superseded()) return;
-        continue;
+        if (!present) continue;
       }
       if (indexes === null && index !== next.length) indexes = next.map((_, position) => position);
       const item = array[index];
       if (superseded()) return;
       let row = previous[matches.last + 1];
-      // The same item in the next row or the one before: unedited, so its key is
-      // the same too, and neither the key nor the row needs evaluating.
-      if (trusted && key !== null && kept(item)) {
-        if (row === undefined || row.item !== item || row.taken === stamp || row.duplicate) {
+      // The next or previous row can sometimes skip both key and body.
+      const reuse = key !== null && kept(item);
+      if (superseded()) return;
+      if (reuse) {
+        if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
           row = previous[matches.last - 1];
         }
-        if (row !== undefined && row.item === item && row.taken !== stamp && !row.duplicate && (!indexed || row.index === index)) {
+        if (row !== undefined && Object.is(row.item, item) && row.taken !== stamp && !row.duplicate
+          && canReuseKey(row, index, indexed)) {
           matches.keep(row);
           if (routeable && !canRoute) routeable = false;
           next.push(row);
@@ -357,8 +367,10 @@ export function createRowList(
         if (old !== undefined) replaced.push([old, row]);
       } else {
         matches.keep(row);
-        // Found by key, further away: the same reasoning holds.
-        if (!kept(item) || row.item !== item || (indexed && row.index !== index)) {
+        // Conversion may itself have edited the item. Check after it runs.
+        const unchanged = kept(item);
+        if (superseded()) return;
+        if (!unchanged || !Object.is(row.item, item) || (indexed && row.index !== index)) {
           row.item = item;
           row.entry.update(item, index);
           if (superseded()) return;

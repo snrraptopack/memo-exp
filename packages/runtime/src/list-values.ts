@@ -46,6 +46,8 @@ export function readListValues<Row extends ValueRow>(
     if (!(index in items)) {
       continue;
     }
+    // A proxy's has trap can replace the list before its get trap runs.
+    if (superseded?.()) break;
     const value = items[index];
     if (superseded?.()) break;
     rows.push(take(value, index));

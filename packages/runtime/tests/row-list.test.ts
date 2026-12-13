@@ -444,6 +444,23 @@ it('recovers from a throwing key: new rows are disposed and the committed rows s
   expect(rows().map((row) => row.item.label)).toEqual(['c']);
 });
 
+it('stops before reading an index when a proxy presence check replaces the list', () => {
+  const { list, rows } = harness();
+  const outer = new Proxy(items('outer'), {
+    has(target, key) {
+      if (key === '0') list.map(items('inner'));
+      return Reflect.has(target, key);
+    },
+    get(target, key) {
+      if (key === '0') throw new Error('superseded read');
+      return Reflect.get(target, key);
+    },
+  });
+  list.map(outer);
+  expect(rows().map(row => row.item.label)).toEqual(['inner']);
+  list.dispose();
+});
+
 it('lets a reentrant pass replace the pass it interrupted', () => {
   const { list, rows } = harness();
   let reenter = true;
@@ -551,6 +568,66 @@ function countingList(usesIndex = false) {
 }
 
 const items = (...labels: string[]): Item[] => labels.map((label) => ({ key: label, label }));
+
+it('keeps absent keys positional when unedited items move without reading the index', () => {
+  for (const key of [null, undefined]) {
+    const { list, counts, reset } = countingList();
+    const row = { key, label: 'a' };
+    list.map([row]);
+    reset();
+    list.map([...items('first'), row], true);
+    expect(counts.created).toBe(2);
+    list.dispose();
+  }
+});
+
+it('converts an object key on every pass even if the item itself is unedited', () => {
+  const { list, counts } = countingList();
+  let conversions = 0;
+  const row = { key: { toString: () => String(++conversions) }, label: 'a' };
+  list.map([row]);
+  list.map([row], true);
+  expect(conversions).toBe(2);
+  expect(counts.created).toBe(2);
+  list.dispose();
+});
+
+it('sees a row edited while the key is being converted', () => {
+  const { list, text } = countingList();
+  let convert = false;
+  let edited = false;
+  const key = {
+    toString() {
+      if (convert) {
+        row.label = 'b';
+        edited = true;
+      }
+      return 'key';
+    },
+  };
+  const row = { label: 'a', key };
+  list.map([row]);
+  convert = true;
+  list.map([row], () => !edited);
+  expect(text()).toEqual(['b']);
+  list.dispose();
+});
+
+it('shows a change from positive to negative zero under a stable key', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const list = createRowList(anchor, owner, () => 'same', item => {
+    const node = document.createElement('li');
+    const update = (value: unknown) => { node.textContent = String(1 / Number(value)); };
+    update(item);
+    return { node, update, dispose() {} };
+  });
+  list.map([0]);
+  list.map([-0], true);
+  expect(parent.textContent).toBe('-Infinity');
+  list.dispose();
+});
 
 it('evaluates no row and no key when unedited rows keep their items in order', () => {
   const { list, counts, text, reset } = countingList();
