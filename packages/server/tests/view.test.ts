@@ -324,6 +324,75 @@ describe('server views', () => {
       + '<!--aw:value--><!--[1r1v:0--><li>[object Object]</li><!--aw:value--><!--[1r2v:0--><li>c</li></ul>');
   });
 
+  it('keep a first list of printed rows as its values, and make its rows as that write would have', () => {
+    // A first write matches nothing, so a list whose rows all print keeps its items and makes no
+    // region for each (`ViewRegion.printedRows`). A later write makes those rows first: their
+    // numbers, their identities (a keyless row's is its index, holes counted) and the order the
+    // authored code runs in must be the first write's.
+    const row = createViewTemplate([['li', 0, '']]);
+    const writes = (values: readonly unknown[], made: ServerView) => made.t(1, String(values[0]));
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const printed: RenderProgram = { ...mounted, print: { template: row, values: [0], fill: (values, made) => writes(values, made) } };
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const run = (program: RenderProgram, markers: boolean) => {
+      const log: string[] = [];
+      const pages: string[] = [];
+      const keyless = (labels: readonly (string | undefined)[]) => {
+        const items: unknown[] = [];
+        labels.forEach((label, index) => { if (label !== undefined) items[index] = createKeyedRenderValue(program, [label], undefined); });
+        return items;
+      };
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // A hole: the row after it is `#2`, so writing the list again updates it in place.
+        list.write(keyless(['a', undefined, 'b']));
+        list.write(keyless(['a2', undefined, 'b2']));
+        // Text, then a list again: its rows are numbered after the first list's.
+        list.write('none');
+        list.write(keyless(['c']));
+        list.write(keyless(['c', 'd']));
+        return made as unknown as ServerNode;
+      }));
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // A first render alone, the one the table takes.
+        list.write(['x', 'y'].map((label, index) => createKeyedRenderValue(program, [label], index)));
+        return made as unknown as ServerNode;
+      }));
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // The second row's key is an object, whose conversion is authored code; the third is read
+        // through a getter. Both run where the general path runs them.
+        const key = { toString() { log.push('key'); return 'k'; } };
+        const items = [createKeyedRenderValue(program, ['p'], 1), createKeyedRenderValue(program, ['q'], key)];
+        Object.defineProperty(items, 2, { enumerable: true, get() { log.push('get'); return createKeyedRenderValue(program, ['r'], 3); } });
+        list.write(items);
+        return made as unknown as ServerNode;
+      }));
+      return { pages, log };
+    };
+    for (const markers of [false, true]) expect(run(printed, markers)).toEqual(run(mounted, markers));
+    expect(run(printed, true)).toEqual({
+      pages: [
+        // `a` and `b` took 0 and 1, so the list after the text starts at 2.
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>c</li><!--aw:value--><!--[1r3v:0--><li>d</li></ul>',
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li>x</li><!--aw:value--><!--[1r1v:0--><li>y</li></ul>',
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li>p</li><!--aw:value--><!--[1r1v:0--><li>q</li>'
+          + '<!--aw:value--><!--[1r2v:0--><li>r</li></ul>',
+      ],
+      log: ['key', 'get'],
+    });
+  });
+
   it('give streaming a printed row as a region of its own', () => {
     const ids = new WeakMap<object, string>();
     const creations = serverCreations(ids);

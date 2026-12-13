@@ -297,6 +297,8 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 ## Next
 
 The user times the table on the VM (`bun run bench:ssr:throughput`, after building the
-packages). Left for the bench target (0.5 ms), in order: a list of values with no region per
-row (the user's profile: reconciling, the row arrays and a region per row are the largest
-part left), compiled writers for printed rows (design item 2), and printing compiled row lists.
+packages). A list's first write now keeps printable rows as their values, with no region or
+matching per row (decisions, 2026-12-13). Left for the bench target (0.5 ms): compiled writers
+for printed rows (design item 2: the view writer and the row concatenation were 29% of `render`
+in the user's profile), the captured record per row the app's `Array.from` makes, and printing
+compiled row lists.

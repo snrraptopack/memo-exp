@@ -19,6 +19,9 @@ import { escapeHtml, rawText, ViewElement, type ServerNode, type TagInfo } from 
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
 
+/** A stored JSX value's program, values and key, as a region keeps a printed row. */
+type CapturedRender = NonNullable<ViewRegion['printed']>;
+
 export type { ServerNode };
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -245,10 +248,20 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   if (nodes !== null) {
     for (const node of nodes) out += (node as unknown as ServerNode).toString(markers, initial);
   }
-  if (region.printed !== null) out += printedView(region).toString(markers, initial);
+  if (region.printed !== null) out += printedView(region.printed, region.printedId, region.namespace).toString(markers, initial);
   const rows = region.rows;
   if (rows !== null) {
     for (const row of rows) out += regionContent(row, markers, initial) + endText(row.text, initial);
+  }
+  const printedRows = region.printedRows;
+  if (printedRows !== null) {
+    // Each as its row region would print: its opening comment, its view, its empty end text.
+    const open = markers ? LABELS['aw:value']! : '';
+    const end = endText('', initial);
+    const namespace = region.namespace;
+    for (let index = 0; index < printedRows.length; index++) {
+      out += open + printedView(printedRows[index]!, region.printedRowId(index), namespace).toString(markers, initial) + end;
+    }
   }
   return out;
 }
@@ -257,21 +270,21 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
 const printViews = new WeakMap<CompiledView, ViewNode>();
 
 /**
- * A row kept as its values (`runtime/src/view-region.ts`, `printed`), as its mount would have left
- * its view: the template's print view, emptied, numbered as the mount's clone, then given the
- * mount's writes (`PrintedProgram.fill`). One view serves every row of a template, so what reads it
- * reads it at once: a row holds only primitives, so filling it again gives the same view.
+ * A row kept as its values (`runtime/src/view-region.ts`, `printed`, `printedRows`), as its mount
+ * would have left its view: the template's print view, emptied, numbered `id` as the mount's clone,
+ * then given the mount's writes (`PrintedProgram.fill`). One view serves every row of a template,
+ * so what reads it reads it at once: a row holds only primitives, so filling it again gives the
+ * same view.
  */
-function printedView(region: ViewRegion): ViewNode {
-  const captured = region.printed!;
+function printedView(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg'): ViewNode {
   const print = captured.program.print!;
-  const compiledView = compiled(print.template, region.namespace);
+  const compiledView = compiled(print.template, namespace);
   let view = printViews.get(compiledView);
   if (view === undefined) {
-    view = new ViewNode(print.template, region.namespace, undefined, undefined);
+    view = new ViewNode(print.template, namespace, undefined, undefined);
     printViews.set(compiledView, view);
   }
-  view.refill(region.printedId, print.template.records);
+  view.refill(id, print.template.records);
   print.fill(captured.values, view);
   return view;
 }
@@ -286,7 +299,10 @@ class PrintedPart implements StreamNode {
   readonly nextSibling = null;
 
   constructor(
-    private readonly region: ViewRegion,
+    private readonly captured: CapturedRender,
+    /** The row's view's number, and the namespace it is filled in (`printedView`). */
+    private readonly id: string,
+    private readonly namespace: 'html' | 'svg',
     private readonly root: number,
     readonly creation: string,
     readonly namespaceURI: string,
@@ -297,15 +313,14 @@ class PrintedPart implements StreamNode {
   }
 
   toString(markers: boolean, initialTexts = false): string {
-    return printedView(this.region).writeRoot(this.root, markers, initialTexts);
+    return printedView(this.captured, this.id, this.namespace).writeRoot(this.root, markers, initialTexts);
   }
 
   /** Its element, read later (`<head>`): from a view of its own, which no other row refills. */
   elements(into: Element[]): void {
-    const captured = this.region.printed!;
-    const print = captured.program.print!;
-    const view = new ViewNode(print.template, this.region.namespace, this.region.printedId, undefined);
-    print.fill(captured.values, view);
+    const print = this.captured.program.print!;
+    const view = new ViewNode(print.template, this.namespace, this.id, undefined);
+    print.fill(this.captured.values, view);
     into.push(view.rootElement(this.root));
   }
 }
@@ -489,9 +504,16 @@ function regionText(region: ViewRegion): string {
   let text = '';
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) text += node.textContent ?? '';
-  if (region.printed !== null) text += printedView(region).textContent;
+  if (region.printed !== null) text += printedView(region.printed, region.printedId, region.namespace).textContent;
   const rows = region.rows;
   if (rows !== null) for (const row of rows) text += regionText(row);
+  const printedRows = region.printedRows;
+  if (printedRows !== null) {
+    // A printed row's end text is empty.
+    for (let index = 0; index < printedRows.length; index++) {
+      text += printedView(printedRows[index]!, region.printedRowId(index), region.namespace).textContent;
+    }
+  }
   return text + region.text;
 }
 
@@ -499,10 +521,28 @@ function regionText(region: ViewRegion): string {
 function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) into.push(node as unknown as StreamNode);
-  if (region.printed !== null) printedView(region).printedParts(region, into);
+  if (region.printed !== null) printedParts(region.printed, region.printedId, region.namespace, into);
   const rows = region.rows;
   if (rows !== null) for (const row of rows) regionParts(row, into);
+  const printedRows = region.printedRows;
+  if (printedRows !== null) {
+    for (let index = 0; index < printedRows.length; index++) {
+      printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into);
+    }
+  }
   return into;
+}
+
+/**
+ * A printed row's root elements, as streaming walks a mounted view's (`ViewNode.streamParts`): each
+ * a part numbered as the view's root would be. An unnumbered row has none, as it streams nothing.
+ */
+function printedParts(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', into: StreamNode[]): void {
+  if (id === undefined) return;
+  const view = compiled(captured.program.print!.template, namespace);
+  view.roots.forEach((root, index) => {
+    if (root.element) into.push(new PrintedPart(captured, id, namespace, index, id + root.suffix, view.holes[root.k]!.namespace));
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -581,15 +621,6 @@ export class ViewNode implements ServerNode, ServerView {
   writeRoot(index: number, markers: boolean, initial: boolean): string {
     const root = this.view.roots[index]!;
     return this.writeExtent(markers, initial, root.from, root.to);
-  }
-
-  /** A printed row's root elements, as streaming walks a mounted view's (`streamParts`). */
-  printedParts(region: ViewRegion, into: StreamNode[]): void {
-    const id = this.id;
-    if (id === undefined) return;
-    this.view.roots.forEach((root, index) => {
-      if (root.element) into.push(new PrintedPart(region, index, id + root.suffix, this.view.holes[root.k]!.namespace));
-    });
   }
 
   /** Root `index` read as an element (`elements`). */

@@ -17,7 +17,7 @@
  */
 import { buildInScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
-import { reconcileList, type RowOperations } from './list-values';
+import { readListLength, reconcileList, type RowOperations } from './list-values';
 import { createRetainedListIndex, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
 import { isRenderablePage, mountPage } from './page-bridge';
@@ -49,6 +49,19 @@ function printsFromValues(captured: CapturedRender): boolean {
   return true;
 }
 
+/**
+ * The stored JSX value `value` holds when a list's first write can keep it as it is, with no row
+ * made for it (`ViewRegion.printedRows`): it prints from its values, and its row's identity runs
+ * no authored code, as an object key's conversion would (`rowIdentity`), so making its row later
+ * observes nothing the first write would have.
+ */
+function printedRow(value: unknown): CapturedRender | undefined {
+  const captured = capturedRender(value);
+  if (captured === undefined || !printsFromValues(captured)) return undefined;
+  const key = captured.key;
+  return key !== null && (typeof key === 'object' || typeof key === 'function') ? undefined : captured;
+}
+
 export class ViewRegion implements ValueSlot {
   /** The end anchor's text: what the region shows while it holds text, `''` otherwise. */
   text: string;
@@ -68,6 +81,20 @@ export class ViewRegion implements ValueSlot {
    */
   printed: CapturedRender | null = null;
   printedId: string | undefined;
+
+  /**
+   * A list's rows as its first write left them while each prints from its values (`printedRow`):
+   * the stored JSX values themselves, with no region made for each, nothing matched and nothing to
+   * dispose. Each prints as a row region with `printed` would (`server/src/view.ts`), numbered by
+   * `printedRowId`. The next write of a list makes their rows first (`rowsFromPrinted`), as the
+   * first write would have made them, then matches as always.
+   */
+  printedRows: CapturedRender[] | null = null;
+  /** The values the printed rows came from, and their indices in the list when it had holes. */
+  private printedValues: unknown[] | null = null;
+  private printedIndices: number[] | null = null;
+  /** The number the first printed row's scope takes (`rowsMade` when they were written). */
+  private printedFirst = 0;
 
   private program: RenderProgram | null = null;
   private key: unknown;
@@ -116,6 +143,12 @@ export class ViewRegion implements ValueSlot {
   /** The namespace a printed row's view is filled in, as its mount would clone it. */
   get namespace(): 'html' | 'svg' {
     return this.owner.namespace ?? 'html';
+  }
+
+  /** Printed row `index`'s number, as its row's mount's clone would take it (`writeProgram`). */
+  printedRowId(index: number): string | undefined {
+    const scope = this.scope;
+    return scope === undefined ? undefined : `${scope.id}r${this.printedFirst + index}v:0`;
   }
 
   first(): Node {
@@ -209,14 +242,29 @@ export class ViewRegion implements ValueSlot {
   }
 
   private writeList(items: readonly unknown[]): void {
-    if (this.rows === null) {
+    if (this.rows === null && this.printedRows === null) {
       this.clear();
       this.open('aw:list');
-      this.rows = [];
+      this.writeFirstRows(items);
+      return;
     }
+    if (this.printedRows !== null) this.rowsFromPrinted();
 
-    // The operations belong to the list, not to each update.
-    this.rowOperations ??= {
+    if (this.indexed) this.rowIndex ??= createRetainedListIndex<ViewRegion>();
+    const operations = this.operations();
+    const next = this.rowIndex === null
+      ? reconcileList(this.rows!, items, operations)
+      : this.rowIndex.reconcile(this.rows!, items, operations);
+
+    // In order already: a browser moves its rows to match, which a region need not.
+    const rows = next.rows;
+    this.rows = rows;
+    for (let index = 0; index < rows.length; index++) rows[index]!.write(next.values[index]);
+  }
+
+  /** The list's row operations: they belong to the list, not to each update. */
+  private operations(): RowOperations<ViewRegion> {
+    return this.rowOperations ??= {
       identity: rowIdentity,
       create: (identity) => {
         const scope = this.scope;
@@ -229,15 +277,79 @@ export class ViewRegion implements ValueSlot {
         row.remove();
       },
     };
-    if (this.indexed) this.rowIndex ??= createRetainedListIndex<ViewRegion>();
-    const next = this.rowIndex === null
-      ? reconcileList(this.rows, items, this.rowOperations)
-      : this.rowIndex.reconcile(this.rows, items, this.rowOperations);
+  }
 
-    // In order already: a browser moves its rows to match, which a region need not.
-    const rows = next.rows;
+  /**
+   * A list's first write. With no rows yet there is nothing to match: each item makes its row, in
+   * order, and the row shows it (`reconcileList`, `readListValues`). While every item prints from
+   * its values the items are kept instead (`printedRows`). At the first that does not, the rows
+   * of those before it are made, which ran no authored code, so every item's key conversion,
+   * getter and write runs as the general path runs it.
+   */
+  private writeFirstRows(items: readonly unknown[]): void {
+    const operations = this.operations();
+    const length = readListLength(items);
+    const printed: CapturedRender[] = [];
+    const values: unknown[] = [];
+    let indices: number[] | null = null;
+    let rows: ViewRegion[] | null = null;
+    for (let index = 0; index < length; index++) {
+      if (!(index in items)) {
+        // A hole: the rows after it take their identity from their index in the list.
+        if (rows === null) indices ??= values.map((_, at) => at);
+        continue;
+      }
+      const value = items[index];
+      if (rows === null) {
+        const captured = printedRow(value);
+        if (captured !== undefined) {
+          printed.push(captured);
+          values.push(value);
+          indices?.push(index);
+          continue;
+        }
+        rows = this.rowsFor(values, indices);
+      }
+      rows.push(operations.create(operations.identity(value, index)));
+      values.push(value);
+    }
+
+    if (rows === null) {
+      // What each row's write would leave: its number taken, and a clone's mark on the HTML.
+      const scope = this.scope;
+      if (scope !== undefined && printed.length > 0) scope.creations.cloned = true;
+      this.printedFirst = this.rowsMade;
+      this.rowsMade += printed.length;
+      this.printedRows = printed;
+      this.printedValues = values;
+      this.printedIndices = indices;
+      return;
+    }
     this.rows = rows;
-    for (let index = 0; index < rows.length; index++) rows[index]!.write(next.values[index]);
+    for (let index = 0; index < rows.length; index++) rows[index]!.write(values[index]);
+  }
+
+  /** A row for each of `values`, in order, its identity from its index in the list. */
+  private rowsFor(values: readonly unknown[], indices: readonly number[] | null): ViewRegion[] {
+    const operations = this.operations();
+    const rows: ViewRegion[] = [];
+    for (let at = 0; at < values.length; at++) {
+      rows.push(operations.create(operations.identity(values[at], indices === null ? at : indices[at]!)));
+    }
+    return rows;
+  }
+
+  /** The rows the printed items stand for, numbered and written as the first write would have. */
+  private rowsFromPrinted(): void {
+    const values = this.printedValues!;
+    const indices = this.printedIndices;
+    this.printedRows = null;
+    this.printedValues = null;
+    this.printedIndices = null;
+    this.rowsMade = this.printedFirst;
+    const rows = this.rowsFor(values, indices);
+    this.rows = rows;
+    for (let index = 0; index < rows.length; index++) rows[index]!.write(values[index]);
   }
 
   /** A server page (`page(...)` returned by a server function), as the browser's slot shows one. */
@@ -285,6 +397,10 @@ export class ViewRegion implements ValueSlot {
     this.rows = null;
     this.shown = null;
     this.printed = null;
+    // Printed rows hold nothing to dispose.
+    this.printedRows = null;
+    this.printedValues = null;
+    this.printedIndices = null;
     this.label = null;
     this.program = null;
     this.key = undefined;
