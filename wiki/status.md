@@ -1,5 +1,8 @@
 # Status
 
+On `ui-bench`, follow [wiki 6](../wiki6/README.md) for list and update work from
+`b1090740`. Its [progress page](../wiki6/status.md) tracks verification.
+
 Last updated: 2026-12-07.
 
 The [app agent rules](../docs-next/best-practices.md#rules-for-your-agentsmd)

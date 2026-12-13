@@ -21,6 +21,9 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 
 ## Work in progress
 
+- List reconciliation and the UIBench investigation are on `ui-bench`. Start with
+  `wiki6/README.md`. Keep the compiler and JSX+ concept pages current alongside it.
+
 - The compiler rewrite is on `main`. The design is in
   `wiki/compiler/`, with one page per group of related files.
 - An architecture rework, "cost follows change", is on `architecture/write-barriers`. Its

@@ -1,0 +1,16 @@
+# Lists and update costs
+
+Branch `ui-bench` starts at `b1090740` on 2026-12-13. Read [the ground rules](../wiki/rules.md),
+[findings](findings.md), [decisions](decisions.md) and [progress](status.md).
+
+The goal is one way to match and place rows. A compiler proof can remove work such as
+building anchors, reading a key again or evaluating a handler. Losing a proof must still
+give correct JavaScript behavior and preserve the DOM of unaffected rows.
+
+The detailed contracts live in [lists](../wiki/compiler/conditionals-and-lists.md),
+[optimization](../wiki/compiler/optimize.md), [handlers](../wiki/compiler/handlers.md)
+and the [JSX+ draft](../wiki2/spec/semantics.md). [Wiki 3](../wiki3/README.md) explains
+the existing write barriers and the tradeoffs of tracking reads.
+
+Record correctness and work counts here. Run local benchmarks only for correctness.
+The user runs timing comparisons elsewhere. Keep timings from different machines separate.
