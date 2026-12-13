@@ -62,3 +62,28 @@ during filtering. The optimized build made zero calls and removed 50 nodes.
 Both kept all surviving rows. A listener on the moved cell saw its new text.
 Compiler tests also cover in-place edits, observable whole props, missing
 fields, key order, spreads and duplicate keys.
+
+## Tree teardown
+
+The browser gate prepends one leaf to the 156-node tree and clears the root
+list. On `142ac47b`, the gate counted 360 JavaScript reads of `nextSibling`
+and 156 individual `removeChild` calls on lists. After the change, it counts
+zero reads and six individual removals. The other 30 lists clear their
+contents in bulk. Each component still disposes. See the
+[ownership and leave rules](../wiki/compiler/conditionals-and-lists.md).
+
+The compiler and runtime type checks passed. The final teardown run passed
+113 runtime tests and 312 compiler tests, including conditionals, components,
+lists, leave and server adoption. A separate Edge check compiled the supplied
+`Main.auwla` with the setter and its class-store equivalent. Both rendered
+500 cells, moved and activated a row, filtered, cleared, updated animation
+styles, kept all 125 leaves through a reversal plus insertion, cleared the tree
+and remounted 500 cells. The entry used a stub of the UIBench host callback.
+
+## Next timing run
+
+Rebuild the compiler, runtime and unchanged UIBench projects together in
+the benchmark sandbox. Repeat all 96 checks for both stores, then compare
+against `ffc26de2` in the same session. Check table render, remove, filter and
+activation, tree render and remove, and the aggregate JS and full render means.
+The work counts here cannot establish a new framework ranking.

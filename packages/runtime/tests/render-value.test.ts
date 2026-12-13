@@ -151,6 +151,52 @@ function indexedRows() {
   return { root, output };
 }
 
+it('leaves a direct row moved to another parent by an earlier cleanup', () => {
+  const { root, output } = indexedRows();
+  const destination = document.createElement('div');
+  const log: string[] = [];
+  const program: RenderProgram = {
+    mount(values, owner) {
+      const entry = item(log).mount(values, owner);
+      return {
+        ...entry,
+        dispose() {
+          if (values[0] === 'a') destination.append(root.lastElementChild!);
+          entry.dispose();
+        },
+      };
+    },
+  };
+  output.write(['a', 'b'].map(key => createRenderValue(program, [key], key, true)));
+  output.write([]);
+  expect(log).toEqual(['mount:a', 'mount:b', 'dispose:a', 'dispose:b']);
+  expect(root.textContent).toBe('');
+  expect(destination.textContent).toBe('b');
+  output.dispose();
+});
+
+it('checks list ownership again after a cleanup inserts a sibling', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program: RenderProgram = {
+    mount(values, owner) {
+      const entry = item(log).mount(values, owner);
+      return {
+        ...entry,
+        dispose() {
+          if (values[0] === 'a') root.prepend('before');
+          entry.dispose();
+        },
+      };
+    },
+  };
+  output.write(['a', 'b'].map(key => createRenderValue(program, [key], key, true)));
+  output.dispose();
+  expect(log).toEqual(['mount:a', 'mount:b', 'dispose:a', 'dispose:b']);
+  expect(root.textContent).toBe('before');
+  expect(root.childNodes.length).toBe(2);
+});
+
 it('mixes direct elements, ranges and new rows around a retained sibling', () => {
   const { root, output } = indexedRows();
   const log: string[] = [];

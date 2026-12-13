@@ -225,9 +225,29 @@ function checkTree() {
   observer.disconnect();
   const kept = leaves.filter(n => n.isConnected).length;
   const count = document.querySelectorAll('li').length;
+  const sibling = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')!;
+  const remove = Object.getOwnPropertyDescriptor(Node.prototype, 'removeChild')!;
+  let siblingReads = 0;
+  let individualRemovals = 0;
+  Object.defineProperty(Node.prototype, 'nextSibling', {
+    ...sibling,
+    get(this: Node) {
+      if (this.parentNode?.nodeName === 'UL') siblingReads++;
+      return sibling.get!.call(this);
+    },
+  });
+  Object.defineProperty(Node.prototype, 'removeChild', {
+    ...remove,
+    value(this: Node, child: Node) {
+      if (this.nodeName === 'UL') individualRemovals++;
+      return remove.value.call(this, child);
+    },
+  });
   window.update({ root: { ...root, children: [] } });
+  Object.defineProperty(Node.prototype, 'nextSibling', sibling);
+  Object.defineProperty(Node.prototype, 'removeChild', remove);
   const remaining = document.querySelectorAll('li').length;
-  return { visits, removed, kept, count, initialNodes, remaining };
+  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals };
 }
 
 const browser = await puppeteer.launch({ executablePath, headless: true });
@@ -277,6 +297,8 @@ try {
   assert.equal(result.visits, 0);
   assert.equal(result.initialNodes, 217);
   assert.equal(result.remaining, 0);
+  assert.equal(result.siblingReads, 0);
+  assert.equal(result.individualRemovals, 6);
 } finally {
   await browser.close();
 }

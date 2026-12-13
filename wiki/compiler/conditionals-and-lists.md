@@ -243,6 +243,14 @@ server either.
   has left. Each waiting removal runs once; one that throws does not stop the others, and the
   errors are thrown together, the cleanup's own first. Roots are looked up in a map, made only
   when a nested region asks; rows with nothing to dispose clear without one.
+- Until a transition has been installed, the bridge has no use for a list
+  or branch snapshot. Skip the pre-disposal walk. When retiring an entire
+  value list, check again after cleanup. If the opening marker is still first
+  in the parent element, the end marker is last, and no transition is active,
+  the live range can clear in one `replaceChildren` retaining the end marker.
+  A surviving sibling or a leave transition keeps the normal removal loop.
+  An individually removed component still disposes if a previous cleanup
+  moved its element to another parent. It leaves the element there.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

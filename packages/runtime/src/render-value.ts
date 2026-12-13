@@ -10,7 +10,7 @@ import { takeVerified } from './list-map';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
-import { disposeBeforeRemoving, nextStaying, removeNode, removeUnlessEnclosed } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeUnlessEnclosed } from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -178,6 +178,7 @@ function expandFused(text: Text, count: number, owner: RenderOwner): readonly Va
 }
 
 const noSlots: readonly ValueSlot[] = Object.freeze([]);
+const noRoots: readonly Node[] = Object.freeze([]);
 
 /** Dispose an expanded site; it writes nothing from now on. */
 export function disposeFused(fused: readonly ValueSlot[] | null): readonly ValueSlot[] {
@@ -215,7 +216,7 @@ function insertRanges(entries: readonly { row: Row }[], start: number, end: numb
   }
 }
 
-function removeRow(row: Row): void {
+function removeRow(row: Row, listEnd: Text): void {
   if (row.slot !== null) {
     row.slot.remove();
     return;
@@ -225,11 +226,11 @@ function removeRow(row: Row): void {
   row.entry = null;
   row.value = undefined;
   const node = entry.nodes[0]!;
-  const parent = node.parentNode;
   disposeBeforeRemoving(entry.nodes, () => entry.dispose(), () => {
-    if (parent !== null) removeUnlessEnclosed(node, () => {
-      // A ref cleanup can take the element out of this list.
-      if (node.parentNode === parent) removeNode(parent, node);
+    removeUnlessEnclosed(node, () => {
+      // A cleanup on this row or an earlier sibling can move it elsewhere.
+      const parent = listEnd.parentNode;
+      if (parent !== null && node.parentNode === parent) removeNode(parent, node);
     });
   });
 }
@@ -424,7 +425,9 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         }
       }
     };
-    const roots = range();
+    // Only the transition runtime needs a snapshot before disposal. Cleanup
+    // can change the contents, so the removal itself always uses live bounds.
+    const roots = leaveInUse() ? range() : noRoots;
     // Nested regions may replace their roots. Remove the live range between anchors rather than
     // relying on the nodes returned by the original mount. Inside a node an enclosing region
     // removes whole, the range leaves with it, unless a cleanup or that region's removal moves it
@@ -432,6 +435,15 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const opening = openingAnchor;
     openingAnchor = null;
     const remove = opening === null ? undefined : () => removeUnlessEnclosed(text, () => {
+      // All row cleanups have run. Check both ends again in case one added
+      // a sibling or enabled a transition. Keep the site's closing text node.
+      if (retiredRows !== null && retiredRows.length > 1 && !leaveInUse()) {
+        const parent = text.parentElement;
+        if (parent !== null && parent.firstChild === opening && parent.lastChild === text) {
+          parent.replaceChildren(text);
+          return;
+        }
+      }
       let node = opening.nextSibling;
       while (node !== null && node !== text) {
         const next = node.nextSibling;
@@ -504,7 +516,9 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${rowsMade++}` };
         return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor, entry: null, value: undefined };
       },
-      remove: removeRow,
+      remove(row) {
+        removeRow(row, text);
+      },
     };
     const index = rowIndex ??= createRetainedListIndex<Row>();
     const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);
@@ -539,7 +553,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
           row.value = value;
           continue;
         }
-        removeRow(row);
+        removeRow(row, text);
         if (writing !== revision) return;
       }
       if (boundary <= i) {

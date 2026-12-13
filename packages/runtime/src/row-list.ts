@@ -252,7 +252,8 @@ export function createRowList(
       return;
     }
     // A disposal can move nodes: `takeOut` checks again.
-    disposeBeforeRemoving(removed.map((row) => row.entry.node), () => {
+    const roots = leaveInUse() ? removed.map((row) => row.entry.node) : [];
+    disposeBeforeRemoving(roots, () => {
       for (const row of removed) row.entry.dispose?.call(row.entry);
     }, () => takeOut(removed, remaining));
   }
