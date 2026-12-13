@@ -709,6 +709,75 @@ function worthSharing(expression: Expression, authored: Node): boolean {
   return nodes >= SHARED_EXPRESSION_NODES;
 }
 
+/**
+ * A server program's row as its values (`wiki5/design.md`, item 3): the writes a stateless stored
+ * JSX value makes, into a view the server fills again for each row it prints
+ * (`runtime/src/view-region.ts`, `server/src/view.ts`), instead of a mounted instance per row.
+ * They are the mount's own writes (`writeValue`), in its order, the last of duplicate attributes
+ * only, each text written as text, as a slot writes a value that is not an object.
+ *
+ * Null when a site needs more than its value: a listener, a ref, a conditional, a fused or spread
+ * text, a route region, a form action, `leave`. `values` are the sites the region checks before
+ * it prints: each must hold a primitive, so a setter run at print time runs no code of the
+ * program's, and an object (a stored JSX value, a list, a page) mounts the row as before.
+ */
+export function emitPrintedFill(
+  sites: readonly Site[],
+  hole: (index: number) => ViewHole | null,
+  names: Names,
+  runtime: string,
+): PrintedFill | null {
+  const lastSiteByKey = new Map<string, Site>();
+  for (const site of sites) lastSiteByKey.set(siteKey(site), site);
+
+  const values = names.fresh('_values');
+  const view = names.fresh('_view');
+  const checked: number[] = [];
+  const body: Statement[] = [];
+  const records = new Map<number, string>();
+  for (const [index, site] of sites.entries()) {
+    if (site.kind === 'key') continue;
+    if (!printable(site)) return null;
+    if (lastSiteByKey.get(siteKey(site)) !== site) continue;
+    const place = hole(site.node);
+    if (place === null) return null;
+    const at = { view, k: place.k };
+    const value = names.fresh('_value');
+    body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
+    let node = view;
+    if (site.kind !== 'text') {
+      node = records.get(place.k) ?? names.fresh('_record');
+      if (!records.has(place.k)) {
+        records.set(place.k, node);
+        body.push(statement('const $$node = $$view.e($$k);', { node, view, k: numberLiteral(place.k) }));
+      }
+    }
+    body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, at));
+    checked.push(index);
+  }
+  return { checked, values, view, body };
+}
+
+export interface PrintedFill {
+  /** The sites, by index in the program's values, that must hold a primitive. */
+  readonly checked: readonly number[];
+  /** The fill's parameters: the row's values and the view it writes. */
+  readonly values: string;
+  readonly view: string;
+  readonly body: Statement[];
+}
+
+/** Whether a site's write needs nothing but its value (`emitPrintedFill`). */
+function printable(site: Site): boolean {
+  if (site.kind === 'text') {
+    return site.parts === undefined && site.spread !== true && site.listStrategy !== 'rows'
+      && site.routeRegion !== true;
+  }
+  if (site.kind === 'attribute') return site.name !== 'action';
+  if (site.kind === 'property') return site.name !== 'leave';
+  return false;
+}
+
 function writeValue(
   site: Site,
   value: string,

@@ -66,6 +66,32 @@ describe('a server view', () => {
     expect(code).not.toMatch(/_view\.a\(/);
   });
 
+  it("prints a stateless stored value from its values, with the mount's writes", () => {
+    // `emitPrintedFill`: the checked sites skip the key; a record is written by its setter, a text
+    // as text.
+    const code = server(`export function App({ id, label, on }) {
+      const item = <li key={id} class={on ? 'on' : ''} title={label}>{label}</li>;
+      return <ul>{item}</ul>;
+    }`);
+    expect(code).toMatch(/print: \{ template: _template\d*, values: \[1, 2, 3\], fill\(/);
+    expect(code).toMatch(/_MD\.setClassAttribute\(_record\d*, _value\d+\);/);
+    expect(code).toMatch(/_MD\.setAttributeValue\(_record\d*, "title", _value\d+\);/);
+    expect(code).toMatch(/_view\d+\.t\(\d+, _MD\.textValue\(_value\d+\)\);\s+\} \} \};/);
+    // The browser's build has no such field.
+    expect(compile(`export function App({ label }) { const item = <li>{label}</li>; return <ul>{item}</ul>; }`)).not.toContain('print:');
+  });
+
+  it('mounts a stored value that needs more than its values: a listener, a ref', () => {
+    for (const item of [
+      '<li onClick={() => label}>{label}</li>',
+      '<li ref={(node) => node}>{label}</li>',
+    ]) {
+      const code = server(`export function App({ label }) { const item = ${item}; return <ul>{item}</ul>; }`);
+      expect(code).toContain('_renderProgram');
+      expect(code).not.toContain('print:');
+    }
+  });
+
   it('returns an empty view for a component that renders nothing', () => {
     // The browser returns an empty fragment, one numbered creation; the view takes its number and
     // prints nothing, so the server makes no string node for it.

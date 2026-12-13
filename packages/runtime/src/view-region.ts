@@ -33,6 +33,22 @@ import {
 } from './render-value';
 import { textValue } from './setters';
 
+/**
+ * Whether a stored JSX value prints from its values: its program can (`PrintedProgram`), and each
+ * site it writes holds a primitive, as a slot writes one as text. An object, such as a stored JSX
+ * value, a list or a page, needs a region, so the row mounts.
+ */
+function printsFromValues(captured: CapturedRender): boolean {
+  const print = captured.program.print;
+  if (print === undefined) return false;
+  const values = captured.values;
+  for (const index of print.values) {
+    const value = values[index];
+    if (value !== null && (typeof value === 'object' || typeof value === 'function')) return false;
+  }
+  return true;
+}
+
 export class ViewRegion implements ValueSlot {
   /** The end anchor's text: what the region shows while it holds text, `''` otherwise. */
   text: string;
@@ -44,6 +60,14 @@ export class ViewRegion implements ValueSlot {
   rows: ViewRegion[] | null = null;
   /** As a row: its identity among its list's rows (`rowIdentity`). */
   identity = '';
+
+  /**
+   * A stateless program's row, kept as its values (`PrintedProgram`): the server's view fills a view
+   * with them when it prints the region (`server/src/view.ts`), under `printedId`, the number the
+   * mount's clone would take.
+   */
+  printed: CapturedRender | null = null;
+  printedId: string | undefined;
 
   private program: RenderProgram | null = null;
   private key: unknown;
@@ -87,6 +111,11 @@ export class ViewRegion implements ValueSlot {
   /** What a stored JSX value or a page shows now. */
   get nodes(): readonly Node[] | null {
     return this.shown;
+  }
+
+  /** The namespace a printed row's view is filled in, as its mount would clone it. */
+  get namespace(): 'html' | 'svg' {
+    return this.owner.namespace ?? 'html';
   }
 
   first(): Node {
@@ -144,13 +173,30 @@ export class ViewRegion implements ValueSlot {
   private writeProgram(captured: CapturedRender): void {
     // The same JSX expression evaluated again changes its captures, not its identity; a new key
     // is a new identity, so it mounts again.
-    if (this.program === captured.program && Object.is(this.key, captured.key) && this.entry !== null) {
+    const same = this.program === captured.program && Object.is(this.key, captured.key);
+    if (same && this.entry !== null) {
       this.entry.update(captured.values);
+      return;
+    }
+    const prints = printsFromValues(captured);
+    if (same && prints && this.printed !== null) {
+      this.printed = captured;
       return;
     }
 
     this.clear();
     this.open('aw:value');
+    if (prints) {
+      // The number the mount's clone takes first under `v` (`buildInScope`, `cloneView`), and the
+      // mark a clone leaves that the HTML carries numbers.
+      const scope = this.scope;
+      if (scope !== undefined) scope.creations.cloned = true;
+      this.printedId = scope === undefined ? undefined : `${scope.id}v:0`;
+      this.printed = captured;
+      this.program = captured.program;
+      this.key = captured.key;
+      return;
+    }
     const owner = this.owner;
     // Unnumbered (no markers), the mount needs no scope and no closure for one.
     const entry = this.scope === undefined
@@ -238,6 +284,7 @@ export class ViewRegion implements ValueSlot {
     this.page = null;
     this.rows = null;
     this.shown = null;
+    this.printed = null;
     this.label = null;
     this.program = null;
     this.key = undefined;

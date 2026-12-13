@@ -267,15 +267,24 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     695 renders/s marked (p50 1.22 ms), 861 plain (0.98 ms), against 91 and 94 for 0.1.3; Vue
     2,793, Svelte 2,584, Solid 2,464 (p50 about 0.32 ms). Its profile: the row list's region set
     up and disposed per render (`show`, `dispose`, `reconcile`), 12% in the collector.
+  - Stateless rows as values (design item 3, decisions 2026-12-13): a stored value whose sites a
+    primitive can fill is kept as its values and printed through one shared view per template.
+    With the interpreter's plain-tag paths, the table on this machine went from 1.27 to 0.87 ms
+    marked and from 1.03 to 0.71 plain (p50). The views gate renders every case printed and
+    mounted and requires the same bytes. What is left (print path profile): encoding 21%,
+    printing 35% (the fill and its records 9%, the interpreter 8–9%), building 22% (reconciling
+    the keys 8%, a region per row). The interpreter prints a row in about 176 ns, a hand writer
+    in 80–100 ns. Commit `8040b9aa` holds the review fixes above; its message repeats the one
+    before it by mistake.
 
 ## Known, for later slices
 
 - Event-only elements get records; a record only for elements whose HTML a site changes.
-- The compiled writers (design item 2) and stateless rows as values (item 3) are the steps left
-  for the bench target; see where the table's time goes, above.
+- Printed rows exclude events, refs and conditionals, and a list compiled as a row list
+  (`viewRowList`, `.map` over state) still mounts each row.
 
 ## Next
 
-The plan's slices are done. The user tests the branch on a real app and times the table on the
-VM (`bun run bench:ssr:throughput`, after building the packages). The bench target (0.5 ms) needs
-design items 2 and 3: compiled writers for views, and stateless rows as values.
+The user times the table on the VM (`bun run bench:ssr:throughput`, after building the
+packages). Left for the bench target (0.5 ms): compiled writers for printed rows (design item 2,
+about 0.2 ms), a list of values with no region per row, and printing compiled row lists.

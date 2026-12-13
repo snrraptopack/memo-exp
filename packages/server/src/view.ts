@@ -53,6 +53,8 @@ interface OpenOp {
   /** Its own index among the segments, and its matching `CLOSE`'s. */
   readonly at: number;
   close: number;
+  /** Not an option, a select, or a raw text element: a record changes only its start tag. */
+  readonly plain: boolean;
 }
 interface CloseOp {
   readonly op: typeof CLOSE;
@@ -60,9 +62,27 @@ interface CloseOp {
   readonly info: TagInfo;
   /** Whether the template gives the element children (a void one without them has no end tag). */
   readonly children: boolean;
+  /** Its end tag when its record appended nothing: none for a void element without children. */
+  readonly end: string;
 }
 
 type Segment = string | RootOp | TextOp | CommentOp | OpenOp | CloseOp;
+
+const NO_INFO: TagInfo = Object.freeze({ tag: '', isVoid: false });
+
+/** Every field any op has, in one order (`shaped`). */
+const OP_FIELDS = {
+  op: ROOT, k: -1, suffix: null, info: NO_INFO, open: '', value: null, statics: [] as readonly string[],
+  at: -1, close: -1, plain: false, children: false, end: '',
+};
+
+/**
+ * An op with every field of every op, in one order, so the writer's reads of `op` and `k` meet one
+ * shape: ops of four shapes made those reads a large part of printing a row.
+ */
+function shaped<T extends Exclude<Segment, string>>(fields: T): T {
+  return { ...OP_FIELDS, ...fields };
+}
 
 /** What `e(k)` and `n(k)` need to know about a hole. */
 interface Hole {
@@ -140,14 +160,14 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
 
     if (node === null || node === '') {
       holes.push({ tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
-      push({ op: node === null ? COMMENT : TEXT, k, suffix });
+      push(node === null ? shaped<CommentOp>({ op: COMMENT, k, suffix }) : shaped<TextOp>({ op: TEXT, k, suffix }));
       return;
     }
 
     if (typeof node === 'string') {
       // A constant text is a node too: it keeps its hole number, though nothing writes it.
       holes.push({ tag: '', namespace: '', statics: NO_STATICS, parentNamespace, parentTag, suffix });
-      if (suffix !== null) push({ op: ROOT, suffix });
+      if (suffix !== null) push(shaped<RootOp>({ op: ROOT, suffix }));
       push(escapeHtml(node));
       return;
     }
@@ -157,7 +177,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     const elementNamespace = elementSpace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE;
     const statics = node[1] === 0 ? NO_STATICS : node[1];
     holes.push({ tag, namespace: elementNamespace, statics, parentNamespace, parentTag, suffix });
-    if (suffix !== null) push({ op: ROOT, suffix: suffix + madeWrapperMark(tag) });
+    if (suffix !== null) push(shaped<RootOp>({ op: ROOT, suffix: suffix + madeWrapperMark(tag) }));
 
     const element = staticElement(tag, elementNamespace, statics);
     const info = element.tag;
@@ -167,7 +187,10 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
 
     let open: OpenOp | null = null;
     if (viaOps) {
-      open = { op: OPEN, k, info, open: element.openTag(false), value: element.getAttribute('value'), statics, at: segments.length, close: -1 };
+      open = shaped<OpenOp>({
+        op: OPEN, k, info, open: element.openTag(false), value: element.getAttribute('value'), statics,
+        at: segments.length, close: -1, plain: !needsOps(info.tag),
+      });
       push(open);
     } else {
       push(element.openTag(false));
@@ -179,7 +202,7 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
 
     if (open !== null) {
       open.close = segments.length;
-      push({ op: CLOSE, k, info, children: childCount > 0 });
+      push(shaped<CloseOp>({ op: CLOSE, k, info, children: childCount > 0, end: info.isVoid && childCount === 0 ? '' : `</${info.tag}>` }));
     } else if (!(info.isVoid && childCount === 0)) {
       push(`</${info.tag}>`);
     }
@@ -218,11 +241,69 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   if (nodes !== null) {
     for (const node of nodes) out += (node as unknown as ServerNode).toString(markers, initial);
   }
+  if (region.printed !== null) out += printedView(region).toString(markers, initial);
   const rows = region.rows;
   if (rows !== null) {
     for (const row of rows) out += regionContent(row, markers, initial) + endText(row.text, initial);
   }
   return out;
+}
+
+/** The view each template's rows kept as values are filled into to print, by namespace. */
+const printViews = new WeakMap<CompiledView, ViewNode>();
+
+/**
+ * A row kept as its values (`runtime/src/view-region.ts`, `printed`), as its mount would have left
+ * its view: the template's print view, emptied, numbered as the mount's clone, then given the
+ * mount's writes (`PrintedProgram.fill`). One view serves every row of a template, so what reads it
+ * reads it at once: a row holds only primitives, so filling it again gives the same view.
+ */
+function printedView(region: ViewRegion): ViewNode {
+  const captured = region.printed!;
+  const print = captured.program.print!;
+  const compiledView = compiled(print.template, region.namespace);
+  let view = printViews.get(compiledView);
+  if (view === undefined) {
+    view = new ViewNode(print.template, region.namespace, undefined, undefined);
+    printViews.set(compiledView, view);
+  }
+  view.refill(region.printedId, print.template.records);
+  print.fill(captured.values, view);
+  return view;
+}
+
+/**
+ * A printed row's root element as streaming walks it (`ViewNode.streamParts`): it fills the print
+ * view again each time it is written, since other rows share that view.
+ */
+class PrintedPart implements StreamNode {
+  readonly nodeType = 1;
+  readonly firstChild = null;
+  readonly nextSibling = null;
+
+  constructor(
+    private readonly region: ViewRegion,
+    private readonly root: number,
+    readonly creation: string,
+    readonly namespaceURI: string,
+  ) {}
+
+  streamParts(): StreamNode[] {
+    return [];
+  }
+
+  toString(markers: boolean, initialTexts = false): string {
+    return printedView(this.region).writeRoot(this.root, markers, initialTexts);
+  }
+
+  /** Its element, read later (`<head>`): from a view of its own, which no other row refills. */
+  elements(into: Element[]): void {
+    const captured = this.region.printed!;
+    const print = captured.program.print!;
+    const view = new ViewNode(print.template, this.region.namespace, this.region.printedId, undefined);
+    print.fill(captured.values, view);
+    into.push(view.rootElement(this.root));
+  }
 }
 
 /** A region's opening comments, written once rather than for each row. */
@@ -388,6 +469,7 @@ export class ViewPrepared implements ServerNode, StreamNode {
 /** The elements `node` puts at its level: itself, or what a view or a prepared region shows there. */
 function elementsOf(node: ServerNode, into: Element[]): void {
   if (node instanceof ViewNode) into.push(...node.elements());
+  else if (node instanceof PrintedPart) node.elements(into);
   else if (node instanceof ViewPrepared) node.elements(into);
   else if (node instanceof ViewElement) into.push(node as unknown as Element);
 }
@@ -403,6 +485,7 @@ function regionText(region: ViewRegion): string {
   let text = '';
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) text += node.textContent ?? '';
+  if (region.printed !== null) text += printedView(region).textContent;
   const rows = region.rows;
   if (rows !== null) for (const row of rows) text += regionText(row);
   return text + region.text;
@@ -412,6 +495,7 @@ function regionText(region: ViewRegion): string {
 function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) into.push(node as unknown as StreamNode);
+  if (region.printed !== null) printedView(region).printedParts(region, into);
   const rows = region.rows;
   if (rows !== null) for (const row of rows) regionParts(row, into);
   return into;
@@ -448,8 +532,8 @@ export class ViewNode implements ServerNode, ServerView {
   constructor(
     template: ViewTemplate,
     namespace: 'html' | 'svg',
-    /** This clone's creation number, when the render writes numbers. */
-    private readonly id: string | undefined,
+    /** This clone's creation number, when the render writes numbers; a print view's row's. */
+    private id: string | undefined,
     /** The numbering it was cloned under (`ServerView.c`). */
     readonly c: Creations | undefined,
   ) {
@@ -479,6 +563,34 @@ export class ViewNode implements ServerNode, ServerView {
       this.v[k] = record;
     }
     return record as Element;
+  }
+
+  /** Empties a print view for the next row (`printedView`), numbered as that row's mount's clone. */
+  refill(id: string | undefined, records: readonly number[]): void {
+    this.id = id;
+    // Every fill writes the same texts, so only the records, which start from the template's
+    // attributes, are made again.
+    for (let index = 0; index < records.length; index++) this.v[records[index]!] = undefined;
+  }
+
+  /** Root `index`'s HTML, numbered as the whole view's is. */
+  writeRoot(index: number, markers: boolean, initial: boolean): string {
+    const root = this.view.roots[index]!;
+    return this.writeExtent(markers, initial, root.from, root.to);
+  }
+
+  /** A printed row's root elements, as streaming walks a mounted view's (`streamParts`). */
+  printedParts(region: ViewRegion, into: StreamNode[]): void {
+    const id = this.id;
+    if (id === undefined) return;
+    this.view.roots.forEach((root, index) => {
+      if (root.element) into.push(new PrintedPart(region, index, id + root.suffix, this.view.holes[root.k]!.namespace));
+    });
+  }
+
+  /** Root `index` read as an element (`elements`). */
+  rootElement(index: number): Element {
+    return this.rootTag(this.view.roots[index]!) as unknown as Element;
   }
 
   get textContent(): string {
@@ -598,7 +710,13 @@ export class ViewNode implements ServerNode, ServerView {
         case COMMENT:
           out += this.comment(segment, markers, initial, id);
           break;
-        case OPEN:
+        case OPEN: {
+          // Most records only change the start tag: written here, without the checks `open` makes.
+          const record = this.v[segment.k] as ViewElement | undefined;
+          if (segment.plain && record !== undefined && record.innerHTML === undefined && !record.childrenReplaced) {
+            out += record.openTag(markers);
+            break;
+          }
           out += this.open(segment, markers, initial, id);
           // An element whose record replaced its children, a raw text element, or a select choosing
           // its option was written with its children.
@@ -607,9 +725,14 @@ export class ViewNode implements ServerNode, ServerView {
             index = segment.close - 1;
           }
           break;
-        case CLOSE:
-          out += this.close(segment, markers, initial);
+        }
+        case CLOSE: {
+          // A record that appended nothing ends as its template does.
+          const record = this.v[segment.k] as ViewElement | undefined;
+          if (record === undefined || (record.firstChild === null && !record.childrenReplaced)) out += segment.end;
+          else out += this.close(segment, markers, initial);
           break;
+        }
       }
     }
     return out;

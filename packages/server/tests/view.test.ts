@@ -287,6 +287,89 @@ describe('server views', () => {
     expect(run(true)).toBe('<!--[0.0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>C</li><!--aw:value--><!--[1r0v:0--><li>A</li></ul><!--[0.1-->done');
   });
 
+  // A stateless row is kept as its values (`PrintedProgram`) and printed into one view per template;
+  // it prints what its mount prints, through a settlement, and a row whose value is an object mounts.
+  it('write rows printed from their values as their mounts write them', () => {
+    const outer: TemplateNode[] = [['ul', 0, '']];
+    const row = createViewTemplate([['li', 0, '']], [0]);
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[1]);
+      made.t(1, String(values[2]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const printed: RenderProgram = {
+      ...mounted,
+      print: { template: row, values: [1, 2], fill: (values, made) => writes(values, made) },
+    };
+    const run = (program: RenderProgram, markers: boolean) => render(markers, () => {
+      const rows = (labels: readonly unknown[]) => labels.map((label, index) =>
+        createKeyedRenderValue(program, [index, index === 0 ? 'first' : '', label], 0));
+      const made = view(outer);
+      const first = rows(['a', 'b<c']);
+      const list = viewSlot(null, made, 1, first, owner, true)!;
+      list.write(first);
+      // A settlement: a row's label changes, and one becomes a stored value, which mounts.
+      list.write(rows(['a2', createKeyedRenderValue(mounted, [9, '', 'inner'], 0), 'c']));
+      return made as unknown as ServerNode;
+    });
+    for (const markers of [false, true]) expect(run(printed, markers)).toBe(run(mounted, markers));
+    expect(run(printed, true)).toBe('<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li class="first">a2</li>'
+      + '<!--aw:value--><!--[1r1v:0--><li>[object Object]</li><!--aw:value--><!--[1r2v:0--><li>c</li></ul>');
+  });
+
+  it('give streaming a printed row as a region of its own', () => {
+    const ids = new WeakMap<object, string>();
+    const creations = serverCreations(ids);
+    const runtime = createApplicationRuntime('view-stream-printed', {
+      mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations,
+    });
+    const row = createViewTemplate([['li', 0, '']]);
+    const program: RenderProgram = {
+      mount() { throw new Error('a printed row does not mount'); },
+      print: { template: row, values: [1], fill: (values, made) => made.t(1, String(values[1])) },
+    };
+    const changes = runWithApplicationRuntime(runtime, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      const rows = (labels: readonly string[]) => labels.map((label, index) => createKeyedRenderValue(program, [index, label], 0));
+      list.write(rows(['a', 'b']));
+      const tracker = new RegionTracker(
+        made as unknown as StreamNode,
+        (node) => writeCreations(ids, () => node.toString(true, false)),
+        (node) => ids.get(node),
+      );
+      list.write(rows(['a', 'settled']));
+      return tracker.changes();
+    });
+    expect(changes).toEqual([{ id: '[1r1v:0', html: '<!--[1r1v:0--><li>settled</li>' }]);
+  });
+
+  it("give `<head>` a printed row's elements, each from its own values", () => {
+    // `<head>` reads a view's elements after it is built (`runtime/src/head.ts`); rows share one
+    // print view, so each element is read from a view of its own.
+    const meta = createViewTemplate([['meta', ['name', 'x']]], [0]);
+    const program: RenderProgram = {
+      mount() { throw new Error('a printed row does not mount'); },
+      print: { template: meta, values: [1], fill: (values, made) => setAttributeValue(made.e(0), 'content', values[1]) },
+    };
+    const contents = runWithApplicationRuntime(createApplicationRuntime('view-head-printed', {
+      mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations: serverCreations(new WeakMap()),
+    }), () => {
+      const made = view(['']);
+      const list = viewSlot(null, made, 0, [], { id: 'head', entity: undefined, batch: null }, true)!;
+      list.write(['a', 'b'].map((content, index) => createKeyedRenderValue(program, [index, content], 0)));
+      return made.elements().map((element) => element.getAttribute('content'));
+    });
+    expect(contents).toEqual(['a', 'b']);
+  });
+
   // A fused text holding an object is a region per part (`ViewFused`): what the browser's slots
   // leave at the site's text and at the texts it creates for the parts after it.
   it('write fused text with an object as the browser expands it, in an element and at a root', () => {

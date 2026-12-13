@@ -541,6 +541,16 @@ Octane's compiled app from 11.6 KB to 10.8 KB minified.
 Unclaimed JSX becomes a captured program after component templates
 are planned; the authored AST and lexical capture expressions remain unchanged.
 
+In a server build a program whose sites a primitive can fill also carries
+`print: { template, values, fill(values, view) }` (`emitPrintedFill`, `sites.ts`):
+the indices of the values that must be primitives, and the mount's writes into a
+view, emitted by the same `writeValue`. Text, attributes, classes, styles and
+properties qualify, except `action` and `leave`; an event, a ref, a conditional
+or a nested region does not, and the program has no `print`. A server region
+keeps such a row's values and prints it from one shared view
+(`wiki5/decisions.md`, 2026-12-13). `views.test.ts` renders each case with
+`print` removed too and requires the same HTML.
+
 The current emitters keep each operation on its own line and use named helpers
 for site inputs, guarded statements, render entries and program declarations.
 Comments describe ownership and evaluation-order constraints at their boundaries.

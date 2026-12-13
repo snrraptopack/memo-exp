@@ -3,10 +3,10 @@ import { b, type Expression, type Node, type Statement } from 'yuku';
 import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
-import { expression, statement } from './quote';
+import { expression, numberLiteral, statement } from './quote';
 import type { SiteNotes } from './site-notes';
 import { emitNodes } from './template';
-import { emitSites } from './sites';
+import { emitPrintedFill, emitSites, type PrintedFill } from './sites';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
@@ -63,6 +63,12 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
     b.ReturnStatement({ argument: entry }),
   ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
   const declaration = programDeclaration(program, values, owner, mountBody);
+  // A server program prints a stateless row from its values (`emitPrintedFill`). Source values
+  // make every text a region (`viewRegion`), which the fill does not write.
+  const printed = names.server && !sourceValues && slots.template !== undefined
+    ? emitPrintedFill(plan.sites, slots.hole, names, runtime)
+    : null;
+  if (printed !== null) addPrint(declaration, slots.template!, printed);
 
   // Captures stay at the authored expression, outside the hoisted program.
   // Moving them into mount would change lexical access and evaluation order.
@@ -124,6 +130,30 @@ function renderEntry(
     property.value.body!.body = [...(property.key.name === 'update' ? update : dispose)];
   }
   return entry;
+}
+
+/**
+ * `print: { template, values, fill(values, view) {} }` on a server program's object: the view
+ * template, the sites that must hold primitives, and the writes (`runtime/src/render-value.ts`,
+ * `PrintedProgram`). The region fills it in its own namespace: a template that does not take the
+ * slot's has no element whose namespace the slot decides, so either compiles the same.
+ */
+function addPrint(declaration: Statement, template: string, printed: PrintedFill): void {
+  if (declaration.type !== 'VariableDeclaration') return;
+  const object = declaration.declarations[0]!.init;
+  if (object?.type !== 'ObjectExpression') return;
+  const holder = statement('const _ = { print: { template: $$template, values: $$checked, fill($$values, $$view) {} } };', {
+    template,
+    checked: b.ArrayExpression({ elements: printed.checked.map((index) => numberLiteral(index)) }),
+    values: printed.values,
+    view: printed.view,
+  });
+  if (holder.type !== 'VariableDeclaration') return;
+  const print = (holder.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties[0]!;
+  if (print.type !== 'Property' || print.value.type !== 'ObjectExpression') return;
+  const fill = print.value.properties[2]!;
+  if (fill.type === 'Property' && fill.value.type === 'FunctionExpression') fill.value.body!.body = printed.body;
+  object.properties.push(print);
 }
 
 function programDeclaration(program: string, values: string, owner: string, body: Statement[]): Statement {

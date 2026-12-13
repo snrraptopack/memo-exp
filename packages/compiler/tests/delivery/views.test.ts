@@ -4,7 +4,8 @@
  * 'server'`) twice, with markers and without, and the plain HTML must be the marked HTML without its
  * comments: numbers and region markers are comments a browser adopting the page reads, and nothing
  * else may differ. The delivered cases check that a browser adopts the marked HTML
- * (`harness/compilers.ts`). Until 2026-12-12 this gate compared with the browser's build rendered
+ * (`harness/compilers.ts`). A third render, marked, mounts every stateless row its build prints
+ * from its values (`PrintedProgram`), and must print the same. Until 2026-12-12 this gate compared with the browser's build rendered
  * on the string document, which went with slice 7 (`wiki5/plan.md`).
  *
  * It takes minutes, so it runs with the cases on GitHub Actions (`compiler.yml`). `CASES=core,refs`
@@ -60,11 +61,15 @@ function outcome(render: () => string): string {
   }
 }
 
+/** A program that prints its rows from their values (`print: {`, `core/emit/render-value.ts`). */
+const PRINTS = /\bprint: \{ template:/g;
+
 /**
- * Compiles the case's server build and renders it with and without markers. Each render loads its
- * own copy of the modules, so neither sees what the other's module state kept.
+ * Compiles the case's server build and renders it with and without markers, and with markers again
+ * with every stateless row mounted rather than printed from its values (`PrintedProgram`). Each
+ * render loads its own copy of the modules, so none sees what another's module state kept.
  */
-async function serverHtml(at: string, testCase: Case): Promise<{ marked: string; plain: string }> {
+async function serverHtml(at: string, testCase: Case): Promise<{ marked: string; plain: string; mounted: string }> {
   const sources = { ...testCase.modules, './App.tsx': testCase.source };
   const compiled = compileModules(sources, {
     runtimePath: '@auwla/runtime',
@@ -72,11 +77,12 @@ async function serverHtml(at: string, testCase: Case): Promise<{ marked: string;
     entries: ['./App.tsx'],
     resolveImport: installedResolver(Object.keys(sources)),
   });
+  const mounting = Object.fromEntries(Object.entries(compiled).map(([name, code]) => [name, code.replace(PRINTS, 'unprinted: { template:')]));
   const request = testCase.url === undefined ? {} : { url: new URL(testCase.url, 'http://localhost').href };
   const html: string[] = [];
-  for (const markers of [true, false]) {
-    const directory = join(output, at, markers ? 'marked' : 'plain');
-    for (const [name, code] of Object.entries({ ...sources, ...compiled })) {
+  for (const [label, markers, build] of [['marked', true, compiled], ['plain', false, compiled], ['mounted', true, mounting]] as const) {
+    const directory = join(output, at, label);
+    for (const [name, code] of Object.entries({ ...sources, ...build })) {
       const file = join(directory, name);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, code);
@@ -86,7 +92,7 @@ async function serverHtml(at: string, testCase: Case): Promise<{ marked: string;
     // On the server a case's `defer` never answers, as in the delivered mode (`compilers.ts`).
     html.push(outcome(() => asServer(() => renderToString(module.App, { markers, fetch: neverAnswers, ...request }))));
   }
-  return { marked: html[0]!, plain: html[1]! };
+  return { marked: html[0]!, plain: html[1]!, mounted: html[2]! };
 }
 
 const run = Date.now().toString(36);
@@ -100,8 +106,10 @@ collected.forEach(({ file, name, testCase }, index) => {
     // (`features/stale`). So the timers are fake, and cleared after the case.
     jest.useFakeTimers();
     try {
-      const { marked, plain } = await serverHtml(`${run}/${index}`, testCase);
+      const { marked, plain, mounted } = await serverHtml(`${run}/${index}`, testCase);
       expect(plain).toBe(marked.replace(COMMENTS, ''));
+      // A row printed from its values is what its mount prints, numbers and all.
+      expect(marked).toBe(mounted);
     } finally {
       jest.clearAllTimers();
       jest.useRealTimers();

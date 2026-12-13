@@ -44,6 +44,8 @@ export interface NodesEmit {
    * number, for a site that writes the hole without a node (`sites.ts`). `null` in a browser's.
    */
   hole(index: number): ViewHole | null;
+  /** In a server program, the view template's module-level name (`createViewTemplate`). */
+  readonly template?: string;
 }
 
 /** A template node's place in a server view (`runtime/src/view.ts`). */
@@ -233,6 +235,7 @@ function emitViewNodes(template: Template, sites: readonly Site[], texts: Readon
     follows: (previous, next) => follows(template, previous, next),
     navigation,
     hole: (index) => ({ view, k: holes.get(index)! }),
+    template: cache,
   };
 }
 

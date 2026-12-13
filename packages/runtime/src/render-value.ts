@@ -1,5 +1,6 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
 import type { Entity } from './kernel';
+import type { ServerView, ViewTemplate } from './view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
@@ -25,6 +26,20 @@ export interface RenderEntry {
 }
 export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
+  /** A server program's row as its values, when its sites allow (`PrintedProgram`). */
+  readonly print?: PrintedProgram;
+}
+
+/**
+ * A stateless server program printed from its values (`wiki5/design.md`, item 3): its view template,
+ * the sites that must hold primitives, and the mount's writes into a view (`compiler`,
+ * `emitPrintedFill`). A server's region keeps the values and fills a view with them when it prints
+ * (`view-region.ts`), so the row is no instance: no slots, no closures, nothing to dispose.
+ */
+export interface PrintedProgram {
+  readonly template: ViewTemplate;
+  readonly values: readonly number[];
+  fill(values: readonly unknown[], view: ServerView): void;
 }
 export interface CapturedRender {
   readonly program: RenderProgram;
