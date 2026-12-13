@@ -99,6 +99,7 @@ interface Hole {
 /** A root's extent: its segments `[from, to)` and its holes `[k, end)`. */
 interface RootExtent {
   readonly element: boolean;
+  /** What follows the view's number in the root's marker: `.i` of several roots, `^` (`madeWrapperMark`). */
   readonly suffix: string;
   readonly from: number;
   readonly to: number;
@@ -216,7 +217,10 @@ function compileView(template: ViewTemplate, namespace: 'html' | 'svg'): Compile
     visit(root, namespace, rootNamespace, '', suffix);
     // Every root starts with an op (its `ROOT`, or its hole's), so no constant text merges across
     // two roots and each root's segments are its own.
-    roots.push({ element: Array.isArray(root), suffix, from, to: segments.length, k, end: holes.length });
+    const element = Array.isArray(root);
+    // The creation a stream sends a region under is the number its marker prints, mark and all.
+    const creation = element ? suffix + madeWrapperMark(root[0]) : suffix;
+    roots.push({ element, suffix: creation, from, to: segments.length, k, end: holes.length });
   });
   return { segments, holes, roots };
 }

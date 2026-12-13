@@ -221,9 +221,12 @@ const CLIENT_STREAM = `(function(){var K=Symbol.for("auwla:stream");` +
   // and the element again, so a later chunk finds it too, inside an `<svg>` for an svg element
   // (`parsedInPlace`). A progressive page's regions are found in its own element, as a mounted
   // page finds them (`runtime/src/page-regions.ts`). Until 2026-12-12 marker ranges (`aw:g:`) were
-  // looked for too, which a server program never sends.
+  // looked for too, which a server program never sends. A row or column straight in a `<table>`
+  // follows its marker inside the `<tbody>` or `<colgroup>` the parser opened, which holds the rows
+  // after it too; one the program made has `^` in its number (`server/src/view.ts`).
   `function swap(scope,id,content){var walker=document.createTreeWalker(scope,128),node,open,first;` +
   `while(node=walker.nextNode())if(node.data===id){open=node.nextSibling;` +
+  `if(open&&id.slice(-1)!="^"&&open.localName in{tbody:1,colgroup:1})open=open.firstChild;` +
   `if(open&&open.nodeType===1){first=content.firstChild;if(first.nodeType===1)content=first;` +
   `node.remove();open.replaceWith.apply(open,content.childNodes)}return}}` +
   `function pages(state){state.sources.forEach(function(record){var value=record.snapshot.data,p=value&&value.progress;` +

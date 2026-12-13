@@ -131,6 +131,46 @@ it('replaces a numbered region with its template, marker and all, before the pro
   expect(document.querySelector('input')).toBe(input);
 });
 
+/**
+ * A region's `<template>` holding its marker and `tag` with `text`, built with the DOM: the test
+ * DOM drops table elements a `<template>`'s HTML holds, where a browser keeps them.
+ */
+function tableRegion(id: string, tags: readonly string[], text: string): void {
+  const template = document.createElement('template');
+  template.setAttribute('data-aw-region', id);
+  let parent: Node = template.content;
+  parent.appendChild(document.createComment(id));
+  for (const tag of tags) parent = parent.appendChild(document.createElement(tag));
+  parent.appendChild(document.createTextNode(text));
+  document.body.insertBefore(template, document.querySelector('script'));
+}
+
+it('replaces a first row straight in a table, not the `<tbody>` the parser put it in', () => {
+  // The parser keeps the marker in the `<table>` and opens a `<tbody>` for both rows, so the element
+  // after it is the wrapper: replacing that lost the static row (a review of `2a05c3dc`).
+  document.body.innerHTML = '<table><!--[0--><tr><td>Loading</td></tr><tr><td><input></td></tr></table><script></script>';
+  tableRegion('[0', ['tr', 'td'], 'Ready');
+  const input = document.querySelector('input')!;
+  expect(document.querySelector('table')!.firstChild!.nextSibling!.nodeName).toBe('TBODY');
+  patch(['[0']);
+
+  expect([...document.querySelectorAll('tr')].map((row) => row.textContent)).toEqual(['Ready', '']);
+  expect(document.querySelector('input')).toBe(input);
+  expect(document.querySelectorAll('tbody')).toHaveLength(1);
+  // The marker came back with the row, so a later chunk finds it again.
+  expect(document.querySelector('tr')?.previousSibling?.nodeValue).toBe('[0');
+});
+
+it('replaces a `<tbody>` the program made, whose marker carries `^`', () => {
+  document.body.innerHTML = '<table><!--[0^--><tbody><tr><td>Loading</td></tr></tbody></table><script></script>';
+  tableRegion('[0^', ['tbody', 'tr', 'td'], 'Ready');
+  patch(['[0^']);
+
+  expect(document.querySelectorAll('tbody')).toHaveLength(1);
+  expect(document.querySelector('tbody')?.textContent).toBe('Ready');
+  expect(document.querySelector('tbody')?.previousSibling?.nodeValue).toBe('[0^');
+});
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 it('sends a region in an svg inside an `<svg>`, so a template parses it as svg', () => {

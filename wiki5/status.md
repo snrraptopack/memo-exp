@@ -276,6 +276,17 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
     the keys 8%, a region per row). The interpreter prints a row in about 176 ns, a hand writer
     in 80–100 ns. Commit `8040b9aa` holds the review fixes above; its message repeats the one
     before it by mistake.
+  - The user's harness on `2a05c3dc` (Node 22, old and new side by side, two passes): 972–976
+    renders/s marked (p50 0.92 ms) against 820–875 for `fb3e5f2d`, 1,154–1,192 plain (0.79 ms)
+    against 1,029–1,061; about 13–15%, HTML byte-identical. Vue 2,620–3,148, Svelte 2,521–2,962,
+    Solid 2,855–2,872. In `render`: `show` gone, `reconcile` 13.4% with what it calls (from
+    `writeList`), printing a region's rows 15.2%, the view writer 13.7%, building `rows[]` and
+    `values[]` 7.7%, the escape 4.9%, one captured record per row 4.9%; GC 10%.
+  - A review of `2a05c3dc` (in Edge), two streaming fixes: a made `<tbody>` was streamed as `[N`
+    while its marker says `[N^`, so it stayed loading; a first row straight in a `<table>` follows
+    its marker inside the parser's `<tbody>`, and the patch replaced that wrapper, rows after it
+    included. Tests: `server/tests/serve.test.ts`, `server/tests/stream-regions.test.ts`,
+    `tests/streamed-table-regions-browser.test.ts` (Edge, both readers).
 
 ## Known, for later slices
 
@@ -286,5 +297,6 @@ Branch `ssr-renderer`, from `main` at `b1090740`.
 ## Next
 
 The user times the table on the VM (`bun run bench:ssr:throughput`, after building the
-packages). Left for the bench target (0.5 ms): compiled writers for printed rows (design item 2,
-about 0.2 ms), a list of values with no region per row, and printing compiled row lists.
+packages). Left for the bench target (0.5 ms), in order: a list of values with no region per
+row (the user's profile: reconciling, the row arrays and a region per row are the largest
+part left), compiled writers for printed rows (design item 2), and printing compiled row lists.

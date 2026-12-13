@@ -461,6 +461,35 @@ describe('serve', () => {
     expect(sent).toEqual(['<svg><!--[1r0v:0--><g><circle r="5"></circle></g></svg>']);
   });
 
+  it('streams a `<tbody>` the program made under the number its marker carries', async () => {
+    // The marker is `<!--[N^-->` (`madeWrapperMark`), so a region sent as `[N` matched none and the
+    // table stayed loading (a review of `2a05c3dc`).
+    const fixture = await compileFixture('serve-tbody-region-stream', `
+      import { $fetch, Group } from '@auwla/data';
+      function Spinner() {
+        return <tbody><tr><td>Loading</td></tr></tbody>;
+      }
+      export function App() {
+        const row = $fetch('/api/row');
+        return <table><Group pending={Spinner}><tbody><tr><td>{row.label}</td></tr></tbody></Group></table>;
+      }
+    `);
+    const app = serve({ define: createDefine() });
+    app.get('/api/row', async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return { label: 'Ready' };
+    });
+    app.ssr(fixture.serverModule.App, { mode: 'stream' });
+    internals(app).installDocumentTemplate('<!doctype html><body><div id="app"><!--ssr-outlet--></div></body>');
+
+    const html = await (await app.fetch(new Request('https://app.test/'))).text();
+    const markers = [...html.matchAll(/<!--(\[[^-]*)-->/g)].map((match) => match[1]!);
+    const sent = [...html.matchAll(/<template data-aw-region="([^"]*)">([\s\S]*?)<\/template>/g)].map((match) => [match[1]!, match[2]!]);
+    expect(sent).toEqual([['[1r0v:0^', '<!--[1r0v:0^--><tbody><tr><td>Ready</td></tr></tbody>']]);
+    // The shell holds the marker the region names.
+    expect(markers).toContain('[1r0v:0^');
+  });
+
   it('rejects duplicate SSR fallbacks and ambiguous scoped registrations', () => {
     const app = serve({ define: createDefine() });
     const component = vi.fn();

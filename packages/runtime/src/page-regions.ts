@@ -21,7 +21,13 @@ export function updatePageRegions(root: Element, previous: PageContent, next: Pa
   for (const region of progress.regions) {
     if (region.sequence <= before.sequence) continue;
     const marker = findMarker(root, region.id);
-    const element = marker?.nextSibling;
+    let element = marker?.nextSibling;
+    // A row or column straight in a `<table>` follows its marker inside the `<tbody>` or
+    // `<colgroup>` the parser opened, which holds the rows after it too; one the program made has
+    // `^` in its number (`server/src/view.ts`). As the stream's patch reads it (`swap`).
+    if (element != null && !region.id.endsWith('^') && /^(tbody|colgroup)$/.test((element as Element).localName)) {
+      element = element.firstChild;
+    }
     // A later parent record may have removed/replaced this descendant.
     if (element == null || element.nodeType !== 1) continue;
     // The region's HTML is its marker and its element again, so a later record finds it too. An
