@@ -174,6 +174,15 @@ The ordinary component mount, child id, prop receiver, tracked reads and
 unregistration still run. A cached native program or installed component hooks
 disable the shortcut. A key or component change disposes the old entry.
 
+With an explicit key first and no spreads, further keys, `__proto__` or
+`suspend`, `createKeyedComponent` receives the key separately. Children still
+evaluate after attributes. This builds the forwarded props once. The normal
+receiver compares whole props objects if the child can observe their identity.
+If both calls prove that only named fields are visible, the receiver's existing
+field comparisons and mutation checks suffice. Only simple destructuring of
+explicit own properties with no `arguments` access qualifies. Otherwise
+`sameProps` preserves the last equivalent object.
+
 A module-level component is defined with a key, `defineComponent(App, "./App.tsx#App")`
 (`core/emit/component-key.ts`, in core because the emitter and the hot feature both use it). The key is the root id `mount()` gives it, and what hot
 replacement matches a new definition by after an edit (`project.md`, "Hot replacement"). So it is

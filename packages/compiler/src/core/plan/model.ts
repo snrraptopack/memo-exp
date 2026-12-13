@@ -9,6 +9,9 @@ import type { FunctionNode } from '../resolve/functions';
 import type { GlobalAccess } from '../resolve/globals';
 import type { BindingNode } from '../graph';
 
+/** One stable root, optionally a leading key and a receiver reading only named fields. */
+export type ElementCallShape = 'element' | 'keyed' | 'fields';
+
 /** One node of a template, in post-order creation order. */
 export type TemplateNode =
   | {
@@ -485,8 +488,8 @@ export interface ModulePlan {
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
-  /** Calls whose component always returns one stable host element. */
-  readonly elementCalls?: ReadonlySet<Node>;
+  /** Calls with one stable host root. Some can pass key and props separately. */
+  readonly elementCalls?: ReadonlyMap<Node, ElementCallShape>;
   /**
    * Optional (`optimize/keyed-comparisons.ts`): `x === e` / `x !== e` where `x`
    * is a shared binding of this module, read first, and `e` has no explicit

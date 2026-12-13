@@ -1,6 +1,7 @@
 /** Build props in authored order, leaving nested JSX to the shared copy pass. */
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
+import type { ElementCallShape } from '../../core/plan/model';
 import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';
@@ -16,7 +17,7 @@ export function emitComponentCall(
   /** The tag names a component this compilation compiled, not an unknown value. */
   known = false,
   siteNotes?: SiteNotes,
-  singleElement = false,
+  shape?: ElementCallShape,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
@@ -87,11 +88,22 @@ export function emitComponentCall(
     }
   }
 
+  if (known && data === undefined && presentation === undefined && (shape === 'keyed' || shape === 'fields')) {
+    // The first attribute is the only key, with no spreads or other controls.
+    // Build the exact forwarded object once, in source order.
+    const key = properties[0]!;
+    if (is.Property(key)) {
+      return expression('$$runtime.createKeyedComponent($$tag, $$key, $$props, $$fields)', {
+        runtime, tag, key: key.value, props: b.ObjectExpression({ properties: properties.slice(1) }),
+        fields: expression(shape === 'fields' ? 'true' : 'false'),
+      });
+    }
+  }
   // The runtime extracts key after evaluating the object. This preserves key
   // expressions and spread getters in their native left-to-right order.
   const factory = known ? 'createCompiledValue' : 'createComponentValue';
   return expression(data === undefined
-    ? known && singleElement
+    ? known && shape !== undefined
       ? '$$runtime.createCompiledValue($$tag, $$props, void 0, $$presentation, true)'
       : `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
     : '$$data.createSourceComponentValue($$tag, $$props, void 0, $$presentation)', {

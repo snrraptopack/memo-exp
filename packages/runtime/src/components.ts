@@ -216,6 +216,15 @@ export function createCompiledValue(
     identity, singleElement && hooks === null && !nativePrograms.has(program));
 }
 
+/** A single-root compiled component with key first and no other controls.
+ * A fields-only receiver already compares each binding and checks in-place
+ * edits. It cannot observe the identity of the compiler's props literal. */
+export function createKeyedComponent(component: Function, key: unknown, props: unknown, fieldsOnly: boolean): object {
+  const program = componentProgram(component as Component);
+  const direct = hooks === null && !nativePrograms.has(program);
+  return createRenderValue(program, [props, undefined, undefined, direct && fieldsOnly], key, direct);
+}
+
 /** A component call, or a string tag, as a value a slot can show. */
 export function createComponentValue(callee: unknown, props: unknown, key?: unknown, presentation?: unknown): object {
   const identity = key === undefined ? asProps(props).key : key;
@@ -320,6 +329,7 @@ function componentProgram(
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       const cell = createPropsCell(values[0], values[1] as readonly unknown[] | undefined, values[2]);
+      let fieldsOnly = values.length > 3 && values[3] === true;
       const parent = owner.entity?.id ?? null;
       const nodes = nodesOf(hooks === null
         ? component(id, parent, cell, owner.namespace)
@@ -331,10 +341,12 @@ function componentProgram(
           // A JSX call builds a new props object each time; keep the one the
           // child holds while its fields are the same. A direct call's
           // arguments are authored values, compared by identity.
-          if (args === undefined && sameProps(cell.value, next[0])) {
+          const nextFields = next.length > 3 && next[3] === true;
+          if (!(fieldsOnly && nextFields) && args === undefined && sameProps(cell.value, next[0])) {
             cell.set(cell.value);
             return;
           }
+          fieldsOnly = nextFields;
           cell.set(next[0], args);
         },
         dispose() {

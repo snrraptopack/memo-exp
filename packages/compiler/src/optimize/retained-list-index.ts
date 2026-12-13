@@ -1,7 +1,10 @@
 /** Optimize private row lookup without making assumptions about authored calls. */
 import type { ModulePlan, Site } from '../core/plan';
+import type { ElementCallShape } from '../core/plan/model';
 import { is } from 'yuku/utils';
 import type { Node } from 'yuku';
+import { findAll } from '../core/syntax';
+import { destructuredProps, type ComponentCall } from '../features/components/plan';
 import { hasDynamicScope } from './closed-lists';
 import type { Optimization } from '.';
 
@@ -33,24 +36,49 @@ function indexedSites(sites: readonly Site[]): readonly Site[] {
 
 /** A row can use its element as both boundaries. Keep the component's
  * normal instance, subscriptions, child components and disposal. */
-function elementCalls(plan: ModulePlan): Set<Node> {
-  const result = new Set<Node>();
+function elementCalls(plan: ModulePlan) {
+  const result = new Map<Node, ElementCallShape>();
   const module = plan.module.module;
   if (plan.calls.length === 0 || plan.sourceFlow !== undefined || hasDynamicScope(module)) return result;
-  const declarations = new Set<Node>();
+  const declarations = new Map<Node, readonly string[] | null>();
   for (const [fn, component] of plan.components) {
     if (!is.FunctionDeclaration(fn) || !fn.id) continue;
     const { roots, nodes } = component.template;
-    if (roots.length === 1 && nodes[roots[0]!]!.kind === 'element') declarations.add(fn.id);
+    if (roots.length !== 1 || nodes[roots[0]!]!.kind !== 'element') continue;
+    const fields = fn.params.length === 1 ? destructuredProps(fn.params[0]!) : null;
+    // A whole props object, or arguments[0], makes its identity observable.
+    const onlyFields = fields !== null && !findAll(fn.body!, 'Identifier').some(node => node.name === 'arguments');
+    declarations.set(fn.id, onlyFields ? fields.map(field => field.key) : null);
   }
   for (const call of plan.calls) {
     const tag = call.openingElement.name;
     if (!is.JSXIdentifier(tag) || !plan.componentReferences.has(tag)) continue;
     const binding = module.bindingOf(tag);
-    if (!binding || binding.declarations.length !== 1 || !declarations.has(binding.declarations[0]!)) continue;
-    if (!binding.references.some(ref => ref.isWrite)) result.add(call);
+    if (!binding || binding.declarations.length !== 1 || binding.references.some(ref => ref.isWrite)) continue;
+    const fields = declarations.get(binding.declarations[0]!);
+    if (fields === undefined) continue;
+    result.set(call, callShape(call, fields));
   }
   return result;
+}
+
+/** Evaluate the key first only if the author did. For a named parameter
+ * insist on an own data property. A missing field can run an inherited
+ * getter that observes the whole props object as its receiver. */
+function callShape(call: ComponentCall, fields: readonly string[] | null): ElementCallShape {
+  const attributes = call.openingElement.attributes;
+  const first = attributes[0];
+  if (!first || !is.JSXAttribute(first) || !is.JSXIdentifier(first.name) || first.name.name !== 'key') {
+    return 'element';
+  }
+  const names = new Set<string>();
+  for (const attribute of attributes.slice(1)) {
+    if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name)) return 'element';
+    const name = attribute.name.name;
+    if (name === 'key' || name === 'suspend' || name === '__proto__') return 'element';
+    names.add(name);
+  }
+  return fields !== null && fields.every(name => names.has(name)) ? 'fields' : 'keyed';
 }
 
 export const retainedListIndex: Optimization = {

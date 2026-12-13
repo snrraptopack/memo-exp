@@ -244,7 +244,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
       plan.sourceFlow === undefined ? undefined : sourceFlow.policyOf(call),
       plan.sourceFlow === undefined ? undefined : data,
       fn !== null && declaredWithFunction(module, tag), notes,
-      options.hot !== true && plan.elementCalls?.has(call) === true);
+      options.hot === true ? undefined : plan.elementCalls?.get(call));
 
     replacements.set(call, sourceFlow.suspendValue(call, sourceFlow.elementValue(call, value)));
   }

@@ -168,6 +168,9 @@ For a known local function declaration with a single host root and no reassignme
 scope, data source policies and hot builds keep general boundaries. The optimized
 slot can mount the component directly as one row. An unproven sibling in the
 same array keeps its range. See [component keys](components.md#keys).
+The shape also records whether the first attribute can be passed directly as
+the key and whether the receiver sees only named fields. A missing field
+can invoke an inherited getter with the whole props object as its receiver.
 
 `packages/runtime/src/list-index.ts` retains the first row for each identity.
 Every reconciliation uses a fresh identity token to consume each old row at most

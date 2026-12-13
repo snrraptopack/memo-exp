@@ -37,6 +37,75 @@ async function mount(source: string, optimize: boolean) {
   return { host, click, module };
 }
 
+it('passes key first and only clean props to a component that reads its named fields', () => {
+  const source = (params: string, tag: string, body = 'return <li>{data.id}</li>;') => `
+    function Row(${params}) { ${body} }
+    export function App() {
+      const rows = [{id: 1}];
+      return <ul>{rows.map(item => item.id ? ${tag} : null)}</ul>;
+    }`;
+  const tag = '<Row key={item.id} data={item}/>';
+  const ordinary = source('{ data }', tag);
+  expect(compile(ordinary, true)).toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
+  expect(compile(ordinary, false)).not.toContain('createKeyedComponent(');
+  for (const other of [
+    '<Row data={item} key={item.id}/>', '<Row key={item.id} {...item}/>',
+    '<Row key={item.id} data={item} key={1}/>',
+  ]) expect(compile(source('{ data }', other), true)).not.toContain('createKeyedComponent(');
+  for (const other of [
+    source('props', tag, 'return <li>{props.data.id}</li>;'),
+    source('{ data }', tag, 'return <li>{arguments[0].data.id}</li>;'),
+    source('{ data = {} }', tag),
+    source('{ data, extra }', tag),
+  ]) expect(compile(other, true)).not.toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
+});
+
+it('keeps prop evaluation order and updates an edited field in the same keyed instance', async () => {
+  const source = `
+    export const log = [];
+    function read(name, value) { log.push(name); return value; }
+    function Row({ data }) { return <li>{data.name}</li>; }
+    export function App() {
+      const data = { name: 'before' };
+      let round = 0;
+      return <main><ul>{[<Row key={read('key', 1)} data={read('data', data)} round={round}/>]}</ul>
+        <button id="edit" onClick={() => { data.name = 'after'; round++; }}/>
+      </main>;
+    }`;
+  expect(compile(source, true)).toContain('createKeyedComponent(');
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  expect(first.textContent).toBe('before');
+  expect(module.log).toEqual(['key', 'data']);
+  click('edit');
+  expect(host.querySelector('li')).toBe(first);
+  expect(first.textContent).toBe('after');
+  expect(module.log).toEqual(['key', 'data', 'key', 'data']);
+});
+
+it('keeps a whole props object stable when key-first JSX is evaluated again', async () => {
+  const source = `
+    export let seen;
+    function Row(props) {
+      return <li onClick={() => seen = props}>{props.data}</li>;
+    }
+    export function App() {
+      let round = 0;
+      return <main><ul>{[<Row key={round % 2} data={1}/>]}</ul>
+        <button id="again" onClick={() => round += 2}/>
+      </main>;
+    }`;
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  first.click();
+  const initial = module.seen;
+  expect(initial).toEqual({ data: 1 });
+  click('again');
+  expect(host.querySelector('li')).toBe(first);
+  first.click();
+  expect(module.seen).toBe(initial);
+});
+
 it('uses one node per row through a keyed choice of single element components', async () => {
   const { host, click } = await mount(`
     function A({ data }) { return <li>{data.id}</li>; }

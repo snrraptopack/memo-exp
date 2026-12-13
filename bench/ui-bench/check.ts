@@ -101,7 +101,7 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
     assert.doesNotMatch(output['./main.ts']!, /observeMutation\(/);
     assert.match(output['./store.ts']!, /ownedTarget\(/);
   }
-  if (source === table) assert.match(output[app]!, /_Cell_row\(/);
+  if (source === table && optimize) assert.match(output[app]!, /_Cell_row\(/);
   const result = await build({
     entryPoints: ['./main.ts'], bundle: true, platform: 'browser', write: false,
     plugins: [{
@@ -175,14 +175,27 @@ function checkTable() {
   const before = cell.title;
   const observer = new MutationObserver(() => {});
   observer.observe(body, { childList: true });
-  window.update([{ id: 99, props: ['updated', 'b', 'c', 'd'] }, ...items.slice(0, 99)]);
+  const rotated = [{ id: 99, props: ['updated', 'b', 'c', 'd'] }, ...items.slice(0, 99)];
+  const keys = Object.keys;
+  let propScans = 0;
+  Object.keys = (object: object) => {
+    if (Object.hasOwn(object, 'item')) propScans++;
+    return keys(object);
+  };
+  window.update(rotated);
   const removed = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
-  observer.disconnect();
   cell.click();
   const same = body.rows[0] === last && last.cells[1] === cell;
   const count = body.querySelectorAll('td').length;
+  const retained = [...body.rows].filter((_, index) => index % 2 === 0);
+  window.update(rotated.filter((_, index) => index % 2 === 0));
+  Object.keys = keys;
+  const filtered = retained.every((row, index) => body.rows[index] === row) && body.rows.length === 50;
+  const filterRemoved = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
+  observer.disconnect();
   window.update([]);
-  return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length };
+  return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length,
+    propScans, filtered, filterRemoved };
 }
 
 function checkTree() {
@@ -241,15 +254,18 @@ try {
       await page.close();
     }
   }
-  const cells = await browser.newPage();
-  await cells.setContent('<div id="app"></div>');
-  await cells.addScriptTag({ content: await bundle(true, true, table) });
-  const tableResult = await cells.evaluate(checkTable);
-  console.log('Table', tableResult);
-  assert.deepEqual(tableResult, {
-    removed: 1, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
-  });
-  await cells.close();
+  for (const optimize of [false, true]) {
+    const cells = await browser.newPage();
+    await cells.setContent('<div id="app"></div>');
+    await cells.addScriptTag({ content: await bundle(true, optimize, table) });
+    const tableResult = await cells.evaluate(checkTable);
+    console.log(`Table optimize=${optimize}`, tableResult);
+    assert.deepEqual(tableResult, {
+      removed: optimize ? 1 : 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
+      propScans: optimize ? 0 : 300, filtered: true, filterRemoved: optimize ? 50 : 150,
+    });
+    await cells.close();
+  }
   const page = await browser.newPage();
   await page.setContent('<div id="app"></div>');
   await page.addScriptTag({ content: await bundle(true, true, tree) });

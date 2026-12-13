@@ -50,3 +50,15 @@ The tree now has 155 child elements and two list boundaries per parent.
 The table still has 500 cells. A component returning a conditional fragment
 retains its range. Tests cover mixed rows, failed mounts, duplicate keys,
 leave transitions and server adoption. The timing effect remains unmeasured.
+
+## Keyed component props
+
+Key-first JSX with known props can build one forwarded props object. A
+destructuring receiver with every field supplied as an own property can
+use its usual per-field checks directly. The browser check counts
+`Object.keys` calls on table row props when rotating 100 rows and then
+filtering to 50. The general build made 300 calls and removed 150 nodes
+during filtering. The optimized build made zero calls and removed 50 nodes.
+Both kept all surviving rows. A listener on the moved cell saw its new text.
+Compiler tests also cover in-place edits, observable whole props, missing
+fields, key order, spreads and duplicate keys.
