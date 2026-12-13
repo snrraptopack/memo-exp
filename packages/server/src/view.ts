@@ -15,7 +15,7 @@
 import type { DocumentLike, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import type { Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, textValue, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
-import { escapeHtml, rawText, ViewElement, type ServerNode, type TagInfo } from './element-record';
+import { escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
 
@@ -72,7 +72,7 @@ interface CloseOp {
 
 type Segment = string | RootOp | TextOp | CommentOp | OpenOp | CloseOp;
 
-const NO_INFO: TagInfo = Object.freeze({ tag: '', isVoid: false });
+const NO_INFO: TagInfo = Object.freeze({ tag: '', isVoid: false, open: '' });
 
 /** Every field any op has, in one order (`shaped`). */
 const OP_FIELDS = {
@@ -272,15 +272,44 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
     for (const row of rows) out += regionContent(row, markers, initial) + endText(row.text, initial);
   }
   const printedRows = region.printedRows;
-  if (printedRows !== null) {
-    // Each as its row region would print: its opening comment, its view, its empty end text.
-    const open = markers ? LABELS['aw:value']! : '';
-    const end = endText('', initial);
-    const namespace = region.namespace;
-    const numbered = writingCreations();
-    for (let index = 0; index < printedRows.length; index++) {
-      out += open + rowHtml(printedRows[index]!, numbered ? region.printedRowId(index) : undefined, namespace, markers, initial) + end;
+  if (printedRows !== null) out += printedRowsHtml(region, printedRows, markers, initial);
+  return out;
+}
+
+/**
+ * A list's printed rows (`ViewRegion.printedRows`), each as its row region would print: its opening
+ * comment, its view numbered as its mount's clone, its empty end text. The comment and the start
+ * of the numbers are joined once for the list, so a written row adds only its count, the number's
+ * end, and its HTML: a string made of fewer pieces is cheaper to make and to encode.
+ */
+function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], markers: boolean, initial: boolean): string {
+  const open = markers ? LABELS['aw:value']! : '';
+  const end = endText('', initial);
+  const namespace = region.namespace;
+  const ids = writingCreations() ? region.printedRowIds() : undefined;
+  const head = ids === undefined ? open : open + '<!--[' + ids.before;
+  const text = initial ? writtenInitialText : writtenText;
+  let out = '';
+  let print: PrintedProgram | null = null;
+  let plan: PrintPlan | null = null;
+  let tail = '';
+  for (let index = 0; index < rows.length; index++) {
+    const captured = rows[index]!;
+    const next = captured.program.print!;
+    const write = next.write;
+    if (write === undefined) {
+      out += open + printedView(captured, ids === undefined ? undefined : region.printedRowId(index), namespace).toString(markers, initial) + end;
+      continue;
     }
+    if (next !== print || plan === null) {
+      print = next;
+      plan = planFor(next, namespace);
+      tail = ids === undefined ? '' : ids.after + plan.suffix + '-->';
+    }
+    const mark = ids === undefined ? head : head + (ids.first + index) + tail;
+    // A record answers the Element API the browser's setters use (`element-record.ts`).
+    out += mark + write(captured.values, plan.statics, text, plan.element as unknown as Parameters<typeof write>[3], markers);
+    if (end !== '') out += end;
   }
   return out;
 }
@@ -355,13 +384,16 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
   }
   if (cut !== cuts.length) throw mismatch();
   const holes = view.holes;
+  const infos: TagInfo[] = [];
   const plan: PrintPlan = {
     // Each row links these into the page: one piece each (`flat`).
     statics: statics.map(flat),
     suffix: root.suffix,
     element(k) {
       const hole = holes[k]!;
-      return staticElement(hole.tag, hole.namespace, hole.statics);
+      if (hole.statics.length > 0) return staticElement(hole.tag, hole.namespace, hole.statics);
+      // An element with no template attributes: its tag's info, looked up once for the plan.
+      return new ViewElement(hole.tag, hole.namespace, infos[k] ??= tagInfo(hole.tag, hole.namespace));
     },
   };
   plans.set(key, plan);
@@ -389,6 +421,16 @@ let lastPrint: PrintedProgram | null = null;
 let lastNamespace: 'html' | 'svg' = 'html';
 let lastPlan: PrintPlan | null = null;
 
+/** A written program's plan in `namespace` (`printPlan`), the last one kept at hand. */
+function planFor(print: PrintedProgram, namespace: 'html' | 'svg'): PrintPlan {
+  if (print === lastPrint && namespace === lastNamespace && lastPlan !== null) return lastPlan;
+  const plan = printPlan(compiled(print.template, namespace), print.cuts!);
+  lastPrint = print;
+  lastNamespace = namespace;
+  lastPlan = plan;
+  return plan;
+}
+
 /**
  * A printed row's HTML, numbered `id` (given only while the page is numbered, `writingCreations`):
  * written from its values when its program has a writer, otherwise its print view's, filled.
@@ -397,13 +439,7 @@ function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'h
   const print = captured.program.print!;
   const write = print.write;
   if (write === undefined) return printedView(captured, id, namespace).toString(markers, initial);
-  let plan = lastPlan;
-  if (print !== lastPrint || namespace !== lastNamespace || plan === null) {
-    plan = printPlan(compiled(print.template, namespace), print.cuts!);
-    lastPrint = print;
-    lastNamespace = namespace;
-    lastPlan = plan;
-  }
+  const plan = planFor(print, namespace);
   const mark = id === undefined ? '' : '<!--[' + id + plan.suffix + '-->';
   // A record answers the Element API the browser's setters use (`element-record.ts`).
   const element = plan.element as unknown as Parameters<typeof write>[3];

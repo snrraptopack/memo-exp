@@ -147,8 +147,17 @@ export class ViewRegion implements ValueSlot {
 
   /** Printed row `index`'s number, as its row's mount's clone would take it (`writeProgram`). */
   printedRowId(index: number): string | undefined {
+    const parts = this.printedRowIds();
+    return parts === undefined ? undefined : parts.before + (parts.first + index) + parts.after;
+  }
+
+  /**
+   * The printed rows' numbers in parts, for a printer that writes them all: row `index`'s is
+   * `before + (first + index) + after` (`printedRowId`). Undefined when the region is unnumbered.
+   */
+  printedRowIds(): { readonly before: string; readonly first: number; readonly after: string } | undefined {
     const scope = this.scope;
-    return scope === undefined ? undefined : `${scope.id}r${this.printedFirst + index}v:0`;
+    return scope === undefined ? undefined : { before: `${scope.id}r`, first: this.printedFirst, after: 'v:0' };
   }
 
   first(): Node {

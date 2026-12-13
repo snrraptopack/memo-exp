@@ -53,6 +53,8 @@ export function rawText(tag: string, text: string): string {
 export interface TagInfo {
   readonly tag: string;
   readonly isVoid: boolean;
+  /** The start tag with no attribute, made once: most records print it (`openTag`). */
+  readonly open: string;
 }
 
 // Tag vocabularies are small; validate and normalize each name once.
@@ -91,7 +93,7 @@ export function tagInfo(name: string, namespaceURI: string = HTML_NAMESPACE): Ta
     }
     const tag = foreign ? name : name.toLowerCase();
     // Void elements are HTML's: a foreign element always has an end tag.
-    info = { tag, isVoid: !foreign && VOID_TAGS.has(tag) };
+    info = { tag, isVoid: !foreign && VOID_TAGS.has(tag), open: '<' + tag + '>' };
     known.set(name, info);
   }
   return info;
@@ -159,8 +161,9 @@ export class ViewElement implements ServerNode {
   /** A `<select>` value has no attribute; it selects a descendant option (`view.ts`). */
   private selectValue: string | undefined;
 
-  constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE) {
-    this.info = tagInfo(tagName, namespaceURI);
+  /** `info`: the tag's, when the caller already has it (`tagInfo`), as a written row's plan does. */
+  constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE, info?: TagInfo) {
+    this.info = info ?? tagInfo(tagName, namespaceURI);
   }
 
   /** Normalized tag name and whether it is void. */
@@ -307,6 +310,8 @@ export class ViewElement implements ServerNode {
     const tag = this.info.tag;
     const className = this.className;
     const cssText = this.ownStyle?.cssText;
+    // Nothing to write but the tag: a form is left to the rest, which may guard its submit.
+    if (className === '' && !cssText && this.ownAttributes === null && selected !== true && tag !== 'form') return this.info.open;
     let out = '<' + tag;
 
     if (className !== '') {
