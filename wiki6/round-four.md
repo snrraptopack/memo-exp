@@ -90,3 +90,14 @@ direction of the combined clear result. Do not infer an overall score,
 a cross-framework ranking or a fix for removal costs from these samples.
 192 runtime and 343 compiler tests passed, as did the browser work checks,
 the 96-case matrix for each store and the package type checks.
+
+## Matching across gaps
+
+The [shared matcher](../packages/runtime/src/list-index.ts) now handles a
+filter that drops every second row without creating a 100-entry map. A
+later move still finds a skipped key. Retaining all rows also avoids two
+old-list scans. Both work checks failed before the patch. The list test
+group passed 98 tests including comparisons to the reference model.
+A short two-pass replay against `737e7436` covered all 40 filter and single
+edit cases and both stores. The setter filter result was essentially flat
+(0.132 to 0.131 ms). Treat the work counts as the regression checks.

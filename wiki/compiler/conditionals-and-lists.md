@@ -174,7 +174,12 @@ scope, and a folded tail that never updated.
   without one, as the reference matches children. A matched row is written
   again: the same program updates in place, and another program or a new key
   mounts anew. Both representations use `ListPass` and `placeRows`. Matched rows
-  in increasing order stay attached. An actual permutation keeps one longest
+  in increasing order stay attached. Before building an identity map the
+  matcher looks across a single gap, leaving skipped rows available for
+  later moves. Only distinct first occurrences count as kept. Keeping every
+  previous row proves the removal pass has no work. Otherwise a second
+  removal scan is needed only if the first scan encountered duplicates.
+  An actual permutation keeps one longest
   increasing subsequence. Value slots insert detached anchors at the final position
   and move existing live ranges. A failed getter leaves no extra anchor. A nested
   write supersedes the interrupted list read. A proxy's `has` trap can do

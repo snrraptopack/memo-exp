@@ -41,6 +41,7 @@ export interface ListRow {
  */
 export class ListPass<Row extends ListRow> {
   readonly created: Row[] = [];
+  private kept = 0;
   last = -1;
   ordered = true;
   duplicate = false;
@@ -66,14 +67,22 @@ export class ListPass<Row extends ListRow> {
     return this.identities;
   }
 
+  private candidate(position: number, identity: Identity): Row | undefined {
+    const row = this.previous[position];
+    if (row?.identity === identity && !row.duplicate && row.taken !== this.stamp) return row;
+    return undefined;
+  }
+
   /** Try adjacent runs before allocating a lookup. Increasing numeric ids are new. */
   take(identity: Identity): Row | undefined {
     this.duplicate = false;
-    let row = this.previous[this.last + 1];
-    if (row?.identity !== identity || row.duplicate || row.taken === this.stamp) {
-      row = this.previous[this.last - 1];
-      if (row?.identity !== identity || row.duplicate || row.taken === this.stamp) {
-        if (typeof identity === 'number' && identity > this.greatest) return undefined;
+    let row = this.candidate(this.last + 1, identity) ?? this.candidate(this.last - 1, identity);
+    if (row === undefined) {
+      if (typeof identity === 'number' && identity > this.greatest) return undefined;
+      // A filter often skips just one row. Look across that gap without
+      // consuming it. A later move can still take the skipped occurrence.
+      if (this.identities === null) row = this.candidate(this.last + 2, identity);
+      if (row === undefined) {
         row = this.lookup().get(identity);
         if (row === undefined) return undefined;
         if (row.taken === this.stamp) {
@@ -87,6 +96,7 @@ export class ListPass<Row extends ListRow> {
   }
 
   keep(row: Row): void {
+    this.kept++;
     row.taken = this.stamp;
     if (row.position < this.last) this.ordered = false;
     this.last = row.position;
@@ -103,11 +113,18 @@ export class ListPass<Row extends ListRow> {
   /** Dispose unmatched first occurrences in old order, then the old duplicates. */
   removed(): Row[] {
     const removed: Row[] = [];
+    // Only a distinct old first occurrence can be kept. Duplicates and
+    // replacements always need the normal disposal pass.
+    if (this.kept === this.previous.length) return removed;
+    let duplicates = false;
     for (const row of this.previous) {
-      if (row.taken !== this.stamp && !row.duplicate) removed.push(row);
+      if (row.duplicate) duplicates = true;
+      else if (row.taken !== this.stamp) removed.push(row);
     }
-    for (const row of this.previous) {
-      if (row.duplicate) removed.push(row);
+    if (duplicates) {
+      for (const row of this.previous) {
+        if (row.duplicate) removed.push(row);
+      }
     }
     if (removed.length > 0 && removed.length === this.previous.length) {
       this.identities = null;
