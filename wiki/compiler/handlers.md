@@ -88,6 +88,12 @@ descendant renders. A parent marking an already queued child therefore does not
 cause a duplicate update, while a later sibling writing an already rendered child
 still schedules another update. Entity and render callback objects are unchanged.
 
+Each batch remembers the creating application's index. It enters the index
+on the first write left pending. A synchronous commit consumes its own batch
+before scheduling the render. A component that only receives props through
+that path needs no index entry. Disposal also skips deletion from the
+computation and mutation-root registries if the owner holds no entries.
+
 Unfinished batches share one recovery callback that captures no row. Completed
 batches leave its pending set immediately. Recovery reserves a continuation before
 entering opaque observation or rendering, so a failure cannot strand remaining

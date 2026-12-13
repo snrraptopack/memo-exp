@@ -39,3 +39,18 @@ and the final row, put 99 items in a lookup before and 49 after. The
 [row reuse rules](../wiki/compiler/optimize.md#row-reuse) preserve occurrence
 order. The tree's conditional loop still evaluates both the branch decision
 and the selected key as written.
+
+## Component mount and disposal
+
+The [browser check](../bench/ui-bench/check.ts) now counts two kinds of
+weak map insertion during the first render of the 156-node tree. Before
+the change it saw 157 empty creation scopes and 157 write batch entries.
+Both counts are now zero. The component still gets a write batch. Its
+creating application indexes it on the first pending write. Server and
+adoption builds still reserve creation numbers. Owners without tracked
+computations or mutation roots skip those registry deletions at teardown.
+
+80 runtime and 236 compiler tests passed for cached callbacks. The mount
+and teardown run passed 132 runtime and 190 compiler tests. These groups
+overlap. Type checks and the browser gate passed. Keep the timing run on
+the benchmark machine.

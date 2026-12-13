@@ -86,10 +86,11 @@ function scheduleRecovery(state: ComputationStore): void {
 }
 
 onEntityDispose((id) => {
-  for (const computation of owned().get(id) ?? []) {
-    computation.dispose();
-  }
-  owned().delete(id);
+  const owners = owned();
+  const computations = owners.get(id);
+  if (computations === undefined) return;
+  for (const computation of computations) computation.dispose();
+  owners.delete(id);
 });
 
 /**

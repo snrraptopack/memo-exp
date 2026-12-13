@@ -176,6 +176,9 @@ scope, and a folded tail that never updated.
   write supersedes the interrupted list read. A proxy's `has` trap can do
   this before the item getter runs, so both representations check for a newer
   write between those operations. Nested arrays are nested lists.
+  A text site reserves its creation number on the first write, including
+  a primitive. Only an actual numbered scope needs a weak map entry. The
+  browser's ordinary creation path can leave the map empty.
   Markup a conditional cannot template (a
   call or a list) is a value branch. A component used for its value
   (`items.map(Row)`) fails with Phase 6 until components return markup.

@@ -371,14 +371,19 @@ export function childSlot(
 ): ValueSlot | null {
   // The site's number is taken at its first write, which every render makes at mount, so the
   // slot an object makes later still numbers its content where the browser does (`adoption.ts`).
-  if (slot === null && !siteScopes.has(text)) siteScopes.set(text, reserveCreationScope());
-  if (slot === null && (value === null || typeof value !== 'object')) {
+  if (slot !== null) return slot;
+  let scope = siteScopes.get(text);
+  if (scope === undefined) {
+    scope = reserveCreationScope();
+    if (scope !== undefined) siteScopes.set(text, scope);
+  }
+  if (value === null || typeof value !== 'object') {
     setTextData(text, value);
     return null;
   }
-  return slot ?? createSlot(text, owner, indexed, siteScopes.get(text));
+  return createSlot(text, owner, indexed, scope);
 }
-const siteScopes = new WeakMap<Text, CreationScope | undefined>();
+const siteScopes = new WeakMap<Text, CreationScope>();
 
 function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
   /** Rows made so far: each row's slot is numbered under this one by the order it was made. */

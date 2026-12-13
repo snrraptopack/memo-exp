@@ -207,7 +207,16 @@ function checkTree() {
     return node;
   }
   const root = make(3) as { children: object[] };
+  const set = WeakMap.prototype.set;
+  let emptyScopes = 0;
+  let batches = 0;
+  WeakMap.prototype.set = function (this: WeakMap<object, unknown>, key: object, value: unknown) {
+    if (value === undefined && key instanceof Text) emptyScopes++;
+    if (typeof key === 'object' && 'render' in key && typeof value === 'object' && value && 'beginMount' in value) batches++;
+    return set.call(this, key, value);
+  } as typeof set;
   window.update({ root });
+  WeakMap.prototype.set = set;
   const leaves = [...document.querySelectorAll('li')];
   const initialNodes = [...document.querySelectorAll('ul')].reduce((total, list) => total + list.childNodes.length, 0);
   const own = Reflect.ownKeys;
@@ -247,7 +256,7 @@ function checkTree() {
   Object.defineProperty(Node.prototype, 'nextSibling', sibling);
   Object.defineProperty(Node.prototype, 'removeChild', remove);
   const remaining = document.querySelectorAll('li').length;
-  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals };
+  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals, emptyScopes, batches };
 }
 
 const browser = await puppeteer.launch({ executablePath, headless: true });
@@ -299,6 +308,8 @@ try {
   assert.equal(result.remaining, 0);
   assert.equal(result.siblingReads, 0);
   assert.equal(result.individualRemovals, 6);
+  assert.equal(result.emptyScopes, 0);
+  assert.equal(result.batches, 0);
 } finally {
   await browser.close();
 }

@@ -74,7 +74,9 @@ function roots(): RootStore {
   }));
 }
 function release(store: RootStore, id: string): void {
-  for (const slot of store.entities.get(id) ?? []) {
+  const slots = store.entities.get(id);
+  if (slots === undefined) return;
+  for (const slot of slots) {
     if (slot.root !== null) {
       reaches.delete(slot.root);
     }
