@@ -40,7 +40,7 @@ export type {
   DocumentLike,
   RenderEnvironment,
 } from './environment';
-export { cleanup, ownCleanup } from './cleanup';
+export { cleanup, cleanupSites, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
 export { createPreparedRegion } from './prepared-region';
 export { isPageContent, acceptPageContent } from './page-content';

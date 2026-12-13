@@ -14,15 +14,16 @@ import { getExtensionStore, onEntityDispose, type EntityId } from './kernel';
 
 export type CleanupDisposer = () => void;
 
+// Only the compiler's arrow can run without a receiver. A second registration
+// promotes it to the ordinary list. Null marks an owner being drained.
+type Registration = CleanupDisposer | CleanupDisposer[] | null;
 interface CleanupStore {
-  readonly cleanups: Map<EntityId, CleanupDisposer[]>;
-  readonly disposingOwners: Set<EntityId>;
+  readonly cleanups: Map<EntityId, Registration>;
 }
 
 function store(): CleanupStore {
   return getExtensionStore('cleanup', () => ({
-    cleanups: new Map<EntityId, CleanupDisposer[]>(),
-    disposingOwners: new Set<EntityId>(),
+    cleanups: new Map<EntityId, Registration>(),
   }));
 }
 
@@ -39,23 +40,34 @@ export function cleanup(
   owner: EntityId,
   disposer: CleanupDisposer,
 ): CleanupDisposer {
+  registerCleanup(owner, disposer, false);
+  return disposer;
+}
+
+/** @internal The single arrow emitted for the component's DOM sites. */
+export function cleanupSites(owner: EntityId, disposer: CleanupDisposer): void {
+  registerCleanup(owner, disposer, true);
+}
+
+function registerCleanup(owner: EntityId, disposer: CleanupDisposer, sites: boolean): void {
   if (typeof disposer !== 'function') {
     throw new TypeError('[auwla] cleanup(disposer) requires a function');
   }
-  if (store().disposingOwners.has(owner)) {
+  const { cleanups } = store();
+  const registered = cleanups.get(owner);
+  if (registered === null) {
     throw new Error(
       `[auwla] cannot register cleanup while '${owner}' is being unregistered`,
     );
   }
   ensureDisposalInstalled();
-  const cleanups = store().cleanups;
-  let disposers = cleanups.get(owner);
-  if (disposers === undefined) {
-    disposers = [];
-    cleanups.set(owner, disposers);
+  if (registered === undefined) {
+    cleanups.set(owner, sites ? disposer : [disposer]);
+  } else if (typeof registered === 'function') {
+    cleanups.set(owner, [registered, disposer]);
+  } else {
+    registered.push(disposer);
   }
-  disposers.push(disposer);
-  return disposer;
 }
 
 /** Attach a resource now; early disposal also removes its owner's registration. */
@@ -65,8 +77,10 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
     if (!active) return;
     active = false;
     const registered = store().cleanups.get(owner);
-    const index = registered?.indexOf(release) ?? -1;
-    if (index >= 0) registered!.splice(index, 1);
+    if (Array.isArray(registered)) {
+      const index = registered.indexOf(release);
+      if (index >= 0) registered.splice(index, 1);
+    }
     disposer();
   };
   cleanup(owner, release);
@@ -79,23 +93,24 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
  * the complete subtree has been removed.
  */
 export function disposeOwnerCleanups(owner: EntityId): unknown[] | void {
-  const { cleanups, disposingOwners } = store();
+  const { cleanups } = store();
   const disposers = cleanups.get(owner);
-  if (disposers === undefined) return;
+  if (disposers === undefined || disposers === null) return;
 
-  cleanups.delete(owner);
-  disposingOwners.add(owner);
+  cleanups.set(owner, null);
+  const single = typeof disposers === 'function';
   let errors: unknown[] | undefined;
   try {
-    for (let i = disposers.length - 1; i >= 0; i--) {
+    for (let i = single ? 0 : disposers.length - 1; i >= 0; i--) {
       try {
-        disposers[i]!();
+        if (single) disposers();
+        else disposers[i]!();
       } catch (error) {
         (errors ??= []).push(error);
       }
     }
   } finally {
-    disposingOwners.delete(owner);
+    cleanups.delete(owner);
   }
   return errors;
 }

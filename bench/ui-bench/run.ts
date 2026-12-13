@@ -8,9 +8,8 @@ import { cache, checkMatrix, compileApp, loadApp, type Samples, type Store } fro
 
 const args = process.argv.slice(2);
 const option = (name: string) => args.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3);
-function label(name: string) {
-  const value = option(name);
-  if (value !== undefined && !/^[a-zA-Z0-9_-]+$/.test(value)) throw Error('Invalid ' + name);
+function label(value: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(value) || value === 'current') throw Error('Invalid build label ' + value);
   return value;
 }
 function count(name: string, fallback: number) {
@@ -19,23 +18,26 @@ function count(name: string, fallback: number) {
   if (!/^[1-9]\d*$/.test(value)) throw Error('Expected a positive ' + name);
   return Number(value);
 }
-const baseline = label('baseline');
-const snapshot = label('save');
+const baselines = option('baseline')?.split(',').map(label) ?? [];
+if (new Set(baselines).size !== baselines.length) throw Error('Use each baseline only once');
+const save = option('save');
+const snapshot = save === undefined ? undefined : label(save);
 const focus = option('focus');
 const filter = option('filter');
 const profile = args.includes('--profile');
 const source = args.includes('--source');
 const full = args.includes('--full');
 const iterations = count('iterations', 0);
+const warmup = count('warmup', 0);
 const rounds = count('rounds', 40);
-const passes = count('passes', baseline ? 2 : 1);
+const passes = count('passes', baselines.length ? 2 : 1);
 const selected = option('store');
 const stores: Store[] = ['setter', 'class'];
-if (source && (!profile || baseline || snapshot)) throw Error('Use --source with --profile only, outside build comparisons');
-if (baseline === 'current' || snapshot === 'current') throw Error('The label current is reserved');
+if (source && (!profile || baselines.length || snapshot)) throw Error('Use --source with --profile only, outside build comparisons');
 if (selected && !stores.some(store => selected === store)) throw Error('Expected --store=class or --store=setter');
 if (profile && !focus) throw Error('Supply --focus=... to profile specific cases');
 if (filter !== undefined && (!filter || !iterations)) throw Error('Supply --iterations=N with a nonempty upstream filter');
+if (warmup && !iterations) throw Error('Use --warmup=N with --iterations=N for upstream timing');
 if (full && !iterations || focus && iterations) throw Error('Use --iterations=N for upstream timing or --focus=... for JS diagnostics');
 
 async function replay(page: Page, repeat: number) {
@@ -92,7 +94,9 @@ const builds: { name: string; bundle: string }[] = [];
 for (const store of stores) {
   if (selected && selected !== store) continue;
   const path = (id: string) => join(cache, id + '-' + store + '.js');
-  if (baseline) builds.push({ name: baseline + '-' + store, bundle: readFileSync(path(baseline), 'utf8') });
+  for (const baseline of baselines) {
+    builds.push({ name: baseline + '-' + store, bundle: readFileSync(path(baseline), 'utf8') });
+  }
   const bundle = await compileApp(store, source);
   if (snapshot) writeFileSync(path(snapshot), bundle, { flag: 'wx' });
   builds.push({ name: 'current-' + store, bundle });
@@ -108,13 +112,19 @@ try {
   console.log(await browser.version(), focus ? 'focused JS replay' : iterations ? full ? 'full render' : 'upstream JS' : 'desktop checks');
   for (let pass = 1; pass <= passes; pass++) {
     for (const { name, bundle } of builds) {
-      const { page, samples } = await loadApp(browser, bundle, iterations, full, filter);
+      const { page, samples } = await loadApp(browser, bundle, iterations + warmup, full, filter);
       try {
         if (focus) await replay(page, 5);
         if (iterations || focus) {
           const batch = focus ? await replay(page, rounds) : samples;
+          // UIBench visits each selected test once per iteration. Keep the
+          // initial iterations in the artifact, outside the reported medians.
+          const initial: Samples = {};
+          if (warmup) {
+            for (const [key, values] of Object.entries(batch)) initial[key] = values.splice(0, warmup);
+          }
           console.log(name, 'pass', pass, 'geometric mean of case medians (ms)', mean(batch));
-          writeFileSync(join(directory, name + '-' + pass + '.json'), JSON.stringify({ args, version: await browser.version(), batch }));
+          writeFileSync(join(directory, name + '-' + pass + '.json'), JSON.stringify({ args, version: await browser.version(), initial, batch }));
         }
         if (profile) await capture(page, name + '-' + pass);
         if (pass === 1) console.log(name, await checkMatrix(page), 'cases passed');

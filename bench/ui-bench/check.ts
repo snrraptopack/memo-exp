@@ -196,6 +196,14 @@ function checkTree() {
   }
   const root = make(3) as { children: object[] };
   const set = WeakMap.prototype.set;
+  const insert = Map.prototype.set;
+  // Look only at the runtime's cleanup store. Other extensions also use
+  // string keys for arrays (for example mutation root records).
+  let registrations: Map<string, unknown> | undefined;
+  Map.prototype.set = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+    if (key === 'cleanup') registrations = (value as { cleanups: Map<string, unknown> }).cleanups;
+    return insert.call(this, key, value);
+  } as typeof insert;
   let emptyScopes = 0;
   let batches = 0;
   WeakMap.prototype.set = function (this: WeakMap<object, unknown>, key: object, value: unknown) {
@@ -205,6 +213,10 @@ function checkTree() {
   } as typeof set;
   window.update({ root });
   WeakMap.prototype.set = set;
+  Map.prototype.set = insert;
+  if (!registrations) throw Error('Missing cleanup registry');
+  const cleanupLists = [...registrations.values()].filter(Array.isArray).length;
+  const cleanupSites = [...registrations.values()].filter(value => typeof value === 'function').length;
   const leaves = [...document.querySelectorAll('li')];
   const initialNodes = [...document.querySelectorAll('ul')].reduce((total, list) => total + list.childNodes.length, 0);
   const own = Reflect.ownKeys;
@@ -244,7 +256,7 @@ function checkTree() {
   Object.defineProperty(Node.prototype, 'nextSibling', sibling);
   Object.defineProperty(Node.prototype, 'removeChild', remove);
   const remaining = document.querySelectorAll('li').length;
-  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals, emptyScopes, batches };
+  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals, emptyScopes, batches, cleanupLists, cleanupSites };
 }
 
 const browser = await puppeteer.launch({ executablePath, headless: true });
@@ -300,6 +312,8 @@ try {
   assert.equal(result.individualRemovals, 6);
   assert.equal(result.emptyScopes, 0);
   assert.equal(result.batches, 0);
+  assert.equal(result.cleanupLists, 0);
+  assert.equal(result.cleanupSites, 157);
 } finally {
   await browser.close();
 }
