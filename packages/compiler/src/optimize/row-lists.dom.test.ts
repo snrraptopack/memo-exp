@@ -106,6 +106,37 @@ it('keeps a whole props object stable when key-first JSX is evaluated again', as
   expect(module.seen).toBe(initial);
 });
 
+it('moves a conditional component by its live branch after its original content was replaced', async () => {
+  const { host, click } = await mount(`
+    function A({id}) { return <i>{id}</i>; }
+    function B({id}) { return <strong>{id}</strong>; }
+    function Row({item}) {
+      return <>{item.big ? <B id={item.id}/> : <A id={item.id}/>}</>;
+    }
+    export function App() {
+      let items = [{id: 1}, {id: 2}, {id: 3}];
+      return <main><div>{items.map(item => <Row key={item.id} item={item}/>)}</div>
+        <button id="flip" onClick={() => items = [items[0], items[1], {id: 3, big: true}]}/>
+        <button id="move" onClick={() => items = [items[2], items[0], items[1]]}/>
+        <button id="drop" onClick={() => items = items.slice(1)}/>
+        <button id="clear" onClick={() => items = []}/>
+      </main>;
+    }`, true);
+  const root = host.querySelector('div')!;
+  expect(root.childNodes.length).toBe(14);
+  click('flip');
+  const replacement = root.querySelector('strong')!;
+  expect(replacement.textContent).toBe('3');
+  click('move');
+  expect(root.firstElementChild).toBe(replacement);
+  expect(root.textContent).toBe('312');
+  click('drop');
+  expect(root.textContent).toBe('12');
+  expect(root.childNodes.length).toBe(10);
+  click('clear');
+  expect(root.childNodes.length).toBe(2);
+});
+
 it('uses one node per row through a keyed choice of single element components', async () => {
   const { host, click } = await mount(`
     function A({ data }) { return <li>{data.id}</li>; }

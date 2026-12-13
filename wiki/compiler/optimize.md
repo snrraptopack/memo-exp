@@ -163,10 +163,11 @@ general child-value site, not an explicit iteration plan. The planned explicit
 list emitter belongs in `features/lists/` when iteration lowering is built.
 Neither the authored AST nor its graph identities change.
 
-For a known local function declaration with a single host root and no reassignment,
-`retained-list-index.ts` records the component call in `elementCalls`. Dynamic
-scope, data source policies and hot builds keep general boundaries. The optimized
-slot can mount the component directly as one row. An unproven sibling in the
+For a known local function declaration with one host element or one conditional
+at the root and no reassignment, `retained-list-index.ts` records the component
+call in `boundedCalls`. The conditional already supplies both endpoints. Dynamic
+scope, data source policies and hot builds keep general boundaries. An indexed
+site can use the component's start directly. An unproven sibling in the
 same array keeps its range. See [component keys](components.md#keys).
 The shape also records whether the first attribute can be passed directly as
 the key and whether the receiver sees only named fields. A missing field

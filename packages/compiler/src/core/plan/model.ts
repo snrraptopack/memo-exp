@@ -9,8 +9,8 @@ import type { FunctionNode } from '../resolve/functions';
 import type { GlobalAccess } from '../resolve/globals';
 import type { BindingNode } from '../graph';
 
-/** One stable root, optionally a leading key and a receiver reading only named fields. */
-export type ElementCallShape = 'element' | 'keyed' | 'fields';
+/** Stable outer nodes, optionally a leading key and a receiver reading only named fields. */
+export type BoundedCallShape = 'bounded' | 'keyed' | 'fields';
 
 /** One node of a template, in post-order creation order. */
 export type TemplateNode =
@@ -488,8 +488,8 @@ export interface ModulePlan {
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
-  /** Calls with one stable host root. Some can pass key and props separately. */
-  readonly elementCalls?: ReadonlyMap<Node, ElementCallShape>;
+  /** Calls with one stable host root or the two anchors of one conditional. */
+  readonly boundedCalls?: ReadonlyMap<Node, BoundedCallShape>;
   /**
    * Optional (`optimize/keyed-comparisons.ts`): `x === e` / `x !== e` where `x`
    * is a shared binding of this module, read first, and `e` has no explicit

@@ -1,7 +1,7 @@
 /** Build props in authored order, leaving nested JSX to the shared copy pass. */
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import type { ElementCallShape } from '../../core/plan/model';
+import type { BoundedCallShape } from '../../core/plan/model';
 import { cleanJsxText, intrinsicTag } from '../../core/plan/jsx';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import { copy } from '../../core/emit/copy';
@@ -17,7 +17,7 @@ export function emitComponentCall(
   /** The tag names a component this compilation compiled, not an unknown value. */
   known = false,
   siteNotes?: SiteNotes,
-  shape?: ElementCallShape,
+  shape?: BoundedCallShape,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);

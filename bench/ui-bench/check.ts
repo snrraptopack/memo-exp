@@ -167,6 +167,9 @@ function checkTable() {
   const items = Array.from({ length: 100 }, (_, id) => ({ id, props: ['a', 'b', 'c', 'd'] }));
   window.update(items);
   const body = document.querySelector('tbody')!;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+  let comments = 0;
+  while (walker.nextNode()) comments++;
   const last = body.rows[99]!;
   const cell = last.cells[1]!;
   let bubbled = false;
@@ -195,7 +198,7 @@ function checkTable() {
   observer.disconnect();
   window.update([]);
   return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length,
-    propScans, filtered, filterRemoved };
+    propScans, filtered, filterRemoved, comments };
 }
 
 function checkTree() {
@@ -274,6 +277,7 @@ try {
         assert.equal(result.prepend.kept, 100);
         assert.ok(width > 0 && width <= (id === 'wrapped' ? 7 : 3));
         if (id === 'branch' && optimize) assert.equal(width, 1);
+        if (id === 'wrapped' && optimize) assert.equal(width, 4);
         assert.equal(result.prepend.removed, 0);
         assert.equal(result.focus, true);
         assert.deepEqual(result.rotate, { kept: 100, added: width, removed: width });
@@ -292,6 +296,7 @@ try {
     assert.deepEqual(tableResult, {
       removed: optimize ? 1 : 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
       propScans: optimize ? 0 : 300, filtered: true, filterRemoved: optimize ? 50 : 150,
+      comments: optimize ? 1 : 701,
     });
     await cells.close();
   }

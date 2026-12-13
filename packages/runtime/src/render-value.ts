@@ -28,7 +28,7 @@ export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
 }
 interface CapturedRender {
-  readonly singleElement: boolean;
+  readonly bounded: boolean;
   readonly program: RenderProgram;
   readonly values: readonly unknown[];
   /** The root element's `key`; undefined when it has none. */
@@ -55,9 +55,9 @@ export function createPresentationValue(show: () => unknown, retain = false): ob
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
-export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, singleElement = false): object {
+export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, bounded = false): object {
   const value = {};
-  captures.set(value, { program, values, key, singleElement });
+  captures.set(value, { program, values, key, bounded });
   return value;
 }
 
@@ -186,7 +186,7 @@ export function disposeFused(fused: readonly ValueSlot[] | null): readonly Value
   return noSlots;
 }
 
-/** A stable element needs neither a range nor a nested value slot. A row
+/** Stable component boundaries need no additional value slot. A row
  * whose next value needs a range can still acquire one at that position. */
 interface Row {
   readonly identity: Identity;
@@ -204,14 +204,27 @@ function firstNode(entry: { row: Row }): Node | null {
   return rowStart(entry.row);
 }
 
+/** The nodes a conditional returned at mount include its original branch.
+ * Only the two endpoints survive a switch. Move everything live between them. */
+function moveRange(first: Node, last: Node, before: Node): void {
+  const parent = before.parentNode!;
+  let node: Node | null = first;
+  while (node !== null) {
+    const next: Node | null = node === last ? null : node.nextSibling;
+    parent.insertBefore(node, before);
+    node = next;
+  }
+}
+
 function insertRanges(entries: readonly { row: Row }[], start: number, end: number, before: Node): void {
   for (let i = start; i <= end; i++) {
     const row = entries[i]!.row;
     if (row.slot !== null) {
       if (nextStaying(row.text!) !== before) row.slot.moveBefore(before);
     } else if (row.entry !== null) {
-      const node = row.entry.nodes[0]!;
-      if (nextStaying(node) !== before) before.parentNode!.insertBefore(node, before);
+      const nodes = row.entry.nodes;
+      const last = nodes[nodes.length - 1]!;
+      if (nextStaying(last) !== before) moveRange(nodes[0]!, last, before);
     }
   }
 }
@@ -225,11 +238,20 @@ function removeRow(row: Row, listEnd: Text): void {
   if (entry === null) return;
   row.entry = null;
   row.value = undefined;
+  removeBounded(entry, listEnd);
+}
+
+function removeBounded(entry: RenderEntry, end: Text): void {
+  if (entry.nodes.length !== 1) {
+    // A root conditional removes its own live range, including both anchors.
+    entry.dispose();
+    return;
+  }
   const node = entry.nodes[0]!;
   disposeBeforeRemoving(entry.nodes, () => entry.dispose(), () => {
     removeUnlessEnclosed(node, () => {
       // A cleanup on this row or an earlier sibling can move it elsewhere.
-      const parent = listEnd.parentNode;
+      const parent = end.parentNode;
       if (parent !== null && node.parentNode === parent) removeNode(parent, node);
     });
   });
@@ -417,6 +439,10 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     currentProgram = null;
     currentKey = undefined;
     currentValue = undefined;
+    if (retired !== null && openingAnchor === null) {
+      removeBounded(retired, text);
+      return;
+    }
     // What is disposed here has its nodes removed right after, so what it holds leaves with them
     // (`leave.ts`, `disposeBeforeRemoving`); inside a node an enclosing region removes whole, this
     // range leaves with that node too.
@@ -486,7 +512,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     }
 
     clear();
-    open('aw:value');
+    if (indexed && scope === undefined && captured.bounded) setTextData(text, '');
+    else open('aw:value');
     const parent = text.parentNode!;
     const namespace = renderNamespace(parent, owner.namespace);
     entry = buildInScope(scope, 'v', () => captured.program.mount(captured.values, { ...owner, namespace }));
@@ -513,7 +540,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       identity: rowIdentity,
       create(identity, value) {
         // Numbered server and adoption builds keep their matching ranges.
-        if (indexed && scope === undefined && capturedOf(value)?.singleElement) {
+        if (indexed && scope === undefined && capturedOf(value)?.bounded) {
           return { identity, slot: null, text: null, entry: null, value: undefined };
         }
         const anchor = text.ownerDocument.createTextNode('');
@@ -567,7 +594,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         before = boundary < rows.length ? rowStart(rows[boundary]!)! : text;
       }
       const parent = text.parentNode!;
-      if (!captured?.singleElement) {
+      if (!captured?.bounded) {
         const anchor = text.ownerDocument.createTextNode('');
         parent.insertBefore(anchor, before);
         row.text = anchor;
@@ -583,7 +610,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       }
       row.entry = mounted;
       row.value = value;
-      parent.insertBefore(mounted.nodes[0]!, before);
+      for (const node of mounted.nodes) parent.insertBefore(node, before);
     }
   }
 
@@ -658,17 +685,11 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     },
     /** The first node of this slot's range. */
     first(): Node {
-      return openingAnchor ?? text;
+      return openingAnchor ?? entry?.nodes[0] ?? text;
     },
     /** Move the whole range, in order, before `reference`. */
     moveBefore(reference: Node): void {
-      const parent = reference.parentNode!;
-      let node: Node | null = slot.first();
-      while (node !== null) {
-        const next: Node | null = node === text ? null : node.nextSibling;
-        parent.insertBefore(node, reference);
-        node = next;
-      }
+      moveRange(slot.first(), text, reference);
     },
     dispose() {
       revision++;

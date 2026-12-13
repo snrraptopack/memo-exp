@@ -54,3 +54,26 @@ computations or mutation roots skip those registry deletions at teardown.
 and teardown run passed 132 runtime and 190 compiler tests. These groups
 overlap. Type checks and the browser gate passed. Keep the timing run on
 the benchmark machine.
+
+## Conditional roots and single component sites
+
+At `9ad909b6` a keyed component returning a conditional fragment added seven
+nodes on prepend. The root conditional already owns two anchors. Moving those
+and the live contents between them works even after a branch switch. The
+element in a branch can also supply its own start in a regular child site.
+Other fragments keep their original representation.
+
+In Edge the optimized wrapped row now adds four nodes and removes none for
+both TSX and JSX+. The general build still adds seven. Both keep 100 existing
+elements and focus. The test that changes a branch before rotating three rows
+initially counted 23 nodes, now 14. A second test checks an empty branch,
+reordering and a delayed exit in both modes.
+
+Compiling the supplied `Main.auwla` with the setter and its class equivalent
+in Edge gave three comments in the 100-row table and 33 in the tree. The
+benchmark sandbox reported 104 and 35 respectively at `9ad909b6`. The local
+fixture checks just the table body and sees one comment with optimization.
+341 compiler tests in 12 files, two additional leave cases, and 167 runtime
+tests in 11 files passed. These checks count work and verify behavior. The
+next benchmark run should compare the same 96 cases with `9ad909b6` in the
+same session, including both stores and both JS and full render time.

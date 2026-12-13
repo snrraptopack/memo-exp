@@ -169,7 +169,9 @@ before dependency queries. This is test-only and uses no production helpers.
 ## Keys
 
 The optional fifth argument of `createCompiledValue` records a compiler proof
-that a call has one stable host root. It applies only at indexed list sites.
+that a call has stable outer nodes. An indexed child site can use the
+element or the first marker of a root conditional as its start. A list row
+can also reuse the end marker. The active branch can change shape.
 The ordinary component mount, child id, prop receiver, tracked reads and
 unregistration still run. A cached native program or installed component hooks
 disable the shortcut. A key or component change disposes the old entry.

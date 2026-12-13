@@ -161,10 +161,14 @@ scope, and a folded tail that never updated.
   The old compiler rejected all four. Built 2026-10-24 (`759c689`) in the value
   slot (`runtime/src/render-value.ts`): an array is a list of rows, each a child
   slot whose range runs from an opening comment to its text anchor, or a
-  [single element component](components.md#keys) with the element as its boundary.
+  [component with stable boundaries](components.md#keys). A single element is
+  its own boundary. A conditional that is the only root owns two anchors.
+  Only those two nodes are stable. Move the live contents between them,
+  including any remaining exit animation. Let the conditional dispose its
+  current branch and anchors. Other fragments keep the general range.
   Direct rows mount in source order after matching and placement. A run of
   unmounted rows inserts before the next mounted sibling. A failed mount can
-  retry there. Changing to a fragment or other value creates a slot at that
+  retry there. Changing to an unbounded value creates a slot at that
   position. Numbered server and adoption builds keep their ranges. A row
   matches by its element's `key` (captured with the stored JSX), or by position
   without one, as the reference matches children. A matched row is written

@@ -208,15 +208,15 @@ function withoutControls(props: unknown): unknown {
  * none of what an unknown tag might: a host element's props, or a native renderer.
  */
 export function createCompiledValue(
-  component: Function, props: unknown, key?: unknown, presentation?: unknown, singleElement = false,
+  component: Function, props: unknown, key?: unknown, presentation?: unknown, bounded = false,
 ): object {
   const identity = key === undefined ? asProps(props).key : key;
   const program = componentProgram(component as Component);
   return createRenderValue(program, [withoutControls(props), undefined, presentation],
-    identity, singleElement && hooks === null && !nativePrograms.has(program));
+    identity, bounded && hooks === null && !nativePrograms.has(program));
 }
 
-/** A single-root compiled component with key first and no other controls.
+/** A bounded compiled component with key first and no other controls.
  * A fields-only receiver already compares each binding and checks in-place
  * edits. It cannot observe the identity of the compiler's props literal. */
 export function createKeyedComponent(component: Function, key: unknown, props: unknown, fieldsOnly: boolean): object {
