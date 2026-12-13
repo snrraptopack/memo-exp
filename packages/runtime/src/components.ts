@@ -118,6 +118,7 @@ export function createPropsCell(value: unknown, args: readonly unknown[] = [valu
 }
 
 const componentPrograms = new WeakMap<Function, RenderProgram>();
+const nativePrograms = new WeakSet<RenderProgram>();
 const compiledComponents = new WeakSet<Function>();
 const hostPrograms = new Map<string, RenderProgram>();
 /** Numbers discarded setup calls (`componentSetup`), which mount nothing and leave no id behind. */
@@ -206,9 +207,13 @@ function withoutControls(props: unknown): unknown {
  * `<Row a={1} />` where the compiler knows `Row` is a compiled component. It needs
  * none of what an unknown tag might: a host element's props, or a native renderer.
  */
-export function createCompiledValue(component: Function, props: unknown, key?: unknown, presentation?: unknown): object {
+export function createCompiledValue(
+  component: Function, props: unknown, key?: unknown, presentation?: unknown, singleElement = false,
+): object {
   const identity = key === undefined ? asProps(props).key : key;
-  return createRenderValue(componentProgram(component as Component), [withoutControls(props), undefined, presentation], identity);
+  const program = componentProgram(component as Component);
+  return createRenderValue(program, [withoutControls(props), undefined, presentation],
+    identity, singleElement && hooks === null && !nativePrograms.has(program));
 }
 
 /** A component call, or a string tag, as a value a slot can show. */
@@ -306,6 +311,7 @@ function componentProgram(
   // factory keeps one shared cache and avoids brand checks on cached calls.
   if (fallback && !compiledComponents.has(component)) {
     program = fallback(component);
+    nativePrograms.add(program);
     componentPrograms.set(component, program);
     return program;
   }

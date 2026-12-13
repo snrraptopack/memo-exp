@@ -15,7 +15,7 @@ const lisPrev: number[] = [];
 /** Place runs of new and displaced rows. The adapter owns the nodes within a row. */
 export function placeRows<Row extends { position: number }>(
   rows: readonly Row[], ordered: boolean, anchor: Node,
-  first: (row: Row) => Node,
+  first: (row: Row) => Node | null,
   insert: (rows: readonly Row[], start: number, end: number, before: Node) => void,
 ): void {
   // A DOM insertion can synchronously run a custom element that reorders
@@ -26,14 +26,22 @@ export function placeRows<Row extends { position: number }>(
   let i = rows.length - 1;
   while (i >= 0) {
     if (stays(i)) {
-      before = first(rows[i]!);
+      before = first(rows[i]!) ?? before;
       i--;
       continue;
     }
     let start = i;
     while (start > 0 && !stays(start - 1)) start--;
     insert(rows, start, i, before);
-    before = first(rows[start]!);
+    // A new component can wait for the forward write pass to mount.
+    // The preceding run targets the first node already in the DOM.
+    for (let at = start; at <= i; at++) {
+      const node = first(rows[at]!);
+      if (node !== null) {
+        before = node;
+        break;
+      }
+    }
     i = start - 1;
   }
 }

@@ -168,6 +168,12 @@ before dependency queries. This is test-only and uses no production helpers.
 
 ## Keys
 
+The optional fifth argument of `createCompiledValue` records a compiler proof
+that a call has one stable host root. It applies only at indexed list sites.
+The ordinary component mount, child id, prop receiver, tracked reads and
+unregistration still run. A cached native program or installed component hooks
+disable the shortcut. A key or component change disposes the old entry.
+
 A module-level component is defined with a key, `defineComponent(App, "./App.tsx#App")`
 (`core/emit/component-key.ts`, in core because the emitter and the hot feature both use it). The key is the root id `mount()` gives it, and what hot
 replacement matches a new definition by after an edit (`project.md`, "Hot replacement"). So it is

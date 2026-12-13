@@ -143,6 +143,57 @@ function item(log: string[]): RenderProgram {
   };
 }
 
+function indexedRows() {
+  const root = document.createElement('ul');
+  const end = document.createTextNode('');
+  root.append(end);
+  const output = createIndexedValueSlot(end, { id: 'rows', entity: undefined, batch: null });
+  return { root, output };
+}
+
+it('mixes direct elements, ranges and new rows around a retained sibling', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program = item(log);
+  const row = (key: string) => createRenderValue(program, [key], key, true);
+  const range = createRenderValue(item(log), ['X'], 'x');
+  output.write([row('a'), range, row('b'), row('c')]);
+  const [a, x, b, c] = [...root.children];
+  expect(root.childNodes.length).toBe(8);
+  output.write([row('d'), row('c'), range, row('e'), row('b'), row('a')]);
+  expect(root.textContent).toBe('dcXeba');
+  expect(root.children[1]).toBe(c!);
+  expect(root.children[2]).toBe(x!);
+  expect(root.children[4]).toBe(b!);
+  expect(root.children[5]).toBe(a!);
+  output.write([row('b'), createRenderValue(item(log), ['A'], 'a'), ['end']]);
+  expect(root.textContent).toBe('bAend');
+  expect(root.children[0]).toBe(b!);
+  output.dispose();
+  expect(root.childNodes.length).toBe(1);
+  expect(log.filter(event => event.startsWith('dispose:')).length).toBe(7);
+});
+
+it('recovers unmounted elements after a failed mount and keeps duplicates distinct', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program = item(log);
+  const row = (key: string) => createRenderValue(program, [key], key, true);
+  const failure = createRenderValue({ mount() { throw new Error('failed mount'); } }, [], 'b', true);
+  output.write([row('a'), row('z')]);
+  const last = root.lastElementChild;
+  expect(() => output.write([row('a'), failure, row('c'), row('z')])).toThrow('failed mount');
+  output.write([row('a'), row('b'), row('b'), row('c'), row('z')]);
+  expect(root.textContent).toBe('abbcz');
+  expect(root.lastElementChild).toBe(last);
+  const first = root.children[1];
+  output.write([row('b'), row('z')]);
+  expect(root.firstElementChild).toBe(first);
+  expect(root.childNodes.length).toBe(4);
+  output.dispose();
+  expect(log.filter(event => event.startsWith('dispose:')).length).toBe(5);
+});
+
 it('renders an array as rows, keeping keyed rows through reorder, insert and removal', () => {
   const log: string[] = [];
   const program = item(log);

@@ -23,7 +23,7 @@ export function reconcileList<Row extends ValueRow>(
       unused.delete(identity);
       return row;
     }
-    return operations.create(identity);
+    return operations.create(identity, value);
   });
 
   for (const row of unused.values()) {

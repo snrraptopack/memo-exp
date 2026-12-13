@@ -28,6 +28,7 @@ export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
 }
 interface CapturedRender {
+  readonly singleElement: boolean;
   readonly program: RenderProgram;
   readonly values: readonly unknown[];
   /** The root element's `key`; undefined when it has none. */
@@ -54,9 +55,9 @@ export function createPresentationValue(show: () => unknown, retain = false): ob
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
-export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown): object {
+export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, singleElement = false): object {
   const value = {};
-  captures.set(value, { program, values, key });
+  captures.set(value, { program, values, key, singleElement });
   return value;
 }
 
@@ -184,22 +185,53 @@ export function disposeFused(fused: readonly ValueSlot[] | null): readonly Value
   return noSlots;
 }
 
-/** One row of a list: its identity and the slot that renders it. */
+/** A stable element needs neither a range nor a nested value slot. A row
+ * whose next value needs a range can still acquire one at that position. */
 interface Row {
   readonly identity: Identity;
-  readonly slot: ValueSlot;
-  readonly text: Text;
+  slot: ValueSlot | null;
+  text: Text | null;
+  entry: RenderEntry | null;
+  value: unknown;
 }
 
-function firstNode(entry: { row: Row }): Node {
-  return entry.row.slot.first();
+function rowStart(row: Row): Node | null {
+  return row.slot !== null ? row.slot.first() : row.entry?.nodes[0] ?? null;
+}
+
+function firstNode(entry: { row: Row }): Node | null {
+  return rowStart(entry.row);
 }
 
 function insertRanges(entries: readonly { row: Row }[], start: number, end: number, before: Node): void {
   for (let i = start; i <= end; i++) {
     const row = entries[i]!.row;
-    if (nextStaying(row.text) !== before) row.slot.moveBefore(before);
+    if (row.slot !== null) {
+      if (nextStaying(row.text!) !== before) row.slot.moveBefore(before);
+    } else if (row.entry !== null) {
+      const node = row.entry.nodes[0]!;
+      if (nextStaying(node) !== before) before.parentNode!.insertBefore(node, before);
+    }
   }
+}
+
+function removeRow(row: Row): void {
+  if (row.slot !== null) {
+    row.slot.remove();
+    return;
+  }
+  const entry = row.entry;
+  if (entry === null) return;
+  row.entry = null;
+  row.value = undefined;
+  const node = entry.nodes[0]!;
+  const parent = node.parentNode;
+  disposeBeforeRemoving(entry.nodes, () => entry.dispose(), () => {
+    if (parent !== null) removeUnlessEnclosed(node, () => {
+      // A ref cleanup can take the element out of this list.
+      if (node.parentNode === parent) removeNode(parent, node);
+    });
+  });
 }
 
 /**
@@ -385,7 +417,12 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const dispose = () => {
       retired?.dispose();
       retiredPage?.dispose();
-      if (retiredRows !== null) for (const row of retiredRows) row.slot.dispose();
+      if (retiredRows !== null) {
+        for (const row of retiredRows) {
+          if (row.slot !== null) row.slot.dispose();
+          else row.entry?.dispose();
+        }
+      }
     };
     const roots = range();
     // Nested regions may replace their roots. Remove the live range between anchors rather than
@@ -457,15 +494,17 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     // reconciliation, and moving the range does not leave a captured parent.
     rowOperations ??= {
       identity: rowIdentity,
-      create(identity) {
+      create(identity, value) {
+        // Numbered server and adoption builds keep their matching ranges.
+        if (indexed && scope === undefined && capturedOf(value)?.singleElement) {
+          return { identity, slot: null, text: null, entry: null, value: undefined };
+        }
         const anchor = text.ownerDocument.createTextNode('');
         // Keep this detached until matching succeeds. A later getter can throw.
         const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${rowsMade++}` };
-        return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor };
+        return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor, entry: null, value: undefined };
       },
-      remove(row) {
-        row.slot.remove();
-      },
+      remove: removeRow,
     };
     const index = rowIndex ??= createRetainedListIndex<Row>();
     const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);
@@ -477,8 +516,55 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
     if (writing !== revision) return;
     rows = next.rows;
+    // Mount in source order after all keys and removals. A contiguous run
+    // of empty rows shares one insertion point. An interrupted mount can
+    // leave such rows anywhere, including among otherwise retained rows.
+    let boundary = -1;
+    let before: Node = text;
+    let destination: RenderOwner | undefined;
     for (let i = 0; i < rows.length && writing === revision; i++) {
-      rows[i]!.slot.write(next.values[i]);
+      const row = rows[i]!;
+      const value = next.values[i];
+      if (row.slot !== null) {
+        row.slot.write(value);
+        continue;
+      }
+      const captured = capturedOf(value);
+      if (row.entry !== null) {
+        if (value === row.value && takeVerified(value as object)) continue;
+        const old = capturedOf(row.value)!;
+        if (old.program === captured?.program && Object.is(old.key, captured.key)) {
+          row.entry.update(captured.values);
+          if (writing !== revision) return;
+          row.value = value;
+          continue;
+        }
+        removeRow(row);
+        if (writing !== revision) return;
+      }
+      if (boundary <= i) {
+        boundary = i + 1;
+        while (boundary < rows.length && rowStart(rows[boundary]!) === null) boundary++;
+        before = boundary < rows.length ? rowStart(rows[boundary]!)! : text;
+      }
+      const parent = text.parentNode!;
+      if (!captured?.singleElement) {
+        const anchor = text.ownerDocument.createTextNode('');
+        parent.insertBefore(anchor, before);
+        row.text = anchor;
+        row.slot = createSlot(anchor, owner, indexed);
+        row.slot.write(value);
+        continue;
+      }
+      destination ??= { ...owner, namespace: renderNamespace(parent, owner.namespace) };
+      const mounted = captured.program.mount(captured.values, destination);
+      if (writing !== revision) {
+        mounted.dispose();
+        return;
+      }
+      row.entry = mounted;
+      row.value = value;
+      parent.insertBefore(mounted.nodes[0]!, before);
     }
   }
 

@@ -156,12 +156,18 @@ ownership. Existing state, callbacks, mutations and refs cases stay unchanged.
 
 ## Retained row index
 
-The first pass changes only private row matching. It returns fresh component,
+The pass changes private row matching and representation. It returns fresh component,
 branch and stored-value plans whose non-primitive text sites select
 `createIndexedValueSlot`. `core/emit/sites.ts` lowers that choice; this is still a
 general child-value site, not an explicit iteration plan. The planned explicit
 list emitter belongs in `features/lists/` when iteration lowering is built.
 Neither the authored AST nor its graph identities change.
+
+For a known local function declaration with a single host root and no reassignment,
+`retained-list-index.ts` records the component call in `elementCalls`. Dynamic
+scope, data source policies and hot builds keep general boundaries. The optimized
+slot can mount the component directly as one row. An unproven sibling in the
+same array keeps its range. See [component keys](components.md#keys).
 
 `packages/runtime/src/list-index.ts` retains the first row for each identity.
 Every reconciliation uses a fresh identity token to consume each old row at most

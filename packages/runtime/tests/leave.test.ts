@@ -8,6 +8,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { createCondRegion } from '../src/cond';
 import { disposeBeforeRemoving, LEAVE_LIMIT, removeUnlessEnclosed, setLeave } from '../src/leave';
 import { createRowList, type RowEntry } from '../src/row-list';
+import { createIndexedValueSlot, createRenderValue } from '../src/render-value';
 
 // Another test file in the same run may have registered a global DOM already.
 let registered = false;
@@ -102,6 +103,28 @@ it('removes an element at once when its class starts no animation', async () => 
   show(1);
   await settle();
   expect(first.isConnected).toBe(false);
+});
+
+it('keeps a direct row until its leave ends when its keyed branch changes', async () => {
+  const end = document.createTextNode('');
+  document.body.append(end);
+  const output = createIndexedValueSlot(end, { id: 'rows', entity: undefined, batch: null });
+  const old = document.createElement('p');
+  let done!: () => void;
+  setLeave(old, () => new Promise<void>(resolve => { done = resolve; }));
+  const row = (node: Element) => createRenderValue({
+    mount: () => ({ nodes: [node], update() {}, dispose() {} }),
+  }, [], 'same', true);
+  output.write([row(old)]);
+  const fresh = document.createElement('div');
+  output.write([row(fresh)]);
+  expect(old.isConnected).toBe(true);
+  expect(fresh.isConnected).toBe(true);
+  done();
+  await settle();
+  expect(old.isConnected).toBe(false);
+  expect(fresh.isConnected).toBe(true);
+  output.dispose();
 });
 
 it('waits for the promise a leave function returns', async () => {

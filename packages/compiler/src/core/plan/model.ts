@@ -485,6 +485,8 @@ export interface ModulePlan {
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
+  /** Calls whose component always returns one stable host element. */
+  readonly elementCalls?: ReadonlySet<Node>;
   /**
    * Optional (`optimize/keyed-comparisons.ts`): `x === e` / `x !== e` where `x`
    * is a shared binding of this module, read first, and `e` has no explicit

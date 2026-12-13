@@ -196,6 +196,7 @@ function checkTree() {
   const root = make(3) as { children: object[] };
   window.update({ root });
   const leaves = [...document.querySelectorAll('li')];
+  const initialNodes = [...document.querySelectorAll('ul')].reduce((total, list) => total + list.childNodes.length, 0);
   const own = Reflect.ownKeys;
   let visits = 0;
   Reflect.ownKeys = object => {
@@ -209,7 +210,11 @@ function checkTree() {
   window.update({ root: { ...root, children: [make(0), ...root.children] } });
   const removed = observer.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
   observer.disconnect();
-  return { visits, removed, kept: leaves.filter(n => n.isConnected).length, count: document.querySelectorAll('li').length };
+  const kept = leaves.filter(n => n.isConnected).length;
+  const count = document.querySelectorAll('li').length;
+  window.update({ root: { ...root, children: [] } });
+  const remaining = document.querySelectorAll('li').length;
+  return { visits, removed, kept, count, initialNodes, remaining };
 }
 
 const browser = await puppeteer.launch({ executablePath, headless: true });
@@ -226,6 +231,7 @@ try {
         console.log(`${extended ? 'auwla' : 'tsx'} optimize=${optimize} ${id}`, JSON.stringify(result));
         assert.equal(result.prepend.kept, 100);
         assert.ok(width > 0 && width <= (id === 'wrapped' ? 7 : 3));
+        if (id === 'branch' && optimize) assert.equal(width, 1);
         assert.equal(result.prepend.removed, 0);
         assert.equal(result.focus, true);
         assert.deepEqual(result.rotate, { kept: 100, added: width, removed: width });
@@ -241,7 +247,7 @@ try {
   const tableResult = await cells.evaluate(checkTable);
   console.log('Table', tableResult);
   assert.deepEqual(tableResult, {
-    removed: 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
+    removed: 1, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
   });
   await cells.close();
   const page = await browser.newPage();
@@ -253,6 +259,8 @@ try {
   assert.equal(result.count, 126);
   assert.equal(result.removed, 0);
   assert.equal(result.visits, 0);
+  assert.equal(result.initialNodes, 217);
+  assert.equal(result.remaining, 0);
 } finally {
   await browser.close();
 }

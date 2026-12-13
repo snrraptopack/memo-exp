@@ -97,7 +97,8 @@ zero nodes. Replacing the wrapper around the same tree caused zero calls to
 The combined runtime checks passed 159 tests across 10 files, including leave
 transitions and teardown. The JSX+ projection and loop checks passed 34 tests.
 Compare these counts with [the baseline](findings.md). Timing all 96 UIBench
-cases on the benchmark machine remains open.
+cases on the benchmark machine was completed at `ffc26de2`. See
+[the measurements and subsequent changes](round-two.md).
 
 ## Final list review
 

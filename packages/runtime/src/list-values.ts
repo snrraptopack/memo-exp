@@ -7,7 +7,7 @@ export interface ValueRow {
 
 export interface RowOperations<Row extends ValueRow> {
   identity(value: unknown, index: number): Row['identity'];
-  create(identity: Row['identity']): Row;
+  create(identity: Row['identity'], value: unknown): Row;
   remove(row: Row): void;
 }
 

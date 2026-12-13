@@ -37,6 +37,31 @@ async function mount(source: string, optimize: boolean) {
   return { host, click, module };
 }
 
+it('uses one node per row through a keyed choice of single element components', async () => {
+  const { host, click } = await mount(`
+    function A({ data }) { return <li>{data.id}</li>; }
+    function B({ data }) { return <strong>{data.id}</strong>; }
+    export function App() {
+      let items = [{id: 1}, {id: 2, big: true}, {id: 3}];
+      return <main><ul>{items.map(item => item.big
+        ? <B key={item.id} data={item}/> : <A key={item.id} data={item}/>)}</ul>
+        <button id="move" onClick={() => items = [items[2], {id: 4}, items[0], {id: 2}]}/>
+        <button id="clear" onClick={() => items = []}/>
+      </main>;
+    }`, true);
+  const root = host.querySelector('ul')!;
+  const [a, b, c] = [...root.children];
+  expect(root.childNodes.length).toBe(5);
+  click('move');
+  expect(root.textContent).toBe('3412');
+  expect(root.children[0]).toBe(c!);
+  expect(root.children[2]).toBe(a!);
+  expect(root.children[3]).not.toBe(b!);
+  expect(root.childNodes.length).toBe(6);
+  click('clear');
+  expect(root.childNodes.length).toBe(2);
+});
+
 /** Each step's rows as `node:text`, where node numbers the DOM elements in order of first appearance. */
 async function trace(source: string, optimize: boolean, steps: number) {
   const { host, click } = await mount(source, optimize);

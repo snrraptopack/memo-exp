@@ -18,3 +18,5 @@ The user runs timing comparisons elsewhere. Keep timings from different machines
 The [browser check](../bench/ui-bench/check.ts) covers five list shapes in both
 syntaxes, a table with event handlers and a recursive tree with a class store.
 See [the results and reproduction steps](status.md#browser-verification).
+The [second round](round-two.md) starts with the benchmark machine's measurements
+at `ffc26de2` and records the work removed since then.

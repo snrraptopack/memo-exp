@@ -174,7 +174,7 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
         const identity = operations.identity(value, index);
         let entry = pass.take(identity);
         if (entry === undefined) {
-          const row = operations.create(identity);
+          const row = operations.create(identity, value);
           entry = { row, identity, position: -1, duplicate: pass.duplicate, taken: current };
           pass.add(entry);
         } else {

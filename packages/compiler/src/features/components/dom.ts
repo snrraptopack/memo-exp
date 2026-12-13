@@ -16,6 +16,7 @@ export function emitComponentCall(
   /** The tag names a component this compilation compiled, not an unknown value. */
   known = false,
   siteNotes?: SiteNotes,
+  singleElement = false,
 ): Expression {
   const intrinsic = intrinsicTag(call);
   let tag = intrinsic === null ? tagExpression(call.openingElement.name) : stringLiteral(intrinsic);
@@ -90,7 +91,9 @@ export function emitComponentCall(
   // expressions and spread getters in their native left-to-right order.
   const factory = known ? 'createCompiledValue' : 'createComponentValue';
   return expression(data === undefined
-    ? `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
+    ? known && singleElement
+      ? '$$runtime.createCompiledValue($$tag, $$props, void 0, $$presentation, true)'
+      : `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
     : '$$data.createSourceComponentValue($$tag, $$props, void 0, $$presentation)', {
     data: data ?? runtime,
     runtime, tag, props: b.ObjectExpression({ properties }),

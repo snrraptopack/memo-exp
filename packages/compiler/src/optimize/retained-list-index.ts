@@ -1,5 +1,8 @@
 /** Optimize private row lookup without making assumptions about authored calls. */
 import type { ModulePlan, Site } from '../core/plan';
+import { is } from 'yuku/utils';
+import type { Node } from 'yuku';
+import { hasDynamicScope } from './closed-lists';
 import type { Optimization } from '.';
 
 function indexedSites(sites: readonly Site[]): readonly Site[] {
@@ -28,6 +31,28 @@ function indexedSites(sites: readonly Site[]): readonly Site[] {
   return changed ? next : sites;
 }
 
+/** A row can use its element as both boundaries. Keep the component's
+ * normal instance, subscriptions, child components and disposal. */
+function elementCalls(plan: ModulePlan): Set<Node> {
+  const result = new Set<Node>();
+  const module = plan.module.module;
+  if (plan.calls.length === 0 || plan.sourceFlow !== undefined || hasDynamicScope(module)) return result;
+  const declarations = new Set<Node>();
+  for (const [fn, component] of plan.components) {
+    if (!is.FunctionDeclaration(fn) || !fn.id) continue;
+    const { roots, nodes } = component.template;
+    if (roots.length === 1 && nodes[roots[0]!]!.kind === 'element') declarations.add(fn.id);
+  }
+  for (const call of plan.calls) {
+    const tag = call.openingElement.name;
+    if (!is.JSXIdentifier(tag) || !plan.componentReferences.has(tag)) continue;
+    const binding = module.bindingOf(tag);
+    if (!binding || binding.declarations.length !== 1 || !declarations.has(binding.declarations[0]!)) continue;
+    if (!binding.references.some(ref => ref.isWrite)) result.add(call);
+  }
+  return result;
+}
+
 export const retainedListIndex: Optimization = {
   name: 'retained-list-index',
   match(general: ModulePlan): ModulePlan | null {
@@ -52,6 +77,6 @@ export const retainedListIndex: Optimization = {
       changed = true;
       return { ...value, sites };
     });
-    return changed ? { ...general, components, values } : null;
+    return changed ? { ...general, components, values, elementCalls: elementCalls(general) } : null;
   },
 };
