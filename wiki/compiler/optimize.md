@@ -425,11 +425,14 @@ it, not a hole in the result.
 `runtime/src/list-map.ts` reuses an item's previous result when all of these hold:
 
 - the occurrence is the same value as before (duplicates keep their order);
-- nothing below it was edited since (`mutatedSince`);
+- a complete inspection finds no edit since the row's last successful check
+  (`rowNeedsEvaluation`), and the edit clock stays still during verification;
 - the index is the same, when the callback reads it;
 - the row's computation reports no changed tracked read.
 
-Otherwise it calls the callback inside that row's computation. Every row shares
+Reuse advances the row's timestamp, so a single unrelated edit costs one
+inspection. If reading descriptors fails or a proxy edits a previously visited
+object during the check, run the callback again. Every row shares
 its reads with the computation around the call, so the site still re-runs when
 any of them changes. The result has native `map`'s shape: the same length and
 holes, and the same `thisArg` and arguments.

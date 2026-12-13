@@ -20,14 +20,14 @@
  * source has them, and the callback runs with `(value, index, array)`.
  */
 import { createComputation } from './computation';
-import { mutatedSince, mutationTime } from './mutation';
+import { mutationTime, rowNeedsEvaluation } from './mutation';
 import { readListLength } from './list-values';
 
 interface Row {
   readonly item: unknown;
   readonly index: number;
   readonly result: unknown;
-  readonly time: number;
+  time: number;
   readonly computation: ReturnType<typeof createComputation>;
 }
 
@@ -177,8 +177,14 @@ export function createRowCache(usesIndex: boolean): RowCache {
           // them apart. The lookup finds a candidate; Object.is proves reuse.
           const sameItem = Object.is(row.item, item);
           const moved = usesIndex && row.index !== index;
-          if (!sameItem || moved || mutatedSince(item, row.time) || row.computation.changed()) {
+          // Inspectors and tracked reads can run authored code. An edit during
+          // the check can affect a part of the graph already visited.
+          const checking = mutationTime();
+          if (!sameItem || moved || rowNeedsEvaluation(item, row.time)
+            || row.computation.changed() || checking !== mutationTime()) {
             row = undefined;
+          } else {
+            row.time = checking;
           }
         }
         if (row === undefined) {

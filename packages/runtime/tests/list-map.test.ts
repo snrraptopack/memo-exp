@@ -20,6 +20,57 @@ function counted() {
 
 const items = (count: number) => Array.from({ length: count }, (_, id) => ({ id }));
 
+it('verifies a shared subtree once after an unrelated edit, then observes a real nested edit', () => {
+  let visits = 0;
+  const leaf = { label: 'a' };
+  const tree = new Proxy({ leaf }, {
+    ownKeys(target) {
+      visits++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  const cache = createRowCache(false);
+  const render = () => cache.map([tree], item => ({ label: item.leaf.label }))[0];
+  const before = render();
+  mutationTarget({}, 'unrelated', () => {}).value = true;
+  expect(render()).toBe(before);
+  expect(visits).toBe(1);
+  expect(render()).toBe(before);
+  expect(visits).toBe(1);
+  mutationTarget(leaf, 'label', () => {}).value = 'b';
+  expect(render()).toEqual({ label: 'b' });
+});
+
+it('does not verify past a write during inspection or an unreadable subtree', () => {
+  const leaf = { label: 'a' };
+  let inspect = false;
+  let fail = false;
+  const guard = new Proxy({}, {
+    ownKeys() {
+      if (fail) throw new Error('unreadable');
+      if (inspect) {
+        inspect = false;
+        mutationTarget(leaf, 'label', () => {}).value = 'b';
+      }
+      return [];
+    },
+  });
+  const tree = { leaf, guard };
+  const cache = createRowCache(false);
+  const render = () => cache.map([tree], item => ({ label: item.leaf.label }))[0];
+  expect(render()).toEqual({ label: 'a' });
+  mutationTarget({}, 'unrelated', () => {}).value = true;
+  inspect = true;
+  expect(render()).toEqual({ label: 'b' });
+  fail = true;
+  mutationTarget({}, 'unrelated', () => {}).value = false;
+  const last = render();
+  expect(last).toEqual({ label: 'b' });
+  fail = false;
+  mutationTarget(leaf, 'label', () => {}).value = 'c';
+  expect(render()).toEqual({ label: 'c' });
+});
+
 it('matches unchanged ordered rows without building replacement lookups', () => {
   const cache = createRowCache(false);
   const rows = items(200);

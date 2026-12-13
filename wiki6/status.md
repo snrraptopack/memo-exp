@@ -5,7 +5,7 @@ The [browser probes](findings.md) exposed missing work and identity checks.
 
 1. Done. Share list matching and movement across compiled elements and general values.
 2. Done. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
-3. Check the cached row timestamp against unrelated and in-place edits.
+3. Done. Check the cached row timestamp against unrelated and in-place edits.
 4. Investigate class calls and local handler declarations under the existing safety rules.
 5. Check the combined changes in browser builds, including focus, teardown and updates.
 
@@ -30,3 +30,11 @@ authored groups. The three new normalization expectations failed before the chan
 The task-board test revealed an independent strict wrapper error with callback
 `arguments`. The compiler now keeps this function-local binding out of injected
 globals. Added the missing incremental project cache entry found by the structure check.
+
+## Verified row time
+
+The first regression saw two walks after one unrelated edit. The second showed
+stale text when a proxy edited an already visited leaf during inspection. Both
+failed before the fix. Reuse now requires a complete check with a stable clock.
+44 runtime list-map, mutation and mutation-roots tests and 7 compiler row-reuse
+tests passed after rebuilding the runtime. Its build type check passed.

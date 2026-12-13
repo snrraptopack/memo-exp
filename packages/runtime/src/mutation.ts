@@ -427,22 +427,27 @@ export function mutationTime(): number {
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
 export function mutatedSince(value: unknown, time: number): boolean {
   if (time === clock || !isObject(value)) return false;
-  return editedBelow(value, time, new Set());
+  return editedBelow(value, time, new Set(), false);
 }
 
-function editedBelow(value: object, time: number, seen: Set<object>): boolean {
+/** An unreadable subtree rules out advancing a cached row's timestamp. */
+export function rowNeedsEvaluation(value: unknown, time: number): boolean {
+  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
+}
+
+function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   try {
-    return editedWithin(value, time, seen);
+    return editedWithin(value, time, seen, uncertain);
   } catch {
-    return false;
+    return uncertain;
   }
 }
 
-function editedWithin(value: object, time: number, seen: Set<object>): boolean {
+function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
-  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen);
+  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen, uncertain);
   if (value instanceof Map) {
     let found = false;
     Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {

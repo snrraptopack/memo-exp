@@ -304,6 +304,10 @@ accessors or array holes are forgotten instead: native calls can materialize
 values that their data descriptors did not contain. The next lookup discovers
 those new aliases without invoking unused getters (`optimize.md`, "Method calls").
 
+For cached list callbacks, `rowNeedsEvaluation` treats an incomplete traversal
+as a reason to recompute. A failed inspection alone does not notify state readers.
+See [row reuse](optimize.md).
+
 Component roots are also indexed by the objects they reach. A component can mount
 one per instance, so 10k rows would mean 10k roots. A store looks up only the
 roots holding the edited object, rather than visiting every mounted component:
