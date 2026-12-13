@@ -9,6 +9,9 @@ the compiler is listed under "Vite" (`plan.md`, Phase 10).
 
 ## What it does
 
+`project/incremental.ts` owns the parsed and emitted module caches for
+`createProject()`, including invalidation across changed imports.
+
 The compiler reads a whole program at once: sources are followed across modules, and routes
 join across components. So something has to collect every module before the compiler runs. The
 old Vite plugin did that itself (`packages/vite/src/graph/collector.ts`), so every other tool
