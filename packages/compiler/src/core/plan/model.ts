@@ -481,6 +481,7 @@ export interface ModulePlan {
   readonly sharedOwners: readonly SharedOwnerPlan[];
   readonly sharedReads: ReadonlyMap<BindingNode, SharedReadPlan>;
   readonly receiverTargets: readonly Node[];
+  readonly storeTargets?: ReadonlyMap<Node, BindingNode>;
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;

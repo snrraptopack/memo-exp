@@ -18,6 +18,7 @@ Finds every place that changes state and makes the UI update after it.
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
 | `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
+| `store-methods.ts` | Proves that a receiver stays private to a class instance and its direct callers, including named importers |
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
 | `foreign-values.ts` | Whether code may run foreign code, or a name may hold what it made: packages, code from text, unknown globals, nested values (below, "State foreign code keeps") |
 | `host-globals.ts` | The globals a browser or an engine defines, and the framework's own; any other is foreign |
@@ -212,6 +213,17 @@ known method given only inline compiled callbacks is a plain call too (`callback
 there. A host constructor (`new Map(entries)`) only reads its arguments. Besides an event
 listener, a host element's `ref` callback and an `addEventListener` listener receive a node
 or an event, so their parameters are not aliases.
+For `const store = new Store()`, a simple setter can also report its own
+write. The proof requires a private class with literal data fields, an implicit
+constructor and methods that only copy a parameter into an own field. Every
+use of the instance must be a supported field read or direct method call.
+Inheritance, a method replacement, exposing the constructor or receiver,
+dynamic scope and unproven exports keep ordinary observation. A field value
+can escape and later change. Its own edits still go through the normal barriers.
+With a module notifier in the client, the receiver write uses `ownedTarget`.
+Request-owned state keeps the ordinary receiver barrier. A changed proof is a
+cross-module dependency for [incremental builds](project.md).
+
 Cases: `tests/cases/handlers.compiled-calls.test.ts`; runtime: `packages/runtime/tests/compiled-calls.test.ts`.
 
 Component roots are watched by object identity through data fields; changed

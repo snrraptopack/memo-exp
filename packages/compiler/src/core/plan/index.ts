@@ -29,6 +29,7 @@ import { planSharedReads, sharedSetup } from '../../features/state/shared-plan';
 import { planRequestOwned } from '../../features/state/request-owned';
 import { primitiveConstants } from '../../features/state/primitive-constants';
 import { planReceiverTargets } from '../../features/handlers/receivers';
+import { storeTargets } from '../../features/handlers/store-methods';
 import { storageOwner } from './storage';
 import { planReturns } from '../../features/conditionals/returns';
 import { isComponentCall } from '../../features/components/plan';
@@ -342,6 +343,7 @@ function planModule(
     sharedOwners,
     sharedReads,
     receiverTargets: planReceiverTargets(module),
+    storeTargets: storeTargets(graph, moduleBindings),
     values,
     calls,
     componentReferences: new Set(module.references.flatMap((reference) => {

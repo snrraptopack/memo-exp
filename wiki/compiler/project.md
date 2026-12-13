@@ -10,7 +10,9 @@ the compiler is listed under "Vite" (`plan.md`, Phase 10).
 ## What it does
 
 `project/incremental.ts` owns the parsed and emitted module caches for
-`createProject()`, including invalidation across changed imports.
+`createProject()`, including invalidation across changed imports. Export facts
+include the closed class store proof. When another importer exposes a store,
+unchanged callers must regain observation on the incremental build too.
 
 The compiler reads a whole program at once: sources are followed across modules, and routes
 join across components. So something has to collect every module before the compiler runs. The

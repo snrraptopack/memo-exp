@@ -6,7 +6,7 @@ The [browser probes](findings.md) exposed missing work and identity checks.
 1. Done. Share list matching and movement across compiled elements and general values.
 2. Done. Preserve keyed identity in JSX+ conditional loops and check the emitted program.
 3. Done. Check the cached row timestamp against unrelated and in-place edits.
-4. Local handlers done. Investigate class calls under the existing safety rules.
+4. Done. Optimize private setter calls and local listener declarations.
 5. Check the combined changes in browser builds, including focus, teardown and updates.
 
 ## Shared reconciliation
@@ -45,3 +45,13 @@ Both a function declaration and a const arrow used as a direct event listener
 missed the compiled row factory before the change. Both now retain their element,
 read replaced props and stop propagation. 68 compiler row-list and row-reuse
 tests passed with the compiler type check. Other setup still takes the full path.
+
+## Private stores
+
+The closed setter test initially found two nested snapshots. Class field writes
+now use their module notifier when the receiver stays private. All other methods
+keep the existing JavaScript path. A negative test exposed a namespace re-export
+without a local use, so forwarding modules keep observation too. The incremental
+test compares hot and cold builds when another importer gains and loses an escape.
+63 handler, alias, mutation, project and compiled-call case tests passed, including
+edits through aliases of a field value. The compiler type check passed.
