@@ -84,7 +84,7 @@ export function Docs() {
     .reader { grid-template-columns: 24% minmax(0, 1fr); }
   }
   @media (max-width: 800px) {
-    .reader { display: block; padding-top: 0; }
+    .reader { display: block; padding-block: 0 40px; }
     .index { background: var(--paper); top: var(--header); border-bottom: 1px solid var(--border); margin-bottom: 30px; overflow: visible; z-index: 1; }
     .index nav { position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - var(--header) - 72px); overflow: auto; overscroll-behavior: contain; background: var(--paper); border-bottom: 1px solid var(--border); padding-block: 12px; }
     .index summary { cursor: pointer; padding: 14px 0; }

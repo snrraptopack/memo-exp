@@ -248,6 +248,12 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     .lc-bar { font-size: .88rem; padding: 0 10px 0 14px; }
   }
   @media (max-width: 840px) {
+    .lc-code pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 14px 12px;
+      font-size: var(--mobile-code-size);
+    }
     .lc-workspace { grid-template-columns: 100%; }
     .lc-bar .lc-results { display: flex; }
     .lc-columns, .lc-tabs .lc-expand, [data-results=false] .lc-right, [data-results=true] .lc-left { display: none; }
@@ -332,7 +338,8 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     .lc-editor .cm-editor .cm-gutters { padding: 0 10px; }
   }
   @media (max-width: 520px) {
-    .lc-editor .cm-editor .cm-scroller { font-size: .875rem; }
+    .lc-editor .cm-editor .cm-scroller { font-size: var(--mobile-code-size); }
+    .lc-editor .cm-editor .cm-line { padding-right: 6px; }
     .lc-editor .cm-editor .cm-gutters { padding: 0 4px; }
   }
 </style>

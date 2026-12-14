@@ -166,11 +166,21 @@ export function Examples() {
   @media (max-width: 800px) {
     .bench { grid-template-columns: 100%; }
     .source { border-right: none; border-bottom: 1px solid var(--line); }
-    .source pre { min-height: 0; font-size: clamp(.75rem, 2.8vw, .87rem); }
+    .source pre {
+      min-height: 0;
+      padding: 14px 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+      font-size: var(--mobile-code-size);
+      line-height: 1.6;
+    }
     .example-head { margin-bottom: 20px; }
     .stage { min-height: 245px; }
   }
   @media (max-width: 460px) {
+    .bench { margin-inline: -2vw; }
+    .panel-title { padding-inline: 12px; }
     .report { padding-inline: 14px; font-size: .78rem; }
   }
   @media (scripting: none) {

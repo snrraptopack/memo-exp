@@ -84,8 +84,9 @@ function createMarkdown() {
 
       const highlighted = options.highlight?.(source, language, '') || escapeHtml(source);
       const label = languageLabels[language] ?? language;
+      // Let narrow code headers break at directory boundaries without changing the path text.
       const name = title
-        ? `<span class="docs-code-file">${escapeHtml(title)}</span>`
+        ? `<span class="docs-code-file">${escapeHtml(title).replaceAll('/', '/<wbr>')}</span>`
         : `<span class="docs-code-language">${escapeHtml(label)}</span>`;
       const tag = title && label ? `<span class="docs-code-tag">${escapeHtml(label)}</span>` : '';
 

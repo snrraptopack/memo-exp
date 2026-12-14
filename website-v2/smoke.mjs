@@ -32,6 +32,16 @@ await page.setViewport({ width: 1280, height: 900 });
 await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 await page.goto(origin, { waitUntil: 'networkidle2' });
 const text = selector => page.$eval(selector, node => node.textContent);
+async function expectCodeToFit(selector) {
+  const sizes = await page.$$eval(selector, blocks => blocks.map(block => ({
+    visible: block.clientWidth,
+    content: block.scrollWidth,
+  })));
+  assert.ok(sizes.length > 0, 'Expected a code block at ' + selector);
+  for (const { visible, content } of sizes) {
+    assert.ok(visible > 0 && content <= visible, selector + ' needs ' + content + 'px in ' + visible + 'px');
+  }
+}
 await page.waitForSelector('canvas[data-ready="true"][data-playing="false"]');
 assert.equal(await page.$eval('.spread', node => getComputedStyle(node).display), 'grid');
 assert.equal(await page.$eval('.hero', node => node.querySelectorAll('output').length), 0);
@@ -131,8 +141,27 @@ await page.waitForFunction(() => {
   return location.hash === '#add-the-files' && y >= document.querySelector('header').offsetHeight && y < 180;
 });
 
+const snippets = () => page.$$eval('article pre code', nodes => nodes.map(node => node.textContent));
+const desktopSource = await snippets();
+for (const width of [320, 375, 430, 768]) {
+  await page.setViewport({ width, height: 844 });
+  await expectCodeToFit('article pre');
+  await expectCodeToFit('.docs-code-bar');
+  assert.deepEqual(await snippets(), desktopSource, 'Soft wrapping must preserve the original source');
+}
 await page.setViewport({ width: 390, height: 844 });
 await page.waitForSelector('.index:not([open])');
+const nextGuide = '.article nav a[rel="next"]';
+const previousGuide = '.article nav a[rel="prev"]';
+const nextPath = await page.$eval(nextGuide, link => link.pathname);
+const previousBox = await (await page.$(previousGuide)).boundingBox();
+const nextBox = await (await page.$(nextGuide)).boundingBox();
+assert.ok(previousBox.height >= 44 && nextBox.height >= 44);
+assert.ok(nextBox.y >= previousBox.y + previousBox.height, 'Phone reading links should stack');
+await page.click(nextGuide);
+await page.waitForFunction(path => location.pathname === path && window.scrollY === 0, {}, nextPath);
+await page.click(previousGuide);
+await page.waitForFunction(() => location.pathname === '/docs/getting-started' && window.scrollY === 0);
 await page.click('.index summary');
 await page.waitForSelector('.index[open]');
 await page.click('.index a[href="/docs/effects"]');
@@ -225,6 +254,7 @@ assert.deepEqual(await values(), ['2', '4', '4', '8']);
 await page.setViewport({ width: 320, height: 844 });
 await page.click('.choices button:nth-child(2)');
 await ready();
+await expectCodeToFit('.cm-scroller');
 await page.click('.lc-play');
 await ready();
 await clickPreview('4 outputs updated');
@@ -259,6 +289,7 @@ await page.waitForSelector('.motion', { hidden: true });
 for (const width of [320, 390, 768, 820, 1024, 1440]) {
   await page.setViewport({ width, height: 830 });
   assert.equal(await page.evaluate(() => document.body.scrollWidth), width, 'Overflow at ' + width);
+  if (width <= 800) await expectCodeToFit('.source pre');
 }
 assert.deepEqual(errors, []);
 console.log('Worker SSR, motion, examples, docs, Living Compiler, keyboard, fallback and responsive layouts passed.');

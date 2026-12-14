@@ -1,5 +1,6 @@
 import { getDocsPage } from '#server-functions/docs';
 import { GuideLink } from './GuideLink.auwla';
+import { Icon } from '../shared/Icon.auwla';
 
 export function Reader() {
   const page = $routed(({ url, routeState }) => {
@@ -51,12 +52,18 @@ export function Reader() {
         <div class="article">
           <p class="kicker">"{page.section} · {page.minutes} min read"</p>
           <article onClick=copy innerHTML={page.html} />
-          <nav aria-label="Continue reading">
+          <nav class="pager" aria-label="Continue reading">
             if (page.previous) {
-              <GuideLink path={page.previous.path}>"← {page.previous.title}"</GuideLink>
+              <GuideLink path={page.previous.path} rel="prev">
+                <span class="previous"><Icon name="arrow" size={16} /> "Previous"</span>
+                <strong>page.previous.title</strong>
+              </GuideLink>
             }
             if (page.next) {
-              <GuideLink path={page.next.path}>"{page.next.title} →"</GuideLink>
+              <GuideLink path={page.next.path} rel="next">
+                <span>"Next" <Icon name="arrow" size={16} /></span>
+                <strong>page.next.title</strong>
+              </GuideLink>
             }
           </nav>
         </div>
@@ -80,7 +87,25 @@ export function Reader() {
   .guide { display: contents; }
   .article { min-width: 0; line-height: 1.75; overflow-wrap: anywhere; }
   .article .kicker { margin: 0; }
-  .article nav { display: flex; justify-content: space-between; gap: 16px; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .pager {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px @561:16px;
+    margin-top: 36px @561:48px;
+    @561 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .pager span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: .82rem;
+    --icon-color: var(--accent);
+  }
+  .pager .previous { --icon-transform: rotate(180deg); }
+  .pager strong { font-weight: 560; letter-spacing: -.02em; }
   @media (max-width: 1050px) {
     .outline { display: none; }
   }
@@ -92,8 +117,8 @@ export function Reader() {
   .article h1 { margin-block: 18px; font-size: clamp(2.4rem, 4vw, 3.5rem); }
   .article h2 { margin-top: 2em; font-size: 1.85rem; }
   .article h3 { margin-top: 1.7em; font-size: 1.35rem; }
-  .article a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-  .article a:hover { color: var(--ink); }
+  .article article a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .article article a:hover { color: var(--ink); }
   .docs-anchor::before { content: "#"; margin-left: 8px; opacity: 0; }
   :is(h2,h3):hover .docs-anchor::before, .docs-anchor:focus-visible::before { opacity: 1; }
   .article :not(pre) > code { background: var(--tint); padding: .14em .3em; border-radius: 4px; font-size: .9em; }
@@ -110,6 +135,22 @@ export function Reader() {
   .docs-code-block pre { padding: 18px; overflow-x: auto; margin: 0; font-size: .88rem; }
   @media (max-width: 800px) {
     .article :is(h2, h3) { scroll-margin-top: 72px; }
+    .docs-code-block pre {
+      padding: 14px 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+      font-size: var(--mobile-code-size);
+      line-height: 1.6;
+    }
+    .docs-code-bar { gap: 8px; padding: 0 6px 0 12px; font-size: .77rem; }
+    .docs-code-file { min-width: 0; padding-block: 8px; }
+    .docs-code-tag, .docs-copy-code { flex-shrink: 0; }
+    .docs-copy-code { min-height: 44px; padding-inline: 8px; }
+  }
+  @media (max-width: 520px) {
+    .article article > .docs-code-block { margin-inline: -2vw; }
+    .article article :is(ul, ol) { padding-inline-start: 1.35em; }
   }
   @media (scripting: none) { .docs-copy-code { display: none; } }
 </style>

@@ -2,17 +2,17 @@ import { route } from '@auwla/router';
 
 // The guide index and search results contain full paths, including section
 // fragments. The overview and the wildcard guide are separate route patterns.
-export function GuideLink({ path }: { path: string }) {
+export function GuideLink({ path, rel }: { path: string; rel?: 'prev' | 'next' }) {
   const [page, hash] = path.split('#', 2);
   const current = hash
     ? route.pathname === page && route.hash === '#' + hash ? 'location' : undefined
     : route.pathname === page ? 'page' : undefined;
   if (page === '/docs') {
-    return <a route-to={{ path: '/docs', hash }} aria-current={current}><slot /></a>;
+    return <a route-to={{ path: '/docs', hash }} rel=rel aria-current={current}><slot /></a>;
   }
 
   const slug = page.slice('/docs/'.length);
-  return <a route-to={{ path: '/docs/*', params: { '*': slug }, hash }} aria-current={current}><slot /></a>;
+  return <a route-to={{ path: '/docs/*', params: { '*': slug }, hash }} rel=rel aria-current={current}><slot /></a>;
 }
 
 <style>
@@ -20,4 +20,20 @@ export function GuideLink({ path }: { path: string }) {
   .finder a:is(:hover,:focus-visible) { background: var(--tint); }
   .index a, .outline a { display: block; padding: 5px 0; font-size: .9rem; line-height: 1.45; color: var(--muted); }
   .index a:is([aria-current], :hover), .outline a:hover { color: var(--accent); }
+  .pager a {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px 17px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--ink);
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  .pager a[rel="next"] { grid-column: -2; align-items: flex-end; text-align: right; }
+  .pager a:is(:hover, :focus-visible) { color: var(--accent); border-color: var(--orange); }
 </style>
