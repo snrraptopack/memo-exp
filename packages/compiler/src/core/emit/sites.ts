@@ -249,7 +249,11 @@ export function emitSites(
     const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
     const computation = needsCollector ? names.fresh('_siteComputation') : null;
     if (computation !== null) {
-      mount.push(statement('const $$computation = $$runtime.createComputation($$batch.mark, $$entity);', {
+      // Lists can retain reads across runs and hand the collector to refresh.
+      const create = rowList === null
+        ? 'const $$computation = $$runtime.createSiteComputation($$batch, $$entity);'
+        : 'const $$computation = $$runtime.createComputation($$batch.mark, $$entity);';
+      mount.push(statement(create, {
         computation, runtime, batch: batch!, entity,
       }));
       mount.push(statement('$$computation.begin();', { computation }));

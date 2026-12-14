@@ -54,7 +54,7 @@ const table = `
 
 const tree = `
   import { store } from './store';
-  function Leaf({data}) { return <li>data.id</li>; }
+  function Leaf({data}) { return <li>data.label</li>; }
   function Tree({data}) {
     return <ul>
       for (const child of data.children) {
@@ -77,7 +77,8 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
       ? 'class Store { state = null; set(next) { this.state = next; } } export const store = new Store();'
       : 'let current = []; export function set(next) { current = next; } export function read() { return current; }',
     './main.ts': `
-      import { setScheduler, mount } from '@auwla/runtime';
+      import { setScheduler, mount, getExtensionStore } from '@auwla/runtime';
+      ${recursive ? "window.leafFrame = () => getExtensionStore('aw:computation', () => { throw Error('missing computation'); }).current;" : ''}
       import { App } from '${app}';
       import { ${recursive ? 'store' : 'set'} } from './store';
       setScheduler(run => run());
@@ -96,7 +97,10 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
 }
 
 declare global {
-  interface Window { update(value: unknown): void }
+  interface Window {
+    update(value: unknown): void;
+    leafFrame(): object | null;
+  }
 }
 
 function checkList(id: string) {
@@ -195,8 +199,16 @@ function checkTable() {
 
 function checkTree() {
   const nodes = new Set<object>();
+  const leafFrames = new Set<object>();
   function make(depth: number): object {
-    const node = { id: nodes.size, container: depth > 0, children: null as object[] | null };
+    const node = {
+      id: nodes.size, container: depth > 0, children: null as object[] | null,
+      get label() {
+        const frame = window.leafFrame();
+        if (frame) leafFrames.add(frame);
+        return this.id;
+      },
+    };
     nodes.add(node);
     if (depth) node.children = Array.from({ length: 5 }, () => make(depth - 1));
     return node;
@@ -219,6 +231,7 @@ function checkTree() {
     return set.call(this, key, value);
   } as typeof set;
   window.update({ root });
+  const mountFrames = leafFrames.size;
   WeakMap.prototype.set = set;
   Map.prototype.set = insert;
   if (!registrations) throw Error('Missing cleanup registry');
@@ -263,7 +276,7 @@ function checkTree() {
   Object.defineProperty(Node.prototype, 'nextSibling', sibling);
   Object.defineProperty(Node.prototype, 'removeChild', remove);
   const remaining = document.querySelectorAll('li').length;
-  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals, emptyScopes, batches, cleanupLists, cleanupSites };
+  return { visits, removed, kept, count, initialNodes, remaining, siblingReads, individualRemovals, emptyScopes, batches, cleanupLists, cleanupSites, mountFrames };
 }
 
 const browser = await puppeteer.launch({ executablePath, headless: true });
@@ -321,6 +334,7 @@ try {
   assert.equal(result.batches, 0);
   assert.equal(result.cleanupLists, 0);
   assert.equal(result.cleanupSites, 157);
+  assert.equal(result.mountFrames, 1);
 } finally {
   await browser.close();
 }

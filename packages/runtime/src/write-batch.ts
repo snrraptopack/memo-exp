@@ -221,10 +221,18 @@ class LocalWriteBatch implements WriteBatch {
   private dirty = false;
   private depth = 0;
 
-  constructor(private readonly entity: Entity) {
-    // Computations hold `mark` as their notifier. The other methods are always
-    // called on the batch, and a component row should not pay for their closures.
-    this.mark = this.mark.bind(this);
+  private boundMark?: () => void;
+
+  constructor(private readonly entity: Entity) {}
+
+  // An ordinary prop read can finish without a subscription. Bind only
+  // when a subscriber or a writer first needs the stable callback.
+  get mark(): () => void {
+    return this.boundMark ??= this.markWrite.bind(this);
+  }
+
+  set mark(callback: () => void) {
+    this.boundMark = callback;
   }
 
   beginMount(): void {
@@ -242,7 +250,7 @@ class LocalWriteBatch implements WriteBatch {
     }
   }
 
-  mark(): void {
+  private markWrite(): void {
     advanceWriteEpoch();
     if (!this.active) {
       // Setup seeds native values. Initial rendering remembers invalidations

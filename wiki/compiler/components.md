@@ -107,6 +107,13 @@ register before children. The batch stays inactive while sites initialize.
 settles those writes only after the sites are ready. Initial module and parent
 reads are both checked against a child writing during mount.
 
+An ordinary DOM binding keeps its own site handle even when its first
+property read finds no hidden dependency. Empty frames can be reused
+sequentially within one application. A later getter may subscribe, so
+every evaluation still runs under tracking. The batch binds its stable
+`mark` callback on first use. See [creation and ownership](../../wiki6/round-six.md)
+for the lifetime rules and browser check.
+
 A failed setup frame owns abandonment cleanup, guarded by entity identity.
 Restoring an authored error boundary or recovering a failed commit disposes the
 unfinished child even when its existing parent remains mounted. Root setup,

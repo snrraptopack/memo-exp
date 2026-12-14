@@ -24,6 +24,19 @@ function setup() {
 }
 
 describe('local write batches', () => {
+  it('keeps one detached notifier even when first read in another application', () => {
+    const { batch, renders } = setup();
+    const other = setup();
+    batch.beginMount();
+    batch.activate();
+    const mark = runWithApplicationRuntime(other.runtime, () => batch.mark);
+    expect(batch.mark).toBe(mark);
+    mark();
+    batch.flush();
+    expect(renders()).toBe(1);
+    expect(other.renders()).toBe(0);
+  });
+
   it('indexes only written batches and consumes a pending write in the owning application', () => {
     const { batch, entity, runtime, renders } = setup();
     const ownerIndex = () => runtime.state.extensions.get('aw:write-batches') as WeakMap<Entity, unknown> | undefined;

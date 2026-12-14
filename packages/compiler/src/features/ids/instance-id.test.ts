@@ -93,7 +93,7 @@ describe('$id()', () => {
     expect(code).not.toContain('$id');
     // Nothing tracks the id: the only computation in Field is for `props.label`.
     const field = code.slice(code.indexOf('function Field'), code.indexOf('export function App'));
-    expect(field.match(/createComputation/g) ?? []).toHaveLength(1);
+    expect(field.match(/create(?:Site)?Computation/g) ?? []).toHaveLength(1);
   });
 
   it('leaves ids written as text as written', async () => {
