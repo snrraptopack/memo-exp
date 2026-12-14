@@ -77,7 +77,27 @@ For navigation and first-run cues, I looked at [Svelte](https://svelte.dev/),
 [Astro](https://astro.build/) and [Vite](https://vite.dev/). The design
 brings examples onto the page and puts a copyable command beside the guide.
 
-## Verification on 2026-12-14
+## Guide navigation
+
+Internal page links use Auwla's checked `route-to`. The guide link component
+splits a section hash from its path and targets either `/docs` or `/docs/*`.
+External links, the skip link and HTML emitted by Markdown retain native
+anchors. Auwla also handles local links in that rendered HTML.
+
+The persistent `Docs` layout owns the sidebar. Only the article and its
+outline belong to the nested `Reader` routes. Each loader caches its data
+in `routeState` for the open document. A plain guide click opens at the
+top on navigation completion. Its scroll policy preserves that position
+so a later restore cannot move the article again. Heading links, browser
+history and refreshes keep the router's default behavior.
+
+On `ba6a6a1a`, switching from Getting started at 1,400 pixels to Middleware
+replaced the sidebar, reset its scroll offset and showed the next guide
+at 1,285 pixels before reaching zero. The production browser test now
+checks the first incoming frame and the identity and offset of the sidebar,
+then follows Back, a section link and a mobile menu selection.
+
+## Initial verification on 2026-12-14
 
 - Generated a fresh full-stack Cloudflare starter from the repository CLI
   and compared config, commands, versions, server imports and bindings.

@@ -43,7 +43,7 @@ function Start() {
 
   return (
     <div class="actions">
-      <a class="primary" href="/docs/getting-started">
+      <a class="primary" route-to={{ path: '/docs/*', params: { '*': 'getting-started' } }}>
         "Get started" <Icon name="arrow" size={20} />
       </a>
       <div class="install">
@@ -71,7 +71,7 @@ export function Home() {
       <section class="hero">
         <div class="wrap spread">
           <div class="intro">
-            <a class="preview" href="/docs/limits">
+            <a class="preview" route-to={{ path: '/docs/*', params: { '*': 'limits' } }}>
               <span class="dot" /> "Early preview"
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="m6 4 4 4-4 4" />
@@ -90,7 +90,7 @@ export function Home() {
         <h2>"From a variable to a whole app."</h2>
         <div class="chapters">
           for (const section of sections) {
-            <a href={'/docs/' + section.path}>
+            <a route-to={{ path: '/docs/*', params: { '*': section.path } }}>
               <Icon name={section.icon} size={30} />
               <h3>section.title <Icon name="arrow" size={20} /></h3>
               <p>section.body</p>

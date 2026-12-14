@@ -1,4 +1,4 @@
-import { ScrollRestoration } from '@auwla/router';
+import { route } from '@auwla/router';
 import { Docs, DocSearch } from './Docs.auwla';
 import { Icon } from './Icon.auwla';
 import { Home } from './Home.auwla';
@@ -7,7 +7,7 @@ const repo = 'https://github.com/snrraptopack/memo-exp';
 
 function Brand() {
   return (
-    <a class="brand" href="/" aria-label="Auwla home">
+    <a class="brand" route-to="/" aria-label="Auwla home">
       <img width="37" height="32" src="/mark.svg" alt="" />
       "Auwla"
     </a>
@@ -59,10 +59,10 @@ function Header() {
       <div class="wrap bar">
         <Brand />
         <nav class="links" ref=links id="navigation" aria-label="Main" data-open={String(expanded)} onClick=close>
-          <a href="/docs">"Docs"</a>
-          <a href="/#examples">"Examples"</a>
-          <a href="/#features">"Features"</a>
-          <a href="/docs#reference">"Reference"</a>
+          <a route-to="/docs">"Docs"</a>
+          <a route-to={{ path: '/', hash: 'examples' }} aria-current={route.hash === '#examples' ? 'location' : undefined}>"Examples"</a>
+          <a route-to={{ path: '/', hash: 'features' }} aria-current={route.hash === '#features' ? 'location' : undefined}>"Features"</a>
+          <a route-to={{ path: '/docs', hash: 'reference' }} aria-current={route.hash === '#reference' ? 'location' : undefined}>"Reference"</a>
         </nav>
         <div class="tools">
           <DocSearch />
@@ -86,23 +86,21 @@ export function App() {
       <a class="skip" href="#content">"Skip to content"</a>
       <Header />
       <div id="content">
-        <ScrollRestoration>
-          <Home route="/" />
-          <Docs route="/docs" />
-          <main class="wrap block" route="/*" route-status={404}>
-            <head><title>"Page not found · Auwla"</title></head>
-            <h1>"Page not found"</h1>
-            <a href="/docs">"Browse the documentation"</a>
-          </main>
-        </ScrollRestoration>
+        <Home route="/" />
+        <Docs route="/docs" />
+        <main class="wrap block" route="/*" route-status={404}>
+          <head><title>"Page not found · Auwla"</title></head>
+          <h1>"Page not found"</h1>
+          <a route-to="/docs">"Browse the documentation"</a>
+        </main>
       </div>
       <footer>
         <div class="wrap bar">
           <Brand />
           <span>"Built with Auwla"</span>
           <nav class="links" aria-label="Footer">
-            <a href="/docs">"Documentation"</a>
-            <a href="/docs/limits">"Preview limits"</a>
+            <a route-to="/docs">"Documentation"</a>
+            <a route-to={{ path: '/docs/*', params: { '*': 'limits' } }}>"Preview limits"</a>
             <a href=repo>"GitHub"</a>
             <a href={repo + '/issues'}>"Issues"</a>
           </nav>

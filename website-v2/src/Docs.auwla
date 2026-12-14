@@ -1,25 +1,41 @@
 import { Group } from '@auwla/data';
+import { route, ScrollRestoration, subscribeNavigation, type ScrollContext, type ScrollDecision } from '@auwla/router';
 import { getDocsNavigation, getDocsPage, searchDocs } from '#server-functions/docs';
 import { Icon } from './Icon.auwla';
+
+// The guide index and search results contain full paths, including section
+// fragments. The overview and the wildcard guide are separate route patterns.
+function GuideLink({ path }: { path: string }) {
+  const [page, hash] = path.split('#', 2);
+  const current = hash
+    ? route.pathname === page && route.hash === '#' + hash ? 'location' : undefined
+    : route.pathname === page ? 'page' : undefined;
+  if (page === '/docs') {
+    return <a route-to={{ path: '/docs', hash }} aria-current={current}><slot /></a>;
+  }
+
+  const slug = page.slice('/docs/'.length);
+  return <a route-to={{ path: '/docs/*', params: { '*': slug }, hash }} aria-current={current}><slot /></a>;
+}
 
 function Results({ term }: { term: string }) {
   const results = searchDocs(term);
 
   return (
     <Group pending={() => <p role="status">"Searching…"</p>}
-      error={() => <p role="alert">"Search is unavailable. " <a href="/docs">"Browse all guides"</a></p>}>
+      error={() => <p role="alert">"Search is unavailable. " <a route-to="/docs">"Browse all guides"</a></p>}>
       <div suspend>
         if (!results.length) {
           <p role="status">"No results for {term}."</p>
         }
         for (const result of results) {
-          <a href={result.path}>
+          <GuideLink path={result.path}>
             <strong>result.title</strong>
             if (result.heading) {
               <span>" / {result.heading}"</span>
             }
             <p>result.snippet</p>
-          </a>
+          </GuideLink>
         }
       </div>
     </Group>
@@ -82,23 +98,16 @@ export function DocSearch() {
 }
 
 function Reader() {
-  const page = $routed(({ url }) => {
+  const page = $routed(({ url, routeState }) => {
     const path = url.pathname.replace(/\/$/, '').replace(/\.md$/, '').replace(/\/README$/, '');
-    return getDocsPage(path) ?? new Response(null, { status: 404 });
-  });
-  const groups = getDocsNavigation();
-  let index!: HTMLDetailsElement;
-
-  $effect(() => {
-    const desktop = matchMedia('(min-width: 801px)');
-    function sync() {
-      if (index) {
-        index.open = desktop.matches;
-      }
+    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
+    const guide = cached ?? getDocsPage(path);
+    if (guide === null) {
+      return new Response(null, { status: 404 });
     }
-    sync();
-    desktop.addEventListener('change', sync);
-    return () => desktop.removeEventListener('change', sync);
+
+    routeState[path] = guide;
+    return guide;
   });
 
   function copy(event: MouseEvent) {
@@ -129,32 +138,21 @@ function Reader() {
   }
 
   return (
-    <main class="reader wrap">
+    <div class="guide">
       if ('html' in page) {
         <head>
           <title>"{page.title} · Auwla Docs"</title>
           <meta name="description" content={page.description} />
         </head>
-        <details class="index" ref=index>
-          <summary>"All guides"</summary>
-          <nav aria-label="Documentation">
-            for (const group of groups) {
-              <h2>group.title</h2>
-              for (const item of group.pages) {
-                <a href={item.path} aria-current={item.path === page.path ? 'page' : undefined}>item.title</a>
-              }
-            }
-          </nav>
-        </details>
         <div class="article">
           <p class="kicker">"{page.section} · {page.minutes} min read"</p>
           <article onClick=copy innerHTML={page.html} />
           <nav aria-label="Continue reading">
             if (page.previous) {
-              <a href={page.previous.path}>"← {page.previous.title}"</a>
+              <GuideLink path={page.previous.path}>"← {page.previous.title}"</GuideLink>
             }
             if (page.next) {
-              <a href={page.next.path}>"{page.next.title} →"</a>
+              <GuideLink path={page.next.path}>"{page.next.title} →"</GuideLink>
             }
           </nav>
         </div>
@@ -162,20 +160,79 @@ function Reader() {
           if (page.headings.length) {
             <h2>"On this page"</h2>
             for (const heading of page.headings) {
-              <a href={'#' + heading.id}>heading.title</a>
+              <GuideLink path={page.path + '#' + heading.id}>heading.title</GuideLink>
             }
           }
         </nav>
       }
-    </main>
+    </div>
   );
 }
 
+// Plain guide clicks are positioned as soon as the new article commits.
+// Leave hashes, refreshes and browser history to the router.
+function readerScroll({ type, url }: ScrollContext): ScrollDecision {
+  return type === 'push' && !url.hash ? 'preserve' : 'default';
+}
+
 export function Docs() {
+  // Only the nested Reader changes on a guide visit. Keep the sidebar and
+  // its scroll container mounted for the full lifetime of the docs layout.
+  const groups = $routed(({ routeState }) => {
+    const cached = routeState.groups as ReturnType<typeof getDocsNavigation> | undefined;
+    if (cached) {
+      return cached;
+    }
+    const navigation = getDocsNavigation();
+    routeState.groups = navigation;
+    return navigation;
+  });
+  let index!: HTMLDetailsElement;
+
+  $effect(() => {
+    const desktop = matchMedia('(min-width: 801px)');
+    function sync() {
+      if (index) {
+        index.open = desktop.matches;
+      }
+    }
+    sync();
+    desktop.addEventListener('change', sync);
+    const unsubscribe = subscribeNavigation(event => {
+      if (event.phase !== 'complete') {
+        return;
+      }
+      if (!desktop.matches && index) {
+        index.open = false;
+      }
+      const { type, to } = event.navigation;
+      if (type === 'push' && !to.hash) {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    });
+    return () => {
+      unsubscribe();
+      desktop.removeEventListener('change', sync);
+    };
+  });
+
   return (
-    <>
-      <Reader route="/" />
-      <Reader route="/*" />
-    </>
+    <main class="reader wrap">
+      <details class="index" ref=index>
+        <summary>"All guides"</summary>
+        <nav aria-label="Documentation">
+          for (const group of groups) {
+            <h2>group.title</h2>
+            for (const item of group.pages) {
+              <GuideLink path={item.path}>item.title</GuideLink>
+            }
+          }
+        </nav>
+      </details>
+      <ScrollRestoration policy=readerScroll>
+        <Reader route="/" />
+        <Reader route="/*" />
+      </ScrollRestoration>
+    </main>
   );
 }

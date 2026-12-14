@@ -83,10 +83,51 @@ await Promise.all([
 ]);
 assert.equal(await text('article h1'), 'Server functions');
 await page.waitForSelector('.index[open]');
+
+// Follow a guide far down the sidebar while the current article is scrolled.
+// Record the first incoming frame too. A settled screenshot misses the jump.
+await page.goto(origin + '/docs/getting-started', { waitUntil: 'networkidle2' });
+const sidebar = await page.waitForSelector('.index[open]');
+const middleware = await page.waitForSelector('.index a[href="/docs/server-middleware"]');
+await middleware.evaluate(link => {
+  window.scrollTo(0, 1400);
+  const menu = link.closest('.index');
+  menu.scrollTop += link.getBoundingClientRect().top - 300;
+});
+const offset = await sidebar.evaluate(node => node.scrollTop);
+assert.ok(offset > 0);
+const firstFrame = page.evaluate(() => new Promise(resolve => {
+  function sample() {
+    if (document.querySelector('article h1')?.textContent === 'Middleware') {
+      resolve(window.scrollY);
+    } else {
+      requestAnimationFrame(sample);
+    }
+  }
+  sample();
+}));
+await middleware.click();
+await page.waitForFunction(() => document.querySelector('article h1')?.textContent === 'Middleware');
+assert.deepEqual(await sidebar.evaluate(node => [node.isConnected, node.scrollTop]), [true, offset]);
+assert.equal(await firstFrame, 0, 'The next guide should open at the top on its first frame');
+assert.equal(await text('.index [aria-current="page"]'), 'Middleware');
+await page.goBack();
+await page.waitForFunction(() => location.pathname === '/docs/getting-started' && window.scrollY === 1400);
+await page.click('.outline a[href$="#add-the-files"]');
+await page.waitForFunction(() => {
+  const target = document.getElementById('add-the-files');
+  const y = target.getBoundingClientRect().top;
+  return location.hash === '#add-the-files' && y >= document.querySelector('header').offsetHeight && y < 180;
+});
+
 await page.setViewport({ width: 390, height: 844 });
 await page.waitForSelector('.index:not([open])');
 await page.click('.index summary');
 await page.waitForSelector('.index[open]');
+await page.click('.index a[href="/docs/effects"]');
+await page.waitForFunction(() => location.pathname === '/docs/effects' && !document.querySelector('.index').open);
+assert.equal(await text('article h1'), 'Effects');
+assert.equal(await page.evaluate(() => window.scrollY), 0);
 await page.click('.menu');
 await page.waitForFunction(() => document.activeElement?.matches('#navigation a'));
 await page.keyboard.press('Escape');

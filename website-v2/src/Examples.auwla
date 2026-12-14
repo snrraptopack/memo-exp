@@ -120,7 +120,7 @@ export function Examples() {
       </div>
       <p class="explain">
         "Orange outlines show which text changed in the DOM. "
-        <a href="/docs/how-it-works">"How it works" <Icon name="arrow" size={16} /></a>
+        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
       </p>
     </section>
   );

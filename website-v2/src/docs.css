@@ -18,7 +18,8 @@
 .finder a p { margin: 5px 0 0; }
 
 .reader { display: grid; grid-template-columns: 19% minmax(0, 1fr) 17%; gap: 4%; align-items: start; padding-block: 40px 80px; }
-.index, .outline { position: sticky; top: calc(var(--header) + 36px); max-height: calc(100dvh - var(--header) - 60px); overflow: auto; scrollbar-width: thin; }
+.guide { display: contents; }
+.index, .outline { position: sticky; top: calc(var(--header) + 41px); max-height: calc(100dvh - var(--header) - 60px); overflow: auto; scrollbar-width: thin; }
 .index a, .outline a { display: block; padding: 5px 0; font-size: .9rem; line-height: 1.45; color: var(--muted); }
 .index a:is([aria-current], :hover), .outline a:hover { color: var(--accent); }
 .index h2, .outline h2 { font-size: .95rem; margin: 1.75rem 0 .6rem; font-weight: 620; }
@@ -57,7 +58,8 @@
 }
 @media (max-width: 800px) {
   .reader { display: block; padding-top: 0; }
-  .index { background: var(--paper); top: var(--header); border-bottom: 1px solid var(--border); margin-bottom: 30px; }
+  .index { background: var(--paper); top: var(--header); border-bottom: 1px solid var(--border); margin-bottom: 30px; overflow: visible; z-index: 1; }
+  .index nav { position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - var(--header) - 72px); overflow: auto; overscroll-behavior: contain; background: var(--paper); border-bottom: 1px solid var(--border); padding-block: 12px; }
   .index summary { cursor: pointer; padding: 14px 0; }
   .article :is(h2, h3) { scroll-margin-top: 72px; }
 }
