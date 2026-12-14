@@ -343,6 +343,11 @@ export function runWithRenderEnvironment<T>(
   }
 }
 
+/** @internal Read-only probes and disposal must not initialize a feature. */
+export function peekExtensionStore<T>(key: string): T | undefined {
+  return getActiveApplicationRuntime().state.extensions.get(key) as T | undefined;
+}
+
 /**
  * Per-runtime named storage for kernel-adjacent subsystems. The first call
  * creates the store; every later call inside the same runtime returns the

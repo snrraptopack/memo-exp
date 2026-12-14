@@ -10,7 +10,7 @@
  * server requests never drain each other's teardowns.
  */
 
-import { getExtensionStore, onEntityDispose, type EntityId } from './kernel';
+import { getExtensionStore, onEntityDispose, peekExtensionStore, type EntityId } from './kernel';
 
 export type CleanupDisposer = () => void;
 
@@ -93,7 +93,8 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
  * the complete subtree has been removed.
  */
 export function disposeOwnerCleanups(owner: EntityId): unknown[] | void {
-  const { cleanups } = store();
+  const cleanups = peekExtensionStore<CleanupStore>('cleanup')?.cleanups;
+  if (cleanups === undefined) return;
   const disposers = cleanups.get(owner);
   if (disposers === undefined || disposers === null) return;
 

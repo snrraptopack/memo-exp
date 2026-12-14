@@ -97,3 +97,39 @@ bun bench/ui-bench/run.ts --source --profile --store=setter --focus='tree/\[500\
 The targeted checks passed 164 runtime tests, 396 compiler tests and 45
 integration tests. Both packages built. The browser check covered both
 authoring syntaxes with optimization enabled and disabled.
+
+## Registration and disposal follow-up
+
+The external [round five comparison](round-five.md#external-comparison-reported-after-round-six)
+stops at `a303f9bd`. The following local measurements start at `76dda6ab`.
+
+Registration supplies the entity depth, preparation owner, registry entry
+and parent link before any child setup. A public entity can have accessors
+and the registered parent can be replaced. Keep the registry lookup and
+the identity check on recovery. A source profile of the setter clearing
+500 leaves found 40% of 186 self samples in `removeChild`, 13% in
+`unregisterSubtreeInState` and 11% in `removeOwnedNode`. The removal
+path checks where cleanup left each row before detaching it.
+
+One avoidable cost is independent of the row count. The disposal hooks
+exist across applications. After a first application used cleanup,
+unregistering one plain entity in a fresh application created three
+extension stores for cleanup, computation owners and component mutation
+roots. The same test now creates zero. The first shared-only edit also
+leaves the component root index absent. Shared bindings still receive
+notifications before, during and after a component watches their data.
+
+The first implementation checked the size of each registry on every
+disposal. The setter ran slower in four paired passes. Those size checks
+were removed from disposal. The final version only looks up existing
+stores and leaves the registration order unchanged.
+
+| Nine upstream clear cases, ms | Class | Setter |
+| --- | ---: | ---: |
+| `76dda6ab` | 3.127 | 3.488 |
+| Existing stores only | 3.339 | 3.055 |
+
+This is a short Edge comparison with two warmups and six measured
+iterations per case, then the reverse build order. Results varied by pass
+and store. The reproducible result is the avoided allocation in a fresh
+application. No overall UIBench improvement is established.

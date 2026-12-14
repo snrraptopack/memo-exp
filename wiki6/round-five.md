@@ -103,3 +103,20 @@ overall score. Use the reduced allocation counts as regression gates.
 All 96 DOM cases passed for each store. The final targeted run passed
 182 runtime tests and 371 compiler tests. Browser identity, focus,
 event and DOM work checks passed. Both packages built successfully.
+
+## External comparison reported after round six
+
+The benchmark machine compared `a303f9bd` with `22326060` across all 96
+cases. The ownership commits `0655ab67` and `76dda6ab` came later. All
+correctness checks passed, with unchanged DOM counts and list repros.
+
+| Metric in ms | Class before → after | Setter before → after |
+| --- | ---: | ---: |
+| JS | 0.41 → 0.40 | 0.37 → 0.36 |
+| Full render | 2.52 → 2.59 | 2.40 → 2.55 |
+
+The JS change is smaller than the 4–10% variation between passes.
+Two alternating 30-iteration reruns gave overlapping results for tree
+reversal and table clearing. Neither regression was confirmed. The
+setter full-render passes differed by 34%. Treat this round as flat.
+The allocation and lookup checks above are the reproducible gains.

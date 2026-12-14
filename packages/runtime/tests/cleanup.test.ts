@@ -1,5 +1,7 @@
 import { expect, it } from 'bun:test';
 import { cleanup, cleanupSites, disposeOwnerCleanups, ownCleanup } from '../src/cleanup';
+import '../src/computation';
+import '../src/mutation';
 import {
   createApplicationRuntime, registerEntity, runWithApplicationRuntime, unregisterSubtree,
 } from '../src/kernel';
@@ -7,6 +9,25 @@ import {
 function registerRow() {
   registerEntity({ id: 'row', parent: null, render() {} });
 }
+
+it('does not initialize unused features when unregistering a plain entity', () => {
+  // Disposal hooks are shared across applications, their data is not.
+  const first = createApplicationRuntime();
+  runWithApplicationRuntime(first, () => {
+    registerRow();
+    cleanupSites('row', () => {});
+  });
+  first.dispose();
+
+  const other = createApplicationRuntime();
+  runWithApplicationRuntime(other, () => {
+    registerRow();
+    const before = [...other.state.extensions.keys()];
+    unregisterSubtree('row');
+    expect([...other.state.extensions.keys()]).toEqual(before);
+  });
+  other.dispose();
+});
 
 it('promotes a site disposer in registration order and releases an early resource only once', () => {
   const runtime = createApplicationRuntime();

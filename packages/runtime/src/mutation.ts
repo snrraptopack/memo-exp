@@ -5,6 +5,7 @@ import {
   onEntityDispose,
   onRuntimeCreated,
   onRuntimeDisposed,
+  peekExtensionStore,
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
@@ -86,7 +87,10 @@ function release(store: RootStore, id: string): void {
   }
   store.entities.delete(id);
 }
-onEntityDispose((id) => { release(roots(), id); });
+onEntityDispose((id) => {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store !== undefined) release(store, id);
+});
 
 export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): void {
   const store = roots();
@@ -98,7 +102,8 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
 
 /** Release a completed update's old graph; rebuild lazily before the next lookup. */
 export function checkMutationRoots(entity: Entity): void {
-  const store = roots();
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined) return;
   for (const slot of store.entities.get(entity.id) ?? []) {
     if (slot.root === null) {
       continue;
@@ -501,15 +506,10 @@ function notifiedDirectly(root: Root, direct: Direct): boolean {
   return calledDirectly(direct, root.notify) || (root.direct !== undefined && calledDirectly(direct, root.direct));
 }
 
-/**
- * Notify every root whose data includes a changed object, then record the edit.
- * `direct` are the notifiers the edit already called for the bindings it was
- * written through (`data[i].label = …` calls `data`'s).
- */
-function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
-  if (changed.many !== null && changed.many.size === 0) return;
-  let callbacks: Set<() => void> | null = null;
-  const store = roots();
+/** Only watchMutationRoots creates this index. Shared roots are independent. */
+function componentCandidates(changed: Changed, direct: Direct, owned: boolean): Iterable<Slot> | null {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined || store.entities.size === 0) return null;
   // An owned object is reachable only through its own binding (`ownedTarget`), so no root
   // still to be walked can hold it: walking them now would only build an index this edit does
   // not need. The next edit of an object that is not owned walks them, as it would anyway.
@@ -518,23 +518,34 @@ function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owne
     else if (!notifiedDirectly(slot.root, direct)) walk(slot.root, slot);
   }
   // Copied before notifying: walks and records change these buckets.
-  let candidates: Iterable<Slot> | null = null;
   if (changed.one !== null) {
     const held = store.holders.get(changed.one);
-    if (held !== undefined && held.size > 0) candidates = [...held];
-  } else {
-    const all = new Set<Slot>();
-    for (const object of changed.many!) {
-      for (const slot of store.holders.get(object) ?? []) all.add(slot);
-    }
-    candidates = all;
+    return held !== undefined && held.size > 0 ? [...held] : null;
   }
-  for (const slot of candidates ?? []) {
-    if (slot.root === null) continue;
-    if (notifies(slot.root, changed, edit, slot)) {
-      if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
-      // After an unknown edit, walk again before the next lookup.
-      if (!reaches.has(slot.root)) store.unwalked.add(slot);
+  const all = new Set<Slot>();
+  for (const object of changed.many!) {
+    for (const slot of store.holders.get(object) ?? []) all.add(slot);
+  }
+  return all;
+}
+
+/**
+ * Notify every root whose data includes a changed object, then record the edit.
+ * `direct` are the notifiers the edit already called for the bindings it was
+ * written through (`data[i].label = …` calls `data`'s).
+ */
+function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
+  if (changed.many !== null && changed.many.size === 0) return;
+  let callbacks: Set<() => void> | null = null;
+  const candidates = componentCandidates(changed, direct, owned);
+  if (candidates !== null) {
+    for (const slot of candidates) {
+      if (slot.root === null) continue;
+      if (notifies(slot.root, changed, edit, slot)) {
+        if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
+        // After an unknown edit, walk again before the next lookup.
+        if (!reaches.has(slot.root)) slot.store.unwalked.add(slot);
+      }
     }
   }
   // Module and factory roots: one per shared binding, so few; each is checked on every edit.

@@ -1,5 +1,5 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, type Entity } from './kernel';
+import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
 import type { WriteBatch } from './write-batch';
@@ -88,7 +88,8 @@ function scheduleRecovery(state: ComputationStore): void {
 }
 
 onEntityDispose((id) => {
-  const owners = owned();
+  const owners = peekExtensionStore<OwnedComputations>('aw:owned-computations');
+  if (owners === undefined) return;
   const computations = owners.get(id);
   if (computations === undefined) return;
   for (const computation of computations) computation.dispose();

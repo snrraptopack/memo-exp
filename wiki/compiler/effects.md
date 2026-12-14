@@ -41,7 +41,9 @@ and runs their cleanup.
   errors. A null registry entry during disposal prevents a nested teardown
   from draining the same owner twice or registering further cleanup on it.
   The entry is removed even after failure. Other applications can dispose
-  or register the same ID independently. See `runtime/tests/cleanup.test.ts`.
+  or register the same ID independently. Disposal hooks are shared across
+  applications. Unregistering an entity in one application must not create
+  stores for features used only in another. See `runtime/tests/cleanup.test.ts`.
 
 - An effect's reads are found like a derived value's: whatever it reads in its body,
   directly or through derived values and helpers it calls. Reads inside callbacks it

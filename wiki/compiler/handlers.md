@@ -343,6 +343,12 @@ update 10k spent 3 s in that loop (1,000 stores × 10k entities). The index may
 keep extras, which the reach check rejects. A new root, or one after an unknown
 edit, is walked before the next lookup.
 
+Only `watchMutationRoots` creates the per-application index. Alias checks
+can skip component candidates while it is absent or empty. Shared module
+and factory roots still receive notifications, including before the first
+component starts watching and after the last one leaves. Checking an
+update or releasing an entity does not allocate a missing index.
+
 A root whose binding was reassigned has already marked its own component, so the
 emitted `_update` re-checks that component's roots (`checkMutationRoots`).
 Each indexed root records the buckets it joined. Disposal detaches those
