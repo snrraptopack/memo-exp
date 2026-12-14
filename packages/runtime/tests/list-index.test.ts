@@ -72,6 +72,17 @@ it('matches every three-step sequence of binary-key lists up to length three', (
   }
 });
 
+it('keeps dense previous positions across sparse edits', () => {
+  const indexed = createRetainedListIndex<Row>();
+  const { actions } = operations();
+  const first = indexed.reconcile([], ['a', 'b', 'c'], actions);
+  const next = indexed.reconcile(first.rows, ['new', , 'a', 'c'], actions);
+  expect(next.entries.map(entry => entry.position)).toEqual([-1, 0, 2]);
+  const reordered = indexed.reconcile(next.rows, ['c', 'new', 'a'], actions);
+  expect(reordered.entries.map(entry => entry.position)).toEqual([2, 0, 1]);
+  expect(reordered.ordered).toBe(false);
+});
+
 it('recovers from a throwing key conversion without keeping a partial index', () => {
   const indexed = createRetainedListIndex<Row>();
   const { actions, removed } = operations();

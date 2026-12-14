@@ -166,7 +166,11 @@ scope, and a folded tail that never updated.
   Only those two nodes are stable. Move the live contents between them,
   including any remaining exit animation. Let the conditional dispose its
   current branch and anchors. Other fragments keep the general range.
-  Direct rows mount in source order after matching and placement. A run of
+  Direct rows mount in source order after matching and placement. When
+  retained rows are ordered and every insertion is a deferred component,
+  the placement pass has no nodes to move. Check only the newly created
+  entries. A new ordinary slot still needs its anchor placed, and a reorder
+  still goes through the shared placement algorithm. A run of
   unmounted rows inserts before the next mounted sibling. A failed mount can
   retry there. Changing to an unbounded value creates a slot at that
   position. Numbered server and adoption builds keep their ranges. A row

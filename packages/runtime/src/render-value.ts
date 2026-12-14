@@ -193,6 +193,13 @@ function firstNode(entry: { row: Row }): Node | null {
   return rowStart(entry.row);
 }
 
+function hasNewAnchor(created: readonly { row: Row }[]): boolean {
+  for (let i = 0; i < created.length; i++) {
+    if (created[i]!.row.slot !== null) return true;
+  }
+  return false;
+}
+
 /** The nodes a conditional returned at mount include its original branch.
  * Only the two endpoints survive a switch. Move everything live between them. */
 function moveRange(first: Node, last: Node, before: Node): void {
@@ -549,7 +556,9 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);
     if (writing !== revision) return;
     if (!indexed) index.clear();
-    if (next.inserted || !next.ordered) {
+    // A new bounded component has no DOM until the forward mount below.
+    // With retained rows already in order, only new anchors need placement.
+    if (!next.ordered || hasNewAnchor(next.created)) {
       placeRows(next.entries, next.ordered, text, firstNode, insertRanges);
     }
 

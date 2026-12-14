@@ -91,6 +91,10 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
   if (recursive) {
     assert.doesNotMatch(output['./main.ts']!, /observeMutation\(/);
     assert.match(output['./store.ts']!, /ownedTarget\(/);
+    if (optimize) {
+      assert.match(output[app]!, /createKeyedField\(Tree, child\.id, "data", child\)/);
+      assert.match(output[app]!, /createKeyedField\(Leaf, child\.id, "data", child\)/);
+    }
   }
   if (source === table && optimize) assert.match(output[app]!, /_Cell_row\(/);
   return browserBundle(output);

@@ -133,3 +133,25 @@ This is a short Edge comparison with two warmups and six measured
 iterations per case, then the reverse build order. Results varied by pass
 and store. The reproducible result is the avoided allocation in a fresh
 application. No overall UIBench improvement is established.
+
+## External comparison of 884e67cb and a303f9bd
+
+The benchmark machine ran 30 iterations per build in each of three
+alternating rounds. These are the medians of the three rounds in ms.
+Each arrow runs from `a303f9bd` to `884e67cb`.
+
+| Group | Class | Setter |
+| --- | ---: | ---: |
+| Tree render | 2.40 → 2.16 | 2.34 → 1.94 |
+| Table render | 1.75 → 1.66 | 1.76 → 1.65 |
+| Table filter | 0.29 → 0.27 | 0.26 → 0.25 |
+| Table clear | 1.07 → 1.05 | 0.98 → 1.03 |
+| Tree clear | 1.88 → 1.83 | 1.76 → 1.82 |
+
+Tree creation improved by 10% and 17%, consistent with the separate
+full-suite passes. The smaller table creation improvement is less certain.
+Filtering and clearing stayed within the variation between rounds.
+The overall JS measurements over 96 cases were 0.47 → 0.45 ms for the
+class and 0.41 → 0.42 ms for the setter. The overall changes are within
+noise. All checks passed, with unchanged DOM counts and list repros.
+The benchmark machine did not run full-render mode this time.

@@ -26,3 +26,4 @@ of `9ad909b6` and `ffc26de2`.
 The [fourth round](round-four.md) adds local UIBench checks, paired runs and CPU profiles.
 The [fifth round](round-five.md) profiles creation and teardown at `22326060`.
 The [sixth round](round-six.md) follows a leaf through setup, dependency tracking and disposal.
+The [seventh round](round-seven.md) examines keyed component updates and placement.

@@ -114,7 +114,7 @@ export {
   childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch, routeSlot, routeSlots,
 } from './render-value';
 export {
-  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createComponentValue, createPropsCell,
+  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
   defineComponent, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';

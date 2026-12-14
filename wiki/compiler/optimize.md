@@ -172,6 +172,9 @@ same array keeps its range. See [component keys](components.md#keys).
 The shape also records whether the first attribute can be passed directly as
 the key and whether the receiver sees only named fields. A missing field
 can invoke an inherited getter with the whole props object as its receiver.
+When the proof succeeds and exactly one property follows the key, the
+emitter can capture the field separately. The [component receiver](components.md#keys)
+still runs after evaluating both expressions in source order.
 
 `packages/runtime/src/list-index.ts` retains the first row for each identity.
 Every reconciliation uses a fresh identity token to consume each old row at most

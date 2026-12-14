@@ -46,18 +46,70 @@ it('passes key first and only clean props to a component that reads its named fi
     }`;
   const tag = '<Row key={item.id} data={item}/>';
   const ordinary = source('{ data }', tag);
-  expect(compile(ordinary, true)).toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
-  expect(compile(ordinary, false)).not.toContain('createKeyedComponent(');
+  expect(compile(ordinary, true)).toContain('createKeyedField(Row, item.id, "data", item)');
+  expect(compile(ordinary, false)).not.toMatch(/createKeyed(Component|Field)\(/);
   for (const other of [
     '<Row data={item} key={item.id}/>', '<Row key={item.id} {...item}/>',
     '<Row key={item.id} data={item} key={1}/>',
-  ]) expect(compile(source('{ data }', other), true)).not.toContain('createKeyedComponent(');
+  ]) expect(compile(source('{ data }', other), true)).not.toMatch(/createKeyed(Component|Field)\(/);
   for (const other of [
     source('props', tag, 'return <li>{props.data.id}</li>;'),
     source('{ data }', tag, 'return <li>{arguments[0].data.id}</li>;'),
     source('{ data = {} }', tag),
     source('{ data, extra }', tag),
-  ]) expect(compile(other, true)).not.toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
+  ]) {
+    const code = compile(other, true);
+    expect(code).not.toContain('createKeyedField(');
+    expect(code).not.toContain('createKeyedComponent(Row, item.id, { "data": item }, true)');
+  }
+});
+
+it.each([false, true])('preserves inferred names in keyed props (optimize=%s)', async optimize => {
+  const source = `
+    export const names = [];
+    function Row({ value }) { return <li>{value.name}</li>; }
+    export function App() {
+      return <ul>{[
+        <Row key={1} value={(() => 1)} />,
+        <Row key={2} value={function () {}} />,
+        <Row key={3} value={class {}} />,
+        <Row key={class { static observed = names.push(this.name); }} value={function named() {}} />
+      ]}</ul>;
+    }`;
+  const { host, module } = await mount(source, optimize);
+  expect([...host.querySelectorAll('li')].map(node => node.textContent)).toEqual(['value', 'value', 'value', 'named']);
+  expect(module.names).toEqual(['key']);
+});
+
+it('delivers a single field through edits, instance-local writes and a change of branch', async () => {
+  const source = `
+    export const log = [];
+    function read(label, value) { log.push(label); return value; }
+    function Row({ data: item }) {
+      return <li onClick={() => item = { name: 'local' }}>{item.name}</li>;
+    }
+    export function App() {
+      const data = { name: 'before' };
+      let step = 0;
+      return <main><ul>{[step < 3
+        ? <Row key={read('key', 1)} data={read('value', data)} />
+        : <Row key={1} data={{name:'next'}} extra={step} />]}</ul>
+        <button id="advance" onClick={() => { if (step === 0) data.name = 'edited'; step++; }} />
+      </main>;
+    }`;
+  expect(compile(source, true)).toContain('createKeyedField(');
+  const { host, click, module } = await mount(source, true);
+  const first = host.querySelector('li')!;
+  expect(first.textContent).toBe('before');
+  click('advance');
+  expect(first.textContent).toBe('edited');
+  first.click();
+  click('advance');
+  expect(first.textContent).toBe('local');
+  click('advance');
+  expect(first.textContent).toBe('next');
+  expect(host.querySelector('li')).toBe(first);
+  expect(module.log).toEqual(['key', 'value', 'key', 'value', 'key', 'value']);
 });
 
 it('keeps prop evaluation order and updates an edited field in the same keyed instance', async () => {

@@ -202,6 +202,25 @@ field comparisons and mutation checks suffice. Only simple destructuring of
 explicit own properties with no `arguments` access qualifies. Otherwise
 `sameProps` preserves the last equivalent object.
 
+With that same proof and a single forwarded property, `createKeyedField`
+captures its name and evaluated value. Each consuming mount creates its
+own props object and argument array. A later call with the same field
+can skip delivery only if the value is the same under `Object.is` and
+the mutation clock has not advanced since the start of the previous
+successful delivery. Otherwise it updates that private object and runs
+the regular receiver, preserving in-place edits and local overrides.
+An interrupted delivery cannot authorize a skip. A change to a whole
+props object or a direct argument list goes through normal delivery.
+An equivalent retained general object stays general, so future field
+updates cannot overwrite an authored argument. Component hooks and native
+programs receive full objects.
+
+Keep anonymous functions, arrows and anonymous classes in the original
+object literal. Moving one into a function argument loses its inferred
+property name. This applies to the key too. A class static initializer
+can read `this.name` before the call, so filling in the name later would
+already be too late.
+
 A module-level component is defined with a key, `defineComponent(App, "./App.tsx#App")`
 (`core/emit/component-key.ts`, in core because the emitter and the hot feature both use it). The key is the root id `mount()` gives it, and what hot
 replacement matches a new definition by after an edit (`project.md`, "Hot replacement"). So it is

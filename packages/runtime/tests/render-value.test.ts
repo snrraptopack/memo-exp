@@ -329,6 +329,41 @@ for (const create of [createValueSlot, createIndexedValueSlot]) {
   });
 }
 
+it('places deferred component inserts without inspecting every retained DOM boundary', () => {
+  const root = document.createElement('div');
+  const end = document.createTextNode('');
+  root.append(end);
+  const output = createIndexedValueSlot(end, { id: 'rows', entity: undefined, batch: null });
+  let reads = 0;
+  const program: RenderProgram = {
+    mount(values) {
+      const node = document.createElement('b');
+      node.textContent = String(values[0]);
+      const nodes = [node];
+      return {
+        get nodes() { reads++; return nodes; },
+        update() {},
+        dispose() {},
+      };
+    },
+  };
+  const row = (key: number) => createRenderValue(program, [key], key, true);
+  const initial = Array.from({ length: 100 }, (_, i) => row(i));
+  output.write(initial);
+  const first = root.firstElementChild;
+  reads = 0;
+  output.write([row(100), ...initial]);
+  expect(root.firstElementChild!.textContent).toBe('100');
+  expect(root.children[1]).toBe(first);
+  expect(reads).toBeLessThanOrEqual(3);
+
+  // A mixed insertion still needs to place the unbounded row's anchor.
+  output.write([row(100), row(101), 'text', ...initial]);
+  expect(root.textContent!.startsWith('100101text012')).toBe(true);
+  expect(root.children[2]).toBe(first);
+  output.dispose();
+});
+
 it('stops before reading an index when a proxy presence check replaces the value', () => {
   const output = slot();
   const outer = new Proxy(['outer'], {

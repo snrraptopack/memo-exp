@@ -159,7 +159,7 @@ interface CachedIndex<Row> {
 interface MatchedValues<Row extends ValueRow> extends ListValues<Row> {
   readonly entries: IndexedRow<Row>[];
   readonly ordered: boolean;
-  readonly inserted: boolean;
+  readonly created: readonly IndexedRow<Row>[];
 }
 
 export interface RetainedListIndex<Row extends ValueRow> {
@@ -215,7 +215,7 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
       if (!superseded?.()) {
         cached = { rows: next.rows, entries, lookup: pass.identities, greatest: entries.length ? pass.greatest : -Infinity };
       }
-      return { ...next, entries, ordered: pass.ordered, inserted: pass.created.length > 0 };
+      return { ...next, entries, ordered: pass.ordered, created: pass.created };
     },
     clear() {
       cached = null;
