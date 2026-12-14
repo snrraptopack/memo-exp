@@ -145,6 +145,8 @@ export function createRowList(
   let disposed = false;
   let routes: Route[] | null = null;
   let canRoute = false;
+  /** If set, every committed row's raw key equals this number plus its position. */
+  let keyBase: number | undefined;
   /** The last pass finished, so every row shows its item. */
   let settled = false;
   /** A row edited what it shows (`invalidate`). */
@@ -333,13 +335,13 @@ export function createRowList(
       if (indexes === null && index !== next.length) indexes = next.map((_, position) => position);
       const item = array[index];
       if (superseded()) return;
-      let row = previous[matches.last + 1];
+      let row = matches.neighbor(1);
       // The next or previous row can sometimes skip both key and body.
       const reuse = key !== null && kept(item);
       if (superseded()) return;
       if (reuse) {
         if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
-          row = previous[matches.last - 1];
+          row = matches.neighbor(-1);
         }
         if (row !== undefined && Object.is(row.item, item) && row.taken !== stamp && !row.duplicate
           && canReuseKey(row, index, indexed)) {
@@ -414,11 +416,19 @@ export function createRowList(
     // A matched row kept its key: another key value would have replaced it above. The
     // same rows in the same order at the same indexes have nothing to record.
     if (!ordered || created.length > 0 || next.length !== previous.length || indexes !== null || holes) {
+      const first = routeable && next.length > 0 ? next[0]!.key : undefined;
+      let base = typeof first === 'number' ? first : undefined;
       for (let position = 0; position < next.length; position++) {
         const row = next[position]!;
         row.index = indexes === null ? position : indexes[position]!;
         row.position = position;
+        // Reuse the key already evaluated by the mapping. No extra getter
+        // reads, key conversions or scan on the first selection.
+        if (base !== undefined && (!Number.isSafeInteger(row.key) || row.key !== base + position)) {
+          base = undefined;
+        }
       }
+      keyBase = base;
     }
     holes = indexes !== null;
     rows = next;
@@ -456,6 +466,7 @@ export function createRowList(
     const committed = rows;
     rows = [];
     identities = null;
+    keyBase = undefined;
     canRoute = false;
     if (committed.length > 0) removeRows(committed, 0);
   }
@@ -505,10 +516,16 @@ export function createRowList(
       if (changed.length === 0) return;
       const affected = new Set<Row>();
       const add = (value: unknown) => {
+        if (keyBase !== undefined) {
+          if (typeof value !== 'number' || !Number.isSafeInteger(value)) return;
+          const position = value - keyBase;
+          if (position >= 0 && position < rows.length) affected.add(rows[position]!);
+          return;
+        }
         // Primitive row keys cannot strictly equal an object, null or undefined.
         // In particular, never coerce an authored object to perform this lookup.
         if (value === null || value === undefined || typeof value === 'object' || typeof value === 'function') return;
-        identities ??= new ListPass(rows, pass, null).lookup();
+        identities ??= new ListPass(rows, pass, null, greatest).lookup();
         const row = identities.get(identityOf(value, 0));
         if (row !== undefined && row.key === value) affected.add(row);
       };

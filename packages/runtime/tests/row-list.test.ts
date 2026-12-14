@@ -55,6 +55,43 @@ function routedHarness(keys: readonly unknown[]) {
   };
 }
 
+it('routes consecutive keys directly, then handles gaps, moves and key type changes', () => {
+  const h = routedHarness([-4, -3, -2, -1]);
+  const set = Map.prototype.set;
+  let indexed = 0;
+  try {
+    Map.prototype.set = function (key, value) {
+      if (value && typeof value === 'object' && 'identity' in value && 'taken' in value) indexed++;
+      set.call(this, key, value);
+      return this;
+    };
+    for (const key of [0, '-3', -3, -1, Infinity]) {
+      h.select(key);
+      h.update();
+    }
+  } finally {
+    Map.prototype.set = set;
+  }
+  expect(indexed).toBe(0);
+  expect(h.updated).toEqual([-3, -3, -1, -1]);
+  h.map(h.items().filter(item => item.key !== -3));
+  h.reset();
+  h.select(-2);
+  h.update();
+  expect(h.updated).toEqual([-2]);
+  h.map([...h.items()].reverse());
+  h.reset();
+  h.select(-4);
+  h.update();
+  expect(h.updated).toEqual([-2, -4]);
+  h.map(h.items().map(item => ({ ...item, key: String(item.key) })));
+  h.reset();
+  h.select('-4');
+  h.update();
+  expect(h.updated).toEqual(['-4']);
+  h.list.dispose();
+});
+
 it('routes a 10k-row selection to its old and new key without scanning or moving rows', () => {
   const h = routedHarness(Array.from({ length: 10000 }, (_, index) => index + 1));
   const first = h.parent.firstChild;

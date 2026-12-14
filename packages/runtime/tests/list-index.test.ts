@@ -144,6 +144,20 @@ afterEach(() => {
   globalThis.Map = NativeMap;
 });
 
+it('never probes inherited properties beyond the internal row array', () => {
+  const rows = [{ position: 0, identity: 1, taken: 0, duplicate: false }];
+  const prototype = Object.create(Array.prototype);
+  for (const key of ['-2', '-1', '1', '2']) {
+    Object.defineProperty(prototype, key, { get() { throw Error('outside rows ' + key); } });
+  }
+  Object.setPrototypeOf(rows, prototype);
+  const pass = new ListPass(rows, 1, null, 1);
+  expect(pass.take(3)).toBeUndefined();
+  pass.keep(pass.take(1)!);
+  expect(pass.take(0)).toBeUndefined();
+  expect(pass.removed()).toEqual([]);
+});
+
 it('filters isolated gaps without indexing every survivor and still finds earlier keys', () => {
   const rows = Array.from({ length: 100 }, (_, position) => ({
     position, identity: position, taken: 0, duplicate: false,

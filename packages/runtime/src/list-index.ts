@@ -50,7 +50,7 @@ export class ListPass<Row extends ListRow> {
     private readonly previous: readonly Row[],
     private readonly stamp: number,
     public identities: Map<Identity, Row> | null,
-    public greatest = -Infinity,
+    public greatest: number,
   ) {}
 
   lookup(): Map<Identity, Row> {
@@ -67,8 +67,16 @@ export class ListPass<Row extends ListRow> {
     return this.identities;
   }
 
-  private candidate(position: number, identity: Identity): Row | undefined {
-    const row = this.previous[position];
+  /** Internal rows are dense. Never consult an inherited property outside
+   * the committed list when probing for an adjacent run. */
+  neighbor(offset: number): Row | undefined {
+    const position = this.last + offset;
+    if (position < 0 || position >= this.previous.length) return undefined;
+    return this.previous[position];
+  }
+
+  private candidate(offset: number, identity: Identity): Row | undefined {
+    const row = this.neighbor(offset);
     if (row?.identity === identity && !row.duplicate && row.taken !== this.stamp) return row;
     return undefined;
   }
@@ -76,12 +84,12 @@ export class ListPass<Row extends ListRow> {
   /** Try adjacent runs before allocating a lookup. Increasing numeric ids are new. */
   take(identity: Identity): Row | undefined {
     this.duplicate = false;
-    let row = this.candidate(this.last + 1, identity) ?? this.candidate(this.last - 1, identity);
+    if (typeof identity === 'number' && identity > this.greatest) return undefined;
+    let row = this.candidate(1, identity) ?? this.candidate(-1, identity);
     if (row === undefined) {
-      if (typeof identity === 'number' && identity > this.greatest) return undefined;
       // A filter often skips just one row. Look across that gap without
       // consuming it. A later move can still take the skipped occurrence.
-      if (this.identities === null) row = this.candidate(this.last + 2, identity);
+      if (this.identities === null) row = this.candidate(2, identity);
       if (row === undefined) {
         row = this.lookup().get(identity);
         if (row === undefined) return undefined;

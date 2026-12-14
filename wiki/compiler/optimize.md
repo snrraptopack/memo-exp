@@ -672,8 +672,15 @@ properties. Accessors, inherited properties, object keys, missing keys and
 duplicate/colliding identities keep full mapping. A shared routed binding has
 one subscription per list; local bindings already wake their owner. `changed`
 asks for full evaluation when routing is unavailable. Otherwise `refresh`
-looks up old/new keys in the retained identity index, updates their union once
+looks up old/new keys, updates their union once
 in row order with current items/indexes, and preserves DOM and handler captures.
+While recording positions after structural changes, a routable list checks
+whether every raw key is a safe integer equal to the first key plus its
+position. In that case a selection can use the difference directly without
+creating an index. A nonnumeric selection cannot strictly equal these keys.
+For a gap, reorder or change to another key type the retained identity
+index handles the lookup. These checks use the evaluated keys and never
+reread an authored property.
 An unchanged comparison value does no row work. A targeted update also collects
 newly reached dependencies into the site's collector. Disposal releases route
 subscriptions before invoking any row disposal that could throw.

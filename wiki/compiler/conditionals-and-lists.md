@@ -179,6 +179,10 @@ scope, and a folded tail that never updated.
   later moves. Only distinct first occurrences count as kept. Keeping every
   previous row proves the removal pass has no work. Otherwise a second
   removal scan is needed only if the first scan encountered duplicates.
+  The matcher checks the numeric upper bound before probing neighboring
+  rows. Neighbor probes stay within the dense internal row list, so an
+  inherited getter at a negative or past-the-end index cannot run. Authored
+  arrays still include inherited elements within their length.
   An actual permutation keeps one longest
   increasing subsequence. Value slots insert detached anchors at the final position
   and move existing live ranges. A failed getter leaves no extra anchor. A nested

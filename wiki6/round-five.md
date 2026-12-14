@@ -65,3 +65,41 @@ iterations and six measured ones compared this change to `d68115e0`.
 The setter went from 9.28 to 9.17 ms and the class from 9.68 to 9.48 ms.
 Each pair changed direction between passes. The work reduction is
 confirmed. These samples cannot establish a wall-clock improvement.
+
+## First selection and neighbor probes
+
+The Octane fixture counted only keys prefixed with `key=`. That predates
+the shared matcher's numeric identity representation. Counting the actual
+row records revealed one full map allocation on the first optimized
+selection and four across four general selections. The test still expects
+zero and four. It passes now that a list with proven consecutive safe
+integer keys can resolve the selected position directly. The proof runs
+while committing positions. Gaps, permutations and numeric strings retain
+the [general lookup](../wiki/compiler/optimize.md).
+
+The shared matcher used to probe index -2 at the start of a list. An
+inherited getter there could throw before any row was matched. Both
+representations now check the bounds of their internal arrays. An
+increasing numeric identity above the known maximum needs no neighbor
+probes. The tests cover negative bases, missing selections, type changes,
+reordering and out-of-bounds getters.
+
+## Combined comparison with 22326060
+
+Local Edge 159, upstream JS scheduling, two passes in opposite orders,
+one warmup and four measured iterations per case per pass. Creation and
+removal ran separately. Numbers are geometric means of case medians in ms.
+
+| Group | Cases | Setter before → after | Class before → after |
+| --- | ---: | ---: | ---: |
+| Table render | 4 | 3.702 → 3.340 | 3.348 → 3.459 |
+| Tree render | 5 | 6.197 → 5.467 | 5.339 → 5.953 |
+| Table clear | 4 | 1.995 → 1.903 | 1.881 → 1.778 |
+| Tree clear | 5 | 3.946 → 4.307 | 4.318 → 3.405 |
+
+The stores moved in opposite directions for tree creation and clearing.
+The spread between passes was large. These 18 cases support no new
+overall score. Use the reduced allocation counts as regression gates.
+All 96 DOM cases passed for each store. The final targeted run passed
+182 runtime tests and 371 compiler tests. Browser identity, focus,
+event and DOM work checks passed. Both packages built successfully.
