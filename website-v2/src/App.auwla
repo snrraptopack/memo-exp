@@ -2,6 +2,7 @@ import { route } from '@auwla/router';
 import { Docs, DocSearch } from './Docs.auwla';
 import { Icon } from './Icon.auwla';
 import { Home } from './Home.auwla';
+import { Living } from './living/Living.auwla';
 
 const repo = 'https://github.com/snrraptopack/memo-exp';
 
@@ -61,7 +62,7 @@ function Header() {
         <nav class="links" ref=links id="navigation" aria-label="Main" data-open={String(expanded)} onClick=close>
           <a route-to="/docs">"Docs"</a>
           <a route-to={{ path: '/', hash: 'examples' }} aria-current={route.hash === '#examples' ? 'location' : undefined}>"Examples"</a>
-          <a route-to={{ path: '/', hash: 'features' }} aria-current={route.hash === '#features' ? 'location' : undefined}>"Features"</a>
+          <a route-to="/compiler">"Living Compiler"</a>
           <a route-to={{ path: '/docs', hash: 'reference' }} aria-current={route.hash === '#reference' ? 'location' : undefined}>"Reference"</a>
         </nav>
         <div class="tools">
@@ -87,6 +88,7 @@ export function App() {
       <Header />
       <div id="content">
         <Home route="/" />
+        <Living route="/compiler" />
         <Docs route="/docs" />
         <main class="wrap block" route="/*" route-status={404}>
           <head><title>"Page not found · Auwla"</title></head>
@@ -100,6 +102,7 @@ export function App() {
           <span>"Built with Auwla"</span>
           <nav class="links" aria-label="Footer">
             <a route-to="/docs">"Documentation"</a>
+            <a route-to={{ path: '/', hash: 'features' }}>"Features"</a>
             <a route-to={{ path: '/docs/*', params: { '*': 'limits' } }}>"Preview limits"</a>
             <a href=repo>"GitHub"</a>
             <a href={repo + '/issues'}>"Issues"</a>

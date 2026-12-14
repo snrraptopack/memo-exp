@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- Served as raw text so the dev server does not route it as a page. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        color: light-dark(#191918, #f8f8f4);
+        --accent: light-dark(#b63100, #ff8c5e);
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      #root { display: grid; place-items: center; min-height: 100vh; padding: 14px 8px; }
+      section { display: flex; align-items: center; justify-content: center; gap: 14px 8px; flex-wrap: wrap; }
+      output {
+        flex: 1 1 0;
+        min-width: 76px;
+        text-align: center;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 1.25rem;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.5;
+        padding: 4px;
+        overflow-wrap: anywhere;
+      }
+      output::before { content: attr(id); display: block; color: light-dark(#61615f,#c2c2bf); font: .78rem/1.5 monospace; }
+      button {
+        display: block;
+        cursor: pointer;
+        color: light-dark(white, #161615);
+        background: light-dark(#1c1c1b, #fafaf6);
+        padding: 11px 22px;
+        margin: 0 30%;
+        border: 0;
+        border-radius: 9px;
+        font: 550 .92rem system-ui, sans-serif;
+        white-space: nowrap;
+      }
+      button:hover { background: var(--accent); }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      @media (max-width: 470px) {
+        output { font-size: 1rem; min-width: 48px; padding-inline: 1px; }
+        output::before { font-size: clamp(.61rem, 3.1vw, .72rem); }
+        section { gap: 10px 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // The parent gives each run its own channel. Neither module is
+      // evaluated in the site's window or interpolated into this HTML.
+      window.addEventListener('message', event => {
+        if (event.source !== parent || !event.ports[0]) return;
+        const port = event.ports[0];
+        const root = document.getElementById('root');
+        const moduleURL = text => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+        const map = document.createElement('script');
+        map.type = 'importmap';
+        map.textContent = JSON.stringify({ imports: {
+          '@auwla/runtime': moduleURL(event.data.runtime),
+          'lesson': moduleURL(event.data.code),
+        }});
+        document.head.append(map);
+
+        function fail(error) {
+          port.postMessage({ error: String(error).slice(0, 400) });
+        }
+        window.addEventListener('error', event => fail(event.message));
+        window.addEventListener('unhandledrejection', event => fail(event.reason));
+
+        function report(records) {
+          const changed = new Set();
+          for (const record of records) {
+            const node = record.target;
+            const output = (node.parentElement?.closest('output') || node.closest?.('output'));
+            if (output) changed.add(output);
+          }
+          const values = Array.from(root.querySelectorAll('output[id]'), output => ({
+            name: output.id,
+            value: output.textContent.slice(0, 60),
+            changed: changed.has(output),
+          }));
+          for (const output of changed) {
+            output.animate([
+              { backgroundColor: 'rgba(255,98,22,.26)', color: 'var(--accent)' },
+              { backgroundColor: 'transparent' },
+            ], 850);
+          }
+          port.postMessage({ values });
+        }
+
+        Promise.all([import('@auwla/runtime'), import('lesson')]).then(([runtime, lesson]) => {
+          if (typeof lesson.App !== 'function') {
+            fail('Export a component named App to run the example.');
+            return;
+          }
+          runtime.mount('root', lesson.App);
+          report([]);
+          new MutationObserver(report).observe(root, { subtree: true, characterData: true, childList: true });
+        }).then(undefined, fail);
+      }, { once: true });
+    </script>
+  </body>
+</html>

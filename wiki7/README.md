@@ -18,6 +18,10 @@ links to the compiler model, nested routes and live reads. The reader
 serves the existing Markdown guides, with search, a section outline,
 code copying, and previous and next links.
 
+The [Living Compiler](living-compiler.md) takes this one step further.
+Follow the header or the link below the examples to edit a formula in
+`/compiler`, inspect generated JS and see the dependency graph change.
+
 ## Decisions
 
 - **Show the effect of a write.** The source panels come from the exact

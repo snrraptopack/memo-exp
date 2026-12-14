@@ -21,6 +21,13 @@ hook.deregister();
 export default defineConfig({
   appType: 'custom',
   server: { host: '127.0.0.1', port: 4077, strictPort: true },
+  // The compiler route loads the editor after initial dependency discovery.
+  optimizeDeps: {
+    include: [
+      '@codemirror/state', '@codemirror/view', '@codemirror/commands',
+      '@codemirror/language', '@codemirror/lang-javascript', '@lezer/highlight',
+    ],
+  },
   plugins: [
     docsPrebuildPlugin(),
     auwla({

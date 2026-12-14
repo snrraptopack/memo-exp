@@ -18,6 +18,11 @@ Development runs in workerd at <http://127.0.0.1:4077/>. The command
 `bun check` from this folder runs the starter's type check, including the
 TypeScript content mapper for `.auwla` files.
 
+Open `/compiler` for the Living Compiler. The dev and build commands
+bundle the workspace client runtime into `.auwla/preview-runtime.js` for
+the sandboxed preview. After changing the compiler or runtime, rebuild
+that package and restart the site. See [the walkthrough notes](../wiki7/living-compiler.md).
+
 ## Check a production build
 
 Run these commands in this folder.

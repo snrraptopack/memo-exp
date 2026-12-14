@@ -1,5 +1,6 @@
 @import './docs.css';
 @import './examples.css';
+@import './living/living.css';
 
 @font-face {
   font-family: Geist;

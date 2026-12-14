@@ -133,6 +133,78 @@ await page.waitForFunction(() => document.activeElement?.matches('#navigation a'
 await page.keyboard.press('Escape');
 assert.equal(await page.$eval('.menu', node => node.getAttribute('aria-expanded')), 'false');
 
+assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+  .some(entry => /\/(compiler\.worker|host)-/.test(entry.name))), false);
+await page.setViewport({ width: 1280, height: 900 });
+await page.click('#navigation a[href="/compiler"]');
+const ready = () => page.waitForSelector('.lc-run [data-status="Ready"]');
+const preview = async () => (await page.waitForSelector('.lc-output iframe')).contentFrame();
+const values = () => page.$$eval('.lc-grid strong', nodes => nodes.map(node => node.textContent));
+async function clickPreview(report) {
+  await (await preview()).click('button');
+  await page.waitForFunction(next => document.querySelector('.lc-live span').textContent === next, {}, report);
+}
+await ready();
+assert.equal(await page.$eval('iframe', frame => frame.sandbox.value), 'allow-scripts');
+assert.deepEqual(await values(), ['2', '4', '4', '8']);
+await clickPreview('4 outputs updated');
+assert.deepEqual(await values(), ['3', '6', '9', '15']);
+await page.click('.lc-tabs button:nth-child(2)');
+assert.match(await text('.cm-content'), /@auwla\/runtime/);
+await page.click('.lc-grid button[data-kind="State"]');
+await page.waitForFunction(() => window.getSelection().toString() === 'count');
+
+async function replaceSource(source) {
+  await page.focus('.cm-content');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.sendCharacter(source);
+  await page.waitForSelector('[data-status="Edited"]');
+  assert.equal(await page.$('iframe'), null);
+  await page.keyboard.down('Control');
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Control');
+}
+await replaceSource('export function App( {');
+await page.waitForSelector('.lc-error');
+assert.ok((await text('.lc-error')).length > 0);
+await replaceSource(`export function App() {
+  let a = 3;
+  const b = a * 3;
+  return <section><output id="a">{a}</output><output id="b">{b}</output>
+    <button onClick={() => a++}>Next</button></section>;
+}`);
+await ready();
+assert.equal(await page.$$eval('.lc-grid path', paths => paths.length), 1);
+assert.deepEqual(await values(), ['3', '9']);
+await clickPreview('2 outputs updated');
+assert.deepEqual(await values(), ['4', '12']);
+await page.click('.lc-reset');
+await ready();
+assert.deepEqual(await values(), ['2', '4', '4', '8']);
+await page.setViewport({ width: 320, height: 844 });
+await page.click('.choices button:nth-child(2)');
+await ready();
+await clickPreview('4 outputs updated');
+assert.deepEqual(await values(), ['12', '3', '36', '5', '31']);
+for (const width of [320, 390, 768, 1024, 1440]) {
+  await page.setViewport({ width, height: 844 });
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+  assert.ok(await page.$eval('.lc-map', map => map.scrollWidth <= map.clientWidth && map.scrollHeight <= map.clientHeight));
+}
+// Resizing after clicking the frame can leave the picker under the sticky header.
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.click('.choices button:last-child');
+await ready();
+await clickPreview('1 output updated');
+assert.deepEqual(await values(), ['9', '10', 'false', 'Keep going']);
+await clickPreview('3 outputs updated');
+assert.deepEqual(await values(), ['10', '10', 'true', 'Done']);
+await page.click('#navigation a[href="/docs"]');
+await page.waitForSelector('.lc-workspace', { hidden: true });
+assert.equal(await page.$('iframe'), null);
+
 await page.evaluateOnNewDocument(() => {
   HTMLCanvasElement.prototype.getContext = () => null;
 });
@@ -144,4 +216,4 @@ for (const width of [320, 390, 768, 820, 1024, 1440]) {
   assert.equal(await page.evaluate(() => document.body.scrollWidth), width, 'Overflow at ' + width);
 }
 assert.deepEqual(errors, []);
-console.log('Worker SSR, motion, examples, docs, keyboard, fallback and responsive layouts passed.');
+console.log('Worker SSR, motion, examples, docs, Living Compiler, keyboard, fallback and responsive layouts passed.');

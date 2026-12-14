@@ -1,0 +1,115 @@
+import { lessons } from './examples';
+import { Icon } from '../Icon.auwla';
+
+const loaders = import.meta.glob<typeof import('./load')>('./load.ts', { eager: true });
+type Session = ReturnType<typeof import('./host').connect>;
+
+function Study({ lesson }: { lesson: typeof lessons[number] }) {
+  let source!: HTMLDivElement;
+  let graph!: HTMLDivElement;
+  let output!: HTMLDivElement;
+  let session: Session | undefined;
+  let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '' };
+  const placeholder = (state.status === 'Edited' || state.error)
+    ? 'Run the example to refresh the graph.' : 'Preparing the compiler…';
+
+  $effect(() => {
+    if (!source || !graph || !output) return;
+    const panels = { source, graph, output };
+    let disposed = false;
+    void loaders['./load.ts'].load().then(host => {
+      if (!disposed) {
+        session = host.connect(panels, lesson.source, next => state = next);
+      }
+    }).then(undefined, () => {
+      if (!disposed) {
+        state = { status: 'Unavailable', generated: false, hasCode: false, report: '',
+          error: 'The interactive compiler could not load. Reload to try again.' };
+      }
+    });
+    return () => {
+      disposed = true;
+      session?.destroy();
+    };
+  });
+
+  return (
+    <div class="lc-study">
+      <div class="lc-workspace">
+        <div class="lc-left">
+          <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
+            <button type="button" aria-pressed={String(!state.generated)} onClick={() => session?.show(false)}>
+              <Icon name="code" /> "App.tsx"
+            </button>
+            <button type="button" aria-pressed={String(state.generated)} disabled={!state.hasCode}
+              onClick={() => session?.show(true)}>"Generated JS"</button>
+            <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
+              onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
+          </div>
+          <div class="lc-code">
+            <div class="lc-editor" ref=source />
+            <pre>lesson.source</pre>
+          </div>
+          if (state.error) {
+            <div class="lc-error" role="alert">state.error</div>
+          }
+          <div class="lc-bar lc-run">
+            <span role="status" data-status={state.status}>state.status</span>
+            <button type="button" disabled={!session} onClick={() => session?.run()}>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d="M2 1L11 6L2 11Z" />
+              </svg>
+              "Run" <kbd>"Ctrl / ⌘ ↵"</kbd>
+            </button>
+          </div>
+        </div>
+        <div class="lc-right">
+          <div class="lc-bar"><Icon name="graph" /> "Dependencies"
+            <span>"Select a node to find its source"</span>
+          </div>
+          <div class="lc-map" ref=graph aria-label="Compiler dependencies" role="group" />
+          if (!state.hasCode) {
+            <div class="lc-empty">
+              placeholder
+            </div>
+          }
+          <div class="lc-bar lc-live">
+            <Icon name="system" /> "Live preview" <span role="status">state.report</span>
+          </div>
+          <div class="lc-output" ref=output />
+        </div>
+      </div>
+      <p class="lc-hint"><Icon name="bolt" size={17} /> lesson.hint</p>
+    </div>
+  );
+}
+
+export function Living() {
+  let choice = lessons[0];
+
+  return (
+    <main class="wrap living">
+      <head><title>"Living Compiler · Auwla"</title></head>
+      <div class="example-head">
+        <div>
+          <h1>"Living " <em>"Compiler"</em></h1>
+          <p>"Edit the code, run it, then click the preview to see which outputs change."</p>
+        </div>
+        <div class="choices" role="group" aria-label="Compiler example">
+          for (const item of lessons) {
+            <button type="button" aria-pressed={String(choice.name === item.name)} onClick={() => choice = item}>
+              <Icon name={item.icon} size={16} /> item.name
+            </button>
+          }
+        </div>
+      </div>
+      for (const lesson of [choice]) {
+        <Study key={lesson.name} lesson={lesson} />
+      }
+      <p class="explain">
+        "The compiler traces dependencies. Values come from matching output IDs in the preview. "
+        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
+      </p>
+    </main>
+  );
+}
