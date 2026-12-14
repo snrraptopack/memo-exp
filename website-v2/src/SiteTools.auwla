@@ -1,0 +1,27 @@
+import { Icon } from './Icon.auwla';
+
+export function Brand() {
+  return (
+    <a class="brand" route-to="/" aria-label="Auwla home">
+      <img width="37" height="32" src="/mark.svg" alt="" />
+      "Auwla"
+    </a>
+  );
+}
+
+export function Theme() {
+  function toggle() {
+    const root = document.documentElement;
+    const dark = getComputedStyle(root).colorScheme === 'dark';
+    const theme = dark ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    document.cookie = `aw_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  }
+
+  return (
+    <button type="button" class="tool theme" aria-label="Toggle light and dark mode" onClick=toggle>
+      <Icon name="moon" size={21} />
+      <Icon name="sun" size={21} />
+    </button>
+  );
+}

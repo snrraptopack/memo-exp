@@ -1,21 +1,67 @@
 import { lessons } from './examples';
 import { Icon } from '../Icon.auwla';
+import { Brand, Theme } from '../SiteTools.auwla';
+import { DocSearch } from '../Docs.auwla';
 
 const loaders = import.meta.glob<typeof import('./load')>('./load.ts', { eager: true });
 type Session = ReturnType<typeof import('./host').connect>;
+
+function Expand({ name, active, toggle }: { name: string; active: boolean; toggle: () => void }) {
+  const label = active ? 'Restore layout' : 'Expand ' + name;
+  return (
+    <button class="lc-expand" type="button" aria-label=label title=label onClick=toggle>
+      <Icon name={active ? 'shrink' : 'expand'} size={19} />
+    </button>
+  );
+}
 
 function Study({ lesson }: { lesson: typeof lessons[number] }) {
   let source!: HTMLDivElement;
   let graph!: HTMLDivElement;
   let output!: HTMLDivElement;
   let session: Session | undefined;
+  let expanded = '';
+  let results = false;
+  let narrow = false;
+  const resultsOnly = narrow && results;
+  let workspace!: HTMLDivElement;
   let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '' };
   const placeholder = (state.status === 'Edited' || state.error)
     ? 'Run the example to refresh the graph.' : 'Preparing the compiler…';
 
+  function toggle(name: string) {
+    expanded = expanded === name ? '' : name;
+  }
+
+  function revealSource() {
+    expanded = '';
+    results = false;
+  }
+
+  function revealResults() {
+    expanded = '';
+    results = true;
+  }
+
+  function showCode(generated: boolean) {
+    if (narrow) revealSource();
+    session?.show(generated);
+  }
+
   $effect(() => {
-    if (!source || !graph || !output) return;
-    const panels = { source, graph, output };
+    const media = matchMedia('(max-width: 840px)');
+    function sync() {
+      narrow = media.matches;
+      expanded = '';
+    }
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  });
+
+  $effect(() => {
+    if (!source || !graph || !output || !workspace) return;
+    const panels = { source, graph, output, workspace, revealSource, revealResults };
     let disposed = false;
     void loaders['./load.ts'].load().then(host => {
       if (!disposed) {
@@ -34,18 +80,29 @@ function Study({ lesson }: { lesson: typeof lessons[number] }) {
   });
 
   return (
-    <div class="lc-study">
-      <div class="lc-workspace">
+    <div class="lc-study" data-focus=expanded data-results={String(results)}>
+      <div class="lc-workspace" ref=workspace>
+        <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
+          <button type="button" aria-pressed={String(!resultsOnly && !state.generated)}
+            onClick={() => showCode(false)}>
+            <Icon name="code" /> "App.tsx"
+          </button>
+          <button type="button" aria-pressed={String(!resultsOnly && state.generated)} disabled={!state.hasCode}
+            onClick={() => showCode(true)}>"Generated JS"</button>
+          <button type="button" class="lc-results" aria-pressed={String(resultsOnly)} onClick=revealResults>
+            "Results"
+          </button>
+          <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
+            onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
+          <Expand name="editor" active={expanded === 'editor'} toggle={() => toggle('editor')} />
+          <button type="button" class="lc-play" disabled={!session} onClick={() => session?.run()}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <path d="M2 1L11 6L2 11Z" />
+            </svg>
+            "Run" <kbd>"Ctrl / ⌘ ↵"</kbd>
+          </button>
+        </div>
         <div class="lc-left">
-          <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
-            <button type="button" aria-pressed={String(!state.generated)} onClick={() => session?.show(false)}>
-              <Icon name="code" /> "App.tsx"
-            </button>
-            <button type="button" aria-pressed={String(state.generated)} disabled={!state.hasCode}
-              onClick={() => session?.show(true)}>"Generated JS"</button>
-            <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
-              onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
-          </div>
           <div class="lc-code">
             <div class="lc-editor" ref=source />
             <pre>lesson.source</pre>
@@ -53,19 +110,13 @@ function Study({ lesson }: { lesson: typeof lessons[number] }) {
           if (state.error) {
             <div class="lc-error" role="alert">state.error</div>
           }
-          <div class="lc-bar lc-run">
-            <span role="status" data-status={state.status}>state.status</span>
-            <button type="button" disabled={!session} onClick={() => session?.run()}>
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                <path d="M2 1L11 6L2 11Z" />
-              </svg>
-              "Run" <kbd>"Ctrl / ⌘ ↵"</kbd>
-            </button>
-          </div>
         </div>
+        <div class="lc-split lc-columns" tabindex={0} role="separator" aria-label="Editor width"
+          aria-orientation="vertical" aria-valuenow={50} aria-valuemin={30} aria-valuemax={70} />
         <div class="lc-right">
-          <div class="lc-bar"><Icon name="graph" /> "Dependencies"
+          <div class="lc-bar lc-deps"><Icon name="graph" /> "Dependencies"
             <span>"Select a node to find its source"</span>
+            <Expand name="graph" active={expanded === 'graph'} toggle={() => toggle('graph')} />
           </div>
           <div class="lc-map" ref=graph aria-label="Compiler dependencies" role="group" />
           if (!state.hasCode) {
@@ -73,13 +124,20 @@ function Study({ lesson }: { lesson: typeof lessons[number] }) {
               placeholder
             </div>
           }
+          <div class="lc-split lc-rows" tabindex={0} role="separator" aria-label="Graph height"
+            aria-orientation="horizontal" aria-valuenow={56} aria-valuemin={25} aria-valuemax={75} />
           <div class="lc-bar lc-live">
             <Icon name="system" /> "Live preview" <span role="status">state.report</span>
+            <Expand name="preview" active={expanded === 'preview'} toggle={() => toggle('preview')} />
           </div>
           <div class="lc-output" ref=output />
         </div>
       </div>
-      <p class="lc-hint"><Icon name="bolt" size={17} /> lesson.hint</p>
+      <div class="lc-run">
+        <span role="status" data-status={state.status}>state.status</span>
+        <p class="lc-hint"><Icon name="bolt" size={17} /> lesson.hint</p>
+        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
+      </div>
     </div>
   );
 }
@@ -88,12 +146,12 @@ export function Living() {
   let choice = lessons[0];
 
   return (
-    <main class="wrap living">
+    <main class="living">
       <head><title>"Living Compiler · Auwla"</title></head>
-      <div class="example-head">
-        <div>
+      <div class="lc-toolbar">
+        <div class="lc-brand">
+          <Brand />
           <h1>"Living " <em>"Compiler"</em></h1>
-          <p>"Edit the code, run it, then click the preview to see which outputs change."</p>
         </div>
         <div class="choices" role="group" aria-label="Compiler example">
           for (const item of lessons) {
@@ -102,14 +160,15 @@ export function Living() {
             </button>
           }
         </div>
+        <div class="tools">
+          <a class="lc-docs" route-to="/docs">"Docs"</a>
+          <DocSearch />
+          <Theme />
+        </div>
       </div>
       for (const lesson of [choice]) {
         <Study key={lesson.name} lesson={lesson} />
       }
-      <p class="explain">
-        "The compiler traces dependencies. Values come from matching output IDs in the preview. "
-        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
-      </p>
     </main>
   );
 }

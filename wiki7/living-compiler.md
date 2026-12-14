@@ -5,6 +5,34 @@ to answer one question. Which parts of the UI follow a write to an ordinary
 JavaScript variable? This is a focused exercise in one App.tsx file.
 The broader playground, project sharing and multiple files are deferred.
 
+## Workspace layout
+
+The original article layout capped the compiler at 1,216 pixels wide.
+At the user's 1489 × 844 viewport the page was 1,010 pixels tall, and
+scrolling to the example put the lesson picker under the sticky header.
+Using the [Svelte playground](https://svelte.dev/playground/hello-world)
+as a reference for a dedicated workspace, we moved example selection,
+navigation and theme controls into a single toolbar. The editor and
+results share the remaining area above a slim status strip.
+
+| Measured area at 1489 × 844 | Previous | Current |
+| --- | --- | --- |
+| Editor | 594 × 428 | 745 × 679 |
+| Dependencies | 619 × 265 | 739 × 356 |
+| Live preview | 619 × 172 | 739 × 262 |
+| Page height | 1010 | 844 |
+
+Drag either [divider](../website-v2/src/living/resize.ts) or focus it and
+use the arrow keys. Home and End go to the limits. Enter or a double-click
+restores its default position. Each pane can expand to fill the workspace.
+Changing the layout keeps the editor, running iframe and graph mounted.
+
+At 840 pixels wide and below, App.tsx, Generated JS and Results share the
+available width. Run opens Results and errors return to source. Selecting
+a node restores the editor before focusing its declaration on the next
+frame. The production smoke test checks this on a 320-pixel viewport,
+along with desktop resizing, expansion, running state and page overflow.
+
 ## Try it
 
 - **Counter** splits a write along two paths and joins them in a total.

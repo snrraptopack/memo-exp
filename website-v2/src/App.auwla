@@ -3,34 +3,9 @@ import { Docs, DocSearch } from './Docs.auwla';
 import { Icon } from './Icon.auwla';
 import { Home } from './Home.auwla';
 import { Living } from './living/Living.auwla';
+import { Brand, Theme } from './SiteTools.auwla';
 
 const repo = 'https://github.com/snrraptopack/memo-exp';
-
-function Brand() {
-  return (
-    <a class="brand" route-to="/" aria-label="Auwla home">
-      <img width="37" height="32" src="/mark.svg" alt="" />
-      "Auwla"
-    </a>
-  );
-}
-
-function Theme() {
-  function toggle() {
-    const root = document.documentElement;
-    const dark = getComputedStyle(root).colorScheme === 'dark';
-    const theme = dark ? 'light' : 'dark';
-    root.dataset.theme = theme;
-    document.cookie = `aw_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  }
-
-  return (
-    <button type="button" class="tool theme" aria-label="Toggle light and dark mode" onClick=toggle>
-      <Icon name="moon" size={21} />
-      <Icon name="sun" size={21} />
-    </button>
-  );
-}
 
 function Header() {
   let expanded = false;
@@ -85,7 +60,9 @@ export function App() {
   return (
     <div class="v2">
       <a class="skip" href="#content">"Skip to content"</a>
-      <Header />
+      if (route.pathname !== '/compiler') {
+        <Header />
+      }
       <div id="content">
         <Home route="/" />
         <Living route="/compiler" />

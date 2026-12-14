@@ -1,11 +1,19 @@
 import WorkerCompiler from './compiler.worker.ts?worker';
 import type { Compilation } from './compiler.worker';
 import { createEditor } from './editor';
+import { enableResize } from './resize';
 import { drawGraph, type Output } from './graph';
 import preview from './preview.html.txt?raw';
 import runtime from '../../.auwla/preview-runtime.js?raw';
 
-type Panels = { source: HTMLElement; graph: HTMLElement; output: HTMLElement };
+type Panels = {
+  source: HTMLElement;
+  graph: HTMLElement;
+  output: HTMLElement;
+  workspace: HTMLElement;
+  revealSource: () => void;
+  revealResults: () => void;
+};
 type Update = { status: string; generated: boolean; hasCode: boolean; report: string; error: string };
 
 export function connect(panels: Panels, initial: string, notify: (update: Update) => void) {
@@ -19,6 +27,7 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
   let timer: number | undefined;
   let worker: Worker | undefined;
   const editor = createEditor(panels.source, initial, edited, run);
+  const removeResize = enableResize(panels.workspace);
 
   function publish() {
     notify({ status, generated, hasCode: Boolean(code), report, error });
@@ -54,6 +63,7 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
   }
 
   function fail(message: string) {
+    panels.revealSource();
     clearTimeout(timer);
     status = 'Error';
     error = message;
@@ -69,8 +79,13 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
     }
     code = data.code;
     const paint = drawGraph(panels.graph, data.bindings, (start, end) => {
+      panels.revealSource();
       show(false);
-      editor.select(start, end);
+      // Source may be hidden while a graph fills the window. Wait until
+      // Auwla has restored the editor before CodeMirror measures and focuses.
+      requestAnimationFrame(() => {
+        if (data.id === revision) editor.select(start, end);
+      });
     });
     const frame = document.createElement('iframe');
     frame.title = 'Running Auwla example';
@@ -109,6 +124,11 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
   }
 
   function run() {
+    panels.revealResults();
+    compile();
+  }
+
+  function compile() {
     clear();
     generated = false;
     editor.showSource();
@@ -123,16 +143,18 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
     worker.postMessage({ id: revision, source: editor.source() });
   }
 
-  run();
+  compile();
   return {
     run,
     show,
     reset() {
+      panels.revealSource();
       editor.reset(initial);
-      run();
+      compile();
     },
     destroy() {
       clear();
+      removeResize();
       worker?.terminate();
       editor.destroy();
     },

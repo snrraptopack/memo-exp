@@ -135,7 +135,7 @@ assert.equal(await page.$eval('.menu', node => node.getAttribute('aria-expanded'
 
 assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
   .some(entry => /\/(compiler\.worker|host)-/.test(entry.name))), false);
-await page.setViewport({ width: 1280, height: 900 });
+await page.setViewport({ width: 1489, height: 844 });
 await page.click('#navigation a[href="/compiler"]');
 const ready = () => page.waitForSelector('.lc-run [data-status="Ready"]');
 const preview = async () => (await page.waitForSelector('.lc-output iframe')).contentFrame();
@@ -149,6 +149,34 @@ assert.equal(await page.$eval('iframe', frame => frame.sandbox.value), 'allow-sc
 assert.deepEqual(await values(), ['2', '4', '4', '8']);
 await clickPreview('4 outputs updated');
 assert.deepEqual(await values(), ['3', '6', '9', '15']);
+const size = selector => page.$eval(selector, node => [node.clientWidth, node.clientHeight]);
+const [editorWidth, editorHeight] = await size('.lc-code');
+assert.ok(editorWidth >= 720 && editorHeight >= 650);
+assert.deepEqual(await size('body'), [1489, 844]);
+const originalFrame = await page.$('.lc-output iframe');
+for (const [bar, content] of [['tabs', 'code'], ['deps', 'map'], ['live', 'output']]) {
+  const toggle = '.lc-' + bar + ' .lc-expand';
+  await page.click(toggle);
+  assert.deepEqual(await size('.lc-' + content), [1489, editorHeight]);
+  await page.click(toggle);
+}
+assert.ok(await originalFrame.evaluate(frame => frame.isConnected));
+assert.deepEqual(await values(), ['3', '6', '9', '15']);
+const divider = await (await page.$('.lc-columns')).boundingBox();
+await page.mouse.move(divider.x + 3, divider.y + 100);
+await page.mouse.down();
+await page.mouse.move(divider.x + 150, divider.y + 100, { steps: 6 });
+await page.mouse.up();
+assert.ok((await size('.lc-code'))[0] > editorWidth + 130);
+await page.focus('.lc-columns');
+await page.keyboard.press('Enter');
+assert.equal((await size('.lc-code'))[0], editorWidth);
+const previewHeight = (await size('.lc-output'))[1];
+await page.focus('.lc-rows');
+await page.keyboard.press('ArrowUp');
+assert.ok((await size('.lc-output'))[1] > previewHeight);
+await page.keyboard.press('Enter');
+assert.equal((await size('.lc-output'))[1], previewHeight);
 await page.click('.lc-tabs button:nth-child(2)');
 assert.match(await text('.cm-content'), /@auwla\/runtime/);
 await page.click('.lc-grid button[data-kind="State"]');
@@ -186,23 +214,29 @@ assert.deepEqual(await values(), ['2', '4', '4', '8']);
 await page.setViewport({ width: 320, height: 844 });
 await page.click('.choices button:nth-child(2)');
 await ready();
+await page.click('.lc-play');
+await ready();
 await clickPreview('4 outputs updated');
+assert.deepEqual(await values(), ['12', '3', '36', '5', '31']);
+await page.click('.lc-grid button[data-kind="State"]');
+await page.waitForFunction(() => window.getSelection().toString() === 'quantity');
+await page.click('.lc-results');
 assert.deepEqual(await values(), ['12', '3', '36', '5', '31']);
 for (const width of [320, 390, 768, 1024, 1440]) {
   await page.setViewport({ width, height: 844 });
   assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), 844);
   assert.ok(await page.$eval('.lc-map', map => map.scrollWidth <= map.clientWidth && map.scrollHeight <= map.clientHeight));
 }
-// Resizing after clicking the frame can leave the picker under the sticky header.
-await page.evaluate(() => window.scrollTo(0, 0));
 await page.click('.choices button:last-child');
 await ready();
 await clickPreview('1 output updated');
 assert.deepEqual(await values(), ['9', '10', 'false', 'Keep going']);
 await clickPreview('3 outputs updated');
 assert.deepEqual(await values(), ['10', '10', 'true', 'Done']);
-await page.click('#navigation a[href="/docs"]');
+await page.click('.lc-docs');
 await page.waitForSelector('.lc-workspace', { hidden: true });
+await page.waitForSelector('#navigation a[href="/compiler"]');
 assert.equal(await page.$('iframe'), null);
 
 await page.evaluateOnNewDocument(() => {
