@@ -5,6 +5,7 @@ import { browserExecutable, closeBrowser } from '../../../test-support/browser';
 import type { BrowserCompilation } from './browser';
 import { CompileError } from './core/diagnostics';
 import { compileModulesDetailed } from './pipeline';
+import { inspectModules } from './analysis';
 
 const files = {
   './main.ts': `
@@ -59,11 +60,11 @@ const invalidFiles = {
 };
 
 const workerSource = `
-  import { compileModules } from '/browser.js';
+  import { compileModules, inspectModules } from '/browser.js';
 
   self.onmessage = ({ data }) => {
     compileModules(data).then(
-      result => self.postMessage({ result }),
+      result => self.postMessage({ result, analysis: result.ok ? inspectModules(data) : undefined }),
       error => self.postMessage({ error: String(error) }),
     );
   };
@@ -135,11 +136,11 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
   browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'], headless: true });
   const page = await browser.newPage();
   await page.goto(host.url.href);
-  const { failed, built } = await page.evaluate(async ({ invalidFiles, files }) => {
+  const { failed, built, analysis } = await page.evaluate(async ({ invalidFiles, files }) => {
     const worker = new Worker('/worker.js', { type: 'module' });
 
     function compile(input: Record<string, string>) {
-      return new Promise<BrowserCompilation>((resolve, reject) => {
+      return new Promise<{ result: BrowserCompilation; analysis?: ReturnType<typeof inspectModules> }>((resolve, reject) => {
         worker.onerror = ({ message }) => reject(new Error(message));
         worker.onmessage = ({ data }) => {
           if (data.error) {
@@ -147,16 +148,16 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
             return;
           }
 
-          resolve(data.result);
+          resolve(data);
         };
         worker.postMessage(input);
       });
     }
 
-    const failed = await compile(invalidFiles);
-    const built = await compile(files);
+    const { result: failed } = await compile(invalidFiles);
+    const { result: built, analysis } = await compile(files);
     worker.terminate();
-    return { failed, built };
+    return { failed, built, analysis };
   }, { invalidFiles, files });
 
   const expectedError = await Promise.resolve().then(() => compileModulesDetailed(invalidFiles)).then(
@@ -175,6 +176,7 @@ it.skipIf(chrome === null)('compiles in a real browser worker and runs the resul
 
   const expected = compileModulesDetailed(files, { sourceMaps: true, dataDelivery: 'client', routedEnvironment: 'client' });
   expect(built.output).toEqual(expected.output);
+  expect(analysis).toEqual(inspectModules(files));
   expect(built.css).toEqual(expected.css);
   expect(built.maps).toEqual(expected.maps);
   expect(built.maps?.['./App.auwla']?.sourcesContent).toEqual([files['./App.auwla']]);

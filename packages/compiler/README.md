@@ -67,6 +67,11 @@ The preview host loads the emitted modules, resolves runtime and package imports
 and attaches stylesheets. The browser entry compiles a client program. SSR and
 server functions use the build-tool entry.
 
+For a read-only snapshot, import `inspectModules` from the same browser entry.
+It takes a file map and returns the compiler's bindings, dependency IDs and
+markup inputs synchronously. IDs belong to that snapshot. Inspection can
+throw on invalid input, so check the compile result before inspecting edits.
+
 ## What the output does
 
 - **State is plain variables.** `let count` stays a `let`. Each component has one `_update` that

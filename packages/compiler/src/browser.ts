@@ -3,6 +3,10 @@ import { compileProgram, moduleArtifacts, type ModuleArtifacts } from './compile
 import { CompileError } from './core/diagnostics';
 import type { CompileModulesOptions } from './options';
 
+// Browser tools can inspect the same binding identities as Node tools
+// without pulling the Node entry or another copy of the parser into a worker.
+export { inspectModules, type CompilerAnalysis } from './analysis';
+
 export type BrowserCompileOptions = Omit<CompileModulesOptions, 'dataDelivery' | 'routedEnvironment' | 'serverOnly'>;
 
 /** An authored error, in plain data so a worker can post it back to the editor. */

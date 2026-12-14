@@ -106,3 +106,8 @@ bare imports and loads the emitted modules and CSS.
 `browser.test.ts` serves the built entry to a Chromium module worker. It checks
 JS, CSS, maps and diagnostics against the build-tool compiler, then mounts the
 worker's output and clicks a styled counter that imports TypeScript and TSX.
+
+The entry also re-exports the existing synchronous `inspectModules` and its
+`CompilerAnalysis` type from [analysis](analysis.md). Inspection is opt-in
+and runs separately from compilation. The worker test compares the cloned
+snapshot with the Node entry for the same multi-file input.

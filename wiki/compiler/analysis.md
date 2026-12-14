@@ -8,6 +8,11 @@ JS/TS/JSX/TSX inputs. It uses the same parse, resolve and graph stages as produc
 stopping before render planning, optimization and emission. Extended syntax and
 editor mapping remain in the separate JSX+ package.
 
+Browser tools can import the same `inspectModules` function from
+[`@auwla/compiler/browser`](toolchain.md#browser-compiler). This reuses the
+browser bundle's parser and language support. Inspect a successful input
+on demand and keep snapshot IDs together with that version of the source.
+
 | File | Responsibility |
 | --- | --- |
 | `index.ts` | Public inspection function, type exports and existing CompileError export |
