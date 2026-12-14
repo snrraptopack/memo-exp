@@ -1,9 +1,10 @@
 import { markPoint } from './mark';
+import { boltPoint, codePoint, forms } from './symbols';
 
 // Each strand follows a trefoil. Its cross-section sits in the plane
 // perpendicular to the curve, so the weave holds up from any viewing angle.
 const tau = Math.PI * 2;
-const stride = 12;
+const stride = 16;
 const steps = 640;
 const strands = 84;
 
@@ -49,7 +50,15 @@ function weave() {
       data[index++] = size;
       data[index++] = radius;
       data[index++] = j / strands;
-      const target = markPoint((i + .5) / steps, (j + .5) / strands);
+      const along = (i + .5) / steps;
+      const across = (j + .5) / strands;
+      const code = codePoint(along, across);
+      const bolt = boltPoint(along, across);
+      const target = markPoint(along, across);
+      data[index++] = code.x;
+      data[index++] = code.y;
+      data[index++] = bolt.x;
+      data[index++] = bolt.y;
       data[index++] = target.x;
       data[index++] = target.y;
     }
@@ -78,16 +87,18 @@ function surface() {
   return indices;
 }
 
-type Frame = (yaw: number, pitch: number, phase: number, pulse: number, progress: number) => void;
+type Frame = (yaw: number, pitch: number, phase: number, pulse: number, progress: number, clipped: number) => void;
 
 const vertex = `
   attribute vec3 point;
   attribute vec3 normal;
   attribute vec4 detail;
+  attribute vec4 symbols;
   attribute vec2 mark;
   uniform vec4 state;
   uniform float scale;
   uniform float progress;
+  uniform float clipped;
   uniform bool shell;
   varying vec3 ink;
   varying float travel;
@@ -108,18 +119,25 @@ const vertex = `
     vec3 p = rotate(point + normal * (offset + .07 * wave + .4 * kick));
     vec3 n = rotate(normal);
     // A stagger along the strands leaves a short trail as the knot opens.
-    travel = smoothstep(.0, .76, progress - .24 * detail.w);
+    float stage = progress - .24 * detail.w;
+    travel = smoothstep(.0, .76, stage);
+    float spark = smoothstep(1., 1.76, stage);
+    float finish = smoothstep(2., 2.76, stage);
     float lift = sin(3.14159265 * travel);
     p += lift * (normal * .65 + vec3(0., 0., sin(6.2831853 * detail.x)));
     float zoom = 1.0 + .04 * p.z;
     vec3 knot = vec3(p.x * .222 * zoom, (-p.y - .43) * .24 * zoom + .108, -p.z * .19);
     float bevel = sin(3.14159265 * detail.w);
-    vec3 emblem = vec3((mark.x - 21.) * .024, (17.7 - mark.y) * .02592, -.07 * bevel);
+    vec2 logo = vec2((mark.x - 21.) * .031, (17.7 - mark.y) * .031);
+    vec2 shape = mix(mix(symbols.xy, symbols.zw, spark), logo, finish);
+    float fold = sin(3.14159265 * (spark + finish));
+    vec3 emblem = vec3(shape, -.11 * bevel) + fold * normal * .145;
     // Allow a shallow tilt while preserving the silhouette at every angle.
     vec2 tilt = sin(state.xy) * .35;
     emblem.xy = emblem.xy * cos(tilt) + emblem.z * tilt;
-    emblem.xy *= 1. + .06 * kick;
-    emblem.y -= .29;
+    // Keep the symbol above the controls as the header covers the canvas.
+    emblem.xy *= (1. + .06 * kick) * min(1.12, (.79 - clipped) / .6);
+    emblem.y = emblem.y * 1.08 + .15 - clipped;
     gl_Position = vec4(mix(knot, emblem, travel), 1.);
     float size = mix((detail.y + wave * .6 + kick) * zoom, 3.65 + .45 * wave, travel);
     gl_PointSize = max(1., size * scale);
@@ -133,8 +151,9 @@ const vertex = `
     } else {
       ink = mix(ink, vec3(1.,.68,.32), .31);
     }
-    vec3 enamel = mix(vec3(.84,.12,.015), vec3(1.,.5,.07), .6 * bevel + .4 * (1. - mark.y / 36.));
-    enamel += .055 * cos(52. * detail.w + 4. * detail.x);
+    vec3 enamel = mix(vec3(.68,.065,.006), vec3(1.,.37,.03), .74 * bevel + .26 * (shape.y + .5));
+    enamel += vec3(.25,.23,.1) * pow(bevel, 10.);
+    enamel += .05 * cos(62.83 * detail.w + 4. * detail.x);
     ink = mix(ink, enamel, travel);
     ink = mix(ink, vec3(1.,.91,.64), wave * (.35 + kick * .65));
   }
@@ -186,7 +205,8 @@ function renderer(gl: WebGLRenderingContext, data: Float32Array) {
   attribute('point', 3, 0);
   attribute('normal', 3, 3);
   attribute('detail', 4, 6);
-  attribute('mark', 2, 10);
+  attribute('symbols', 4, 10);
+  attribute('mark', 2, 14);
   const mesh = gl.createBuffer();
   const triangles = surface();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh);
@@ -198,13 +218,15 @@ function renderer(gl: WebGLRenderingContext, data: Float32Array) {
   const state = gl.getUniformLocation(program, 'state');
   const scale = gl.getUniformLocation(program, 'scale');
   const progress = gl.getUniformLocation(program, 'progress');
+  const clipped = gl.getUniformLocation(program, 'clipped');
 
-  const draw: Frame = (yaw, pitch, phase, pulse, position) => {
+  const draw: Frame = (yaw, pitch, phase, pulse, position, crop) => {
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform4f(state, yaw, pitch, phase, pulse);
     gl.uniform1f(scale, gl.drawingBufferWidth / 604);
     gl.uniform1f(progress, position);
+    gl.uniform1f(clipped, crop);
     // Connected triangles would bridge the negative space of the mark.
     if (position < .08) {
       gl.uniform1i(shell, 1);
@@ -223,7 +245,7 @@ function renderer(gl: WebGLRenderingContext, data: Float32Array) {
   return { draw, release };
 }
 
-export function animate(canvas: HTMLCanvasElement) {
+export function animate(canvas: HTMLCanvasElement, selected: (index: number) => void) {
   const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'low-power' });
   if (!gl) {
     return;
@@ -250,20 +272,39 @@ export function animate(canvas: HTMLCanvasElement) {
   let target = 0;
   let needsPosition = true;
   let header = 0;
+  let clipped = 0;
+  let scrollForm = 0;
+  const thresholds = [.08, .23, .37];
+
+  function select(index: number) {
+    if (needsPosition) measure();
+    target = index;
+    selected(index);
+    if (!playing) {
+      position = target;
+      paint();
+    }
+  }
 
   function measure() {
-    // The mark settles in the visible part of the canvas before the hero
-    // leaves the screen. No scroll interception or additional page height.
     const { top, height } = canvas.getBoundingClientRect();
-    const start = Math.min(top + scrollY, header + height * .45);
-    // Two thresholds prevent small trackpad reversals from flipping the mark.
-    if (top < start - height * .12) target = 1;
-    if (top > start - height * .045) target = 0;
+    clipped = Math.min(.54, Math.max(0, (header - top) / height));
+    // Allow some travel in either direction before changing forms. A
+    // manual choice holds until the next threshold is actually crossed.
+    const distance = (Math.min(top + scrollY, header + height * .22) - top) / height;
+    while (scrollForm < thresholds.length && distance >= thresholds[scrollForm]) {
+      scrollForm++;
+    }
+    while (scrollForm > 0 && distance < thresholds[scrollForm - 1] - .04) {
+      scrollForm--;
+    }
     needsPosition = false;
   }
 
   function paint() {
-    draw(yaw, pitch, phase, pulse, position);
+    const form = forms[position]?.icon ?? 'transition';
+    if (canvas.dataset.form !== form) canvas.dataset.form = form;
+    draw(yaw, pitch, phase, pulse, position, clipped);
   }
 
   // Do no animation work when the illustration is off screen or paused.
@@ -271,11 +312,13 @@ export function animate(canvas: HTMLCanvasElement) {
     if (now - last >= 32) {
       const seconds = Math.min((now - last) / 1000, .05);
       last = now;
-      if (needsPosition) measure();
-      const step = seconds * 1.85;
+      if (needsPosition) {
+        const before = scrollForm;
+        measure();
+        if (scrollForm !== before) select(scrollForm);
+      }
+      const step = seconds * 2.8 * Math.max(1, Math.abs(target - position));
       position += Math.max(-step, Math.min(step, target - position));
-      const form = position === 0 ? 'knot' : position === 1 ? 'mark' : 'transition';
-      if (canvas.dataset.form !== form) canvas.dataset.form = form;
       phase = (phase + seconds * (pulse > 0 ? .95 : .085)) % 1;
       pulse = Math.max(0, pulse - seconds * .95);
       if (!dragging) {
@@ -311,6 +354,10 @@ export function animate(canvas: HTMLCanvasElement) {
 
   const motion = new MutationObserver(records => {
     playing = canvas.dataset.playing === 'true';
+    if (!playing && position !== target) {
+      position = target;
+      paint();
+    }
     if (playing && records.some(record => record.attributeName === 'data-pulse')) {
       pulse = 1;
       phase = 0;
@@ -361,12 +408,14 @@ export function animate(canvas: HTMLCanvasElement) {
     paint();
   }, options);
 
-  return () => {
+  function destroy() {
     motion.disconnect();
     controller.abort();
     size.disconnect();
     intersection.disconnect();
     cancelAnimationFrame(frame);
     release();
-  };
+  }
+
+  return { select, destroy };
 }

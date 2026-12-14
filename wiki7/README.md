@@ -9,8 +9,10 @@ The redesign is on `website-redesign`, based on the supplied checkout at
 The first screen pairs a plain-language promise with an orange trefoil.
 Drag to rotate it, or click to send a pulse through the weave. Keyboard
 controls are the arrow keys, Enter and Home. Scroll toward the live
-examples to see the strands form the Auwla mark. Scroll back to restore
-the trefoil. The install command and Getting started link sit together.
+examples and the strands form a code symbol, a lightning bolt for a
+reactive update and finally the Auwla mark. Scroll up to reverse the
+sequence or choose a shape directly. Paused and reduced-motion visitors
+can select each shape without animation.
 
 Below it, [the examples](../website-v2/src/home/Examples.auwla) show a variable
 and a derived value, text following a form field, and an array mutated with
@@ -76,9 +78,12 @@ has its own document and styles.
   chapters. [mark.ts](../website-v2/src/home/mark.ts) samples the two
   paths in [mark.svg](../website-v2/public/mark.svg) as horizontal spans,
   preserving the gap between the strokes and the notch in the A. Update
-  those coordinates together if the artwork changes. The GPU interpolates
-  each point between the trefoil and its destination. Separate scroll
-  thresholds let the transition finish even when a trackpad stops midway.
+  those coordinates together if the artwork changes. [symbols.ts](../website-v2/src/home/symbols.ts)
+  samples strokes across the code brackets, slash and bolt. The GPU
+  interpolates each point through these positions. The symbols scale to
+  the space between the header and shape controls without pinning the page.
+  Separate thresholds prevent small trackpad reversals from changing forms.
+  A manual choice holds until another threshold is crossed.
   The scroll listener only flags movement. The visible animation frame
   reads the canvas position and honors pause and reduced motion.
 - **Keep the app independent.** The user plans to retire the original

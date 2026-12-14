@@ -1,6 +1,8 @@
 // Line icons on a 24-unit grid. Set --icon-color on a parent to accent an icon.
 
 const PATHS: Record<string, string> = {
+  knot: 'M9 11C8 5 10 2 13 3c4 1 4 8-2 14C4 23 0 18 4 13c3-4 11-4 15 0 5 5 0 10-5 6-2-1-4-4-5-8Z',
+  mark: 'M2 20 10 4h3L5 20Zm6 0 7-14 7 14h-4l-3-6-1 2 2 4Z',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
