@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="stylesheet" href="/src/site.css" />
+    <script>
+      const saved = document.cookie.split('; ').find(entry => entry.startsWith('aw_theme='));
+      if (saved) document.documentElement.dataset.theme = saved.slice(9);
+    </script>
+    <title>Auwla</title>
+  </head>
+  <body>
+    <div id="root"><!--ssr-outlet--></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,113 @@
+import { ScrollRestoration } from '@auwla/router';
+import { Docs, DocSearch } from './Docs.auwla';
+import { Icon } from './Icon.auwla';
+import { Home } from './Home.auwla';
+
+const repo = 'https://github.com/snrraptopack/memo-exp';
+
+function Brand() {
+  return (
+    <a class="brand" href="/" aria-label="Auwla home">
+      <img width="37" height="32" src="/mark.svg" alt="" />
+      "Auwla"
+    </a>
+  );
+}
+
+function Theme() {
+  function toggle() {
+    const root = document.documentElement;
+    const dark = getComputedStyle(root).colorScheme === 'dark';
+    const theme = dark ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    document.cookie = `aw_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  }
+
+  return (
+    <button type="button" class="tool theme" aria-label="Toggle light and dark mode" onClick=toggle>
+      <Icon name="moon" size={21} />
+      <Icon name="sun" size={21} />
+    </button>
+  );
+}
+
+function Header() {
+  let expanded = false;
+  let trigger!: HTMLButtonElement;
+  let links!: HTMLElement;
+
+  function toggle() {
+    expanded = !expanded;
+    if (expanded) {
+      requestAnimationFrame(() => links.querySelector('a')?.focus());
+    }
+  }
+
+  function close() {
+    expanded = false;
+  }
+
+  function dismiss(event: KeyboardEvent) {
+    if (expanded && event.key === 'Escape') {
+      close();
+      trigger.focus();
+    }
+  }
+
+  return (
+    <header class="site-header" onKeyDown=dismiss>
+      <div class="wrap bar">
+        <Brand />
+        <nav class="links" ref=links id="navigation" aria-label="Main" data-open={String(expanded)} onClick=close>
+          <a href="/docs">"Docs"</a>
+          <a href="/#examples">"Examples"</a>
+          <a href="/#features">"Features"</a>
+          <a href="/docs#reference">"Reference"</a>
+        </nav>
+        <div class="tools">
+          <DocSearch />
+          <a class="tool github" href=repo aria-label="Auwla on GitHub">
+            <Icon name="github" size={22} />
+          </a>
+          <Theme />
+          <button type="button" class="tool menu" ref=trigger aria-label="Navigation"
+            aria-controls="navigation" aria-expanded={String(expanded)} onClick=toggle>
+            <Icon name="menu" size={23} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function App() {
+  return (
+    <div class="v2">
+      <a class="skip" href="#content">"Skip to content"</a>
+      <Header />
+      <div id="content">
+        <ScrollRestoration>
+          <Home route="/" />
+          <Docs route="/docs" />
+          <main class="wrap block" route="/*" route-status={404}>
+            <head><title>"Page not found · Auwla"</title></head>
+            <h1>"Page not found"</h1>
+            <a href="/docs">"Browse the documentation"</a>
+          </main>
+        </ScrollRestoration>
+      </div>
+      <footer>
+        <div class="wrap bar">
+          <Brand />
+          <span>"Built with Auwla"</span>
+          <nav class="links" aria-label="Footer">
+            <a href="/docs">"Documentation"</a>
+            <a href="/docs/limits">"Preview limits"</a>
+            <a href=repo>"GitHub"</a>
+            <a href={repo + '/issues'}>"Issues"</a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}

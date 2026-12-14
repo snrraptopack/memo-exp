@@ -1,0 +1,42 @@
+{
+  "name": "auwla-website-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "preview": "auwla start",
+    "start": "auwla start",
+    "deploy": "auwla build && cf deploy --prebuilt",
+    "cf-typegen": "cf workers types",
+    "check": "auwla types && tsc --runExternalCode",
+    "types": "auwla types",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@auwla/data": "workspace:*",
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/server": "workspace:*",
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/newsreader": "5.3.0"
+  },
+  "devDependencies": {
+    "@auwla/vite": "workspace:*",
+    "@cloudflare/vite-plugin": "2.0.0-rc.10",
+    "cf": "1.0.0-rc.7",
+    "@shikijs/core": "4.6.0",
+    "@shikijs/engine-javascript": "4.6.0",
+    "@shikijs/langs": "4.6.0",
+    "@shikijs/themes": "4.6.0",
+    "@types/bun": "1.4.4",
+    "@types/markdown-it": "14.2.0",
+    "github-slugger": "2.0.0",
+    "markdown-it": "15.0.3",
+    "puppeteer-core": "^25.3.0",
+    "typescript": "7.1.0-beta",
+    "vite": "^8.3.8",
+    "vscode-textmate": "9.3.2"
+  }
+}

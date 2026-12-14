@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 330" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="fade">
+      <stop stop-color="#ff4f0a" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ff650f" stop-opacity="0"/>
+    </linearGradient>
+    <g id="fiber" fill="none" stroke="url(#fade)" stroke-width="1.6" stroke-dasharray="1.5 3">
+      <path d="M-50 55C155 0 192 380 465 152"/>
+      <path d="M-50 65C155 0 192 370 465 152"/>
+      <path d="M-50 75C155 0 192 360 465 152"/>
+      <path d="M-50 85C155 0 192 350 465 152"/>
+      <path d="M-50 95C155 0 192 340 465 152"/>
+    </g>
+    <g id="wave">
+      <use href="#fiber"/>
+      <use href="#fiber" transform="translate(0 44) skewY(-11)"/>
+      <use href="#fiber" transform="translate(0 88) skewY(-21)"/>
+      <use href="#fiber" transform="translate(0 132) skewY(-30)"/>
+      <use href="#fiber" transform="translate(0 176) skewY(-38)"/>
+      <use href="#fiber" transform="translate(0 220) skewY(-44)"/>
+    </g>
+  </defs>
+  <use href="#wave"/>
+  <use href="#wave" transform="rotate(180 720 165)"/>
+</svg>

@@ -1,0 +1,14 @@
+export function Cart() {
+  const prices = [12];
+  const total = prices.reduce((a, b) => a + b);
+
+  return (
+    <section>
+      <p>"Items " <strong>prices.length</strong></p>
+      <p>"Total " <strong>"${total}"</strong></p>
+      <button onClick={() => prices.push(12)}>
+        "Add a book · $12"
+      </button>
+    </section>
+  );
+}

@@ -1,0 +1,127 @@
+import samples from 'virtual:auwla-examples';
+import { Counter } from './samples/Counter.auwla';
+import { Greeting } from './samples/Greeting.auwla';
+import { Cart } from './samples/Cart.auwla';
+import { Icon } from './Icon.auwla';
+
+const choices = [
+  { name: 'Counter', icon: 'counter', help: 'Click Increment to change count and its double.' },
+  { name: 'Greeting', icon: 'type', help: 'Type your name to update the greeting.' },
+  { name: 'Cart', icon: 'cart', help: 'Add a book to update the array length and total.' },
+];
+
+function Preview({ name, help }: { name: string; help: string }) {
+  let stage!: HTMLDivElement;
+  let report = help;
+
+  $effect(() => {
+    if (!stage) {
+      return;
+    }
+
+    // Only observe text inside the running sample. Status text and the
+    // highlights themselves must never count as writes by the demo.
+    const observer = new MutationObserver(records => {
+      const changed = new Set<Node>();
+      for (const record of records) {
+        changed.add(record.target);
+      }
+
+      const values: string[] = [];
+      for (const text of changed) {
+        text.parentElement?.animate([
+          { background: 'var(--peach)', outline: '2px solid var(--orange)' },
+          { background: 'var(--peach)', outline: '2px solid var(--orange)', offset: .65 },
+          { background: 'transparent', outline: '2px solid transparent' },
+        ], 850);
+        values.push(text.textContent ?? '');
+      }
+      report = changed.size + (changed.size === 1 ? ' text node updated' : ' text nodes updated')
+        + ' · ' + values.join(' / ');
+    });
+    observer.observe(stage, { characterData: true, subtree: true });
+    return () => observer.disconnect();
+  });
+
+  return (
+    <div class="output">
+      <div class="stage" ref=stage>
+        if (name === 'Counter') {
+          <Counter />
+        } else if (name === 'Greeting') {
+          <Greeting />
+        } else {
+          <Cart />
+        }
+      </div>
+      <div class="report" role="status">
+        <Icon name="terminal" /> report
+      </div>
+    </div>
+  );
+}
+
+export function Examples() {
+  let choice = choices[0];
+  let revision = 0;
+  let source!: HTMLElement;
+  let label = 'Copy';
+
+  function select(item: typeof choice) {
+    choice = item;
+    revision++;
+    label = 'Copy';
+  }
+
+  function copy() {
+    function feedback(text: string) {
+      label = text;
+      window.setTimeout(() => label = 'Copy', 1700);
+    }
+    const failed = () => feedback('Copy manually');
+    if (!navigator.clipboard) {
+      failed();
+      return;
+    }
+    void navigator.clipboard.writeText(source.textContent ?? '').then(() => feedback('Copied!'), failed);
+  }
+
+  return (
+    <section class="wrap block" id="examples">
+      <p class="kicker">"Live examples"</p>
+      <div class="example-head">
+        <h2>"See what changes."</h2>
+        <div class="choices" role="group" aria-label="Choose an example">
+          for (const item of choices) {
+            <button type="button" aria-pressed={String(item.name === choice.name)}
+              onClick={() => select(item)}>
+              <Icon name={item.icon} size={16} /> item.name
+            </button>
+          }
+        </div>
+      </div>
+      <div class="bench">
+        <div class="source">
+          <div class="panel-title">
+            <Icon name="code" /> "{choice.name}.auwla"
+            <button type="button" onClick=copy aria-live="polite">label</button>
+          </div>
+          <pre tabindex={0} aria-label="Source code"><code ref=source class="code-tokens" innerHTML={samples[choice.name]} /></pre>
+        </div>
+        <div class="preview-pane">
+          <div class="panel-title">
+            <span class="dot" /> "Live preview"
+            <button type="button" onClick={() => revision++}><Icon name="reset" size={15} /> "Reset"</button>
+          </div>
+          for (const id of [revision]) {
+            <Preview key={id} name={choice.name} help={choice.help} />
+          }
+        </div>
+      </div>
+      <p class="explain">
+        "Orange outlines show which text changed in the DOM. "
+        <a href="/docs/how-it-works">"How it works" <Icon name="arrow" size={16} /></a>
+      </p>
+    </section>
+  );
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 550">
+  <defs>
+    <linearGradient id="ink" x2=".72" y2="1">
+      <stop stop-color="#ffac55"/>
+      <stop offset=".6" stop-color="#ff4c00"/>
+      <stop offset="1" stop-color="#a71e00"/>
+    </linearGradient>
+    <path id="loop" d="M210 188C214-3 392 5 392 188S177 498 100 389C18 271 188 204 300 204S583 271 500 389C423 498 206 371 210 188Z"/>
+  </defs>
+  <g stroke="url(#ink)" fill="none" stroke-dasharray="1.7 2.2">
+    <use href="#loop" stroke-width="84"/>
+    <use href="#loop" stroke-width="103" opacity=".35" stroke-dasharray="1 5"/>
+  </g>
+</svg>

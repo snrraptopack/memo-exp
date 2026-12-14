@@ -1,0 +1,16 @@
+export function Greeting() {
+  let name = '';
+  const who = name.trim() || 'world';
+
+  function type(event: InputEvent) {
+    name = (event.target as HTMLInputElement).value;
+  }
+
+  return (
+    <section>
+      <h3>"Hello, {who}!"</h3>
+      <input aria-label="Name" placeholder="Your name"
+        onInput=type maxlength={32} />
+    </section>
+  );
+}

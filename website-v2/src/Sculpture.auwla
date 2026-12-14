@@ -1,0 +1,56 @@
+// Keep the raw WebGL buffers outside the reactive module graph.
+const scenes = import.meta.glob<typeof import('./knot')>('./knot.ts', { eager: true });
+
+export function Sculpture() {
+  let canvas!: HTMLCanvasElement;
+  let playing = false;
+  let pulse = 0;
+  const label = playing ? 'Pause animation' : 'Play animation';
+
+  function excite() {
+    if (playing) {
+      pulse++;
+    }
+  }
+
+  function key(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      excite();
+    }
+  }
+
+  $effect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    function sync() {
+      playing = !media.matches;
+    }
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  });
+
+  $effect(() => {
+    if (canvas) {
+      return scenes['./knot.ts'].animate(canvas);
+    }
+  });
+
+  return (
+    <figure class="sculpture">
+      <img class="still" alt="A trefoil woven from orange strands" src="/knot.svg" />
+      <canvas ref=canvas data-playing={String(playing)} data-pulse={pulse} onPointerDown=excite onKeyDown=key
+        tabindex={0} role="img" aria-label="Reactive knot. Drag or use arrow keys to rotate. Home resets. Click or press Enter to send a pulse while playing." />
+      <figcaption>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M5 17C-2 13 2 7 12 7S26 14 18 17M5 12v5H0M12 3v18" />
+        </svg>
+        "Drag to rotate"
+        <button class="motion" type="button" aria-label=label title=label onClick={() => playing = !playing}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d={playing ? 'M4 2h3v12H4zM9 2h3v12H9z' : 'M4 2l10 6L4 14Z'} />
+          </svg>
+        </button>
+      </figcaption>
+    </figure>
+  );
+}

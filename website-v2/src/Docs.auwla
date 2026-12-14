@@ -1,0 +1,181 @@
+import { Group } from '@auwla/data';
+import { getDocsNavigation, getDocsPage, searchDocs } from '#server-functions/docs';
+import { Icon } from './Icon.auwla';
+
+function Results({ term }: { term: string }) {
+  const results = searchDocs(term);
+
+  return (
+    <Group pending={() => <p role="status">"Searching…"</p>}
+      error={() => <p role="alert">"Search is unavailable. " <a href="/docs">"Browse all guides"</a></p>}>
+      <div suspend>
+        if (!results.length) {
+          <p role="status">"No results for {term}."</p>
+        }
+        for (const result of results) {
+          <a href={result.path}>
+            <strong>result.title</strong>
+            if (result.heading) {
+              <span>" / {result.heading}"</span>
+            }
+            <p>result.snippet</p>
+          </a>
+        }
+      </div>
+    </Group>
+  );
+}
+
+export function DocSearch() {
+  let dialog!: HTMLDialogElement;
+  let input!: HTMLInputElement;
+  let term = '';
+
+  function open() {
+    dialog.showModal();
+    input.focus();
+    input.select();
+  }
+
+  $effect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        open();
+      }
+    }
+
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
+
+  function click(event: MouseEvent) {
+    if (event.target === dialog || (event.target instanceof Element && event.target.closest('a'))) {
+      dialog.close();
+    }
+  }
+
+  return (
+    <>
+      <button type="button" class="search" aria-label="Search docs" aria-haspopup="dialog" onClick=open>
+        <Icon name="search" size={18} />
+        <span>"Search docs"</span>
+        <kbd>"Ctrl K"</kbd>
+      </button>
+      <dialog ref=dialog class="finder" onClick=click aria-label="Search docs">
+        <div>
+          <div class="query">
+            <Icon name="search" />
+            <input ref=input type="search" aria-label="Search documentation" placeholder="Search guides and reference…"
+              onInput={() => term = input.value.trim()} maxlength={120} />
+            <button type="button" onClick={() => dialog.close()} aria-label="Close search"><kbd>"Esc"</kbd></button>
+          </div>
+          if (term.length >= 2) {
+            <Results term=term />
+          } else {
+            <p>"Type at least two characters to search."</p>
+          }
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+function Reader() {
+  const page = $routed(({ url }) => {
+    const path = url.pathname.replace(/\/$/, '').replace(/\.md$/, '').replace(/\/README$/, '');
+    return getDocsPage(path) ?? new Response(null, { status: 404 });
+  });
+  const groups = getDocsNavigation();
+  let index!: HTMLDetailsElement;
+
+  $effect(() => {
+    const desktop = matchMedia('(min-width: 801px)');
+    function sync() {
+      if (index) {
+        index.open = desktop.matches;
+      }
+    }
+    sync();
+    desktop.addEventListener('change', sync);
+    return () => desktop.removeEventListener('change', sync);
+  });
+
+  function copy(event: MouseEvent) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+
+    const button = event.target.closest<HTMLButtonElement>('.docs-copy-code');
+    const code = button?.closest('.docs-code-block')?.querySelector('pre code');
+    if (!button || !code) {
+      return;
+    }
+
+    function report(message: string) {
+      if (button) {
+        button.textContent = message;
+        setTimeout(() => button.textContent = 'Copy', 1800);
+      }
+    }
+
+    if (!navigator.clipboard) {
+      report('Copy manually');
+      return;
+    }
+    void navigator.clipboard.writeText(code.textContent ?? '').then(
+      () => report('Copied'), () => report('Copy manually'),
+    );
+  }
+
+  return (
+    <main class="reader wrap">
+      if ('html' in page) {
+        <head>
+          <title>"{page.title} · Auwla Docs"</title>
+          <meta name="description" content={page.description} />
+        </head>
+        <details class="index" ref=index>
+          <summary>"All guides"</summary>
+          <nav aria-label="Documentation">
+            for (const group of groups) {
+              <h2>group.title</h2>
+              for (const item of group.pages) {
+                <a href={item.path} aria-current={item.path === page.path ? 'page' : undefined}>item.title</a>
+              }
+            }
+          </nav>
+        </details>
+        <div class="article">
+          <p class="kicker">"{page.section} · {page.minutes} min read"</p>
+          <article onClick=copy innerHTML={page.html} />
+          <nav aria-label="Continue reading">
+            if (page.previous) {
+              <a href={page.previous.path}>"← {page.previous.title}"</a>
+            }
+            if (page.next) {
+              <a href={page.next.path}>"{page.next.title} →"</a>
+            }
+          </nav>
+        </div>
+        <nav class="outline" aria-label="On this page">
+          if (page.headings.length) {
+            <h2>"On this page"</h2>
+            for (const heading of page.headings) {
+              <a href={'#' + heading.id}>heading.title</a>
+            }
+          }
+        </nav>
+      }
+    </main>
+  );
+}
+
+export function Docs() {
+  return (
+    <>
+      <Reader route="/" />
+      <Reader route="/*" />
+    </>
+  );
+}

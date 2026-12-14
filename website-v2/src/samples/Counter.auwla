@@ -1,0 +1,14 @@
+export function Counter() {
+  let count = 0;
+  const doubled = count * 2;
+
+  return (
+    <section>
+      <p>"Count " <strong>count</strong></p>
+      <p>"Double " <strong>doubled</strong></p>
+      <button onClick={() => count++}>
+        "Increment +"
+      </button>
+    </section>
+  );
+}
