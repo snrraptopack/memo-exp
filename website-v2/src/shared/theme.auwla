@@ -27,7 +27,7 @@
     --accent: light-dark(#b63100, #ff8c5e);
     --peach: light-dark(#ffede3, #482919);
     --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    --mobile-code-size: clamp(.79rem, 3.35vw, .875rem);
+    --mobile-code-size: clamp(.75rem, 3.2vw, .875rem);
     --header: 76px;
     background: var(--paper);
     color: var(--ink);

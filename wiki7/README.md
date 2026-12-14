@@ -139,23 +139,20 @@ then follows Back, a section link and a mobile menu selection.
 
 ## Reading code on phones
 
-At 375 pixels wide, 10 of the 18 Getting started snippets needed horizontal
-scrolling. The reader and homepage examples now use narrower gutters and
-soft wrapping through 800 pixels. The shared `--mobile-code-size` also
-applies to the Living Compiler on phones. CodeMirror handles its own line
-wrapping. Copy still reads the original source, including indentation.
-Long filenames can wrap after a slash in the header.
+Keep each source line intact on phones. The reader, homepage examples
+and Living Compiler use narrower gutters and a shared `--mobile-code-size`
+that scales from 12 to 14 pixels at the default text size. Long lines
+scroll within the code area. Filenames in the header can break after
+a directory slash.
 
 Previous and Next use the same `GuideLink` routes as the sidebar. Each
 link includes a direction, arrow and full guide title. The links stack
 through 560 pixels and share a row above that width.
 
-The production browser check compares the source text before and after
-resizing, measures code widths and follows both links on a phone viewport.
-It also checks the homepage examples and the Living Compiler editor.
-A separate Edge mobile emulation pass measured all 429 code blocks across
-49 guides at 320 and 375 pixels. None needed horizontal scrolling at either
-width. The first and last guides each had one full-width link.
+The production browser check verifies unwrapped lines, smaller type,
+local scrolling and both guide links. In Edge at 375 pixels, the 42- and
+49-character examples on Getting started now fit at 12px. Eight longer
+snippets still scroll horizontally.
 
 ## Initial verification on 2026-12-14
 

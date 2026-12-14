@@ -137,8 +137,6 @@ export function Reader() {
     .article :is(h2, h3) { scroll-margin-top: 72px; }
     .docs-code-block pre {
       padding: 14px 12px;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
       tab-size: 2;
       font-size: var(--mobile-code-size);
       line-height: 1.6;

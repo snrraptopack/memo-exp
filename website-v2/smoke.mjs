@@ -32,15 +32,13 @@ await page.setViewport({ width: 1280, height: 900 });
 await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
 await page.goto(origin, { waitUntil: 'networkidle2' });
 const text = selector => page.$eval(selector, node => node.textContent);
-async function expectCodeToFit(selector) {
-  const sizes = await page.$$eval(selector, blocks => blocks.map(block => ({
-    visible: block.clientWidth,
-    content: block.scrollWidth,
-  })));
-  assert.ok(sizes.length > 0, 'Expected a code block at ' + selector);
-  for (const { visible, content } of sizes) {
-    assert.ok(visible > 0 && content <= visible, selector + ' needs ' + content + 'px in ' + visible + 'px');
+async function expectSourceLines(selector) {
+  const lines = await page.$$eval(selector, nodes => nodes.map(node => getComputedStyle(node).whiteSpace));
+  assert.ok(lines.length > 0, 'Expected code at ' + selector);
+  for (const whiteSpace of lines) {
+    assert.equal(whiteSpace, 'pre', selector + ' should preserve line breaks without wrapping');
   }
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), page.viewport().width);
 }
 await page.waitForSelector('canvas[data-ready="true"][data-playing="false"]');
 assert.equal(await page.$eval('.spread', node => getComputedStyle(node).display), 'grid');
@@ -143,11 +141,23 @@ await page.waitForFunction(() => {
 
 const snippets = () => page.$$eval('article pre code', nodes => nodes.map(node => node.textContent));
 const desktopSource = await snippets();
+const codeSize = () => page.$eval('article pre code', code => parseFloat(getComputedStyle(code).fontSize));
+const desktopSize = await codeSize();
 for (const width of [320, 375, 430, 768]) {
   await page.setViewport({ width, height: 844 });
-  await expectCodeToFit('article pre');
-  await expectCodeToFit('.docs-code-bar');
-  assert.deepEqual(await snippets(), desktopSource, 'Soft wrapping must preserve the original source');
+  await expectSourceLines('article pre code');
+  assert.ok(await codeSize() < desktopSize);
+  assert.ok(await page.$$eval('.docs-code-bar', bars => bars.every(bar => bar.scrollWidth <= bar.clientWidth)));
+  assert.deepEqual(await snippets(), desktopSource);
+  if (width === 375) {
+    const blocks = await page.$$eval('article pre', nodes => nodes.map(pre => ({
+      columns: Math.max(...pre.textContent.split('\n').map(line => line.length)),
+      fits: pre.scrollWidth <= pre.clientWidth,
+      overflow: getComputedStyle(pre).overflowX,
+    })));
+    assert.ok(blocks.some(block => block.columns >= 40 && block.fits), 'A medium line should fit naturally');
+    assert.ok(blocks.some(block => !block.fits && block.overflow === 'auto'), 'Long lines scroll inside the block');
+  }
 }
 await page.setViewport({ width: 390, height: 844 });
 await page.waitForSelector('.index:not([open])');
@@ -254,7 +264,7 @@ assert.deepEqual(await values(), ['2', '4', '4', '8']);
 await page.setViewport({ width: 320, height: 844 });
 await page.click('.choices button:nth-child(2)');
 await ready();
-await expectCodeToFit('.cm-scroller');
+await expectSourceLines('.cm-content');
 await page.click('.lc-play');
 await ready();
 await clickPreview('4 outputs updated');
@@ -289,7 +299,7 @@ await page.waitForSelector('.motion', { hidden: true });
 for (const width of [320, 390, 768, 820, 1024, 1440]) {
   await page.setViewport({ width, height: 830 });
   assert.equal(await page.evaluate(() => document.body.scrollWidth), width, 'Overflow at ' + width);
-  if (width <= 800) await expectCodeToFit('.source pre');
+  if (width <= 800) await expectSourceLines('.source pre code');
 }
 assert.deepEqual(errors, []);
 console.log('Worker SSR, motion, examples, docs, Living Compiler, keyboard, fallback and responsive layouts passed.');

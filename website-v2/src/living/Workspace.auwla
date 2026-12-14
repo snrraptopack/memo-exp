@@ -249,8 +249,6 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   }
   @media (max-width: 840px) {
     .lc-code pre {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
       padding: 14px 12px;
       font-size: var(--mobile-code-size);
     }
@@ -337,8 +335,11 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     .lc-editor .cm-editor .cm-scroller { font-size: .94rem; }
     .lc-editor .cm-editor .cm-gutters { padding: 0 10px; }
   }
-  @media (max-width: 520px) {
+  @media (max-width: 840px) {
+    .lc-editor .cm-editor .cm-content { white-space: pre; }
     .lc-editor .cm-editor .cm-scroller { font-size: var(--mobile-code-size); }
+  }
+  @media (max-width: 520px) {
     .lc-editor .cm-editor .cm-line { padding-right: 6px; }
     .lc-editor .cm-editor .cm-gutters { padding: 0 4px; }
   }

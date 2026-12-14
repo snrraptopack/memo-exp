@@ -169,8 +169,6 @@ export function Examples() {
     .source pre {
       min-height: 0;
       padding: 14px 12px;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
       tab-size: 2;
       font-size: var(--mobile-code-size);
       line-height: 1.6;
