@@ -14,3 +14,7 @@ export function Greeting() {
     </section>
   );
 }
+
+<style>
+  @use("./styles.auwla", "example");
+</style>

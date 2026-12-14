@@ -1,0 +1,72 @@
+import { Sculpture } from './Sculpture.auwla';
+import { Start } from './Start.auwla';
+
+export function Hero() {
+  return (
+    <section class="hero">
+      <div class="wrap spread">
+        <div class="intro">
+          <a class="preview" route-to={{ path: '/docs/*', params: { '*': 'limits' } }}>
+            <span class="dot" /> "Early preview"
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="m6 4 4 4-4 4" />
+            </svg>
+          </a>
+          <h1>"JavaScript," <br /> "made " <em>"reactive."</em></h1>
+          <p>"Auwla is a UI framework that compiles ordinary JavaScript into precise DOM updates. No hooks, no signals, no virtual DOM."</p>
+          <Start />
+        </div>
+        <Sculpture />
+      </div>
+    </section>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "layout");
+  @use("../shared/styles.auwla", "headings");
+  .hero { overflow: clip; border-bottom: 1px solid var(--line); }
+  .spread { display: grid; grid-template-columns: 51% 49%; align-items: center; }
+  .intro {
+    align-self: center;
+    min-height: clamp(550px, 45vw, 685px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 62px;
+  }
+  .preview {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    gap: 9px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 30px;
+    padding: 5px 9px 5px 13px;
+    font-size: .8rem;
+    font-weight: 510;
+  }
+
+  .preview:hover { border-color: var(--orange); }
+  .dot { height: 7px; width: 7px; border-radius: 100%; background: var(--orange); box-shadow: 0 0 0 3px var(--peach); }
+  .preview svg { color: var(--muted); }
+  .home h1 { margin: 26px 0 22px -.045em; font-size: clamp(60px, 6.65vw, 95px); }
+  .intro p { max-width: 28em; text-wrap: balance; font-size: clamp(1.06rem, 1.42vw, 1.27rem); line-height: 1.57; color: var(--muted); letter-spacing: -.017em; }
+  @media (max-width: 1110px) {
+    .intro p { max-width: 26em; }
+  }
+  @media (max-width: 950px) {
+    .spread { grid-template-columns: 54% 46%; min-height: 495px; }
+    .home h1 { font-size: 7vw; }
+    .intro p { font-size: 1rem; max-width: 24em; }
+    .intro { padding-block: 42px; }
+  }
+  @media (max-width: 800px) {
+    .spread { display: flex; flex-direction: column; }
+    .intro { text-align: center; padding-block: 36px 0; min-height: 0; align-items: center; }
+    .preview, .intro p { margin-inline: auto; }
+    .home h1 { font-size: clamp(42px, 14.45vw, 78px); margin-block: 19px 15px; }
+    .intro p { text-wrap: balance; max-width: 30em; }
+  }
+</style>

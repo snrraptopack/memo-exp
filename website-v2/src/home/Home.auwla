@@ -1,0 +1,44 @@
+import { Hero } from './Hero.auwla';
+import { Examples } from './Examples.auwla';
+import { Features } from './Features.auwla';
+import { Start } from './Start.auwla';
+
+export function Home() {
+  return (
+    <main class="home">
+      <head>
+        <title>"Auwla — JavaScript, made reactive."</title>
+        <meta name="description" content="Auwla compiles ordinary JavaScript into precise DOM updates. Try live examples, inspect what changes and start your first project." />
+      </head>
+      <Hero />
+      <Examples />
+      <Features />
+      <section class="closing">
+        <div class="wrap block">
+          <h2>"Build with " <em>"Auwla."</em></h2>
+          <Start />
+        </div>
+      </section>
+    </main>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "layout");
+  @use("../shared/styles.auwla", "headings");
+  @use("../shared/styles.auwla", "dots");
+
+  .closing { position: relative; overflow: clip; isolation: isolate; border-top: 1px solid var(--line); text-align: center; }
+  .closing::before { inset: -60% -20%; mask-image: radial-gradient(ellipse, transparent 20%, black 80%); }
+  .closing::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: url("/weave.svg") center / 100% 100% no-repeat;
+  }
+  .closing h2 { font-size: clamp(2.7rem, 6vw, 5.5rem); }
+  @media (max-width: 800px) {
+    .closing::after { background-size: 140% 100%; }
+  }
+</style>

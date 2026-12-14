@@ -1,9 +1,11 @@
 import { route } from '@auwla/router';
-import { Docs, DocSearch } from './Docs.auwla';
-import { Icon } from './Icon.auwla';
-import { Home } from './Home.auwla';
+import './shared/theme.auwla';
+import { Docs } from './docs/Docs.auwla';
+import { DocSearch } from './docs/DocSearch.auwla';
+import { Icon } from './shared/Icon.auwla';
+import { Home } from './home/Home.auwla';
 import { Living } from './living/Living.auwla';
-import { Brand, Theme } from './SiteTools.auwla';
+import { Brand, Theme } from './shared/SiteTools.auwla';
 
 const repo = 'https://github.com/snrraptopack/memo-exp';
 
@@ -89,3 +91,42 @@ export function App() {
     </div>
   );
 }
+
+<style>
+  @use("./shared/styles.auwla", "layout");
+  @use("./shared/styles.auwla", "tools");
+  @use("./shared/styles.auwla", "tool");
+
+  .skip { position: fixed; top: -100px; z-index: 10; background: var(--surface); padding: .75rem; }
+  .skip:focus { top: 8px; left: 8px; }
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(14px);
+  }
+  .bar, .links { display: flex; align-items: center; }
+  .bar { height: var(--header); gap: clamp(34px, 5vw, 86px); }
+  .links { gap: clamp(21px, 2.45vw, 42px); font-size: .93rem; font-weight: 490; }
+  .links a:hover { color: var(--accent); }
+  .menu { display: flex @801:none; }
+  footer .links { margin-left: auto; }
+  footer { border-top: 1px solid var(--line); }
+  footer .bar { gap: 22px; height: auto; padding-block: 35px; }
+  footer span, footer .links { color: var(--muted); font-size: .88rem; }
+  .v2:has(.living) > footer { display: none; }
+  @media (max-width: 800px) {
+    .site-header .links { display: none; position: absolute; top: 100%; left: 0; width: 100%; padding: 16px 5%; border-block: 1px solid var(--line); background: var(--paper); box-shadow: 0 18px 24px #0001; }
+    .site-header .links[data-open="true"] { display: grid; gap: 0; }
+    .links a { padding-block: 11px; }
+    .bar { gap: 8px; }
+    footer .bar { flex-wrap: wrap; gap: 12px; }
+    footer .links { margin: 0; width: 100%; flex-wrap: wrap; gap: 0 17px; }
+  }
+  @media (scripting: none) {
+    .site-header .links { display: flex; position: static; font-size: .9rem; padding: 0; border: 0; gap: 12px; width: auto; margin-left: auto; box-shadow: none; }
+    .site-header .links a:nth-child(even) { display: none; }
+  }
+</style>

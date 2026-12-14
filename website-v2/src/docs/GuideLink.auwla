@@ -1,0 +1,23 @@
+import { route } from '@auwla/router';
+
+// The guide index and search results contain full paths, including section
+// fragments. The overview and the wildcard guide are separate route patterns.
+export function GuideLink({ path }: { path: string }) {
+  const [page, hash] = path.split('#', 2);
+  const current = hash
+    ? route.pathname === page && route.hash === '#' + hash ? 'location' : undefined
+    : route.pathname === page ? 'page' : undefined;
+  if (page === '/docs') {
+    return <a route-to={{ path: '/docs', hash }} aria-current={current}><slot /></a>;
+  }
+
+  const slug = page.slice('/docs/'.length);
+  return <a route-to={{ path: '/docs/*', params: { '*': slug }, hash }} aria-current={current}><slot /></a>;
+}
+
+<style>
+  .finder a { display: block; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  .finder a:is(:hover,:focus-visible) { background: var(--tint); }
+  .index a, .outline a { display: block; padding: 5px 0; font-size: .9rem; line-height: 1.45; color: var(--muted); }
+  .index a:is([aria-current], :hover), .outline a:hover { color: var(--accent); }
+</style>

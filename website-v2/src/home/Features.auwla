@@ -1,0 +1,66 @@
+import { Icon } from '../shared/Icon.auwla';
+
+const sections = [
+  {
+    icon: 'layers', title: 'Components run once',
+    body: 'The compiler follows reads and writes through your code. Reassign a variable and the text, attributes and styles that depend on it update in place.',
+    path: 'how-it-works',
+  },
+  {
+    icon: 'route', title: 'Routes in your markup',
+    body: 'Put a route on an element. Nest another inside it and the surrounding layout stays put as you navigate between pages.',
+    path: 'routing',
+  },
+  {
+    icon: 'signal', title: 'Live server data',
+    body: 'Give a server read a key. When a write changes that key, Auwla runs the read again and sends the result to every subscribed tab.',
+    path: 'server-live',
+  },
+];
+
+export function Features() {
+  return (
+    <section class="wrap block" id="features">
+      <p class="kicker">"Framework"</p>
+      <h2>"From a variable to a whole app."</h2>
+      <div class="chapters">
+        for (const section of sections) {
+          <a route-to={{ path: '/docs/*', params: { '*': section.path } }}>
+            <Icon name={section.icon} size={30} />
+            <h3>section.title <Icon name="arrow" size={20} /></h3>
+            <p>section.body</p>
+          </a>
+        }
+      </div>
+    </section>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "layout");
+  @use("../shared/styles.auwla", "headings");
+  @use("../shared/styles.auwla", "kicker");
+
+  .chapters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; margin-top: 48px; }
+  .chapters a { border-top: 1px solid var(--border); padding-block: 30px; --icon-color: var(--orange); }
+  .chapters h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 1.15rem @951:1.34rem;
+    margin: 18px 0 10px;
+    letter-spacing: -.04em;
+    font-weight: 570;
+    --icon-color: currentColor;
+  }
+  .chapters p { color: var(--muted); line-height: 1.65; }
+  .chapters a:hover h3 { color: var(--accent); }
+  @media (prefers-reduced-motion: no-preference) {
+    .chapters a:hover h3 { --icon-transform: translateX(3px); }
+  }
+  @media (max-width: 800px) {
+    .chapters { display: block; margin-top: 34px; }
+    .chapters a { display: block; padding-block: 22px; }
+    .chapters h3 { margin-block: 10px 4px; }
+  }
+</style>

@@ -1,0 +1,115 @@
+import { getDocsPage } from '#server-functions/docs';
+import { GuideLink } from './GuideLink.auwla';
+
+export function Reader() {
+  const page = $routed(({ url, routeState }) => {
+    const path = url.pathname.replace(/\/$/, '').replace(/\.md$/, '').replace(/\/README$/, '');
+    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
+    const guide = cached ?? getDocsPage(path);
+    if (guide === null) {
+      return new Response(null, { status: 404 });
+    }
+
+    routeState[path] = guide;
+    return guide;
+  });
+
+  function copy(event: MouseEvent) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+
+    const button = event.target.closest<HTMLButtonElement>('.docs-copy-code');
+    const code = button?.closest('.docs-code-block')?.querySelector('pre code');
+    if (!button || !code) {
+      return;
+    }
+
+    function report(message: string) {
+      if (button) {
+        button.textContent = message;
+        setTimeout(() => button.textContent = 'Copy', 1800);
+      }
+    }
+
+    if (!navigator.clipboard) {
+      report('Copy manually');
+      return;
+    }
+    void navigator.clipboard.writeText(code.textContent ?? '').then(
+      () => report('Copied'), () => report('Copy manually'),
+    );
+  }
+
+  return (
+    <div class="guide">
+      if ('html' in page) {
+        <head>
+          <title>"{page.title} · Auwla Docs"</title>
+          <meta name="description" content={page.description} />
+        </head>
+        <div class="article">
+          <p class="kicker">"{page.section} · {page.minutes} min read"</p>
+          <article onClick=copy innerHTML={page.html} />
+          <nav aria-label="Continue reading">
+            if (page.previous) {
+              <GuideLink path={page.previous.path}>"← {page.previous.title}"</GuideLink>
+            }
+            if (page.next) {
+              <GuideLink path={page.next.path}>"{page.next.title} →"</GuideLink>
+            }
+          </nav>
+        </div>
+        <nav class="outline" aria-label="On this page">
+          if (page.headings.length) {
+            <h2>"On this page"</h2>
+            for (const heading of page.headings) {
+              <GuideLink path={page.path + '#' + heading.id}>heading.title</GuideLink>
+            }
+          }
+        </nav>
+      }
+    </div>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "kicker");
+  @use("./styles.auwla", "navigation");
+
+  .guide { display: contents; }
+  .article { min-width: 0; line-height: 1.75; overflow-wrap: anywhere; }
+  .article .kicker { margin: 0; }
+  .article nav { display: flex; justify-content: space-between; gap: 16px; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
+  @media (max-width: 1050px) {
+    .outline { display: none; }
+  }
+</style>
+
+// Markdown is inserted as HTML and has no component scope attributes.
+<style global>
+  .article h1, .article h2, .article h3 { letter-spacing: -.048em; line-height: 1.2; font-weight: 560; scroll-margin-top: 30px; }
+  .article h1 { margin-block: 18px; font-size: clamp(2.4rem, 4vw, 3.5rem); }
+  .article h2 { margin-top: 2em; font-size: 1.85rem; }
+  .article h3 { margin-top: 1.7em; font-size: 1.35rem; }
+  .article a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .article a:hover { color: var(--ink); }
+  .docs-anchor::before { content: "#"; margin-left: 8px; opacity: 0; }
+  :is(h2,h3):hover .docs-anchor::before, .docs-anchor:focus-visible::before { opacity: 1; }
+  .article :not(pre) > code { background: var(--tint); padding: .14em .3em; border-radius: 4px; font-size: .9em; }
+  .article img { max-width: 100%; }
+  .article blockquote { border-left: 3px solid var(--orange); padding: 4px 20px; background: var(--tint); margin: 24px 0; }
+  .docs-table { overflow-x: auto; }
+  .docs-table table { border-collapse: collapse; font-size: .94rem; text-align: left; }
+  .docs-table :is(th, td) { border: 1px solid var(--line); padding: 8px 12px; }
+  .docs-code-block { margin: 25px 0; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+  .docs-code-bar { padding: 8px 16px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); font: .825rem var(--mono); background: var(--tint); }
+  .docs-code-tag { color: var(--muted); }
+  .docs-copy-code { margin-left: auto; padding: 4px; font: 500 .8rem Geist, sans-serif; }
+  .docs-copy-icon::before { content: "Copy"; }
+  .docs-code-block pre { padding: 18px; overflow-x: auto; margin: 0; font-size: .88rem; }
+  @media (max-width: 800px) {
+    .article :is(h2, h3) { scroll-margin-top: 72px; }
+  }
+  @media (scripting: none) { .docs-copy-code { display: none; } }
+</style>

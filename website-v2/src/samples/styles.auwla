@@ -1,0 +1,11 @@
+<style id="example">
+  section { width: min(100%, 260px); display: grid; gap: 16px; text-align: center; }
+  p { display: flex; align-items: center; justify-content: space-between; font-size: 1.1rem; font-weight: 480; }
+  strong { font: 550 1.65rem/1.1 var(--mono); }
+  h3 { font-size: 1.7rem; font-weight: 530; letter-spacing: -.04em; overflow-wrap: anywhere; }
+  strong, h3 { border-radius: 4px; outline-offset: 4px; }
+  button, input { width: 100%; padding: 12px 18px; margin-top: 9px; border-radius: 9px; }
+  button { background: var(--ink); color: var(--paper); font-weight: 520; }
+  button:hover { background: var(--accent); }
+  input { border: 1px solid var(--border); background: var(--surface); }
+</style>

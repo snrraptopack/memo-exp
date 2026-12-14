@@ -6,12 +6,13 @@ The redesign is on `website-redesign`, based on the supplied checkout at
 
 ## What visitors can try
 
-The first screen pairs a plain-language promise with an orange trefoil that
-echoes the A in the new mark. Drag to rotate it, or click to send a pulse
-through the weave. Keyboard controls are the arrow keys, Enter and Home.
-The install command and Getting started link sit together.
+The first screen pairs a plain-language promise with an orange trefoil.
+Drag to rotate it, or click to send a pulse through the weave. Keyboard
+controls are the arrow keys, Enter and Home. Scroll toward the live
+examples to see the strands form the Auwla mark. Scroll back to restore
+the trefoil. The install command and Getting started link sit together.
 
-Below it, [the examples](../website-v2/src/Examples.auwla) show a variable
+Below it, [the examples](../website-v2/src/home/Examples.auwla) show a variable
 and a derived value, text following a form field, and an array mutated with
 `push`. Change one and watch the affected text light up. From there the page
 links to the compiler model, nested routes and live reads. The reader
@@ -21,6 +22,31 @@ code copying, and previous and next links.
 The [Living Compiler](living-compiler.md) takes this one step further.
 Follow the header or the link below the examples to edit a formula in
 `/compiler`, inspect generated JS and see the dependency graph change.
+
+## Organization and styling
+
+The new site follows [Auwla styling](../docs-next/styling.md). The root
+[App](../website-v2/src/App.auwla) owns the routes, header and footer.
+Feature folders under [src](../website-v2/src/) own the rest.
+
+- `home/` assembles the hero, sculpture, examples, features and install
+  controls. The examples render files from `samples/`, which also contains
+  the shared example style used by all three.
+- `docs/` separates the persistent layout, article reader, checked guide
+  links and search dialog. The outline and index share navigation styles.
+- `living/` separates the route toolbar from the interactive workspace.
+  Editor, graph, worker and preview lifecycle helpers live beside it.
+- `shared/` contains the theme, reusable styles, site tools and icons.
+
+Each component or family of components owns its Auwla `<style>` block.
+Use `@use` for shared styles and viewport clauses for simple breakpoints.
+For example, [the shared layout](../website-v2/src/shared/styles.auwla)
+defines a responsive page width, and the hero and docs opt into it.
+The [global theme](../website-v2/src/shared/theme.auwla) sets fonts,
+colors, resets and Shiki token colors. Markdown, the CodeMirror editor,
+the dynamic graph and the preview iframe need targeted global selectors
+because the compiler does not create their inner elements. The sandbox
+has its own document and styles.
 
 ## Decisions
 
@@ -36,8 +62,8 @@ Follow the header or the link below the examples to edit a formula in
   Newsreader gives the headline a different rhythm, and system monospace
   keeps source familiar. The two Latin fonts are served locally. The
   default theme follows the system and a manual choice persists in a cookie.
-- **Keep the drawing self-contained.** [Sculpture.auwla](../website-v2/src/Sculpture.auwla)
-  owns play and pulse state. [knot.ts](../website-v2/src/knot.ts) receives
+- **Keep the drawing self-contained.** [Sculpture.auwla](../website-v2/src/home/Sculpture.auwla)
+  owns play and pulse state. [knot.ts](../website-v2/src/home/knot.ts) receives
   those changes through canvas attributes. The Vite module glob leaves
   vertex buffer construction outside the reactive module graph. The
   renderer uploads 53,760 points once and draws a surface below the
@@ -45,6 +71,16 @@ Follow the header or the link below the examples to edit a formula in
   draws at most about 30 frames per second and stops offscreen or in a
   hidden tab. Reduced motion starts paused. The server sends a static SVG
   for initial paint, disabled JavaScript, or an unavailable WebGL context.
+- **Make the motion recognizable.** The hero leads straight into live
+  examples. We removed the experimental counter overlay and four scroll
+  chapters. [mark.ts](../website-v2/src/home/mark.ts) samples the two
+  paths in [mark.svg](../website-v2/public/mark.svg) as horizontal spans,
+  preserving the gap between the strokes and the notch in the A. Update
+  those coordinates together if the artwork changes. The GPU interpolates
+  each point between the trefoil and its destination. Separate scroll
+  thresholds let the transition finish even when a trackpad stops midway.
+  The scroll listener only flags movement. The visible animation frame
+  reads the canvas position and honors pause and reduced motion.
 - **Keep the app independent.** The user plans to retire the original
   site if the redesign is accepted. No file in `website/` is required.
   The new app owns its renderer, search, type config, icons and styles.

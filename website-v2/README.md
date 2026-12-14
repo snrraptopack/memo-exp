@@ -2,6 +2,8 @@
 
 This is a full-stack Auwla app for Cloudflare Workers. It reads the guides
 from `../docs-next/` and uses the framework in `../packages/`.
+The [source map and styling notes](../wiki7/README.md#organization-and-styling)
+describe the feature folders, scoped Auwla styles and shared theme.
 
 From the repository root, install the workspace and build its packages on
 the first checkout. Use Node 24.11 or later and Bun 1.4.3 or later.

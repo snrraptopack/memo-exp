@@ -1,0 +1,54 @@
+import { Icon } from './Icon.auwla';
+
+export function Brand({ compact = false }: { compact?: boolean }) {
+  <style>
+    .brand {
+      display: flex;
+      align-items: center;
+      font-size: 1.43rem @801:1.7rem;
+      font-weight: 675;
+      letter-spacing: -.062em;
+      gap: 6px @801:9px;
+    }
+    img { width: 30px @801:37px; height: auto; }
+    .compact { font-size: 0 @1101:1.4rem; gap: 0 @1101:7px; }
+    .compact img { width: 23px @521:29px; }
+    footer .brand { font-size: 1.4rem; }
+    footer img { width: 30px; }
+  </style>
+
+  return (
+    <a class={compact ? 'brand compact' : 'brand'} route-to="/" aria-label="Auwla home">
+      <img width="37" height="32" src="/mark.svg" alt="" />
+      "Auwla"
+    </a>
+  );
+}
+
+export function Theme() {
+  <style>
+    @use("./styles.auwla", "tool");
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .moon { display: none; }
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) .sun { display: none; }
+    }
+    :root[data-theme="dark"] .moon, :root[data-theme="light"] .sun { display: none; }
+  </style>
+
+  function toggle() {
+    const root = document.documentElement;
+    const dark = getComputedStyle(root).colorScheme === 'dark';
+    const theme = dark ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    document.cookie = `aw_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  }
+
+  return (
+    <button type="button" class="tool theme" aria-label="Toggle light and dark mode" onClick=toggle>
+      <span class="moon"><Icon name="moon" size={21} /></span>
+      <span class="sun"><Icon name="sun" size={21} /></span>
+    </button>
+  );
+}

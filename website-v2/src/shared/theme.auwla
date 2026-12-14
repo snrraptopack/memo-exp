@@ -1,0 +1,63 @@
+<style global>
+  @font-face {
+    font-family: Geist;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
+  }
+
+  @font-face {
+    font-family: Newsreader;
+    font-style: italic;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-italic.woff2") format("woff2");
+  }
+
+  :root {
+    color-scheme: light;
+    --paper: light-dark(#fcfcfa, #141413);
+    --surface: light-dark(#fff, #1c1c1b);
+    --tint: light-dark(#f5f5f2, #242423);
+    --ink: light-dark(#191918, #f8f8f4);
+    --muted: light-dark(#585957, #b7b7b3);
+    --line: light-dark(#e1e1dc, #373734);
+    --border: light-dark(#d5d5d0, #494945);
+    --orange: light-dark(#f4490a, #ff7040);
+    --accent: light-dark(#b63100, #ff8c5e);
+    --peach: light-dark(#ffede3, #482919);
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --header: 76px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.55 Geist, system-ui, sans-serif;
+    scroll-padding-top: var(--header);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body, figure, .home :is(h1, h2, h3, p) { margin: 0; }
+  button, input, select { color: inherit; font: inherit; }
+  button { cursor: pointer; border: none; padding: 0; background: none; }
+  a { color: inherit; text-decoration: none; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  code, kbd { font-family: var(--mono); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  ::selection { background: var(--peach); color: var(--accent); }
+  kbd { border: 1px solid var(--line); background: var(--surface); border-radius: 5px; padding: 2px 5px; font: 500 .7rem/1.35 Geist, sans-serif; margin-left: auto; }
+  @media (max-width: 800px) {
+    :root { --header: 64px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    a, button {
+      transition: color .18s, background-color .18s, border-color .18s, transform .18s;
+    }
+  }
+
+  /* Shiki creates these spans inside innerHTML. */
+  .code-tokens span { color: light-dark(var(--l), var(--d)); }
+</style>

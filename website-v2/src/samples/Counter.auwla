@@ -12,3 +12,7 @@ export function Counter() {
     </section>
   );
 }
+
+<style>
+  @use("./styles.auwla", "example");
+</style>

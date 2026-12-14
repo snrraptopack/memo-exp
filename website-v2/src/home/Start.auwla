@@ -1,0 +1,81 @@
+import { Icon } from '../shared/Icon.auwla';
+
+const command = 'npx auwla-create@latest';
+
+export function Start() {
+  let status = '';
+  let timer: number | undefined;
+
+  function announce(message: string) {
+    status = message;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => status = '', 2200);
+  }
+
+  function copy() {
+    const failed = () => announce('Select the command to copy it');
+    if (!navigator.clipboard) {
+      failed();
+      return;
+    }
+
+    void navigator.clipboard.writeText(command).then(() => announce('Copied!'), failed);
+  }
+
+  return (
+    <div class="actions">
+      <a class="primary" route-to={{ path: '/docs/*', params: { '*': 'getting-started' } }}>
+        "Get started" <Icon name="arrow" size={20} />
+      </a>
+      <div class="install">
+        <span aria-hidden="true">"$"</span>
+        <code>command</code>
+        <button class="tool" type="button" aria-label="Copy install command" onClick=copy>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="8" y="8" width="12" height="13" rx="2" />
+            <path d="M15.5 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" />
+          </svg>
+        </button>
+        <span class="copied" role="status">status</span>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "tool");
+  .actions, .primary, .install { display: flex; align-items: center; }
+  .actions { gap: 14px; margin-top: 34px; flex-wrap: wrap; }
+  .primary, .install { height: 50px; border-radius: 10px; justify-content: center; white-space: nowrap; }
+  .primary { gap: 17px; padding-inline: 23px 19px; color: var(--paper); background: var(--ink); font-weight: 550; font-size: .97rem; }
+  .primary:hover { background: var(--accent); color: var(--paper); }
+  .install { position: relative; gap: 10px; border: 1px solid var(--border); background: var(--surface); padding: 0 4px 0 16px; font: .92rem var(--mono); }
+  .install code { user-select: all; }
+  .install span:first-child { color: var(--orange); font-weight: bold; }
+  .install .tool { color: var(--muted); }
+  .copied { position: absolute; bottom: -26px; right: 0; font-size: .82rem; color: var(--accent); }
+  .closing .actions { justify-content: center; }
+  @media (prefers-reduced-motion: no-preference) {
+    .primary:hover { --icon-transform: translateX(3px); }
+    .primary:active { transform: scale(.96); }
+  }
+  @media (max-width: 1110px) {
+    .wrap { width: 91%; }
+    .install { font-size: .82rem; gap: 7px; padding-left: 11px; }
+    .primary { gap: 9px; padding-inline: 16px; }
+  }
+  @media (max-width: 950px) {
+    .actions { gap: 8px; }
+    .primary, .install { height: 46px; }
+  }
+  @media (max-width: 800px) {
+    .actions { justify-content: center; margin-top: 25px; }
+  }
+  @media (max-width: 430px) {
+    .actions { flex-direction: column; }
+    .actions .primary, .actions .install { width: min(100%, 266px); }
+    .install .tool { margin-left: auto; }
+    .install { padding-left: 18px; }
+  }
+  @media (scripting: none) { .install button { display: none; } }
+</style>

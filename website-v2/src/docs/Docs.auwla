@@ -1,0 +1,92 @@
+import { ScrollRestoration, subscribeNavigation, type ScrollContext, type ScrollDecision } from '@auwla/router';
+import { getDocsNavigation } from '#server-functions/docs';
+import { GuideLink } from './GuideLink.auwla';
+import { Reader } from './Reader.auwla';
+
+// Plain guide clicks are positioned as soon as the new article commits.
+// Leave hashes, refreshes and browser history to the router.
+function readerScroll({ type, url }: ScrollContext): ScrollDecision {
+  return type === 'push' && !url.hash ? 'preserve' : 'default';
+}
+
+export function Docs() {
+  // Only the nested Reader changes on a guide visit. Keep the sidebar and
+  // its scroll container mounted for the full lifetime of the docs layout.
+  const groups = $routed(({ routeState }) => {
+    const cached = routeState.groups as ReturnType<typeof getDocsNavigation> | undefined;
+    if (cached) {
+      return cached;
+    }
+    const navigation = getDocsNavigation();
+    routeState.groups = navigation;
+    return navigation;
+  });
+  let index!: HTMLDetailsElement;
+
+  $effect(() => {
+    const desktop = matchMedia('(min-width: 801px)');
+    function sync() {
+      if (index) {
+        index.open = desktop.matches;
+      }
+    }
+    sync();
+    desktop.addEventListener('change', sync);
+    const unsubscribe = subscribeNavigation(event => {
+      if (event.phase !== 'complete') {
+        return;
+      }
+      if (!desktop.matches && index) {
+        index.open = false;
+      }
+      const { type, to } = event.navigation;
+      if (type === 'push' && !to.hash) {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    });
+    return () => {
+      unsubscribe();
+      desktop.removeEventListener('change', sync);
+    };
+  });
+
+  return (
+    <main class="reader wrap">
+      <details class="index" ref=index>
+        <summary>"All guides"</summary>
+        <nav aria-label="Documentation">
+          for (const group of groups) {
+            <h2>group.title</h2>
+            for (const item of group.pages) {
+              <GuideLink path={item.path}>item.title</GuideLink>
+            }
+          }
+        </nav>
+      </details>
+      <ScrollRestoration policy=readerScroll>
+        <Reader route="/" />
+        <Reader route="/*" />
+      </ScrollRestoration>
+    </main>
+  );
+}
+
+<style>
+  @use("../shared/styles.auwla", "layout");
+  @use("./styles.auwla", "navigation");
+
+  .reader { display: grid; grid-template-columns: 19% minmax(0, 1fr) 17%; gap: 4%; align-items: start; padding-block: 40px 80px; }
+  @media (min-width: 801px) {
+    .index summary { display: none; }
+    .index:not([open]) summary { display: list-item; }
+  }
+  @media (max-width: 1050px) {
+    .reader { grid-template-columns: 24% minmax(0, 1fr); }
+  }
+  @media (max-width: 800px) {
+    .reader { display: block; padding-top: 0; }
+    .index { background: var(--paper); top: var(--header); border-bottom: 1px solid var(--border); margin-bottom: 30px; overflow: visible; z-index: 1; }
+    .index nav { position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - var(--header) - 72px); overflow: auto; overscroll-behavior: contain; background: var(--paper); border-bottom: 1px solid var(--border); padding-block: 12px; }
+    .index summary { cursor: pointer; padding: 14px 0; }
+  }
+</style>

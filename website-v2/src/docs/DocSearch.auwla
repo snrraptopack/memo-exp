@@ -1,0 +1,129 @@
+import { Group } from '@auwla/data';
+import { searchDocs } from '#server-functions/docs';
+import { Icon } from '../shared/Icon.auwla';
+import { GuideLink } from './GuideLink.auwla';
+
+function Results({ term }: { term: string }) {
+  const results = searchDocs(term);
+
+  return (
+    <Group pending={() => <p role="status">"Searching…"</p>}
+      error={() => <p role="alert">"Search is unavailable. " <a route-to="/docs">"Browse all guides"</a></p>}>
+      <div suspend>
+        if (!results.length) {
+          <p role="status">"No results for {term}."</p>
+        }
+        for (const result of results) {
+          <GuideLink path={result.path}>
+            <strong>result.title</strong>
+            if (result.heading) {
+              <span>" / {result.heading}"</span>
+            }
+            <p>result.snippet</p>
+          </GuideLink>
+        }
+      </div>
+    </Group>
+  );
+}
+
+export function DocSearch({ compact = false }: { compact?: boolean }) {
+  let dialog!: HTMLDialogElement;
+  let input!: HTMLInputElement;
+  let term = '';
+
+  function open() {
+    dialog.showModal();
+    input.focus();
+    input.select();
+  }
+
+  $effect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        open();
+      }
+    }
+
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
+
+  function click(event: MouseEvent) {
+    if (event.target === dialog || (event.target instanceof Element && event.target.closest('a'))) {
+      dialog.close();
+    }
+  }
+
+  return (
+    <>
+      <button type="button" class={compact ? 'search compact' : 'search'} aria-label="Search docs" aria-haspopup="dialog" onClick=open>
+        <Icon name="search" size={18} />
+        <span>"Search docs"</span>
+        <kbd>"Ctrl K"</kbd>
+      </button>
+      <dialog ref=dialog class="finder" onClick=click aria-label="Search docs">
+        <div>
+          <div class="query">
+            <Icon name="search" />
+            <input ref=input type="search" aria-label="Search documentation" placeholder="Search guides and reference…"
+              onInput={() => term = input.value.trim()} maxlength={120} />
+            <button type="button" onClick={() => dialog.close()} aria-label="Close search"><kbd>"Esc"</kbd></button>
+          </div>
+          if (term.length >= 2) {
+            <Results term=term />
+          } else {
+            <p>"Type at least two characters to search."</p>
+          }
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+<style>
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: clamp(180px, 16vw, 230px);
+    height: 37px;
+    margin-right: 16px @.compact:6px;
+    padding: 0 8px 0 11px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--tint);
+    color: var(--muted);
+    font-size: .85rem;
+  }
+
+  .search:hover { border-color: var(--border); color: var(--ink); }
+  @media (max-width: 950px) {
+    .search { justify-content: center; background: none; border: none; margin: 0; width: 40px; padding: 0; color: var(--ink); }
+    .search span, .search kbd { display: none; }
+  }
+  @media (max-width: 1100px) {
+    .search.compact { width: 38px; justify-content: center; padding: 0; background: none; border: none; margin: 0; }
+    .compact :is(span,kbd) { display: none; }
+  }
+  @media (max-width: 380px) {
+    .search.compact { display: none; }
+  }
+  .finder {
+    margin: min(12vh, 6rem) auto;
+    color: var(--ink);
+    background: var(--surface);
+    width: min(92%, 40rem);
+    max-height: 75dvh;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    box-shadow: 0 22px 70px #0002;
+  }
+  .finder::backdrop { background: #19191855; backdrop-filter: blur(5px); }
+  .query { display: flex; align-items: center; gap: 12px; position: sticky; top: 0; background: var(--surface); padding: 16px 22px; border-bottom: 1px solid var(--line); }
+  .query input { background: none; min-width: 0; flex: 1; border: none; }
+  .finder p { color: var(--muted); font-size: .9rem; margin: 22px; }
+  .finder a p { margin: 5px 0 0; }
+</style>

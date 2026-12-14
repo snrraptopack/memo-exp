@@ -16,7 +16,7 @@ assert.ok(executablePath, 'Set CHROME_PATH to Chrome, Chromium or Edge.');
 
 const home = await fetch(origin);
 assert.equal(home.status, 200);
-assert.match(await home.text(), /<h1>JavaScript,/);
+assert.match(await home.text(), /<h1\b[^>]*>JavaScript,/);
 assert.equal((await fetch(origin + '/docs/missing-guide')).status, 404);
 
 await using browser = await puppeteer.launch({
@@ -33,8 +33,19 @@ await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduc
 await page.goto(origin, { waitUntil: 'networkidle2' });
 const text = selector => page.$eval(selector, node => node.textContent);
 await page.waitForSelector('canvas[data-ready="true"][data-playing="false"]');
+assert.equal(await page.$eval('.spread', node => getComputedStyle(node).display), 'grid');
+assert.equal(await page.$eval('.hero', node => node.querySelectorAll('output').length), 0);
+assert.equal(await page.$eval('.stage section', node => getComputedStyle(node).display), 'grid');
+const scrollToMark = () => page.$eval('.sculpture', figure => {
+  window.scrollBy(0, figure.getBoundingClientRect().top + figure.clientHeight * .29 - document.querySelector('header').offsetHeight);
+});
+await scrollToMark();
+assert.equal(await page.$('canvas[data-form="mark"]'), null);
 await page.click('.motion');
 await page.waitForSelector('canvas[data-playing="true"]');
+await page.waitForSelector('canvas[data-form="mark"]');
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.waitForSelector('canvas[data-form="knot"]');
 await page.focus('canvas');
 await page.keyboard.press('ArrowRight');
 await page.keyboard.press('Enter');

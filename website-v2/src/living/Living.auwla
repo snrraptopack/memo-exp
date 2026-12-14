@@ -1,146 +1,8 @@
 import { lessons } from './examples';
-import { Icon } from '../Icon.auwla';
-import { Brand, Theme } from '../SiteTools.auwla';
-import { DocSearch } from '../Docs.auwla';
-
-const loaders = import.meta.glob<typeof import('./load')>('./load.ts', { eager: true });
-type Session = ReturnType<typeof import('./host').connect>;
-
-function Expand({ name, active, toggle }: { name: string; active: boolean; toggle: () => void }) {
-  const label = active ? 'Restore layout' : 'Expand ' + name;
-  return (
-    <button class="lc-expand" type="button" aria-label=label title=label onClick=toggle>
-      <Icon name={active ? 'shrink' : 'expand'} size={19} />
-    </button>
-  );
-}
-
-function Study({ lesson }: { lesson: typeof lessons[number] }) {
-  let source!: HTMLDivElement;
-  let graph!: HTMLDivElement;
-  let output!: HTMLDivElement;
-  let session: Session | undefined;
-  let expanded = '';
-  let results = false;
-  let narrow = false;
-  const resultsOnly = narrow && results;
-  let workspace!: HTMLDivElement;
-  let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '' };
-  const placeholder = (state.status === 'Edited' || state.error)
-    ? 'Run the example to refresh the graph.' : 'Preparing the compiler…';
-
-  function toggle(name: string) {
-    expanded = expanded === name ? '' : name;
-  }
-
-  function revealSource() {
-    expanded = '';
-    results = false;
-  }
-
-  function revealResults() {
-    expanded = '';
-    results = true;
-  }
-
-  function showCode(generated: boolean) {
-    if (narrow) revealSource();
-    session?.show(generated);
-  }
-
-  $effect(() => {
-    const media = matchMedia('(max-width: 840px)');
-    function sync() {
-      narrow = media.matches;
-      expanded = '';
-    }
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  });
-
-  $effect(() => {
-    if (!source || !graph || !output || !workspace) return;
-    const panels = { source, graph, output, workspace, revealSource, revealResults };
-    let disposed = false;
-    void loaders['./load.ts'].load().then(host => {
-      if (!disposed) {
-        session = host.connect(panels, lesson.source, next => state = next);
-      }
-    }).then(undefined, () => {
-      if (!disposed) {
-        state = { status: 'Unavailable', generated: false, hasCode: false, report: '',
-          error: 'The interactive compiler could not load. Reload to try again.' };
-      }
-    });
-    return () => {
-      disposed = true;
-      session?.destroy();
-    };
-  });
-
-  return (
-    <div class="lc-study" data-focus=expanded data-results={String(results)}>
-      <div class="lc-workspace" ref=workspace>
-        <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
-          <button type="button" aria-pressed={String(!resultsOnly && !state.generated)}
-            onClick={() => showCode(false)}>
-            <Icon name="code" /> "App.tsx"
-          </button>
-          <button type="button" aria-pressed={String(!resultsOnly && state.generated)} disabled={!state.hasCode}
-            onClick={() => showCode(true)}>"Generated JS"</button>
-          <button type="button" class="lc-results" aria-pressed={String(resultsOnly)} onClick=revealResults>
-            "Results"
-          </button>
-          <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
-            onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
-          <Expand name="editor" active={expanded === 'editor'} toggle={() => toggle('editor')} />
-          <button type="button" class="lc-play" disabled={!session} onClick={() => session?.run()}>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-              <path d="M2 1L11 6L2 11Z" />
-            </svg>
-            "Run" <kbd>"Ctrl / ⌘ ↵"</kbd>
-          </button>
-        </div>
-        <div class="lc-left">
-          <div class="lc-code">
-            <div class="lc-editor" ref=source />
-            <pre>lesson.source</pre>
-          </div>
-          if (state.error) {
-            <div class="lc-error" role="alert">state.error</div>
-          }
-        </div>
-        <div class="lc-split lc-columns" tabindex={0} role="separator" aria-label="Editor width"
-          aria-orientation="vertical" aria-valuenow={50} aria-valuemin={30} aria-valuemax={70} />
-        <div class="lc-right">
-          <div class="lc-bar lc-deps"><Icon name="graph" /> "Dependencies"
-            <span>"Select a node to find its source"</span>
-            <Expand name="graph" active={expanded === 'graph'} toggle={() => toggle('graph')} />
-          </div>
-          <div class="lc-map" ref=graph aria-label="Compiler dependencies" role="group" />
-          if (!state.hasCode) {
-            <div class="lc-empty">
-              placeholder
-            </div>
-          }
-          <div class="lc-split lc-rows" tabindex={0} role="separator" aria-label="Graph height"
-            aria-orientation="horizontal" aria-valuenow={56} aria-valuemin={25} aria-valuemax={75} />
-          <div class="lc-bar lc-live">
-            <Icon name="system" /> "Live preview" <span role="status">state.report</span>
-            <Expand name="preview" active={expanded === 'preview'} toggle={() => toggle('preview')} />
-          </div>
-          <div class="lc-output" ref=output />
-        </div>
-      </div>
-      <div class="lc-run">
-        <span role="status" data-status={state.status}>state.status</span>
-        <p class="lc-hint"><Icon name="bolt" size={17} /> lesson.hint</p>
-        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
-      </div>
-    </div>
-  );
-}
+import { Icon } from '../shared/Icon.auwla';
+import { Brand, Theme } from '../shared/SiteTools.auwla';
+import { DocSearch } from '../docs/DocSearch.auwla';
+import { Workspace } from './Workspace.auwla';
 
 export function Living() {
   let choice = lessons[0];
@@ -150,7 +12,7 @@ export function Living() {
       <head><title>"Living Compiler · Auwla"</title></head>
       <div class="lc-toolbar">
         <div class="lc-brand">
-          <Brand />
+          <Brand compact={true} />
           <h1>"Living " <em>"Compiler"</em></h1>
         </div>
         <div class="choices" role="group" aria-label="Compiler example">
@@ -162,13 +24,64 @@ export function Living() {
         </div>
         <div class="tools">
           <a class="lc-docs" route-to="/docs">"Docs"</a>
-          <DocSearch />
+          <DocSearch compact={true} />
           <Theme />
         </div>
       </div>
       for (const lesson of [choice]) {
-        <Study key={lesson.name} lesson={lesson} />
+        <Workspace key={lesson.name} lesson={lesson} />
       }
     </main>
   );
 }
+
+<style>
+  @use("../shared/styles.auwla", "choices");
+  @use("../shared/styles.auwla", "tools");
+
+  /* The workbench owns the viewport. Only the pane contents scroll. */
+  .living {
+    --lc-blue: light-dark(#2159af, #89b8ff);
+    --lc-green: light-dark(#00704b, #69dba5);
+    --lc-purple: light-dark(#7536ab, #d5afff);
+    --bar: 54px;
+    display: grid;
+    height: 100vh;
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: 100%;
+  }
+  .lc-toolbar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 12px 22px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--border);
+  }
+  .lc-brand { display: flex; align-items: center; gap: 16px; }
+  .lc-brand h1 { font: 535 1.3rem/1.18 Geist, sans-serif; letter-spacing: -.05em; margin: 0; }
+  .lc-brand h1::before { content: "/"; color: var(--border); margin-right: 16px; font-weight: 350; }
+  .lc-brand em { font: italic 490 1.16em/1 Newsreader, serif; color: var(--accent); }
+  .lc-toolbar .choices button { padding-block: 6px; }
+  .lc-docs { font-size: .91rem; font-weight: 530; padding: 8px 12px; }
+  .lc-docs:hover { color: var(--accent); }
+  @media (max-width: 1100px) {
+    .lc-brand { gap: 9px; }
+    .lc-brand h1::before { display: none; }
+  }
+  @media (max-width: 840px) {
+    .living { --bar: 48px; }
+    .lc-toolbar { grid-template-columns: 1fr auto; padding: 6px 12px 9px; gap: 6px; }
+    .lc-toolbar .choices { grid-area: 2/1/3/3; width: 100%; }
+    .lc-toolbar .choices button { flex: 1; justify-content: center; }
+  }
+  @media (max-width: 520px) {
+    .lc-brand h1 { font-size: 1rem; }
+    .lc-docs { padding-inline: 6px; font-size: .84rem; }
+    .lc-toolbar .tools { gap: 0; }
+  }
+  @media (max-height: 500px) {
+    .living { --bar: 42px; }
+  }
+</style>

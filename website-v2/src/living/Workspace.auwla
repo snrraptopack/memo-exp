@@ -1,0 +1,338 @@
+import { lessons } from './examples';
+import { Icon } from '../shared/Icon.auwla';
+
+const loaders = import.meta.glob<typeof import('./load')>('./load.ts', { eager: true });
+type Session = ReturnType<typeof import('./host').connect>;
+
+function Expand({ name, active, toggle }: { name: string; active: boolean; toggle: () => void }) {
+  const label = active ? 'Restore layout' : 'Expand ' + name;
+  return (
+    <button class="lc-expand" type="button" aria-label=label title=label onClick=toggle>
+      <Icon name={active ? 'shrink' : 'expand'} size={19} />
+    </button>
+  );
+}
+
+export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
+  let source!: HTMLDivElement;
+  let graph!: HTMLDivElement;
+  let output!: HTMLDivElement;
+  let session: Session | undefined;
+  let expanded = '';
+  let results = false;
+  let narrow = false;
+  const resultsOnly = narrow && results;
+  let workspace!: HTMLDivElement;
+  let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '' };
+  const placeholder = (state.status === 'Edited' || state.error)
+    ? 'Run the example to refresh the graph.' : 'Preparing the compiler…';
+
+  function toggle(name: string) {
+    expanded = expanded === name ? '' : name;
+  }
+
+  function revealSource() {
+    expanded = '';
+    results = false;
+  }
+
+  function revealResults() {
+    expanded = '';
+    results = true;
+  }
+
+  function showCode(generated: boolean) {
+    if (narrow) revealSource();
+    session?.show(generated);
+  }
+
+  $effect(() => {
+    const media = matchMedia('(max-width: 840px)');
+    function sync() {
+      narrow = media.matches;
+      expanded = '';
+    }
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  });
+
+  $effect(() => {
+    if (!source || !graph || !output || !workspace) return;
+    const panels = { source, graph, output, workspace, revealSource, revealResults };
+    let disposed = false;
+    void loaders['./load.ts'].load().then(host => {
+      if (!disposed) {
+        session = host.connect(panels, lesson.source, next => state = next);
+      }
+    }).then(undefined, () => {
+      if (!disposed) {
+        state = { status: 'Unavailable', generated: false, hasCode: false, report: '',
+          error: 'The interactive compiler could not load. Reload to try again.' };
+      }
+    });
+    return () => {
+      disposed = true;
+      session?.destroy();
+    };
+  });
+
+  return (
+    <div class="lc-study" data-focus=expanded data-results={String(results)}>
+      <div class="lc-workspace" ref=workspace>
+        <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
+          <button type="button" aria-pressed={String(!resultsOnly && !state.generated)}
+            onClick={() => showCode(false)}>
+            <Icon name="code" /> "App.tsx"
+          </button>
+          <button type="button" aria-pressed={String(!resultsOnly && state.generated)} disabled={!state.hasCode}
+            onClick={() => showCode(true)}>"Generated JS"</button>
+          <button type="button" class="lc-results" aria-pressed={String(resultsOnly)} onClick=revealResults>
+            "Results"
+          </button>
+          <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
+            onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
+          <Expand name="editor" active={expanded === 'editor'} toggle={() => toggle('editor')} />
+          <button type="button" class="lc-play" disabled={!session} onClick={() => session?.run()}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <path d="M2 1L11 6L2 11Z" />
+            </svg>
+            "Run" <kbd>"Ctrl / ⌘ ↵"</kbd>
+          </button>
+        </div>
+        <div class="lc-left">
+          <div class="lc-code">
+            <div class="lc-editor" ref=source />
+            <pre>lesson.source</pre>
+          </div>
+          if (state.error) {
+            <div class="lc-error" role="alert">state.error</div>
+          }
+        </div>
+        <div class="lc-split lc-columns" tabindex={0} role="separator" aria-label="Editor width"
+          aria-orientation="vertical" aria-valuenow={50} aria-valuemin={30} aria-valuemax={70} />
+        <div class="lc-right">
+          <div class="lc-bar lc-deps"><Icon name="graph" /> "Dependencies"
+            <span>"Select a node to find its source"</span>
+            <Expand name="graph" active={expanded === 'graph'} toggle={() => toggle('graph')} />
+          </div>
+          <div class="lc-map" ref=graph aria-label="Compiler dependencies" role="group" />
+          if (!state.hasCode) {
+            <div class="lc-empty">
+              placeholder
+            </div>
+          }
+          <div class="lc-split lc-rows" tabindex={0} role="separator" aria-label="Graph height"
+            aria-orientation="horizontal" aria-valuenow={56} aria-valuemin={25} aria-valuemax={75} />
+          <div class="lc-bar lc-live">
+            <Icon name="system" /> "Live preview" <span role="status">state.report</span>
+            <Expand name="preview" active={expanded === 'preview'} toggle={() => toggle('preview')} />
+          </div>
+          <div class="lc-output" ref=output />
+        </div>
+      </div>
+      <div class="lc-run">
+        <span role="status" data-status={state.status}>state.status</span>
+        <p class="lc-hint"><Icon name="bolt" size={17} /> lesson.hint</p>
+        <a route-to={{ path: '/docs/*', params: { '*': 'how-it-works' } }}>"How it works" <Icon name="arrow" size={16} /></a>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .lc-bar, .lc-bar button, .lc-run, .lc-run > * { display: flex; align-items: center; gap: 9px; }
+  .lc-run a:hover { color: var(--accent); }
+  .lc-study { display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: 100%; }
+  .lc-workspace {
+    display: grid;
+    grid-template-columns: clamp(360px, var(--editor-share, 50%), 100% - 326px) 6px minmax(0, 1fr);
+    grid-template-rows: var(--bar) minmax(0, 1fr);
+    background: var(--surface);
+  }
+  .lc-tabs { grid-area: 1/1; container-type: inline-size; }
+  .lc-left { grid-area: 2/1; min-height: 0; display: flex; flex-direction: column; }
+  .lc-right {
+    grid-area: 1/3/3;
+    display: grid;
+    grid-template-columns: 100%;
+    grid-template-rows: var(--bar) minmax(0, calc(var(--graph-share, 56%) - var(--bar))) 6px var(--bar) minmax(0, 1fr);
+    container-type: inline-size;
+  }
+  .lc-bar { border-bottom: 1px solid var(--line); font-size: .95rem; font-weight: 540; padding: 0 14px 0 22px; }
+  .lc-bar span { font-size: .83rem; font-weight: 445; color: var(--muted); margin-left: auto; }
+  .lc-bar button { color: var(--muted); justify-content: center; }
+  .lc-deps, .lc-live, .lc-tabs button:first-child, .lc-hint { --icon-color: var(--orange); }
+  .lc-expand { --icon-color: currentColor; }
+  .lc-tabs button[aria-pressed] { height: 100%; margin-right: 14px; }
+  .lc-tabs button[aria-pressed=true] { color: var(--ink); box-shadow: inset 0 -2px var(--orange); }
+  .lc-bar button:disabled { cursor: default; opacity: .65; }
+  .lc-bar button:hover:enabled { color: var(--accent); }
+  .lc-reset { margin-left: auto; }
+  .lc-reset, .lc-expand { width: 34px; height: 36px; border-radius: 6px; }
+  .lc-reset:hover, .lc-expand:hover { background: var(--tint); }
+  .lc-bar .lc-results { display: none; }
+  .lc-tabs .lc-play { font-weight: 570; font-size: .9rem; border-radius: 8px; padding: 8px 13px; background: var(--ink); color: var(--surface); }
+  .lc-tabs .lc-play:hover:enabled { background: var(--accent); color: var(--surface); }
+  .lc-play kbd { background: transparent; border-color: color-mix(in srgb, currentColor 30%, transparent); }
+  .lc-code { flex: 1; position: relative; }
+  .lc-editor, .lc-code pre { position: absolute; inset: 0; }
+  .lc-code pre { margin: 0; padding: 18px; overflow: auto; }
+  .lc-editor:not(:empty) + pre { display: none; }
+  .lc-code pre { font: 1rem/1.64 var(--mono); }
+  .lc-error { padding: 14px 22px; max-height: 42%; overflow: auto; background: var(--peach); color: var(--accent); overflow-wrap: anywhere; font: .9rem/1.55 var(--mono); }
+
+  .lc-split {
+    display: grid;
+    place-items: center;
+    position: relative;
+    background: var(--tint);
+    z-index: 1;
+    touch-action: none;
+    user-select: none;
+  }
+  .lc-split::before { content: ""; position: absolute; }
+  .lc-columns::before { inset: 0 -4px; }
+  .lc-rows::before { inset: -4px 0; }
+  .lc-split::after { content: ""; background: var(--muted); border-radius: 2px; opacity: .6; }
+  .lc-columns { grid-area: 1/2/3; border-inline: 1px solid var(--line); cursor: col-resize; }
+  .lc-columns::after { width: 2px; height: 36px; }
+  .lc-rows { border-block: 1px solid var(--line); cursor: row-resize; }
+  .lc-rows::after { width: 36px; height: 2px; }
+  .lc-split:is(:hover,:focus-visible,:active) { background: var(--peach); outline: none; }
+  .lc-split:is(:hover,:focus-visible,:active)::after { background: var(--orange); opacity: 1; }
+  .lc-map, .lc-empty { grid-area: 2/1; color: var(--muted); font-size: .9rem; }
+  .lc-map {
+    overflow: auto;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--border) .85px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .lc-empty { display: grid; place-items: center; }
+  .lc-live span { color: var(--accent); }
+  .lc-output { min-height: 0; }
+
+  .lc-run { gap: 24px; padding: 10px 22px; font-size: .86rem; border-top: 1px solid var(--border); }
+  .lc-hint { margin: 0; color: var(--muted); }
+  .lc-run span, .lc-run a { white-space: nowrap; font-weight: 530; }
+  .lc-run a { margin-left: auto; }
+  .lc-run span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+  .lc-run [data-status="Ready"]::before { background: var(--lc-green); }
+
+  @media (min-width: 841px) {
+    .lc-study:not([data-focus=""]) .lc-workspace { grid-template-columns: 100%; }
+    .lc-study:not([data-focus=""]) .lc-columns, [data-focus=editor] .lc-right { display: none; }
+    :is([data-focus=graph], [data-focus=preview]) :is(.lc-tabs, .lc-left) { display: none; }
+    :is([data-focus=graph], [data-focus=preview]) .lc-right { grid-column: 1; }
+  }
+  :is([data-focus=graph], [data-focus=preview]) .lc-right { grid-template-rows: var(--bar) minmax(0, 1fr); }
+  :is([data-focus=graph], [data-focus=preview]) .lc-rows,
+  [data-focus=graph] :is(.lc-live, .lc-output),
+  [data-focus=preview] :is(.lc-map, .lc-empty, .lc-deps) { display: none; }
+  @container (max-width: 535px) {
+    .lc-deps span { font-size: 0; }
+  }
+  @container (max-width: 490px) {
+    .lc-play kbd { display: none; }
+    .lc-tabs button[aria-pressed] { margin-right: 6px; font-size: .84rem; }
+    .lc-tabs .lc-play { padding-inline: 9px; }
+  }
+  @container (max-width: 360px) {
+    .lc-tabs button:first-child { --icon-display: none; }
+    .lc-tabs button[aria-pressed] { font-size: .78rem; }
+  }
+  @media (max-width: 1240px) {
+    .lc-tabs { gap: 4px; }
+  }
+  @media (max-width: 1100px) {
+    .lc-bar { font-size: .88rem; padding: 0 10px 0 14px; }
+  }
+  @media (max-width: 840px) {
+    .lc-workspace { grid-template-columns: 100%; }
+    .lc-bar .lc-results { display: flex; }
+    .lc-columns, .lc-tabs .lc-expand, [data-results=false] .lc-right, [data-results=true] .lc-left { display: none; }
+    .lc-right { grid-area: 2/1; --graph-share: 64%; }
+    .lc-run { padding: 8px 12px; font-size: .8rem; gap: 12px; }
+    .lc-hint { display: none; }
+  }
+  @media (max-width: 520px) {
+    .lc-tabs { padding-inline: 9px; font-size: .8rem; }
+    .lc-tabs button[aria-pressed] { margin-right: 7px; }
+    .lc-tabs .lc-play { font-size: .82rem; padding: 7px 11px; gap: 6px; }
+  }
+  @media (max-width: 380px) {
+    .lc-tabs .lc-play svg { display: none; }
+    .lc-tabs { font-size: .75rem; }
+    .lc-tabs button[aria-pressed] { margin-right: 4px; }
+  }
+  @media (max-height: 500px) {
+    .lc-run { display: none; }
+  }
+  @media (scripting: none) {
+    .lc-workspace { display: grid; grid-template: 1fr / 100%; }
+    .lc-left { grid-area: 1/1; }
+    .lc-bar, .lc-right, .lc-split, .lc-run { display: none; }
+  }
+</style>
+
+// CodeMirror, the graph and the preview frame create their own DOM.
+<style global>
+  .lc-editor .cm-editor { height: 100%; }
+  .lc-editor .cm-editor.cm-focused { outline: none; }
+  .lc-editor .cm-editor.cm-focused .cm-activeLine { background: color-mix(in srgb, var(--peach) 56%, var(--surface)); }
+  .lc-editor .cm-editor .cm-scroller { font: 1rem/1.64 var(--mono); }
+  .lc-editor .cm-editor .cm-gutters { background: transparent; color: var(--muted); border: 0; padding: 0 18px; }
+  .lc-editor .cm-editor .cm-activeLine { background: var(--tint); }
+  .lc-editor .cm-editor .cm-content { padding: 20px 0; caret-color: var(--ink); }
+  .lc-editor .cm-editor .cm-line { padding-right: 18px; }
+  .lc-workspace:has(.lc-split:active) iframe { pointer-events: none; }
+  .lc-map .lc-grid { display: grid; place-items: center; }
+  .lc-map .lc-grid {
+    position: relative;
+    height: 100%;
+    min-width: calc(var(--levels) * 108px);
+    min-height: calc(var(--rows) * 96px);
+  }
+  .lc-map .lc-grid svg { position: absolute; width: 100%; height: 100%; inset: 0; }
+  .lc-map .lc-grid g { transform: scaleY(3.33333); }
+  .lc-map .lc-grid path { stroke: color-mix(in srgb, var(--orange) 52%, var(--border)); stroke-width: 1.8; vector-effect: non-scaling-stroke; fill: none; }
+  .lc-map .lc-grid button {
+    position: absolute;
+    left: var(--level);
+    top: var(--row);
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 12px;
+    box-shadow: 0 3px 8px #1716130d, 0 1px 2px #17161309;
+    font: .925rem/1.4 var(--mono);
+    width: clamp(94px, 18cqi, 155px);
+    padding: 12px 4px;
+    color: var(--ink);
+  }
+  .lc-map .lc-grid button[data-kind=State] { border-color: var(--orange); box-shadow: 0 0 0 4px var(--peach); }
+  .lc-map .lc-grid button[data-kind=State] span { color: var(--accent); }
+  .lc-map .lc-grid button[data-kind=Constant] { border-style: dashed; }
+  .lc-map .lc-grid button:hover:enabled { border-color: var(--orange); color: var(--accent); }
+  .lc-map .lc-grid span, .lc-map .lc-grid strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lc-map .lc-grid strong { font: 580 1.5rem/1.3 Geist, sans-serif; letter-spacing: -.04em; }
+  .lc-map .lc-grid strong:not(:empty) { margin-top: 4px; }
+  .lc-output iframe { width: 100%; height: 100%; display: block; border: none; }
+  @container (max-width: 535px) {
+    .lc-map .lc-grid button { font-size: .81rem; padding: 8px 4px; }
+    .lc-map .lc-grid strong { font-size: 1.18rem; }
+  }
+  @container (max-width: 435px) {
+    .lc-map .lc-grid { min-width: calc(var(--rows) * 120px); min-height: calc(var(--levels) * 85px); }
+    .lc-map .lc-grid g { transform: matrix(0, 1, 3.33333, 0, 0, 0); }
+    .lc-map .lc-grid button { left: var(--row); top: var(--level); width: 106px; }
+  }
+  @media (max-width: 1240px) {
+    .lc-editor .cm-editor .cm-scroller { font-size: .94rem; }
+    .lc-editor .cm-editor .cm-gutters { padding: 0 10px; }
+  }
+  @media (max-width: 520px) {
+    .lc-editor .cm-editor .cm-scroller { font-size: .875rem; }
+    .lc-editor .cm-editor .cm-gutters { padding: 0 4px; }
+  }
+</style>

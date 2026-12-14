@@ -12,3 +12,7 @@ export function Cart() {
     </section>
   );
 }
+
+<style>
+  @use("./styles.auwla", "example");
+</style>

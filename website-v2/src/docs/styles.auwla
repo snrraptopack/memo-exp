@@ -1,0 +1,11 @@
+<style id="navigation">
+  .index, .outline {
+    position: sticky;
+    top: calc(var(--header) + 41px);
+    max-height: calc(100dvh - var(--header) - 60px);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .index h2, .outline h2 { font-size: .95rem; margin: 1.75rem 0 .6rem; font-weight: 620; }
+  .index h2:first-child, .outline h2 { margin-top: 0; }
+</style>

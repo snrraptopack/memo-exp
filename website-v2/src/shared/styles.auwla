@@ -1,0 +1,59 @@
+<style id="layout">
+  .wrap { width: 91% @1111:min(86%, 1216px); margin-inline: auto; }
+  .block { padding-block: clamp(54px, 5.25vw, 86px); }
+</style>
+
+<style id="kicker">
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 550 .75rem/1.5 var(--mono);
+    letter-spacing: .085em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .kicker::before { content: ""; width: 15px; height: 12px; transform: skew(-24deg); background: repeating-linear-gradient(90deg, var(--orange) 0 3px, transparent 3px 6px); }
+</style>
+
+<style id="headings">
+  .home h1, .home h2 { font-weight: 530; line-height: 1.02; letter-spacing: -.067em; }
+  .home em { font: italic 435 1.025em/.95 Newsreader, Georgia, serif; letter-spacing: -.055em; color: var(--orange); }
+  .home h2 { font-size: clamp(2.3rem, 4.1vw, 3.75rem); letter-spacing: -.057em; margin-top: 15px; }
+</style>
+
+<style id="tool">
+  .tool { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; }
+  .tool:hover { background: var(--tint); color: var(--accent); }
+</style>
+
+<style id="tools">
+  .tools { display: flex; align-items: center; margin-left: auto; gap: 0 @431:4px; }
+  @media (scripting: none) { .tools { display: none; } }
+</style>
+
+<style id="choices">
+  .choices, .choices button { display: flex; align-items: center; }
+  .choices { gap: 2px; border: 1px solid var(--line); border-radius: 11px; padding: 4px; background: var(--tint); }
+  .choices button { gap: 8px; font-size: .88rem; font-weight: 510; padding: 8px 17px; color: var(--muted); border-radius: 7px; }
+  .choices button:hover { color: var(--ink); }
+  .choices [aria-pressed="true"] { --icon-color: var(--orange); }
+  .choices [aria-pressed="true"] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 4px #0002, 0 0 0 1px var(--line); }
+  @media (max-width: 460px) {
+    .choices { width: 100%; }
+    .choices button { justify-content: center; flex: 1; font-size: .81rem; padding-inline: 3px; gap: 5px; }
+  }
+  @media (scripting: none) { .choices { display: none; } }
+</style>
+
+<style id="dots">
+  .sculpture::before, .closing::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -10% -18%;
+    background-image: radial-gradient(circle, color-mix(in srgb, var(--ink) 19%, transparent) .85px, transparent 1px);
+    background-size: 17px 17px;
+    mask-image: radial-gradient(ellipse, black 28%, transparent 73%);
+  }
+</style>
