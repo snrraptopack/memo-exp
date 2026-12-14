@@ -114,12 +114,22 @@ every evaluation still runs under tracking. The batch binds its stable
 `mark` callback on first use. See [creation and ownership](../../wiki6/round-six.md)
 for the lifetime rules and browser check.
 
-A failed setup frame owns abandonment cleanup, guarded by entity identity.
+The compiler emits `scope.enterSetup(entity)` for registered components.
+The frame records that unfinished entity directly. During recovery the
+runtime checks that the registry still holds the same object for the id.
+An update uses `scope.enter()` and cannot abandon its mounted entity.
 Restoring an authored error boundary or recovering a failed commit disposes the
 unfinished child even when its existing parent remains mounted. Root setup,
 later sibling expressions, nested setup, retry and application isolation have
 independent checks in the feature/runtime tests. This uses the existing build
 scope recovery rather than adding exception wrappers to generated code.
+
+Compiled component entries share `update` and `dispose` on their prototype.
+Each entry keeps its own nodes, id, props cell and field comparison mode.
+Runtime consumers call these methods on the entry. Native callables and
+host tags retain separate programs. The component runtime tests mount
+the same capture twice, dispose one entry and update its surviving sibling.
+
 Top-level compiled components also register root factories. Callable adapters
 carry that factory metadata so an authored `mount(host, Component)` entry uses
 the same runtime API as the existing compiler. This is covered independently of

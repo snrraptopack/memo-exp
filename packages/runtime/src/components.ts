@@ -306,6 +306,35 @@ function nodesOf(output: unknown): Node[] {
   return [node];
 }
 
+/** A compiled mount needs its own cell and lifetime, but the render program
+ * always calls update and dispose on the entry that owns them. */
+class ComponentEntry implements RenderEntry {
+  constructor(
+    readonly nodes: Node[],
+    private readonly id: string,
+    private readonly cell: PropsCell,
+    private fieldsOnly: boolean,
+  ) {}
+
+  update(next: readonly unknown[]): void {
+    const args = next[1] as readonly unknown[] | undefined;
+    // A JSX call builds a new props object each time. Keep the one the
+    // child holds while its fields are the same. Direct call arguments
+    // are authored values, compared by identity.
+    const nextFields = next.length > 3 && next[3] === true;
+    if (!(this.fieldsOnly && nextFields) && args === undefined && sameProps(this.cell.value, next[0])) {
+      this.cell.set(this.cell.value);
+      return;
+    }
+    this.fieldsOnly = nextFields;
+    this.cell.set(next[0], args);
+  }
+
+  dispose(): void {
+    unregisterSubtree(this.id);
+  }
+}
+
 /** Only dynamic tags supply the native factory; adapters brand their function first. */
 function componentProgram(
   component: Component,
@@ -329,30 +358,12 @@ function componentProgram(
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
       const cell = createPropsCell(values[0], values[1] as readonly unknown[] | undefined, values[2]);
-      let fieldsOnly = values.length > 3 && values[3] === true;
+      const fieldsOnly = values.length > 3 && values[3] === true;
       const parent = owner.entity?.id ?? null;
       const nodes = nodesOf(hooks === null
         ? component(id, parent, cell, owner.namespace)
         : hooks.mount(component, { id, parent, cell, namespace: owner.namespace }));
-      return {
-        nodes,
-        update(next) {
-          const args = next[1] as readonly unknown[] | undefined;
-          // A JSX call builds a new props object each time; keep the one the
-          // child holds while its fields are the same. A direct call's
-          // arguments are authored values, compared by identity.
-          const nextFields = next.length > 3 && next[3] === true;
-          if (!(fieldsOnly && nextFields) && args === undefined && sameProps(cell.value, next[0])) {
-            cell.set(cell.value);
-            return;
-          }
-          fieldsOnly = nextFields;
-          cell.set(next[0], args);
-        },
-        dispose() {
-          unregisterSubtree(id);
-        },
-      };
+      return new ComponentEntry(nodes, id, cell, fieldsOnly);
     },
   };
   componentPrograms.set(component, program);

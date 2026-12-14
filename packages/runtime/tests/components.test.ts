@@ -8,6 +8,7 @@ import {
 import { cleanup } from '../src/cleanup';
 import { componentSetup, componentValue, createComponentValue, defineComponent, type PropsCell } from '../src/components';
 import { createRenderValue, createValueSlot, type RenderProgram } from '../src/render-value';
+import { RenderValue } from '../src/render-capture';
 import { mount, registerRootFactory, rootFactoryStore } from '../src/mount';
 
 const document = new Window().document as unknown as Document;
@@ -57,6 +58,28 @@ function compiledFixture() {
   }
   return { Card, received, mounts: () => mounts, disposed: () => disposed };
 }
+
+it('shares compiled entry methods while keeping each mount independent', () => application(() => {
+  const fixture = compiledFixture();
+  defineComponent(fixture.Card);
+  const { entity } = output();
+  const value = createComponentValue(fixture.Card, { label: 'first' });
+  const { program, values } = RenderValue.read(value)!;
+  const owner = { id: entity.id, entity, batch: null };
+  const left = program.mount(values, owner);
+  const right = program.mount(values, owner);
+  expect(left.update).toBe(right.update);
+  expect(left.dispose).toBe(right.dispose);
+  left.update([{ label: 'left' }]);
+  expect(left.nodes[0]!.textContent).toBe('left');
+  expect(right.nodes[0]!.textContent).toBe('first');
+  left.dispose();
+  expect(fixture.disposed()).toBe(1);
+  right.update([{ label: 'right' }]);
+  expect(right.nodes[0]!.textContent).toBe('right');
+  right.dispose();
+  expect(fixture.disposed()).toBe(2);
+}));
 
 it('retains canonical adapters, names and the original root-factory snapshot', () => application(() => {
   const { Card } = compiledFixture();

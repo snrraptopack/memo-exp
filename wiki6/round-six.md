@@ -35,3 +35,65 @@ Run `bun bench/ui-bench/check.ts` after building the runtime. The ownership
 tests cover nested and restored frames, abandoned reads and same-id
 applications. The component DOM test changes a plain prop to a reactive
 getter and back, alongside an unchanged sibling.
+
+## Mount and recovery
+
+The [component runtime](../packages/runtime/src/components.ts) previously
+created two functions per compiled child to update props and dispose the
+subtree. The methods now live on `ComponentEntry`. The instance owns only
+the nodes, id, props cell and comparison mode. A test first confirmed that
+the functions differed across two mounts of one captured value. The two
+mounts now share both methods, and updating or disposing one still leaves
+the other independent. Direct call arguments, JSX props, native tags
+and hot replacement keep their existing behavior.
+
+Setup used to create another function per registered component solely
+to unregister an unfinished subtree. The compiler now calls
+`scope.enterSetup(entity)`. Recovery reads the entity from the frame,
+in the application that owns it. A retry can reuse the id before queued
+recovery runs. Only a matching entity object can be unregistered.
+Ordinary updates have no unfinished entity. Custom abandonment callbacks
+still work through `scope.enter(callback)`. The scope reads its application
+from its existing build store.
+
+For 125 compiled leaf mounts this removes 250 entry method allocations
+and 125 setup callbacks by construction. This count excludes the root and
+branch components and makes no assumption about whether a leaf subscribes.
+Every leaf still owns its cleanup, props and update function.
+
+## Local comparison with a303f9bd
+
+Edge 159 ran the two builds in opposite orders on the second pass. Each
+store passed all 96 UIBench checks. The table reports the geometric mean
+of the case medians in milliseconds. Only the 18 cases shown were timed
+under the upstream scheduler.
+
+| Group | Cases | Class before → after | Setter before → after |
+| --- | ---: | ---: | ---: |
+| Table render | 4 | 3.700 → 4.137 | 3.907 → 3.770 |
+| Tree render | 5 | 6.354 → 6.132 | 5.953 → 5.606 |
+| Table clear | 4 | 2.149 → 2.151 | 2.171 → 2.286 |
+| Tree clear | 5 | 4.210 → 3.844 | 4.120 → 4.500 |
+
+Tree creation improved modestly in this comparison. Table creation and
+tree clearing changed direction with the store. A separate synchronous
+replay of 500 leaves and a 100-row table also gave conflicting results.
+The setter's two current replay passes differed by 70%. There is no
+reliable overall timing gain from these samples.
+
+In a separate setter profile of 500 leaves, 453 samples landed under
+the update. The largest self costs were `cloneNode` (24%), `registerEntity`
+(15%) and `insertBefore` (14%). `beginSite` and opening the build frame
+each took about 1%. Registration also connects the child to the parent's
+teardown set and attaches preparation state. Any further change there
+must preserve both operations and the observable component id.
+
+```powershell
+bun bench/ui-bench/run.ts --baseline=a303f9bd --warmup=2 --iterations=6 --filter='/render'
+bun bench/ui-bench/run.ts --baseline=a303f9bd --warmup=1 --iterations=4 --filter='/removeAll'
+bun bench/ui-bench/run.ts --source --profile --store=setter --focus='tree/\[500\]/render' --rounds=85
+```
+
+The targeted checks passed 164 runtime tests, 396 compiler tests and 45
+integration tests. Both packages built. The browser check covered both
+authoring syntaxes with optimization enabled and disabled.

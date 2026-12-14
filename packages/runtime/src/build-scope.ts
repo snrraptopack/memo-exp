@@ -1,10 +1,13 @@
 /** Runtime invocation ownership for compiled setup and memo replay. */
 import {
   getActiveApplicationRuntime,
+  getEntity,
   getExtensionStore,
   onCommitFinished,
   runInApplicationRuntime,
+  unregisterSubtree,
   type ApplicationRuntime,
+  type Entity,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 
@@ -22,6 +25,8 @@ export interface BuildFrame {
   readonly epoch: number;
   readonly invocation: boolean;
   readonly onAbandon?: () => void;
+  /** Only component setup owns an unfinished entity. An update never does. */
+  readonly setupEntity?: Entity;
   readonly store: BuildStore;
 }
 
@@ -31,6 +36,10 @@ export interface BuildScope {
   building(): boolean;
   active(): boolean;
   finish<T>(frame: BuildFrame, value: T): T;
+}
+
+interface SetupScope extends BuildScope {
+  enterSetup(entity: Entity): BuildFrame;
 }
 
 function buildStore(): BuildStore {
@@ -86,6 +95,11 @@ function reset(store: BuildStore): void {
 
 function settleAbandoned(store: BuildStore, stop: BuildFrame | null): void {
   for (let frame = store.current; frame !== null && frame !== stop; frame = frame.previous) {
+    // Recovery can run after a retry has already mounted the same id.
+    const entity = frame.setupEntity;
+    if (entity !== undefined && getEntity(entity.id) === entity) {
+      unregisterSubtree(entity.id);
+    }
     frame.onAbandon?.();
   }
 }
@@ -119,8 +133,7 @@ export function captureBuildScope(): () => void {
 }
 
 /** A class, not closures: a component row creates one per instance. */
-class Scope implements BuildScope {
-  private readonly runtime = getActiveApplicationRuntime();
+class Scope implements SetupScope {
   private readonly store = buildStore();
   // A lexical block shares its surrounding setup's write ownership, but needs
   // a distinct scope identity to tell whether that particular block is active.
@@ -135,9 +148,17 @@ class Scope implements BuildScope {
   }
 
   enter(onAbandon?: () => void): BuildFrame {
+    return this.open(onAbandon);
+  }
+
+  enterSetup(entity: Entity): BuildFrame {
+    return this.open(undefined, entity);
+  }
+
+  private open(onAbandon?: () => void, setupEntity?: Entity): BuildFrame {
     const active = this.activeStore();
     const frame: BuildFrame = {
-      owner: this.owner, scope: this, previous: active.current, epoch: active.epoch, onAbandon, store: active,
+      owner: this.owner, scope: this, previous: active.current, epoch: active.epoch, onAbandon, setupEntity, store: active,
       invocation: this.invocation || (active.current?.invocation ?? false),
     };
     active.current = frame;
@@ -162,11 +183,11 @@ class Scope implements BuildScope {
   }
 
   building(): boolean {
-    return (this.shared || getActiveApplicationRuntime() === this.runtime) && this.activeStore().current?.owner === this.owner;
+    return (this.shared || getActiveApplicationRuntime() === this.store.runtime) && this.activeStore().current?.owner === this.owner;
   }
 
   active(): boolean {
-    if (!this.shared && getActiveApplicationRuntime() !== this.runtime) {
+    if (!this.shared && getActiveApplicationRuntime() !== this.store.runtime) {
       return false;
     }
     const active = this.activeStore();
@@ -185,6 +206,6 @@ class Scope implements BuildScope {
 }
 
 /** Each invocation has its own identity, even when an entity id is reused. */
-export function createBuildScope(shared = false, inheritOwner = false, invocation = false): BuildScope {
+export function createBuildScope(shared = false, inheritOwner = false, invocation = false): SetupScope {
   return new Scope(shared, inheritOwner, invocation);
 }

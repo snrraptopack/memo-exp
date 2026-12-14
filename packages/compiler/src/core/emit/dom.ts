@@ -541,11 +541,7 @@ function emitComponent(
     ...effects.declarations,
     statement(batch === null
       ? 'const $$setupFrame = $$scope.enter();'
-      : `const $$setupFrame = $$scope.enter(() => {
-        if ($$runtime.getEntity($$id) === $$entity) {
-          $$runtime.unregisterSubtree($$id);
-        }
-      });`, { setupFrame, scope, runtime, id, entity }),
+      : 'const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
     ...(sourceFlow ? [
       statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
       statement('const $$policy = $$props?.presentation;', {
