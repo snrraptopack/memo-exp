@@ -143,6 +143,8 @@ export interface RowListPlan {
     | {
       readonly kind: 'component';
       readonly component: FunctionNode;
+      /** Exact event expressions that read an immutable listener declared by this leaf. */
+      readonly localListeners: ReadonlySet<Node>;
       /** The props after `key`, in authored order. */
       readonly props: readonly { readonly name: string; readonly value: Expression }[];
       /**

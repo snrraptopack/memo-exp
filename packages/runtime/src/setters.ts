@@ -21,6 +21,14 @@ export function setTextData(node: Text, value: unknown): void {
   if (node.data !== next) node.data = next;
 }
 
+/** A site whose handler cannot be replaced needs only the native batch
+ * wrapper. Keep its receiver, arguments and dispatch order unchanged. */
+export function setFixedListener(node: Node, event: string, value: unknown, batch: WriteBatch | null): void {
+  if (typeof value !== 'function') return;
+  const handler = value as EventListener;
+  node.addEventListener(event, batch === null ? batchlessListener(handler) : batch.listener(handler));
+}
+
 /** The handler an installed listener forwards to, which a later value replaces in place. */
 const forwarded = new WeakMap<EventListener, { handler: EventListener }>();
 

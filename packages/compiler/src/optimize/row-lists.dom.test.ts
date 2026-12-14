@@ -740,7 +740,10 @@ for (const handler of [
           <ul>{items.map(item => <Cell key={item.id} text={item.text} />)}</ul>
         </main>;
       }`;
-    expect(compile(source, true).includes('_Cell_row(')).toBe(true);
+    const output = compile(source, true);
+    expect(output.includes('_Cell_row(')).toBe(true);
+    expect(output).toContain('setFixedListener(');
+    expect(output).not.toContain('setListener(');
     for (const optimize of [true, false]) {
       const { host, click } = await mount(source, optimize);
       const cell = host.querySelector('li')!;
@@ -757,6 +760,37 @@ for (const handler of [
     }
   });
 }
+
+it('keeps a replaceable handler prop dynamic beside a fixed local listener', async () => {
+  const source = `
+    function Cell({ onClick, text }) {
+      function enter(e) { e.currentTarget.title = text; }
+      return <li onClick={onClick} onMouseEnter={enter}>{text}</li>;
+    }
+    export function App() {
+      let items = [{ id: 1, text: 'first', click: e => e.currentTarget.id = 'first' }];
+      return <main>
+        <button id="edit" onClick={() => items = [{ id: 1, text: 'second', click: e => e.currentTarget.id = 'second' }]} />
+        <ul>{items.map(item => <Cell key={item.id} text={item.text} onClick={item.click} />)}</ul>
+      </main>;
+    }`;
+  const output = compile(source, true);
+  expect(output).toContain('_Cell_row(');
+  expect(output).toContain('setListener(');
+  for (const optimize of [true, false]) {
+    const { host, click } = await mount(source, optimize);
+    const cell = host.querySelector('li')!;
+    cell.click();
+    expect(cell.id).toBe('first');
+    click('edit');
+    expect(host.querySelector('li')).toBe(cell);
+    cell.click();
+    cell.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(cell.id).toBe('second');
+    expect(cell.title).toBe('second');
+    clearCompiledApps();
+  }
+});
 
 it('compiles only leaf components as rows', () => {
   const source = (item: string) => `

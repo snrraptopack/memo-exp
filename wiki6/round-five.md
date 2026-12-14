@@ -48,3 +48,20 @@ samples to cloning, 13% to insertion and 12% to entity registration.
 For the 100-row table, cloning accounted for 17% of 1,156 samples and
 insertion 10%. Listener installation and native registration together
 accounted for another 12%. These are self samples of the source build.
+
+## Fixed listeners
+
+The [100-row table](../bench/ui-bench/check.ts) used 500 forwarding
+records for 500 local event handlers. The compiler now emits
+`setFixedListener` at sites that install once, including the exact
+references proven by `onlyLocalListeners`. The same fixture has zero
+forwarding records in both modes. The existing batch still wraps the
+handler. A mixed row test changes a callback prop and a label on the
+same keyed element. The new callback and the fixed handler both read
+the new values.
+
+Two short scheduled passes of `table/[100,4]/render` with two warmup
+iterations and six measured ones compared this change to `d68115e0`.
+The setter went from 9.28 to 9.17 ms and the class from 9.68 to 9.48 ms.
+Each pair changed direction between passes. The work reduction is
+confirmed. These samples cannot establish a wall-clock improvement.

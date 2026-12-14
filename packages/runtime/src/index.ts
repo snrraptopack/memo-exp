@@ -86,6 +86,7 @@ export type { BuildScope, BuildFrame } from './build-scope';
 
 export {
   setListener,
+  setFixedListener,
   setRowListener,
   setAttributeValue,
   setClassAttribute,

@@ -138,13 +138,18 @@ whether to mark takeover and notify. Writes during that owner's setup/replay bui
 the value without taking over, and taken targets ignore replay stores while sibling
 targets remain active (`state-and-derived.md`).
 
-An event site installs its value through `setListener`
+An event site with a replaceable handler installs its value through `setListener`
 (`packages/runtime/src/setters.ts`): it installs nothing for a value that is not a
 function (removing a previous listener), and wraps a function in the component's write
 batch. The installed listener forwards to the site's current handler, so a new function
 replaces the handler in place rather than removing and adding the native listener
-(2026-12-05, `wiki3/decisions.md`; `packages/runtime/tests/listener-swap.test.ts`). A site whose value never changes is one call with no
-variables; a changing one keeps the installed listener for the next call
+(`wiki3/decisions.md`, `packages/runtime/tests/listener-swap.test.ts`).
+A site installed just once uses `setFixedListener` and the same batch
+wrapper without allocating a forwarding record. This includes a proven
+local listener in a compiled leaf row. Its binding stays fixed while the
+props it reads can change. A callback supplied as a prop can itself change
+and keeps forwarding. Inline row function literals keep their shared
+native listener. A changing site keeps the installed listener for the next call
 (`core/emit/sites.ts`).
 
 Native listeners preserve their receiver, arguments and return value. Their outer

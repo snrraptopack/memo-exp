@@ -140,7 +140,14 @@ function checkList(id: string) {
 
 function checkTable() {
   const items = Array.from({ length: 100 }, (_, id) => ({ id, props: ['a', 'b', 'c', 'd'] }));
+  const set = WeakMap.prototype.set;
+  let forwarded = 0;
+  WeakMap.prototype.set = function (this: WeakMap<object, unknown>, key: object, value: unknown) {
+    if (typeof key === 'function' && value && typeof value === 'object' && 'handler' in value) forwarded++;
+    return set.call(this, key, value);
+  } as typeof set;
   window.update(items);
+  WeakMap.prototype.set = set;
   const body = document.querySelector('tbody')!;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
   let comments = 0;
@@ -183,7 +190,7 @@ function checkTable() {
   window.update([]);
   Object.defineProperty(Node.prototype, 'childNodes', children);
   return { removed, same, before, after: cell.title, bubbled, count, remaining: body.rows.length,
-    propScans, filtered, filterRemoved, comments, rowCollections };
+    propScans, filtered, filterRemoved, comments, rowCollections, forwarded };
 }
 
 function checkTree() {
@@ -293,7 +300,7 @@ try {
     assert.deepEqual(tableResult, {
       removed: optimize ? 1 : 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
       propScans: optimize ? 0 : 300, filtered: true, filterRemoved: optimize ? 50 : 150,
-      comments: optimize ? 1 : 701, rowCollections: 0,
+      comments: optimize ? 1 : 701, rowCollections: 0, forwarded: 0,
     });
     await cells.close();
   }

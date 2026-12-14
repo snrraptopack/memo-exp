@@ -595,8 +595,11 @@ module level as `function _Row_row(props, owner)`, where its names resolve as
 written.
 
 `onlyLocalListeners` accepts function declarations and const function literals
-used only as direct event values. The row factory copies them once beside the
-live prop bindings. Calls during rendering, uses outside events, rebinding and
+used only as direct event values. The plan retains the exact references
+to these declarations. The row factory copies them once beside the
+live prop bindings and installs those listeners once. It still refreshes
+other handler values on the same element, including a callback supplied
+as a prop. Calls during rendering, uses outside events, rebinding and
 dynamic scope keep normal component setup. Tests update a keyed cell and click
 the same element before and after, in both optimization modes.
 
