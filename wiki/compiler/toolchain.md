@@ -103,6 +103,13 @@ metadata where available. Authored failures return a structured diagnostic with
 the authored position. Unexpected failures reject the promise. The host resolves
 bare imports and loads the emitted modules and CSS.
 
+For a preview using blob URLs, `mapBrowserImports(artifacts, key)` returns
+a copy of the JavaScript with local literal imports and re-exports mapped
+to host-chosen import-map keys. It uses the compiler resolver, including
+generated CSS companions. The host maps those keys to blobs. Source maps
+still describe the original output. Computed imports need a host that can
+resolve them at runtime.
+
 `browser.test.ts` serves the built entry to a Chromium module worker. It checks
 JS, CSS, maps and diagnostics against the build-tool compiler, then mounts the
 worker's output and clicks a styled counter that imports TypeScript and TSX.

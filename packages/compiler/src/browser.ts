@@ -6,6 +6,7 @@ import type { CompileModulesOptions } from './options';
 // Browser tools can inspect the same binding identities as Node tools
 // without pulling the Node entry or another copy of the parser into a worker.
 export { inspectModules, type CompilerAnalysis } from './analysis/index';
+export { mapBrowserImports } from './link/browser';
 
 export type BrowserCompileOptions = Omit<CompileModulesOptions, 'dataDelivery' | 'routedEnvironment' | 'serverOnly'>;
 
