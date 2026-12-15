@@ -13,7 +13,11 @@ import {
   type CoreDataRuntime,
 } from './runtime-core';
 
-const asyncLocalStorage = createStorage<CoreDataRuntime>('data');
+export interface LazyDataRuntime {
+  get(): CoreDataRuntime;
+}
+
+const asyncLocalStorage = createStorage<CoreDataRuntime | LazyDataRuntime>('data');
 let activeOverride: CoreDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
@@ -29,13 +33,19 @@ function defaultRuntime(): CoreDataRuntime {
 }
 
 export function getActiveDataRuntime(): CoreDataRuntime {
-  const runtime = asyncLocalStorage.getStore() ?? activeOverride ?? defaultRuntime();
+  const slot = asyncLocalStorage.getStore();
+  const runtime = (slot !== undefined ? ('get' in slot ? slot.get() : slot) : undefined)
+    ?? activeOverride ?? defaultRuntime();
   initializeRuntime?.(runtime);
   return runtime;
 }
 
 export function runWithDataRuntime<T>(runtime: CoreDataRuntime, fn: () => T): T {
   return asyncLocalStorage.run(runtime, fn);
+}
+
+export function runWithLazyDataRuntime<T>(lazy: LazyDataRuntime, fn: () => T): T {
+  return asyncLocalStorage.run(lazy, fn);
 }
 
 /** Activate a runtime; returns the previous active runtime for restoration. */

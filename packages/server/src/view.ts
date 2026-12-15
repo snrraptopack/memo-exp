@@ -287,7 +287,6 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
   const end = endText('', initial);
   const namespace = region.namespace;
   const ids = writingCreations() ? region.printedRowIds() : undefined;
-  const head = ids === undefined ? open : open + '<!--[' + ids.before;
   const text = initial ? writtenInitialText : writtenText;
   let out = '';
   let print: PrintedProgram | null = null;
@@ -296,6 +295,8 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
   let element!: Parameters<NonNullable<PrintedProgram['write']>>[3];
   let classTag!: PrintPlan['classTag'];
   let tail = '';
+  const head = ids === undefined ? open : flat(`${open}<!--[${ids.before}`);
+  const first = ids === undefined ? 0 : ids.first;
   for (let index = 0; index < rows.length; index++) {
     const captured = rows[index]!;
     const next = captured.program.print!;
@@ -310,13 +311,15 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
       statics = plan.statics;
       element = plan.element as unknown as typeof element;
       classTag = plan.classTag;
-      tail = ids === undefined ? '' : ids.after + plan.suffix + '-->';
+      tail = ids === undefined ? '' : flat(`${ids.after}${plan.suffix}-->`);
     }
     const row = write(captured.values, statics, text, element, markers, classTag);
     if (ids === undefined) {
-      out += head === '' && end === '' ? row : head + row + end;
+      out += head === '' && end === '' ? row : `${head}${row}${end}`;
+    } else if (end === '') {
+      out += `${head}${first + index}${tail}${row}`;
     } else {
-      out += end === '' ? head + (ids.first + index) + tail + row : head + (ids.first + index) + tail + row + end;
+      out += `${head}${first + index}${tail}${row}${end}`;
     }
   }
   return out;
@@ -419,18 +422,26 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
       return record;
     },
     classTag(k, value, nextStatic) {
-      const hole = holes[k]!;
-      const info = infos[k] ??= tagInfo(hole.tag, hole.namespace);
-      if (value == null || value === false || value === '') {
-        return openNext[nextStatic] ??= flat(info.open + flatStatics[nextStatic]!);
+      if (value === '' || value == null || value === false) {
+        const cached = openNext[nextStatic];
+        if (cached !== undefined) return cached;
+        const hole = holes[k]!;
+        const info = infos[k] ??= tagInfo(hole.tag, hole.namespace);
+        return openNext[nextStatic] = flat(info.open + flatStatics[nextStatic]!);
       }
       const normalized = typeof value === 'string' ? value.trim() : classValue(value);
       if (normalized === '') {
-        return openNext[nextStatic] ??= flat(info.open + flatStatics[nextStatic]!);
+        const cached = openNext[nextStatic];
+        if (cached !== undefined) return cached;
+        const hole = holes[k]!;
+        const info = infos[k] ??= tagInfo(hole.tag, hole.namespace);
+        return openNext[nextStatic] = flat(info.open + flatStatics[nextStatic]!);
       }
-      const prefix = classPrefix[k] ??= flat('<' + info.tag + ' class="');
-      const suffix = classSuffix[nextStatic] ??= flat('">' + flatStatics[nextStatic]!);
-      return prefix + escapeAttribute(normalized) + suffix;
+      const hole = holes[k]!;
+      const info = infos[k] ??= tagInfo(hole.tag, hole.namespace);
+      const prefix = classPrefix[k] ??= flat(`<${info.tag} class="`);
+      const suffix = classSuffix[nextStatic] ??= flat(`">${flatStatics[nextStatic]!}`);
+      return `${prefix}${escapeAttribute(normalized)}${suffix}`;
     },
   };
   plans.set(key, plan);
@@ -1250,7 +1261,11 @@ class ServerDocument implements DocumentLike, ViewDocument {
   }
 }
 
+const SERVER_DOCUMENT = new ServerDocument();
+const STRING_TIER = Object.freeze({ mode: 'server-string' as const, document: SERVER_DOCUMENT });
+const SYNC_STRING_TIER = Object.freeze({ mode: 'server-string' as const, document: SERVER_DOCUMENT, synchronous: true as const });
+
 /** One string tier shared by result and stream rendering. */
-export function stringTier() {
-  return { mode: 'server-string' as const, document: new ServerDocument() };
+export function stringTier(synchronous = false) {
+  return synchronous ? SYNC_STRING_TIER : STRING_TIER;
 }

@@ -11,6 +11,7 @@ import {
   createPreparedRegion,
   createKeyedRenderValue,
   createViewTemplate,
+  defineComponent,
   viewCond,
   viewFuse,
   viewRouteSlot,
@@ -34,8 +35,11 @@ import {
   type TemplateNode,
 } from '@auwla/runtime/server';
 import { writeCreations } from '../src/creation-numbers';
+import { renderToString } from '../src/render';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
 import { stringTier, type ServerNode } from '../src/view';
+import { route } from '@auwla/router';
+import { getActiveDataRuntime } from '@auwla/data';
 
 type RenderProgram = Parameters<typeof createKeyedRenderValue>[0];
 
@@ -890,5 +894,66 @@ describe('server views', () => {
     };
     runCase('html', 'li');
     runCase('svg', 'g');
+  });
+
+  it('alternates cached empty and escaped classTag values across marked and plain row lists', () => {
+    const row = createViewTemplate([['tr', 0, ['td', 0, '']]], [0]);
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[0]);
+      made.t(2, textValue(values[1]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const written: RenderProgram = {
+      ...mounted,
+      print: {
+        template: row,
+        values: [0, 1],
+        fill: writes,
+        cuts: [0, 2],
+        write(values, statics, text, _element, _markers, classTag) {
+          return `${classTag!(0, values[0], 1)}${text(values[1])}${statics[2]}`;
+        },
+      },
+    };
+    const rows: unknown[] = ['', 'danger', null, 'a & "b" <c>', false, '   ', 'ok'];
+    const run = (program: RenderProgram, markers: boolean) => render(markers, () => {
+      const made = view([['tbody', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'rows', entity: undefined, batch: null }, true)!;
+      list.write(rows.map((value, index) => createKeyedRenderValue(program, [value, `<${index}>`], index)));
+      return made as unknown as ServerNode;
+    });
+    for (const markers of [false, true]) {
+      expect(run(written, markers)).toBe(run(mounted, markers));
+    }
+    expect(run(written, false)).toBe(
+      '<tbody>'
+      + '<tr><td>&lt;0&gt;</td></tr>'
+      + '<tr class="danger"><td>&lt;1&gt;</td></tr>'
+      + '<tr><td>&lt;2&gt;</td></tr>'
+      + '<tr class="a &amp; &quot;b&quot; &lt;c&gt;"><td>&lt;3&gt;</td></tr>'
+      + '<tr><td>&lt;4&gt;</td></tr>'
+      + '<tr><td>&lt;5&gt;</td></tr>'
+      + '<tr class="ok"><td>&lt;6&gt;</td></tr>'
+      + '</tbody>',
+    );
+  });
+
+  it('activates lazy route and data runtimes on first access during synchronous renderToString', () => {
+    const seenData = new Set<object>();
+    const Page = defineComponent(() => {
+      seenData.add(getActiveDataRuntime());
+      const made = cloneView(createViewTemplate([['p', 0, '']]));
+      made.t(1, route.pathname);
+      return made as unknown as Node;
+    }, './lazy-test.tsx#Page');
+    expect(renderToString(Page as never, { url: '/first?x=1' })).toBe('<p>/first</p>');
+    expect(renderToString(Page as never, { url: '/second' })).toBe('<p>/second</p>');
+    expect(seenData.size).toBe(2);
   });
 });

@@ -12,7 +12,7 @@ import {
   notePreparedManifestResolver,
   setApplicationBasePath,
 } from './active-runtime';
-export { routeTableAt } from './active-runtime';
+export { activateRouteRuntime, routeTableAt, runWithLazyRouteRuntime, type LazyRouteRuntime } from './active-runtime';
 export { withinBasePath } from './runtime';
 import type { RouteListener } from './types';
 import {

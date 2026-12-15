@@ -24,7 +24,7 @@ export async function render(component:ServerComponent,options:RenderOptions={})
 }
 /** Synchronous shell only; routed preparation and request settlement need render(). */
 export function renderToString(component:ServerComponent,options:Omit<RenderOptions,'mode'|'timeout'|'deadline'|'signal'>={}):string {
-  return RenderSession.execute(component,options,stringTier(),session=>{
+  return RenderSession.execute(component,options,stringTier(true),session=>{
     if(session.initialDelivery&&session.initialDelivery.html===undefined)throw new Error('auwla: request-only HTML requires asynchronous rendering');
     return serializeString(session,session.mount());
   });

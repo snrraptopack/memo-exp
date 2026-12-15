@@ -295,18 +295,26 @@ export class ViewRegion implements ValueSlot {
     let operations: RowOperations<ViewRegion> | null = null;
     const length = readListLength(items);
     if (writing !== this.revision) return;
-    const printed: CapturedRender[] = [];
-    const values: unknown[] = [];
+    const sized = length > 0 && length <= 4096;
+    const printed: CapturedRender[] = sized ? new Array<CapturedRender>(length) : [];
+    const values: unknown[] = sized ? new Array<unknown>(length) : [];
+    let printedCount = 0;
     let indices: number[] | null = null;
     let rows: ViewRegion[] | null = null;
     let lastProgram: RenderProgram | null = null;
     let lastCheck: readonly number[] | undefined;
+    let lastCheckLen = 0;
     for (let index = 0; index < length; index++) {
       const present = index in items;
       if (writing !== this.revision) return;
       if (!present) {
         // A hole: the rows after it take their identity from their index in the list.
-        if (rows === null) indices ??= values.map((_, at) => at);
+        if (rows === null) {
+          if (indices === null) {
+            indices = new Array<number>(printedCount);
+            for (let at = 0; at < printedCount; at++) indices[at] = at;
+          }
+        }
         continue;
       }
       const value = items[index];
@@ -320,11 +328,12 @@ export class ViewRegion implements ValueSlot {
             if (program !== lastProgram) {
               lastProgram = program;
               lastCheck = program.print?.values;
+              lastCheckLen = lastCheck === undefined ? 0 : lastCheck.length;
             }
             if (lastCheck !== undefined) {
               const rowValues = captured.values;
               let printable = true;
-              for (let i = 0; i < lastCheck.length; i++) {
+              for (let i = 0; i < lastCheckLen; i++) {
                 const entry = rowValues[lastCheck[i]!];
                 if (entry !== null && (typeof entry === 'object' || typeof entry === 'function')) {
                   printable = false;
@@ -332,14 +341,21 @@ export class ViewRegion implements ValueSlot {
                 }
               }
               if (printable) {
-                printed.push(captured);
-                values.push(value);
+                if (sized) {
+                  printed[printedCount] = captured;
+                  values[printedCount] = value;
+                } else {
+                  printed.push(captured);
+                  values.push(value);
+                }
+                printedCount++;
                 indices?.push(index);
                 continue;
               }
             }
           }
         }
+        if (sized) values.length = printedCount;
         rows = this.rowsFor(values, indices);
       }
       operations ??= this.operations();
@@ -350,11 +366,15 @@ export class ViewRegion implements ValueSlot {
     }
 
     if (rows === null) {
+      if (sized && printedCount !== length) {
+        printed.length = printedCount;
+        values.length = printedCount;
+      }
       // What each row's write would leave: its number taken, and a clone's mark on the HTML.
       const scope = this.scope;
-      if (scope !== undefined && printed.length > 0) scope.creations.cloned = true;
+      if (scope !== undefined && printedCount > 0) scope.creations.cloned = true;
       this.printedFirst = this.rowsMade;
-      this.rowsMade += printed.length;
+      this.rowsMade += printedCount;
       this.printedRows = printed;
       this.printedValues = values;
       this.printedIndices = indices;

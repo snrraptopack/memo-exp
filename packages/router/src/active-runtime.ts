@@ -28,7 +28,11 @@ import type {
   RouteState,
 } from './types';
 
-const asyncLocalStorage = createStorage<RouteRuntime>('router');
+export interface LazyRouteRuntime {
+  get(): RouteRuntime;
+}
+
+const asyncLocalStorage = createStorage<RouteRuntime | LazyRouteRuntime>('router');
 
 /**
  * `reloadData()` from `@auwla/data`, as after signing in as someone else: the page shown prepares
@@ -46,7 +50,9 @@ let manifestResolver: RouteResolver | null = null;
 const manifestApplied = new WeakSet<RouteRuntime>();
 
 export function getActiveRouteRuntime(): RouteRuntime {
-  return asyncLocalStorage.getStore() ?? activeOverride ?? defaultRouteRuntime;
+  const slot = asyncLocalStorage.getStore();
+  if (slot !== undefined) return 'get' in slot ? slot.get() : slot;
+  return activeOverride ?? defaultRouteRuntime;
 }
 
 /**
@@ -106,9 +112,18 @@ export function applicationBasePrefix(): string {
   return applicationBasePath ?? '';
 }
 
+export function activateRouteRuntime(runtime: RouteRuntime): RouteRuntime {
+  replayManifest(runtime);
+  return runtime;
+}
+
 export function runWithRouteRuntime<T>(runtime: RouteRuntime, fn: () => T): T {
   replayManifest(runtime);
   return asyncLocalStorage.run(runtime, fn);
+}
+
+export function runWithLazyRouteRuntime<T>(lazy: LazyRouteRuntime, fn: () => T): T {
+  return asyncLocalStorage.run(lazy, fn);
 }
 
 /**

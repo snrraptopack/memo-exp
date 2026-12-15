@@ -80,7 +80,7 @@ describe('a server view', () => {
     // The writer (`emitPrintedWriter`): the same setters on a fresh record, the text site's raw value
     // to the server's `text`, and one expression of the constant HTML between the cuts.
     expect(code).toMatch(/const (_record\d+) = _element\d*\(0\);\s+_MD\.setClassAttribute\(\1, _value\d+\);/);
-    expect(code).toMatch(/return _record\d+\.openTag\(_markers\d*\) \+ (_statics\d*)\[1\] \+ _text\d*\(_values\d+\[3\]\) \+ \1\[2\];/);
+    expect(code).toMatch(/return `\$\{_record\d+\.openTag\(_markers\d*\)\}\$\{(_statics\d*)\[1\]\}\$\{_text\d*\(_values\d+\[3\]\)\}\$\{\1\[2\]\}`;/);
     // The browser's build has no such field.
     expect(compile(`export function App({ label }) { const item = <li>{label}</li>; return <ul>{item}</ul>; }`)).not.toContain('print:');
   });
@@ -128,7 +128,7 @@ describe('a server view', () => {
     `);
     expect(rowCode).not.toContain('watchShown');
     expect(rowCode).toMatch(/write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*, (_classTag\d*)\)/);
-    expect(rowCode).toMatch(/return _classTag\d*\(0, _values\d+\[1\], 1\) \+ _text\d*\(_values\d+\[2\]\) \+ _statics\d*\[2\];/);
+    expect(rowCode).toMatch(/return `\$\{_classTag\d*\(0, _values\d+\[1\], 1\)\}\$\{_text\d*\(_values\d+\[2\]\)\}\$\{_statics\d*\[2\]\}`;/);
     expect(rowCode).not.toMatch(/write\([^)]*\)\s*\{[^}]*setClassAttribute/);
 
     // Static attributes, multiple dynamic attributes, or <form> keep element records.

@@ -880,7 +880,17 @@ function emitPrintedWriter(
       parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`, `${statics}[${at + 1}]`);
     }
   });
-  body.push(b.ReturnStatement({ argument: buildExpression(parts.join(' + ')) }) as Statement);
+  const expressions = parts.map((part) => buildExpression(part));
+  const argument = expressions.length === 1
+    ? expressions[0]!
+    : b.TemplateLiteral({
+      quasis: Array.from({ length: expressions.length + 1 }, (_, index) => b.TemplateElement({
+        value: { raw: '', cooked: '' },
+        tail: index === expressions.length,
+      })),
+      expressions,
+    });
+  body.push(b.ReturnStatement({ argument }) as Statement);
   return {
     cuts: cuts.map((cut) => cut.k),
     params: [values, statics, text, element, markers],
