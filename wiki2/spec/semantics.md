@@ -1,6 +1,6 @@
 # Core semantics
 
-0.1-draft, revision 7. The compiler's existing rules remain authoritative for
+0.1-draft, revision 12. The compiler's existing rules remain authoritative for
 host execution, reactivity, readiness, ownership and delivery.
 
 ## Expression children (S-EXPR)
@@ -118,6 +118,15 @@ When the body is exactly one element or fragment, that markup is the row. Its
 with several children produces one fragment row per iteration, as
 `Array.from(visible, (task) => <>...</>)` would. Prefer one keyed element per
 iteration when rows can move.
+
+When the only displayed child is an `if`, the callback returns the conditional
+expression directly. Apply the same row rule recursively to the selected branch,
+including `else if`. A missing branch returns `null`. For example,
+`if (x.a) { <A key={x.id} /> } else { <B key={x.id} /> }` returns
+`(x.a) ? <A key={x.id} /> : <B key={x.id} />`. Evaluate only the selected
+branch, with attributes in source order. Its own declarations still run inside
+the S-DECLARE arrow. An explicit fragment or several siblings remain one
+fragment row. Never lift a key from inside such a group.
 
 Scope: each iteration has its own binding, so closures created in the body
 capture that iteration's value, as with `for (const ...)` in host code. `this`,

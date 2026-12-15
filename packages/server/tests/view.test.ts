@@ -368,6 +368,29 @@ describe('server views', () => {
       + '<!--aw:value--><!--[1r1v:0--><li>[object Object]</li><!--aw:value--><!--[1r2v:0--><li>c</li></ul>');
   });
 
+  it('stops a server list read when a presence check replaces its contents', () => {
+    for (const initial of [true, false]) {
+      const html = render(false, () => {
+        const made = view([['ul', 0, '']]);
+        const owner = { id: 'list', entity: undefined, batch: null };
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        if (!initial) list.write(['previous']);
+        list.write(new Proxy(['outer'], {
+          has(target, key) {
+            if (key === '0') list.write(['inner']);
+            return Reflect.has(target, key);
+          },
+          get(target, key) {
+            if (key === '0') throw new Error('superseded read');
+            return Reflect.get(target, key);
+          },
+        }));
+        return made as unknown as ServerNode;
+      });
+      expect(html).toBe('<ul>inner</ul>');
+    }
+  });
+
   it('keep a first list of printed rows as its values, and make its rows as that write would have', () => {
     // A first write matches nothing, so a list whose rows all print keeps its items and makes no
     // region for each (`ViewRegion.printedRows`). A later write makes those rows first: their
@@ -574,6 +597,28 @@ describe('server views', () => {
 
     expect(run(false)).toBe('<ul><li>e</li><li>a</li></ul><i>after</i>');
     expect(run(true)).toBe('<!--[0.0--><ul><!--[1r0:0--><li>e</li><!--[1r1:0--><li>a</li></ul><!--[0.1--><i>after</i>');
+  });
+
+  it('disposes a compiled server row when its key changes from a number to the same string', () => {
+    const disposed: unknown[] = [];
+    const html = render(false, () => {
+      const made = view([['ul', 0, '']]);
+      const owner = { id: 'keys', entity: undefined, batch: null };
+      const list = viewRowList(made, 1, owner, item => item, item => {
+        const row = view([['li', 0, '']]);
+        row.t(1, typeof item);
+        return {
+          node: row as unknown as ChildNode,
+          update() {},
+          dispose() { disposed.push(item); },
+        };
+      }, null);
+      list.map([1, 2]);
+      list.map([2, '1']);
+      return made as unknown as ServerNode;
+    });
+    expect(disposed).toEqual([1]);
+    expect(html).toBe('<ul><li>number</li><li>string</li></ul>');
   });
 
   // A route region (`viewRouteSlot`) writes the router's match as the browser's route slot does: a

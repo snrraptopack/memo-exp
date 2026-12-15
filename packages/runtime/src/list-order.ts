@@ -1,6 +1,5 @@
 /**
- * The rows a reorder keeps in place (`row-list.ts`). Moved out of the old compiler's list
- * region (`list.ts`, deleted 2026-11-18), the only other user.
+ * The rows a reorder keeps in place, for both element rows and value ranges.
  *
  * Longest increasing subsequence over `seq` (values; -1 = new item, skipped).
  * Returns the POSITIONS in seq that form one LIS — those rows stay put.
@@ -12,6 +11,40 @@
 const lisInLis: boolean[] = [];
 const lisTails: number[] = [];
 const lisPrev: number[] = [];
+
+/** Place runs of new and displaced rows. The adapter owns the nodes within a row. */
+export function placeRows<Row extends { position: number }>(
+  rows: readonly Row[], ordered: boolean, anchor: Node,
+  first: (row: Row) => Node | null,
+  insert: (rows: readonly Row[], start: number, end: number, before: Node) => void,
+): void {
+  // A DOM insertion can synchronously run a custom element that reorders
+  // another list. Keep the decisions here independent of the pooled scratch.
+  const kept = ordered ? null : lisPositions(rows.map(row => row.position), 0, rows.length).slice();
+  const stays = (i: number) => rows[i]!.position >= 0 && (kept === null || kept[i] === true);
+  let before = anchor;
+  let i = rows.length - 1;
+  while (i >= 0) {
+    if (stays(i)) {
+      before = first(rows[i]!) ?? before;
+      i--;
+      continue;
+    }
+    let start = i;
+    while (start > 0 && !stays(start - 1)) start--;
+    insert(rows, start, i, before);
+    // A new component can wait for the forward write pass to mount.
+    // The preceding run targets the first node already in the DOM.
+    for (let at = start; at <= i; at++) {
+      const node = first(rows[at]!);
+      if (node !== null) {
+        before = node;
+        break;
+      }
+    }
+    i = start - 1;
+  }
+}
 
 export function lisPositions(seq: number[], start: number, end: number): boolean[] {
   const n = seq.length;

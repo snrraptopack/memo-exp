@@ -27,6 +27,15 @@ export function removeNode(parent: Node, node: Node): void {
   if (node.parentNode === parent) parent.removeChild(node);
 }
 
+/** Cleanup may have moved the row or its anchor. Read their current
+ * parents once, after disposal, including when disposal enabled leave. */
+export function removeOwnedNode(anchor: Node, node: Node): void {
+  const parent = anchor.parentNode;
+  if (parent === null || node.parentNode !== parent) return;
+  if (active === null) parent.removeChild(node);
+  else active.removeNode(parent, node);
+}
+
 export function disposeBeforeRemoving(nodes: readonly Node[], dispose: (() => void) | undefined, remove?: () => void): void {
   if (active !== null) {
     active.disposeBeforeRemoving(nodes, dispose, remove);

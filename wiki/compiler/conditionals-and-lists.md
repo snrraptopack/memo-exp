@@ -20,8 +20,9 @@ place.
 | `core/emit/sites.ts` | Composes branch templates/sites, guards selector reads separately, updates the active branch and disposes retired collectors/regions |
 | `core/emit/render-value.ts` | Hoists a compiled binding program for stored JSX and captures its inputs at the authored expression |
 | `packages/runtime/src/render-value.ts` | Mounts captured programs independently per consumer, updates matching programs in place and disposes replaced ranges |
-| `packages/runtime/src/list-values.ts` | General first-unused row matching and native array-child traversal: holes, inherited indices and one read per present child |
-| `packages/runtime/src/list-index.ts` | Retains private row identities between updates, with first-unused matching, exact teardown order and exception/reentry recovery |
+| `packages/runtime/src/list-values.ts` | Native array-child traversal: holes, inherited indices and one read per present child |
+| `packages/runtime/src/list-index.ts` | Shared key conversion, first occurrence matching, removal order and the value-slot adapter |
+| `packages/runtime/src/list-order.ts` | Shared placement of inserted and displaced runs using old positions and the longest increasing subsequence |
 | `optimize/retained-list-index.ts` | Chooses indexed child-value slots on a fresh plan; native calls and observation stay unchanged |
 | `optimize/mapping-calls.ts` | Recognizes the row-producing call shapes, `items.map(row)` and the intrinsic `Array.from(items, row)` (`optimize.md`, "Row lists") |
 | `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element, after any plain `const` names (`optimize.md`, "Row lists") |
@@ -148,6 +149,8 @@ scope, and a folded tail that never updated.
   runtime checks and the sparse/overridden-method comparisons retain the expected
   behavior for both compiler strategies.
 - **The general rule:** any child expression whose value is an array is a list.
+  [JSX+ conditional loops](../../wiki2/spec/semantics.md) pass the selected row
+  directly so its key participates in the same matching as a TSX ternary.
   When what it reads changes, it is evaluated again and its rows are reconciled: by
   `key` when rows have one, otherwise by position. That covers:
   - `items.map(…)`, including callbacks that use the third argument `(item, i, all)`;
@@ -157,12 +160,66 @@ scope, and a folded tail that never updated.
 
   The old compiler rejected all four. Built 2026-10-24 (`759c689`) in the value
   slot (`runtime/src/render-value.ts`): an array is a list of rows, each a child
-  slot whose range runs from an opening comment to its text anchor. A row
+  slot whose range runs from an opening comment to its text anchor, or a
+  [component with stable boundaries](components.md#keys). A single element is
+  its own boundary. A conditional that is the only root owns two anchors.
+  Only those two nodes are stable. Move the live contents between them,
+  including any remaining exit animation. Let the conditional dispose its
+  current branch and anchors. Other fragments keep the general range.
+  Direct rows mount in source order after matching and placement. When
+  retained rows are ordered and every insertion is a deferred component,
+  the placement pass has no nodes to move. Check only the newly created
+  entries. A new ordinary slot still needs its anchor placed, and a reorder
+  still goes through the shared placement algorithm. A run of
+  unmounted rows inserts before the next mounted sibling. A failed mount can
+  retry there. Changing to an unbounded value creates a slot at that
+  position. Numbered server and adoption builds keep their ranges. A row
   matches by its element's `key` (captured with the stored JSX), or by position
   without one, as the reference matches children. A matched row is written
   again: the same program updates in place, and another program or a new key
-  mounts anew. Unmatched rows are removed, and ranges move into order from the
-  end. Nested arrays are nested lists. Markup a conditional cannot template (a
+  mounts anew. Both representations use `ListPass`. Browser lists use
+  `placeRows`, while server views print committed rows in order. A server
+  list can keep its first printable rows as values and defer matching until
+  its next write. Matched rows
+  in increasing order stay attached. Before building an identity map the
+  matcher looks across a single gap, leaving skipped rows available for
+  later moves. Only distinct first occurrences count as kept. Keeping every
+  previous row proves the removal pass has no work. Otherwise a second
+  removal scan is needed only if the first scan encountered duplicates.
+  The matcher checks the numeric upper bound before probing neighboring
+  rows. Neighbor probes stay within the dense internal row list, so an
+  inherited getter at a negative or past-the-end index cannot run. Authored
+  arrays still include inherited elements within their length.
+  An actual permutation keeps one longest
+  increasing subsequence. Value slots insert detached anchors at the final position
+  and move existing live ranges. A failed getter leaves no extra anchor. A nested
+  write supersedes the interrupted list read. A proxy's `has` trap can do
+  this before the item getter runs, so both representations check for a newer
+  write between those operations. Nested arrays are nested lists.
+  Stored JSX has a private field installed on a plain object
+  (`runtime/src/render-capture.ts`). Its prototype and own keys stay those
+  of `{}`. A brand check has no observable property reads, even on a proxy.
+  Spreading the value, wrapping it or using it as a prototype does not copy
+  its identity. This avoids a weak map insertion per evaluation while still
+  evaluating conditional decisions and keys in source order. All slots own
+  their own DOM. Row cache verification uses the same hidden record, is
+  consumed once and expires on mutation, even for frozen JSX. Arbitrary
+  callback results still use a weak map. See the `render-value` and
+  `list-map` runtime tests.
+
+  When a compiled list shares a parent with an earlier child or text
+  anchor, first check whether the list owns the first child. An unrelated
+  sibling rules out bulk removal without reading a live `childNodes` list.
+  Disposal order can differ from DOM order for duplicates. Keep the full
+  ownership check for eligible parents. For individual removals, dispose
+  each row before detaching it even when a later cleanup can throw. Check
+  the node's parent against the current anchor and honor a transition
+  installed during cleanup. See the `row-list` and `leave` runtime tests.
+
+  A text site reserves its creation number on the first write, including
+  a primitive. Only an actual numbered scope needs a weak map entry. The
+  browser's ordinary creation path can leave the map empty.
+  Markup a conditional cannot template (a
   call or a list) is a value branch. A component used for its value
   (`items.map(Row)`) fails with Phase 6 until components return markup.
 - **A value branch is one runtime function** (`valueBranch(document, id, batch, entity,
@@ -229,6 +286,14 @@ server either.
   has left. Each waiting removal runs once; one that throws does not stop the others, and the
   errors are thrown together, the cleanup's own first. Roots are looked up in a map, made only
   when a nested region asks; rows with nothing to dispose clear without one.
+- Until a transition has been installed, the bridge has no use for a list
+  or branch snapshot. Skip the pre-disposal walk. When retiring an entire
+  value list, check again after cleanup. If the opening marker is still first
+  in the parent element, the end marker is last, and no transition is active,
+  the live range can clear in one `replaceChildren` retaining the end marker.
+  A surviving sibling or a leave transition keeps the normal removal loop.
+  An individually removed component still disposes if a previous cleanup
+  moved its element to another parent. It leaves the element there.
 - A string is classes added on removal; the element waits for the animations started after they
   were added (`getAnimations({ subtree: true })` before and after), leaving out endless ones. A
   function's promise is waited for. Either way the element is `inert`, and `LEAVE_LIMIT` (5 s) ends

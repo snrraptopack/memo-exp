@@ -50,6 +50,8 @@ export interface SitesContext {
    * reads the row's parameters, which the update assigns.
    */
   rows?: boolean;
+  /** Listener bindings proven stable by the leaf component row proof. */
+  localListeners?: ReadonlySet<Node>;
   /** Leaf component rows compiled at module level (`row-list.ts`). */
   rowComponents?: RowComponents;
   /**
@@ -263,7 +265,11 @@ export function emitSites(
     const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
     const computation = needsCollector ? names.fresh('_siteComputation') : null;
     if (computation !== null) {
-      mount.push(statement('const $$computation = $$runtime.createComputation($$batch.mark, $$entity);', {
+      // Lists can retain reads across runs and hand the collector to refresh.
+      const create = rowList === null
+        ? 'const $$computation = $$runtime.createSiteComputation($$batch, $$entity);'
+        : 'const $$computation = $$runtime.createComputation($$batch.mark, $$entity);';
+      mount.push(statement(create, {
         computation, runtime, batch: batch!, entity,
       }));
       mount.push(statement('$$computation.begin();', { computation }));
@@ -305,9 +311,10 @@ export function emitSites(
       }));
       continue;
     }
-    if (site.kind === 'event' && used && !updates) {
-      // Installed once: nothing needs the value or its listener again.
-      mount.push(statement('$$runtime.setListener($$node, $$event, void 0, $$expression, $$batch);', {
+    if (site.kind === 'event' && used && (!updates || context.localListeners?.has(site.expression))) {
+      // The listener stays installed. A row-local function closes over
+      // live prop bindings, even when other sites replay on every update.
+      mount.push(statement('$$runtime.setFixedListener($$node, $$event, $$expression, $$batch);', {
         runtime, node, event: stringLiteral(site.event), expression, batch: eventBatch,
       }));
       continue;

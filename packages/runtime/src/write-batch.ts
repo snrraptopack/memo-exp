@@ -213,16 +213,26 @@ export interface WriteBatch {
 /** State lives on the batch; helper methods are shared rather than per-row closures. */
 class LocalWriteBatch implements WriteBatch {
   readonly runtime = getActiveApplicationRuntime();
+  // Remember the creating application's index. A callback may first mark
+  // this batch while another application is active.
+  private registerOnWrite: WeakMap<Entity, LocalWriteBatch> | null = batchIndex();
   private active = false;
   private mounting = false;
   private dirty = false;
   private depth = 0;
 
-  constructor(private readonly entity: Entity) {
-    // Computations hold `mark` as their notifier. The other methods are always
-    // called on the batch, and a component row should not pay for their closures.
-    this.mark = this.mark.bind(this);
-    batchIndex().set(entity, this);
+  private boundMark?: () => void;
+
+  constructor(private readonly entity: Entity) {}
+
+  // An ordinary prop read can finish without a subscription. Bind only
+  // when a subscriber or a writer first needs the stable callback.
+  get mark(): () => void {
+    return this.boundMark ??= this.markWrite.bind(this);
+  }
+
+  set mark(callback: () => void) {
+    this.boundMark = callback;
   }
 
   beginMount(): void {
@@ -233,15 +243,14 @@ class LocalWriteBatch implements WriteBatch {
     this.active = true;
     this.mounting = false;
     if (this.dirty) {
-      pendingBoundaries.add(this);
-      this.queueRecovery();
+      this.queueBoundary();
       if (listenerDepth === 0) {
         this.flush();
       }
     }
   }
 
-  mark(): void {
+  private markWrite(): void {
     advanceWriteEpoch();
     if (!this.active) {
       // Setup seeds native values. Initial rendering remembers invalidations
@@ -260,6 +269,16 @@ class LocalWriteBatch implements WriteBatch {
     if (commit !== undefined && commit.rendering !== null && commit.rendering !== this.entity.id && this.depth === 0) {
       commitBatches([this], true);
       return;
+    }
+    this.queueBoundary();
+  }
+
+  private queueBoundary(): void {
+    // The render hook only needs to find a batch that could have a pending
+    // write. A batch consumed synchronously in commitBatches is already clean.
+    if (this.registerOnWrite !== null) {
+      this.registerOnWrite.set(this.entity, this);
+      this.registerOnWrite = null;
     }
     pendingBoundaries.add(this);
     this.queueRecovery();

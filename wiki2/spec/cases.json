@@ -1,6 +1,6 @@
 {
   "specVersion": "0.1-draft",
-  "revision": 11,
+  "revision": 12,
   "cases": [
     {
       "id": "PARSE-011",
@@ -209,6 +209,14 @@
       "source": "export function App() { let picked = 0; const ids = new Set([1, 2, 1]); return <main>for (const id of ids) { <button key={id} data-id={id} onClick={() => picked = id}>id</button> }\"picked:\"; picked</main>; }",
       "jsxEquivalent": "export function App() { let picked = 0; const ids = new Set([1, 2, 1]); return <main>{Array.from(ids, (id) => <button key={id} data-id={id} onClick={() => picked = id}>{id}</button>)}picked:{picked}</main>; }",
       "expected": { "clicks": ["button[data-id=\"2\"]"], "text": ["12picked:0", "12picked:2"] }
+    },
+    {
+      "id": "FOR-003",
+      "level": "behavior",
+      "rules": ["S-FOR", "S-LIST"],
+      "source": "export function App() { const items = [1, 2]; return <main><button onClick={() => items.reverse()}/><ul>for (const id of items) { if (id === 1) { <li key={id} data-id={id}>id</li> } else { <li key={id} data-id={id}>id</li> } }</ul></main>; }",
+      "jsxEquivalent": "export function App() { const items = [1, 2]; return <main><button onClick={() => items.reverse()}/><ul>{Array.from(items, id => id === 1 ? <li key={id} data-id={id}>{id}</li> : <li key={id} data-id={id}>{id}</li>)}</ul></main>; }",
+      "expected": { "clicks": ["button"], "text": ["12", "21"], "preserveNodes": { "selector": "li", "keyAttribute": "data-id" } }
     },
     {
       "id": "PARSE-016",

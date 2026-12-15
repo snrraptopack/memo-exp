@@ -32,6 +32,45 @@ it('keeps the snapshot for a callee it cannot vouch for', () => {
   expect(observed('const tools = { bump(row) { row.n++; } };', 'tools.bump(rows[0]);')).toBe(true);
 });
 
+const model = 'class Store { state = null; set(next) { this.state = next; } } export const store = new Store();';
+const update = "import { store } from './store'; export function update(state) { store.set(state); }";
+
+it('keeps the receiver barrier without snapshotting a closed store and its input', () => {
+  const out = compileModules({
+    './main.ts': update,
+    './store.ts': model,
+    './View.tsx': "import { store as data } from './store'; export function View() { const s = data.state; return <p>{s}</p>; }",
+  }, { entries: ['./main.ts', './View.tsx'] });
+  expect(out['./main.ts']).not.toContain('observeMutation(');
+  expect(out['./store.ts']).toContain('ownedTarget(this, "state", _mutated_store, true)');
+});
+
+it('keeps observation when the instance, method, or constructor can escape', () => {
+  const observed = (source: string, extra = '', open = false) => {
+    const out = compileModules({
+      './main.ts': update,
+      './store.ts': source,
+      './other.ts': "import { store as other } from './store'; " + extra,
+    }, open ? {} : { entries: ['./main.ts', './other.ts'] });
+    return out['./main.ts']!.includes('observeMutation(');
+  };
+  expect(observed(model, '', true)).toBe(true);
+  for (const extra of [
+    'other.set = replacement;', 'expose(other);', 'other.state();', 'delete other.state;',
+    'other[method]();', 'Object.setPrototypeOf(other, replacement);', 'eval(code);',
+    "export * as publicStore from './store';",
+  ]) expect(observed(model, extra)).toBe(true);
+  for (const source of [
+    'export ' + model,
+    model + 'export { Store };',
+    model + 'Store.prototype.set = replacement;',
+    model.replace('state = null;', 'set state(next) { external(next); }'),
+    model.replace('state = null;', 'constructor() { return replacement; }'),
+    model.replace('this.state = next;', 'next.x++;'),
+    model.replace('class Store', 'class Store extends Base'),
+  ]) expect(observed(source)).toBe(true);
+});
+
 it('makes a plain call when every value the call is given is an alias', () => {
   const output = compileModules({
     './model.ts': `

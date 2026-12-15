@@ -6,8 +6,10 @@ import {
   setScheduler, type ApplicationRuntime,
 } from '../src/kernel';
 import { cleanup } from '../src/cleanup';
-import { componentSetup, componentValue, createComponentValue, defineComponent, type PropsCell } from '../src/components';
+import { componentSetup, componentValue, createComponentValue, createKeyedField, defineComponent, type PropsCell } from '../src/components';
 import { createRenderValue, createValueSlot, type RenderProgram } from '../src/render-value';
+import { RenderValue } from '../src/render-capture';
+import { mutationTarget } from '../src/mutation';
 import { mount, registerRootFactory, rootFactoryStore } from '../src/mount';
 
 const document = new Window().document as unknown as Document;
@@ -57,6 +59,101 @@ function compiledFixture() {
   }
   return { Card, received, mounts: () => mounts, disposed: () => disposed };
 }
+
+it('reuses a private field container per mount and never overwrites direct-call arguments', () => application(() => {
+  const cells: PropsCell[] = [];
+  let delivered = 0;
+  function Card(id: string, parent: string | null, props: PropsCell) {
+    cells.push(props);
+    registerEntity({ id, parent, render() {} });
+    props.receive = () => delivered++;
+    return document.createElement('b');
+  }
+  defineComponent(Card);
+  const field = (value: number) => createKeyedField(Card, undefined, 'value', value);
+  const left = output();
+  const initial = field(0);
+  const host = document.createElement('div');
+  const end = document.createTextNode('');
+  host.append(end);
+  const second = createValueSlot(end, { id: 'second', entity: undefined, batch: null });
+  left.slot.write(initial);
+  second.write(initial);
+  const cell = cells[0]!;
+  const props = cell.value;
+  const args = cell.arguments;
+  for (let i = 1; i <= 100; i++) left.slot.write(field(i));
+  expect(delivered).toBe(100);
+  expect(cell.value).toBe(props);
+  expect(cell.arguments).toBe(args);
+  expect(cell.value).toEqual({ value: 100 });
+  expect(cells[1]!.value).toEqual({ value: 0 });
+  const direct = { value: 101 };
+  left.slot.write(componentValue(Card)(direct, 7));
+  const directArgs = cell.arguments;
+  left.slot.write(field(101));
+  left.slot.write(field(102));
+  expect(directArgs).toEqual([direct, 7]);
+  expect(direct.value).toBe(101);
+  expect(cell.value).toEqual({ value: 102 });
+  expect(cells).toHaveLength(2);
+  left.slot.dispose();
+  second.dispose();
+}));
+
+it('skips unchanged field deliveries only across completed, edit-free reads', () => application(() => {
+  let deliveries = 0;
+  let fail = false;
+  const data = { label: 'before' };
+  function Card(id: string, parent: string | null, props: PropsCell) {
+    registerEntity({ id, parent, render() {} });
+    props.receive = () => {
+      deliveries++;
+      if (fail) throw Error('delivery failed');
+    };
+    return document.createElement('b');
+  }
+  defineComponent(Card);
+  const target = output();
+  const write = (input: unknown) => target.slot.write(createKeyedField(Card, 1, 'data', input));
+  write(data);
+  for (let i = 0; i < 100; i++) write(data);
+  expect(deliveries).toBe(0);
+  mutationTarget(data, 'label', () => {}).value = 'edited';
+  write(data);
+  expect(deliveries).toBe(1);
+  fail = true;
+  expect(() => write(0)).toThrow('delivery failed');
+  fail = false;
+  write(0);
+  write(-0);
+  write(NaN);
+  write(NaN);
+  expect(deliveries).toBe(5);
+  target.slot.dispose();
+}));
+
+it('shares compiled entry methods while keeping each mount independent', () => application(() => {
+  const fixture = compiledFixture();
+  defineComponent(fixture.Card);
+  const { entity } = output();
+  const value = createComponentValue(fixture.Card, { label: 'first' });
+  const { program, values } = RenderValue.read(value)!;
+  const owner = { id: entity.id, entity, batch: null };
+  const left = program.mount(values, owner);
+  const right = program.mount(values, owner);
+  expect(left.update).toBe(right.update);
+  expect(left.dispose).toBe(right.dispose);
+  left.update([{ label: 'left' }]);
+  expect(left.nodes[0]!.textContent).toBe('left');
+  expect(right.nodes[0]!.textContent).toBe('first');
+  left.dispose();
+  expect(fixture.disposed()).toBe(1);
+  right.update([{ label: 'right' }]);
+  expect(right.nodes[0]!.textContent).toBe('right');
+  right.dispose();
+  expect(fixture.disposed()).toBe(2);
+}));
 
 it('retains canonical adapters, names and the original root-factory snapshot', () => application(() => {
   const { Card } = compiledFixture();

@@ -15,6 +15,7 @@ import { rendersViews } from './view';
 import { serverViews } from './view-bridge';
 import { createContentHolder } from './content-holder';
 import { createComputation } from './computation';
+import { mutationTime } from './mutation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
@@ -123,6 +124,7 @@ export function createPropsCell(value: unknown, args: readonly unknown[] = [valu
 }
 
 const componentPrograms = new WeakMap<Function, RenderProgram>();
+const nativePrograms = new WeakSet<RenderProgram>();
 const compiledComponents = new WeakSet<Function>();
 const hostPrograms = new Map<string, RenderProgram>();
 /** Numbers discarded setup calls (`componentSetup`), which mount nothing and leave no id behind. */
@@ -211,9 +213,32 @@ function withoutControls(props: unknown): unknown {
  * `<Row a={1} />` where the compiler knows `Row` is a compiled component. It needs
  * none of what an unknown tag might: a host element's props, or a native renderer.
  */
-export function createCompiledValue(component: Function, props: unknown, key?: unknown, presentation?: unknown): object {
+export function createCompiledValue(
+  component: Function, props: unknown, key?: unknown, presentation?: unknown, bounded = false,
+): object {
   const identity = key === undefined ? asProps(props).key : key;
-  return createRenderValue(componentProgram(component as Component), [withoutControls(props), undefined, presentation], identity);
+  const program = componentProgram(component as Component);
+  return createRenderValue(program, [withoutControls(props), undefined, presentation],
+    identity, bounded && hooks === null && !nativePrograms.has(program));
+}
+
+/** A bounded compiled component with key first and no other controls.
+ * A fields-only receiver already compares each binding and checks in-place
+ * edits. It cannot observe the identity of the compiler's props literal. */
+export function createKeyedComponent(component: Function, key: unknown, props: unknown, fieldsOnly: boolean): object {
+  const program = componentProgram(component as Component);
+  const direct = hooks === null && !nativePrograms.has(program);
+  return createRenderValue(program, [props, undefined, undefined, direct && fieldsOnly], key, direct);
+}
+
+/** Capture a single named input by value. Its container belongs to each
+ * consuming mount, so evaluating an unchanged row needs no props literal. */
+export function createKeyedField(component: Function, key: unknown, name: string, value: unknown): object {
+  const program = componentProgram(component as Component);
+  if (hooks !== null || nativePrograms.has(program)) {
+    return createRenderValue(program, [{ [name]: value }, undefined, undefined, false], key);
+  }
+  return createRenderValue(program, [value, undefined, undefined, name], key, true);
 }
 
 /** A component call, or a string tag, as a value a slot can show. */
@@ -297,6 +322,60 @@ function nodesOf(output: unknown): Node[] {
   return [node];
 }
 
+// The fourth capture tells the receiver whether props identity is hidden.
+// A string also supplies the one field omitted from the captured input.
+function fieldMode(values: readonly unknown[]): boolean | string {
+  const mode = values.length > 3 ? values[3] : false;
+  return typeof mode === 'string' ? mode : mode === true;
+}
+
+/** A compiled mount needs its own cell and lifetime, but the render program
+ * always calls update and dispose on the entry that owns them. */
+class ComponentEntry implements RenderEntry {
+  constructor(
+    readonly nodes: Node[],
+    private readonly id: string,
+    private readonly cell: PropsCell,
+    private fieldsOnly: boolean | string,
+    private fieldTime: number,
+  ) {}
+
+  update(next: readonly unknown[]): void {
+    const nextFields = fieldMode(next);
+    if (typeof nextFields === 'string' && this.fieldsOnly === nextFields && hooks === null) {
+      // The generated receiver compares this own field with the last
+      // parent value. A possible edit still needs its normal checks.
+      const props = this.cell.value as Props;
+      const time = mutationTime();
+      if (time === this.fieldTime && sameValue(props[nextFields], next[0])) return;
+      // A failed receiver must be retried. Work during delivery may also
+      // advance the clock, so only remember the time from before the call.
+      this.fieldTime = -1;
+      props[nextFields] = next[0];
+      this.cell.set(props, this.cell.arguments);
+      this.fieldTime = time;
+      return;
+    }
+    this.fieldTime = -1;
+    const props = typeof nextFields === 'string' ? { [nextFields]: next[0] } : next[0];
+    const args = next[1] as readonly unknown[] | undefined;
+    // A JSX call builds a new props object each time. Keep the one the
+    // child holds while its fields are the same. Direct call arguments
+    // are authored values, compared by identity.
+    if (!(this.fieldsOnly && nextFields) && args === undefined && sameProps(this.cell.value, props)) {
+      this.fieldsOnly = false;
+      this.cell.set(this.cell.value);
+      return;
+    }
+    this.fieldsOnly = nextFields;
+    this.cell.set(props, args);
+  }
+
+  dispose(): void {
+    unregisterSubtree(this.id);
+  }
+}
+
 /** Only dynamic tags supply the native factory; adapters brand their function first. */
 function componentProgram(
   component: Component,
@@ -311,6 +390,7 @@ function componentProgram(
   // factory keeps one shared cache and avoids brand checks on cached calls.
   if (fallback && !compiledComponents.has(component)) {
     program = fallback(component);
+    nativePrograms.add(program);
     componentPrograms.set(component, program);
     return program;
   }
@@ -318,28 +398,15 @@ function componentProgram(
   program = {
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
       const id = childId(owner);
-      const cell = createPropsCell(values[0], values[1] as readonly unknown[] | undefined, values[2]);
+      const fieldsOnly = fieldMode(values);
+      const props = typeof fieldsOnly === 'string' ? { [fieldsOnly]: values[0] } : values[0];
+      const cell = createPropsCell(props, values[1] as readonly unknown[] | undefined, values[2]);
       const parent = owner.entity?.id ?? null;
+      const fieldTime = typeof fieldsOnly === 'string' ? mutationTime() : -1;
       const nodes = nodesOf(hooks === null
         ? component(id, parent, cell, owner.namespace)
         : hooks.mount(component, { id, parent, cell, namespace: owner.namespace }));
-      return {
-        nodes,
-        update(next) {
-          const args = next[1] as readonly unknown[] | undefined;
-          // A JSX call builds a new props object each time; keep the one the
-          // child holds while its fields are the same. A direct call's
-          // arguments are authored values, compared by identity.
-          if (args === undefined && sameProps(cell.value, next[0])) {
-            cell.set(cell.value);
-            return;
-          }
-          cell.set(next[0], args);
-        },
-        dispose() {
-          unregisterSubtree(id);
-        },
-      };
+      return new ComponentEntry(nodes, id, cell, fieldsOnly, fieldTime);
     },
   };
   componentPrograms.set(component, program);

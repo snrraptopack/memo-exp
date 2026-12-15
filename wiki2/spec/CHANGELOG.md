@@ -1,5 +1,12 @@
 # Spec revisions
 
+## 0.1-draft, revision 12 — 2026-12-13
+
+S-FOR and S-LIST make a sole conditional the row expression. A selected
+single element supplies its own key. A generated fragment used to hide that
+key from list matching. FOR-003 checks identity across a reversal. The grammar
+and authored syntax view are unchanged.
+
 ## 0.1-draft, revision 11 — 2026-11-27
 
 The user's direction (DX-55, FINALIZE D22): a value per row is declared in the row.

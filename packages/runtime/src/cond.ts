@@ -15,7 +15,9 @@
 
 import { getActiveEnvironment, type EntityId } from './kernel';
 import { buildInScope, reserveCreationScope } from './creation-scope';
-import { disposeBeforeRemoving, removeNode, removeUnlessEnclosed } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, removeNode, removeUnlessEnclosed } from './leave-bridge';
+
+const noRoots: readonly Node[] = Object.freeze([]);
 
 export interface CondEntry {
   /** Root nodes of the mounted branch (elements or fragment children). */
@@ -77,7 +79,7 @@ export function createCondRegion(
       remove();
       return;
     }
-    disposeBeforeRemoving(content(), () => retired.dispose!(), remove);
+    disposeBeforeRemoving(leaveInUse() ? content() : noRoots, () => retired.dispose!(), remove);
   }
 
   // A child region can insert nodes after this branch's initial node snapshot.

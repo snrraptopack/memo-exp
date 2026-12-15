@@ -1,5 +1,12 @@
 # Benchmarks
 
+## List correctness in a browser
+
+Run `bun run --cwd packages/runtime build` and `bun bench/ui-bench/check.ts`
+from the root. Set `PUPPETEER_EXECUTABLE_PATH` if Chromium is outside the
+listed locations. The check records DOM operations, focus, listener behavior
+and tree visits. It takes no timing samples. See [the results](../wiki6/status.md).
+
 ## On the benchmark VM: one command
 
 From the repository root, with Git, Node (>= 24.11), Bun and Chrome or

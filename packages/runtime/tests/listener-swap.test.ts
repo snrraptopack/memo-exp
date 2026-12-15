@@ -4,7 +4,7 @@
  */
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
-import { setListener } from '../src/setters';
+import { setFixedListener, setListener } from '../src/setters';
 
 const document = new Window().document as unknown as Document;
 
@@ -18,6 +18,24 @@ function countedButton() {
   button.removeEventListener = ((...args: Parameters<typeof remove>) => { calls.removed++; remove(...args); }) as typeof remove;
   return { button, calls };
 }
+
+it('runs a fixed listener in native order with the element as receiver, including after detach', () => {
+  const { button, calls } = countedButton();
+  const seen: string[] = [];
+  document.body.append(button);
+  setFixedListener(button, 'click', false, null);
+  setFixedListener(button, 'click', function (this: unknown, event: Event) {
+    expect(this).toBe(button);
+    expect(event.currentTarget).toBe(button);
+    seen.push('fixed');
+  }, null);
+  button.addEventListener('click', () => seen.push('native'));
+  button.click();
+  button.remove();
+  button.click();
+  expect(seen).toEqual(['fixed', 'native', 'fixed', 'native']);
+  expect(calls).toEqual({ added: 2, removed: 0 });
+});
 
 it('runs the latest handler without touching the native listener', () => {
   const { button, calls } = countedButton();

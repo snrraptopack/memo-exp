@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createRowList, type RowEntry } from '../src/row-list';
-import { reconcileList } from '../src/list-values';
+import { reconcileList } from './reference-list';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 
 const document = new Window().document as unknown as Document;
@@ -54,6 +54,43 @@ function routedHarness(keys: readonly unknown[]) {
     reset() { updated.length = 0; keyReads = 0; },
   };
 }
+
+it('routes consecutive keys directly, then handles gaps, moves and key type changes', () => {
+  const h = routedHarness([-4, -3, -2, -1]);
+  const set = Map.prototype.set;
+  let indexed = 0;
+  try {
+    Map.prototype.set = function (key, value) {
+      if (value && typeof value === 'object' && 'identity' in value && 'taken' in value) indexed++;
+      set.call(this, key, value);
+      return this;
+    };
+    for (const key of [0, '-3', -3, -1, Infinity]) {
+      h.select(key);
+      h.update();
+    }
+  } finally {
+    Map.prototype.set = set;
+  }
+  expect(indexed).toBe(0);
+  expect(h.updated).toEqual([-3, -3, -1, -1]);
+  h.map(h.items().filter(item => item.key !== -3));
+  h.reset();
+  h.select(-2);
+  h.update();
+  expect(h.updated).toEqual([-2]);
+  h.map([...h.items()].reverse());
+  h.reset();
+  h.select(-4);
+  h.update();
+  expect(h.updated).toEqual([-2, -4]);
+  h.map(h.items().map(item => ({ ...item, key: String(item.key) })));
+  h.reset();
+  h.select('-4');
+  h.update();
+  expect(h.updated).toEqual(['-4']);
+  h.list.dispose();
+});
 
 it('routes a 10k-row selection to its old and new key without scanning or moving rows', () => {
   const h = routedHarness(Array.from({ length: 10000 }, (_, index) => index + 1));
@@ -401,6 +438,35 @@ it('skips holes and keeps their indexes, as native map does', () => {
   expect(rows().map((row) => [row.item.label, row.index])).toEqual([['b', 1], ['d', 3]]);
 });
 
+it('preserves a preceding anchor, a row moved by cleanup and disposal order through a failure', () => {
+  const parent = document.createElement('tr');
+  const before = document.createTextNode('');
+  const anchor = document.createTextNode('');
+  parent.append(before, anchor);
+  const other = document.createElement('tr');
+  const log: string[] = [];
+  const list = createRowList(anchor, owner, null, item => {
+    const node = document.createElement('td');
+    node.textContent = String(item);
+    return {
+      node,
+      update() {},
+      dispose() {
+        log.push(parent.textContent!);
+        if (item === 'b') other.append(node);
+        if (item === 'c') throw Error('cleanup failed');
+      },
+    };
+  });
+  list.map(['a', 'b', 'c']);
+  expect(() => list.dispose()).toThrow('cleanup failed');
+  expect(log).toEqual(['abc', 'bc', 'c']);
+  expect(other.textContent).toBe('b');
+  expect([...parent.childNodes]).toEqual([before, anchor]);
+  list.dispose();
+  expect(log).toHaveLength(3);
+});
+
 it('moves rows to the new order and clears a list that is its whole parent at once', () => {
   const { parent, anchor, list, rows, log } = harness();
   const items = Array.from({ length: 6 }, (_, key) => ({ key, label: String(key) }));
@@ -416,6 +482,20 @@ it('moves rows to the new order and clears a list that is its whole parent at on
   expect(log).toEqual(['dispose 6', 'dispose 2', 'dispose 3', 'dispose 4', 'dispose 5', 'dispose 1']);
 });
 
+it('converts an object key once even when it misses both neighboring rows', () => {
+  const { list, rows } = harness();
+  let reads = 0;
+  const key = { toString() { return ++reads === 1 ? 'd' : 'a'; } };
+  const items = [...'abcd'].map(key => ({ key, label: key }));
+  list.map(items);
+  const last = rows()[3]!;
+  list.map([items[1]!, { key, label: 'new' }]);
+  expect(reads).toBe(1);
+  expect(rows()[1]!.id).not.toBe(last.id);
+  expect(rows()[1]!.item.label).toBe('new');
+  list.dispose();
+});
+
 it('recovers from a throwing key: new rows are disposed and the committed rows stay', () => {
   const { list, rows, log } = harness();
   const a = { key: 'a', label: 'a' };
@@ -428,6 +508,23 @@ it('recovers from a throwing key: new rows are disposed and the committed rows s
   // The row created for `b` by the failed pass, then `a`.
   expect(log).toEqual(['dispose 2', 'create 3', 'dispose 1']);
   expect(rows().map((row) => row.item.label)).toEqual(['c']);
+});
+
+it('stops before reading an index when a proxy presence check replaces the list', () => {
+  const { list, rows } = harness();
+  const outer = new Proxy(items('outer'), {
+    has(target, key) {
+      if (key === '0') list.map(items('inner'));
+      return Reflect.has(target, key);
+    },
+    get(target, key) {
+      if (key === '0') throw new Error('superseded read');
+      return Reflect.get(target, key);
+    },
+  });
+  list.map(outer);
+  expect(rows().map(row => row.item.label)).toEqual(['inner']);
+  list.dispose();
 });
 
 it('lets a reentrant pass replace the pass it interrupted', () => {
@@ -537,6 +634,66 @@ function countingList(usesIndex = false) {
 }
 
 const items = (...labels: string[]): Item[] => labels.map((label) => ({ key: label, label }));
+
+it('keeps absent keys positional when unedited items move without reading the index', () => {
+  for (const key of [null, undefined]) {
+    const { list, counts, reset } = countingList();
+    const row = { key, label: 'a' };
+    list.map([row]);
+    reset();
+    list.map([...items('first'), row], true);
+    expect(counts.created).toBe(2);
+    list.dispose();
+  }
+});
+
+it('converts an object key on every pass even if the item itself is unedited', () => {
+  const { list, counts } = countingList();
+  let conversions = 0;
+  const row = { key: { toString: () => String(++conversions) }, label: 'a' };
+  list.map([row]);
+  list.map([row], true);
+  expect(conversions).toBe(2);
+  expect(counts.created).toBe(2);
+  list.dispose();
+});
+
+it('sees a row edited while the key is being converted', () => {
+  const { list, text } = countingList();
+  let convert = false;
+  let edited = false;
+  const key = {
+    toString() {
+      if (convert) {
+        row.label = 'b';
+        edited = true;
+      }
+      return 'key';
+    },
+  };
+  const row = { label: 'a', key };
+  list.map([row]);
+  convert = true;
+  list.map([row], () => !edited);
+  expect(text()).toEqual(['b']);
+  list.dispose();
+});
+
+it('shows a change from positive to negative zero under a stable key', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const list = createRowList(anchor, owner, () => 'same', item => {
+    const node = document.createElement('li');
+    const update = (value: unknown) => { node.textContent = String(1 / Number(value)); };
+    update(item);
+    return { node, update, dispose() {} };
+  });
+  list.map([0]);
+  list.map([-0], true);
+  expect(parent.textContent).toBe('-Infinity');
+  list.dispose();
+});
 
 it('evaluates no row and no key when unedited rows keep their items in order', () => {
   const { list, counts, text, reset } = countingList();

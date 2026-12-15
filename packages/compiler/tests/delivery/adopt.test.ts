@@ -58,6 +58,22 @@ function serve(App: unknown, selectors: readonly string[]): { host: HTMLElement;
   return { host, before, html };
 }
 
+it('renders and adopts the same input inside a scroll policy and its route', async () => {
+  const { App } = await load('scroll-policy', `
+    import { ScrollRestoration } from '@auwla/router';
+    export function App() {
+      return <main><ScrollRestoration policy="top">
+        <section route="/"><input value="initial" /></section>
+      </ScrollRestoration></main>;
+    }
+  `);
+  expect(renderToString(serverOf(App))).toContain('<input');
+  const { host, before } = serve(App, ['section', 'input']);
+  expect(before[1]).toBeInstanceOf(HTMLInputElement);
+  expect(before[0]).toBe(host.querySelector('section')!);
+  expect(before[1]).toBe(host.querySelector('input')!);
+});
+
 it('holds back a server-rendered form until its submit handler is attached', async () => {
   const { App } = await load('submit-readiness', `
     import { $forms } from '@auwla/data';
@@ -331,6 +347,31 @@ it('takes the element of a tag chosen at run time, and what follows it', async (
   host.querySelector('button')!.click();
   expect(host.querySelector('section')!.className).toBe('n2');
   expect(host.querySelector('main')!.textContent).toBe('2in2+');
+});
+
+it('moves adopted component rows and delivers fresh props to their local listeners', async () => {
+  const { App } = await load('keyed-listener', `
+    function Cell({ text }) {
+      function select(event) { event.currentTarget.title = text; }
+      return <li onClick={select}>{text}</li>;
+    }
+    export function App() {
+      let items = [{ id: 1, text: 'first' }, { id: 2, text: 'second' }];
+      return <main>
+        <button onClick={() => items = [items[1], { id: 1, text: 'changed' }]}>Move</button>
+        <ul>{items.map(item => <Cell key={item.id} text={item.text} />)}</ul>
+      </main>;
+    }
+  `);
+  const { host, before } = serve(App, ['li:first-child', 'li:last-child']);
+  expect(before[0]?.textContent).toBe('first');
+  expect(before[1]?.textContent).toBe('second');
+  host.querySelector('button')!.click();
+  const rows = host.querySelectorAll('li');
+  expect(before[1]).toBe(rows[0]!);
+  expect(before[0]).toBe(rows[1]!);
+  rows[1]!.click();
+  expect(rows[1]!.title).toBe('changed');
 });
 
 it('takes the server nodes of a page with text, a branch, a component and rows, and stays live', async () => {

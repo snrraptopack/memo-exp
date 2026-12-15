@@ -1,7 +1,8 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, type Entity } from './kernel';
+import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
+import type { WriteBatch } from './write-batch';
 
 type Version = () => number;
 interface Dependency {
@@ -26,6 +27,8 @@ const keyedIndexes = new WeakMap<object, KeyedIndex>();
 
 /** A running computation. Maps and sets are created on first use: most sites track nothing. */
 interface Frame {
+  /** A saved scope can refer to this frame again after the current read. */
+  captured?: boolean;
   dependencies: Map<object, Dependency> | null;
   /** Bindings this run assigned as its own output (`noteOwnOutput`). */
   writes: Set<object> | null;
@@ -45,6 +48,7 @@ function noteReadAfterEdit(frame: Frame, key: object): void {
 
 interface ComputationStore {
   current: Frame | null;
+  spareSite?: Computation | undefined;
   notifying: Set<Computation> | null;
   queuedRecovery: boolean;
 }
@@ -84,10 +88,12 @@ function scheduleRecovery(state: ComputationStore): void {
 }
 
 onEntityDispose((id) => {
-  for (const computation of owned().get(id) ?? []) {
-    computation.dispose();
-  }
-  owned().delete(id);
+  const owners = peekExtensionStore<OwnedComputations>('aw:owned-computations');
+  if (owners === undefined) return;
+  const computations = owners.get(id);
+  if (computations === undefined) return;
+  for (const computation of computations) computation.dispose();
+  owners.delete(id);
 });
 
 /**
@@ -275,6 +281,7 @@ export function resetComputationScope(): void {
 export function captureComputationScope(): () => void {
   const state = store();
   const frame = state.current;
+  if (frame !== null) frame.captured = true;
   const notifying = state.notifying;
   return () => {
     state.current = frame;
@@ -297,6 +304,7 @@ recoveryHooks.captureComputations = captureComputationScope;
  * A computation runs as its own frame; it is never begun again while running.
  */
 class Computation implements Frame {
+  declare captured?: boolean;
   dependencies: Map<object, Dependency> | null = null;
   writes: Set<object> | null = null;
   edited: Set<object> | null = null;
@@ -311,11 +319,11 @@ class Computation implements Frame {
   private subscriptions: object[] | null = null;
   private keyedSubscriptions: { readonly index: KeyedIndex; readonly equals: unknown }[] | null = null;
   private owner: Set<Computation> | undefined;
-  private readonly owners: WeakRef<OwnedComputations> | undefined;
-  private readonly entityId: string | undefined;
+  private owners: WeakRef<OwnedComputations> | undefined;
+  private entityId: string | undefined;
 
   constructor(
-    readonly notify: (() => void) | undefined,
+    private notifier: (() => void) | undefined,
     entity: Entity | undefined,
     private readonly keepsOwnWrites = false,
   ) {
@@ -323,6 +331,46 @@ class Computation implements Frame {
     // empty collector. Prop-guarded row sites often discover no hidden reads.
     this.owners = entity === undefined ? undefined : ownershipReference();
     this.entityId = entity?.id;
+  }
+
+  get notify(): (() => void) | undefined {
+    return this.notifier;
+  }
+
+  static beginSite(frame: Computation | null): Computation {
+    if (frame === null || frame.notifier === undefined) {
+      // A borrowed frame still on the site at re-entry belongs to a failed
+      // read. Leave it alone, just as we leave an enclosing site's frame.
+      const state = store();
+      frame = state.spareSite ?? new Computation(undefined, undefined);
+      state.spareSite = undefined;
+      frame.enter(state);
+    } else {
+      frame.begin();
+    }
+    return frame;
+  }
+
+  private emptyFrame(): boolean {
+    return !this.captured && this.dependencies === null && this.writes === null && this.edited === null;
+  }
+
+  /** Only an uninterrupted, empty read may give its frame back. Promote
+   * before settlement, which can itself call application code or throw. */
+  endSite(batch: WriteBatch, id: string, owners: WeakRef<OwnedComputations>): Computation | null {
+    if (this.notifier === undefined) {
+      const state = store();
+      if (this.running && state.current === this && this.emptyFrame()) {
+        this.leave(state);
+        state.spareSite = this;
+        return null;
+      }
+      this.owners = owners;
+      this.entityId = id;
+      this.notifier = batch.mark;
+    }
+    this.end();
+    return this;
   }
 
   begin(reset = true): void {
@@ -333,7 +381,10 @@ class Computation implements Frame {
       this.readBeforeEdit = null;
       this.readAfterEdit = null;
     }
-    const state = store();
+    this.enter(store());
+  }
+
+  private enter(state: ComputationStore): void {
     this.previous = state.current;
     this.running = true;
     state.current = this;
@@ -369,12 +420,16 @@ class Computation implements Frame {
     }
   }
 
+  private leave(state: ComputationStore): void {
+    state.current = this.previous;
+    this.previous = null;
+    this.running = false;
+  }
+
   end(settle = true): void {
     if (this.running) {
-      store().current = this.previous;
-      this.running = false;
+      this.leave(store());
     }
-    this.previous = null;
     if (!settle) return;
     const dependencies = this.dependencies;
     if (dependencies !== null) {
@@ -434,6 +489,12 @@ class Computation implements Frame {
     readers.add(this);
     if (dependency.seen === 1) index.matched.add(this);
     (this.keyedSubscriptions ??= []).push({ index, equals });
+  }
+
+  /** A row can lend its finished collector to the next item only if no
+   * tracked read, write history or saved scope belongs to it. */
+  reusableForRow(): boolean {
+    return !this.running && this.notifier === undefined && this.emptyFrame();
   }
 
   changed(): boolean {
@@ -497,4 +558,34 @@ class Computation implements Frame {
  */
 export function createComputation(notify?: () => void, entity?: Entity, keepsOwnWrites = false) {
   return new Computation(notify, entity, keepsOwnWrites);
+}
+
+/** Ordinary DOM sites reset their reads every run. Keep the identity needed
+ * for future subscriptions, but borrow the tracking frame until a read
+ * actually needs storage across runs. Nested reads cannot borrow a live frame. */
+class SiteComputation {
+  private frame: Computation | null = null;
+  private readonly owners = ownershipReference();
+
+  constructor(private readonly batch: WriteBatch, private readonly id: string) {}
+
+  begin(): void {
+    this.frame = Computation.beginSite(this.frame);
+  }
+
+  end(): void {
+    this.frame = this.frame!.endSite(this.batch, this.id, this.owners);
+  }
+
+  changed(): boolean {
+    return this.frame?.changed() ?? false;
+  }
+
+  dispose(): void {
+    this.frame?.dispose();
+  }
+}
+
+export function createSiteComputation(batch: WriteBatch, entity: Entity) {
+  return new SiteComputation(batch, entity.id);
 }
