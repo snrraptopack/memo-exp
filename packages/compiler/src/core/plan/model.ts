@@ -9,6 +9,9 @@ import type { FunctionNode } from '../resolve/functions';
 import type { GlobalAccess } from '../resolve/globals';
 import type { BindingNode } from '../graph';
 
+/** Stable outer nodes, optionally a leading key and a receiver reading only named fields. */
+export type BoundedCallShape = 'bounded' | 'keyed' | 'fields';
+
 /** One node of a template, in post-order creation order. */
 export type TemplateNode =
   | {
@@ -140,6 +143,8 @@ export interface RowListPlan {
     | {
       readonly kind: 'component';
       readonly component: FunctionNode;
+      /** Exact event expressions that read an immutable listener declared by this leaf. */
+      readonly localListeners: ReadonlySet<Node>;
       /** The props after `key`, in authored order. */
       readonly props: readonly { readonly name: string; readonly value: Expression }[];
       /**
@@ -481,9 +486,12 @@ export interface ModulePlan {
   readonly sharedOwners: readonly SharedOwnerPlan[];
   readonly sharedReads: ReadonlyMap<BindingNode, SharedReadPlan>;
   readonly receiverTargets: readonly Node[];
+  readonly storeTargets?: ReadonlyMap<Node, BindingNode>;
   readonly values: readonly RenderValuePlan[];
   readonly calls: readonly Extract<Node, { type: 'JSXElement' }>[];
   readonly componentReferences: ReadonlySet<Node>;
+  /** Calls with one stable host root or the two anchors of one conditional. */
+  readonly boundedCalls?: ReadonlyMap<Node, BoundedCallShape>;
   /**
    * Optional (`optimize/keyed-comparisons.ts`): `x === e` / `x !== e` where `x`
    * is a shared binding of this module, read first, and `e` has no explicit

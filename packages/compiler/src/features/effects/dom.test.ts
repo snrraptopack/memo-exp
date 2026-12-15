@@ -4,6 +4,17 @@ import { parse } from 'yuku';
 import { findAll } from '../../core/syntax';
 import { compileModules } from '../../pipeline';
 
+it('registers the generated site disposer separately from authored cleanup', () => {
+  const output = compileModules({ './App.tsx': `
+    export function App({ data }) {
+      $cleanup(() => console.log('leave'));
+      return <li>{data.id}</li>;
+    }
+  ` })['./App.tsx']!;
+  expect(output).toMatch(/\bownedCleanup\(/);
+  expect(output).toMatch(/\bcleanupSites\(/);
+});
+
 it('emits valid JavaScript for effects, async cleanup and refs without exception wrappers', () => {
   const output = compileModules({ './App.tsx': `
     function install(callback) { $effect(callback); }

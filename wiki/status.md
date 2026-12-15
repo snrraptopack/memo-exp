@@ -5,6 +5,9 @@ Last updated: 2026-12-15.
 [Scroll policies](compiler/routes.md#scroll-policy-around-a-destination) now
 render through server views and preserve child identity during adoption.
 
+[List reconciliation](../wiki6/README.md) shares row matching across browser
+and server builds. The [progress page](../wiki6/status.md) tracks verification.
+
 The [app agent rules](../docs-next/best-practices.md#rules-for-your-agentsmd)
 lead with reading the relevant guide, using Auwla's APIs, organizing code by
 feature, and writing readable code. `docs-next/llms.txt` links to the rules.

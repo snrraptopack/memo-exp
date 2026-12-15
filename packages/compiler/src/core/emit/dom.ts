@@ -250,7 +250,8 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     const value = emitComponentCall(call, runtime, nested,
       plan.sourceFlow === undefined ? undefined : sourceFlow.policyOf(call),
       plan.sourceFlow === undefined ? undefined : data,
-      fn !== null && declaredWithFunction(module, tag), notes);
+      fn !== null && declaredWithFunction(module, tag), notes,
+      options.hot === true ? undefined : plan.boundedCalls?.get(call));
 
     replacements.set(call, sourceFlow.suspendValue(call, sourceFlow.elementValue(call, value)));
   }
@@ -547,11 +548,7 @@ function emitComponent(
     ...effects.declarations,
     statement(batch === null
       ? 'const $$setupFrame = $$scope.enter();'
-      : `const $$setupFrame = $$scope.enter(() => {
-        if ($$runtime.getEntity($$id) === $$entity) {
-          $$runtime.unregisterSubtree($$id);
-        }
-      });`, { setupFrame, scope, runtime, id, entity }),
+      : 'const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
     ...(sourceFlow ? [
       statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
       statement('const $$policy = $$props?.presentation;', {
@@ -603,7 +600,7 @@ function emitComponent(
     }`, { seen, version, runtime, key }));
   }
   if (sites.dispose.length > 0) {
-    const cleanup = statement('$$runtime.cleanup($$id, () => {});', { runtime, id });
+    const cleanup = statement('$$runtime.cleanupSites($$id, () => {});', { runtime, id });
     if (cleanup.type === 'ExpressionStatement' && cleanup.expression.type === 'CallExpression') {
       const callback = cleanup.expression.arguments[1]!;
       if (callback.type === 'ArrowFunctionExpression' && callback.body.type === 'BlockStatement') callback.body.body = [...sites.dispose];

@@ -23,6 +23,8 @@ import { containsJsx } from '../../core/plan/template';
 import { intrinsicTag } from '../../core/plan/jsx';
 import { ownFunctionOf } from '../../optimize/effects';
 import { holdsForeignValue } from './foreign-values';
+import { importedDefinition } from '../../core/resolve';
+import { closedStore } from './store-methods';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 
@@ -98,6 +100,13 @@ function declaredName(module: Module, fn: Node): Node | null {
  * - server-only modules, which are compiled as plain code and report nothing.
  */
 export function compiledCallee(graph: SemanticGraph, module: Module, call: Call): boolean {
+  const callee = call.callee;
+  if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.object) && is.Identifier(callee.property)) {
+    const receiver = module.referenceOf(callee.object)?.binding;
+    if (!receiver) return false;
+    const store = closedStore(graph, importedDefinition(receiver) ?? receiver);
+    return store !== null && store.methods.has(callee.property.name);
+  }
   const own = ownFunctionOf(module, call);
   if (own === null) return false;
 

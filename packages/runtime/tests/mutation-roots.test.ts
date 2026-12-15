@@ -8,7 +8,9 @@ import {
   unregisterSubtree,
   type ApplicationRuntime,
 } from '../src/kernel';
-import { checkMutationRoots, mutationTarget, observeMutation, watchMutationRoots } from '../src/mutation';
+import {
+  checkMutationRoots, mutationTarget, observeMutation, registerSharedMutationRoots, watchMutationRoots,
+} from '../src/mutation';
 
 const runtimes: ApplicationRuntime[] = [];
 
@@ -48,6 +50,28 @@ function indexPendingRoots(): void {
   // An unrelated observed store builds the pending index without notifying it.
   store({}, 'tick', 1);
 }
+
+it('notifies shared bindings without building a component index until a component watches', () => {
+  const runtime = createApplicationRuntime();
+  runtimes.push(runtime);
+  runWithApplicationRuntime(runtime, () => {
+    const shared = { value: 0 };
+    let sharedCalls = 0;
+    let componentCalls = 0;
+    const binding = {};
+    registerSharedMutationRoots(binding, [{ read: () => shared, notify: () => sharedCalls++ }]);
+    store(shared, 'value', 1);
+    expect(sharedCalls).toBe(1);
+    expect(runtime.state.extensions.has('aw:mutation-roots')).toBe(false);
+    const entity = owner('late', () => shared, () => componentCalls++);
+    store(shared, 'value', 2);
+    expect([sharedCalls, componentCalls]).toEqual([2, 1]);
+    unregisterSubtree(entity.id);
+    store(shared, 'value', 3);
+    expect([sharedCalls, componentCalls]).toEqual([3, 1]);
+    registerSharedMutationRoots(binding, []);
+  });
+});
 
 it('removes index memberships when repeatedly mounting and disposing the same data', () => {
   application(() => {

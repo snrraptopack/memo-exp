@@ -24,6 +24,32 @@ function create() {
   return runtime;
 }
 
+it('releases only unfinished component setups and spares a replacement with the same id', () => {
+  const runtime = create();
+  runWithApplicationRuntime(runtime, () => {
+    const current = { id: 'parent', parent: null, render() {} };
+    const failed = { id: 'child', parent: 'parent', render() {} };
+    const replacement = { id: 'child', parent: 'parent', render() {} };
+    registerEntity(current);
+    const scope = createBuildScope();
+    const setup = scope.enterSetup(current);
+    scope.leave(setup);
+    const restore = captureBuildScope();
+    scope.enter();
+    registerEntity(failed);
+    createBuildScope().enterSetup(failed);
+    unregisterSubtree(failed.id);
+    registerEntity(replacement);
+    restore();
+    expect(getEntity('parent')).toBe(current);
+    expect(getEntity('child')).toBe(replacement);
+    createBuildScope().enterSetup(replacement);
+    restore();
+    expect(getEntity('child')).toBeUndefined();
+    expect(getEntity('parent')).toBe(current);
+  });
+});
+
 it('disposes abandoned setup in its own application during queued recovery', () => {
   const first = create();
   const second = create();

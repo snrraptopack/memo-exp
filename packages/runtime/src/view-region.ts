@@ -11,21 +11,21 @@
  * Rows are kept in order, so nothing moves.
  *
  * The decisions are the browser's: what a value shows (`presentationOf`, `capturedRender`), when a
- * stored JSX value updates in place, row identity and matching (`rowIdentity`, `reconcileList`,
+ * stored JSX value updates in place, row identity and matching (`rowIdentity`,
  * `createRetainedListIndex`), and numbering (`buildInScope`, a row's scope by the order it was
  * made). What differs is only where the content goes, and that removing it removes nothing visible.
  */
 import { buildInScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
-import { readListLength, reconcileList, type RowOperations } from './list-values';
-import { createRetainedListIndex, type RetainedListIndex } from './list-index';
+import { readListLength, type RowOperations } from './list-values';
+import { createRetainedListIndex, type Identity, type RetainedListIndex } from './list-index';
+import type { CapturedRender } from './render-capture';
 import { takeVerified } from './list-map';
 import { isRenderablePage, mountPage } from './page-bridge';
 import {
   capturedRender,
   presentationOf,
   rowIdentity,
-  type CapturedRender,
   type RenderEntry,
   type RenderOwner,
   type RenderProgram,
@@ -72,7 +72,7 @@ export class ViewRegion implements ValueSlot {
   /** A list's rows, in order. */
   rows: ViewRegion[] | null = null;
   /** As a row: its identity among its list's rows (`rowIdentity`). */
-  identity = '';
+  identity: Identity = '';
 
   /**
    * A stateless program's row, kept as its values (`PrintedProgram`): the server's view fills a view
@@ -106,6 +106,8 @@ export class ViewRegion implements ValueSlot {
   private rowOperations: RowOperations<ViewRegion> | null = null;
   /** Rows made so far: each row is numbered under this region by the order it was made. */
   private rowsMade = 0;
+  // An authored getter can write this slot again while its list is being read.
+  private revision = 0;
   private disposed = false;
   private hasReadyValue = false;
   private lastReadyValue: unknown;
@@ -122,6 +124,7 @@ export class ViewRegion implements ValueSlot {
 
   write(value: unknown): void {
     if (this.disposed) return;
+    const writing = ++this.revision;
     const presentation = presentationOf(value);
     const next = presentation === undefined ? value
       : presentation.retain && this.hasReadyValue ? this.lastReadyValue
@@ -129,6 +132,7 @@ export class ViewRegion implements ValueSlot {
 
     this.show(next);
 
+    if (writing !== this.revision) return;
     if (presentation === undefined) {
       this.lastReadyValue = next;
       this.hasReadyValue = true;
@@ -169,6 +173,7 @@ export class ViewRegion implements ValueSlot {
   }
 
   dispose(): void {
+    this.revision++;
     this.clear();
     this.lastReadyValue = undefined;
     this.hasReadyValue = false;
@@ -200,7 +205,7 @@ export class ViewRegion implements ValueSlot {
     }
 
     // A row cache reused this exact value, verified unchanged, with no edit since (`list-map.ts`).
-    if (value === this.current && this.entry !== null && takeVerified(value as object)) return;
+    if (value === this.current && this.entry !== null && takeVerified(value as object, captured)) return;
 
     this.writeProgram(captured);
     this.current = value;
@@ -251,24 +256,27 @@ export class ViewRegion implements ValueSlot {
   }
 
   private writeList(items: readonly unknown[]): void {
+    const writing = this.revision;
     if (this.rows === null && this.printedRows === null) {
       this.clear();
+      if (writing !== this.revision) return;
       this.open('aw:list');
-      this.writeFirstRows(items);
+      this.writeFirstRows(items, writing);
       return;
     }
     if (this.printedRows !== null) this.rowsFromPrinted();
 
-    if (this.indexed) this.rowIndex ??= createRetainedListIndex<ViewRegion>();
-    const operations = this.operations();
-    const next = this.rowIndex === null
-      ? reconcileList(this.rows!, items, operations)
-      : this.rowIndex.reconcile(this.rows!, items, operations);
+    const index = this.rowIndex ??= createRetainedListIndex<ViewRegion>();
+    const next = index.reconcile(this.rows!, items, this.operations(), () => writing !== this.revision);
+    if (writing !== this.revision) return;
+    if (!this.indexed) index.clear();
 
     // In order already: a browser moves its rows to match, which a region need not.
     const rows = next.rows;
     this.rows = rows;
-    for (let index = 0; index < rows.length; index++) rows[index]!.write(next.values[index]);
+    for (let at = 0; at < rows.length && writing === this.revision; at++) {
+      rows[at]!.write(next.values[at]);
+    }
   }
 
   /** The list's row operations: they belong to the list, not to each update. */
@@ -290,25 +298,29 @@ export class ViewRegion implements ValueSlot {
 
   /**
    * A list's first write. With no rows yet there is nothing to match: each item makes its row, in
-   * order, and the row shows it (`reconcileList`, `readListValues`). While every item prints from
+   * order, and the row shows it (`readListValues`). While every item prints from
    * its values the items are kept instead (`printedRows`). At the first that does not, the rows
    * of those before it are made, which ran no authored code, so every item's key conversion,
    * getter and write runs as the general path runs it.
    */
-  private writeFirstRows(items: readonly unknown[]): void {
+  private writeFirstRows(items: readonly unknown[], writing: number): void {
     const operations = this.operations();
     const length = readListLength(items);
+    if (writing !== this.revision) return;
     const printed: CapturedRender[] = [];
     const values: unknown[] = [];
     let indices: number[] | null = null;
     let rows: ViewRegion[] | null = null;
     for (let index = 0; index < length; index++) {
-      if (!(index in items)) {
+      const present = index in items;
+      if (writing !== this.revision) return;
+      if (!present) {
         // A hole: the rows after it take their identity from their index in the list.
         if (rows === null) indices ??= values.map((_, at) => at);
         continue;
       }
       const value = items[index];
+      if (writing !== this.revision) return;
       if (rows === null) {
         const captured = printedRow(value);
         if (captured !== undefined) {
@@ -319,7 +331,9 @@ export class ViewRegion implements ValueSlot {
         }
         rows = this.rowsFor(values, indices);
       }
-      rows.push(operations.create(operations.identity(value, index)));
+      const identity = operations.identity(value, index);
+      if (writing !== this.revision) return;
+      rows.push(operations.create(identity, value));
       values.push(value);
     }
 
@@ -335,7 +349,9 @@ export class ViewRegion implements ValueSlot {
       return;
     }
     this.rows = rows;
-    for (let index = 0; index < rows.length; index++) rows[index]!.write(values[index]);
+    for (let index = 0; index < rows.length && writing === this.revision; index++) {
+      rows[index]!.write(values[index]);
+    }
   }
 
   /** A row for each of `values`, in order, its identity from its index in the list. */
@@ -343,7 +359,9 @@ export class ViewRegion implements ValueSlot {
     const operations = this.operations();
     const rows: ViewRegion[] = [];
     for (let at = 0; at < values.length; at++) {
-      rows.push(operations.create(operations.identity(values[at], indices === null ? at : indices[at]!)));
+      const value = values[at];
+      const index = indices === null ? at : indices[at]!;
+      rows.push(operations.create(operations.identity(value, index), value));
     }
     return rows;
   }

@@ -240,7 +240,11 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   sources included, holds its branch the same way (`viewCond`, `runtime/src/view-cond.ts`), a
   value branch is a view holding a region (`viewValueBranch`), a fused text holding an object a
   region per part (`viewFuse`, `ViewFused`), and a row list the browser's list with no anchor
-  (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). `core/emit/sites.ts` emits
+  (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). Both server list forms
+  share the browser's key normalization and matcher. A replacement such as `1` to
+  `"1"` disposes the old compiled row without detaching a node. A nested write
+  during an array read supersedes the outer pass, including the first write of
+  printable rows. See `packages/server/tests/view.test.ts`. `core/emit/sites.ts` emits
   these for a site with a hole. The runtime's own programs make theirs through
   `runtime/src/view-bridge.ts`, and a prepared region (`Group`, `suspend`) is a record the
   server's document makes (`ViewPrepared`, `packages/server/src/view.ts`), sharing the browser's

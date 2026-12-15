@@ -4,13 +4,15 @@ import type { ServerView, ViewTemplate } from './view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
-import { reconcileList, type RowOperations } from './list-values';
-import { createRetainedListIndex, type RetainedListIndex } from './list-index';
+import type { RowOperations } from './list-values';
+import { placeRows } from './list-order';
+import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
+import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
-import { disposeBeforeRemoving, nextStaying, removeNode, removeUnlessEnclosed } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeOwnedNode, removeUnlessEnclosed } from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -61,39 +63,10 @@ export interface PrintedProgram {
 export interface PrintedElement extends Element {
   openTag(markers: boolean): string;
 }
-export interface CapturedRender {
-  readonly program: RenderProgram;
-  readonly values: readonly unknown[];
-  /** The root element's `key`; undefined when it has none. */
-  readonly key: unknown;
-}
-
-/** What a stored JSX value holds, and its identity among a list's rows once one is built. */
-interface Captured extends CapturedRender {
-  identity: string | undefined;
-}
 
 interface Presentation {
   readonly shown: unknown;
   readonly retain: boolean;
-}
-
-/**
- * A stored JSX value. What it holds is in a private field: looking it up must not invoke a getter
- * or proxy trap on an ordinary object passed to a child slot, and `#captured in value` runs
- * neither (a proxy forwards no private name). Holding it in the value costs no table entry, as a
- * `WeakMap` did, once per row of every list (`wiki5/decisions.md`).
- */
-class StoredRender {
-  readonly #captured: Captured;
-
-  constructor(captured: Captured) {
-    this.#captured = captured;
-  }
-
-  static of(value: object): Captured | undefined {
-    return #captured in value ? value.#captured : undefined;
-  }
 }
 
 /** A pending or error policy's value, which a slot shows as presentation (`createPresentationValue`). */
@@ -120,8 +93,8 @@ export function createPresentationValue(show: () => unknown, retain = false): ob
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
-export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown): object {
-  return new StoredRender({ program, values, key, identity: undefined });
+export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown, bounded = false): object {
+  return new RenderValue({ program, values, key, bounded, verifiedAt: undefined });
 }
 
 /** Select the key from captures that have already evaluated in source order. */
@@ -157,18 +130,19 @@ function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
     open.delete(value);
     return shown;
   }
-  return typeof value === 'object' && (StoredRender.of(value) !== undefined || StoredPresentation.of(value) !== undefined) || isRenderablePage(value) ? value : String(value);
+  if (RenderValue.read(value) !== undefined || StoredPresentation.of(value) !== undefined) return value;
+  return isRenderablePage(value) ? value : String(value);
 }
 
-function capturedOf(value: unknown): Captured | undefined {
-  return value !== null && typeof value === 'object' ? StoredRender.of(value) : undefined;
+function capturedOf(value: unknown): CapturedRender | undefined {
+  return value !== null && typeof value === 'object' ? RenderValue.read(value) : undefined;
 }
 
 /**
  * The stored JSX value `value` holds: its program, values and key. Shared by a browser's slot and a
  * server's region (`view-region.ts`), so both decide alike what a value shows.
  */
-export const capturedRender: (value: unknown) => CapturedRender | undefined = capturedOf;
+export { capturedOf as capturedRender };
 
 /** The presentation `value` is (`createPresentationValue`), or undefined for any other value. */
 export function presentationOf(value: unknown): Presentation | undefined {
@@ -252,6 +226,7 @@ function expandFused(text: Text, count: number, owner: RenderOwner): readonly Va
 }
 
 const noSlots: readonly ValueSlot[] = Object.freeze([]);
+const noRoots: readonly Node[] = Object.freeze([]);
 
 /** Dispose an expanded site; it writes nothing from now on. */
 export function disposeFused(fused: readonly ValueSlot[] | null): readonly ValueSlot[] {
@@ -259,11 +234,86 @@ export function disposeFused(fused: readonly ValueSlot[] | null): readonly Value
   return noSlots;
 }
 
-/** One row of a list: its identity and the slot that renders it. */
+/** Stable component boundaries need no additional value slot. A row
+ * whose next value needs a range can still acquire one at that position. */
 interface Row {
-  readonly identity: string;
-  readonly slot: ValueSlot;
-  readonly text: Text;
+  readonly identity: Identity;
+  slot: ValueSlot | null;
+  text: Text | null;
+  entry: RenderEntry | null;
+  value: unknown;
+}
+
+function rowStart(row: Row): Node | null {
+  return row.slot !== null ? row.slot.first() : row.entry?.nodes[0] ?? null;
+}
+
+function firstNode(entry: { row: Row }): Node | null {
+  return rowStart(entry.row);
+}
+
+function hasNewAnchor(created: readonly { row: Row }[]): boolean {
+  for (let i = 0; i < created.length; i++) {
+    if (created[i]!.row.slot !== null) return true;
+  }
+  return false;
+}
+
+/** The nodes a conditional returned at mount include its original branch.
+ * Only the two endpoints survive a switch. Move everything live between them. */
+function moveRange(first: Node, last: Node, before: Node): void {
+  const parent = before.parentNode!;
+  let node: Node | null = first;
+  while (node !== null) {
+    const next: Node | null = node === last ? null : node.nextSibling;
+    parent.insertBefore(node, before);
+    node = next;
+  }
+}
+
+function insertRanges(entries: readonly { row: Row }[], start: number, end: number, before: Node): void {
+  for (let i = start; i <= end; i++) {
+    const row = entries[i]!.row;
+    if (row.slot !== null) {
+      if (nextStaying(row.text!) !== before) row.slot.moveBefore(before);
+    } else if (row.entry !== null) {
+      const nodes = row.entry.nodes;
+      const last = nodes[nodes.length - 1]!;
+      if (nextStaying(last) !== before) moveRange(nodes[0]!, last, before);
+    }
+  }
+}
+
+function removeRow(row: Row, listEnd: Text): void {
+  if (row.slot !== null) {
+    row.slot.remove();
+    return;
+  }
+  const entry = row.entry;
+  if (entry === null) return;
+  row.entry = null;
+  row.value = undefined;
+  removeBounded(entry, listEnd);
+}
+
+function removeBounded(entry: RenderEntry, end: Text): void {
+  if (entry.nodes.length !== 1) {
+    // A root conditional removes its own live range, including both anchors.
+    entry.dispose();
+    return;
+  }
+  const node = entry.nodes[0]!;
+  if (!leaveInUse()) {
+    try {
+      entry.dispose();
+    } finally {
+      removeOwnedNode(end, node);
+    }
+    return;
+  }
+  disposeBeforeRemoving(entry.nodes, () => entry.dispose(), () => {
+    removeUnlessEnclosed(node, () => removeOwnedNode(end, node));
+  });
 }
 
 /**
@@ -271,15 +321,8 @@ interface Row {
  * one, its position otherwise, as the reference matches children
  * (`wiki/compiler/conditionals-and-lists.md`, "Lists").
  */
-export function rowIdentity(item: unknown, index: number): string {
-  const captured = capturedOf(item);
-  const key = captured?.key;
-  if (key === undefined || key === null) return `#${index}`;
-  // Converting an object key may run its `toString`, so it runs every time.
-  if (typeof key === 'object' || typeof key === 'function') return `key=${String(key)}`;
-  // A value's primitive key never changes: build its identity once, which a
-  // reused row value (`list-map.ts`) then keeps across updates.
-  return captured!.identity ??= `key=${String(key)}`;
+export function rowIdentity(item: unknown, index: number): Identity {
+  return identityOf(capturedOf(item)?.key, index);
 }
 
 /**
@@ -424,14 +467,19 @@ export function childSlot(
 ): ValueSlot | null {
   // The site's number is taken at its first write, which every render makes at mount, so the
   // slot an object makes later still numbers its content where the browser does (`adoption.ts`).
-  if (slot === null && !siteScopes.has(text)) siteScopes.set(text, reserveCreationScope());
-  if (slot === null && (value === null || typeof value !== 'object')) {
+  if (slot !== null) return slot;
+  let scope = siteScopes.get(text);
+  if (scope === undefined) {
+    scope = reserveCreationScope();
+    if (scope !== undefined) siteScopes.set(text, scope);
+  }
+  if (value === null || typeof value !== 'object') {
     setTextData(text, value);
     return null;
   }
-  return slot ?? createSlot(text, owner, indexed, siteScopes.get(text));
+  return createSlot(text, owner, indexed, scope);
 }
-const siteScopes = new WeakMap<Text, CreationScope | undefined>();
+const siteScopes = new WeakMap<Text, CreationScope>();
 
 function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
   /** Rows made so far: each row's slot is numbered under this one by the order it was made. */
@@ -444,6 +492,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
   let rows: Row[] | null = null;
   let rowIndex: RetainedListIndex<Row> | null = null;
   let rowOperations: RowOperations<Row> | null = null;
+  let revision = 0;
   let openingAnchor: Comment | null = null;
   /** Server page content shown here (`content-region.ts`, `mountPage`). */
   let page: MountedPage | null = null;
@@ -464,15 +513,26 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     currentProgram = null;
     currentKey = undefined;
     currentValue = undefined;
+    if (retired !== null && openingAnchor === null) {
+      removeBounded(retired, text);
+      return;
+    }
     // What is disposed here has its nodes removed right after, so what it holds leaves with them
     // (`leave.ts`, `disposeBeforeRemoving`); inside a node an enclosing region removes whole, this
     // range leaves with that node too.
     const dispose = () => {
       retired?.dispose();
       retiredPage?.dispose();
-      if (retiredRows !== null) for (const row of retiredRows) row.slot.dispose();
+      if (retiredRows !== null) {
+        for (const row of retiredRows) {
+          if (row.slot !== null) row.slot.dispose();
+          else row.entry?.dispose();
+        }
+      }
     };
-    const roots = range();
+    // Only the transition runtime needs a snapshot before disposal. Cleanup
+    // can change the contents, so the removal itself always uses live bounds.
+    const roots = leaveInUse() ? range() : noRoots;
     // Nested regions may replace their roots. Remove the live range between anchors rather than
     // relying on the nodes returned by the original mount. Inside a node an enclosing region
     // removes whole, the range leaves with it, unless a cleanup or that region's removal moves it
@@ -480,6 +540,15 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     const opening = openingAnchor;
     openingAnchor = null;
     const remove = opening === null ? undefined : () => removeUnlessEnclosed(text, () => {
+      // All row cleanups have run. Check both ends again in case one added
+      // a sibling or enabled a transition. Keep the site's closing text node.
+      if (retiredRows !== null && retiredRows.length > 1 && !leaveInUse()) {
+        const parent = text.parentElement;
+        if (parent !== null && parent.firstChild === opening && parent.lastChild === text) {
+          parent.replaceChildren(text);
+          return;
+        }
+      }
       let node = opening.nextSibling;
       while (node !== null && node !== text) {
         const next = node.nextSibling;
@@ -517,7 +586,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     }
 
     clear();
-    open('aw:value');
+    if (indexed && scope === undefined && captured.bounded) setTextData(text, '');
+    else open('aw:value');
     const parent = text.parentNode!;
     const namespace = renderNamespace(parent, owner.namespace);
     entry = buildInScope(scope, 'v', () => captured.program.mount(captured.values, { ...owner, namespace }));
@@ -530,6 +600,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
   }
 
   function writeList(items: readonly unknown[]): void {
+    const writing = revision;
     if (rows === null) {
       clear();
       open('aw:list');
@@ -541,34 +612,82 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     // reconciliation, and moving the range does not leave a captured parent.
     rowOperations ??= {
       identity: rowIdentity,
-      create(identity) {
+      create(identity, value) {
+        // Numbered server and adoption builds keep their matching ranges.
+        if (indexed && scope === undefined && capturedOf(value)?.bounded) {
+          return { identity, slot: null, text: null, entry: null, value: undefined };
+        }
         const anchor = text.ownerDocument.createTextNode('');
-        text.parentNode!.insertBefore(anchor, text);
+        // Keep this detached until matching succeeds. A later getter can throw.
         const rowScope = scope === undefined ? undefined : { creations: scope.creations, id: `${scope.id}r${rowsMade++}` };
-        return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor };
+        return { identity, slot: createSlot(anchor, owner, indexed, rowScope), text: anchor, entry: null, value: undefined };
       },
       remove(row) {
-        row.slot.remove();
+        removeRow(row, text);
       },
     };
-    if (indexed) {
-      rowIndex ??= createRetainedListIndex<Row>();
-    }
-    const next = rowIndex === null
-      ? reconcileList(rows, items, rowOperations)
-      : rowIndex.reconcile(rows, items, rowOperations);
-
-    // Place rows from the end, moving only a row not already before the next.
-    let reference: Node = text;
-    for (let index = next.rows.length - 1; index >= 0; index--) {
-      const row = next.rows[index]!;
-      // A row leaving with `leave` between two rows doesn't put the first out of place.
-      if (nextStaying(row.text) !== reference) row.slot.moveBefore(reference);
-      reference = row.slot.first();
+    const index = rowIndex ??= createRetainedListIndex<Row>();
+    const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);
+    if (writing !== revision) return;
+    if (!indexed) index.clear();
+    // A new bounded component has no DOM until the forward mount below.
+    // With retained rows already in order, only new anchors need placement.
+    if (!next.ordered || hasNewAnchor(next.created)) {
+      placeRows(next.entries, next.ordered, text, firstNode, insertRanges);
     }
 
+    if (writing !== revision) return;
     rows = next.rows;
-    rows.forEach((row, index) => row.slot.write(next.values[index]));
+    // Mount in source order after all keys and removals. A contiguous run
+    // of empty rows shares one insertion point. An interrupted mount can
+    // leave such rows anywhere, including among otherwise retained rows.
+    let boundary = -1;
+    let before: Node = text;
+    let destination: RenderOwner | undefined;
+    for (let i = 0; i < rows.length && writing === revision; i++) {
+      const row = rows[i]!;
+      const value = next.values[i];
+      if (row.slot !== null) {
+        row.slot.write(value);
+        continue;
+      }
+      const captured = capturedOf(value);
+      if (row.entry !== null) {
+        if (value === row.value && takeVerified(value as object, captured)) continue;
+        const old = capturedOf(row.value)!;
+        if (old.program === captured?.program && Object.is(old.key, captured.key)) {
+          row.entry.update(captured.values);
+          if (writing !== revision) return;
+          row.value = value;
+          continue;
+        }
+        removeRow(row, text);
+        if (writing !== revision) return;
+      }
+      if (boundary <= i) {
+        boundary = i + 1;
+        while (boundary < rows.length && rowStart(rows[boundary]!) === null) boundary++;
+        before = boundary < rows.length ? rowStart(rows[boundary]!)! : text;
+      }
+      const parent = text.parentNode!;
+      if (!captured?.bounded) {
+        const anchor = text.ownerDocument.createTextNode('');
+        parent.insertBefore(anchor, before);
+        row.text = anchor;
+        row.slot = createSlot(anchor, owner, indexed);
+        row.slot.write(value);
+        continue;
+      }
+      destination ??= { ...owner, namespace: renderNamespace(parent, owner.namespace) };
+      const mounted = captured.program.mount(captured.values, destination);
+      if (writing !== revision) {
+        mounted.dispose();
+        return;
+      }
+      row.entry = mounted;
+      row.value = value;
+      for (const node of mounted.nodes) parent.insertBefore(node, before);
+    }
   }
 
   /**
@@ -612,7 +731,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
     // A row cache reused this exact value, verified unchanged, with no edit
     // since (`list-map.ts`): updating it again would find nothing to do.
-    if (value === currentValue && entry !== null && takeVerified(value as object)) {
+    if (value === currentValue && entry !== null && takeVerified(value as object, captured)) {
       return;
     }
 
@@ -626,6 +745,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         return;
       }
 
+      const writing = ++revision;
       const presentation = presentationOf(value);
       const next = presentation === undefined ? value
         : presentation.retain && hasReadyValue ? lastReadyValue
@@ -633,6 +753,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
       show(next);
 
+      if (writing !== revision) return;
       if (presentation === undefined) {
         lastReadyValue = next;
         hasReadyValue = true;
@@ -640,19 +761,14 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     },
     /** The first node of this slot's range. */
     first(): Node {
-      return openingAnchor ?? text;
+      return openingAnchor ?? entry?.nodes[0] ?? text;
     },
     /** Move the whole range, in order, before `reference`. */
     moveBefore(reference: Node): void {
-      const parent = reference.parentNode!;
-      let node: Node | null = slot.first();
-      while (node !== null) {
-        const next: Node | null = node === text ? null : node.nextSibling;
-        parent.insertBefore(node, reference);
-        node = next;
-      }
+      moveRange(slot.first(), text, reference);
     },
     dispose() {
+      revision++;
       clear();
       lastReadyValue = undefined;
       hasReadyValue = false;

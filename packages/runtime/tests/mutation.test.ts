@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import {
   captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
-  registerSharedMutationRoots, watchShown,
+  ownedTarget, registerSharedMutationRoots, watchShown,
 } from '../src/mutation';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
@@ -19,6 +19,26 @@ function root(initial: unknown) {
 function store(object: object, key: PropertyKey, value: unknown): void {
   mutationTarget(object, key, () => {}).value = value;
 }
+
+it('publishes private receiver writes without marking shared data as edited', () => {
+  const leaf = { value: 0 };
+  const receiver = { state: { leaf } };
+  let notifications = 0;
+  const notify = () => { notifications++; };
+  registerSharedMutationRoots({}, [{ read: () => receiver, notify }]);
+  const before = mutationTime();
+  ownedTarget(receiver, 'state', notify, true).value = { leaf };
+  expect(notifications).toBe(1);
+  expect(mutationTime()).toBe(before);
+  store(leaf, 'value', 1);
+  expect(notifications).toBe(2);
+  expect(mutatedSince(receiver.state, before)).toBe(true);
+  // Other owned targets still stamp their edits.
+  const plain = { value: 0 };
+  const time = mutationTime();
+  ownedTarget(plain, 'value', () => {}).value = 1;
+  expect(mutatedSince(plain, time)).toBe(true);
+});
 
 /** A store whose state lives in a closure, as an uncompiled package's (zustand's) does. */
 function closureStore() {

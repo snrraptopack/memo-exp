@@ -1,5 +1,8 @@
 # Prototype status
 
+On `ui-bench`, revision 12 of S-FOR preserves keys in conditional rows. See
+[syntax](syntax.md) and [verification](../wiki6/status.md).
+
 Updated: 2026-11-16. Branch: `prototype/jsx-plus`.
 
 ## A `const` in an `if` or `for` block (2026-11-27, DX-55, made on `compiler-rewrite`)

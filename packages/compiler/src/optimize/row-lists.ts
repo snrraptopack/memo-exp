@@ -163,23 +163,58 @@ function componentRow(
   }
   const keys = named.filter((attribute) => attribute.name === 'key');
   if (keys.length > 1 || (keys.length === 1 && named[0]!.name !== 'key')) return null;
-  const fn = leafComponent(element.openingElement.name, general);
+  const localListeners = new Set<Node>();
+  const fn = leafComponent(element.openingElement.name, general, localListeners);
   if (fn === null) return null;
   return {
     call, callback, key: keys[0]?.value ?? null, routes: [], declarations,
-    row: { kind: 'component', component: fn, props: named.filter((attribute) => attribute.name !== 'key') },
+    row: { kind: 'component', component: fn, localListeners, props: named.filter((attribute) => attribute.name !== 'key') },
   };
+}
+
+/** A local listener has the lifetime of the row. Its function object must
+ * only reach event sites. Reading it during render, returning it to a caller,
+ * or running an initializer still needs ordinary component setup. */
+function onlyLocalListeners(module: Module, plan: ComponentPlan, localListeners: Set<Node>): boolean {
+  if (plan.setup.length === 0) return plan.readonlyBindings.length === 0;
+  if (hasDynamicScope(module)) return false;
+  const listeners = new Set<Node>();
+  const declared = new Set<Binding>();
+  for (const site of plan.sites) {
+    if (site.kind === 'event') listeners.add(site.expression);
+  }
+  const listener = (name: Node): boolean => {
+    const binding = module.bindings.find(candidate => candidate.declarations[0] === name);
+    if (binding === undefined || binding.declarations.length !== 1) return false;
+    const uses = binding.references.filter(reference => !reference.inTypePosition);
+    declared.add(binding);
+    if (!uses.length || uses.some(reference => reference.isWrite || !listeners.has(reference.node))) return false;
+    for (const reference of uses) localListeners.add(reference.node);
+    return true;
+  };
+  const safe = plan.setup.every(statement => {
+    if (is.FunctionDeclaration(statement)) return statement.id !== null && listener(statement.id);
+    if (!is.VariableDeclaration(statement) || statement.kind !== 'const') return false;
+    return statement.declarations.every(declaration => is.Identifier(declaration.id)
+      && (is.ArrowFunctionExpression(declaration.init) || is.FunctionExpression(declaration.init))
+      && listener(declaration.id));
+  });
+  // A const listener is never assigned, so its ordinary lexical binding
+  // suffices. Other readonly bindings still require the component's guards.
+  return safe && plan.readonlyBindings.every(node => declared.has(node.binding));
 }
 
 /**
  * A module-level component declaration, never reassigned, whose instance only
- * shows its props: no setup statements, local state, derivations, writes,
+ * shows its props: no setup beyond local listeners, local state, derivations, writes,
  * takeovers or refs, no edits except of its props inside its handlers, at most
  * one parameter, either a plain `props` or a plain destructuring of it
  * (`destructuredProps`), and one element root. Compiled again at module level,
  * its names resolve as written.
  */
-function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: ModulePlan): FunctionNode | null {
+function leafComponent(
+  tag: Extract<Node, { type: 'JSXIdentifier' }>, general: ModulePlan, localListeners: Set<Node>,
+): FunctionNode | null {
   const module = general.module.module;
   const binding = module.referenceOf(tag)?.binding;
   if (binding === null || binding === undefined || binding.references.some((reference) => reference.isWrite)) return null;
@@ -210,9 +245,9 @@ function leafComponent(tag: Extract<Node, { type: 'JSXIdentifier' }>, general: M
     && mutation.method.rowReuse === undefined && mutation.method.rowList !== true;
   const handlerEdits = plan.mutations.every((mutation) => plainRead(mutation) || (inHandler(mutation.operation)
     && mutation.targets.every((target) => target.binding.kind === 'Prop' && plan.state.includes(target.binding))));
-  const idle = plan.setup.length === 0 && plan.deferred.size === 0 && plan.memos.length === 0
+  const idle = onlyLocalListeners(module, plan, localListeners) && plan.deferred.size === 0 && plan.memos.length === 0
     && plan.writes.length === 0 && plan.replayWrites.length === 0 && handlerEdits
-    && plan.replayMutations.length === 0 && plan.takeovers.length === 0 && plan.readonlyBindings.length === 0
+    && plan.replayMutations.length === 0 && plan.takeovers.length === 0
     && plan.mutationRoots.length === 0 && plan.state.every((state) => state.kind === 'Prop');
   if (!idle || plan.template.roots.length !== 1) return null;
   // A row writes its text with no computation to collect what an object's own `toString` reads.

@@ -33,6 +33,18 @@ and runs their cleanup.
 
 ## Rules
 
+- The DOM emitter registers its combined site cleanup arrow with
+  `cleanupSites`. The runtime stores a lone generated arrow directly.
+  A second registration keeps both callbacks in registration order.
+  Ordinary `cleanup` callbacks keep their existing array receiver, including
+  a single authored callback. Disposal runs in reverse order and collects
+  errors. A null registry entry during disposal prevents a nested teardown
+  from draining the same owner twice or registering further cleanup on it.
+  The entry is removed even after failure. Other applications can dispose
+  or register the same ID independently. Disposal hooks are shared across
+  applications. Unregistering an entity in one application must not create
+  stores for features used only in another. See `runtime/tests/cleanup.test.ts`.
+
 - An effect's reads are found like a derived value's: whatever it reads in its body,
   directly or through derived values and helpers it calls. Reads inside callbacks it
   creates are not its reads: they run later (`connection.onMessage(() => unread++)`).

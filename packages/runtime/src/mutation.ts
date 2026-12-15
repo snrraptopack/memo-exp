@@ -5,6 +5,7 @@ import {
   onEntityDispose,
   onRuntimeCreated,
   onRuntimeDisposed,
+  peekExtensionStore,
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
@@ -74,7 +75,9 @@ function roots(): RootStore {
   }));
 }
 function release(store: RootStore, id: string): void {
-  for (const slot of store.entities.get(id) ?? []) {
+  const slots = store.entities.get(id);
+  if (slots === undefined) return;
+  for (const slot of slots) {
     if (slot.root !== null) {
       reaches.delete(slot.root);
     }
@@ -84,7 +87,10 @@ function release(store: RootStore, id: string): void {
   }
   store.entities.delete(id);
 }
-onEntityDispose((id) => { release(roots(), id); });
+onEntityDispose((id) => {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store !== undefined) release(store, id);
+});
 
 export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): void {
   const store = roots();
@@ -96,7 +102,8 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
 
 /** Release a completed update's old graph; rebuild lazily before the next lookup. */
 export function checkMutationRoots(entity: Entity): void {
-  const store = roots();
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined) return;
   for (const slot of store.entities.get(entity.id) ?? []) {
     if (slot.root === null) {
       continue;
@@ -427,22 +434,27 @@ export function mutationTime(): number {
 /** Whether an observed edit since `time` changed `value` or data reachable from it. */
 export function mutatedSince(value: unknown, time: number): boolean {
   if (time === clock || !isObject(value)) return false;
-  return editedBelow(value, time, new Set());
+  return editedBelow(value, time, new Set(), false);
 }
 
-function editedBelow(value: object, time: number, seen: Set<object>): boolean {
+/** An unreadable subtree rules out advancing a cached row's timestamp. */
+export function rowNeedsEvaluation(value: unknown, time: number): boolean {
+  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
+}
+
+function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   try {
-    return editedWithin(value, time, seen);
+    return editedWithin(value, time, seen, uncertain);
   } catch {
-    return false;
+    return uncertain;
   }
 }
 
-function editedWithin(value: object, time: number, seen: Set<object>): boolean {
+function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
-  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen);
+  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen, uncertain);
   if (value instanceof Map) {
     let found = false;
     Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {
@@ -494,15 +506,10 @@ function notifiedDirectly(root: Root, direct: Direct): boolean {
   return calledDirectly(direct, root.notify) || (root.direct !== undefined && calledDirectly(direct, root.direct));
 }
 
-/**
- * Notify every root whose data includes a changed object, then record the edit.
- * `direct` are the notifiers the edit already called for the bindings it was
- * written through (`data[i].label = …` calls `data`'s).
- */
-function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
-  if (changed.many !== null && changed.many.size === 0) return;
-  let callbacks: Set<() => void> | null = null;
-  const store = roots();
+/** Only watchMutationRoots creates this index. Shared roots are independent. */
+function componentCandidates(changed: Changed, direct: Direct, owned: boolean): Iterable<Slot> | null {
+  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
+  if (store === undefined || store.entities.size === 0) return null;
   // An owned object is reachable only through its own binding (`ownedTarget`), so no root
   // still to be walked can hold it: walking them now would only build an index this edit does
   // not need. The next edit of an object that is not owned walks them, as it would anyway.
@@ -511,23 +518,34 @@ function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owne
     else if (!notifiedDirectly(slot.root, direct)) walk(slot.root, slot);
   }
   // Copied before notifying: walks and records change these buckets.
-  let candidates: Iterable<Slot> | null = null;
   if (changed.one !== null) {
     const held = store.holders.get(changed.one);
-    if (held !== undefined && held.size > 0) candidates = [...held];
-  } else {
-    const all = new Set<Slot>();
-    for (const object of changed.many!) {
-      for (const slot of store.holders.get(object) ?? []) all.add(slot);
-    }
-    candidates = all;
+    return held !== undefined && held.size > 0 ? [...held] : null;
   }
-  for (const slot of candidates ?? []) {
-    if (slot.root === null) continue;
-    if (notifies(slot.root, changed, edit, slot)) {
-      if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
-      // After an unknown edit, walk again before the next lookup.
-      if (!reaches.has(slot.root)) store.unwalked.add(slot);
+  const all = new Set<Slot>();
+  for (const object of changed.many!) {
+    for (const slot of store.holders.get(object) ?? []) all.add(slot);
+  }
+  return all;
+}
+
+/**
+ * Notify every root whose data includes a changed object, then record the edit.
+ * `direct` are the notifiers the edit already called for the bindings it was
+ * written through (`data[i].label = …` calls `data`'s).
+ */
+function notifyAliases(changed: Changed, edit: Edit, direct: Direct = null, owned = false): void {
+  if (changed.many !== null && changed.many.size === 0) return;
+  let callbacks: Set<() => void> | null = null;
+  const candidates = componentCandidates(changed, direct, owned);
+  if (candidates !== null) {
+    for (const slot of candidates) {
+      if (slot.root === null) continue;
+      if (notifies(slot.root, changed, edit, slot)) {
+        if (!notifiedDirectly(slot.root, direct)) (callbacks ??= new Set()).add(slot.root.notify);
+        // After an unknown edit, walk again before the next lookup.
+        if (!reaches.has(slot.root)) slot.store.unwalked.add(slot);
+      }
     }
   }
   // Module and factory roots: one per shared binding, so few; each is checked on every edit.
@@ -1619,11 +1637,12 @@ export function mutationTarget(object: any, key: any, notify: () => void) {
 
 /**
  * `store.state = next`, where the compiler proved that the object `store` holds is reachable
- * only through `store` (`compiler/src/optimize/owned-objects.ts`): a literal never reassigned,
- * never passed, returned, stored or called as a method. No other root can hold it, so the edit
+ * only through `store`. This covers a literal in `compiler/src/optimize/owned-objects.ts`
+ * and a private receiver in `compiler/src/features/handlers/store-methods.ts`.
+ * No other root can hold it, so the edit
  * looks up no other root to walk; roots already indexed as holding it still record it.
  */
-export function ownedTarget(object: any, key: any, notify: () => void) {
+export function ownedTarget(object: any, key: any, notify: () => void, privateReceiver = false) {
   const property = propertyKey(key);
   return {
     get value() { return object[property]; },
@@ -1633,7 +1652,11 @@ export function ownedTarget(object: any, key: any, notify: () => void) {
       const same = own !== undefined && 'value' in own && Object.is(own.value, value);
       object[property] = value;
       if (same) return;
-      stamp(object);
+      // A proven private receiver cannot itself occur in a prop, row or
+      // dependency value. Its binding version reports the replacement. Its
+      // fields can escape, so keep reachability current for later alias edits.
+      if (privateReceiver) advanceWriteEpoch();
+      else stamp(object);
       notify();
       notifyAliases({ one: object, many: null }, edit, notify, true);
     },

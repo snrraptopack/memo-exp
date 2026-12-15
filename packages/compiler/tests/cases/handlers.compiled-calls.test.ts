@@ -34,6 +34,36 @@ behaves('compiled call: a helper editing an array parameter with a known method'
   check: show(['1:0', '1,2:2', '1,2,3:3']),
 });
 
+behaves('compiled call: a class setter publishes each field replacement through its receiver', {
+  source: `import { store } from './store';
+  export function App() {
+    const current = store.state;
+    return <main><p>{current}</p><button onClick={() => store.set(current + 1)}>set</button></main>;
+  }`,
+  modules: {
+    './store.ts': 'class Store { state = 0; set(next) { this.state = next; } } export const store = new Store();',
+  },
+  steps: [{ click: 'button' }, { click: 'button' }],
+  check: show(['0', '1', '2']),
+});
+
+behaves('compiled call: an alias sees edits below a replaced store field', {
+  source: `import { store } from './store';
+  export function App() {
+    const shared = { n: 1 };
+    const current = store.state;
+    return <main><p>{current?.n}:{shared.n}</p>
+      <button id="set" onClick={() => store.set(shared)}>set</button>
+      <button id="edit" onClick={() => shared.n++}>edit</button>
+    </main>;
+  }`,
+  modules: {
+    './store.ts': 'class Store { state = null; set(next) { this.state = next; } } export const store = new Store();',
+  },
+  steps: [{ click: '#set' }, { click: '#edit' }, { click: '#edit' }],
+  check: show([':1', '1:1', '2:2', '3:3']),
+});
+
 behaves('compiled call: a helper handing its parameter to unknown code', {
   source: `const unknown = { edit(value) { value.label = 'edited'; } };
   function pass(row) { unknown.edit(row); }

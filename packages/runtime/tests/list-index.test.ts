@@ -1,7 +1,8 @@
 /** Native first-unused behavior and retained-index work, without timing claims. */
 import { afterEach, expect, it } from 'bun:test';
-import { createRetainedListIndex } from '../src/list-index';
-import { reconcileList, type RowOperations } from '../src/list-values';
+import { createRetainedListIndex, ListPass } from '../src/list-index';
+import type { RowOperations } from '../src/list-values';
+import { reconcileList } from './reference-list';
 
 interface Row {
   readonly identity: string;
@@ -69,6 +70,17 @@ it('matches every three-step sequence of binary-key lists up to length three', (
       }
     }
   }
+});
+
+it('keeps dense previous positions across sparse edits', () => {
+  const indexed = createRetainedListIndex<Row>();
+  const { actions } = operations();
+  const first = indexed.reconcile([], ['a', 'b', 'c'], actions);
+  const next = indexed.reconcile(first.rows, ['new', , 'a', 'c'], actions);
+  expect(next.entries.map(entry => entry.position)).toEqual([-1, 0, 2]);
+  const reordered = indexed.reconcile(next.rows, ['c', 'new', 'a'], actions);
+  expect(reordered.entries.map(entry => entry.position)).toEqual([2, 0, 1]);
+  expect(reordered.ordered).toBe(false);
 });
 
 it('recovers from a throwing key conversion without keeping a partial index', () => {
@@ -141,6 +153,50 @@ it('preserves inherited children, getter order and native proxy length conversio
 const NativeMap = globalThis.Map;
 afterEach(() => {
   globalThis.Map = NativeMap;
+});
+
+it('never probes inherited properties beyond the internal row array', () => {
+  const rows = [{ position: 0, identity: 1, taken: 0, duplicate: false }];
+  const prototype = Object.create(Array.prototype);
+  for (const key of ['-2', '-1', '1', '2']) {
+    Object.defineProperty(prototype, key, { get() { throw Error('outside rows ' + key); } });
+  }
+  Object.setPrototypeOf(rows, prototype);
+  const pass = new ListPass(rows, 1, null, 1);
+  expect(pass.take(3)).toBeUndefined();
+  pass.keep(pass.take(1)!);
+  expect(pass.take(0)).toBeUndefined();
+  expect(pass.removed()).toEqual([]);
+});
+
+it('filters isolated gaps without indexing every survivor and still finds earlier keys', () => {
+  const rows = Array.from({ length: 100 }, (_, position) => ({
+    position, identity: position, taken: 0, duplicate: false,
+  }));
+  const pass = new ListPass(rows, 1, null, 99);
+  for (let i = 1; i < rows.length; i += 2) {
+    const row = pass.take(i)!;
+    expect(row).toBe(rows[i]!);
+    pass.keep(row);
+  }
+  expect(pass.identities).toBeNull();
+  pass.keep(pass.take(0)!);
+  expect(pass.ordered).toBe(false);
+  expect(pass.take(1)).toBeUndefined();
+  expect(pass.duplicate).toBe(true);
+  expect(pass.removed()).toEqual(rows.filter(row => row.position > 0 && row.position % 2 === 0));
+});
+
+it('does not scan the previous rows for removals after retaining all of them', () => {
+  let reads = 0;
+  const rows = Array.from({ length: 100 }, (_, position) => ({
+    position, identity: position, taken: 0,
+    get duplicate() { reads++; return false; },
+  }));
+  const pass = new ListPass(rows, 1, null, 99);
+  for (const row of rows) pass.keep(row);
+  expect(pass.removed()).toEqual([]);
+  expect(reads).toBe(0);
 });
 
 it('builds one matching map for repeated 1000-row work instead of one per update', () => {

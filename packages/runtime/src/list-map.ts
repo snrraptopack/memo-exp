@@ -20,18 +20,19 @@
  * source has them, and the callback runs with `(value, index, array)`.
  */
 import { createComputation } from './computation';
-import { mutatedSince, mutationTime } from './mutation';
+import { mutationTime, rowNeedsEvaluation } from './mutation';
 import { readListLength } from './list-values';
+import { RenderValue } from './render-capture';
 
 interface Row {
   readonly item: unknown;
   readonly index: number;
   readonly result: unknown;
-  readonly time: number;
-  readonly computation: ReturnType<typeof createComputation>;
+  time: number;
+  readonly computation: ReturnType<typeof createComputation> | null;
 }
 
-/** Results the cache returned unchanged, with the mutation time it verified them at. */
+/** Only non-JSX results need an external record. Never modify authored objects. */
 const verified = new WeakMap<object, number>();
 
 /**
@@ -39,7 +40,12 @@ const verified = new WeakMap<object, number>();
  * verified, and nothing at all was edited since. A value slot writing the same
  * value again may then skip re-checking it; once only.
  */
-export function takeVerified(value: object): boolean {
+export function takeVerified(value: object, capture = RenderValue.read(value)): boolean {
+  if (capture !== undefined) {
+    const time = capture.verifiedAt;
+    capture.verifiedAt = undefined;
+    return time === mutationTime();
+  }
   const time = verified.get(value);
   verified.delete(value);
   return time === mutationTime();
@@ -87,15 +93,18 @@ export function fromRows(items: unknown, cache: RowCache, callback: Function): u
  */
 class Rows {
   private readonly first = new Map<unknown, Row>();
-  private more: Map<unknown, Row[]> | null = null;
+  private more: Map<unknown, { rows: Row[]; next: number }> | null = null;
 
   take(item: unknown): Row | undefined {
     const row = this.first.get(item);
-    if (row !== undefined) {
-      this.first.delete(item);
-      return row;
+    if (row === undefined) return undefined;
+    const queue = this.more?.get(item);
+    if (queue === undefined) this.first.delete(item);
+    else {
+      this.first.set(item, queue.rows[queue.next++]!);
+      if (queue.next === queue.rows.length) this.more!.delete(item);
     }
-    return this.more?.get(item)?.shift();
+    return row;
   }
 
   put(row: Row): void {
@@ -106,45 +115,36 @@ class Rows {
     const more = this.more ??= new Map();
     const queue = more.get(row.item);
     if (queue === undefined) {
-      more.set(row.item, [row]);
+      more.set(row.item, { rows: [row], next: 0 });
     } else {
-      queue.push(row);
+      queue.rows.push(row);
     }
   }
 }
 
 /**
- * An unchanged prefix already supplies the first unused occurrence. Match it
- * directly and create a lookup only for the suffix after the first mismatch.
- * Initial creation, in-place updates, append and truncation need no lookup.
+ * Consume the first unused occurrence in input order. A filter keeps taking
+ * the next row after a gap. Index just the skipped rows, in case a later
+ * item needs them. Every old row enters the index at most once.
  */
 class RowMatcher {
   private offset = 0;
-  private remaining: Rows | null = null;
+  private skipped: Rows | null = null;
 
   constructor(private readonly previous: readonly Row[] | null) {}
 
   take(item: unknown): Row | undefined {
-    if (this.remaining !== null) {
-      return this.remaining.take(item);
+    const earlier = this.skipped?.take(item);
+    if (earlier !== undefined) return earlier;
+    if (this.previous === null) return undefined;
+    while (this.offset < this.previous.length) {
+      const row = this.previous[this.offset++]!;
+      // SameValueZero grouping like Map. Object.is below still checks the
+      // sign of zero before a previous result is reused.
+      if (row.item === item || Object.is(row.item, item)) return row;
+      (this.skipped ??= new Rows()).put(row);
     }
-    const row = this.previous?.[this.offset];
-    if (row === undefined) {
-      return undefined;
-    }
-    // Match Map's SameValueZero grouping here. The reuse check below still
-    // distinguishes signed zeros before it can return a previous result.
-    if (row.item === item || Object.is(row.item, item)) {
-      this.offset++;
-      return row;
-    }
-
-    const remaining = new Rows();
-    for (let index = this.offset; index < this.previous!.length; index++) {
-      remaining.put(this.previous![index]!);
-    }
-    this.remaining = remaining;
-    return remaining.take(item);
+    return undefined;
   }
 }
 
@@ -168,6 +168,8 @@ export function createRowCache(usesIndex: boolean): RowCache {
       }
       const previous = new RowMatcher(cached);
       const next: Row[] = [];
+      // Local to this pass. A getter can recursively enter this cache.
+      let available: Row['computation'] = null;
       for (let index = 0; index < length; index++) {
         if (!dense && !(index in array)) continue;
         const item = array[index];
@@ -177,21 +179,30 @@ export function createRowCache(usesIndex: boolean): RowCache {
           // them apart. The lookup finds a candidate; Object.is proves reuse.
           const sameItem = Object.is(row.item, item);
           const moved = usesIndex && row.index !== index;
-          if (!sameItem || moved || mutatedSince(item, row.time) || row.computation.changed()) {
+          // Inspectors and tracked reads can run authored code. An edit during
+          // the check can affect a part of the graph already visited.
+          const checking = mutationTime();
+          if (!sameItem || moved || rowNeedsEvaluation(item, row.time)
+            || row.computation?.changed() || checking !== mutationTime()) {
             row = undefined;
+          } else {
+            row.time = checking;
           }
         }
         if (row === undefined) {
-          const computation = createComputation();
+          const computation: ReturnType<typeof createComputation> = available ?? createComputation();
           const time = mutationTime();
           computation.begin();
           const value = callback(item, index, array);
           computation.end();
-          row = { item, index, result: value, time, computation };
+          available = computation.reusableForRow() ? computation : null;
+          row = { item, index, result: value, time, computation: available === null ? computation : null };
         } else if (typeof row.result === 'object' && row.result !== null) {
-          verified.set(row.result, mutationTime());
+          const capture = RenderValue.read(row.result);
+          if (capture === undefined) verified.set(row.result, mutationTime());
+          else capture.verifiedAt = mutationTime();
         }
-        row.computation.share();
+        row.computation?.share();
         result[index] = row.result;
         next.push(row);
       }

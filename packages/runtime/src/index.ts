@@ -40,7 +40,7 @@ export type {
   DocumentLike,
   RenderEnvironment,
 } from './environment';
-export { cleanup, ownCleanup } from './cleanup';
+export { cleanup, cleanupSites, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
 export { createPreparedRegion } from './prepared-region';
 export type { PreparedRange } from './prepared-region';
@@ -90,13 +90,14 @@ export { watchStale } from './stale';
 export { headValue, serverPageHead, type ServerHeadTag } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { createComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
 export { createSharedWrites } from './shared-writes';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';
 
 export {
   setListener,
+  setFixedListener,
   setRowListener,
   setAttributeValue,
   setClassAttribute,
@@ -124,7 +125,7 @@ export {
   childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch, routeSlot, routeSlots,
 } from './render-value';
 export {
-  componentValue, componentSetup, createCompiledValue, createComponentValue, createPropsCell,
+  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
   defineComponent, sameProps, sameValue, valueComponent,
 } from './components';
 export { publishVersions } from './computation';

@@ -1,8 +1,8 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
-  capturedRender, childSlot, createPresentationValue, createRenderValue, createValueSlot, disposedValueSlot, presentationOf,
-  rowIdentity, type RenderProgram, type ValueSlot,
+  capturedRender, childSlot, convertShown, createIndexedValueSlot, createPresentationValue, createRenderValue,
+  createValueSlot, disposedValueSlot, presentationOf, rowIdentity, type RenderProgram, type ValueSlot,
 } from '../src/render-value';
 
 const document = new Window().document as unknown as Document;
@@ -13,6 +13,43 @@ function slot() {
   root.append(text);
   return { root, slot: createValueSlot(text, { id: 'value', entity: undefined, batch: null }) };
 }
+
+it('keeps JSX opaque without registering each new capture in a weak map', () => {
+  const program: RenderProgram = {
+    mount(values) {
+      return { nodes: [document.createTextNode(String(values[0]))], update() {}, dispose() {} };
+    },
+  };
+  const set = WeakMap.prototype.set;
+  let writes = 0;
+  let value: object;
+  try {
+    WeakMap.prototype.set = function (key, entry) {
+      writes++;
+      set.call(this, key, entry);
+      return this;
+    };
+    value = createRenderValue(program, ['mounted']);
+  } finally {
+    WeakMap.prototype.set = set;
+  }
+  expect(writes).toBe(0);
+  expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
+  expect(Reflect.ownKeys(value)).toEqual([]);
+  expect(convertShown({ ...value })).toBe('[object Object]');
+  expect(convertShown(Object.create(value))).toBe('[object Object]');
+  expect(convertShown(new Proxy(value, {
+    has() { throw Error('unexpected lookup'); },
+    get(target, key) {
+      if (key !== Symbol.toPrimitive && key !== 'toString' && key !== Symbol.toStringTag) throw Error('unexpected read');
+      return Reflect.get(target, key);
+    },
+  }))).toBe('[object Object]');
+  const { root, slot: output } = slot();
+  output.write(Object.freeze(value));
+  expect(root.textContent).toBe('mounted');
+  output.dispose();
+});
 
 it('retains the last ready value through replacement without caching loading or error UI', () => {
   const { root, slot: output } = slot();
@@ -144,6 +181,103 @@ function item(log: string[]): RenderProgram {
   };
 }
 
+function indexedRows() {
+  const root = document.createElement('ul');
+  const end = document.createTextNode('');
+  root.append(end);
+  const output = createIndexedValueSlot(end, { id: 'rows', entity: undefined, batch: null });
+  return { root, output };
+}
+
+it('leaves a direct row moved to another parent by an earlier cleanup', () => {
+  const { root, output } = indexedRows();
+  const destination = document.createElement('div');
+  const log: string[] = [];
+  const program: RenderProgram = {
+    mount(values, owner) {
+      const entry = item(log).mount(values, owner);
+      return {
+        ...entry,
+        dispose() {
+          if (values[0] === 'a') destination.append(root.lastElementChild!);
+          entry.dispose();
+        },
+      };
+    },
+  };
+  output.write(['a', 'b'].map(key => createRenderValue(program, [key], key, true)));
+  output.write([]);
+  expect(log).toEqual(['mount:a', 'mount:b', 'dispose:a', 'dispose:b']);
+  expect(root.textContent).toBe('');
+  expect(destination.textContent).toBe('b');
+  output.dispose();
+});
+
+it('checks list ownership again after a cleanup inserts a sibling', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program: RenderProgram = {
+    mount(values, owner) {
+      const entry = item(log).mount(values, owner);
+      return {
+        ...entry,
+        dispose() {
+          if (values[0] === 'a') root.prepend('before');
+          entry.dispose();
+        },
+      };
+    },
+  };
+  output.write(['a', 'b'].map(key => createRenderValue(program, [key], key, true)));
+  output.dispose();
+  expect(log).toEqual(['mount:a', 'mount:b', 'dispose:a', 'dispose:b']);
+  expect(root.textContent).toBe('before');
+  expect(root.childNodes.length).toBe(2);
+});
+
+it('mixes direct elements, ranges and new rows around a retained sibling', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program = item(log);
+  const row = (key: string) => createRenderValue(program, [key], key, true);
+  const range = createRenderValue(item(log), ['X'], 'x');
+  output.write([row('a'), range, row('b'), row('c')]);
+  const [a, x, b, c] = [...root.children];
+  expect(root.childNodes.length).toBe(8);
+  output.write([row('d'), row('c'), range, row('e'), row('b'), row('a')]);
+  expect(root.textContent).toBe('dcXeba');
+  expect(root.children[1]).toBe(c!);
+  expect(root.children[2]).toBe(x!);
+  expect(root.children[4]).toBe(b!);
+  expect(root.children[5]).toBe(a!);
+  output.write([row('b'), createRenderValue(item(log), ['A'], 'a'), ['end']]);
+  expect(root.textContent).toBe('bAend');
+  expect(root.children[0]).toBe(b!);
+  output.dispose();
+  expect(root.childNodes.length).toBe(1);
+  expect(log.filter(event => event.startsWith('dispose:')).length).toBe(7);
+});
+
+it('recovers unmounted elements after a failed mount and keeps duplicates distinct', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program = item(log);
+  const row = (key: string) => createRenderValue(program, [key], key, true);
+  const failure = createRenderValue({ mount() { throw new Error('failed mount'); } }, [], 'b', true);
+  output.write([row('a'), row('z')]);
+  const last = root.lastElementChild;
+  expect(() => output.write([row('a'), failure, row('c'), row('z')])).toThrow('failed mount');
+  output.write([row('a'), row('b'), row('b'), row('c'), row('z')]);
+  expect(root.textContent).toBe('abbcz');
+  expect(root.lastElementChild).toBe(last);
+  const first = root.children[1];
+  output.write([row('b'), row('z')]);
+  expect(root.firstElementChild).toBe(first);
+  expect(root.childNodes.length).toBe(4);
+  output.dispose();
+  expect(log.filter(event => event.startsWith('dispose:')).length).toBe(5);
+});
+
 it('renders an array as rows, keeping keyed rows through reorder, insert and removal', () => {
   const log: string[] = [];
   const program = item(log);
@@ -163,6 +297,107 @@ it('renders an array as rows, keeping keyed rows through reorder, insert and rem
   expect(log).toEqual(['mount:a', 'mount:b', 'mount:c', 'mount:d', 'dispose:c', 'dispose:a', 'dispose:b']);
   output.slot.dispose();
   expect(output.root.textContent).toBe('');
+});
+
+for (const create of [createValueSlot, createIndexedValueSlot]) {
+  it(`${create.name} leaves retained ranges attached on insert and moves only one on rotation`, () => {
+    const root = document.createElement('div');
+    const end = document.createTextNode('');
+    root.append(end);
+    const output = create(end, { id: 'rows', entity: undefined, batch: null });
+    const program = item([]);
+    const show = (keys: string) => output.write([...keys].map(key => createRenderValue(program, [key], key)));
+    show('abcd');
+    const original = [...root.children];
+    const observer = new document.defaultView!.MutationObserver(() => {});
+    observer.observe(root, { childList: true });
+    const removed = () => observer.takeRecords().flatMap(record => [...record.removedNodes]);
+    show('xabyd');
+    expect(root.textContent).toBe('xabyd');
+    expect(removed().filter(node => node.nodeType === 1).map(node => node.textContent)).toEqual(['c']);
+    show('dxaby');
+    expect(root.textContent).toBe('dxaby');
+    const moved = removed();
+    expect(moved.length).toBe(3);
+    expect(moved.includes(original[3]!)).toBe(true);
+    show('xdaby');
+    expect(removed().length).toBe(3);
+    show('zxdaby');
+    expect(removed().length).toBe(0);
+    expect(root.children[3]).toBe(original[0]!);
+    observer.disconnect();
+    output.dispose();
+  });
+}
+
+it('places deferred component inserts without inspecting every retained DOM boundary', () => {
+  const root = document.createElement('div');
+  const end = document.createTextNode('');
+  root.append(end);
+  const output = createIndexedValueSlot(end, { id: 'rows', entity: undefined, batch: null });
+  let reads = 0;
+  const program: RenderProgram = {
+    mount(values) {
+      const node = document.createElement('b');
+      node.textContent = String(values[0]);
+      const nodes = [node];
+      return {
+        get nodes() { reads++; return nodes; },
+        update() {},
+        dispose() {},
+      };
+    },
+  };
+  const row = (key: number) => createRenderValue(program, [key], key, true);
+  const initial = Array.from({ length: 100 }, (_, i) => row(i));
+  output.write(initial);
+  const first = root.firstElementChild;
+  reads = 0;
+  output.write([row(100), ...initial]);
+  expect(root.firstElementChild!.textContent).toBe('100');
+  expect(root.children[1]).toBe(first);
+  expect(reads).toBeLessThanOrEqual(3);
+
+  // A mixed insertion still needs to place the unbounded row's anchor.
+  output.write([row(100), row(101), 'text', ...initial]);
+  expect(root.textContent!.startsWith('100101text012')).toBe(true);
+  expect(root.children[2]).toBe(first);
+  output.dispose();
+});
+
+it('stops before reading an index when a proxy presence check replaces the value', () => {
+  const output = slot();
+  const outer = new Proxy(['outer'], {
+    has(target, key) {
+      if (key === '0') output.slot.write(['inner']);
+      return Reflect.has(target, key);
+    },
+    get(target, key) {
+      if (key === '0') throw new Error('superseded read');
+      return Reflect.get(target, key);
+    },
+  });
+  output.slot.write(outer);
+  expect(output.root.textContent).toBe('inner');
+  output.slot.dispose();
+});
+
+it('an interrupted array read leaves no extra anchors and a reentrant write wins', () => {
+  const output = slot();
+  output.slot.write(['a']);
+  const count = output.root.childNodes.length;
+  const bad = ['a', 'b', 'c'];
+  Object.defineProperty(bad, 2, { get() { throw new Error('read'); } });
+  expect(() => output.slot.write(bad)).toThrow('read');
+  expect(output.root.childNodes.length).toBe(count);
+  const nested = ['outer'];
+  Object.defineProperty(nested, 0, { get() {
+    output.slot.write(['inner']);
+    return 'outer';
+  } });
+  output.slot.write(nested);
+  expect(output.root.textContent).toBe('inner');
+  output.slot.dispose();
 });
 
 it('matches unkeyed rows by position, and renders nested arrays and primitives', () => {
@@ -255,7 +490,8 @@ it('tells stored JSX and presentations from an authored proxy without running it
   const program: RenderProgram = { mount: () => ({ nodes: [], update() {}, dispose() {} }) };
   const stored = createRenderValue(program, ['a'], 7);
   expect(capturedRender(stored)?.program).toBe(program);
-  expect(rowIdentity(stored, 0)).toBe('key=7');
+  expect(rowIdentity(stored, 0)).toBe(7);
+  expect(rowIdentity(createRenderValue(program, ['b'], '7'), 1)).toBe(rowIdentity(stored, 0));
   // A proxy of a JSX value is an authored object, not the value.
   expect(capturedRender(new Proxy(stored, {}))).toBeUndefined();
   expect(presentationOf(createPresentationValue(() => 'shown'))?.shown).toBe('shown');

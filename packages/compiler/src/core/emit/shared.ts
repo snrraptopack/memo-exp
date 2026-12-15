@@ -124,6 +124,18 @@ export function emitShared(
     ? new Map<Node, Node>()
     : emitReceiverTargets(plan.receiverTargets, plan.module.module, names, runtime);
   const state = emitSharedState(plan, names, runtime, new Map([...initial, ...receivers]), data, requestOwned);
+  // Only specialize a private class instance with a real module notifier.
+  // Request-owned state must keep the receiver belonging to this render.
+  if (!skipReceivers && requestOwned === undefined && plan.storeTargets?.size) {
+    const owner = state.owners.find(entry => entry.plan.fn === null && entry.plan.block === null);
+    for (const [target, binding] of plan.storeTargets) {
+      const notify = owner?.notifiers.get(binding);
+      if (notify === undefined || !is.MemberExpression(target) || !is.Identifier(target.property)) continue;
+      state.replacements.set(target, expression('$$runtime.ownedTarget(this, $$key, $$notify, true).value', {
+        runtime, key: stringLiteral(target.property.name), notify,
+      }));
+    }
+  }
   const imported = emitMutations(plan.importedMutations ?? [], new Map(), names, runtime, null, state.replacements, {
     importedValues: state.importedValues,
   });

@@ -1,5 +1,5 @@
 import { JsxPlusError, type Explanation, type Repair } from '../diagnostics';
-import type { ChildView, ElementView, FragmentView } from '../model';
+import type { ChildView, ElementView, FragmentView, IfView } from '../model';
 import type { Piece, Replacement } from '../source';
 
 /** A child expression that was read separately and masked before host parsing. */
@@ -43,6 +43,9 @@ export class MarkupContext {
    * later finds the already-normalized children here.
    */
   readonly blocks = new Map<number, Children>();
+
+  /** Only the enclosing block knows whether a conditional is the entire row. */
+  readonly conditionalRows = new WeakMap<IfView, () => Piece[]>();
 
   /** Names of the elements being read, outermost first (`''` for a fragment). */
   readonly open: string[] = [];

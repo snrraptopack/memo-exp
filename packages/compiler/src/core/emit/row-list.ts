@@ -13,7 +13,6 @@
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { ModulePlan, RowListPlan, Site, Template } from '../plan/model';
-import type { FunctionNode } from '../resolve/functions';
 import type { Names } from './names';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
@@ -105,7 +104,7 @@ export function emitRowList(plan: RowListPlan, anchor: string, context: SitesCon
     });
     const row = names.fresh('_row');
     const next = params.map((param) => names.fresh(`_${param}`));
-    const factory = rows.factory(plan.row.component, untracked, plan.row.props.map((prop) => prop.name), plan.row.scalarText);
+    const factory = rows.factory(plan.row, untracked);
     body = [
       ...declare,
       statement('const $$row = $$factory($$props, $$owner);', { row, owner, props: props(), factory: factory.name }),
@@ -169,11 +168,11 @@ export class RowComponents {
   ) {}
 
   factory(
-    fn: FunctionNode,
+    row: Extract<RowListPlan['row'], { kind: 'component' }>,
     untracked: ReadonlyMap<Node, Node>,
-    propNames: readonly string[],
-    scalarText: ReadonlySet<Node> = new Set(),
   ): RowFactory {
+    const { component: fn, localListeners, scalarText = new Set<Node>() } = row;
+    const propNames = row.props.map(prop => prop.name);
     const routed = [...untracked].filter(([node]) => node.start >= fn.start && node.end <= fn.end);
     const scalars = [...scalarText].map((node) => node.start).join(',');
     const signature = `${routed.map(([node]) => node.start).join(',')}|${JSON.stringify(propNames)}|${scalars}`;
@@ -204,7 +203,7 @@ export class RowComponents {
       notifiers: new Map(component.state.map((binding) => [binding, invalidate])),
     });
     const context: SitesContext = {
-      names, runtime, batch, entity, id, document, namespace,
+      names, runtime, batch, entity, id, document, namespace, localListeners,
       versions: new Map(), replacements: handlers.replacements, ref: () => '', rows: true,
     };
     const sites = withScalarText(component.sites, scalarText);
@@ -234,6 +233,9 @@ export class RowComponents {
         ...(component.mutations.length === 0 ? [] : [statement('const $$invalidate = $$owner.invalidate;', { invalidate, owner })]),
         ...fields.map(({ key, local }) => statement('let $$local = $$props[$$key];', { local: local.name, props, key: stringLiteral(key) })),
         ...handlers.declarations,
+        // The leaf proof permits only listener declarations here. Copy them
+        // once beside the live prop bindings their bodies close over.
+        ...component.setup.map(local => copy(local, handlers.replacements)),
         ...body,
       ], [document, id, batch, entity, namespace]);
     }

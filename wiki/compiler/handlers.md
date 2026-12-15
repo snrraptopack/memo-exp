@@ -18,6 +18,7 @@ Finds every place that changes state and makes the UI update after it.
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
 | `callbacks.ts` | A function that writes state and is handed to other code commits as it returns (below, "Callbacks") |
 | `compiled-calls.ts` | Calls of compiled functions take no snapshot, since the callee reports its own edits (below, "Self-reporting calls") |
+| `store-methods.ts` | Proves that a receiver stays private to a class instance and its direct callers, including named importers |
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
 | `foreign-values.ts` | Whether code may run foreign code, or a name may hold what it made: packages, code from text, unknown globals, nested values (below, "State foreign code keeps") |
 | `host-globals.ts` | The globals a browser or an engine defines, and the framework's own; any other is foreign |
@@ -87,6 +88,12 @@ descendant renders. A parent marking an already queued child therefore does not
 cause a duplicate update, while a later sibling writing an already rendered child
 still schedules another update. Entity and render callback objects are unchanged.
 
+Each batch remembers the creating application's index. It enters the index
+on the first write left pending. A synchronous commit consumes its own batch
+before scheduling the render. A component that only receives props through
+that path needs no index entry. Disposal also skips deletion from the
+computation and mutation-root registries if the owner holds no entries.
+
 Unfinished batches share one recovery callback that captures no row. Completed
 batches leave its pending set immediately. Recovery reserves a continuation before
 entering opaque observation or rendering, so a failure cannot strand remaining
@@ -131,13 +138,18 @@ whether to mark takeover and notify. Writes during that owner's setup/replay bui
 the value without taking over, and taken targets ignore replay stores while sibling
 targets remain active (`state-and-derived.md`).
 
-An event site installs its value through `setListener`
+An event site with a replaceable handler installs its value through `setListener`
 (`packages/runtime/src/setters.ts`): it installs nothing for a value that is not a
 function (removing a previous listener), and wraps a function in the component's write
 batch. The installed listener forwards to the site's current handler, so a new function
 replaces the handler in place rather than removing and adding the native listener
-(2026-12-05, `wiki3/decisions.md`; `packages/runtime/tests/listener-swap.test.ts`). A site whose value never changes is one call with no
-variables; a changing one keeps the installed listener for the next call
+(`wiki3/decisions.md`, `packages/runtime/tests/listener-swap.test.ts`).
+A site installed just once uses `setFixedListener` and the same batch
+wrapper without allocating a forwarding record. This includes a proven
+local listener in a compiled leaf row. Its binding stays fixed while the
+props it reads can change. A callback supplied as a prop can itself change
+and keeps forwarding. Inline row function literals keep their shared
+native listener. A changing site keeps the installed listener for the next call
 (`core/emit/sites.ts`).
 
 Native listeners preserve their receiver, arguments and return value. Their outer
@@ -212,6 +224,22 @@ known method given only inline compiled callbacks is a plain call too (`callback
 there. A host constructor (`new Map(entries)`) only reads its arguments. Besides an event
 listener, a host element's `ref` callback and an `addEventListener` listener receive a node
 or an event, so their parameters are not aliases.
+For `const store = new Store()`, a simple setter can also report its own
+write. The proof requires a private class with literal data fields, an implicit
+constructor and methods that only copy a parameter into an own field. Every
+use of the instance must be a supported field read or direct method call.
+Inheritance, a method replacement, exposing the constructor or receiver,
+dynamic scope and unproven exports keep ordinary observation. A field value
+can escape and later change. Its own edits still go through the normal barriers.
+With a module notifier in the client, the receiver write uses `ownedTarget`.
+Its fourth argument marks a private receiver. Replacing the field advances
+the write epoch and publishes the binding version. It leaves the mutation
+clock for shared objects alone because no row or prop can hold that receiver.
+The runtime still updates indexed roots and tracks edits to the field value.
+Other owned writes retain their object stamp.
+Request-owned state keeps the ordinary receiver barrier. A changed proof is a
+cross-module dependency for [incremental builds](project.md).
+
 Cases: `tests/cases/handlers.compiled-calls.test.ts`; runtime: `packages/runtime/tests/compiled-calls.test.ts`.
 
 Component roots are watched by object identity through data fields; changed
@@ -304,12 +332,22 @@ accessors or array holes are forgotten instead: native calls can materialize
 values that their data descriptors did not contain. The next lookup discovers
 those new aliases without invoking unused getters (`optimize.md`, "Method calls").
 
+For cached list callbacks, `rowNeedsEvaluation` treats an incomplete traversal
+as a reason to recompute. A failed inspection alone does not notify state readers.
+See [row reuse](optimize.md).
+
 Component roots are also indexed by the objects they reach. A component can mount
 one per instance, so 10k rows would mean 10k roots. A store looks up only the
 roots holding the edited object, rather than visiting every mounted component:
 update 10k spent 3 s in that loop (1,000 stores × 10k entities). The index may
 keep extras, which the reach check rejects. A new root, or one after an unknown
 edit, is walked before the next lookup.
+
+Only `watchMutationRoots` creates the per-application index. Alias checks
+can skip component candidates while it is absent or empty. Shared module
+and factory roots still receive notifications, including before the first
+component starts watching and after the last one leaves. Checking an
+update or releasing an entity does not allocate a missing index.
 
 A root whose binding was reassigned has already marked its own component, so the
 emitted `_update` re-checks that component's roots (`checkMutationRoots`).

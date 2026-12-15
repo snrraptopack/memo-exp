@@ -82,7 +82,11 @@ it.each([
     override set(key: Key, value: Value): this {
       // Account only for renderer row identities. Mutation snapshots and other
       // runtime maps remain part of the workload, but are not this pass's work.
-      if (typeof key === 'string' && key.startsWith('key=')) {
+      // ListPass keeps numeric ids as numbers. Match the shared ListRow
+      // record so an obsolete key encoding cannot hide a new index.
+      if (typeof value === 'object' && value !== null &&
+          'identity' in value && value.identity === key &&
+          'position' in value && 'taken' in value && 'duplicate' in value) {
         matchingMaps.add(this);
       }
       return super.set(key, value);

@@ -156,17 +156,30 @@ ownership. Existing state, callbacks, mutations and refs cases stay unchanged.
 
 ## Retained row index
 
-The first pass changes only private row matching. It returns fresh component,
+The pass changes private row matching and representation. It returns fresh component,
 branch and stored-value plans whose non-primitive text sites select
 `createIndexedValueSlot`. `core/emit/sites.ts` lowers that choice; this is still a
 general child-value site, not an explicit iteration plan. The planned explicit
 list emitter belongs in `features/lists/` when iteration lowering is built.
 Neither the authored AST nor its graph identities change.
 
+For a known local function declaration with one host element or one conditional
+at the root and no reassignment, `retained-list-index.ts` records the component
+call in `boundedCalls`. The conditional already supplies both endpoints. Dynamic
+scope, data source policies and hot builds keep general boundaries. An indexed
+site can use the component's start directly. An unproven sibling in the
+same array keeps its range. See [component keys](components.md#keys).
+The shape also records whether the first attribute can be passed directly as
+the key and whether the receiver sees only named fields. A missing field
+can invoke an inherited getter with the whole props object as its receiver.
+When the proof succeeds and exactly one property follows the key, the
+emitter can capture the field separately. The [component receiver](components.md#keys)
+still runs after evaluating both expressions in source order.
+
 `packages/runtime/src/list-index.ts` retains the first row for each identity.
 Every reconciliation uses a fresh identity token to consume each old row at most
 once. Unmatched primary rows are disposed in old row order, followed by old
-duplicates in their old order, exactly as `list-values.ts` does. A cache is valid
+duplicates in their old order, checked against `runtime/tests/reference-list.ts`. A cache is valid
 only for the exact private row array it indexed. It detaches before authored
 getters, key coercion or cleanup can run; a throw discards partial indexing, and
 reentrant calls use independent records. Slot clearing releases the cache.
@@ -177,7 +190,10 @@ path makes no assumption about the array-producing expression, method names,
 callbacks, object aliases or key types. Native calls and mutation observation
 remain intact. It still traverses rows and allocates next-row/value arrays;
 render-value captures, row callbacks and opaque snapshots are not removed by
-this pass. The retained map adds one private record per distinct live identity.
+this pass. Value slots keep a record per row, including the old position.
+Both strategies use the compiled rows' matcher and placement planner. The retained
+strategy keeps the index across updates. Converting an object key happens once
+before matching because its conversion can have side effects or reenter.
 
 `runtime/tests/list-index.test.ts` checks duplicate/state/disposal behavior,
 throwing keys, reentry, inherited getters and 3,375 three-step sequences of
@@ -298,6 +314,10 @@ What it buys, with nothing checked at runtime:
 
 - `RowListPlan.moved`: `list.map(rows, unedited)` (or `list.from`). A pass skips rows keeping their item,
   and their index if they read one, unless an edit since the last pass changed that item.
+  Item equality uses `Object.is` so changing the sign of zero updates the row.
+  Null and undefined keys use the source index even when the row body ignores it.
+  Object and function keys still undergo string conversion every pass. Check
+  for edits again after conversion because it can run user code.
   Each edit counts and names its item: `rows[i].label = x` is
   `(_item = rows[i], _edited_rows(_item, _item.label = x))`, which holds the item where
   the store evaluates it, and records the edit's count in `_editedAt_rows`. The list
@@ -422,19 +442,26 @@ it, not a hole in the result.
 `runtime/src/list-map.ts` reuses an item's previous result when all of these hold:
 
 - the occurrence is the same value as before (duplicates keep their order);
-- nothing below it was edited since (`mutatedSince`);
+- a complete inspection finds no edit since the row's last successful check
+  (`rowNeedsEvaluation`), and the edit clock stays still during verification;
 - the index is the same, when the callback reads it;
 - the row's computation reports no changed tracked read.
 
-Otherwise it calls the callback inside that row's computation. Every row shares
+Reuse advances the row's timestamp, so a single unrelated edit costs one
+inspection. If reading descriptors fails or a proxy edits a previously visited
+object during the check, run the callback again. Every row shares
 its reads with the computation around the call, so the site still re-runs when
 any of them changes. The result has native `map`'s shape: the same length and
 holes, and the same `thisArg` and arguments.
 
-The cache retains its previous rows in occurrence order. An unchanged prefix
-already identifies the first unused occurrence, so it is consumed directly.
-Only the first mismatch builds a temporary lookup of the remaining old suffix.
+The cache retains previous rows in occurrence order. Check skipped occurrences
+before advancing through the previous array, indexing only the rows bypassed
+while looking for the next match. A queue with a read position keeps duplicates
+in original order, even if later gaps add more occurrences of the same item.
 Initial creation, unchanged mappings, append and truncation need no matching map.
+Within one pass an empty finished computation can collect the next callback's
+reads. A row with a dependency, write, edit or captured computation scope
+retains its own collector. A nested call starts a separate pass.
 This replaces generation bookkeeping that reduced allocation but regressed
 creation in the controlled runner comparison; allocation counts alone are not
 performance evidence.
@@ -531,7 +558,7 @@ and `foreignObject` in both destinations through edits, reorder and clear, again
 the reference and both optimizer modes.
 
 `runtime/src/row-list.ts` reconciles with the general path's identity and order
-(`list-values.ts`, `list-index.ts`, `render-value.ts`): `key=` and the key as a
+(`list-values.ts`, `list-index.ts`, `render-value.ts`): the key as a
 string, or `#index`; each identity reuses its first old row; old duplicates are
 never reused; unmatched rows are removed in old order, then old duplicates; a
 reused identity whose key value changed by `Object.is` (`1` after `'1'`) mounts
@@ -560,7 +587,8 @@ pass recovers the outer one's new rows and commits, and the outer pass stops.
 A row can also be `<Row key={…} a={…} />` for a **leaf component**: a
 module-level declaration, never reassigned, with at most one parameter, either a
 plain name or a plain destructuring of it (`{ item, active: on }`), no setup
-statements, local state, derivations, writes, edits, takeovers or refs, and one
+apart from local listener declarations, no local state, derivations, writes,
+edits, takeovers or refs, and one
 element root. A call the method facts lowered to a plain read is not an edit
 (`String(props.item.id)`, `props.tags.join('+')`; since 2026-12-05, `wiki3/decisions.md`), but
 a mapping call that renders rows is: a leaf has no list of its own. Its instance does nothing
@@ -568,6 +596,15 @@ but show its props, so
 `RowComponents` (`core/emit/row-list.ts`) compiles its template once more at
 module level as `function _Row_row(props, owner)`, where its names resolve as
 written.
+
+`onlyLocalListeners` accepts function declarations and const function literals
+used only as direct event values. The plan retains the exact references
+to these declarations. The row factory copies them once beside the
+live prop bindings and installs those listeners once. It still refreshes
+other handler values on the same element, including a callback supplied
+as a prop. Calls during rendering, uses outside events, rebinding and
+dynamic scope keep normal component setup. Tests update a keyed cell and click
+the same element before and after, in both optimization modes.
 
 A destructured field becomes a local of the row, and the row's update assigns each
 one from the new props object before its sites run. Only a field that reads a named
@@ -638,8 +675,15 @@ properties. Accessors, inherited properties, object keys, missing keys and
 duplicate/colliding identities keep full mapping. A shared routed binding has
 one subscription per list; local bindings already wake their owner. `changed`
 asks for full evaluation when routing is unavailable. Otherwise `refresh`
-looks up old/new keys in the retained identity index, updates their union once
+looks up old/new keys, updates their union once
 in row order with current items/indexes, and preserves DOM and handler captures.
+While recording positions after structural changes, a routable list checks
+whether every raw key is a safe integer equal to the first key plus its
+position. In that case a selection can use the difference directly without
+creating an index. A nonnumeric selection cannot strictly equal these keys.
+For a gap, reorder or change to another key type the retained identity
+index handles the lookup. These checks use the evaluated keys and never
+reread an authored property.
 An unchanged comparison value does no row work. A targeted update also collects
 newly reached dependencies into the site's collector. Disposal releases route
 subscriptions before invoking any row disposal that could throw.
