@@ -24,6 +24,8 @@ import { takeVerified } from './list-map';
 import { isRenderablePage, mountPage } from './page-bridge';
 import {
   capturedRender,
+  createKeyedRenderValue,
+  createRenderValue,
   presentationOf,
   rowIdentity,
   type RenderEntry,
@@ -32,6 +34,199 @@ import {
   type ValueSlot,
 } from './render-value';
 import { textValue } from './setters';
+
+const nativeArrayFrom = Array.from;
+const nativeArrayMap = Array.prototype.map;
+const nativeArrayIterator = Array.prototype[Symbol.iterator];
+const EMPTY_FLAT_VALUES: readonly unknown[] = Object.freeze([]);
+
+/**
+ * A server list captured into a single flat buffer (`createPrintedList`): one allocation per
+ * list instead of per-row `RenderValue` / `CapturedRender` / array triples. `ViewRegion` stores
+ * this directly on first write, avoiding a second pass over the rows, and `flatRowsHtml` prints
+ * each row directly from `values` at stride `stride`. On update or non-primitive bailout, the
+ * rows materialize lazily into ordinary `RenderValue` objects.
+ */
+export class FlatRenderList {
+  readonly #flat = true;
+
+  constructor(
+    readonly program: RenderProgram,
+    readonly values: readonly unknown[],
+    readonly stride: number,
+    readonly count: number,
+    readonly keyIndex: number | null,
+    readonly indices: readonly number[] | null,
+  ) {}
+
+  static of(value: unknown): FlatRenderList | undefined {
+    return typeof value === 'object' && value !== null && #flat in value
+      ? value as FlatRenderList
+      : undefined;
+  }
+}
+
+function makeFlatRow(
+  program: RenderProgram,
+  values: readonly unknown[],
+  keyIndex: number | null,
+): object {
+  return keyIndex === null
+    ? createRenderValue(program, values)
+    : createKeyedRenderValue(program, values, keyIndex);
+}
+
+function isFlatRowPrintable(
+  buf: readonly unknown[],
+  offset: number,
+  keyIndex: number | null,
+  check: readonly number[],
+  checkLen: number,
+): boolean {
+  if (keyIndex !== null) {
+    const key = buf[offset + keyIndex];
+    if (key !== null && (typeof key === 'object' || typeof key === 'function')) return false;
+  }
+  for (let k = 0; k < checkLen; k++) {
+    const entry = buf[offset + check[k]!];
+    if (entry !== null && (typeof entry === 'object' || typeof entry === 'function')) return false;
+  }
+  return true;
+}
+
+/**
+ * Captures `Array.from(items, ...)` or `items.map(...)` into a `FlatRenderList` when `items` is a
+ * plain Array and every row produces primitive values and a primitive key. Falls back cleanly to
+ * native `Array.from` / `.map` producing `RenderValue[]` without re-evaluating rows already read.
+ */
+export function createPrintedList<T>(
+  items: unknown,
+  isFrom: boolean,
+  program: RenderProgram,
+  stride: number,
+  keyIndex: number | null,
+  capture: (buf: unknown[], offset: number, item: T, index: number) => void,
+): unknown {
+  const print = program.print;
+  const fallback = (): unknown => {
+    const make = (item: T, index: number) => {
+      const row = stride === 0 ? [] : new Array<unknown>(stride);
+      capture(row, 0, item, index);
+      return makeFlatRow(program, row, keyIndex);
+    };
+    return isFrom
+      ? Array.from(items as Iterable<T> | ArrayLike<T>, make)
+      : (items as T[]).map(make);
+  };
+
+  if (print === undefined || print.write === undefined) return fallback();
+
+  if (isFrom) {
+    if (
+      Array.from !== nativeArrayFrom
+      || !Array.isArray(items)
+      || items[Symbol.iterator] !== nativeArrayIterator
+    ) {
+      return fallback();
+    }
+  } else {
+    if (
+      !Array.isArray(items)
+      || items.map !== nativeArrayMap
+      || items.constructor !== Array
+      || (Array as { readonly [Symbol.species]?: unknown })[Symbol.species] !== Array
+    ) {
+      return fallback();
+    }
+  }
+
+  const len = isFrom ? items.length : readListLength(items);
+  if (len === 0) {
+    return new FlatRenderList(program, EMPTY_FLAT_VALUES, stride, 0, keyIndex, null);
+  }
+
+  const buf = stride === 0 ? [] : (len <= 4096 ? new Array<unknown>(len * stride) : []);
+  const check = print.values;
+  const checkLen = check.length;
+  let indices: number[] | null = null;
+  let count = 0;
+  let o = 0;
+
+  if (isFrom) {
+    for (let i = 0; i < items.length; i++) {
+      capture(buf, o, items[i] as T, i);
+      if (!isFlatRowPrintable(buf, o, keyIndex, check, checkLen)) {
+        const out: unknown[] = [];
+        for (let r = 0; r <= count; r++) {
+          const start = r * stride;
+          out.push(makeFlatRow(program, stride === 0 ? EMPTY_FLAT_VALUES : buf.slice(start, start + stride), keyIndex));
+        }
+        for (let j = i + 1; j < items.length; j++) {
+          const row = stride === 0 ? [] : new Array<unknown>(stride);
+          capture(row, 0, items[j] as T, j);
+          out.push(makeFlatRow(program, row, keyIndex));
+        }
+        return out;
+      }
+      count++;
+      o += stride;
+    }
+  } else {
+    for (let i = 0; i < len; i++) {
+      if (!(i in items)) {
+        if (indices === null) {
+          indices = new Array<number>(count);
+          for (let at = 0; at < count; at++) indices[at] = at;
+        }
+        continue;
+      }
+      capture(buf, o, items[i] as T, i);
+      if (!isFlatRowPrintable(buf, o, keyIndex, check, checkLen)) {
+        const out = new Array<unknown>(len);
+        for (let r = 0; r < count; r++) {
+          const start = r * stride;
+          const slotIndex = indices === null ? r : indices[r]!;
+          out[slotIndex] = makeFlatRow(program, stride === 0 ? EMPTY_FLAT_VALUES : buf.slice(start, start + stride), keyIndex);
+        }
+        out[i] = makeFlatRow(program, stride === 0 ? EMPTY_FLAT_VALUES : buf.slice(o, o + stride), keyIndex);
+        for (let j = i + 1; j < len; j++) {
+          if (j in items) {
+            const row = stride === 0 ? [] : new Array<unknown>(stride);
+            capture(row, 0, items[j] as T, j);
+            out[j] = makeFlatRow(program, row, keyIndex);
+          }
+        }
+        return out;
+      }
+      indices?.push(i);
+      count++;
+      o += stride;
+    }
+  }
+
+  return new FlatRenderList(program, buf, stride, count, keyIndex, indices);
+}
+
+function flatRowValues(flat: FlatRenderList): unknown[] {
+  const { program, values, stride, count, keyIndex } = flat;
+  const out = new Array<unknown>(count);
+  for (let r = 0, start = 0; r < count; r++, start += stride) {
+    out[r] = makeFlatRow(program, stride === 0 ? EMPTY_FLAT_VALUES : values.slice(start, start + stride), keyIndex);
+  }
+  return out;
+}
+
+function flatToSparseList(flat: FlatRenderList): unknown[] {
+  const dense = flatRowValues(flat);
+  const indices = flat.indices;
+  if (indices === null) return dense;
+  const len = indices.length === 0 ? 0 : indices[indices.length - 1]! + 1;
+  const sparse = new Array<unknown>(len);
+  for (let r = 0; r < indices.length; r++) {
+    sparse[indices[r]!] = dense[r];
+  }
+  return sparse;
+}
 
 /**
  * Whether a stored JSX value prints from its values: its program can (`PrintedProgram`), and each
@@ -78,6 +273,8 @@ export class ViewRegion implements ValueSlot {
    * first write would have made them, then matches as always.
    */
   printedRows: CapturedRender[] | null = null;
+  /** A flat-buffered printable list (`FlatRenderList`) before any reconciliation. */
+  flatRows: FlatRenderList | null = null;
   /** The values the printed rows came from, and their indices in the list when it had holes. */
   private printedValues: unknown[] | null = null;
   private printedIndices: number[] | null = null;
@@ -173,6 +370,12 @@ export class ViewRegion implements ValueSlot {
   }
 
   private show(value: unknown): void {
+    const flat = FlatRenderList.of(value);
+    if (flat !== undefined) {
+      this.writeFlatList(flat);
+      return;
+    }
+
     if (Array.isArray(value)) {
       this.writeList(value);
       return;
@@ -243,9 +446,25 @@ export class ViewRegion implements ValueSlot {
     this.key = captured.key;
   }
 
+  private writeFlatList(flat: FlatRenderList): void {
+    const writing = this.revision;
+    if (this.rows === null && this.printedRows === null && this.flatRows === null) {
+      this.clear();
+      if (writing !== this.revision) return;
+      this.open('aw:list');
+      const scope = this.scope;
+      if (scope !== undefined && flat.count > 0) scope.creations.cloned = true;
+      this.printedFirst = this.rowsMade;
+      this.rowsMade += flat.count;
+      this.flatRows = flat;
+      return;
+    }
+    this.writeList(flatToSparseList(flat));
+  }
+
   private writeList(items: readonly unknown[]): void {
     const writing = this.revision;
-    if (this.rows === null && this.printedRows === null) {
+    if (this.rows === null && this.printedRows === null && this.flatRows === null) {
       this.clear();
       if (writing !== this.revision) return;
       this.open('aw:list');
@@ -253,6 +472,7 @@ export class ViewRegion implements ValueSlot {
       return;
     }
     if (this.printedRows !== null) this.rowsFromPrinted();
+    else if (this.flatRows !== null) this.rowsFromFlat();
 
     const index = this.rowIndex ??= createRetainedListIndex<ViewRegion>();
     const next = index.reconcile(this.rows!, items, this.operations(), () => writing !== this.revision);
@@ -411,6 +631,17 @@ export class ViewRegion implements ValueSlot {
     for (let index = 0; index < rows.length; index++) rows[index]!.write(values[index]);
   }
 
+  /** The rows the flat-buffered items stand for, materialized lazily for reconciliation. */
+  private rowsFromFlat(): void {
+    const flat = this.flatRows!;
+    this.flatRows = null;
+    const values = flatRowValues(flat);
+    this.rowsMade = this.printedFirst;
+    const rows = this.rowsFor(values, flat.indices);
+    this.rows = rows;
+    for (let index = 0; index < rows.length; index++) rows[index]!.write(values[index]);
+  }
+
   /** A server page (`page(...)` returned by a server function), as the browser's slot shows one. */
   private writePage(value: Parameters<MountedPage['update']>[0]): void {
     const page = this.page;
@@ -460,6 +691,7 @@ export class ViewRegion implements ValueSlot {
     this.printedRows = null;
     this.printedValues = null;
     this.printedIndices = null;
+    this.flatRows = null;
     this.label = null;
     this.program = null;
     this.key = undefined;

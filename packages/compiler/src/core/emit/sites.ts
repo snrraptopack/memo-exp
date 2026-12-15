@@ -16,6 +16,17 @@ import { emitRowList, type RowComponents } from './row-list';
 import { foldRouteRun, SHORTEST_RUN, type PendingRouteSlot, type RouteReads } from './route-runs';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
 import { callsOf, readsNoted, siteCode, writesOf, type SiteNotes } from './site-notes';
+import { mappingCall } from '../../optimize/mapping-calls';
+import type { Module } from '../syntax';
+
+/** Metadata passed from `emitRenderValue` so `emitSites` can flatten printable `map`/`Array.from` calls on the server. */
+export interface PrintedListInfo {
+  readonly program: string;
+  readonly stride: number;
+  readonly keyIndex: number | null;
+  readonly captured: readonly Expression[];
+  readonly replacement: Node;
+}
 
 export interface SitesEmit {
   readonly mount: readonly Statement[];
@@ -76,6 +87,9 @@ export interface SitesContext {
    * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki4/`).
    */
   readonly notes?: SiteNotes;
+  /** The module being emitted, and printable JSX expressions for flat server list capture. */
+  readonly module?: Module;
+  readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -215,7 +229,8 @@ export function emitSites(
 
     let expression: Expression;
     if (context.values === undefined) {
-      expression = selection?.expression ?? copy(siteValue(site), replacements);
+      const printedList = selection === null ? emitPrintedListExpression(site, plan, context, rowList, hole) : null;
+      expression = printedList ?? selection?.expression ?? copy(siteValue(site), replacements);
       if (selection !== null && context.select !== undefined) expression = context.select(site, expression);
       if (context.source !== undefined && site.kind !== 'event' && site.kind !== 'key') {
         // Numbered per module (`Names.key`): only the runtime's preparation reads it, and a number
@@ -692,6 +707,81 @@ function isMarkup(node: Node): boolean {
   return is.JSXElement(current) || is.JSXFragment(current);
 }
 
+/**
+ * Emits `_MD.createPrintedList(...)` for a server text site whose expression is `items.map(...)` or
+ * `Array.from(items, ...)` with an arrow expression body returning printable static-template JSX.
+ */
+function emitPrintedListExpression(
+  site: Site,
+  plan: SitesPlan,
+  context: SitesContext,
+  rowList: ReturnType<typeof emitRowList> | null,
+  hole: ViewHole | null,
+): Expression | null {
+  const { names, runtime, replacements } = context;
+  if (
+    !names.server
+    || hole === null
+    || site.kind !== 'text'
+    || site.primitive
+    || site.spread === true
+    || rowList !== null
+    || site.parts !== undefined
+    || context.source !== undefined
+    || context.sourceValues === true
+    || context.module === undefined
+    || context.printedLists === undefined
+  ) {
+    return null;
+  }
+  if (replacements.has(site.expression) || plan.convertingSites?.has(site.expression) === true) return null;
+  if (!is.CallExpression(site.expression)) return null;
+
+  const mapped = mappingCall(context.module, site.expression);
+  if (mapped === null || replacements.has(mapped.callback)) return null;
+  const callback = mapped.callback;
+  if (!is.ArrowFunctionExpression(callback) || callback.async || callback.params.length > 2) return null;
+  if (!callback.params.every((param) => is.Identifier(param))) return null;
+  if (is.BlockStatement(callback.body)) return null;
+
+  let jsxBody: Node = callback.body;
+  while (is.ParenthesizedExpression(jsxBody)) jsxBody = jsxBody.expression;
+  const info = context.printedLists.get(jsxBody);
+  if (info === undefined || replacements.get(jsxBody) !== info.replacement) return null;
+
+  const buf = names.fresh('_buf');
+  const offset = names.fresh('_o');
+  const bodyStatements = info.captured.map((expr, index) => {
+    const slot = index === 0
+      ? buildExpression('$$buf[$$offset]', { buf, offset })
+      : buildExpression('$$buf[$$offset + $$index]', { buf, offset, index: numberLiteral(index) });
+    return b.ExpressionStatement({
+      expression: b.AssignmentExpression({
+        operator: '=',
+        left: slot as never,
+        right: copy(expr, replacements) as never,
+      }),
+    }) as Statement;
+  });
+  const captureArrow = b.ArrowFunctionExpression({
+    params: [b.Identifier({ name: buf }), b.Identifier({ name: offset }), ...callback.params.map((param) => copy(param, replacements) as never)],
+    body: b.BlockStatement({ body: bodyStatements }),
+    async: false,
+    expression: false,
+    generator: false,
+  });
+
+  return buildExpression('$$runtime.createPrintedList($$items, $$isFrom, $$program, $$stride, $$keyIndex, $$capture)', {
+    runtime,
+    items: copy(mapped.items, replacements),
+    isFrom: b.Literal({ value: mapped.form === 'from', raw: mapped.form === 'from' ? 'true' : 'false' }),
+    program: info.program,
+    stride: numberLiteral(info.stride),
+    keyIndex: info.keyIndex === null ? b.Literal({ value: null, raw: 'null' }) : numberLiteral(info.keyIndex),
+    capture: captureArrow as Expression,
+  });
+}
+
 function siteKey(site: Site): string {
   if (site.kind === 'text' || site.kind === 'conditional' || site.kind === 'key' || site.kind === 'ref') {
     return `${site.node}:${site.kind}`;
@@ -798,8 +888,7 @@ export interface PrintedFill {
  */
 export interface PrintedWriter {
   readonly cuts: readonly number[];
-  readonly params: readonly [values: string, statics: string, text: string, element: string, markers: string];
-  readonly classTag?: string;
+  readonly params: readonly [values: string, statics: string, text: string, element: string, markers: string, classTag: string, offset: string];
   readonly body: Statement[];
 }
 
@@ -843,21 +932,23 @@ function emitPrintedWriter(
   const text = names.fresh('_text');
   const element = names.fresh('_element');
   const markers = names.fresh('_markers');
-  const classTag = classCuts.size > 0 ? names.fresh('_classTag') : undefined;
+  const classTag = names.fresh('_classTag');
+  const offset = names.fresh('_o');
+  const slotRef = (index: number): string => index === 0 ? `${values}[${offset}]` : `${values}[${offset} + ${index}]`;
   const body: Statement[] = [];
   const records = new Map<number, string>();
   const texts = new Map<number, string>();
   for (const { site, index, k } of written) {
     if (site.kind === 'text') {
       // The server prints the value as the fill's hole would hold it (`viewText`), escaped.
-      texts.set(k, `${values}[${index}]`);
+      texts.set(k, slotRef(index));
       continue;
     }
     if (classCuts.has(k)) {
       continue;
     }
     const value = names.fresh('_value');
-    body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
+    body.push(statement('const $$value = $$slot;', { value, slot: buildExpression(slotRef(index)) }));
     let node = records.get(k);
     if (node === undefined) {
       node = names.fresh('_record');
@@ -874,7 +965,7 @@ function emitPrintedWriter(
       // A text no site writes is an empty constant one.
       parts.push(`${text}(${texts.get(cut.k) ?? "''"})`, `${statics}[${at + 1}]`);
     } else if (classCuts.has(cut.k)) {
-      parts.push(`${classTag!}(${cut.k}, ${values}[${classCuts.get(cut.k)!}], ${at + 1})`);
+      parts.push(`${classTag}(${cut.k}, ${slotRef(classCuts.get(cut.k)!)}, ${at + 1})`);
     } else {
       // A record no printed site writes (a key's, a listener's) prints its template's start tag.
       parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`, `${statics}[${at + 1}]`);
@@ -893,8 +984,7 @@ function emitPrintedWriter(
   body.push(b.ReturnStatement({ argument }) as Statement);
   return {
     cuts: cuts.map((cut) => cut.k),
-    params: [values, statics, text, element, markers],
-    ...(classTag === undefined ? {} : { classTag }),
+    params: [values, statics, text, element, markers, classTag, offset],
     body,
   };
 }

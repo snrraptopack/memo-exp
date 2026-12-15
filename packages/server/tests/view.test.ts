@@ -9,7 +9,9 @@ import {
   cloneView,
   createApplicationRuntime,
   createPreparedRegion,
+  createPrintedList,
   createKeyedRenderValue,
+  createRenderValue,
   createViewTemplate,
   defineComponent,
   viewCond,
@@ -955,5 +957,180 @@ describe('server views', () => {
     expect(renderToString(Page as never, { url: '/first?x=1' })).toBe('<p>/first</p>');
     expect(renderToString(Page as never, { url: '/second' })).toBe('<p>/second</p>');
     expect(seenData.size).toBe(2);
+  });
+
+  it('prints flat-buffered lists identically to mounted lists across plain, marked, element records, and sparse holes', () => {
+    const row = createViewTemplate([['tr', 0, ['td', 0, ''], ['td', 0, '']]], [0, 1]);
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[1]);
+      setAttributeValue(made.e(1), 'data-id', values[0]);
+      made.t(2, textValue(values[0]));
+      made.t(4, textValue(values[2]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const written: RenderProgram = {
+      ...mounted,
+      print: {
+        template: row,
+        values: [0, 1, 2],
+        fill: writes,
+        cuts: [0, 1, 2, 4],
+        write(values, statics, text, element, markers, _classTag, o = 0) {
+          const r0 = element(0);
+          setClassAttribute(r0, values[o + 1]);
+          const r1 = element(1);
+          setAttributeValue(r1, 'data-id', values[o]);
+          return `${r0.openTag(markers)}${statics[1]}${r1.openTag(markers)}${statics[2]}${text(values[o])}${statics[3]}${text(values[o + 2])}${statics[4]}`;
+        },
+      },
+    };
+    const capture = (buf: unknown[], o: number, item: { id: number; cls: string; label: string } | undefined, index: number) => {
+      buf[o] = item === undefined ? index : item.id;
+      buf[o + 1] = item === undefined ? '' : item.cls;
+      buf[o + 2] = item === undefined ? 'hole' : item.label;
+    };
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse = [{ id: 1, cls: 'a', label: '<one>' }, , { id: 3, cls: '', label: 'three' }] as ({ id: number; cls: string; label: string } | undefined)[];
+    for (const isFrom of [false, true]) {
+      for (const markers of [false, true]) {
+        const flatHtml = render(markers, () => {
+          const made = view([['tbody', 0, '']]);
+          const list = viewSlot(null, made, 1, [], { id: 'rows', entity: undefined, batch: null }, true)!;
+          list.write(createPrintedList(sparse, isFrom, written, 3, 0, capture));
+          return made as unknown as ServerNode;
+        });
+        const mountedHtml = render(markers, () => {
+          const made = view([['tbody', 0, '']]);
+          const list = viewSlot(null, made, 1, [], { id: 'rows', entity: undefined, batch: null }, true)!;
+          list.write(createPrintedList(sparse, isFrom, mounted, 3, 0, capture));
+          return made as unknown as ServerNode;
+        });
+        expect(flatHtml).toBe(mountedHtml);
+      }
+    }
+  });
+
+  it('bails out mid-list on non-primitive values or object keys without re-evaluating earlier rows', () => {
+    const row = createViewTemplate([['li', 0, '']]);
+    const inner = createViewTemplate([['b', 0, '']]);
+    const innerProgram: RenderProgram = {
+      mount(values) {
+        const made = cloneView(inner);
+        made.t(1, textValue(values[0]));
+        return { nodes: [made as unknown as Node], update(next) { made.t(1, textValue(next[0])); }, dispose() {} };
+      },
+    };
+    const written: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        const slot = viewSlot(null, made, 1, values[1], { id: 'item', entity: undefined, batch: null }, false);
+        slot?.write(values[1]);
+        return { nodes: [made as unknown as Node], update() {}, dispose() { slot?.dispose(); } };
+      },
+      print: {
+        template: row,
+        values: [1],
+        fill(values, made) { made.t(1, textValue(values[1])); },
+        cuts: [1],
+        write(values, statics, text, _element, _markers, _classTag, o = 0) {
+          return `${statics[0]}${text(values[o + 1])}${statics[1]}`;
+        },
+      },
+    };
+    const calls = [0, 0, 0, 0];
+    // eslint-disable-next-line no-sparse-arrays
+    const items = ['a', 'b', , 'c'];
+    const html = render(false, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      list.write(createPrintedList(items, false, written, 2, 0, (buf, o, item, index) => {
+        calls[index]!++;
+        buf[o] = index === 1 ? { objKey: 1 } : index;
+        buf[o + 1] = index === 3 ? createRenderValue(innerProgram, [item]) : item;
+      }));
+      return made as unknown as ServerNode;
+    });
+    expect(calls).toEqual([1, 1, 0, 1]);
+    expect(html).toBe('<ul><li>a</li><li>b</li><li><b>c</b></li></ul>');
+  });
+
+  it('falls back cleanly for Sets, custom map, custom iterator, updates, textContent, and streaming', () => {
+    const row = createViewTemplate([['li', 0, '']]);
+    const written: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        made.t(1, textValue(values[0]));
+        return { nodes: [made as unknown as Node], update(next) { made.t(1, textValue(next[0])); }, dispose() {} };
+      },
+      print: {
+        template: row,
+        values: [0],
+        fill(values, made) { made.t(1, textValue(values[0])); },
+        cuts: [1],
+        write(values, statics, text, _element, _markers, _classTag, o = 0) {
+          return `${statics[0]}${text(values[o])}${statics[1]}`;
+        },
+      },
+    };
+    const capture = (buf: unknown[], o: number, item: string) => {
+      buf[o] = item;
+    };
+
+    // Set via Array.from fallback + custom iterator + custom map.
+    const setHtml = render(false, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 's', entity: undefined, batch: null }, true)!;
+      list.write(createPrintedList(new Set(['x', 'y']), true, written, 1, 0, capture));
+      return made as unknown as ServerNode;
+    });
+    expect(setHtml).toBe('<ul><li>x</li><li>y</li></ul>');
+
+    const customIter = ['p', 'q'];
+    (customIter as unknown as { [Symbol.iterator]: () => Iterator<string> })[Symbol.iterator] = function* () {
+      yield 'custom';
+    };
+    const iterHtml = render(false, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'i', entity: undefined, batch: null }, true)!;
+      list.write(createPrintedList(customIter, true, written, 1, 0, capture));
+      return made as unknown as ServerNode;
+    });
+    expect(iterHtml).toBe('<ul><li>custom</li></ul>');
+
+    const customMap = ['a'];
+    (customMap as unknown as { map: () => unknown[] }).map = () => [createKeyedRenderValue(written, ['override'], 0)];
+    const mapHtml = render(false, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'm', entity: undefined, batch: null }, true)!;
+      list.write(createPrintedList(customMap, false, written, 1, 0, capture));
+      return made as unknown as ServerNode;
+    });
+    expect(mapHtml).toBe('<ul><li>override</li></ul>');
+
+    // Update transitions (flatRows -> flatRows -> primitive), textContent, and streamParts.
+    const updatesAndStream = render(true, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'u', entity: undefined, batch: null }, true)!;
+      list.write(createPrintedList(['one', 'two'], false, written, 1, 0, capture));
+      expect((made as unknown as ServerNode).textContent).toBe('onetwo');
+      const topParts = (made as unknown as { streamParts(): StreamNode[] }).streamParts();
+      expect(topParts).toHaveLength(1);
+      const rowParts = topParts[0]!.streamParts!();
+      expect(rowParts).toHaveLength(2);
+      expect(rowParts.map((part) => part.toString(false, false))).toEqual(['<li>one</li>', '<li>two</li>']);
+      list.write(createPrintedList(['two', 'three'], false, written, 1, 0, capture));
+      expect((made as unknown as ServerNode).textContent).toBe('twothree');
+      list.write('cleared');
+      expect((made as unknown as ServerNode).textContent).toBe('cleared');
+      list.write(createPrintedList(['again'], false, written, 1, 0, capture));
+      return made as unknown as ServerNode;
+    });
+    expect(updatesAndStream).toContain('<li>again</li>');
   });
 });

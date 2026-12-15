@@ -17,7 +17,7 @@ import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
 import { inForeignProgram, watchedSources } from '../../features/handlers/foreign-values';
 import { planForeignCrossings } from '../../features/handlers/foreign-crossings';
-import { emitSites } from './sites';
+import { emitSites, type PrintedListInfo } from './sites';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
 import { emitStaleChecks } from '../../features/stale';
@@ -259,10 +259,12 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   // Stored markup's programs, written after the templates they clone: programs of one shape are
   // made by one factory, whose call reads its templates (`program-shapes.ts`).
   const programs: Statement[] = [];
+  const printedLists = new Map<Node, PrintedListInfo>();
   for (const value of plan.values) {
     const emitted = emitRenderValue(value, names, runtime, plan.sourceFlow !== undefined, notes);
     programs.push(emitted.declaration);
     replacements.set(value.node, emitted.replacement);
+    if (emitted.printedList !== null) printedLists.set(value.node, emitted.printedList);
   }
 
   const rowComponents = new RowComponents(plan, names, runtime, replacements);
@@ -286,7 +288,10 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         changed: sourceFlow.changedBindings,
         effectInputProbes: sourceFlow.effectInputProbes,
       }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads,
-      notes);
+      notes,
+      names.server && plan.sourceFlow === undefined && printedLists.size > 0
+        ? { module, printedLists }
+        : undefined);
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });
@@ -376,6 +381,11 @@ function emitComponent(
   routeReads?: RouteReads,
   /** In a development build, the module's text: each site notes what it shows (`SitesContext.notes`). */
   notes?: SiteNotes,
+  /** Server-only printable list capture context (`createPrintedList`). */
+  printedListContext?: {
+    readonly module: import('../syntax').Module;
+    readonly printedLists: ReadonlyMap<Node, PrintedListInfo>;
+  },
 ): Node {
   const document = names.fresh('_document');
   const id = names.of(plan.fn, '_id');
@@ -524,6 +534,8 @@ function emitComponent(
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
     ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
+    module: printedListContext?.module,
+    printedLists: printedListContext?.printedLists,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });

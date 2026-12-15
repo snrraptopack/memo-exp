@@ -12,7 +12,7 @@
  * text escaping and empty-text addresses, and the same creation numbers (`runtime/src/adoption.ts`),
  * so a browser adopts it unchanged.
  */
-import type { DocumentLike, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import type { DocumentLike, FlatRenderList, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import { classValue, type Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
@@ -273,6 +273,58 @@ function regionContent(region: ViewRegion, markers: boolean, initial: boolean): 
   }
   const printedRows = region.printedRows;
   if (printedRows !== null) out += printedRowsHtml(region, printedRows, markers, initial);
+  const flatRows = region.flatRows;
+  if (flatRows !== null) out += flatRowsHtml(region, flatRows, markers, initial);
+  return out;
+}
+
+/**
+ * A flat-buffered printable list (`ViewRegion.flatRows`): looks up the print plan once and
+ * writes every row directly from the single flat buffer at stride offsets.
+ */
+function flatRowsHtml(region: ViewRegion, rows: FlatRenderList, markers: boolean, initial: boolean): string {
+  const count = rows.count;
+  if (count === 0) return '';
+  const open = markers ? LABELS['aw:value']! : '';
+  const end = endText('', initial);
+  const namespace = region.namespace;
+  const ids = writingCreations() ? region.printedRowIds() : undefined;
+  const text = initial ? writtenInitialText : writtenText;
+  const print = rows.program.print!;
+  const write = print.write!;
+  const plan = planFor(print, namespace);
+  const statics = plan.statics;
+  const element = plan.element as unknown as Parameters<typeof write>[3];
+  const classTag = plan.classTag;
+  const values = rows.values;
+  const stride = rows.stride;
+  let out = '';
+
+  if (ids === undefined) {
+    if (open === '' && end === '') {
+      for (let i = 0, o = 0; i < count; i++, o += stride) {
+        out += write(values, statics, text, element, markers, classTag, o);
+      }
+    } else {
+      for (let i = 0, o = 0; i < count; i++, o += stride) {
+        out += `${open}${write(values, statics, text, element, markers, classTag, o)}${end}`;
+      }
+    }
+    return out;
+  }
+
+  const head = flat(`${open}<!--[${ids.before}`);
+  const tail = flat(`${ids.after}${plan.suffix}-->`);
+  const first = ids.first;
+  if (end === '') {
+    for (let i = 0, o = 0; i < count; i++, o += stride) {
+      out += `${head}${first + i}${tail}${write(values, statics, text, element, markers, classTag, o)}`;
+    }
+  } else {
+    for (let i = 0, o = 0; i < count; i++, o += stride) {
+      out += `${head}${first + i}${tail}${write(values, statics, text, element, markers, classTag, o)}${end}`;
+    }
+  }
   return out;
 }
 
@@ -313,7 +365,7 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
       classTag = plan.classTag;
       tail = ids === undefined ? '' : flat(`${ids.after}${plan.suffix}-->`);
     }
-    const row = write(captured.values, statics, text, element, markers, classTag);
+    const row = write(captured.values, statics, text, element, markers, classTag, 0);
     if (ids === undefined) {
       out += head === '' && end === '' ? row : `${head}${row}${end}`;
     } else if (end === '') {
@@ -494,7 +546,7 @@ function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'h
   const mark = id === undefined ? '' : '<!--[' + id + plan.suffix + '-->';
   // A record answers the Element API the browser's setters use (`element-record.ts`).
   const element = plan.element as unknown as Parameters<typeof write>[3];
-  return mark + write(captured.values, plan.statics, initial ? writtenInitialText : writtenText, element, markers, plan.classTag);
+  return mark + write(captured.values, plan.statics, initial ? writtenInitialText : writtenText, element, markers, plan.classTag, 0);
 }
 
 /**
@@ -711,6 +763,18 @@ function mark(id: string | undefined, html: string): string {
   return html === '' ? `<!--[${id}/-->` : `<!--[${id}-->${html}`;
 }
 
+function flatRowCaptured(rows: FlatRenderList, offset: number): CapturedRender {
+  const { program, values, stride, keyIndex } = rows;
+  const slice = values.slice(offset, offset + stride);
+  return {
+    program,
+    values: slice,
+    key: keyIndex === null ? undefined : slice[keyIndex],
+    bounded: false,
+    verifiedAt: undefined,
+  };
+}
+
 /** The text a region holds, as `textContent` reads the nodes a browser's slot would hold. */
 function regionText(region: ViewRegion): string {
   let text = '';
@@ -724,6 +788,12 @@ function regionText(region: ViewRegion): string {
     // A printed row's end text is empty.
     for (let index = 0; index < printedRows.length; index++) {
       text += printedView(printedRows[index]!, region.printedRowId(index), region.namespace).textContent;
+    }
+  }
+  const flatRows = region.flatRows;
+  if (flatRows !== null) {
+    for (let index = 0, o = 0; index < flatRows.count; index++, o += flatRows.stride) {
+      text += printedView(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace).textContent;
     }
   }
   return text + region.text;
@@ -740,6 +810,12 @@ function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
   if (printedRows !== null) {
     for (let index = 0; index < printedRows.length; index++) {
       printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into);
+    }
+  }
+  const flatRows = region.flatRows;
+  if (flatRows !== null) {
+    for (let index = 0, o = 0; index < flatRows.count; index++, o += flatRows.stride) {
+      printedParts(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace, into);
     }
   }
   return into;

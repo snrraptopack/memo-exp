@@ -57,6 +57,7 @@ export interface PrintedProgram {
     element: (k: number) => PrintedElement,
     markers: boolean,
     classTag?: (k: number, value: unknown, nextStatic: number) => string,
+    offset?: number,
   ): string;
 }
 

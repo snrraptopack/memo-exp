@@ -73,7 +73,7 @@ export {
   cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
   ViewFused, ViewRows,
 } from './view';
-export { ViewRegion } from './view-region';
+export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
 export { ViewCond } from './view-cond';
 export type { ServerView, ViewDocument, ViewTemplate } from './view';
 export {

@@ -80,7 +80,7 @@ describe('a server view', () => {
     // The writer (`emitPrintedWriter`): the same setters on a fresh record, the text site's raw value
     // to the server's `text`, and one expression of the constant HTML between the cuts.
     expect(code).toMatch(/const (_record\d+) = _element\d*\(0\);\s+_MD\.setClassAttribute\(\1, _value\d+\);/);
-    expect(code).toMatch(/return `\$\{_record\d+\.openTag\(_markers\d*\)\}\$\{(_statics\d*)\[1\]\}\$\{_text\d*\(_values\d+\[3\]\)\}\$\{\1\[2\]\}`;/);
+    expect(code).toMatch(/return `\$\{_record\d+\.openTag\(_markers\d*\)\}\$\{(_statics\d*)\[1\]\}\$\{_text\d*\(_values\d+\[_o\d* \+ 3\]\)\}\$\{\1\[2\]\}`;/);
     // The browser's build has no such field.
     expect(compile(`export function App({ label }) { const item = <li>{label}</li>; return <ul>{item}</ul>; }`)).not.toContain('print:');
   });
@@ -127,9 +127,10 @@ describe('a server view', () => {
       }
     `);
     expect(rowCode).not.toContain('watchShown');
-    expect(rowCode).toMatch(/write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*, (_classTag\d*)\)/);
-    expect(rowCode).toMatch(/return `\$\{_classTag\d*\(0, _values\d+\[1\], 1\)\}\$\{_text\d*\(_values\d+\[2\]\)\}\$\{_statics\d*\[2\]\}`;/);
+    expect(rowCode).toMatch(/write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*, (_classTag\d*), (_o\d*) = 0\)/);
+    expect(rowCode).toMatch(/return `\$\{_classTag\d*\(0, _values\d+\[_o\d* \+ 1\], 1\)\}\$\{_text\d*\(_values\d+\[_o\d* \+ 2\]\)\}\$\{_statics\d*\[2\]\}`;/);
     expect(rowCode).not.toMatch(/write\([^)]*\)\s*\{[^}]*setClassAttribute/);
+    expect(rowCode).toMatch(/_MD\.createPrintedList\(rows, false, _renderProgram\d*, 3, 0, \(_buf\d*, (_o\d*), row\) => \{/);
 
     // Static attributes, multiple dynamic attributes, or <form> keep element records.
     for (const item of [
@@ -138,8 +139,44 @@ describe('a server view', () => {
       '<form class={on ? "on" : ""}>{label}</form>',
     ]) {
       const kept = server(`export function App({ on, label }) { const item = ${item}; return <div>{item}</div>; }`);
-      expect(kept).toMatch(/write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*\)/);
+      expect(kept).toMatch(/write\(_values\d*, _statics\d*, _text\d*, _element\d*, _markers\d*, _classTag\d*, _o\d* = 0\)/);
       expect(kept).toContain('_element');
     }
+  });
+
+  it('emits createPrintedList on the server for map and Array.from with printable rows, and keeps browser builds untouched', () => {
+    const mapped = server(`
+      import { rows, selected } from 'external-data';
+      export function App() {
+        return <ul>{rows.map((row, index) => <li><span>{index}</span><span>{row.id === selected ? row.label : ''}</span></li>)}</ul>;
+      }
+    `);
+    expect(mapped).toMatch(/_MD\.createPrintedList\(rows, false, _renderProgram\d*, 2, null, \(_buf\d*, (_o\d*), row, index\) => \{\s*_buf\d*\[\1\] = index;\s*_buf\d*\[\1 \+ 1\] = row\.id === selected \? row\.label : '';\s*\}\)/);
+
+    const from = server(`
+      import { rows, selected } from 'external-data';
+      export function App() {
+        return <table><tbody>{Array.from(rows, (row) => <tr key={row.id} class={row.id === selected ? 'on' : ''}><td>{row.id}</td><td>{row.label}</td></tr>)}</tbody></table>;
+      }
+    `);
+    expect(from).toMatch(/_MD\.createPrintedList\(rows, true, _renderProgram\d*, 4, 0, \(_buf\d*, (_o\d*), row\) => \{/);
+
+    // Non-site assignment stays ordinary RenderValue[] creation, and browser builds never emit createPrintedList.
+    const assigned = server(`
+      import { rows, selected } from 'external-data';
+      export function App() {
+        const items = rows.map((row) => <li class={row.id === selected ? 'on' : ''}>{row.label}</li>);
+        return <ul>{items}</ul>;
+      }
+    `);
+    expect(assigned).not.toContain('createPrintedList');
+
+    const browser = compile(`
+      import { rows, selected } from 'external-data';
+      export function App() {
+        return <ul>{rows.map((row) => <li class={row.id === selected ? 'on' : ''}>{row.label}</li>)}</ul>;
+      }
+    `);
+    expect(browser).not.toContain('createPrintedList');
   });
 });

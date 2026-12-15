@@ -6,7 +6,7 @@ import type { Names } from './names';
 import { expression, numberLiteral, statement } from './quote';
 import type { SiteNotes } from './site-notes';
 import { emitNodes } from './template';
-import { emitPrintedFill, emitSites, type PrintedFill } from './sites';
+import { emitPrintedFill, emitSites, type PrintedFill, type PrintedListInfo } from './sites';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
   const program = names.fresh('_renderProgram');
@@ -74,11 +74,12 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // Moving them into mount would change lexical access and evaluation order.
   // An object converting itself with the program's code is converted as it is captured, so the
   // computation evaluating this markup collects what its `toString` reads (`conversions.ts`).
-  const captured = b.ArrayExpression({ elements: plan.sites.map((site) => {
+  const capturedExpressions = plan.sites.map((site) => {
     return plan.convertingSites?.has(site.expression) === true
       ? expression(`$$runtime.${conversionOf(site)}($$value)`, { runtime, value: siteValue(site) })
       : siteValue(site);
-  }) });
+  });
+  const captured = b.ArrayExpression({ elements: capturedExpressions });
   const value = plan.keyIndex === null
     ? expression('$$runtime.createRenderValue($$program, $$values)', { runtime, program, values: captured })
     : expression('$$runtime.createKeyedRenderValue($$program, $$values, $$index)', {
@@ -87,7 +88,16 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       values: captured,
       index: b.Literal({ value: plan.keyIndex, raw: String(plan.keyIndex) }),
     });
-  return { declaration: declaration as Statement, replacement: value as Node };
+  const printedList: PrintedListInfo | null = printed !== null && printed.writer !== null
+    ? {
+      program,
+      stride: capturedExpressions.length,
+      keyIndex: plan.keyIndex,
+      captured: capturedExpressions,
+      replacement: value as Node,
+    }
+    : null;
+  return { declaration: declaration as Statement, replacement: value as Node, printedList };
 }
 
 /** What a site captures: its expression, or `[...items]` for spread children. */
@@ -155,17 +165,12 @@ function addPrint(declaration: Statement, template: string, printed: PrintedFill
   if (fill.type === 'Property' && fill.value.type === 'FunctionExpression') fill.value.body!.body = printed.body;
   const writer = printed.writer;
   if (writer !== null) {
-    // `cuts` and `write(values, statics, text, element, markers, classTag?)` (`PrintedWriter`).
-    const [values, statics, text, element, markers] = writer.params;
-    const holder = writer.classTag === undefined
-      ? statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers) {} };', {
-        cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
-        values, statics, text, element, markers,
-      })
-      : statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers, $$classTag) {} };', {
-        cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
-        values, statics, text, element, markers, classTag: writer.classTag,
-      });
+    // `cuts` and `write(values, statics, text, element, markers, classTag, offset = 0)` (`PrintedWriter`).
+    const [values, statics, text, element, markers, classTag, offset] = writer.params;
+    const holder = statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers, $$classTag, $$offset = 0) {} };', {
+      cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
+      values, statics, text, element, markers, classTag, offset,
+    });
     if (holder.type !== 'VariableDeclaration') return;
     const added = (holder.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties;
     const write = added[1]!;
