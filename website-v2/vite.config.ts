@@ -25,6 +25,7 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       '@codemirror/state', '@codemirror/view', '@codemirror/commands',
+      '@codemirror/autocomplete', '@codemirror/search',
       '@codemirror/language', '@codemirror/lang-javascript', '@lezer/highlight',
     ],
   },

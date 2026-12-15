@@ -23,7 +23,13 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   let narrow = false;
   const resultsOnly = narrow && results;
   let workspace!: HTMLDivElement;
-  let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '' };
+  let state = { status: 'Loading…', generated: false, hasCode: false, report: '', error: '',
+    active: lesson.entry, paths: [lesson.entry, ...Object.keys(lesson.files ?? {})] };
+  let files!: HTMLDivElement;
+  let dialog!: HTMLDialogElement;
+  let filename!: HTMLInputElement;
+  let component = false;
+  let problem = '';
   const placeholder = (state.status === 'Edited' || state.error)
     ? 'Run the example to refresh the graph.' : 'Preparing the compiler…';
 
@@ -46,6 +52,45 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     session?.show(generated);
   }
 
+  function startFile(asComponent: boolean) {
+    component = asComponent;
+    problem = '';
+    filename.value = '';
+    dialog.showModal();
+    filename.focus();
+  }
+
+  function create(event: Event) {
+    event.preventDefault();
+    if (!session) return;
+    problem = session.create(filename.value, component);
+    if (problem) {
+      filename.focus();
+      return;
+    }
+    dialog.close();
+    source.querySelector<HTMLElement>('.cm-content')?.focus();
+  }
+
+  function remove() {
+    if (confirm('Delete ' + state.active.slice(2) + '? Check its imports in the other files.')) {
+      session?.remove(state.active);
+    }
+  }
+
+  function reset() {
+    if (state.paths.length > 1 && !confirm('Reset all files in ' + lesson.name + ' and discard your edits?')) return;
+    session?.reset();
+  }
+
+  $effect(() => {
+    if (!files || !state.active) return;
+    const frame = requestAnimationFrame(() => {
+      files.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
   $effect(() => {
     const media = matchMedia('(max-width: 840px)');
     function sync() {
@@ -63,11 +108,11 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     let disposed = false;
     void loaders['./load.ts'].load().then(host => {
       if (!disposed) {
-        session = host.connect(panels, lesson.source, next => state = next);
+        session = host.connect(panels, lesson, next => state = next);
       }
     }).then(undefined, () => {
       if (!disposed) {
-        state = { status: 'Unavailable', generated: false, hasCode: false, report: '',
+        state = { active: lesson.entry, paths: [lesson.entry], generated: false, hasCode: false, report: '', status: 'Unavailable',
           error: 'The interactive compiler could not load. Reload to try again.' };
       }
     });
@@ -78,7 +123,7 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   });
 
   $effect(() => {
-    session?.selectLesson(lesson.source);
+    session?.selectLesson(lesson);
   });
 
   return (
@@ -87,15 +132,15 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
         <div class="lc-bar lc-tabs" role="group" aria-label="Code view">
           <button type="button" aria-pressed={String(!resultsOnly && !state.generated)}
             onClick={() => showCode(false)}>
-            <Icon name="code" /> "App.tsx"
+            <Icon name="code" /> "Source"
           </button>
           <button type="button" aria-pressed={String(!resultsOnly && state.generated)} disabled={!state.hasCode}
             onClick={() => showCode(true)}>"Generated JS"</button>
           <button type="button" class="lc-results" aria-pressed={String(resultsOnly)} onClick=revealResults>
             "Results"
           </button>
-          <button type="button" class="lc-reset" title="Reset source" aria-label="Reset source"
-            onClick={() => session?.reset()}><Icon name="reset" size={17} /></button>
+          <button type="button" class="lc-reset" title="Reset project" aria-label="Reset project"
+            onClick=reset><Icon name="reset" size={17} /></button>
           <Expand name="editor" active={expanded === 'editor'} toggle={() => toggle('editor')} />
           <button type="button" class="lc-play" disabled={!session} onClick={() => session?.run()}>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -106,13 +151,58 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
         </div>
         <div class="lc-left">
           <div class="lc-code">
-            <div class="lc-editor" ref=source />
-            <pre>lesson.source</pre>
+            <div class="lc-files">
+              <div class="lc-documents" role="group" aria-label="Project files" ref=files>
+                for (const path of state.paths) {
+                  <button type="button" key={path} aria-pressed={String(path === state.active)}
+                    title={path.slice(2)} onClick={() => session?.show(state.generated, path)}>
+                    <Icon name={path.endsWith('.auwla') ? 'mark' : 'code'} size={15} />
+                    path.slice(2)
+                  </button>
+                }
+              </div>
+              if (state.active !== lesson.entry) {
+                <button type="button" class="lc-delete" aria-label="Delete file" title="Delete file" onClick=remove>
+                  <Icon name="trash" size={16} />
+                </button>
+              }
+              <button type="button" class="lc-new" aria-label="New file" title="New file"
+                disabled={!session} onClick={() => startFile(false)}>
+                <Icon name="addFile" size={16} /> <span>"File"</span>
+              </button>
+              <button type="button" class="lc-new" aria-label="New component" title="New component"
+                disabled={!session} onClick={() => startFile(true)}>
+                <Icon name="layers" size={16} /> <span>"Component"</span>
+              </button>
+            </div>
+            <div class="lc-document">
+              <div class="lc-editor" ref=source />
+              <pre>lesson.source</pre>
+            </div>
           </div>
           if (state.error) {
             <div class="lc-error" role="alert">state.error</div>
           }
         </div>
+        <dialog class="lc-dialog" ref=dialog aria-labelledby="lc-title">
+          <form onSubmit=create>
+            <h2 id="lc-title">(component ? 'New component' : 'New file')</h2>
+            <label for="lc-name">(component ? 'Component name' : 'File name')</label>
+            <input id="lc-name" ref=filename required maxlength={100} autocomplete="off" spellcheck={false}
+              placeholder={component ? 'Card' : 'helpers.ts'} onInput={() => problem = ''} />
+            if (problem) {
+              <p role="alert">problem</p>
+            } else if (component) {
+              <p>"Card creates Card.auwla. Use Card.tsx or Card.jsx for JSX. New components are added to the starter layout while it’s unchanged."</p>
+            } else {
+              <p>"Use .auwla, .ts, .tsx, .js or .jsx. You can include a folder, like ui/Card.auwla."</p>
+            }
+            <div>
+              <button type="button" onClick={() => dialog.close()}>"Cancel"</button>
+              <button type="submit">"Create"</button>
+            </div>
+          </form>
+        </dialog>
         <div class="lc-split lc-columns" tabindex={0} role="separator" aria-label="Editor width"
           aria-orientation="vertical" aria-valuenow={50} aria-valuemin={30} aria-valuemax={70} />
         <div class="lc-right">
@@ -179,7 +269,63 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   .lc-tabs .lc-play { font-weight: 570; font-size: .9rem; border-radius: 8px; padding: 8px 13px; background: var(--ink); color: var(--surface); }
   .lc-tabs .lc-play:hover:enabled { background: var(--accent); color: var(--surface); }
   .lc-play kbd { background: transparent; border-color: color-mix(in srgb, currentColor 30%, transparent); }
-  .lc-code { flex: 1; position: relative; }
+  .lc-code { flex: 1; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+  .lc-document { position: relative; flex: 1; }
+  .lc-files, .lc-documents, .lc-files button { display: flex; align-items: center; }
+  .lc-files { background: var(--paper); border-bottom: 1px solid var(--line); padding-right: 6px; }
+  .lc-files button {
+    padding: 0 10px;
+    height: 39px;
+    gap: 6px;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: .82rem;
+    font-weight: 500;
+    flex: none;
+  }
+  .lc-files button:hover { background: var(--tint); color: var(--accent); }
+  .lc-documents { overflow-x: auto; scrollbar-width: thin; margin-right: auto; }
+  .lc-documents button { padding: 0 14px; font: .84rem var(--mono); border-right: 1px solid var(--line); }
+  .lc-documents button[aria-pressed=true] {
+    color: var(--ink);
+    background: var(--surface);
+    --icon-color: var(--orange);
+    box-shadow: inset 0 2px var(--orange);
+  }
+  .lc-documents button:focus-visible { outline-offset: -3px; }
+  .lc-new { --icon-color: var(--accent); }
+  .lc-dialog {
+    width: min(420px, 94vw);
+    padding: 24px;
+    margin: auto;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 20px 60px #0002;
+  }
+  .lc-dialog::backdrop { background: #10101066; }
+  .lc-dialog h2 { margin: 0 0 20px; font-size: 1.35rem; font-weight: 550; letter-spacing: -.04em; }
+  .lc-dialog label { font-size: .9rem; font-weight: 520; }
+  .lc-dialog input {
+    width: 100%;
+    padding: 10px 12px;
+    margin: 6px 0 10px;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font: .95rem var(--mono);
+  }
+  .lc-dialog p { color: var(--muted); font-size: .88rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+  .lc-dialog [role=alert] { color: var(--accent); }
+  .lc-dialog form div { display: flex; justify-content: end; gap: 8px; margin-top: 22px; }
+  .lc-dialog button { padding: 9px 16px; border-radius: 8px; font-weight: 520; font-size: .9rem; }
+  .lc-dialog button[type=submit] { background: var(--ink); color: var(--surface); }
+  .lc-dialog button:hover { background: var(--accent); color: var(--surface); }
+  @container (max-width: 460px) {
+    .lc-files button { padding: 0 8px; font-size: .77rem; gap: 4px; }
+    .lc-new span { display: none; }
+  }
   .lc-editor, .lc-code pre { position: absolute; inset: 0; }
   .lc-code pre { margin: 0; padding: 18px; overflow: auto; }
   .lc-editor:not(:empty) + pre { display: none; }
@@ -279,7 +425,7 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   @media (scripting: none) {
     .lc-workspace { display: grid; grid-template: 1fr / 100%; }
     .lc-left { grid-area: 1/1; }
-    .lc-bar, .lc-right, .lc-split, .lc-run { display: none; }
+    .lc-files, .lc-bar, .lc-right, .lc-split, .lc-run { display: none; }
   }
 </style>
 
@@ -293,6 +439,23 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
   .lc-editor .cm-editor .cm-activeLine { background: var(--tint); }
   .lc-editor .cm-editor .cm-content { padding: 20px 0; caret-color: var(--ink); }
   .lc-editor .cm-editor .cm-line { padding-right: 18px; }
+  .lc-editor .cm-editor :is(.cm-tooltip, .cm-panels) {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--border);
+    font-size: .85rem;
+  }
+  .lc-editor .cm-editor .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 28px 8px 10px; }
+  .lc-editor .cm-editor .cm-search :is(.cm-button,.cm-textfield) {
+    background: var(--paper);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    padding: 3px 6px;
+    border-radius: 4px;
+  }
+  .lc-editor .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--peach); color: var(--ink); }
+  .lc-editor .cm-editor .cm-searchMatch { background: var(--peach); }
+  .lc-editor .cm-editor .cm-searchMatch-selected { outline: 1px solid var(--accent); }
   .lc-workspace:has(.lc-split:active) iframe { pointer-events: none; }
   .lc-map .lc-grid { display: grid; place-items: center; }
   .lc-map .lc-grid {

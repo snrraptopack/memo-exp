@@ -58,7 +58,7 @@
   <body>
     <div id="root"></div>
     <script>
-      // The parent gives each run its own channel. Neither module is
+      // The parent gives each run its own channel. No project code is
       // evaluated in the site's window or interpolated into this HTML.
       window.addEventListener('message', event => {
         if (event.source !== parent || !event.ports[0]) return;
@@ -67,10 +67,21 @@
         const moduleURL = text => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
         const map = document.createElement('script');
         map.type = 'importmap';
-        map.textContent = JSON.stringify({ imports: {
-          '@auwla/runtime': moduleURL(event.data.runtime),
-          'lesson': moduleURL(event.data.code),
-        }});
+        const { runtime, modules, css, entry } = event.data;
+        const imports = { '@auwla/runtime': moduleURL(runtime) };
+        const key = path => 'aw/' + path.slice(2);
+        for (const [path, code] of Object.entries(modules)) {
+          imports[key(path)] = moduleURL(code);
+        }
+        // Importing a component installs its scoped styles exactly once.
+        for (const [path, text] of Object.entries(css ?? {})) {
+          imports[key(path)] = moduleURL(`
+            const style = document.createElement('style');
+            style.textContent = ${JSON.stringify(text)};
+            document.head.append(style);
+          `);
+        }
+        map.textContent = JSON.stringify({ imports });
         document.head.append(map);
 
         function fail(error) {
@@ -79,6 +90,7 @@
         window.addEventListener('error', event => fail(event.message));
         window.addEventListener('unhandledrejection', event => fail(event.reason));
 
+        const pulses = new WeakMap();
         function report(records) {
           const changed = new Set();
           for (const record of records) {
@@ -92,15 +104,16 @@
             changed: changed.has(output),
           }));
           for (const output of changed) {
-            output.animate([
+            pulses.get(output)?.cancel();
+            pulses.set(output, output.animate([
               { backgroundColor: 'rgba(255,98,22,.26)', color: 'var(--accent)' },
               { backgroundColor: 'transparent' },
-            ], 850);
+            ], 850));
           }
           port.postMessage({ values });
         }
 
-        Promise.all([import('@auwla/runtime'), import('lesson')]).then(([runtime, lesson]) => {
+        Promise.all([import('@auwla/runtime'), import(key(entry))]).then(([runtime, lesson]) => {
           if (typeof lesson.App !== 'function') {
             fail('Export a component named App to run the example.');
             return;

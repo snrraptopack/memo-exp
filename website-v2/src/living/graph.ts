@@ -5,7 +5,7 @@ export type Output = { name: string; value: string; changed: boolean };
 
 const svg = 'http://www.w3.org/2000/svg';
 
-export function drawGraph(container: HTMLElement, bindings: Bindings, select: (start: number, end: number) => void) {
+export function drawGraph(container: HTMLElement, bindings: Bindings, select: (path: string, start: number, end: number) => void) {
   const grid = document.createElement('div');
   grid.className = 'lc-grid';
   const lines = document.createElementNS(svg, 'svg');
@@ -48,7 +48,7 @@ export function drawGraph(container: HTMLElement, bindings: Bindings, select: (s
       button.style.setProperty('--row', y / 3 + '%');
       button.dataset.kind = binding.kind;
       const inputs = binding.dependencies.map(id => byId.get(id)?.name).filter(Boolean);
-      button.title = binding.kind + (inputs.length ? ' from ' + inputs.join(', ') : '');
+      button.title = binding.path.slice(2) + ' · ' + binding.kind + (inputs.length ? ' from ' + inputs.join(', ') : '');
       const name = document.createElement('span');
       name.textContent = binding.name;
       const value = document.createElement('strong');
@@ -56,7 +56,7 @@ export function drawGraph(container: HTMLElement, bindings: Bindings, select: (s
       button.appendChild(value);
       const range = binding.range;
       button.disabled = !range;
-      if (range) button.onclick = () => select(range[0], range[1]);
+      if (range) button.onclick = () => select(binding.path, range[0], range[1]);
       nodes.set(binding.id, { x, y, button, value, incoming: new Map() });
       grid.appendChild(button);
     }
@@ -79,8 +79,13 @@ export function drawGraph(container: HTMLElement, bindings: Bindings, select: (s
     }
   }
 
-  if (!bindings.length) grid.textContent = 'Declare a variable in App to see its dependencies.';
+  if (!bindings.length) grid.textContent = 'Declare a variable in a component to see its dependencies.';
   container.replaceChildren(grid);
+  const pulses = new WeakMap<Element, Animation>();
+  function pulse(element: Element, frames: Keyframe[], duration: number, delay: number) {
+    pulses.get(element)?.cancel();
+    pulses.set(element, element.animate(frames, { duration, delay }));
+  }
   return (outputs: Output[]) => {
     const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const changed = new Set(outputs.filter(item => item.changed).map(item => item.name));
@@ -90,18 +95,18 @@ export function drawGraph(container: HTMLElement, bindings: Bindings, select: (s
       node.value.textContent = output?.value ?? '';
       if (!output?.changed) continue;
       const delay = motion ? depth(binding.id) * 95 : 0;
-      node.button.animate([
+      pulse(node.button, [
         { background: 'var(--peach)', borderColor: 'var(--orange)', offset: 0 },
         { background: 'var(--peach)', borderColor: 'var(--orange)', offset: .55 },
         { background: 'var(--surface)' },
-      ], { duration: 770, delay });
+      ], 770, delay);
       if (motion) {
         for (const [input, path] of node.incoming) {
           if (!changed.has(byId.get(input)!.name)) continue;
-          path.animate([
+          pulse(path, [
             { strokeDashoffset: '30', stroke: 'var(--orange)', strokeDasharray: '5 4' },
             { strokeDashoffset: '0', stroke: 'var(--orange)', strokeDasharray: '5 4' },
-          ], { duration: 520, delay: delay - 95 });
+          ], 520, delay - 95);
         }
       }
     }

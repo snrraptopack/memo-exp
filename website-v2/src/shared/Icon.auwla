@@ -6,6 +6,8 @@ const PATHS: Record<string, string> = {
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+  addFile: 'M14 3H5v18h14V8l-5-5v5h5M9 14h6m-3-3v6',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
   graph: 'M2 9h6v6H2zM16 3h6v6h-6zM16 15h6v6h-6zM8 12c6 0 2-6 8-6M8 12c6 0 2 6 8 6',
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   shrink: 'M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5',

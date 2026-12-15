@@ -1,6 +1,16 @@
-export const lessons = [
+export type Lesson = {
+  name: string;
+  icon: string;
+  hint: string;
+  entry: string;
+  source: string;
+  files?: Record<string, string>;
+};
+
+export const lessons: Lesson[] = [
   {
     name: 'Counter',
+    entry: './App.tsx',
     icon: 'counter',
     hint: 'Change count * 2 to count * 3 and run again. Which two results change?',
     source: `export function App() {
@@ -25,6 +35,7 @@ export const lessons = [
   },
   {
     name: 'Cart',
+    entry: './App.tsx',
     icon: 'cart',
     hint: 'Add a book. The price stays fixed because the click only changes the quantity.',
     source: `export function App() {
@@ -50,9 +61,20 @@ export const lessons = [
   },
   {
     name: 'Threshold',
+    entry: './App.auwla',
     icon: 'signal',
-    hint: 'Click several times. The label depends on the score, but its text only changes at the threshold.',
-    source: `export function App() {
+    hint: 'Open Score.auwla to edit the component and its scoped style. Click twice to reach the goal.',
+    source: `import { Score } from "./Score.auwla";
+
+export function App() {
+  return (
+    <section>
+      <Score />
+    </section>
+  );
+}`,
+    files: {
+      './Score.auwla': `export function Score() {
   let score = 8;
   const goal = 10;
   const reached = score >= goal;
@@ -60,15 +82,20 @@ export const lessons = [
 
   return (
     <section>
-      <output id="score">{score}</output>
-      <output id="goal">{goal}</output>
-      <output id="reached">{String(reached)}</output>
-      <output id="label">{label}</output>
+      <output id="score">score</output>
+      <output id="goal">goal</output>
+      <output id="reached">String(reached)</output>
+      <output id="label">label</output>
       <button onClick={() => score++}>
-        Add a point +
+        "Add a point +"
       </button>
     </section>
   );
-}`,
+}
+
+<style>
+  #label { border: 1px dashed currentColor; }
+</style>`,
+    },
   },
 ];
