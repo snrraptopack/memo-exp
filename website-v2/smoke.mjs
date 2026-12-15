@@ -86,6 +86,17 @@ await button.click();
 await button.click();
 assert.equal(await text('.report'), '2 text nodes updated · 2 / 4');
 assert.ok(await button.evaluate(node => node.isConnected), 'The original button should survive both writes');
+const burst = await button.evaluate(async node => {
+  for (let i = 0; i < 40; i++) {
+    node.click();
+    // Let the counter and its text observer flush between clicks.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return Array.from(node.parentElement.querySelectorAll('strong'), number => ({
+    text: number.textContent, highlights: number.getAnimations().length,
+  }));
+});
+assert.deepEqual(burst, [{ text: '42', highlights: 1 }, { text: '84', highlights: 1 }]);
 await page.click('.preview-pane button');
 assert.equal(await text('.stage strong'), '0');
 

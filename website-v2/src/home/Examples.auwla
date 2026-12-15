@@ -21,6 +21,7 @@ function Preview({ name, help }: { name: string; help: string }) {
 
     // Only observe text inside the running sample. Status text and the
     // highlights themselves must never count as writes by the demo.
+    const highlights = new WeakMap<Element, Animation>();
     const observer = new MutationObserver(records => {
       const changed = new Set<Node>();
       for (const record of records) {
@@ -29,12 +30,21 @@ function Preview({ name, help }: { name: string; help: string }) {
 
       const values: string[] = [];
       for (const text of changed) {
-        text.parentElement?.animate([
-          { background: 'var(--peach)', outline: '2px solid var(--orange)' },
-          { background: 'var(--peach)', outline: '2px solid var(--orange)', offset: .65 },
-          { background: 'transparent', outline: '2px solid transparent' },
-        ], 850);
         values.push(text.textContent ?? '');
+        const element = text.parentElement;
+        if (!element) continue;
+        // A burst of clicks should extend one highlight per value.
+        const highlight = highlights.get(element);
+        if (highlight) {
+          highlight.currentTime = 0;
+          highlight.play();
+        } else {
+          highlights.set(element, element.animate([
+            { background: 'var(--peach)', outline: '2px solid var(--orange)' },
+            { background: 'var(--peach)', outline: '2px solid var(--orange)', offset: .65 },
+            { background: 'transparent', outline: '2px solid transparent' },
+          ], 850));
+        }
       }
       report = changed.size + (changed.size === 1 ? ' text node updated' : ' text nodes updated')
         + ' · ' + values.join(' / ');
