@@ -520,6 +520,21 @@ function emitComponent(
       alternate: null,
     })];
   };
+  const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
+  const sites = emitSites(plan, {
+    names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
+    ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
+    select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
+    source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
+  });
+  const needsScope = !(plan.quietScope === true
+    && groups.length === 0
+    && !ownsLifecycle
+    && !helperCleanups
+    && !sourceFlow
+    && props.setup.length === 0
+    && props.receive.length === 0
+    && sites.dispose.length === 0);
   const body: Statement[] = [
     ...reached.map((flag) => statement('let $$flag = false;', { flag })),
     ...state.declarations,
@@ -534,53 +549,63 @@ function emitComponent(
     ...writes.declarations,
     ...replay.declarations,
   ];
-  if (batch !== null) {
-    body.push(statement('const $$entity = { id: $$id, parent: $$parent, render: $$update };', { entity, id, parent, update }));
-    body.push(statement('const $$batch = $$runtime.createWriteBatch($$entity);', { batch, runtime, entity }));
-    // Setup already owns collectors and can mount children. Register its
-    // inactive entity first so a failed mount can dispose that entire subtree.
-    // The batch becomes active only after every render site is initialized.
-    body.push(statement('$$runtime.registerEntity($$entity);', { runtime, entity }));
+  if (needsScope) {
+    if (batch !== null) {
+      body.push(statement('const $$entity = { id: $$id, parent: $$parent, render: $$update };', { entity, id, parent, update }));
+      body.push(statement('const $$batch = $$runtime.createWriteBatch($$entity);', { batch, runtime, entity }));
+      // Setup already owns collectors and can mount children. Register its
+      // inactive entity first so a failed mount can dispose that entire subtree.
+      // The batch becomes active only after every render site is initialized.
+      body.push(statement('$$runtime.registerEntity($$entity);', { runtime, entity }));
+    }
+    body.push(
+      statement('const $$scope = $$runtime.createBuildScope();', { scope, runtime }),
+      ...(helperCleanups ? [statement('$$runtime.ownCleanups($$scope, $$id);', { runtime, scope, id })] : []),
+      ...effects.declarations,
+      statement(batch === null
+        ? 'const $$setupFrame = $$scope.enter();'
+        : 'const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
+      ...(sourceFlow ? [
+        statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
+        statement('const $$policy = $$props?.presentation;', {
+          policy: names.of(plan.fn, '_sourcePolicy'),
+          props: props.parameter,
+        }),
+      ] : []),
+      ...props.setup,
+      ...memos.setup,
+      ...memos.snapshots,
+      ...props.receive,
+      b.IfStatement({
+        test: b.Identifier({ name: setupOnly }),
+        consequent: b.BlockStatement({ body: [
+          statement('$$scope.leave($$setupFrame);', { scope, setupFrame }),
+          b.ReturnStatement({ argument: null }),
+        ] }),
+        alternate: null,
+      }),
+      ...(batch === null ? [] : [statement('$$batch.beginMount();', { batch })]),
+    );
+  } else {
+    body.push(
+      ...memos.setup,
+      ...memos.snapshots,
+      b.IfStatement({
+        test: b.Identifier({ name: setupOnly }),
+        consequent: b.ReturnStatement({ argument: null }),
+        alternate: null,
+      }),
+    );
+    if (batch !== null) {
+      body.push(statement('const $$entity = { id: $$id, parent: $$parent, render: $$update };', { entity, id, parent, update }));
+      body.push(statement('const $$batch = $$runtime.createWriteBatch($$entity);', { batch, runtime, entity }));
+    }
   }
   body.push(
-    statement('const $$scope = $$runtime.createBuildScope();', { scope, runtime }),
-    ...(helperCleanups ? [statement('$$runtime.ownCleanups($$scope, $$id);', { runtime, scope, id })] : []),
-    ...effects.declarations,
-    statement(batch === null
-      ? 'const $$setupFrame = $$scope.enter();'
-      : 'const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
-    ...(sourceFlow ? [
-      statement('$$data.ownSourceFrame($$frame, $$id);', { data, frame: setupFrame, id }),
-      statement('const $$policy = $$props?.presentation;', {
-        policy: names.of(plan.fn, '_sourcePolicy'),
-        props: props.parameter,
-      }),
-    ] : []),
-    ...props.setup,
-    ...memos.setup,
-    ...memos.snapshots,
-    ...props.receive,
-    b.IfStatement({
-      test: b.Identifier({ name: setupOnly }),
-      consequent: b.BlockStatement({ body: [
-        statement('$$scope.leave($$setupFrame);', { scope, setupFrame }),
-        b.ReturnStatement({ argument: null }),
-      ] }),
-      alternate: null,
-    }),
-    ...(batch === null ? [] : [statement('$$batch.beginMount();', { batch })]),
     statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
+    ...slots.statements,
+    ...sites.mount,
   );
-  const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
-  body.push(...slots.statements);
-
-  const sites = emitSites(plan, {
-    names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
-    ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
-    select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
-    source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
-  });
-  body.push(...sites.mount);
   // A callback can read this instance while another component collects its
   // dependencies. Publish local versions after the owner's update settles so
   // those consumers receive the same notifications as shared-state readers.
@@ -608,6 +633,10 @@ function emitComponent(
     body.push(cleanup);
   }
   if (batch !== null) {
+    if (!needsScope) {
+      // Quiet setup runs no authored code and owns no cleanup, so register only after mount succeeds.
+      body.push(statement('$$runtime.registerEntity($$entity);', { runtime, entity }));
+    }
     // `direct`: the notifier this component's edits through the binding call,
     // so such an edit need not walk the root to find it (`runtime/src/mutation.ts`).
     const roots = plan.mutationRoots.map((binding) => {
@@ -626,21 +655,26 @@ function emitComponent(
     }
     const stale = staleKey === undefined ? null : emitStaleChecks(plan, replay.replacements, runtime, entity, staleKey);
     if (stale !== null) body.push(stale);
-    body.push(b.FunctionDeclaration({
-      id: b.Identifier({ name: update }), params: [],
-      body: b.BlockStatement({ body: [
+    const updateBody: Statement[] = needsScope
+      ? [
         statement('const $$updateFrame = $$scope.enter();', { updateFrame, scope }),
         ...memos.update, ...sites.update, ...publish,
         // A root binding reassigned since its last walk marked this component;
         // re-index it now rather than checking every root on every store.
         ...(roots.length === 0 ? [] : [statement('$$runtime.checkMutationRoots($$entity);', { runtime, entity })]),
         statement('$$scope.leave($$updateFrame);', { scope, updateFrame }),
-      ] }), async: false, generator: false, expression: false,
+      ]
+      : [...memos.update, ...sites.update, ...publish];
+    body.push(b.FunctionDeclaration({
+      id: b.Identifier({ name: update }), params: [],
+      body: b.BlockStatement({ body: updateBody }), async: false, generator: false, expression: false,
     }));
     body.push(statement('$$batch.activate();', { batch }));
   }
 
-  body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
+  if (needsScope) {
+    body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
+  }
   body.push(...returnNodes(plan, slots, names, document, runtime));
   if (notes !== undefined) noteStateChanges(body, state.versions, id, runtime);
   return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);

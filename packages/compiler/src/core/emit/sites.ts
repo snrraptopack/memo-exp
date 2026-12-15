@@ -99,6 +99,7 @@ export function emitSites(
   let owner = context.owner;
   let group: SiteGroup | null = null;
   let shownWatch: string | null = null;
+  let sharedTextActive: { readonly name: string; readonly disposeAt: number } | null = null;
   const slotOwner = (): string => {
     if (owner === undefined) {
       owner = names.fresh('_slotOwner');
@@ -359,11 +360,16 @@ export function emitSites(
     // A former value slot ignored writes after disposal, including when an
     // earlier coercion unmounted this view in the middle of its update. Keep
     // that lifetime without allocating a slot that can only ever show text.
-    const textActive = site.kind === 'text' && site.guardDisposal === true ? names.fresh('_textActive') : null;
-
-    if (textActive !== null) {
-      mount.push(statement('let $$active = true;', { active: textActive }));
-      dispose.push(statement('$$active = false;', { active: textActive }));
+    let textActive: string | null = null;
+    if (site.kind === 'text' && site.guardDisposal === true && updates) {
+      if (sharedTextActive !== null && sharedTextActive.disposeAt === dispose.length) {
+        textActive = sharedTextActive.name;
+      } else {
+        textActive = names.fresh('_textActive');
+        mount.push(statement('let $$active = true;', { active: textActive }));
+        dispose.push(statement('$$active = false;', { active: textActive }));
+        sharedTextActive = { name: textActive, disposeAt: dispose.length };
+      }
     }
 
     // Text until a part is an object, then one slot per part (`fuseText`).
@@ -458,9 +464,9 @@ export function emitSites(
         listener, runtime, node, event: stringLiteral(site.event), value, batch: eventBatch,
       }));
     } else if (parts !== null) {
-      mount.push(...guarded(writeParts(new Map())));
+      mount.push(...writeParts(new Map()));
     } else if (used && rowList === null) {
-      mount.push(...write(value));
+      mount.push(...writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole));
     }
     if (!updates) {
       if (region !== null) {

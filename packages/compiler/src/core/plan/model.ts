@@ -324,6 +324,10 @@ export interface ComponentPlan {
    * collected.
    */
   readonly convertingSites?: ReadonlySet<Expression>;
+  /** Proven primitive local bindings (`optimize/primitive-values.ts`). */
+  readonly primitive?: ReadonlySet<BindingNode>;
+  /** True when setup, memos, and sites run no authored code and need no `BuildScope`. */
+  readonly quietScope?: boolean;
   readonly mutationRoots: readonly BindingNode[];
 }
 

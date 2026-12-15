@@ -3,7 +3,7 @@ import type { Binding, Expression } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
-import type { ModulePlan, Site } from '../core/plan';
+import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
 import { alwaysPrimitive } from '../core/plan/template';
 import type { Optimization } from '.';
@@ -141,11 +141,75 @@ export const primitiveValues: Optimization = {
       const value = unwrap(expression);
       if (is.Literal(value)) return !('regex' in value);
       if (is.Identifier(value)) return proven(value);
+      if (is.TemplateLiteral(value)) return value.expressions.every(runsNoCode);
       // Creating a function runs none of it.
       if (is.ArrowFunctionExpression(value) || is.FunctionExpression(value)) return true;
-      if (is.BinaryExpression(value) || is.LogicalExpression(value)) return runsNoCode(value.left as Expression) && runsNoCode(value.right);
+      if (is.BinaryExpression(value)) {
+        return value.operator !== 'in' && value.operator !== 'instanceof'
+          && runsNoCode(value.left as Expression) && runsNoCode(value.right);
+      }
+      if (is.LogicalExpression(value)) return runsNoCode(value.left as Expression) && runsNoCode(value.right);
       if (is.UnaryExpression(value)) return value.operator !== 'delete' && runsNoCode(value.argument);
       if (is.ConditionalExpression(value)) return runsNoCode(value.test) && runsNoCode(value.consequent) && runsNoCode(value.alternate);
+      return false;
+    };
+
+    const memosRunNoCode = (component: ComponentPlan): boolean => {
+      if (component.deferred.size > 0 || (component.watched?.length ?? 0) > 0) {
+        return false;
+      }
+
+      return component.memos.every((group) => {
+        return !group.dynamic
+          && group.possibleOutputs.size === 0
+          && group.steps.every((step) => is.VariableDeclarator(step))
+          && group.computations.every((memo) => {
+            return !memo.nested
+              && memo.builders.length === 0
+              && memo.possibleBuilders.size === 0
+              && memo.targets.length === 1
+              && is.Identifier(memo.declarator.id)
+              && (memo.declarator.init === null || runsNoCode(memo.declarator.init));
+          });
+      });
+    };
+
+    const setupRunsNoCode = (component: ComponentPlan): boolean => {
+      return component.setup.every((statement) => {
+        if (is.FunctionDeclaration(statement)) {
+          return true;
+        }
+
+        if (!is.VariableDeclaration(statement) || (statement.kind !== 'let' && statement.kind !== 'const')) {
+          return false;
+        }
+
+        return statement.declarations.every((declarator) => {
+          return is.Identifier(declarator.id) && (declarator.init === null || runsNoCode(declarator.init));
+        });
+      });
+    };
+
+    const siteRunsNoCode = (site: Site): boolean => {
+      if (site.kind === 'event') {
+        return runsNoCode(site.expression);
+      }
+
+      if (site.kind === 'text') {
+        return site.primitive
+          && site.guardDisposal !== true
+          && site.spread !== true
+          && site.listStrategy === undefined
+          && site.routeRegion !== true
+          && (site.parts === undefined
+            ? runsNoCode(site.expression)
+            : site.parts.every((part) => typeof part === 'string' || runsNoCode(part)));
+      }
+
+      if (site.kind === 'attribute' || site.kind === 'property') {
+        return runsNoCode(site.expression);
+      }
+
       return false;
     };
 
@@ -196,12 +260,32 @@ export const primitiveValues: Optimization = {
 
     for (const [fn, component] of general.components) {
       // Setup runs once, before the sites exist; only memos run again before them.
-      const sites = specialize(component.sites, component.memos.length === 0 && component.deferred.size === 0);
+      const quietMemos = memosRunNoCode(component);
+      const sites = specialize(component.sites, quietMemos);
       const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding));
+      const primitive = new Set(component.state.filter((node) => primitives.has(node.binding)));
+      const quietScope = component.takeovers.length === 0
+        && mutationRoots.length === 0
+        && component.deferred.size === 0
+        && (component.watched?.length ?? 0) === 0
+        && component.dynamicSites.size === 0
+        && component.sources === undefined
+        && (component.convertingSites?.size ?? 0) === 0
+        && component.fn.params.every((param) => is.Identifier(param))
+        && !component.state.some((node) => node.kind === 'Prop')
+        && quietMemos
+        && setupRunsNoCode(component)
+        && sites.every(siteRunsNoCode);
 
-      if (sites !== component.sites || mutationRoots.length !== component.mutationRoots.length) {
+      if (sites !== component.sites || mutationRoots.length !== component.mutationRoots.length || primitive.size > 0 || quietScope) {
         changed = true;
-        components.set(fn, { ...component, sites, mutationRoots });
+        components.set(fn, {
+          ...component,
+          sites,
+          mutationRoots,
+          ...(primitive.size === 0 ? {} : { primitive }),
+          ...(quietScope ? { quietScope } : {}),
+        });
       }
     }
 

@@ -136,16 +136,23 @@ The shared primitive-expression query accepts these proven identifiers only at
 text sites. Conditional branches and stored captures use the same binding facts;
 spread children stay general. The pass returns new plans and leaves the authored
 AST, versions, memo/takeover execution, inputs and write instrumentation unchanged.
-Only proven primitive roots leave `ComponentPlan.mutationRoots`.
+Only proven primitive roots leave `ComponentPlan.mutationRoots`. Proven primitive
+component bindings are also recorded on `ComponentPlan.primitive` so scalar memos
+compare directly with `Object.is`. When memos, setup statements, and sites run no
+authored code (`memosRunNoCode`, `setupRunsNoCode`, `siteRunsNoCode`), text sites
+need no disposal guard and `ComponentPlan.quietScope` allows `core/emit/dom.ts`
+to elide `BuildScope` and register the entity after mount.
 
-A former slot keeps a per-site active flag (`TextSite.guardDisposal`). Disposal
-clears it at that site's original position; later writes are ignored. It retains
-component/entity ownership even for otherwise static scalar components, so those
-cleanup registrations cannot leak. This is necessary when an earlier attribute
-coercion unmounts a view during its update: without the flag the detached text
-changed after disposal in optimized mode, while the unchanged general path left
-it alone. The native regression fails with that guard removed. This removes the
-generic slot machinery, not its lifetime semantics.
+A former slot keeps an active flag (`TextSite.guardDisposal`) when it updates and
+preceding code can unmount the view. Adjacent guarded text sites with no
+intervening disposal share one flag, and mount writes run unguarded since disposal
+cannot have occurred yet. Later update writes are ignored once disposal clears
+the flag. It retains component/entity ownership even for otherwise static scalar
+components, so those cleanup registrations cannot leak. This is necessary when an
+earlier attribute coercion unmounts a view during its update: without the flag the
+detached text changed after disposal in optimized mode, while the unchanged
+general path left it alone. The native regression fails with that guard removed.
+This removes the generic slot machinery, not its lifetime semantics.
 
 `primitive-values.test.ts` checks admitted/excluded stores, shadowing, branch and
 capture facts, immutable general plans and dynamic-scope/source fallbacks.
