@@ -66,7 +66,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // A server program prints a stateless row from its values (`emitPrintedFill`). Source values
   // make every text a region (`viewRegion`), which the fill does not write.
   const printed = names.server && !sourceValues && slots.template !== undefined
-    ? emitPrintedFill(plan.sites, slots.hole, slots.cuts ?? null, names, runtime)
+    ? emitPrintedFill(shape, plan.sites, slots.hole, slots.cuts ?? null, names, runtime)
     : null;
   if (printed !== null) addPrint(declaration, slots.template!, printed);
 
@@ -155,12 +155,17 @@ function addPrint(declaration: Statement, template: string, printed: PrintedFill
   if (fill.type === 'Property' && fill.value.type === 'FunctionExpression') fill.value.body!.body = printed.body;
   const writer = printed.writer;
   if (writer !== null) {
-    // `cuts` and `write(values, statics, text, element, markers)` (`PrintedWriter`).
+    // `cuts` and `write(values, statics, text, element, markers, classTag?)` (`PrintedWriter`).
     const [values, statics, text, element, markers] = writer.params;
-    const holder = statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers) {} };', {
-      cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
-      values, statics, text, element, markers,
-    });
+    const holder = writer.classTag === undefined
+      ? statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers) {} };', {
+        cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
+        values, statics, text, element, markers,
+      })
+      : statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers, $$classTag) {} };', {
+        cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
+        values, statics, text, element, markers, classTag: writer.classTag,
+      });
     if (holder.type !== 'VariableDeclaration') return;
     const added = (holder.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties;
     const write = added[1]!;

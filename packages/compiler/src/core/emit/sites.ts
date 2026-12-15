@@ -3,7 +3,7 @@ import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../syntax';
 import type { BindingNode } from '../graph';
-import type { ComponentPlan, Site } from '../plan';
+import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch } from '../plan/model';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
@@ -298,7 +298,7 @@ export function emitSites(
     // A site reading a value foreign code made reads state no snapshot sees, so it runs on each
     // update of its owner, which updates after any call that may change that state
     // (`runtime`, `watchShown`; `handlers/foreign-values.ts`).
-    const opaque = !replays && !rowLiteral && batch !== null && bindings.some((binding) => holdsForeignValue(binding.binding));
+    const opaque = !names.server && !replays && !rowLiteral && batch !== null && bindings.some((binding) => holdsForeignValue(binding.binding));
     if (opaque && shownWatch === null) {
       shownWatch = names.fresh('_unwatchShown');
       mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
@@ -735,6 +735,7 @@ function worthSharing(expression: Expression, authored: Node): boolean {
  * program's, and an object (a stored JSX value, a list, a page) mounts the row as before.
  */
 export function emitPrintedFill(
+  template: Template,
   sites: readonly Site[],
   hole: (index: number) => ViewHole | null,
   cuts: readonly ViewCut[] | null,
@@ -771,7 +772,7 @@ export function emitPrintedFill(
     }
     body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, { view, k }));
   }
-  const writer = cuts === null ? null : emitPrintedWriter(written, cuts, names, runtime);
+  const writer = cuts === null ? null : emitPrintedWriter(template, written, cuts, names, runtime);
   return { checked: written.map(({ index }) => index), values, view, body, writer };
 }
 
@@ -787,17 +788,18 @@ export interface PrintedFill {
 }
 
 /**
- * `write(values, statics, text, element, markers)`: a printed row's HTML in one expression
- * (`wiki5/design.md`, item 2), without its view or the view's interpreter. The server gives it the
- * template's constant HTML between the cuts (`statics`, from its own view of the template, which
- * checks the cuts: `server/src/view.ts`, `printPlan`), how a text site's value prints (`text`: the
- * `textValue` the fill gives its hole, escaped) and a fresh record for an element (`element`). A
- * record is written by the mount's own setters (`writeValue`), so an element's HTML still has one
- * implementation (decisions, 2026-12-11).
+ * `write(values, statics, text, element, markers, classTag?)`: a printed row's HTML in one
+ * expression (`wiki5/design.md`, item 2), without its view or the view's interpreter. The server
+ * gives it the template's constant HTML between the cuts (`statics`, from its own view of the
+ * template, which checks the cuts: `server/src/view.ts`, `printPlan`), how a text site's value
+ * prints (`text`: the `textValue` the fill gives its hole, escaped), a record for an element
+ * (`element`), and optionally `classTag(k, value, nextStatic)` for elements whose only dynamic site
+ * is `class` and that carry no static template attributes.
  */
 export interface PrintedWriter {
   readonly cuts: readonly number[];
   readonly params: readonly [values: string, statics: string, text: string, element: string, markers: string];
+  readonly classTag?: string;
   readonly body: Statement[];
 }
 
@@ -806,28 +808,56 @@ export interface PrintedWriter {
  * or a text: a property (`value`, `innerHTML`, `textContent`) can set an element's children.
  */
 function emitPrintedWriter(
+  template: Template,
   written: readonly { site: Site; index: number; k: number }[],
   cuts: readonly ViewCut[],
   names: Names,
   runtime: string,
 ): PrintedWriter | null {
   if (written.some(({ site }) => site.kind === 'property')) return null;
+
+  const sitesByHole = new Map<number, { site: Site; index: number }[]>();
+  for (const entry of written) {
+    const list = sitesByHole.get(entry.k);
+    if (list === undefined) sitesByHole.set(entry.k, [entry]);
+    else list.push(entry);
+  }
+
+  // Elements without static template attributes or form handling whose sole dynamic
+  // site is `class` skip record creation and merge their open tag with the following static.
+  const classCuts = new Map<number, number>();
+  for (const cut of cuts) {
+    if (cut.text) continue;
+    const node = template.nodes[cut.node];
+    if (node === undefined || node.kind !== 'element' || node.attributes.length !== 0 || node.tag === 'form') continue;
+    const entries = sitesByHole.get(cut.k);
+    if (entries?.length !== 1) continue;
+    const only = entries[0]!;
+    if (only.site.kind === 'attribute' && only.site.name === 'class') {
+      classCuts.set(cut.k, only.index);
+    }
+  }
+
   const values = names.fresh('_values');
   const statics = names.fresh('_statics');
   const text = names.fresh('_text');
   const element = names.fresh('_element');
   const markers = names.fresh('_markers');
+  const classTag = classCuts.size > 0 ? names.fresh('_classTag') : undefined;
   const body: Statement[] = [];
   const records = new Map<number, string>();
   const texts = new Map<number, string>();
   for (const { site, index, k } of written) {
-    const value = names.fresh('_value');
-    body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
     if (site.kind === 'text') {
       // The server prints the value as the fill's hole would hold it (`viewText`), escaped.
-      texts.set(k, value);
+      texts.set(k, `${values}[${index}]`);
       continue;
     }
+    if (classCuts.has(k)) {
+      continue;
+    }
+    const value = names.fresh('_value');
+    body.push(statement('const $$value = $$values[$$index];', { value, values, index: numberLiteral(index) }));
     let node = records.get(k);
     if (node === undefined) {
       node = names.fresh('_record');
@@ -837,20 +867,26 @@ function emitPrintedWriter(
     body.push(...writeValue(site, value, node, runtime, b.Literal({ value: null, raw: 'null' }), null, null, null));
   }
 
-  // The constant HTML around each cut, in order: `statics[i]` before cut `i`, the last after all.
-  const parts = [`${statics}[0]`];
+  // Cut 0 at the root element always starts with an empty `statics[0]`, so omit it.
+  const parts: string[] = cuts.length > 0 && cuts[0]!.k === 0 && !cuts[0]!.text ? [] : [`${statics}[0]`];
   cuts.forEach((cut, at) => {
     if (cut.text) {
       // A text no site writes is an empty constant one.
-      parts.push(`${text}(${texts.get(cut.k) ?? "''"})`);
+      parts.push(`${text}(${texts.get(cut.k) ?? "''"})`, `${statics}[${at + 1}]`);
+    } else if (classCuts.has(cut.k)) {
+      parts.push(`${classTag!}(${cut.k}, ${values}[${classCuts.get(cut.k)!}], ${at + 1})`);
     } else {
       // A record no printed site writes (a key's, a listener's) prints its template's start tag.
-      parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`);
+      parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`, `${statics}[${at + 1}]`);
     }
-    parts.push(`${statics}[${at + 1}]`);
   });
   body.push(b.ReturnStatement({ argument: buildExpression(parts.join(' + ')) }) as Statement);
-  return { cuts: cuts.map((cut) => cut.k), params: [values, statics, text, element, markers], body };
+  return {
+    cuts: cuts.map((cut) => cut.k),
+    params: [values, statics, text, element, markers],
+    ...(classTag === undefined ? {} : { classTag }),
+    body,
+  };
 }
 
 /** The text a view's hole holds for a text site's `value`: as a slot writes a value that is not an object. */

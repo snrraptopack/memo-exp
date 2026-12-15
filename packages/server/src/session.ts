@@ -100,10 +100,22 @@ export class RenderSession {
   readonly creationIds = new WeakMap<object, string>();
   /** Set only when rendering with markers. */
   readonly creations: Creations | undefined;
-  private readonly controller = new AbortController();
+  /** Created lazily so synchronous renders allocate no AbortController. */
+  private _controller: AbortController | null = null;
   private readonly unlinkSignals: Array<() => void> = [];
   private retained = false;
   private disposed = false;
+
+  private get controller(): AbortController {
+    if (this._controller === null) {
+      const controller = new AbortController();
+      // Abort releases in-flight request data immediately rather than at the
+      // asynchronous disposal that follows the rejected render.
+      controller.signal.addEventListener('abort', () => this.dataRuntime.clear(), { once: true });
+      this._controller = controller;
+    }
+    return this._controller;
+  }
 
   constructor(
     private readonly component: ServerComponent,
@@ -154,15 +166,10 @@ export class RenderSession {
     // global exception and serializing partially updated HTML.
     runWithApplicationRuntime(this.applicationRuntime, () => setScheduler(flush => {
       queueMicrotask(() => {
-        if (this.disposed || this.signal.aborted) return;
+        if (this.disposed || this._controller?.signal.aborted) return;
         try { flush(); } catch (error) { this.abort(error); }
       });
     }));
-    // Abort releases in-flight request data immediately rather than at the
-    // asynchronous disposal that follows the rejected render.
-    this.controller.signal.addEventListener('abort', () => this.dataRuntime.clear(), {
-      once: true,
-    });
     this.link(options.signal);
     this.link(options.routedContext?.request.signal);
     if (options.deadline !== undefined) {
@@ -256,7 +263,7 @@ export class RenderSession {
   }
 
   mount(): Node {
-    this.signal.throwIfAborted();
+    if (this._controller?.signal.aborted) this._controller.signal.throwIfAborted();
     if (this.initialDelivery?.html !== undefined) {
       const writer = this.tier.document.htmlWriter;
       if (writer === undefined) throw new Error('auwla: initial delivery requires the string renderer');
@@ -366,7 +373,9 @@ export class RenderSession {
   dispose(failed = false): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const unlink of this.unlinkSignals.splice(0)) unlink();
+    if (this.unlinkSignals.length > 0) {
+      for (const unlink of this.unlinkSignals.splice(0)) unlink();
+    }
     const errors: unknown[] = [];
     const attempt = (step: () => void): void => {
       try { step(); } catch (error) { errors.push(error); }

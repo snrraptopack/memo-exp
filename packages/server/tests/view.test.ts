@@ -26,6 +26,7 @@ import {
   serverCreations,
   setAttributeValue,
   setClassAttribute,
+  setStyleValue,
   textValue,
   setFormAction,
   registerNativeFormAction,
@@ -791,5 +792,103 @@ describe('server views', () => {
         setFormAction(made.e(0), other);
       },
     }, removed, `<!--[0-->${removed}`);
+  });
+
+  it('reuses PrintPlan element records without leaking attributes, classes, or styles across rows', () => {
+    const row = createViewTemplate([['li', ['data-base', '1'], '']], [0]);
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      const record = made.e(0);
+      setClassAttribute(record, values[0]);
+      setAttributeValue(record, 'id', values[1]);
+      setAttributeValue(record, 'data-x', values[2]);
+      setStyleValue(record, values[3]);
+      made.t(1, textValue(values[4]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const written: RenderProgram = {
+      ...mounted,
+      print: {
+        template: row,
+        values: [0, 1, 2, 3, 4],
+        fill: writes,
+        cuts: [0, 1],
+        write(values, statics, text, element, markers) {
+          const record = element(0);
+          setClassAttribute(record, values[0]);
+          setAttributeValue(record, 'id', values[1]);
+          setAttributeValue(record, 'data-x', values[2]);
+          setStyleValue(record, values[3]);
+          return record.openTag(markers) + statics[1] + text(values[4]) + statics[2];
+        },
+      },
+    };
+    const rows = [
+      ['active', 'r1', 'yes', { color: 'red' }, 'one'],
+      [null, null, null, null, 'two'],
+      ['other', 'r3', null, 'margin:0', 'three'],
+    ];
+    const run = (program: RenderProgram, markers: boolean) => render(markers, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      list.write(rows.map((entry, index) => createKeyedRenderValue(program, entry, index)));
+      return made as unknown as ServerNode;
+    });
+    for (const markers of [false, true]) {
+      expect(run(written, markers)).toBe(run(mounted, markers));
+    }
+    expect(run(written, false)).toBe(
+      '<ul>'
+      + '<li class="active" style="color: red" data-base="1" id="r1" data-x="yes">one</li>'
+      + '<li data-base="1">two</li>'
+      + '<li class="other" style="margin:0" data-base="1" id="r3">three</li>'
+      + '</ul>',
+    );
+  });
+
+  it('matches mounted HTML across classTag values in HTML and SVG namespaces', () => {
+    const classValues: unknown[] = ['', '   ', null, undefined, false, true, 'danger', 'a "b" & c', 42];
+    const runCase = (namespace: 'html' | 'svg', tag: string) => {
+      const row = createViewTemplate([[tag, 0, '']], [0]);
+      const writes = (values: readonly unknown[], made: ServerView) => {
+        setClassAttribute(made.e(0), values[0]);
+        made.t(1, textValue(values[1]));
+      };
+      const mounted: RenderProgram = {
+        mount(values) {
+          const made = cloneView(row, namespace);
+          writes(values, made);
+          return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+        },
+      };
+      const written: RenderProgram = {
+        ...mounted,
+        print: {
+          template: row,
+          values: [0, 1],
+          fill: writes,
+          cuts: [0, 1],
+          write(values, statics, text, _element, _markers, classTag) {
+            return classTag!(0, values[0], 1) + text(values[1]) + statics[2];
+          },
+        },
+      };
+      const run = (program: RenderProgram, markers: boolean) => render(markers, () => {
+        const made = view([[namespace === 'svg' ? 'svg' : 'ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+        list.write(classValues.map((value, index) => createKeyedRenderValue(program, [value, index], index)));
+        return made as unknown as ServerNode;
+      });
+      for (const markers of [false, true]) {
+        expect(run(written, markers)).toBe(run(mounted, markers));
+      }
+    };
+    runCase('html', 'li');
+    runCase('svg', 'g');
   });
 });

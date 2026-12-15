@@ -13,9 +13,9 @@
  * so a browser adopts it unchanged.
  */
 import type { DocumentLike, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
-import type { Creations } from '@auwla/runtime/server';
-import { getActiveEnvironment, textValue, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
-import { escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
+import { classValue, type Creations } from '@auwla/runtime/server';
+import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
+import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
 
@@ -292,6 +292,9 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
   let out = '';
   let print: PrintedProgram | null = null;
   let plan: PrintPlan | null = null;
+  let statics: readonly string[] = NO_STATICS;
+  let element!: Parameters<NonNullable<PrintedProgram['write']>>[3];
+  let classTag!: PrintPlan['classTag'];
   let tail = '';
   for (let index = 0; index < rows.length; index++) {
     const captured = rows[index]!;
@@ -304,12 +307,17 @@ function printedRowsHtml(region: ViewRegion, rows: readonly CapturedRender[], ma
     if (next !== print || plan === null) {
       print = next;
       plan = planFor(next, namespace);
+      statics = plan.statics;
+      element = plan.element as unknown as typeof element;
+      classTag = plan.classTag;
       tail = ids === undefined ? '' : ids.after + plan.suffix + '-->';
     }
-    const mark = ids === undefined ? head : head + (ids.first + index) + tail;
-    // A record answers the Element API the browser's setters use (`element-record.ts`).
-    out += mark + write(captured.values, plan.statics, text, plan.element as unknown as Parameters<typeof write>[3], markers);
-    if (end !== '') out += end;
+    const row = write(captured.values, statics, text, element, markers, classTag);
+    if (ids === undefined) {
+      out += head === '' && end === '' ? row : head + row + end;
+    } else {
+      out += end === '' ? head + (ids.first + index) + tail + row : head + (ids.first + index) + tail + row + end;
+    }
   }
   return out;
 }
@@ -345,6 +353,7 @@ interface PrintPlan {
   readonly statics: readonly string[];
   readonly suffix: string;
   element(k: number): ViewElement;
+  classTag(k: number, value: unknown, nextStatic: number): string;
 }
 
 /** Each compiled view's plans by their cuts, made at a first written row: each set is checked. */
@@ -385,15 +394,43 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
   if (cut !== cuts.length) throw mismatch();
   const holes = view.holes;
   const infos: TagInfo[] = [];
+  const flatStatics = statics.map(flat);
+  const reusable: (ViewElement | undefined)[] = [];
+  const openNext: (string | undefined)[] = [];
+  const classPrefix: (string | undefined)[] = [];
+  const classSuffix: (string | undefined)[] = [];
   const plan: PrintPlan = {
     // Each row links these into the page: one piece each (`flat`).
-    statics: statics.map(flat),
+    statics: flatStatics,
     suffix: root.suffix,
     element(k) {
       const hole = holes[k]!;
-      if (hole.statics.length > 0) return staticElement(hole.tag, hole.namespace, hole.statics);
-      // An element with no template attributes: its tag's info, looked up once for the plan.
-      return new ViewElement(hole.tag, hole.namespace, infos[k] ??= tagInfo(hole.tag, hole.namespace));
+      let record = reusable[k];
+      if (record === undefined) {
+        record = new ViewElement(hole.tag, hole.namespace, infos[k] ??= tagInfo(hole.tag, hole.namespace));
+        reusable[k] = record;
+      } else {
+        record.reset();
+      }
+      const ownStatics = hole.statics;
+      for (let index = 0; index < ownStatics.length; index += 2) {
+        record.setAttribute(ownStatics[index]!, ownStatics[index + 1]!);
+      }
+      return record;
+    },
+    classTag(k, value, nextStatic) {
+      const hole = holes[k]!;
+      const info = infos[k] ??= tagInfo(hole.tag, hole.namespace);
+      if (value == null || value === false || value === '') {
+        return openNext[nextStatic] ??= flat(info.open + flatStatics[nextStatic]!);
+      }
+      const normalized = typeof value === 'string' ? value.trim() : classValue(value);
+      if (normalized === '') {
+        return openNext[nextStatic] ??= flat(info.open + flatStatics[nextStatic]!);
+      }
+      const prefix = classPrefix[k] ??= flat('<' + info.tag + ' class="');
+      const suffix = classSuffix[nextStatic] ??= flat('">' + flatStatics[nextStatic]!);
+      return prefix + escapeAttribute(normalized) + suffix;
     },
   };
   plans.set(key, plan);
@@ -406,14 +443,17 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
  * character to escape and is never empty, so it is printed as it is.
  */
 function writtenText(value: unknown): string {
-  if (typeof value === 'string') return endText(value, false);
+  if (typeof value === 'string') return value === '' ? '' : escapeHtml(value);
   if (typeof value === 'number') return String(value);
-  return endText(textValue(value), false);
+  if (value == null || typeof value === 'boolean') return '';
+  return escapeHtml(String(value));
 }
 function writtenInitialText(value: unknown): string {
-  if (typeof value === 'string') return endText(value, true);
+  if (typeof value === 'string') return value === '' ? '<!--aw:empty-->' : escapeHtml(value);
   if (typeof value === 'number') return String(value);
-  return endText(textValue(value), true);
+  if (value == null || typeof value === 'boolean') return '<!--aw:empty-->';
+  const text = String(value);
+  return text === '' ? '<!--aw:empty-->' : escapeHtml(text);
 }
 
 /** The plan last used, by program and namespace: a list's rows are mostly of one program. */
@@ -443,7 +483,7 @@ function rowHtml(captured: CapturedRender, id: string | undefined, namespace: 'h
   const mark = id === undefined ? '' : '<!--[' + id + plan.suffix + '-->';
   // A record answers the Element API the browser's setters use (`element-record.ts`).
   const element = plan.element as unknown as Parameters<typeof write>[3];
-  return mark + write(captured.values, plan.statics, initial ? writtenInitialText : writtenText, element, markers);
+  return mark + write(captured.values, plan.statics, initial ? writtenInitialText : writtenText, element, markers, plan.classTag);
 }
 
 /**

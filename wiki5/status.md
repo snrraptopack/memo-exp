@@ -309,3 +309,7 @@ it. A side-by-side run of 700 ms rounds was too noisy to rank changes of 10%.
 Where the table's time goes now (profile, 2026-12-13): encoding the string about a third, the
 writer's texts (escape) and records, the row values the app's `Array.from` builds, the list's
 first write. Left: compiled row lists (`viewRowList`, `.map` over state) still mount each row.
+
+- **2026-12-15 (Slice 2):** `PrintPlan` reuses `ViewElement` records per hole (`element-record.ts`, `reset()`), class-only elements without static attributes or form handling use `classTag(k, value, nextStatic)` directly and omit leading empty `statics[0]` (`sites.ts`, `render-value.ts`, `server/src/view.ts`), server builds omit `watchShown`, `ViewRegion.writeFirstRows` caches program metadata and defers `operations()` lazily, `writtenText`/`writtenInitialText` and `printedRowsHtml` reduce call frames and string pieces, and `RenderSession` creates its `AbortController` lazily.
+  - Local `table-1000` (400-render stage probe on this machine): `1,448.1 → 1,013.3 µs` marked (`serialize 435.9 → 304.2`, `encode 583.8 → 372.8`, `session+dispose 182.9 → 126.3`), `1,158.2 → 788.0 µs` plain (`serialize 412.9 → 226.1`, `encode 357.5 → 266.8`, `session+dispose 150.8 → 113.6`); `bench:ssr:throughput --quick`: `724 → 761` renders/s marked, `930 → 1,253` plain, matching `expected.ts`.
+  - Checks: `runtime` 84/84, `server` 64/64, `compiler` structure/template/render-value 15/15, `views.test.ts` 1,018/1,018, and all 3 `bun check` builds passed.

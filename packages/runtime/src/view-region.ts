@@ -42,24 +42,12 @@ function printsFromValues(captured: CapturedRender): boolean {
   const print = captured.program.print;
   if (print === undefined) return false;
   const values = captured.values;
-  for (const index of print.values) {
-    const value = values[index];
+  const check = print.values;
+  for (let i = 0; i < check.length; i++) {
+    const value = values[check[i]!];
     if (value !== null && (typeof value === 'object' || typeof value === 'function')) return false;
   }
   return true;
-}
-
-/**
- * The stored JSX value `value` holds when a list's first write can keep it as it is, with no row
- * made for it (`ViewRegion.printedRows`): it prints from its values, and its row's identity runs
- * no authored code, as an object key's conversion would (`rowIdentity`), so making its row later
- * observes nothing the first write would have.
- */
-function printedRow(value: unknown): CapturedRender | undefined {
-  const captured = capturedRender(value);
-  if (captured === undefined || !printsFromValues(captured)) return undefined;
-  const key = captured.key;
-  return key !== null && (typeof key === 'object' || typeof key === 'function') ? undefined : captured;
 }
 
 export class ViewRegion implements ValueSlot {
@@ -304,13 +292,15 @@ export class ViewRegion implements ValueSlot {
    * getter and write runs as the general path runs it.
    */
   private writeFirstRows(items: readonly unknown[], writing: number): void {
-    const operations = this.operations();
+    let operations: RowOperations<ViewRegion> | null = null;
     const length = readListLength(items);
     if (writing !== this.revision) return;
     const printed: CapturedRender[] = [];
     const values: unknown[] = [];
     let indices: number[] | null = null;
     let rows: ViewRegion[] | null = null;
+    let lastProgram: RenderProgram | null = null;
+    let lastCheck: readonly number[] | undefined;
     for (let index = 0; index < length; index++) {
       const present = index in items;
       if (writing !== this.revision) return;
@@ -322,15 +312,37 @@ export class ViewRegion implements ValueSlot {
       const value = items[index];
       if (writing !== this.revision) return;
       if (rows === null) {
-        const captured = printedRow(value);
+        const captured = capturedRender(value);
         if (captured !== undefined) {
-          printed.push(captured);
-          values.push(value);
-          indices?.push(index);
-          continue;
+          const key = captured.key;
+          if (key === null || (typeof key !== 'object' && typeof key !== 'function')) {
+            const program = captured.program;
+            if (program !== lastProgram) {
+              lastProgram = program;
+              lastCheck = program.print?.values;
+            }
+            if (lastCheck !== undefined) {
+              const rowValues = captured.values;
+              let printable = true;
+              for (let i = 0; i < lastCheck.length; i++) {
+                const entry = rowValues[lastCheck[i]!];
+                if (entry !== null && (typeof entry === 'object' || typeof entry === 'function')) {
+                  printable = false;
+                  break;
+                }
+              }
+              if (printable) {
+                printed.push(captured);
+                values.push(value);
+                indices?.push(index);
+                continue;
+              }
+            }
+          }
         }
         rows = this.rowsFor(values, indices);
       }
+      operations ??= this.operations();
       const identity = operations.identity(value, index);
       if (writing !== this.revision) return;
       rows.push(operations.create(identity, value));

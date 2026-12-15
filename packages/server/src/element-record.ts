@@ -225,6 +225,20 @@ export class ViewElement implements ServerNode {
     this.appended = null;
   }
 
+  /** Clear mutable fields so a printed row's record can be reused safely across rows. */
+  reset(): void {
+    this.className = '';
+    this.innerHTML = undefined;
+    this.childrenReplaced = false;
+    this.replacedText = '';
+    this.appended = null;
+    this.ownStyle = null;
+    this.selectValue = undefined;
+    if (this.ownAttributes !== null && this.ownAttributes.size > 0) {
+      this.ownAttributes.clear();
+    }
+  }
+
   /** The HTML of the record's own children: replaced text, then what was appended. */
   childrenHtml(markers: boolean, initialTexts: boolean): string {
     let out = this.childrenReplaced ? escapeHtml(this.replacedText) : '';
@@ -311,7 +325,7 @@ export class ViewElement implements ServerNode {
     const className = this.className;
     const cssText = this.ownStyle?.cssText;
     // Nothing to write but the tag: a form is left to the rest, which may guard its submit.
-    if (className === '' && !cssText && this.ownAttributes === null && selected !== true && tag !== 'form') return this.info.open;
+    if (className === '' && !cssText && (this.ownAttributes === null || this.ownAttributes.size === 0) && selected !== true && tag !== 'form') return this.info.open;
     let out = '<' + tag;
 
     if (className !== '') {

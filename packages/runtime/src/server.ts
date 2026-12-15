@@ -16,6 +16,7 @@ installApplicationRuntimeStorage();
 installServerViews({ element: viewElement, content: viewContent, head: viewHead, prepared: viewPrepared });
 
 export * from './index';
+export { classValue } from './dom-values';
 export { initialBootstrapDescriptor, readInitialBootstrap } from './initial-delivery';
 export type { InitialBootstrap } from './initial-delivery';
 export { numberedDocument, serverCreations } from './adoption';
