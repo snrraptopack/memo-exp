@@ -1,6 +1,9 @@
 # Status
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-15.
+
+[Scroll policies](compiler/routes.md#scroll-policy-around-a-destination) now
+render through server views and preserve child identity during adoption.
 
 The [app agent rules](../docs-next/best-practices.md#rules-for-your-agentsmd)
 lead with reading the relevant guide, using Auwla's APIs, organizing code by

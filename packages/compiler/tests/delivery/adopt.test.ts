@@ -58,6 +58,22 @@ function serve(App: unknown, selectors: readonly string[]): { host: HTMLElement;
   return { host, before, html };
 }
 
+it('renders and adopts the same input inside a scroll policy and its route', async () => {
+  const { App } = await load('scroll-policy', `
+    import { ScrollRestoration } from '@auwla/router';
+    export function App() {
+      return <main><ScrollRestoration policy="top">
+        <section route="/"><input value="initial" /></section>
+      </ScrollRestoration></main>;
+    }
+  `);
+  expect(renderToString(serverOf(App))).toContain('<input');
+  const { host, before } = serve(App, ['section', 'input']);
+  expect(before[1]).toBeInstanceOf(HTMLInputElement);
+  expect(before[0]).toBe(host.querySelector('section')!);
+  expect(before[1]).toBe(host.querySelector('input')!);
+});
+
 it('holds back a server-rendered form until its submit handler is attached', async () => {
   const { App } = await load('submit-readiness', `
     import { $forms } from '@auwla/data';
