@@ -1,68 +1,39 @@
 /**
  * stream-regions.ts — out-of-order region streaming.
  *
- * After the shell is sent, the request render keeps running. Every pending
- * data read sits inside a compiler-owned marker range (`aw:g`, `aw:c`,
- * `aw:l`), so each settlement re-serializes those ranges and sends the ones
- * that changed, outermost first, as `<template>` chunks in completion order.
- * An inline script patches them into place before the browser program mounts;
- * afterwards the mounted root owns its DOM and only receives the data.
+ * After the shell is sent, the request render keeps running. Each element a program creates
+ * carries its number (`<!--[N-->`, `runtime/src/adoption.ts`) and is a region the browser can
+ * replace, so each settlement writes those regions again and sends the ones that changed,
+ * outermost first, as `<template>` chunks in completion order. An inline script patches them into
+ * place before the browser program mounts; afterwards the mounted root owns its DOM and only
+ * receives the data. Until 2026-12-12 a page without numbers streamed its marker ranges (`aw:g:`)
+ * instead, the old compiler's; a server program's comments are text in its views, so none was
+ * ever found.
  */
 
 import type { SerializedDataState, SerializedSourceRecord } from '@auwla/data';
 import { escapeJsonForScriptTag } from './json-script';
-import type { StringRenderableNode } from './string-document';
 import { isPageContent } from '@auwla/runtime';
-
-const RANGE_OPEN = /^aw:([cgl]):(.+)$/;
-const PAIRED_OPEN = /^aw:[rcgl]:/;
-
-interface MarkerRange {
-  readonly id: string;
-  readonly open: StringRenderableNode;
-  readonly close: StringRenderableNode;
-}
 
 export interface ChangedRegion {
   readonly id: string;
   readonly html: string;
 }
 
-function commentData(node: StringRenderableNode): string | null {
-  return node.nodeType === 8 ? (node as unknown as { data: string }).data : null;
-}
-
-function closeOf(open: StringRenderableNode): StringRenderableNode | null {
-  let depth = 0;
-  for (let node = open.nextSibling; node !== null; node = node.nextSibling) {
-    const data = commentData(node);
-    if (data === null) continue;
-    if (PAIRED_OPEN.test(data)) depth++;
-    else if (data === '/aw') {
-      if (depth === 0) return node;
-      depth--;
-    }
-  }
-  return null;
-}
-
-/** Outermost marker ranges in [first, end), descending through ordinary nodes. */
-function rangesIn(
-  first: StringRenderableNode | null,
-  end: StringRenderableNode | null,
-  found: MarkerRange[] = [],
-): MarkerRange[] {
-  for (let node = first; node !== null && node !== end; node = node.nextSibling) {
-    const match = RANGE_OPEN.exec(commentData(node) ?? '');
-    const close = match === null ? null : closeOf(node);
-    if (match !== null && close !== null) {
-      found.push({ id: match[2]!, open: node, close });
-      node = close;
-    } else if (node.firstChild !== null) {
-      rangesIn(node.firstChild, null, found);
-    }
-  }
-  return found;
+/**
+ * A node as streaming walks it: a server view (`view.ts`), which has no child nodes and gives its
+ * root elements and its holes' contents as `streamParts`, or what those hold. A view's root element
+ * carries its number as `creation`.
+ */
+export interface StreamNode {
+  readonly nodeType: number;
+  readonly firstChild: StreamNode | null;
+  readonly nextSibling: StreamNode | null;
+  readonly creation?: string;
+  /** An element's namespace; HTML when absent. */
+  readonly namespaceURI?: string;
+  streamParts?(): StreamNode[];
+  toString(markers: boolean, initialTexts?: boolean): string;
 }
 
 /**
@@ -70,11 +41,16 @@ function rangesIn(
  * output has no marker ranges: each node a program creates carries its number (`<!--[N-->`,
  * `runtime/src/adoption.ts`), and an element among them is a region the browser can replace.
  */
-function creationsIn(node: StringRenderableNode, creationOf: (node: StringRenderableNode) => string | undefined, found: StringRenderableNode[] = []): StringRenderableNode[] {
-  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+function creationsIn(node: StreamNode, creationOf: (node: StreamNode) => string | undefined, found: StreamNode[] = []): StreamNode[] {
+  const visit = (child: StreamNode): void => {
     if (child.nodeType === 1 && creationOf(child) !== undefined) found.push(child);
     else creationsIn(child, creationOf, found);
+  };
+  if (node.streamParts !== undefined) {
+    for (const part of node.streamParts()) visit(part);
+    return found;
   }
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
   return found;
 }
 
@@ -94,23 +70,25 @@ function sameApartFromPages(previous: string, current: string, pageChanges: read
   return before === after;
 }
 
-/** Remembers each range as last sent and reports the ones that changed. */
+/** Remembers each region as last sent and reports the ones that changed. */
 export class RegionTracker {
   readonly #sent = new Map<string, string>();
-  /** For numbered regions: each one's HTML with the numbered elements inside it left out. */
+  /** Each region's HTML with the numbered elements inside it left out. */
   readonly #sentOwn = new Map<string, string>();
 
+  private readonly creationOf: (node: StreamNode) => string | undefined;
+
   /**
-   * `creationOf` gives a node's number when the page is numbered (compiler output), whose
-   * regions are its numbered elements rather than marker ranges.
+   * `numberOf` gives a node's number, `undefined` for one the render did not number: a page
+   * without numbers has no region to stream. A view's root element carries its own.
    */
   constructor(
-    private readonly root: StringRenderableNode,
-    private readonly serialize: (node: StringRenderableNode) => string,
-    private readonly creationOf?: (node: StringRenderableNode) => string | undefined,
+    private readonly root: StreamNode,
+    private readonly serialize: (node: StreamNode) => string,
+    numberOf: (node: StreamNode) => string | undefined,
   ) {
-    if (creationOf === undefined) this.#record(rangesIn(root, null));
-    else this.#recordCreations(this.#topCreations());
+    this.creationOf = (node) => node.creation ?? numberOf(node);
+    this.#recordCreations(this.#topCreations());
   }
 
   /**
@@ -119,38 +97,37 @@ export class RegionTracker {
    * regions, so content a value slot put straight into it (a server page, shown when its first
    * frame arrived) changed no region and reached the browser only when the document ended.
    */
-  #topCreations(): StringRenderableNode[] {
-    return this.root.nodeType === 1 && this.creationOf!(this.root) !== undefined
+  #topCreations(): StreamNode[] {
+    return this.root.nodeType === 1 && this.creationOf(this.root) !== undefined
       ? [this.root]
-      : creationsIn(this.root, this.creationOf!);
+      : creationsIn(this.root, this.creationOf);
   }
 
-  /** Changed ranges, outermost first; a sent range carries its descendants. */
+  /** Changed regions, outermost first; a sent region carries its descendants. */
   changes(pageChanges: readonly { before: string; after: string }[] = []): ChangedRegion[] {
     const changed: ChangedRegion[] = [];
-    if (this.creationOf === undefined) this.#diff(rangesIn(this.root, null), changed, pageChanges);
-    else this.#diffCreations(this.#topCreations(), changed, pageChanges);
+    this.#diffCreations(this.#topCreations(), changed, pageChanges);
     return changed;
   }
 
   /** A numbered element's HTML, and that HTML with each numbered element inside it held out. */
-  #creationHtml(node: StringRenderableNode): { html: string; own: string } {
+  #creationHtml(node: StreamNode): { html: string; own: string } {
     const html = this.serialize(node);
     let own = html;
     // Each inner element's HTML starts with its own unique number, so it occurs once.
-    for (const inner of creationsIn(node, this.creationOf!)) {
-      own = own.replace(this.serialize(inner), `<!--${this.creationOf!(inner)}-->`);
+    for (const inner of creationsIn(node, this.creationOf)) {
+      own = own.replace(this.serialize(inner), `<!--${this.creationOf(inner)}-->`);
     }
     return { html, own };
   }
 
-  #recordCreations(nodes: readonly StringRenderableNode[]): void {
+  #recordCreations(nodes: readonly StreamNode[]): void {
     for (const node of nodes) {
-      const id = this.creationOf!(node)!;
+      const id = this.creationOf(node)!;
       const { html, own } = this.#creationHtml(node);
       this.#sent.set(id, html);
       this.#sentOwn.set(id, own);
-      this.#recordCreations(creationsIn(node, this.creationOf!));
+      this.#recordCreations(creationsIn(node, this.creationOf));
     }
   }
 
@@ -159,64 +136,37 @@ export class RegionTracker {
    * elements sends those instead, so a settled region replaces only itself. A region the browser
    * never received came inside a sent one.
    */
-  #diffCreations(nodes: readonly StringRenderableNode[], changed: ChangedRegion[], pageChanges: readonly { before: string; after: string }[]): void {
+  #diffCreations(nodes: readonly StreamNode[], changed: ChangedRegion[], pageChanges: readonly { before: string; after: string }[]): void {
     for (const node of nodes) {
-      const id = this.creationOf!(node)!;
+      const id = this.creationOf(node)!;
       const { html, own } = this.#creationHtml(node);
       const previous = this.#sent.get(id);
       if (previous === html) continue;
       if (previous !== undefined && sameApartFromPages(this.#sentOwn.get(id)!, own, pageChanges)) {
-        // A progressive page's own regions travel in its source delta (`#diff`).
-        this.#diffCreations(creationsIn(node, this.creationOf!), changed, pageChanges);
+        // A progressive page's own regions travel in its source delta.
+        this.#diffCreations(creationsIn(node, this.creationOf), changed, pageChanges);
         this.#sent.set(id, html);
         this.#sentOwn.set(id, own);
         continue;
       }
-      if (previous !== undefined) changed.push({ id: `[${id}`, html });
+      if (previous !== undefined) changed.push({ id: `[${id}`, html: parsedInPlace(node, html) });
       this.#recordCreations([node]);
     }
   }
 
-  #html(range: MarkerRange): string {
-    let html = '';
-    for (let node = range.open.nextSibling; node !== null && node !== range.close; node = node.nextSibling) {
-      html += this.serialize(node);
-    }
-    return html;
-  }
+}
 
-  #record(ranges: readonly MarkerRange[]): void {
-    for (const range of ranges) {
-      this.#sent.set(range.id, this.#html(range));
-      this.#record(rangesIn(range.open.nextSibling, range.close));
-    }
-  }
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
-  #diff(ranges: readonly MarkerRange[], changed: ChangedRegion[], pageChanges: readonly { before: string; after: string }[]): void {
-    for (const range of ranges) {
-      const html = this.#html(range);
-      const previous = this.#sent.get(range.id);
-      if (previous === html) {
-        this.#diff(rangesIn(range.open.nextSibling, range.close), changed, pageChanges);
-        continue;
-      }
-      if (previous !== undefined && pageChanges.length) {
-        let before = previous, after = html;
-        // The source delta carries scoped inner-page changes separately. Only
-        // omit an enclosing HTML replacement when every other byte is equal.
-        // Unique request-generation attributes make these exact owned extents.
-        for (const [index, page] of pageChanges.entries()) {
-          const token = `<!--aw:page-progress:${index}-->`;
-          before = before.replaceAll(page.before, token); after = after.replaceAll(page.after, token);
-        }
-        if (before === after) { this.#record([range]); continue; }
-      }
-      // A range the browser never received has no target; its sent parent
-      // already carried it.
-      if (previous !== undefined) changed.push({ id: range.id, html });
-      this.#record([range]);
-    }
-  }
+/**
+ * A changed region's HTML as the browser parses it in a `<template>` (`CLIENT_STREAM`,
+ * `runtime/src/page-regions.ts`): an svg element's inside an `<svg>`, since bare a `<g>` or a
+ * `<circle>` parses as an HTML element, which draws nothing. A region's HTML starts with its
+ * number, so the browser reads an element first as this wrapper and takes what it holds. Before
+ * 2026-12-12 a region inside an `<svg>` stopped drawing once its data settled.
+ */
+function parsedInPlace(node: StreamNode, html: string): string {
+  return node.namespaceURI === SVG_NAMESPACE ? `<svg>${html}</svg>` : html;
 }
 
 /** Pending outcomes the response will still deliver; the browser must not refetch them. */
@@ -267,35 +217,27 @@ function inlineScript(source: string, nonce: string | undefined): string {
  * root's payload (before mount) or hands the data to the mounted root.
  */
 const CLIENT_STREAM = `(function(){var K=Symbol.for("auwla:stream");` +
+  // A region (`[N`) is the element after its marker, within `scope`: `content` holds the marker
+  // and the element again, so a later chunk finds it too, inside an `<svg>` for an svg element
+  // (`parsedInPlace`). A progressive page's regions are found in its own element, as a mounted
+  // page finds them (`runtime/src/page-regions.ts`). Until 2026-12-12 marker ranges (`aw:g:`) were
+  // looked for too, which a server program never sends. A row or column straight in a `<table>`
+  // follows its marker inside the `<tbody>` or `<colgroup>` the parser opened, which holds the rows
+  // after it too; one the program made has `^` in its number (`server/src/view.ts`).
+  `function swap(scope,id,content){var walker=document.createTreeWalker(scope,128),node,open,first;` +
+  `while(node=walker.nextNode())if(node.data===id){open=node.nextSibling;` +
+  `if(open&&id.slice(-1)!="^"&&open.localName in{tbody:1,colgroup:1})open=open.firstChild;` +
+  `if(open&&open.nodeType===1){first=content.firstChild;if(first.nodeType===1)content=first;` +
+  `node.remove();open.replaceWith.apply(open,content.childNodes)}return}}` +
   `function pages(state){state.sources.forEach(function(record){var value=record.snapshot.data,p=value&&value.progress;` +
   `if(record.contractId!=="aw-fetch/v1:page:1"||record.snapshot.status!=="success"||!p)return;` +
   `document.querySelectorAll("[data-aw-page-render]").forEach(function(root){` +
   `if(root.getAttribute("data-aw-page-render")!==p.id)return;var sequence=Number(root.getAttribute("data-aw-page-sequence"));` +
-  `p.regions.forEach(function(region){if(region.sequence<=sequence)return;var walker=document.createTreeWalker(root,128),open,node,depth=0;` +
-  // A numbered page region (compiler output) is the element after its marker, as in `swap`.
-  // Before 2026-11-22 only marker ranges were looked for, so a compiled page's sections stayed
-  // pending until the browser's program mounted.
-  `if(region.id.charAt(0)==="["){while(node=walker.nextNode())if(node.data===region.id){open=node.nextSibling;` +
-  `if(open&&open.nodeType===1){var numbered=document.createElement("template");numbered.innerHTML=region.html;` +
-  `open.parentNode.removeChild(open);node.parentNode.replaceChild(numbered.content,node)}return}return}` +
-  // `aw:g:` and its kin are five characters, then the region's id.
-  `while(node=walker.nextNode()){if(!open){if(/^aw:[cgl]:/.test(node.data)&&node.data.slice(5)===region.id)open=node;continue}` +
-  `if(/^aw:[rcgl]:/.test(node.data))depth++;else if(node.data==="/aw"){if(!depth)break;depth--}}` +
-  `if(!open||!node||open.parentNode!==node.parentNode)return;var template=document.createElement("template");template.innerHTML=region.html;` +
-  `while(open.nextSibling!==node)open.parentNode.removeChild(open.nextSibling);node.parentNode.insertBefore(template.content,node)});` +
+  `p.regions.forEach(function(region){if(region.sequence<=sequence)return;var template=document.createElement("template");` +
+  `template.innerHTML=region.html;swap(root,region.id,template.content)});` +
   `root.setAttribute("data-aw-page-sequence",p.sequence)})})}` +
   `function find(selector,attribute,value,use){var list=document.querySelectorAll(selector);` +
   `for(var i=0;i<list.length;i++)if(list[i].getAttribute(attribute)===value)return use(list[i])}` +
-  `function swap(id,template){var walker=document.createTreeWalker(document,128),open,node,depth=0;` +
-  // A numbered region (`[N`, the compiler) is the element after its marker: the template holds
-  // the marker and the element again.
-  `if(id.charAt(0)==="["){while(node=walker.nextNode())if(node.data===id){open=node.nextSibling;` +
-  `if(open&&open.nodeType===1){open.parentNode.removeChild(open);node.parentNode.replaceChild(template.content,node)}return}return}` +
-  `while(node=walker.nextNode())if(/^aw:[cgl]:/.test(node.data)&&node.data.slice(5)===id){open=node;break}` +
-  `if(!open)return;for(node=open.nextSibling;node;node=node.nextSibling){if(node.nodeType!==8)continue;` +
-  `if(/^aw:[rcgl]:/.test(node.data))depth++;else if(node.data==="/aw"){if(!depth)break;depth--}}` +
-  `if(!node)return;while(open.nextSibling!==node)open.parentNode.removeChild(open.nextSibling);` +
-  `node.parentNode.insertBefore(template.content,node)}` +
   `function merge(root,state){find('script[type="application/aw+json"][data-aw-root]',"data-aw-root",root,function(script){` +
   `var payload=JSON.parse(script.textContent),target=payload.state||(payload.state={formatVersion:1,sources:[]});` +
   `state.sources.forEach(function(record){for(var i=0;i<target.sources.length;i++)` +
@@ -306,7 +248,7 @@ const CLIENT_STREAM = `(function(){var K=Symbol.for("auwla:stream");` +
   `if(delta&&delta.getAttribute("data-aw-delta")===root){state=JSON.parse(delta.textContent);delta.parentNode.removeChild(delta)}` +
   `if(state){if(live)api.deliver(root,state);else {pages(state);merge(root,state)}}` +
   `ids.forEach(function(id){find("template[data-aw-region]","data-aw-region",id,function(template){` +
-  `if(!live)swap(id,template);template.parentNode.removeChild(template)})});` +
+  `if(!live)swap(document,id,template.content);template.parentNode.removeChild(template)})});` +
   `if(script)script.parentNode.removeChild(script)};` +
   `var self_=document.currentScript;if(self_)self_.parentNode.removeChild(self_)})()`;
 

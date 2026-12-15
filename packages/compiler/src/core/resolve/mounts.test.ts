@@ -59,6 +59,18 @@ it('renders a page that cannot change at build time, from its own file, exported
   }
 });
 
+it("names the root in a server's build, and never evaluates the mount's target", () => {
+  // The build's run renders the server's build, which finds the root here; before 2026-12-12 the
+  // call was dropped, and a page mounting its own root shipped its browser program.
+  const server = compileModules({
+    './App.tsx': `import { mount } from '@auwla/runtime';
+      function App() { return <p>app</p>; }
+      mount(document.getElementById('root'), App);`,
+  }, { entries: ['./App.tsx'], routedEnvironment: 'server' })['./App.tsx']!;
+  expect(server).toContain('_MD.entryRoot(App);');
+  expect(server).not.toContain('document.getElementById');
+});
+
 it('serves as the application entry: the browser adopts the page, and the server renders it', async () => {
   const files: Record<string, string> = {
     './src/App.tsx': APP,

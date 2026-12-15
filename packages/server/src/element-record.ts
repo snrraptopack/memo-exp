@@ -1,0 +1,377 @@
+/**
+ * element-record.ts — what an element of a server view holds that its template does not
+ * (`wiki5/design.md`, item 5).
+ *
+ * A template's element with a dynamic site gets a record (`view.ts`, `e(k)`), which the browser's
+ * own setters write: `setAttributeValue`, `setClassAttribute`, `patchDomProps`, `setFormAction`.
+ * So attribute, class, style and property rules have one implementation for both sides. The record
+ * answers the part of the Element API those setters use, and writes its start tag. Its children are
+ * its template's, which the view writes; the record holds only what replaces them (`textContent`,
+ * `innerHTML`) and what a program appends after them (a native form's hidden fields, records too).
+ *
+ * The text and attribute escaping, tag names and void elements every server writer shares are here.
+ */
+import { awaitsSubmitListener, noteSubmitListener } from './submit-guard';
+
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+const INVALID_ATTRIBUTE_NAME = /[\0-\x20\x7F"'`/<> =]/u;
+const INVALID_ELEMENT_NAME = /[\0-\x20\x7F"'`/<> =]/u;
+
+const TEXT_ESCAPE = /[&<>]/;
+const ATTRIBUTE_ESCAPE = /[&"<>]/;
+
+// Most text and attribute values need no escaping; test once before paying
+// for replacement passes.
+export function escapeHtml(text: string): string {
+  if (!TEXT_ESCAPE.test(text)) return text;
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function escapeAttribute(value: string): string {
+  if (!ATTRIBUTE_ESCAPE.test(value)) return value;
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * `<script>` and `<style>` hold raw text that ends only at their own end tag,
+ * so entity escaping would corrupt them. Neutralize a forged end tag (and a
+ * script `<!--`) with the language's own escape for `<`.
+ */
+export function rawText(tag: string, text: string): string {
+  return tag === 'style'
+    ? text.replace(/<(\/style)/gi, '\\3C $1')
+    : text.replace(/<(\/script|!--)/gi, '\\u003C$1');
+}
+
+export interface TagInfo {
+  readonly tag: string;
+  readonly isVoid: boolean;
+  /** The start tag with no attribute, made once: most records print it (`openTag`). */
+  readonly open: string;
+}
+
+// Tag vocabularies are small; validate and normalize each name once.
+const TAG_INFO = new Map<string, TagInfo>();
+const FOREIGN_TAG_INFO = new Map<string, TagInfo>();
+
+const VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+/**
+ * An element's name as HTML writes it. An HTML element's is lowercase. Any other namespace's (SVG,
+ * MathML) keeps its case, as a browser's serializer writes it (`foreignObject`, `linearGradient`):
+ * an HTML parser adjusts the known SVG names back, but a page is not always read by one.
+ */
+export function tagInfo(name: string, namespaceURI: string = HTML_NAMESPACE): TagInfo {
+  const foreign = namespaceURI !== HTML_NAMESPACE;
+  const known = foreign ? FOREIGN_TAG_INFO : TAG_INFO;
+  let info = known.get(name);
+  if (info === undefined) {
+    if (name.length === 0 || INVALID_ELEMENT_NAME.test(name)) {
+      throw new DOMException(`Invalid element name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
+    }
+    const tag = foreign ? name : name.toLowerCase();
+    // Void elements are HTML's: a foreign element always has an end tag.
+    info = { tag, isVoid: !foreign && VOID_TAGS.has(tag), open: '<' + tag + '>' };
+    known.set(name, info);
+  }
+  return info;
+}
+
+export function assertAttributeName(name: string): string {
+  if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) {
+    throw new DOMException(`Invalid attribute name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
+  }
+  return name;
+}
+
+export function validAttributeName(name: string): boolean {
+  return name.length !== 0 && !INVALID_ATTRIBUTE_NAME.test(name);
+}
+
+/**
+ * How many listeners have been added, in this process. A listener does nothing on a server, but one
+ * existing means the page needs a browser program, which the compiler asks when it builds a page.
+ */
+let eventListeners = 0;
+
+export function noteEventListener(): void {
+  eventListeners++;
+}
+
+export function noteEventListeners(): number {
+  return eventListeners;
+}
+
+type Style = Record<string, string> & { cssText?: string };
+
+/**
+ * A node of a server render: a view, an element record, or a node a region shows (a prepared
+ * region, a page's HTML, `view.ts`). It prints itself; its parent is the record it was appended
+ * to, if any.
+ */
+export interface ServerNode {
+  readonly nodeType: number;
+  parentNode: ViewElement | null;
+  readonly textContent: string | null;
+  toString(markers: boolean, initialTexts?: boolean): string;
+}
+
+export class ViewElement implements ServerNode {
+  readonly nodeType = 1;
+  /** The record a program appended this one to (a form's hidden field), or none. */
+  parentNode: ViewElement | null = null;
+
+  className = '';
+  innerHTML?: string;
+  /**
+   * Whether `textContent` replaced the children. The view then writes the record's text instead of
+   * its template's children (`view.ts`), as a browser element's would be replaced.
+   */
+  childrenReplaced = false;
+
+  private readonly info: TagInfo;
+  private replacedText = '';
+  /** What a program appended after the template's children, in order. */
+  private appended: ServerNode[] | null = null;
+  // Most elements carry neither attributes nor inline style; allocate lazily.
+  private ownAttributes: Map<string, string> | null = null;
+  private ownStyle: Style | null = null;
+  /** A `<select>` value has no attribute; it selects a descendant option (`view.ts`). */
+  private selectValue: string | undefined;
+
+  /** `info`: the tag's, when the caller already has it (`tagInfo`), as a written row's plan does. */
+  constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE, info?: TagInfo) {
+    this.info = info ?? tagInfo(tagName, namespaceURI);
+  }
+
+  /** Normalized tag name and whether it is void. */
+  get tag(): TagInfo {
+    return this.info;
+  }
+
+  get attributes(): Map<string, string> {
+    return this.ownAttributes ??= new Map();
+  }
+
+  get style(): Style {
+    return this.ownStyle ??= {};
+  }
+
+  set style(value: Style) {
+    this.ownStyle = value;
+  }
+
+  /** The record's own text: what replaced its children, with that of what was appended after. */
+  get textContent(): string {
+    return this.childrenReplaced ? this.replacedText : '';
+  }
+
+  set textContent(text: string) {
+    this.dropAppended();
+    this.childrenReplaced = true;
+    this.replacedText = text;
+  }
+
+  get firstChild(): ServerNode | null {
+    return this.appended?.[0] ?? null;
+  }
+
+  /** Whether the record holds children of its own: replaced text, or what was appended. */
+  get hasChildren(): boolean {
+    return (this.childrenReplaced && this.replacedText !== '') || (this.appended !== null && this.appended.length > 0);
+  }
+
+  appendChild<T extends ServerNode>(child: T): T {
+    if (child.parentNode !== null) child.parentNode.removeChild(child);
+    (this.appended ??= []).push(child);
+    child.parentNode = this;
+    return child;
+  }
+
+  removeChild<T extends ServerNode>(child: T): T {
+    const index = this.appended?.indexOf(child) ?? -1;
+    if (index !== -1) {
+      this.appended!.splice(index, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  private dropAppended(): void {
+    if (this.appended === null) return;
+    for (const child of this.appended) child.parentNode = null;
+    this.appended = null;
+  }
+
+  /** The HTML of the record's own children: replaced text, then what was appended. */
+  childrenHtml(markers: boolean, initialTexts: boolean): string {
+    let out = this.childrenReplaced ? escapeHtml(this.replacedText) : '';
+    if (this.appended !== null) for (const child of this.appended) out += child.toString(markers, initialTexts);
+    return out;
+  }
+
+  setAttribute(name: string, value: string): void {
+    assertAttributeName(name);
+    // HTML attribute names are case-insensitive; foreign (SVG/MathML) names
+    // such as `viewBox` are not.
+    this.attributes.set(this.isHtml ? name.toLowerCase() : name, String(value));
+  }
+
+  private get isHtml(): boolean {
+    return this.namespaceURI === HTML_NAMESPACE;
+  }
+
+  setAttributeNS(_namespace: string | null, qualifiedName: string, value: string): void {
+    this.setAttribute(qualifiedName, value);
+  }
+
+  getAttribute(name: string): string | null {
+    if (!validAttributeName(name)) return null;
+    return this.ownAttributes?.get(this.isHtml ? name.toLowerCase() : name) ?? null;
+  }
+
+  removeAttribute(name: string): void {
+    if (!validAttributeName(name)) return;
+    this.ownAttributes?.delete(this.isHtml ? name.toLowerCase() : name);
+  }
+
+  hasAttribute(name: string): boolean {
+    if (!validAttributeName(name)) return false;
+    return this.ownAttributes?.has(this.isHtml ? name.toLowerCase() : name) ?? false;
+  }
+
+  /**
+   * Compiled JSX lowers form state (`value`, `checked`, `disabled`, ...) to property writes. A
+   * record has no live state to hold them, so they are reflected into the attributes it writes.
+   */
+  get value(): string {
+    const tag = this.info.tag;
+    if (tag === 'textarea') return this.textContent;
+    if (tag === 'select') return this.selectValue ?? '';
+    return this.getAttribute('value') ?? '';
+  }
+
+  set value(value: unknown) {
+    const text = value == null ? '' : String(value);
+    const tag = this.info.tag;
+    if (tag === 'textarea') this.textContent = text;
+    else if (tag === 'select') this.selectValue = text;
+    else this.setAttribute('value', text);
+  }
+
+  /** The value a `<select>` was given, which selects its first matching option (`view.ts`). */
+  get selectedValue(): string | undefined {
+    return this.selectValue;
+  }
+
+  get tabIndex(): number {
+    return Number(this.getAttribute('tabindex') ?? -1);
+  }
+
+  set tabIndex(value: unknown) {
+    this.setAttribute('tabindex', String(value));
+  }
+
+  addEventListener(type?: string): void {
+    noteEventListener();
+    if (type === 'submit') noteSubmitListener(this);
+  }
+
+  removeEventListener(): void {}
+
+  /**
+   * The start tag. `selected` is what a `<select>` above decided for an option: its own
+   * `selected` attribute then gives way to it. A view writes it around the children its template
+   * gives (`view.ts`).
+   */
+  openTag(markers: boolean, selected?: boolean): string {
+    const tag = this.info.tag;
+    const className = this.className;
+    const cssText = this.ownStyle?.cssText;
+    // Nothing to write but the tag: a form is left to the rest, which may guard its submit.
+    if (className === '' && !cssText && this.ownAttributes === null && selected !== true && tag !== 'form') return this.info.open;
+    let out = '<' + tag;
+
+    if (className !== '') {
+      out += ' class="' + escapeAttribute(className) + '"';
+    }
+    if (cssText) {
+      out += ' style="' + escapeAttribute(cssText) + '"';
+    }
+    const guarded = markers && tag === 'form' && awaitsSubmitListener(this);
+    if (this.ownAttributes !== null) {
+      for (const [key, val] of this.ownAttributes) {
+        if (guarded && key === 'method') continue;
+        if (key === 'class' && className !== '') continue;
+        if (key === 'style' && cssText) continue;
+        if (key === 'selected' && selected !== undefined) continue;
+        out += val === '' ? ' ' + key : ' ' + key + '="' + escapeAttribute(val) + '"';
+      }
+    }
+    if (selected === true) out += ' selected';
+    if (guarded) out += ' method="dialog"';
+    return out + '>';
+  }
+
+  /** The whole element, for a record a program appended (a form's hidden field), which no template gives. */
+  toString(markers: boolean, initialTexts = false): string {
+    const tag = this.info.tag;
+    let out = this.openTag(markers);
+    if (this.info.isVoid && !this.hasChildren) return out;
+    if (this.innerHTML !== undefined) out += this.innerHTML;
+    else if (tag === 'script' || tag === 'style') out += rawText(tag, this.textContent);
+    else out += this.childrenHtml(markers, initialTexts);
+    return out + '</' + tag + '>';
+  }
+}
+
+const REFLECTED_BOOLEANS: ReadonlyArray<readonly [property: string, attribute: string]> = [
+  ['checked', 'checked'],
+  ['disabled', 'disabled'],
+  ['selected', 'selected'],
+  ['readOnly', 'readonly'],
+  ['multiple', 'multiple'],
+  ['required', 'required'],
+  ['open', 'open'],
+  ['hidden', 'hidden'],
+  ['muted', 'muted'],
+  ['controls', 'controls'],
+  ['loop', 'loop'],
+  ['autoFocus', 'autofocus'],
+  ['autoPlay', 'autoplay'],
+];
+
+for (const [property, attribute] of REFLECTED_BOOLEANS) {
+  Object.defineProperty(ViewElement.prototype, property, {
+    configurable: true,
+    get(this: ViewElement) {
+      return this.hasAttribute(attribute);
+    },
+    set(this: ViewElement, value: unknown) {
+      if (value) this.setAttribute(attribute, '');
+      else this.removeAttribute(attribute);
+    },
+  });
+}

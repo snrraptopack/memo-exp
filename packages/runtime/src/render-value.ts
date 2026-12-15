@@ -1,5 +1,6 @@
 /** Stored JSX carries captured inputs for one compiled DOM binding program. */
 import type { Entity } from './kernel';
+import type { ServerView, ViewTemplate } from './view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
@@ -25,18 +26,88 @@ export interface RenderEntry {
 }
 export interface RenderProgram {
   mount(values: readonly unknown[], owner: RenderOwner): RenderEntry;
+  /** A server program's row as its values, when its sites allow (`PrintedProgram`). */
+  readonly print?: PrintedProgram;
 }
-interface CapturedRender {
+
+/**
+ * A stateless server program printed from its values (`wiki5/design.md`, item 3): its view template,
+ * the sites that must hold primitives, and the mount's writes into a view (`compiler`,
+ * `emitPrintedFill`). A server's region keeps the values and fills a view with them when it prints
+ * (`view-region.ts`), so the row is no instance: no slots, no closures, nothing to dispose.
+ */
+export interface PrintedProgram {
+  readonly template: ViewTemplate;
+  readonly values: readonly number[];
+  fill(values: readonly unknown[], view: ServerView): void;
+  /**
+   * The row's HTML from its values, with no view (`compiler`, `emitPrintedWriter`), where its
+   * template and sites allow: `statics` is the template's constant HTML between `cuts`, the holes
+   * it writes, as the server's view of the template gives it, which checks them; `text` prints a
+   * text site's value as its hole would print it (`textValue`, escaped); `element(k)` is a fresh
+   * record for hole `k`, which the mount's setters write.
+   */
+  readonly cuts?: readonly number[];
+  write?(
+    values: readonly unknown[],
+    statics: readonly string[],
+    text: (value: unknown) => string,
+    element: (k: number) => PrintedElement,
+    markers: boolean,
+  ): string;
+}
+
+/** A server's element record, as a printed row's writer uses it (`server/src/element-record.ts`). */
+export interface PrintedElement extends Element {
+  openTag(markers: boolean): string;
+}
+export interface CapturedRender {
   readonly program: RenderProgram;
   readonly values: readonly unknown[];
   /** The root element's `key`; undefined when it has none. */
   readonly key: unknown;
 }
 
-// Metadata stays outside the authored value. Looking it up must not invoke a
-// getter or proxy trap on an ordinary object passed to a child slot.
-const captures = new WeakMap<object, CapturedRender>();
-const presentations = new WeakMap<object, { readonly shown: unknown; readonly retain: boolean }>();
+/** What a stored JSX value holds, and its identity among a list's rows once one is built. */
+interface Captured extends CapturedRender {
+  identity: string | undefined;
+}
+
+interface Presentation {
+  readonly shown: unknown;
+  readonly retain: boolean;
+}
+
+/**
+ * A stored JSX value. What it holds is in a private field: looking it up must not invoke a getter
+ * or proxy trap on an ordinary object passed to a child slot, and `#captured in value` runs
+ * neither (a proxy forwards no private name). Holding it in the value costs no table entry, as a
+ * `WeakMap` did, once per row of every list (`wiki5/decisions.md`).
+ */
+class StoredRender {
+  readonly #captured: Captured;
+
+  constructor(captured: Captured) {
+    this.#captured = captured;
+  }
+
+  static of(value: object): Captured | undefined {
+    return #captured in value ? value.#captured : undefined;
+  }
+}
+
+/** A pending or error policy's value, which a slot shows as presentation (`createPresentationValue`). */
+class StoredPresentation {
+  readonly #presentation: Presentation;
+
+  constructor(presentation: Presentation) {
+    this.#presentation = presentation;
+  }
+
+  static of(value: object): Presentation | undefined {
+    return #presentation in value ? value.#presentation : undefined;
+  }
+}
 
 /**
  * A pending/error policy is presentation, not a new committed value for this slot. The policy
@@ -45,18 +116,12 @@ const presentations = new WeakMap<object, { readonly shown: unknown; readonly re
  * so a write shows the policy again. Run later, by the slot, its reads would reach no computation.
  */
 export function createPresentationValue(show: () => unknown, retain = false): object {
-  const value = {};
-
-  presentations.set(value, { shown: show(), retain });
-
-  return value;
+  return new StoredPresentation({ shown: show(), retain });
 }
 
 /** Creating JSX evaluates its inputs now; DOM is owned independently by each slot. */
 export function createRenderValue(program: RenderProgram, values: readonly unknown[], key?: unknown): object {
-  const value = {};
-  captures.set(value, { program, values, key });
-  return value;
+  return new StoredRender({ program, values, key, identity: undefined });
 }
 
 /** Select the key from captures that have already evaluated in source order. */
@@ -92,11 +157,22 @@ function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
     open.delete(value);
     return shown;
   }
-  return captures.has(value) || presentations.has(value) || isRenderablePage(value) ? value : String(value);
+  return typeof value === 'object' && (StoredRender.of(value) !== undefined || StoredPresentation.of(value) !== undefined) || isRenderablePage(value) ? value : String(value);
 }
 
-function capturedOf(value: unknown): CapturedRender | undefined {
-  return value !== null && typeof value === 'object' ? captures.get(value) : undefined;
+function capturedOf(value: unknown): Captured | undefined {
+  return value !== null && typeof value === 'object' ? StoredRender.of(value) : undefined;
+}
+
+/**
+ * The stored JSX value `value` holds: its program, values and key. Shared by a browser's slot and a
+ * server's region (`view-region.ts`), so both decide alike what a value shows.
+ */
+export const capturedRender: (value: unknown) => CapturedRender | undefined = capturedOf;
+
+/** The presentation `value` is (`createPresentationValue`), or undefined for any other value. */
+export function presentationOf(value: unknown): Presentation | undefined {
+  return value !== null && typeof value === 'object' ? StoredPresentation.of(value) : undefined;
 }
 
 export function renderNamespace(parent: Node, namespace: 'html' | 'svg' = 'html'): 'html' | 'svg' {
@@ -195,7 +271,7 @@ interface Row {
  * one, its position otherwise, as the reference matches children
  * (`wiki/compiler/conditionals-and-lists.md`, "Lists").
  */
-function rowIdentity(item: unknown, index: number): string {
+export function rowIdentity(item: unknown, index: number): string {
   const captured = capturedOf(item);
   const key = captured?.key;
   if (key === undefined || key === null) return `#${index}`;
@@ -203,11 +279,8 @@ function rowIdentity(item: unknown, index: number): string {
   if (typeof key === 'object' || typeof key === 'function') return `key=${String(key)}`;
   // A value's primitive key never changes: build its identity once, which a
   // reused row value (`list-map.ts`) then keeps across updates.
-  let identity = keyIdentities.get(captured!);
-  if (identity === undefined) keyIdentities.set(captured!, identity = `key=${String(key)}`);
-  return identity;
+  return captured!.identity ??= `key=${String(key)}`;
 }
-const keyIdentities = new WeakMap<CapturedRender, string>();
 
 /**
  * Shows any child value at `text`, its end anchor: text, one stored JSX value,
@@ -258,15 +331,30 @@ export function valueBranch(
  * from the first write; otherwise the first object makes it, as `childSlot` does.
  */
 export function routeSlot(text: Text, owner: RenderOwner, eager: boolean, read: () => unknown): { update(): void; dispose(): void } {
+  let slot: ValueSlot | null = null;
+  return routeWrites(owner, read, (next) => {
+    if (eager) (slot ??= createValueSlot(text, owner)).write(next);
+    else (slot = childSlot(slot, text, next, owner, false))?.write(next);
+  }, () => {
+    slot = disposeSlot(slot);
+  });
+}
+
+/**
+ * What a route region does with the router's match, whatever writes it (`routeSlot`, and a server
+ * view's `viewRouteSlot`): collect the first value and write it; on update read again only when
+ * the collected inputs changed, and write only a different value.
+ */
+export function routeWrites(
+  owner: RenderOwner,
+  read: () => unknown,
+  write: (value: unknown) => void,
+  release: () => void,
+): { update(): void; dispose(): void } {
   const computation = createComputation(owner.batch!.mark, owner.entity);
   computation.begin();
   let value = read();
   computation.end();
-  let slot: ValueSlot | null = null;
-  const write = (next: unknown) => {
-    if (eager) (slot ??= createValueSlot(text, owner)).write(next);
-    else (slot = childSlot(slot, text, next, owner, false))?.write(next);
-  };
   write(value);
   return {
     update() {
@@ -281,7 +369,7 @@ export function routeSlot(text: Text, owner: RenderOwner, eager: boolean, read: 
     },
     dispose() {
       computation.dispose();
-      slot = disposeSlot(slot);
+      release();
     },
   };
 }
@@ -538,7 +626,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         return;
       }
 
-      const presentation = value !== null && typeof value === 'object' ? presentations.get(value) : undefined;
+      const presentation = presentationOf(value);
       const next = presentation === undefined ? value
         : presentation.retain && hasReadyValue ? lastReadyValue
         : presentation.shown;

@@ -45,7 +45,8 @@ describe.each(['source', 'package'] as const)('optional package capabilities: %s
 
   it('retains the string renderer without the optional LinkeDOM oracle', async () => {
     const result = await measureCapability('server-string', graph);
-    expect(result.inputs.some(input => input.path.includes('string-document'))).toBe(true);
+    // The server's views and records (the string document until 2026-12-12).
+    expect(result.inputs.some(input => input.path.includes('element-record'))).toBe(true);
     expect(result.inputs.some(input => input.path.includes('linkedom'))).toBe(false);
     expect(result.code).toContain('node:async_hooks');
   });

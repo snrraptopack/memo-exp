@@ -58,12 +58,15 @@ export function requestIdOf(request: Request): string {
 
 export function createTracer(hook: TraceHook, requestId: () => string): Tracer {
   const emit: Tracer['emit'] = (kind, name, started, outcome, detail = {}) => {
+    const durationMs = performance.now() - started;
     const event: TraceEvent = {
       kind,
       name,
       requestId: requestId(),
-      startTime: performance.timeOrigin + started,
-      durationMs: performance.now() - started,
+      // The wall clock now, less the duration: `performance.timeOrigin + started` drifts from
+      // `Date.now()` as a long process runs, as the monotonic clock does not follow the wall's.
+      startTime: Date.now() - durationMs,
+      durationMs,
       outcome,
       ...(detail.status === undefined ? {} : { status: detail.status }),
       ...(detail.error === undefined ? {} : { error: detail.error }),

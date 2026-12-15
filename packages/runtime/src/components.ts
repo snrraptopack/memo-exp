@@ -6,10 +6,14 @@
  * the same component and key again sends the new props through that cell. A
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
-import { getActiveEnvironment, getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
+import { getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
 import { cleanup, ownCleanup } from './cleanup';
 import { mountRef, type RefValue } from './refs';
 import { patchDomProps } from './dom-props';
+import { cloneTemplate, createTemplateCache } from './markup';
+import { rendersViews } from './view';
+import { serverViews } from './view-bridge';
+import { createContentHolder } from './content-holder';
 import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope } from './build-scope';
@@ -20,6 +24,7 @@ import {
   type RenderEntry,
   type RenderOwner,
   type RenderProgram,
+  type ValueSlot,
 } from './render-value';
 
 /** What a compiled component receives as `_props`: the current props, and how to hear new ones. */
@@ -356,11 +361,8 @@ function nativeComponentProgram(component: Function): RenderProgram {
       const batch = createWriteBatch(entity);
       const scope = createBuildScope();
       const computation = createComputation(batch.mark, entity);
-      const document = getActiveEnvironment().document;
-      const fragment = document.createDocumentFragment();
-      const anchor = document.createTextNode('');
-      fragment.appendChild(anchor);
-      const content = createValueSlot(anchor, { ...owner, id, entity, batch });
+      // What it shows goes before a text in a fragment; on a server, into a view of that text.
+      const [content, contentNodes] = createContentHolder({ ...owner, id, entity, batch });
 
       function render(): void {
         const frame = scope.enter(() => {
@@ -385,9 +387,8 @@ function nativeComponentProgram(component: Function): RenderProgram {
       render();
       batch.activate();
       mounted = true;
-      const nodes = Array.from(fragment.childNodes);
       return {
-        nodes,
+        nodes: contentNodes(),
         update(next) {
           values = next;
           render();
@@ -400,24 +401,32 @@ function nativeComponentProgram(component: Function): RenderProgram {
   };
 }
 
-const SVG = 'http://www.w3.org/2000/svg';
-
 function hostProgram(tag: string): RenderProgram {
   let program = hostPrograms.get(tag);
   if (program !== undefined) {
     return program;
   }
+  // The element and its child's anchor, as a template the browser clones and a view the server
+  // clones (`viewElement`): one creation each, numbered alike, as a compiled element is.
+  const template = createTemplateCache([[tag, 0, '']]);
   program = {
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const document = getActiveEnvironment().document;
       const svg = owner.namespace === 'svg' || tag === 'svg';
-      const element = svg
-        ? document.createElementNS(SVG, tag)
-        : document.createElement(tag);
-      const anchor = document.createTextNode('');
-      element.appendChild(anchor);
-      const childNamespace = svg && tag !== 'foreignObject' ? 'svg' : 'html';
-      const content = createValueSlot(anchor, { ...owner, namespace: childNamespace });
+      const namespace = svg ? 'svg' : 'html';
+      let element: Element;
+      // The child's anchor in a browser; a server's view holds the child as a region in hole 1.
+      let anchor: Text | null = null;
+      let node: Node;
+      let content: ValueSlot;
+      const childOwner = { ...owner, namespace: svg && tag !== 'foreignObject' ? 'svg' as const : 'html' as const };
+      if (rendersViews()) {
+        ({ element, node, content } = serverViews().element(tag, namespace, childOwner));
+      } else {
+        element = cloneTemplate(template, namespace) as Element;
+        anchor = element.firstChild as Text;
+        node = element;
+        content = createValueSlot(anchor, childOwner);
+      }
       // Listeners commit their writes when they return, as template events do.
       const wrapped = new WeakMap<Function, Function>();
       const listener = (handler: Function): Function => {
@@ -440,13 +449,14 @@ function hostProgram(tag: string): RenderProgram {
           attributes[name] = listener(handler);
         }
         patchDomProps(element, attributes);
-        hooks?.host(element, anchor, attributes);
+        // Hot replacement's (`hot.ts`), which a server build never has.
+        if (anchor !== null) hooks?.host(element, anchor, attributes);
         content.write(children);
       };
       apply(values[0]);
       const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, asProps(values[0]).ref as RefValue<Element>));
       return {
-        nodes: [element],
+        nodes: [node],
         update(next) {
           apply(next[0]);
         },

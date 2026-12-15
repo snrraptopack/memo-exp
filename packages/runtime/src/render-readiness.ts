@@ -17,8 +17,9 @@ function readinessStore(): { collecting?: PromiseLike<void>[]; queued: Publicati
 
 onRuntimeDisposed(() => {
   const store = readinessStore();
-  const error = new DOMException('Render publication was disposed', 'AbortError');
-  for (const publication of store.pending) publication.reject(error);
+  // Made only for a publication still waiting: a server render that published nothing has none.
+  let error: DOMException | undefined;
+  for (const publication of store.pending) publication.reject(error ??= new DOMException('Render publication was disposed', 'AbortError'));
   store.queued.length = 0;
 });
 

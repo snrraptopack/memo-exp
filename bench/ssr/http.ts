@@ -174,9 +174,13 @@ async function request(harness: ReturnType<typeof createApp>, scenario: Scenario
     assert.equal(response.status, 302);
     assert.equal(response.headers.get('location'), 'https://bench.test/login');
   } else {
-    assert.equal(response.status, 200);
+    // A resolve-mode render that does not finish in time answers 500 with the document and an
+    // empty outlet, so the browser renders the page and a crawler indexes no empty page (N1).
+    assert.equal(response.status, scenario.expected === 'deadline' ? 500 : 200, `${scenario.name}: ${id}`);
     if (scenario.cancel) assert.equal(html, PREFIX);
-    else if (scenario.disconnect || scenario.expected === 'deadline') assert.equal(html, PREFIX + SUFFIX);
+    // What streamed before the request was dropped still arrives, and the document still closes.
+    else if (scenario.disconnect) assert(html.startsWith(PREFIX) && html.endsWith(SUFFIX), `${scenario.name}: ${id}`);
+    else if (scenario.expected === 'deadline') assert.equal(html, PREFIX + SUFFIX);
     else {
       assert(html.startsWith(PREFIX) && html.endsWith(SUFFIX));
       assert(html.includes('<!--aw:r:') && html.includes('application/aw+json'));
@@ -275,8 +279,11 @@ const scenarios: Scenario[] = [
   { name: 'feed shell', component: feed.Feed, kind: 'feed', policy: { mode: 'shell' }, latency: 30, concurrency: 1, requests: 40, expected: 'shell' },
   { name: 'feed concurrent', component: feed.Feed, kind: 'feed', policy: {}, latency: 30, concurrency: 50, requests: 500, expected: 'complete' },
   { name: 'feed timeout', component: feed.Feed, kind: 'feed', policy: { timeout: 50 }, latency: 200, concurrency: 20, requests: 100, expected: 'timeout' },
-  { name: 'feed cancellation', component: feed.Feed, kind: 'feed', policy: {}, latency: 30, concurrency: 20, requests: 200, cancel: true, expected: 'aborted' },
-  { name: 'feed disconnect', component: feed.Feed, kind: 'feed', policy: {}, latency: 30, concurrency: 20, requests: 100, disconnect: true, expected: 'aborted' },
+  // Streamed: resolve mode answers once the render is done (a failure answers 500), so a client
+  // that leaves after the first chunk stops a render only while the page streams. A request
+  // dropped during a resolve-mode render is `packages/server/tests/delivery.test.ts`'s.
+  { name: 'feed cancellation', component: feed.Feed, kind: 'feed', policy: { mode: 'stream' }, latency: 30, concurrency: 20, requests: 200, cancel: true, expected: 'aborted' },
+  { name: 'feed disconnect', component: feed.Feed, kind: 'feed', policy: { mode: 'stream' }, latency: 30, concurrency: 20, requests: 100, disconnect: true, expected: 'aborted' },
   { name: 'feed deadline', component: feed.Feed, kind: 'feed', policy: { deadline: 20 }, latency: 200, concurrency: 10, requests: 50, expected: 'deadline' },
   { name: 'table slow consumer', component: table.App, kind: 'table', policy: {}, concurrency: 10, requests: 50, slowConsumer: 5, expected: 'complete' },
   { name: 'routed preparation', component: routed.Report, kind: 'routed', policy: {}, preparation: 30, concurrency: 20, requests: 100, expected: 'complete' },

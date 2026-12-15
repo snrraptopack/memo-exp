@@ -1,0 +1,750 @@
+/**
+ * Server views (`src/view.ts`, `wiki5/design.md`): what a server program's views print, without
+ * numbers (markers) and with them. Each expectation is HTML a browser adopts. Until 2026-12-12 these
+ * cases compared with the browser's program rendered on the string document; the literals are what
+ * it printed then, and the delivered cases check adoption (`compiler/tests/harness/compilers.ts`).
+ */
+import { describe, expect, it } from 'bun:test';
+import {
+  cloneView,
+  createApplicationRuntime,
+  createPreparedRegion,
+  createKeyedRenderValue,
+  createViewTemplate,
+  viewCond,
+  viewFuse,
+  viewRouteSlot,
+  viewRowList,
+  viewSlot,
+  viewValueBranch,
+  getActiveEnvironment,
+  getEntity,
+  readPreparationScope,
+  registerEntity,
+  setScheduler,
+  runWithApplicationRuntime,
+  serverCreations,
+  setAttributeValue,
+  setClassAttribute,
+  textValue,
+  setFormAction,
+  registerNativeFormAction,
+  type ServerView,
+  type TemplateNode,
+} from '@auwla/runtime/server';
+import { writeCreations } from '../src/creation-numbers';
+import { RegionTracker, type StreamNode } from '../src/stream-regions';
+import { stringTier, type ServerNode } from '../src/view';
+
+type RenderProgram = Parameters<typeof createKeyedRenderValue>[0];
+
+/** Renders `build` in a server runtime, numbered when `markers`, and writes what it returns. */
+function render(markers: boolean, build: () => ServerNode | ServerNode[], initial = false): string {
+  const ids = new WeakMap<object, string>();
+  const creations = markers ? serverCreations(ids) : undefined;
+  const runtime = createApplicationRuntime(`view-test-${markers}`, {
+    mode: 'server-string',
+    document: stringTier().document,
+    effects: 'disabled',
+    refs: 'disabled',
+    ...(creations === undefined ? {} : { creations }),
+  });
+  return runWithApplicationRuntime(runtime, () => writeNodes(build(), ids, markers, initial));
+}
+
+/** `render`, for a build that finishes after the microtasks it waits for. */
+async function renderLater(markers: boolean, build: () => Promise<ServerNode>): Promise<string> {
+  const ids = new WeakMap<object, string>();
+  const creations = markers ? serverCreations(ids) : undefined;
+  const runtime = createApplicationRuntime(`view-test-later-${markers}`, {
+    mode: 'server-string',
+    document: stringTier().document,
+    effects: 'disabled',
+    refs: 'disabled',
+    ...(creations === undefined ? {} : { creations }),
+  });
+  const built = await runWithApplicationRuntime(runtime, build);
+  return writeNodes(built, ids, markers, false);
+}
+
+function writeNodes(built: ServerNode | ServerNode[], ids: WeakMap<object, string>, markers: boolean, initial: boolean): string {
+  const nodes = Array.isArray(built) ? built : [built];
+  const write = () => nodes.map((node) => node.toString(markers, initial)).join('');
+  return markers ? writeCreations(ids, write) : write();
+}
+
+/** A view of `roots`, as a server program clones its template. */
+function view(roots: readonly TemplateNode[], records?: readonly number[], namespace?: 'html' | 'svg'): ServerView {
+  return cloneView(createViewTemplate(roots, records), namespace);
+}
+
+interface Case {
+  readonly roots: readonly TemplateNode[];
+  /** Holes with element records, as the compiler lists them. */
+  readonly records?: readonly number[];
+  /** The writes a program makes to the view's holes. */
+  readonly write?: (view: ServerView) => void;
+  readonly namespace?: 'html' | 'svg';
+}
+
+function written(test: Case, markers: boolean, initial = false): string {
+  return render(markers, () => {
+    const made = view(test.roots, test.records, test.namespace);
+    test.write?.(made);
+    return made as unknown as ServerNode;
+  }, initial);
+}
+
+/** The case's HTML without numbers, then with them. */
+function expectHtml(test: Case, plain: string, marked: string): void {
+  expect(written(test, false)).toBe(plain);
+  expect(written(test, true)).toBe(marked);
+}
+
+type SourceStatus = 'pending' | 'success' | 'error';
+
+/**
+ * A prepared region in a `<section>`, made in the active runtime, whose draft reads one source that
+ * starts pending: `waiting` while it is, `failed` on its error, `<b>ready</b>` once it is ready.
+ * Each branch is a view, as a server program's are. `change` sets the source's status and updates
+ * the region, as the program's next render does.
+ */
+function preparedRegion() {
+  // A source's change reaches the region in the same turn.
+  setScheduler((work) => work());
+  const document = getActiveEnvironment().document;
+  let status: SourceStatus = 'pending';
+  let invalidate = () => {};
+  const cause = new Error('offline');
+  const dependency = {
+    key: {},
+    snapshot: () => ({ status, error: cause }),
+    subscribe(listen: () => void) { invalidate = listen; return () => {}; },
+  };
+  const branch = (roots: TemplateNode[]) => ({ nodes: [view(roots) as unknown as Node], update() {} });
+  const region = createPreparedRegion(undefined, 'p1', () => {
+    const read = () => readPreparationScope('p1', 'read', () => {
+      getEntity('p1')!.preparation!.consume(dependency);
+    });
+    registerEntity({ id: 'p1', parent: null, render: read });
+    read();
+    return branch([['b', 0, 'ready']]);
+  }, () => branch(['waiting']), () => branch(['failed']));
+  // The server program's document makes the section's record.
+  const holder = document.createElement('section');
+  for (const node of region.nodes()) holder.appendChild(node);
+  const change = (next: SourceStatus) => {
+    status = next;
+    invalidate();
+    region.update();
+  };
+  return { region, holder: holder as unknown as ServerNode, change };
+}
+
+describe('server views', () => {
+  it('write a static template, escaped', () => {
+    expectHtml(
+      { roots: [['div', ['class', 'card', 'id', 'x', 'data-n', 'a&b"c'], 'Hello <you> ', ['b', 0, 'world'], ['br', 0], ['img', ['alt', '']]]] },
+      '<div class="card" id="x" data-n="a&amp;b&quot;c">Hello &lt;you&gt; <b>world</b><br><img alt></div>',
+      '<!--[0--><div class="card" id="x" data-n="a&amp;b&quot;c">Hello &lt;you&gt; <b>world</b><br><img alt></div>',
+    );
+  });
+
+  it('write text holes escaped, and an empty one as an address in initial bindings', () => {
+    const test: Case = {
+      roots: [['p', 0, '', ' and ', '']],
+      write: (made) => {
+        made.v[1] = '<b> & ';
+      },
+    };
+    expectHtml(test, '<p>&lt;b&gt; &amp;  and </p>', '<!--[0--><p>&lt;b&gt; &amp;  and </p>');
+    expect(written(test, false, true)).toBe('<p>&lt;b&gt; &amp;  and <!--aw:empty--></p>');
+  });
+
+  it('write an element record through the browser setters, statics and all', () => {
+    expectHtml({
+      roots: [['tr', ['data-row', '1'], ['td', ['class', 'col'], ''], ['td', 0, ['a', ['href', '#'], '']]]],
+      records: [0, 4],
+      write: (made) => {
+        setClassAttribute(made.e(0), 'danger');
+        setAttributeValue(made.e(0), 'aria-selected', true);
+        setAttributeValue(made.e(4), 'href', null);
+        made.v[2] = '5';
+      },
+    },
+    '<tr class="danger" data-row="1" aria-selected="true"><td class="col">5</td><td><a></a></td></tr>',
+    '<!--[0--><tr class="danger" data-row="1" aria-selected="true"><td class="col">5</td><td><a></a></td></tr>');
+  });
+
+  it('number one root, several roots, and roots that are texts or regions', () => {
+    expectHtml({ roots: [['section', 0, 'one']] }, '<section>one</section>', '<!--[0--><section>one</section>');
+    expectHtml(
+      { roots: [['h1', 0, 'title'], 'between', ['p', 0, '']] },
+      '<h1>title</h1>between<p></p>',
+      '<!--[0.0--><h1>title</h1><!--[0.1-->between<!--[0.2--><p></p>',
+    );
+    expectHtml(
+      { roots: [['i', 0], '', null], write: (made) => { made.v[1] = 'text root'; } },
+      '<i></i>text root',
+      '<!--[0.0--><i></i><!--[0.1-->text root<!--[0.2--><!---->',
+    );
+    // An empty text root is numbered `<!--[N.r/-->`, as HTML cannot hold it.
+    expectHtml({ roots: [['i', 0], ''] }, '<i></i>', '<!--[0.0--><i></i><!--[0.1/-->');
+  });
+
+  it('choose the option a select was given, from its own template', () => {
+    expectHtml({
+      roots: [['select', ['name', 's'], ['option', ['value', 'a'], 'A'], ['option', 0, ' b  '], ['option', ['value', 'b', 'selected', ''], 'B2']]],
+      records: [0],
+      write: (made) => {
+        (made.e(0) as HTMLSelectElement).value = 'b';
+      },
+    },
+    '<select name="s"><option value="a">A</option><option selected> b  </option><option value="b">B2</option></select>',
+    '<!--[0--><select name="s"><option value="a">A</option><option selected> b  </option><option value="b">B2</option></select>');
+  });
+
+  it('write script and style text raw, with a forged end tag neutralized', () => {
+    expectHtml({
+      roots: [['script', 0, ''], ['style', 0, 'a > b {}']],
+      write: (made) => {
+        made.v[1] = 'if (a < b) "</script>"';
+      },
+    },
+    '<script>if (a < b) "\\u003C/script>"</script><style>a > b {}</style>',
+    '<!--[0.0--><script>if (a < b) "\\u003C/script>"</script><!--[0.1--><style>a > b {}</style>');
+  });
+
+  // From the string document's tests, which went with it (2026-12-12).
+  it('write raw text unforgeable in any case, and a title escaped', () => {
+    const roots: TemplateNode[] = [['style', 0, ''], ['script', 0, ''], ['title', 0, '']];
+    const write = (made: ServerView) => {
+      made.v[1] = 'a{content:"</STYLE><b>"}';
+      made.v[3] = 'if (a < b && c > d) run("</script><img>", "<!--")';
+      made.v[5] = 'a < b & c';
+    };
+    expect(written({ roots, write }, false)).toBe(
+      '<style>a{content:"\\3C /STYLE><b>"}</style>'
+      + '<script>if (a < b && c > d) run("\\u003C/script><img>", "\\u003C!--")</script>'
+      + '<title>a &lt; b &amp; c</title>',
+    );
+  });
+
+  it('write an SVG element name with its case, and HTML inside a foreignObject as HTML', () => {
+    // Lowercased, `<foreignobject>` is a different element to a reader that is not an HTML parser
+    // (one adjusts known SVG names back), and adoption found no `foreignObject` (2026-12-11).
+    expect(written({ roots: [['svg', 0, ['linearGradient', 0], ['foreignObject', 0, ['DIV', 0, 'html']]]] }, false))
+      .toBe('<svg><linearGradient></linearGradient><foreignObject><div>html</div></foreignObject></svg>');
+    // HTML's void elements are HTML's: a foreign `<img>` still gets its end tag.
+    expect(written({ roots: [['img', 0]], namespace: 'svg' }, false)).toBe('<img></img>');
+  });
+
+  it('choose an option in an optgroup by value, and one without a value by its text', () => {
+    const roots: TemplateNode[] = [['select', 0, ['option', ['value', 'a'], 'A'], ['optgroup', 0, ['option', ['value', 'b'], 'B']], ['option', 0, ' C ']]];
+    const choose = (value: string): Case => ({ roots, records: [0], write: (made) => { (made.e(0) as HTMLSelectElement).value = value; } });
+    expect(written(choose('b'), false)).toBe(
+      '<select><option value="a">A</option><optgroup><option value="b" selected>B</option></optgroup><option> C </option></select>',
+    );
+    expect(written(choose('C'), false)).toContain('<option selected> C </option>');
+  });
+
+  it('keep SVG attribute case, and lowercase HTML attributes', () => {
+    expectHtml(
+      { roots: [['svg', ['viewBox', '0 0 1 1'], ['path', ['strokeWidth', '2']]], ['div', ['dataX', 'y']]] },
+      '<svg viewBox="0 0 1 1"><path strokeWidth="2"></path></svg><div datax="y"></div>',
+      '<!--[0.0--><svg viewBox="0 0 1 1"><path strokeWidth="2"></path></svg><!--[0.1--><div datax="y"></div>',
+    );
+    expectHtml({ roots: [['g', ['viewBox', '0 0 1 1']]], namespace: 'svg' }, '<g viewBox="0 0 1 1"></g>', '<!--[0--><g viewBox="0 0 1 1"></g>');
+  });
+
+  // A server's value slot is a record in its hole (`runtime/src/view-region.ts`): it prints what the
+  // browser's slot leaves between its anchors, through every kind of content.
+  it('write a region through rows that move and leave, then text', () => {
+    const outer: TemplateNode[] = [['ul', 0, ''], ''];
+    const row: TemplateNode[] = [['li', 0, '']];
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const program: RenderProgram = {
+      mount(values) {
+        const made = view(row);
+        made.t(1, String(values[1]));
+        return { nodes: [made as unknown as Node], update(next) { made.t(1, String(next[1])); }, dispose() {} };
+      },
+    };
+    const rows = (labels: readonly string[]) => labels.map((label) => createKeyedRenderValue(program, [label, label.toUpperCase()], 0));
+    const run = (markers: boolean) => render(markers, () => {
+      const made = view(outer);
+      const first = rows(['a', 'b', 'c']);
+      const list = viewSlot(null, made, 1, first, owner, true)!;
+      const zed = rows(['z'])[0];
+      const root = viewSlot(null, made, 2, zed, owner, false)!;
+      list.write(first);
+      root.write(zed);
+      // A settlement: rows move and one leaves; the root region holds text again.
+      list.write(rows(['c', 'a']));
+      root.write('done');
+      return made as unknown as ServerNode;
+    });
+    expect(run(false)).toBe('<ul><li>C</li><li>A</li></ul>done');
+    expect(run(true)).toBe('<!--[0.0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>C</li><!--aw:value--><!--[1r0v:0--><li>A</li></ul><!--[0.1-->done');
+  });
+
+  it("give a written row's text what its hole prints, and refuse cuts that are not the template's", () => {
+    // A writer (`PrintedProgram.write`, as `emitPrintedWriter` emits one): its record by the
+    // mount's setter, its texts by the server's `text`, which takes the raw value and skips the
+    // escape only where no character could need one.
+    const row = createViewTemplate([['li', ['title', 'a&b'], ['b', 0, ''], ' & ', '']], [0]);
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[0]);
+      made.t(2, textValue(values[1]));
+      made.t(4, textValue(values[2]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const written = (cuts: readonly number[]): RenderProgram => ({
+      ...mounted,
+      print: {
+        template: row, values: [0, 1, 2], fill: writes, cuts,
+        write(values, statics, text, element, markers) {
+          const record = element(0);
+          setClassAttribute(record, values[0]);
+          return statics[0] + record.openTag(markers) + statics[1] + text(values[1]) + statics[2] + text(values[2]) + statics[3];
+        },
+      },
+    });
+    const texts: unknown[] = [0, -1.5, 1e21, NaN, 'a<b&c>', '', null, undefined, true, false, 10n, ' '];
+    const run = (program: RenderProgram, markers: boolean, initial: boolean) => render(markers, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      list.write(texts.map((value, index) => createKeyedRenderValue(program, [index % 2 ? 'odd' : null, value, texts[texts.length - 1 - index]], index)));
+      return made as unknown as ServerNode;
+    }, initial);
+    for (const markers of [false, true]) {
+      for (const initial of [false, true]) expect(run(written([0, 2, 4]), markers, initial)).toBe(run(mounted, markers, initial));
+    }
+    expect(run(written([0, 2, 4]), true, true)).toContain('<li class="odd" title="a&amp;b"><b>-1.5</b> &amp; 10</li>');
+    // A writer given another program's cuts is a compiler bug: refused, never printed wrong.
+    expect(() => run(written([0, 4]), false, false)).toThrow("a written row's cuts (0, 4) are not its template's");
+  });
+
+  // A stateless row is kept as its values (`PrintedProgram`) and printed into one view per template;
+  // it prints what its mount prints, through a settlement, and a row whose value is an object mounts.
+  it('write rows printed from their values as their mounts write them', () => {
+    const outer: TemplateNode[] = [['ul', 0, '']];
+    const row = createViewTemplate([['li', 0, '']], [0]);
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const writes = (values: readonly unknown[], made: ServerView) => {
+      setClassAttribute(made.e(0), values[1]);
+      made.t(1, String(values[2]));
+    };
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const printed: RenderProgram = {
+      ...mounted,
+      print: { template: row, values: [1, 2], fill: (values, made) => writes(values, made) },
+    };
+    const run = (program: RenderProgram, markers: boolean) => render(markers, () => {
+      const rows = (labels: readonly unknown[]) => labels.map((label, index) =>
+        createKeyedRenderValue(program, [index, index === 0 ? 'first' : '', label], 0));
+      const made = view(outer);
+      const first = rows(['a', 'b<c']);
+      const list = viewSlot(null, made, 1, first, owner, true)!;
+      list.write(first);
+      // A settlement: a row's label changes, and one becomes a stored value, which mounts.
+      list.write(rows(['a2', createKeyedRenderValue(mounted, [9, '', 'inner'], 0), 'c']));
+      return made as unknown as ServerNode;
+    });
+    for (const markers of [false, true]) expect(run(printed, markers)).toBe(run(mounted, markers));
+    expect(run(printed, true)).toBe('<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li class="first">a2</li>'
+      + '<!--aw:value--><!--[1r1v:0--><li>[object Object]</li><!--aw:value--><!--[1r2v:0--><li>c</li></ul>');
+  });
+
+  it('keep a first list of printed rows as its values, and make its rows as that write would have', () => {
+    // A first write matches nothing, so a list whose rows all print keeps its items and makes no
+    // region for each (`ViewRegion.printedRows`). A later write makes those rows first: their
+    // numbers, their identities (a keyless row's is its index, holes counted) and the order the
+    // authored code runs in must be the first write's.
+    const row = createViewTemplate([['li', 0, '']]);
+    const writes = (values: readonly unknown[], made: ServerView) => made.t(1, String(values[0]));
+    const mounted: RenderProgram = {
+      mount(values) {
+        const made = cloneView(row);
+        writes(values, made);
+        return { nodes: [made as unknown as Node], update(next) { writes(next, made); }, dispose() {} };
+      },
+    };
+    const printed: RenderProgram = { ...mounted, print: { template: row, values: [0], fill: (values, made) => writes(values, made) } };
+    const owner = { id: 'list', entity: undefined, batch: null };
+    const run = (program: RenderProgram, markers: boolean) => {
+      const log: string[] = [];
+      const pages: string[] = [];
+      const keyless = (labels: readonly (string | undefined)[]) => {
+        const items: unknown[] = [];
+        labels.forEach((label, index) => { if (label !== undefined) items[index] = createKeyedRenderValue(program, [label], undefined); });
+        return items;
+      };
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // A hole: the row after it is `#2`, so writing the list again updates it in place.
+        list.write(keyless(['a', undefined, 'b']));
+        list.write(keyless(['a2', undefined, 'b2']));
+        // Text, then a list again: its rows are numbered after the first list's.
+        list.write('none');
+        list.write(keyless(['c']));
+        list.write(keyless(['c', 'd']));
+        return made as unknown as ServerNode;
+      }));
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // A first render alone, the one the table takes.
+        list.write(['x', 'y'].map((label, index) => createKeyedRenderValue(program, [label], index)));
+        return made as unknown as ServerNode;
+      }));
+      pages.push(render(markers, () => {
+        const made = view([['ul', 0, '']]);
+        const list = viewSlot(null, made, 1, [], owner, true)!;
+        // The second row's key is an object, whose conversion is authored code; the third is read
+        // through a getter. Both run where the general path runs them.
+        const key = { toString() { log.push('key'); return 'k'; } };
+        const items = [createKeyedRenderValue(program, ['p'], 1), createKeyedRenderValue(program, ['q'], key)];
+        Object.defineProperty(items, 2, { enumerable: true, get() { log.push('get'); return createKeyedRenderValue(program, ['r'], 3); } });
+        list.write(items);
+        return made as unknown as ServerNode;
+      }));
+      return { pages, log };
+    };
+    for (const markers of [false, true]) expect(run(printed, markers)).toEqual(run(mounted, markers));
+    expect(run(printed, true)).toEqual({
+      pages: [
+        // `a` and `b` took 0 and 1, so the list after the text starts at 2.
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r2v:0--><li>c</li><!--aw:value--><!--[1r3v:0--><li>d</li></ul>',
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li>x</li><!--aw:value--><!--[1r1v:0--><li>y</li></ul>',
+        '<!--[0--><ul><!--aw:list--><!--aw:value--><!--[1r0v:0--><li>p</li><!--aw:value--><!--[1r1v:0--><li>q</li>'
+          + '<!--aw:value--><!--[1r2v:0--><li>r</li></ul>',
+      ],
+      log: ['key', 'get'],
+    });
+  });
+
+  it('give streaming a printed row as a region of its own', () => {
+    const ids = new WeakMap<object, string>();
+    const creations = serverCreations(ids);
+    const runtime = createApplicationRuntime('view-stream-printed', {
+      mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations,
+    });
+    const row = createViewTemplate([['li', 0, '']]);
+    const program: RenderProgram = {
+      mount() { throw new Error('a printed row does not mount'); },
+      print: { template: row, values: [1], fill: (values, made) => made.t(1, String(values[1])) },
+    };
+    const changes = runWithApplicationRuntime(runtime, () => {
+      const made = view([['ul', 0, '']]);
+      const list = viewSlot(null, made, 1, [], { id: 'list', entity: undefined, batch: null }, true)!;
+      const rows = (labels: readonly string[]) => labels.map((label, index) => createKeyedRenderValue(program, [index, label], 0));
+      list.write(rows(['a', 'b']));
+      const tracker = new RegionTracker(
+        made as unknown as StreamNode,
+        (node) => writeCreations(ids, () => node.toString(true, false)),
+        (node) => ids.get(node),
+      );
+      list.write(rows(['a', 'settled']));
+      return tracker.changes();
+    });
+    expect(changes).toEqual([{ id: '[1r1v:0', html: '<!--[1r1v:0--><li>settled</li>' }]);
+  });
+
+  it("give `<head>` a printed row's elements, each from its own values", () => {
+    // `<head>` reads a view's elements after it is built (`runtime/src/head.ts`); rows share one
+    // print view, so each element is read from a view of its own.
+    const meta = createViewTemplate([['meta', ['name', 'x']]], [0]);
+    const program: RenderProgram = {
+      mount() { throw new Error('a printed row does not mount'); },
+      print: { template: meta, values: [1], fill: (values, made) => setAttributeValue(made.e(0), 'content', values[1]) },
+    };
+    const contents = runWithApplicationRuntime(createApplicationRuntime('view-head-printed', {
+      mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations: serverCreations(new WeakMap()),
+    }), () => {
+      const made = view(['']);
+      const list = viewSlot(null, made, 0, [], { id: 'head', entity: undefined, batch: null }, true)!;
+      list.write(['a', 'b'].map((content, index) => createKeyedRenderValue(program, [index, content], 0)));
+      return made.elements().map((element) => element.getAttribute('content'));
+    });
+    expect(contents).toEqual(['a', 'b']);
+  });
+
+  // A fused text holding an object is a region per part (`ViewFused`): what the browser's slots
+  // leave at the site's text and at the texts it creates for the parts after it.
+  it('write fused text with an object as the browser expands it, in an element and at a root', () => {
+    const outer: TemplateNode[] = [['p', 0, ''], ''];
+    const item: TemplateNode[] = [['em', 0, '']];
+    const owner = { id: 'fused', entity: undefined, batch: null };
+    const program: RenderProgram = {
+      mount(values) {
+        const made = view(item);
+        made.t(1, String(values[0]));
+        return { nodes: [made as unknown as Node], update() {}, dispose() {} };
+      },
+    };
+    const run = (markers: boolean, initial: boolean) => render(markers, () => {
+      const parts = (label: string) => ['a ', createKeyedRenderValue(program, [label], 0), '', ' b'];
+      const made = view(outer);
+      let inner = viewFuse(null, made, 1, ['plain'], owner);
+      inner = viewFuse(inner, made, 1, parts('one'), owner);
+      viewFuse(null, made, 2, parts('two'), owner);
+      viewFuse(inner, made, 1, ['c ', 'text again', [], ''], owner);
+      return made as unknown as ServerNode;
+    }, initial);
+
+    expect(run(false, false)).toBe('<p>c text again</p>a <em>two</em> b');
+    expect(run(true, false)).toBe('<!--[0.0--><p>c text again<!--aw:list--></p><!--[0.1-->a <!--aw:value--><!--[6v:0--><em>two</em> b');
+    expect(run(true, true)).toBe(
+      '<!--[0.0--><p>c text again<!--aw:list--><!--aw:empty--><!--aw:empty--></p>'
+      + '<!--[0.1-->a <!--aw:value--><!--[6v:0--><em>two</em><!--aw:empty--><!--aw:empty--> b',
+    );
+  });
+
+  // A server's conditional is a record in its placeholder's hole (`runtime/src/view-cond.ts`): it
+  // prints what the browser's region leaves between its comments, through a branch swap, an update
+  // in place, and a disposal that removes it.
+  it('write a conditional as the browser region writes its comments and branch', () => {
+    const outer: TemplateNode[] = [['p', 0, null], null, ['i', 0, 'after']];
+    const yes: TemplateNode[] = [['b', 0, '']];
+    const no: TemplateNode[] = ['no ', ['s', 0, 'way']];
+    const run = (markers: boolean) => render(markers, () => {
+      let shown = 0;
+      let label = 'one';
+      const branch = (roots: TemplateNode[]) => () => {
+        const made = view(roots);
+        if (roots === yes) made.t(1, label);
+        return { nodes: [made as unknown as Node], update() { if (roots === yes) made.t(1, label); }, dispose() {} };
+      };
+      const branches = [branch(yes), branch(no), null];
+      const made = view(outer);
+      const inner = viewCond(made, 1, 'c1', () => shown, branches);
+      const root = viewCond(made, 2, 'c2', () => 2 - shown, branches);
+      // The same branch updates in place; another swaps; the root region leaves.
+      label = 'two';
+      inner.update();
+      shown = 1;
+      inner.update();
+      root.update();
+      shown = 0;
+      label = 'three';
+      inner.update();
+      root.dispose();
+      return made as unknown as ServerNode;
+    });
+
+    expect(run(false)).toBe('<p><b>three</b></p><i>after</i>');
+    expect(run(true)).toBe('<!--[0.0--><p><!--[1--><!--aw:g:c1--><!--[3b0:0--><b>three</b><!--[2--><!--/aw--></p><!--[0.2--><i>after</i>');
+  });
+
+  // A compiled row list in a server view is a record in its hole (`viewRowList`): it prints the
+  // rows the browser's list leaves before its anchor, through rows that move, leave and are made
+  // again, and an empty list.
+  it('write a row list as the browser list leaves its rows before the anchor', () => {
+    const outer: TemplateNode[] = [['ul', 0, ''], ['i', 0, 'after']];
+    const row: TemplateNode[] = [['li', 0, '']];
+    const owner = { id: 'rows', entity: undefined, batch: null };
+    const run = (markers: boolean) => render(markers, () => {
+      const create = (item: unknown) => {
+        const made = view(row);
+        made.t(1, String(item));
+        return { node: made as unknown as ChildNode, update(next: unknown) { made.t(1, String(next)); } };
+      };
+      const made = view(outer);
+      const list = viewRowList(made, 1, owner, (item: unknown) => item, create, null);
+      list.map(['a', 'b', 'c']);
+      list.map(['c', 'a', 'd']);
+      list.map([]);
+      list.map(['e', 'a']);
+      return made as unknown as ServerNode;
+    });
+
+    expect(run(false)).toBe('<ul><li>e</li><li>a</li></ul><i>after</i>');
+    expect(run(true)).toBe('<!--[0.0--><ul><!--[1r0:0--><li>e</li><!--[1r1:0--><li>a</li></ul><!--[0.1--><i>after</i>');
+  });
+
+  // A route region (`viewRouteSlot`) writes the router's match as the browser's route slot does: a
+  // region from the first write when eager, the hole's text until content needs one otherwise.
+  it('write a route region as the browser route slot writes its range', () => {
+    const outer: TemplateNode[] = [['main', 0, ''], ''];
+    const owner = { id: 'route', entity: undefined, batch: { mark() {} } as never };
+    const page: RenderProgram = {
+      mount() {
+        return { nodes: [view([['h1', 0, 'Page']]) as unknown as Node], update() {}, dispose() {} };
+      },
+    };
+    const run = (markers: boolean) => render(markers, () => {
+      const value = createKeyedRenderValue(page, [], 0);
+      const made = view(outer);
+      viewRouteSlot(made, 1, owner, true, () => value);
+      viewRouteSlot(made, 2, owner, false, () => 'plain').dispose();
+      return made as unknown as ServerNode;
+    });
+
+    expect(run(false)).toBe('<main><h1>Page</h1></main>plain');
+    expect(run(true)).toBe('<!--[0.0--><main><!--aw:value--><!--[1v:0--><h1>Page</h1></main><!--[0.1-->plain');
+  });
+
+  // A conditional's branch that is a value (`cond ? <b /> : text`) is a view holding a region on a
+  // server (`viewValueBranch`), numbered as the browser's text and fragment, through an object and
+  // text again.
+  it('write a value branch as the browser one writes its text and slot', () => {
+    const owner = { id: 'branch', entity: undefined, batch: null };
+    const run = (markers: boolean, again: boolean) => render(markers, () => {
+      let value: unknown = createKeyedRenderValue({
+        mount() {
+          return { nodes: [view([['em', 0, 'shown']]) as unknown as Node], update() {}, dispose() {} };
+        },
+      }, [], 0);
+      const branch = viewValueBranch(owner.id, null, undefined, undefined, () => value);
+      const made = view([['p', 0, null]]);
+      const region = viewCond(made, 1, 'v1', () => 0, [branch, null]);
+      if (again) {
+        value = 'text again';
+        region.update();
+      }
+      return made as unknown as ServerNode;
+    });
+
+    expect(run(false, false)).toBe('<p><em>shown</em></p>');
+    expect(run(false, true)).toBe('<p>text again</p>');
+    expect(run(true, false)).toBe('<!--[0--><p><!--[1--><!--aw:g:v1--><!--aw:value--><!--[3b0:2v:0--><em>shown</em><!--[3b0:0/--><!--[2--><!--/aw--></p>');
+    expect(run(true, true)).toBe('<!--[0--><p><!--[1--><!--aw:g:v1--><!--[3b0:0-->text again<!--[2--><!--/aw--></p>');
+  });
+
+  // A prepared region (`Group`, `suspend`) is a record on a server (`ViewPrepared`): its decisions
+  // are the browser's, and it prints what the browser's comments hold through its pending fallback,
+  // its error while the failed draft is kept off the page, that draft published once its request
+  // recovers, and disposal.
+  it('write a prepared region as the browser range holds its fallback, draft and error', () => {
+    const run = (markers: boolean, steps: number) => render(markers, () => {
+      const { region, holder, change } = preparedRegion();
+      const changes: SourceStatus[] = ['error', 'success'];
+      for (const next of changes.slice(0, steps)) change(next);
+      if (steps > changes.length) region.dispose();
+      return holder;
+    });
+
+    const plain = [
+      '<section>waiting</section>',
+      '<section>failed</section>',
+      '<section><b>ready</b></section>',
+      '<section></section>',
+    ];
+    // Its comments carry their numbers until it is disposed, which takes them away. The draft's
+    // fragment is creation 3, its view 4, the fallback's 5 and the error's 6.
+    const marked = [
+      '<section><!--[1--><!--aw:g:p1--><!--[5-->waiting<!--[2--><!--/aw--></section>',
+      '<section><!--[1--><!--aw:g:p1--><!--[6-->failed<!--[2--><!--/aw--></section>',
+      '<section><!--[1--><!--aw:g:p1--><!--[4--><b>ready</b><!--[2--><!--/aw--></section>',
+      '<section></section>',
+    ];
+    for (let steps = 0; steps < plain.length; steps++) {
+      expect(run(false, steps)).toBe(plain[steps]!);
+      expect(run(true, steps)).toBe(marked[steps]!);
+    }
+  });
+
+  // A published draft whose request fails before its activation runs goes back off the page
+  // (`withdraw`), and is published again from there once the request recovers.
+  it('write a prepared region whose published draft fails before activation, then recovers', async () => {
+    const run = async (markers: boolean, steps: number) => renderLater(markers, async () => {
+      const { holder, change } = preparedRegion();
+      change('success');
+      change('error');
+      // The activation waits a microtask, then finds the request failed.
+      await Promise.resolve();
+      if (steps > 0) change('success');
+      return holder;
+    });
+
+    expect(await run(false, 0)).toBe('<section>failed</section>');
+    expect(await run(false, 1)).toBe('<section><b>ready</b></section>');
+    expect(await run(true, 0)).toBe('<section><!--[1--><!--aw:g:p1--><!--[6-->failed<!--[2--><!--/aw--></section>');
+    expect(await run(true, 1)).toBe('<section><!--[1--><!--aw:g:p1--><!--[4--><b>ready</b><!--[2--><!--/aw--></section>');
+  });
+
+  it('take a number for each fragment the browser program makes for a root', () => {
+    // The browser's program makes a fragment for a root that is a region (`template.ts`): a
+    // numbered creation that writes nothing, so the next clone's number is one further on.
+    const run = (markers: boolean) => render(markers, () => [
+      cloneView(createViewTemplate([['i', 0, 'first']], [], 1)),
+      view([['b', 0, 'next']]),
+    ] as unknown as ServerNode[]);
+    expect(run(false)).toBe('<i>first</i><b>next</b>');
+    expect(run(true)).toBe('<!--[0--><i>first</i><!--[2--><b>next</b>');
+  });
+
+  it('give streaming each root element as a region numbered as the clone root is', () => {
+    const ids = new WeakMap<object, string>();
+    const creations = serverCreations(ids);
+    const runtime = createApplicationRuntime('view-stream', {
+      mode: 'server-string', document: stringTier().document, effects: 'disabled', refs: 'disabled', creations,
+    });
+    const changes = runWithApplicationRuntime(runtime, () => {
+      // The view is the root, as a session's root component returns it.
+      const made = view([['h1', 0, ''], ['p', 0, '']]);
+      const tracker = new RegionTracker(
+        made as unknown as StreamNode,
+        (node) => writeCreations(ids, () => node.toString(true, false)),
+        (node) => ids.get(node),
+      );
+      made.t(3, 'settled');
+      return tracker.changes();
+    });
+    expect(changes).toEqual([{ id: '[0.1', html: '<!--[0.1--><p>settled</p>' }]);
+  });
+
+  it('write a record property: innerHTML, textContent and form state', () => {
+    expectHtml({
+      roots: [['div', 0, ['b', 0, 'replaced']], ['input', ['type', 'checkbox']], ['textarea', 0]],
+      records: [0, 3, 4],
+      write: (made) => {
+        (made.e(0) as HTMLElement).innerHTML = '<em>trusted</em>';
+        (made.e(3) as HTMLInputElement).checked = true;
+        (made.e(4) as HTMLTextAreaElement).value = 'a < b';
+      },
+    },
+    '<div><em>trusted</em></div><input type="checkbox" checked><textarea>a &lt; b</textarea>',
+    '<!--[0.0--><div><em>trusted</em></div><!--[0.1--><input type="checkbox" checked><!--[0.2--><textarea>a &lt; b</textarea>');
+  });
+
+  it("write a native form's hidden fields after its template's children, and take them back", () => {
+    // The fields are records (`element-record.ts`) the server program's document makes, appended to
+    // the form's record.
+    const action = registerNativeFormAction(() => {}, { path: '/_fn/notes/save', instance: 2 });
+    const other = registerNativeFormAction(() => {}, { path: '/_fn/notes/remove' });
+    const saved = '<form method="post" action><button>Save</button>'
+      + '<input type="hidden" data-aw-form-field name="__aw_form_action" value="/_fn/notes/save">'
+      + '<input type="hidden" data-aw-form-field name="__aw_form_instance" value="2"></form>';
+    expectHtml({
+      roots: [['form', ['method', 'get'], ['button', 0, 'Save']]],
+      records: [0],
+      write: (made) => setFormAction(made.e(0), action),
+    }, saved, `<!--[0-->${saved}`);
+    // A second action takes the first one's fields back and appends its own.
+    const removed = '<form action method="post"><button>Remove</button>'
+      + '<input type="hidden" data-aw-form-field name="__aw_form_action" value="/_fn/notes/remove"></form>';
+    expectHtml({
+      roots: [['form', 0, ['button', 0, 'Remove']]],
+      records: [0],
+      write: (made) => {
+        setFormAction(made.e(0), action);
+        setFormAction(made.e(0), other);
+      },
+    }, removed, `<!--[0-->${removed}`);
+  });
+});

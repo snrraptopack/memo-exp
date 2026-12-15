@@ -3,13 +3,19 @@ import {
   getActiveApplicationRuntime,
   getExtensionStore,
   onCommitFinished,
+  onRuntimeDisposed,
   runInApplicationRuntime,
   type ApplicationRuntime,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 
 interface BuildStore {
-  readonly runtime: ApplicationRuntime;
+  /**
+   * The application the frames belong to; null once it is disposed. A reset queued for the next
+   * microtask holds the store (`pendingResets`), and a server render disposes its runtime before
+   * that microtask runs: the store must not keep the disposed runtime alive until then.
+   */
+  runtime: ApplicationRuntime | null;
   current: BuildFrame | null;
   epoch: number;
   queued: boolean;
@@ -73,10 +79,46 @@ export function isEffectInvocation(): boolean {
   return buildStore().current?.invocation ?? false;
 }
 
+/** Disposing a runtime unregistered everything its frames could abandon: they leave with it. */
+onRuntimeDisposed((runtime) => {
+  const store = runtime.state.extensions.get('aw:build-scope') as BuildStore | undefined;
+  if (store === undefined) return;
+  store.runtime = null;
+  store.current = null;
+  store.epoch++;
+});
+
+/**
+ * Stores whose frames a throwing setup may have left, reset together at the next microtask. One
+ * microtask for all of them: a queued microtask keeps the async context it was queued in, which
+ * holds the render's runtime, so one per render kept each server render alive until the caller's
+ * job ended, and a loop of synchronous renders grew the heap by every one.
+ */
+const pendingResets = new Set<BuildStore>();
+
+function queueReset(store: BuildStore): void {
+  if (store.queued) return;
+  store.queued = true;
+  pendingResets.add(store);
+  if (pendingResets.size === 1) globalThis.queueMicrotask(resetPending);
+}
+
+function resetPending(): void {
+  // A reset may enter a scope again (an abandoned setup's cleanup), which queues anew.
+  const stores = [...pendingResets];
+  pendingResets.clear();
+  for (const store of stores) {
+    store.queued = false;
+    reset(store);
+  }
+}
+
 function reset(store: BuildStore): void {
+  const runtime = store.runtime;
+  if (runtime === null) return;
   // A queued reset may run while another application is active. Both teardown
   // and collector recovery still belong to the application that owns the frames.
-  runInApplicationRuntime(store.runtime, () => {
+  runInApplicationRuntime(runtime, () => {
     settleAbandoned(store, null);
     store.current = null;
     store.epoch++;
@@ -104,9 +146,12 @@ export function captureBuildScope(): () => void {
   const restoreComputation = recoveryHooks.captureComputations();
   const restoreMutations = recoveryHooks.captureMutations();
   return () => {
+    // A disposed application has no owner to restore.
+    const runtime = store.runtime;
+    if (runtime === null) return;
     // Recovery belongs to the captured application even if another one is
     // currently active. Mutation notifications can consult that active context.
-    runInApplicationRuntime(store.runtime, () => {
+    runInApplicationRuntime(runtime, () => {
       // An async continuation must not revive an owner from a finished turn.
       if (store.epoch === epoch) {
         settleAbandoned(store, current);
@@ -141,15 +186,9 @@ class Scope implements BuildScope {
       invocation: this.invocation || (active.current?.invocation ?? false),
     };
     active.current = frame;
-    if (!active.queued) {
-      active.queued = true;
-      // A throwing setup cannot execute its leave. Discard abandoned frames
-      // at the next synchronous boundary without wrapping authored code.
-      globalThis.queueMicrotask(() => {
-        active.queued = false;
-        reset(active);
-      });
-    }
+    // A throwing setup cannot execute its leave. Discard abandoned frames
+    // at the next synchronous boundary without wrapping authored code.
+    queueReset(active);
     return frame;
   }
 

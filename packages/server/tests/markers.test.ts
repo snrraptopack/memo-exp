@@ -53,7 +53,8 @@ describe('SSR marker serialization', () => {
     const output = compileModules(
       { './markers.tsx': source,
         './main.ts': `import {mount} from '@auwla/runtime';import {App} from './markers';mount('root',App);` },
-      { runtimePath: '@auwla/runtime' },
+      // A server renders the server's build.
+      { runtimePath: '@auwla/runtime', routedEnvironment: 'server' },
     );
     writeFileSync(fixture, output['./markers.tsx']!);
   });

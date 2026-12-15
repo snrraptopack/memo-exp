@@ -227,6 +227,32 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   resolves into the server folder. The entry's `@auwla/server` import resolves to a
   generated module (`./.auwla/server-application.ts`) that re-exports the package, with
   `serve()` installing the routes and the delivery module through `integrateApplication`.
+  Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
+  `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
+  (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
+  setters write (`_view.e(k)`), and every region a record in its placeholder's hole, never nodes
+  between anchors. A text or region has no node: its declaration stands for none (`NO_NODE`,
+  `core/emit/locals.ts`) and must be dropped as unread navigation, or the compile fails. A server
+  build notes no sites for the devtools, even a dev one: until 2026-12-12 its notes were the one
+  reader of a text's anchor (`_view.a(k)`), so a dev server rendered texts another way. A text site that comes to hold an object holds a region (`viewSlot`,
+  `runtime/src/view-region.ts`), deciding as the browser's slot does, and so does a slot written on
+  every update (`viewRegion`) and a route outlet (`viewRouteSlot`). A conditional, `Group` and
+  sources included, holds its branch the same way (`viewCond`, `runtime/src/view-cond.ts`), a
+  value branch is a view holding a region (`viewValueBranch`), a fused text holding an object a
+  region per part (`viewFuse`, `ViewFused`), and a row list the browser's list with no anchor
+  (`viewRowList`, `ViewRows`, emitted by `core/emit/row-list.ts`). `core/emit/sites.ts` emits
+  these for a site with a hole. The runtime's own programs make theirs through
+  `runtime/src/view-bridge.ts`, and a prepared region (`Group`, `suspend`) is a record the
+  server's document makes (`ViewPrepared`, `packages/server/src/view.ts`), sharing the browser's
+  decisions (`createPreparedRegion`). A component that renders nothing is an empty view
+  (`emptyView`). Setup
+  and `_update` are the browser's. A view renders only on the server's document, so the server
+  build runs only on the server (`runtime/src/view.ts`, `cloneView`), and the browser's build
+  only in a browser: on the server's document it throws, naming the option
+  (`refuseBrowserProgram`, `runtime/src/markup.ts`). Every case's server build renders with
+  markers and without in `tests/delivery/views.test.ts`: the plain HTML must be the marked HTML
+  without its comments. The delivered cases check that a browser adopts it. Until 2026-12-12 that
+  test compared with the browser's build rendered on the string document.
 - **Both:** `#server-functions` is the generated barrel (`./.auwla/server-functions.ts`) of
   facades (`./.auwla/functions/<module>.ts`). A component rendered on the server calls them as
   the browser does.
@@ -887,7 +913,7 @@ ended, five seconds later, and the page then failed its own settle budget. Four 
 - The browser's bootstrap applied a page's progress regions by marker ranges only; a compiled
   page's regions are numbered (`[2v:1r0v:0`), found as `swap` finds them.
 - The page's HTML is now one creation of the slot that shows it (`content-region.ts`): the server
-  numbers it (`StringHtmlChunk` writes its number), and a browser adopting the document takes that
+  numbers it (its leaf record, `ViewHtml` in `server/src/view.ts`, writes its number), and a browser adopting the document takes that
   element when the page's HTML has it as its one root, so its input keeps what was typed and its
   focus. `collectCreations` pools that element whole: the numbers inside are the page's own
   render's. Its styles follow it, parsed again.

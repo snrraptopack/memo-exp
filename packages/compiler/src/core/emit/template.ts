@@ -7,7 +7,8 @@
 import { b, type Expression, type Statement } from 'yuku';
 import type { Site, Template } from '../plan';
 import type { Names } from './names';
-import { expression, statement, stringLiteral } from './quote';
+import { NO_NODE } from './locals';
+import { expression, numberLiteral, statement, stringLiteral } from './quote';
 
 export interface TemplateNames {
   readonly names: Names;
@@ -38,7 +39,43 @@ export interface NodesEmit {
    * sibling has no effect, so the caller may drop those no code reads (`locals.ts`).
    */
   readonly navigation: readonly string[];
+  /**
+   * In a server program, where node `index` is in its view: the view's variable and the hole's
+   * number, for a site that writes the hole without a node (`sites.ts`). `null` in a browser's.
+   */
+  hole(index: number): ViewHole | null;
+  /** In a server program, the view template's module-level name (`createViewTemplate`). */
+  readonly template?: string;
+  /**
+   * In a server program, the holes a written row puts its values in (`ViewCut`), in document order;
+   * null when its HTML needs the view's interpreter: several roots, a root that is not an element,
+   * a region, or an element written with its own rules (`option`, `select`, `script`, `style`).
+   */
+  readonly cuts?: readonly ViewCut[] | null;
 }
+
+/** A template node's place in a server view (`runtime/src/view.ts`). */
+export interface ViewHole {
+  readonly view: string;
+  readonly k: number;
+}
+
+/**
+ * A hole where a server's written row puts something between its constant HTML
+ * (`server/src/view.ts`, `printPlan`): a record's start tag, or a text (`node`, the template node).
+ */
+export interface ViewCut {
+  readonly k: number;
+  readonly text: boolean;
+  readonly node: number;
+}
+
+/**
+ * Elements a server view writes through its interpreter whatever their sites: an option's
+ * selection, a select's value, the raw text of a script or style (`server/src/view.ts`, `needsOps`).
+ * A row holding one is printed through its view; the server checks the cuts it is given.
+ */
+const INTERPRETED_TAGS: ReadonlySet<string> = new Set(['option', 'select', 'script', 'style']);
 
 /**
  * A template's nodes and its sites' text nodes. Text slots are text nodes in
@@ -55,8 +92,9 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
   const texts = new Set(sites.filter((site) => site.kind === 'text').map((site) => site.node));
   const slotted = new Set(sites.filter((site) => site.kind === 'text' || site.kind === 'conditional').map((site) => site.node));
   if (template.roots.length === 0) {
-    return { statements: [], ref: missing, root: missing, whole: () => missing(0), follows: () => false, navigation: [] };
+    return { statements: [], ref: missing, root: missing, whole: () => missing(0), follows: () => false, navigation: [], hole: () => null };
   }
+  if (names.server) return emitViewNodes(template, sites, texts, context);
 
   const description = b.ArrayExpression({ elements: template.roots.map((root) => describe(template, root, texts)) });
   const shape = JSON.stringify(description);
@@ -126,13 +164,124 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
       const root = template.roots[0]!;
       return together ? clone : roots.get(root) ?? reached.get(root)!;
     },
-    follows: (previous, next) => {
-      const siblings = siblingsOf(previous);
-      const position = siblings.indexOf(previous);
-      return position !== -1 && siblings[position + 1] === next;
-    },
+    follows: (previous, next) => follows(template, previous, next),
     navigation,
+    hole: () => null,
   };
+}
+
+/** Whether node `next` is the sibling right after node `previous`. */
+function follows(template: Template, previous: number, next: number): boolean {
+  let siblings: readonly number[] = template.roots;
+  for (const node of template.nodes) {
+    if (node.kind === 'element' && node.children.includes(previous)) siblings = node.children;
+  }
+  const position = siblings.indexOf(previous);
+  return position !== -1 && siblings[position + 1] === next;
+}
+
+/**
+ * A server program's template: a view (`runtime/src/view.ts`), one record with a hole per node, in
+ * document order. Nothing walks to a node. An element's site node is its record (`e(k)`), written
+ * by the browser's setters. A text or region has no node: its site writes its hole (`hole`,
+ * `sites.ts`), and its declaration stands for nothing (`NO_NODE`, `locals.ts`). Each declaration is
+ * navigation, dropped when nothing reads it; reading one that stands for nothing fails the compile.
+ * Until 2026-12-12 a text or region had an anchor (`a(k)`), which only a dev build's site notes read.
+ *
+ * The view is the one node a caller inserts: roots that are texts or regions stay in it, so no
+ * fragment is made for them.
+ */
+function emitViewNodes(template: Template, sites: readonly Site[], texts: ReadonlySet<number>, context: TemplateNames): NodesEmit {
+  const { names, runtime } = context;
+
+  // Holes in document order: the roots first to last, each node before its children.
+  const holes = new Map<number, number>();
+  const number = (index: number): void => {
+    holes.set(index, holes.size);
+    const node = template.nodes[index]!;
+    if (node.kind === 'element') for (const child of node.children) number(child);
+  };
+  for (const root of template.roots) number(root);
+
+  const siteNodes = [...new Set(sites.map((site) => site.node))].sort((left, right) => left - right);
+  const records = siteNodes.filter((index) => template.nodes[index]!.kind === 'element').map((index) => holes.get(index)!);
+
+  // The browser's program makes a fragment for each root that is a text or a region, unless its
+  // caller takes the whole clone of several roots (`emitNodes`). Each is numbered, so the view
+  // takes their numbers too.
+  const together = context.whole === true && template.roots.length > 1;
+  const slotted = new Set(sites.filter((site) => site.kind === 'text' || site.kind === 'conditional').map((site) => site.node));
+  const fragments = together ? 0 : template.roots.filter((root) => slotted.has(root)).length;
+
+  const description = b.ArrayExpression({ elements: template.roots.map((root) => describe(template, root, texts)) });
+  const recordList = b.ArrayExpression({ elements: records.map((k) => numberLiteral(k)) });
+  // A view template is shared by programs with the same description, records and fragments.
+  const shape = `view:${JSON.stringify(description)}:${records.join(',')}:${fragments}`;
+  let cache = names.templates.get(shape);
+  if (cache === undefined) {
+    cache = names.fresh('_template');
+    names.templates.set(shape, cache);
+    names.hoisted.push(fragments > 0
+      ? statement('const $$cache = $$runtime.createViewTemplate($$roots, $$records, $$fragments);', {
+        cache, runtime, roots: description, records: recordList, fragments: numberLiteral(fragments),
+      })
+      : records.length > 0
+        ? statement('const $$cache = $$runtime.createViewTemplate($$roots, $$records);', { cache, runtime, roots: description, records: recordList })
+        : statement('const $$cache = $$runtime.createViewTemplate($$roots);', { cache, runtime, roots: description }));
+  }
+
+  const inherits = context.namespace !== undefined && inheritedNodes(template).size > 0;
+  const namespace = inherits ? context.namespace! : template.namespace === 'svg' ? stringLiteral('svg') : null;
+  const view = names.fresh('_view');
+  const output = [namespace === null
+    ? statement('const $$view = $$runtime.cloneView($$cache);', { view, runtime, cache })
+    : statement('const $$view = $$runtime.cloneView($$cache, $$namespace);', { view, runtime, cache, namespace })];
+
+  const navigation: string[] = [];
+  const declared = new Map<number, string>();
+  for (const index of siteNodes) {
+    const node = template.nodes[index]!;
+    const name = names.fresh(nodeName(template, index, texts));
+    const k = numberLiteral(holes.get(index)!);
+    output.push(node.kind === 'element'
+      ? statement('const $$name = $$view.e($$k);', { name, view, k })
+      : statement('const $$name = $$none;', { name, none: NO_NODE }));
+    navigation.push(name);
+    declared.set(index, name);
+  }
+
+  return {
+    statements: output,
+    ref: (index) => declared.get(index) ?? view,
+    root: () => view,
+    whole: () => view,
+    follows: (previous, next) => follows(template, previous, next),
+    navigation,
+    hole: (index) => ({ view, k: holes.get(index)! }),
+    template: cache,
+    cuts: viewCuts(template, holes, new Set(records), texts),
+  };
+}
+
+/** The holes a written row fills (`NodesEmit.cuts`), from the holes in document order. */
+function viewCuts(template: Template, holes: ReadonlyMap<number, number>, records: ReadonlySet<number>, texts: ReadonlySet<number>): ViewCut[] | null {
+  if (template.roots.length !== 1 || template.nodes[template.roots[0]!]!.kind !== 'element') return null;
+  const cuts: ViewCut[] = [];
+  for (const [node, k] of holes) {
+    const shape = template.nodes[node]!;
+    if (shape.kind === 'element') {
+      if (INTERPRETED_TAGS.has(shape.tag)) return null;
+      if (records.has(k)) cuts.push({ k, text: false, node });
+    } else if (shape.kind === 'placeholder') {
+      // A placeholder that is no text is a region's comment.
+      if (!texts.has(node)) return null;
+      cuts.push({ k, text: true, node });
+    } else if (shape.text === '') {
+      // An empty constant text is a hole too (`describe`), written empty.
+      cuts.push({ k, text: true, node });
+    }
+  }
+  return cuts;
 }
 
 function missing(index: number): never {

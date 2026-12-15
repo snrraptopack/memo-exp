@@ -12,6 +12,7 @@ import {
   createApplicationRuntime, getActiveEnvironment, prepareRequestModuleStates, runWithApplicationRuntime,
   type ApplicationRuntime,
 } from '@auwla/runtime/testing';
+import { renderToString } from '@auwla/server';
 import { compileModules } from '../../pipeline';
 
 const OUT = join(import.meta.dirname, '../../../tests/out/request-state');
@@ -80,20 +81,17 @@ describe('request-owned module state', () => {
   });
 
   it('recomputes a derived module value from each render\'s own state', async () => {
+    // A server build renders only on the server's document, so each render is a real one; the
+    // first writes the module's state as it renders.
     const module = await load('derived', {
       './App.tsx': `let n = 1; const twice = n * 2;
         export function bump() { n++; }
-        export function App() { return <p>{n}:{twice}</p>; }`,
+        export function App() { return <p>{n}:{twice}</p>; }
+        export function Bumped() { bump(); return <App />; }`,
     }, './App.tsx');
 
-    const first = serverRender('derived-first');
-    const second = serverRender('derived-second');
-    const shown = (runtime: ApplicationRuntime) => inRender(runtime, () => (module.App!('app', null) as HTMLElement).textContent);
-    inRender(first, () => module.bump!());
-    expect(shown(first)).toBe('2:4');
-    expect(shown(second)).toBe('1:2');
-    first.dispose();
-    second.dispose();
+    expect(renderToString(module.Bumped as never)).toContain('<p>2:4</p>');
+    expect(renderToString(module.App as never)).toContain('<p>1:2</p>');
   });
 
   it('follows writes through an import, a namespace and a local alias', async () => {

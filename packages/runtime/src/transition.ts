@@ -1,9 +1,11 @@
 /** Optional, document-scoped view transitions around Auwla DOM writes. */
 import { commit, getActiveApplicationRuntime, getActiveEnvironment, getExtensionStore, runInApplicationRuntime } from './kernel';
 import { cloneTemplate, createTemplateCache } from './markup';
-import { createRenderValue, createValueSlot, type RenderProgram } from './render-value';
+import { createRenderValue, createValueSlot, type RenderProgram, type ValueSlot } from './render-value';
 import { installRouteTransition, type TransitionLocation } from './route-transition';
 import { setAttributeValue } from './setters';
+import { rendersViews } from './view';
+import { serverViews } from './view-bridge';
 
 export type { TransitionLocation } from './route-transition';
 
@@ -37,8 +39,21 @@ function regions() {
 
 const program: RenderProgram = {
   mount(values, owner) {
-    const element = cloneTemplate(template) as HTMLElement;
-    const child = createValueSlot(element.firstChild as Text, owner);
+    // A server writes a view, numbered as the browser's clone, as a server program does (`view.ts`).
+    // Its children go before the `<div>`'s text; a server's view holds them as a region (`viewElement`).
+    let element: HTMLElement;
+    let node: Node;
+    let child: ValueSlot;
+    if (rendersViews()) {
+      const held = serverViews().element('div', 'html', owner);
+      element = held.element as HTMLElement;
+      node = held.node;
+      child = held.content;
+    } else {
+      element = cloneTemplate(template) as HTMLElement;
+      node = element;
+      child = createValueSlot(element.firstChild as Text, owner);
+    }
     const region = { element, props: values[0] as TransitionProps };
     const mounted = getActiveEnvironment().mode.startsWith('server-') ? undefined : regions();
 
@@ -55,7 +70,7 @@ const program: RenderProgram = {
       mounted.items.add(region);
     }
     return {
-      nodes: [element],
+      nodes: [node],
       update,
       dispose() {
         if (mounted?.items.delete(region) && mounted.items.size === 0) {

@@ -68,6 +68,25 @@ describe('onTrace', () => {
     }
   });
 
+  it('starts by the wall clock, though the monotonic clock has drifted from it', async () => {
+    // A long process: `performance.now()` a minute ahead of the wall clock's time since `timeOrigin`.
+    const now = performance.now.bind(performance);
+    const drifted = spyOn(performance, 'now').mockImplementation(() => now() + 60_000);
+    try {
+      const events: TraceEvent[] = [];
+      const { app } = application((event) => events.push(event));
+      const before = Date.now();
+      await app.fetch(call('/_fn/save', { text: 'hi' }));
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(event.startTime).toBeGreaterThanOrEqual(before - 1);
+        expect(event.startTime).toBeLessThanOrEqual(Date.now() + 1);
+      }
+    } finally {
+      drifted.mockRestore();
+    }
+  });
+
   it('reports a failure with its error', async () => {
     const events: TraceEvent[] = [];
     const { app } = application((event) => events.push(event));

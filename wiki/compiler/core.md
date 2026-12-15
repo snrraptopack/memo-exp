@@ -299,7 +299,12 @@ Planning reuses classification's dependency cache and component identities.
 **Speed.** A query must never scan the whole module once per binding, call or
 function: before `InputQueries` and the one-pass summaries, 200 one-line
 components took 23 seconds to classify; now 800 take under half a second.
-`size.test.ts` guards this.
+`size.test.ts` guards this, at 200 and 1,600 components: two scans that grew
+faster showed only at the larger size (2026-12-12). A question about one
+statement's references reads them through `referencesWithin` (`core/syntax.ts`),
+the module's references by position. `componentUses` resolves a module's exports
+once, not once for each component. 1,600 components took 12.8 s before and take
+0.75 s now.
 
 | Node | Owner | Comes from |
 | --- | --- | --- |
@@ -535,6 +540,26 @@ Octane's compiled app from 11.6 KB to 10.8 KB minified.
 
 Unclaimed JSX becomes a captured program after component templates
 are planned; the authored AST and lexical capture expressions remain unchanged.
+
+In a server build a program whose sites a primitive can fill also carries
+`print: { template, values, fill(values, view) }` (`emitPrintedFill`, `sites.ts`):
+the indices of the values that must be primitives, and the mount's writes into a
+view, emitted by the same `writeValue`. Text, attributes, classes, styles and
+properties qualify, except `action` and `leave`; an event, a ref, a conditional
+or a nested region does not, and the program has no `print`. A server region
+keeps such a row's values and prints it from one shared view
+(`wiki5/decisions.md`, 2026-12-13). `views.test.ts` renders each case with
+`print` removed too and requires the same HTML.
+
+Where the template has one element root, no region, no `option`, `select`,
+`script` or `style`, and no property site, `print` also carries `cuts` and
+`write(values, statics, text, element, markers)` (`emitPrintedWriter`,
+`sites.ts`; cuts from `viewCuts`, `template.ts`): the row's HTML in one
+expression. The cuts are the holes it fills in document order, each record's
+start tag and each text; the server gives the constant HTML between them from
+its own view of the template and throws if the cuts are not that view's. A
+record is written by the same `writeValue` as the fill; a text site passes its
+raw value to `text`.
 
 The current emitters keep each operation on its own line and use named helpers
 for site inputs, guarded statements, render entries and program declarations.

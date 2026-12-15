@@ -1,7 +1,7 @@
 /** Readiness follows authored control flow, using the shared dependency queries. */
 import { walk, type Expression, type Node, type Statement, type VariableDeclarator } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, referencesWithin } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
 import { dataExport } from '../../core/graph/data-calls';
 import type { InputQueries } from '../../core/graph/inputs';
@@ -719,11 +719,8 @@ function branchTestUsesBoundaryLocal(
 
 /** Whether `root` reads any binding declared inside `boundary` rather than in scope at `boundary`. */
 function referencesBoundaryLocal(module: Module, root: Node, boundary: Node): boolean {
-  for (const reference of module.references) {
+  for (const reference of referencesWithin(module, root)) {
     if (reference.isWrite || reference.inTypePosition || reference.binding === null) {
-      continue;
-    }
-    if (reference.node.start < root.start || reference.node.end > root.end) {
       continue;
     }
 

@@ -5,10 +5,77 @@ import type { CondEntry } from './cond';
 import { HydrationMismatchError } from './hydration-error';
 import { noteRenderReadiness } from './render-readiness';
 import { toPresentationError } from './presentation-error';
+import { installedServerViews } from './view-bridge';
 
-/** @internal Factories return compiler-owned entries, never authored JSX. */
+/**
+ * Where a prepared region's nodes go. In a browser, between its two comments, with a draft staged
+ * in a fragment off the page (`domRange`). On a server nothing reads those nodes, so the range is a
+ * record the server's view prints between the same two comments, numbered as the browser's
+ * creations are (`viewPrepared`, `packages/server/src/view.ts`). The region's decisions are written
+ * once, below, for both.
+ *
+ * A tuple the region takes apart into locals, so a browser's bundle carries no member names for it.
+ */
+export type PreparedRange = readonly [
+  /** What the region returns as its nodes: its holder's, or the record. */
+  nodes: () => Node[],
+  /** Shows `nodes` at the end of the range. */
+  show: (nodes: readonly Node[]) => void,
+  /** Takes what the range shows off the page. */
+  clear: () => void,
+  /** Takes the range away, its comments with it. */
+  remove: () => void,
+  /** A new off-screen group for a draft. */
+  stage: () => void,
+  /** Puts a draft's nodes in the off-screen group. */
+  hold: (nodes: readonly Node[]) => void,
+  /** Shows the off-screen group in place of what the range showed. */
+  publish: () => void,
+  /** Takes what the range shows back off-screen. */
+  withdraw: () => void,
+  /** Lets go of what the off-screen group holds. */
+  release: () => void,
+];
+
+/** A browser's range: two comments in `parent`, or in a fragment of their own. */
+function domRange(parent: Node | undefined, id: string): PreparedRange {
+  const document = getActiveEnvironment().document;
+  const holder = parent ?? document.createDocumentFragment();
+  const open = document.createComment(`aw:g:${id}`);
+  const end = document.createComment('/aw');
+  let detached: DocumentFragment;
+  holder.appendChild(open);
+  holder.appendChild(end);
+  /** Takes the nodes between the comments out: into `into`, or away. */
+  const takeOut = (into?: Node) => {
+    if (open.parentNode === null || open.parentNode !== end.parentNode) return;
+    for (let node; (node = open.nextSibling) !== null && node !== end;) {
+      if (into === undefined) open.parentNode.removeChild(node);
+      else into.appendChild(node);
+    }
+  };
+  const show = (nodes: readonly Node[]) => {
+    for (const node of nodes) end.parentNode!.insertBefore(node, end);
+  };
+  return [
+    () => Array.from(holder.childNodes),
+    show,
+    takeOut,
+    () => { takeOut(); open.remove(); end.remove(); },
+    () => { detached = getActiveEnvironment().document.createDocumentFragment(); },
+    (nodes) => { for (const node of nodes) detached.appendChild(node); },
+    () => { takeOut(); show([detached]); },
+    () => takeOut(detached),
+    () => detached.replaceChildren(),
+  ];
+}
+
+/**
+ * @internal Factories return compiler-owned entries, never authored JSX. Its comments go in
+ * `parent`, or, without one, in a holder of the region's own, whose nodes `nodes()` gives.
+ */
 export function createPreparedRegion(
-  parent: Node,
+  parent: Node | undefined,
   id: string,
   create: () => CondEntry,
   pending?: () => CondEntry,
@@ -16,28 +83,23 @@ export function createPreparedRegion(
 ) {
   const runtime = getActiveApplicationRuntime();
   const inRuntime = <T>(run: () => T): T => runWithApplicationRuntime(runtime, run);
-  const environment = getActiveEnvironment();
-  const open = environment.document.createComment(`aw:g:${id}`);
-  const end = environment.document.createComment('/aw');
-  parent.appendChild(open);
-  parent.appendChild(end);
-  const clear = () => {
-    if (open.parentNode === null || open.parentNode !== end.parentNode) return;
-    while (open.nextSibling !== null && open.nextSibling !== end) open.parentNode.removeChild(open.nextSibling);
-  };
+  // A server's document gives a record; a browser's, or a server's rendering no views, the comments.
+  const [nodes, show, clear, remove, stage, hold, publish, withdrawRange, releaseStaged] =
+    installedServerViews()?.prepared(id, parent === undefined) ?? domRange(parent, id);
   // The outer uncommitted generation owns first-mount readiness and lifecycle.
   const enclosing = runtime.state.preparation as RenderPreparation | undefined;
   if (enclosing !== undefined) {
     let entry: CondEntry;
     try {
       entry = create();
-      for (const node of entry.nodes) end.parentNode!.insertBefore(node, end);
+      show(entry.nodes);
     } catch (cause) {
-      clear(); open.parentNode?.removeChild(open); end.parentNode?.removeChild(end);
+      remove();
       throw cause;
     }
     let disposed = false;
     return {
+      nodes,
       get status() { return disposed ? 'disposed' as const : 'active' as const; },
       get error(): unknown { return undefined; },
       restart() {},
@@ -49,13 +111,12 @@ export function createPreparedRegion(
         disposed = true;
         inRuntime(() => {
           try { entry.dispose?.(); }
-          finally { clear(); open.parentNode?.removeChild(open); end.parentNode?.removeChild(end); }
+          finally { remove(); }
         });
       },
     };
   }
   let preparation: RenderPreparation;
-  let detached: DocumentFragment;
   let content: CondEntry | undefined;
   let published = false;
   let fallback: CondEntry | undefined;
@@ -82,9 +143,7 @@ export function createPreparedRegion(
     const previous = content;
     content = undefined;
     // Capture failed borrowed adapters before entry cleanup releases read claims.
-    release([() => preparation.dispose(), () => previous?.dispose?.(), () => {
-      while (detached.firstChild !== null) detached.removeChild(detached.firstChild);
-    }]);
+    release([() => preparation.dispose(), () => previous?.dispose?.(), releaseStaged]);
   };
   const releaseFallback = () => {
     const previous = fallback;
@@ -100,16 +159,15 @@ export function createPreparedRegion(
    */
   const keepsDraft = () => state === 'error' && content !== undefined;
   /**
-   * A kept draft that is not shown lives in `detached`. `check` inserts a ready draft before its
-   * activation runs, so a request can fail while it is in the page: its nodes go back off-screen,
-   * not away with `clear` (review, 2026-12-04: recovery then found it `published` and never
-   * inserted it again).
+   * A kept draft that is not shown lives off-screen (`stage`). `check` inserts a ready draft
+   * before its activation runs, so a request can fail while it is in the page: its nodes go back
+   * off-screen, not away with `clear` (review, 2026-12-04: recovery then found it `published` and
+   * never inserted it again).
    */
   const withdraw = () => {
     if (!published) return;
     published = false;
-    if (open.parentNode === null || open.parentNode !== end.parentNode) return;
-    while (open.nextSibling !== null && open.nextSibling !== end) detached.appendChild(open.nextSibling);
+    withdrawRange();
   };
   /** The error policy, for `failure`. A failed error renderer escapes rather than selecting itself recursively. */
   const showFailure = () => {
@@ -118,7 +176,7 @@ export function createPreparedRegion(
     if (error === undefined) throw failure;
     const token = generation;
     fallback = error(toPresentationError(failure), () => token === generation ? retry() : Promise.resolve());
-    for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
+    show(fallback.nodes);
   };
   const fail = (cause: unknown) => inRuntime(() => {
     if (state === 'disposed') return;
@@ -174,7 +232,7 @@ export function createPreparedRegion(
     if (preparation.readiness === 'error') { fail(preparation.errors[0]); return; }
     if (preparation.readiness !== 'ready') return;
     releaseFallback();
-    if (!published) { clear(); end.parentNode!.insertBefore(detached, end); published=true; }
+    if (!published) { publish(); published=true; }
     state = 'active';
     unsubscribe();
     const token = generation;
@@ -207,7 +265,7 @@ export function createPreparedRegion(
   const showPending = () => {
     if (state === 'pending' && pending !== undefined) {
       fallback = pending();
-      for (const node of fallback.nodes) end.parentNode!.insertBefore(node, end);
+      show(fallback.nodes);
     }
   };
   /**
@@ -245,14 +303,14 @@ export function createPreparedRegion(
     releaseFailures();
     published=false;
     awaitPublication();
-    detached = getActiveEnvironment().document.createDocumentFragment();
+    stage();
     preparation = createRenderPreparation(fail);
     const current = preparation;
     releaseFailures = () => current.releaseFailures();
     unsubscribe = preparation.subscribe(check);
     try {
       content = preparation.run(create);
-      for (const node of content.nodes) detached.appendChild(node);
+      hold(content.nodes);
       check();
       showPending();
     } catch (cause) {
@@ -292,7 +350,7 @@ export function createPreparedRegion(
     rejectReady(new DOMException('Atomic region was disposed', 'AbortError'));
     inRuntime(() => {
       try { release([releaseFallback, releaseContent, releaseFailures]); }
-      finally { clear(); open.parentNode?.removeChild(open); end.parentNode?.removeChild(end); }
+      finally { remove(); }
     });
   }
   function restart(): void {
@@ -318,6 +376,7 @@ export function createPreparedRegion(
     throw cause;
   }
   return {
+    nodes,
     get status() { return state; },
     get error() { return failure; },
     get settled() { return readiness; },

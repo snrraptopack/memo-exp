@@ -130,7 +130,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     return copy(module.program);
   }
 
-  const names = new Names(module);
+  const names = new Names(module, options.routedEnvironment === 'server');
   for (const capture of plan.capturedExports ?? []) {
     names.reserve(capture.reader);
     names.reserve(capture.observer);
@@ -220,13 +220,20 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   // mounts, and under hot replacement evaluating the module again must not mount a second app.
   topLevelMounts(module).forEach((call, index) => {
     if (options.routedEnvironment === 'server') {
-      replacements.set(call, expression('void 0', {}));
+      // The root stays named, for a build's run (`features/delivery/run.ts`); the target, which
+      // may read the browser's `document`, is never evaluated.
+      const component = call.arguments[1];
+      replacements.set(call, component === undefined || is.SpreadElement(component) || is.SpreadElement(call.arguments[0])
+        ? expression('void 0', {})
+        : expression('$$runtime.entryRoot($$component)', { runtime, component }));
     } else if (options.hot === true) {
       const key = stringLiteral(`${plan.module.path}#mount${index}`);
       replacements.set(call, expression('$$runtime.mountOnce($$key, () => $$call)', { runtime, key, call }));
     }
   });
-  const notes = options.hot === true ? siteNotes(plan, module.source) : undefined;
+  // Site notes are the devtools' (`runtime/src/site-notes.ts`), which read a browser's nodes. A
+  // server's build notes none: its texts have no node to note.
+  const notes = options.hot === true && options.routedEnvironment !== 'server' ? siteNotes(plan, module.source) : undefined;
   for (const call of plan.calls) {
     if (plan.sourceFlow?.groups.includes(call)) {
       continue;
@@ -572,7 +579,7 @@ function emitComponent(
 
   const sites = emitSites(plan, {
     names, runtime, batch, entity, id, document, versions: state.versions, replacements: effects.replacements,
-    ref: slots.ref, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
+    ref: slots.ref, hole: slots.hole, follows: slots.follows, routeReads, once, namespace, rowComponents, notes,
     select: (site, value) => site.expression === plan.fn.body ? effects.select(value) : value,
     source: sourceFlow ? { data, policy: expression('$$policy', { policy: names.of(plan.fn, '_sourcePolicy') }) } : undefined,
   });
@@ -637,7 +644,7 @@ function emitComponent(
   }
 
   body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
-  body.push(...returnNodes(plan, slots, names, document));
+  body.push(...returnNodes(plan, slots, names, document, runtime));
   if (notes !== undefined) noteStateChanges(body, state.versions, id, runtime);
   return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);
 }
@@ -715,15 +722,21 @@ function emitInert(plan: ComponentPlan, names: Names, runtime: string, id: strin
     }),
     statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
     ...slots.statements,
-    ...returnNodes(plan, slots, names, document),
+    ...returnNodes(plan, slots, names, document, runtime),
   ];
   return componentFunction(plan, [id, parent, props, namespace, setupOnly], body, [document, ...slots.navigation]);
 }
 
-/** The component's nodes: its clone, or an empty fragment when it renders nothing. */
-function returnNodes(plan: ComponentPlan, slots: { whole(): string }, names: Names, document: string): Statement[] {
+/**
+ * The component's nodes: its clone, or an empty fragment when it renders nothing. A server's is an
+ * empty view (`emptyView`), which takes the number the browser's fragment takes and prints nothing.
+ */
+function returnNodes(plan: ComponentPlan, slots: { whole(): string }, names: Names, document: string, runtime: string): Statement[] {
   if (plan.template.roots.length > 0) {
     return [b.ReturnStatement({ argument: b.Identifier({ name: slots.whole() }) })];
+  }
+  if (names.server) {
+    return [b.ReturnStatement({ argument: expression('$$runtime.emptyView()', { runtime }) })];
   }
   const fragment = names.fresh('_fragment');
   return [

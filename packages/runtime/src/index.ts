@@ -43,6 +43,9 @@ export type {
 export { cleanup, ownCleanup } from './cleanup';
 export { readPreparationScope, releasePreparationRead } from './preparation-read';
 export { createPreparedRegion } from './prepared-region';
+export type { PreparedRange } from './prepared-region';
+export { createContentHolder } from './content-holder';
+export type { ContentHolder } from './content-holder';
 export { isPageContent, acceptPageContent } from './page-content';
 export type { PageContent } from './page-content';
 export { registerPageComponent } from './page-bindings';
@@ -65,6 +68,14 @@ export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './eff
 export type { EffectCallback } from './effect';
 
 export { cloneTemplate, createTemplateCache } from './markup';
+export type { TemplateNode } from './markup';
+export {
+  cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
+  ViewFused, ViewRows,
+} from './view';
+export { ViewRegion } from './view-region';
+export { ViewCond } from './view-cond';
+export type { ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,
@@ -96,7 +107,7 @@ export {
 export { rootNodes } from './jsx-dom';
 export { instanceId } from './instance-id';
 export { HydrationMismatchError } from './hydration-error';
-export { mount, mountOnce } from './mount';
+export { entryRoot, mount, mountOnce } from './mount';
 export { registerRootFactory, rootFactoryStore, whileApplicationMounted } from './mount-core';
 export type { ApplicationLifetime } from './mount-core';
 export type {

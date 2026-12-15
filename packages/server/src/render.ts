@@ -1,5 +1,5 @@
 /** Renderer implementation stays independent of the public HTTP/response barrel. */
-import { stringTier, type StringRenderableNode } from './string-document';
+import { stringTier, type ServerNode } from './view';
 import { escapeJsonForScriptTag } from './json-script';
 import { RenderSession } from './session';
 import type { RenderOptions, RenderPayload, RenderResult } from './index';
@@ -11,7 +11,7 @@ export function createPayloadScriptTag(rootId:string,payload:RenderPayload):stri
   return `<script type="application/aw+json" data-aw-root="${safeRootId}">${safeJson}</script>`;
 }
 function serializeString(session:RenderSession,root:Node):string {
-  return session.wrap(session.serialize(root as unknown as StringRenderableNode));
+  return session.wrap(session.serialize(root as unknown as ServerNode));
 }
 /** Prepare routes, settle request data, and return request-isolated HTML and payload. */
 export async function render(component:ServerComponent,options:RenderOptions={}):Promise<RenderResult> {
