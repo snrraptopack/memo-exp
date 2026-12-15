@@ -19,6 +19,7 @@ designed. Phase 10 (`plan.md`).
 | `core/parse/module-function.ts` | a printed ES module as a function body, so the build can run it synchronously |
 | `core/parse/module-function.test.ts` | A callback's implicit `arguments` stays local in parameters, the body and nested arrows. A module-level arrow still has no such binding. |
 | `packages/runtime/src/adoption.ts` | numbers creations, pools numbered server nodes, and lets a client render take them |
+| `packages/runtime/src/creation-scope.ts` | reserves region numbers and scopes nested builds. Import helpers directly here. Re-exporting them through adoption leaves a bare import in the runtime build that esbuild flags as unused. |
 | `tests/delivery/adopt.test.ts` | adoption through `mount`: nodes reused, page live, a mismatch made fresh |
 
 ## What the old compiler does

@@ -106,8 +106,6 @@ export function serverCreations(ids: WeakMap<object, string>): Creations {
   };
 }
 
-export { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
-
 /**
  * The document a numbered program creates through. Fragments count but are never written,
  * since inserting one moves its children out.
