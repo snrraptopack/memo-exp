@@ -999,3 +999,97 @@ describe('a row that declares a const', () => {
       .not.toContain('createRowList(');
   });
 });
+
+it('forwards single-prop destructured leaf rows directly without wrapper closures or invalidate', async () => {
+  const source = `
+    function Cell({ text }) {
+      function onClick(e) { e.currentTarget.title = text; }
+      return <td onClick={onClick}>{text}</td>;
+    }
+    export function App() {
+      let cells = ['a', 'b'];
+      return <main><table><tbody><tr>{cells.map((cell) => <Cell text={cell} />)}</tr></tbody></table>
+        <button id="swap" onClick={() => { cells = ['x', 'y']; }}>swap</button></main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/\(cell\) => _Cell_row\(_rowOwner\d*, cell\)/);
+  expect(compiled).not.toContain('invalidate');
+  expect(compiled.slice(compiled.indexOf('function _Cell_row'), compiled.indexOf('const _template'))).not.toContain('_slotOwner');
+
+  const { host, click } = await mount(source, true);
+  const cells = () => [...host.querySelectorAll('td')];
+  expect(cells().map((td) => td.textContent)).toEqual(['a', 'b']);
+  cells()[0]!.click();
+  expect(cells()[0]!.title).toBe('a');
+  click('swap');
+  expect(cells().map((td) => td.textContent)).toEqual(['x', 'y']);
+  cells()[0]!.click();
+  expect(cells()[0]!.title).toBe('x');
+});
+
+it('evaluates positional leaf props in JSX attribute order across unused, unpassed and aliased fields', async () => {
+  const source = `
+    export const log = [];
+    const makeRow = (id, aVal, bVal) => ({
+      id,
+      get a() { log.push('a'); return aVal; },
+      get extra() { log.push('extra'); return 0; },
+      get b() { log.push('b'); return bVal; },
+    });
+    function Row({ b, a, missing }) {
+      return <li>{String(a)}:{String(b)}:{String(missing)}</li>;
+    }
+    function Alias({ row: r, 'row': s }) {
+      return <li>{r.id}-{s.id}</li>;
+    }
+    export function App() {
+      let rows = [makeRow(1, 'A1', 'B1')];
+      return <main>
+        <ul id="pos">{rows.map((item) => <Row key={item.id} a={item.a} extra={item.extra} b={item.b} />)}</ul>
+        <ul id="alias">{rows.map((item) => <Alias key={item.id} row={item} />)}</ul>
+        <button id="upd" onClick={() => { rows = [makeRow(1, 'A2', 'B2')]; }}>upd</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Row_row\(_rowOwner\d*, a, _unused\d*, b\)/);
+  const { host, click, module } = await mount(source, true);
+  expect(host.querySelector('#pos')!.textContent).toBe('A1:B1:undefined');
+  expect(host.querySelector('#alias')!.textContent).toBe('1-1');
+  expect(module.log).toEqual(['a', 'extra', 'b']);
+  click('upd');
+  expect(host.querySelector('#pos')!.textContent).toBe('A2:B2:undefined');
+  expect(host.querySelector('#alias')!.textContent).toBe('1-1');
+  expect(module.log).toEqual(['a', 'extra', 'b', 'a', 'extra', 'b']);
+});
+
+it('keeps object props for anonymous functions, duplicate attributes, and mutating leaf handlers', async () => {
+  const source = `
+    export const log = [];
+    const item = {
+      id: 1,
+      n: 1,
+      get first() { log.push('first'); return 1; },
+      get second() { log.push('second'); return 2; },
+    };
+    function Fn({ fn, a }) { return <li data-a={a}>{fn.name}</li>; }
+    function Edit({ data }) { return <li onClick={() => { data.n++; }}>{data.n}</li>; }
+    export function App() {
+      let rows = [item];
+      return <main>
+        <ul id="obj">{rows.map((row) => <Fn key={row.id} fn={() => {}} a={row.first} a={row.second} />)}</ul>
+        <ul id="edit">{rows.map((row) => <Edit key={row.id} data={row} />)}</ul>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Fn_row\(_props\d*, _rowOwner\d*\)/);
+  expect(compiled).toContain('invalidate');
+  const { host, module } = await mount(source, true);
+  const obj = host.querySelector('#obj li')!;
+  expect(obj.textContent).toBe('fn');
+  expect(obj.getAttribute('data-a')).toBe('2');
+  expect(module.log).toEqual(['first', 'second']);
+  const edit = host.querySelector('#edit li')! as HTMLElement;
+  expect(edit.textContent).toBe('1');
+  edit.click();
+  expect(edit.textContent).toBe('2');
+});

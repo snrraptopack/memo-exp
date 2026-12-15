@@ -626,6 +626,67 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       remove(row) {
         removeRow(row, text);
       },
+      removeAll(removed, superseded) {
+        const opening = openingAnchor;
+        const parent = !leaveInUse() && opening !== null ? text.parentElement : null;
+        if (opening === null || parent === null || parent.firstChild !== opening || parent.lastChild !== text) {
+          for (const row of removed) {
+            if (superseded?.()) break;
+            removeRow(row, text);
+          }
+          return;
+        }
+        const detached: (Node | null)[] = new Array(removed.length);
+        let disposedCount = 0;
+        let expectedNodes = 0;
+        try {
+          for (let i = 0; i < removed.length; i++) {
+            if (superseded?.()) break;
+            const row = removed[i]!;
+            disposedCount = i + 1;
+            if (row.slot !== null) {
+              detached[i] = row.text;
+              expectedNodes++;
+              row.slot.dispose();
+            } else if (row.entry !== null) {
+              const entry = row.entry;
+              row.entry = null;
+              row.value = undefined;
+              if (entry.nodes.length === 1) {
+                detached[i] = entry.nodes[0]!;
+                expectedNodes++;
+              } else {
+                detached[i] = null;
+              }
+              entry.dispose();
+            } else {
+              detached[i] = null;
+            }
+          }
+        } finally {
+          if (
+            disposedCount === removed.length
+            && !superseded?.()
+            && !leaveInUse()
+            && text.parentElement === parent
+            && parent.firstChild === opening
+            && parent.lastChild === text
+            && parent.childNodes.length === expectedNodes + 2
+          ) {
+            parent.replaceChildren(opening, text);
+          } else {
+            for (let i = 0; i < disposedCount; i++) {
+              const node = detached[i];
+              if (node === null || node === undefined) continue;
+              if (removed[i]!.slot !== null) {
+                removeUnlessEnclosed(node, () => (node as Text).remove());
+              } else {
+                removeOwnedNode(text, node);
+              }
+            }
+          }
+        }
+      },
     };
     const index = rowIndex ??= createRetainedListIndex<Row>();
     const next = index.reconcile(rows, items, rowOperations, () => writing !== revision);

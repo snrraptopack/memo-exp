@@ -10,7 +10,7 @@ import type { ComponentCall } from './plan';
 
 /** An object literal supplies the name of an anonymous function or class.
  * Even a static class initializer can observe that name during evaluation. */
-function needsPropertyName(value: Node): boolean {
+export function needsPropertyName(value: Node): boolean {
   const input = unwrap(value);
   return is.ArrowFunctionExpression(input)
     || ((is.FunctionExpression(input) || is.ClassExpression(input)) && input.id === null);

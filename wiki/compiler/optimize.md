@@ -632,7 +632,17 @@ own sites stay general for other callers, and a list that holds objects gets its
 factory. A row with nothing to clean up has no `dispose`, in the factory and in the
 list's entry around it.
 
-The row builds the props object in authored order (after `key`) and
+A leaf with plain destructured parameters (`destructuredProps`), distinct attribute
+names other than `__proto__`, and values that cannot observe property-name
+inference (`needsPropertyName`) receives positional parameters directly after its
+row owner (`_Row_row(_rowOwner, a, b)`) instead of allocating a props object on
+each mount and update. When the callback takes one item identifier and passes it
+directly as the single prop without declarations, the list calls the factory
+without an outer wrapper entry. Leaf factories reuse their incoming `_rowOwner`
+for value slots, `createRowList` reuses `_slotOwner`, and `_rowOwner` omits
+`invalidate` when the leaf never mutates its props.
+
+The general props path builds the props object in authored order (after `key`) and
 passes a new one on each update. The general receiver keeps the old object
 while its fields are the same; the row does that too (`sameProps`) unless every
 use of `props` is a plain member read, which cannot observe the object's

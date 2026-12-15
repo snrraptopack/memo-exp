@@ -70,10 +70,11 @@ export function emitProps(
         temporaryPattern.set(reference.node, b.Identifier({ name: next }));
       }
     }
-    // Only a prop the child can change needs its last parent value kept apart. A rest
+    // Only a prop the child can reassign needs its last parent value kept apart. A rest
     // pattern builds a new object each time, so its value is never the parent's either.
     const rest = binding.binding.declarations.some((declaration) => rests.has(declaration));
-    const separate = rest || binding.writes.length > 0;
+    const reassigned = binding.writes.some((write) => write.site.kind === 'assign' || write.site.kind === 'update');
+    const separate = rest || reassigned;
     if (separate) {
       setup.push(statement('let $$previous = $$binding;', {
         previous, binding: binding.binding.name,

@@ -197,7 +197,7 @@ export function emitSites(
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context, hole)
+      ? emitRowList(site.rows, node, context, hole, slotOwner())
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);

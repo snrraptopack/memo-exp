@@ -333,7 +333,7 @@ try {
   assert.equal(result.initialNodes, 217);
   assert.equal(result.remaining, 0);
   assert.equal(result.siblingReads, 0);
-  assert.equal(result.individualRemovals, 6);
+  assert.equal(result.individualRemovals, 0);
   assert.equal(result.emptyScopes, 0);
   assert.equal(result.batches, 0);
   assert.equal(result.cleanupLists, 0);

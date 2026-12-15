@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { expect, it, spyOn } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
   capturedRender, childSlot, convertShown, createIndexedValueSlot, createPresentationValue, createRenderValue,
@@ -524,4 +524,79 @@ it('keeps a child site as text until an object, then stores its slot before the 
   expect(root.textContent).toBe('c');
   created.dispose();
   expect(childSlot(disposedValueSlot, text, 'd', owner, false)).toBe(disposedValueSlot);
+});
+
+it('clears a full list with one replaceChildren when parent boundaries hold, and falls back otherwise', () => {
+  const { root, output } = indexedRows();
+  const log: string[] = [];
+  const program = item(log);
+  const row = (key: string) => createRenderValue(program, [key], key, true);
+
+  output.write([row('a'), row('b'), row('c')]);
+  const replaceSpy = spyOn(root, 'replaceChildren');
+  output.write([]);
+  expect(replaceSpy).toHaveBeenCalledTimes(1);
+  expect(log).toEqual(['mount:a', 'mount:b', 'mount:c', 'dispose:a', 'dispose:b', 'dispose:c']);
+  expect(root.textContent).toBe('');
+  expect(root.childNodes.length).toBe(2);
+
+  // Subsequent write repopulates cleanly.
+  output.write([row('d'), row('e')]);
+  expect(root.textContent).toBe('de');
+
+  // Foreign node inside parent prevents replaceChildren and falls back safely.
+  replaceSpy.mockClear();
+  const removeSpy = spyOn(root, 'removeChild');
+  const foreign = document.createElement('span');
+  foreign.textContent = 'stay';
+  root.prepend(foreign);
+  output.write([]);
+  expect(replaceSpy).toHaveBeenCalledTimes(0);
+  expect(removeSpy).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toBe('stay');
+  expect(root.firstChild).toBe(foreign);
+
+  // Mid-clear throw detaches disposed rows and leaves later rows for outer disposal.
+  const bombLog: string[] = [];
+  const bomb: RenderProgram = {
+    mount(values) {
+      const entry = item(bombLog).mount(values, { id: 'bomb', entity: undefined, batch: null });
+      return {
+        ...entry,
+        dispose() {
+          entry.dispose();
+          if (values[0] === 'x') throw new Error('boom');
+        },
+      };
+    },
+  };
+  output.write([createRenderValue(bomb, ['x'], 'x', true), createRenderValue(bomb, ['y'], 'y', true)]);
+  expect(() => output.write([])).toThrow('boom');
+  expect(bombLog).toEqual(['mount:x', 'mount:y', 'dispose:x']);
+  expect(root.textContent).toBe('stayy');
+  output.dispose();
+  expect(bombLog).toEqual(['mount:x', 'mount:y', 'dispose:x', 'dispose:y']);
+  expect(root.textContent).toBe('stay');
+
+  // Reentrant write during clear does not wipe the replacement rows.
+  const reenter = indexedRows();
+  const reLog: string[] = [];
+  const reProgram: RenderProgram = {
+    mount(values) {
+      const entry = item(reLog).mount(values, { id: 're', entity: undefined, batch: null });
+      return {
+        ...entry,
+        dispose() {
+          entry.dispose();
+          if (values[0] === 'a') reenter.output.write([createRenderValue(item(reLog), ['z'], 'z', true)]);
+        },
+      };
+    },
+  };
+  reenter.output.write([createRenderValue(reProgram, ['a'], 'a', true), createRenderValue(reProgram, ['b'], 'b', true)]);
+  const reReplaceSpy = spyOn(reenter.root, 'replaceChildren');
+  reenter.output.write([]);
+  expect(reReplaceSpy).toHaveBeenCalledTimes(0);
+  expect(reenter.root.textContent).toBe('z');
+  reenter.output.dispose();
 });

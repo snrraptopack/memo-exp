@@ -9,6 +9,7 @@ export interface RowOperations<Row extends ValueRow> {
   identity(value: unknown, index: number): Row['identity'];
   create(identity: Row['identity'], value: unknown): Row;
   remove(row: Row): void;
+  removeAll?(removed: readonly Row[], superseded?: () => boolean): void;
 }
 
 export interface ListValues<Row extends ValueRow> {

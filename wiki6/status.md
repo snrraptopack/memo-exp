@@ -1,5 +1,13 @@
 # Progress
 
+## Positional leaf rows, owner reuse, and ValueSlot bulk clear on 2026-12-15
+
+1. `ValueSlot.writeList` clears a full list with one `parent.replaceChildren(opening, text)` call when `entries.length === 0`, more than one row is removed, no `leave` transition is active, and the parent still holds only `opening`, the removed rows, and `text`. Throws, reentry, `leave` activation, or DOM moves fall back row by row. In `bench/ui-bench/check.ts`, clearing the 5x5x5 tree reduced `individualRemovals` on the root `<ul>` from `6` to `0` (`remaining: 0`, `siblingReads: 0`).
+2. Destructured leaf component rows without duplicate attributes, `__proto__`, or inferred-name literals receive positional parameters directly after `_rowOwner`, eliding per-row props object literals; single-argument item pass-throughs emit direct `(item) => _Row_row(_rowOwner, item)` without wrapper closures. Leaf factories reuse `_rowOwner` instead of allocating `_slotOwner`, `createRowList` reuses `_slotOwner`, and `_rowOwner` omits `invalidate` when the leaf never mutates its props (`bench/ui-bench/Main.auwla` 703 → 665 compiled lines).
+3. Non-reassigned props omit separate `_propParent` state (`features/props/dom.ts`), while reassigned or rest props keep parent-copy tracking.
+
+Verified with `packages/runtime` build + 123 tests across 5 files (`render-value`, `row-list`, `list-index`, `leave`, `components`), `packages/compiler` build + `structure` (2/2), `row-lists.dom` (73/73), `row-reuse.dom` (7/7), `features/props` (13/13), the 3 list/component case files (136/136), and `bun bench/ui-bench/check.ts` in Edge.
+
 ## Server integration on 2026-12-15
 
 Compiled lists share matching with server views. Only the browser moves

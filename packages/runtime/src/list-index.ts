@@ -208,9 +208,16 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
         entries.push(entry);
         return entry.row;
       }, superseded);
-      for (const entry of pass.removed()) {
-        if (superseded?.()) break;
-        operations.remove(entry.row);
+      const removed = pass.removed();
+      if (removed.length > 0 && !superseded?.()) {
+        if (entries.length === 0 && removed.length > 1 && operations.removeAll !== undefined) {
+          operations.removeAll(removed.map((entry) => entry.row), superseded);
+        } else {
+          for (const entry of removed) {
+            if (superseded?.()) break;
+            operations.remove(entry.row);
+          }
+        }
       }
       if (!superseded?.()) {
         cached = { rows: next.rows, entries, lookup: pass.identities, greatest: entries.length ? pass.greatest : -Infinity };
