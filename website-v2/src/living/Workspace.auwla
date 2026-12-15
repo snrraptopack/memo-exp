@@ -77,6 +77,10 @@ export function Workspace({ lesson }: { lesson: typeof lessons[number] }) {
     };
   });
 
+  $effect(() => {
+    session?.selectLesson(lesson.source);
+  });
+
   return (
     <div class="lc-study" data-focus=expanded data-results={String(results)}>
       <div class="lc-workspace" ref=workspace>

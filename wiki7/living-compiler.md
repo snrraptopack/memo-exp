@@ -80,9 +80,13 @@ results until Run or Ctrl/Command + Enter. Each run gets a fresh
 sandboxed frame with scripts enabled, an opaque origin, a restricted
 content policy and a private message channel. Only the client runtime
 is mapped for imports. No snippets go to a compile server or into a URL.
-There is no persistence. Switching examples discards the draft.
+Switching examples discards the draft and resets the editor to the selected
+source. The workspace stays mounted, so it can run all three bundled examples
+offline once the compiler worker has loaded. Reloading the page or starting
+a replacement worker after a timeout can require another download.
 
-Revision numbers discard late results. Leaving the walkthrough destroys
+Revision numbers discard late results, including replies for an earlier
+example. Leaving the walkthrough destroys
 the editor, closes the channel and terminates the compiler worker.
 A timeout covers compilation and first render while the parent is
 responsive. A long synchronous loop in a preview can still hang a tab.
@@ -101,8 +105,10 @@ through to the updated total of 15. The dev server needs the frame as raw
 text because it routes HTML files as pages. Vite prebundles the editor
 dependencies for the lazy route.
 
+The browser smoke test goes offline before switching to Cart and Threshold,
+checks both previews, and verifies that the original worker stays alive until
+navigation to the docs.
+
 The production build places the browser compiler (3.39 MB uncompressed)
 and editor with preview runtime (about 526 kB uncompressed) in static
-assets. The server Worker bundle excludes both. The runtime bundle step
-warns about an ignored side-effect import of creation-scope.js. That
-module exports helpers and has no initialization work at import time.
+assets. The server Worker bundle excludes both.

@@ -269,9 +269,14 @@ assert.deepEqual(await values(), ['4', '12']);
 await page.click('.lc-reset');
 await ready();
 assert.deepEqual(await values(), ['2', '4', '4', '8']);
+// Once the compiler is running, every bundled example works without a server.
+const compiler = page.workers().find(worker => worker.url().includes('compiler.worker'));
+assert.ok(compiler);
+await page.setOfflineMode(true);
 await page.setViewport({ width: 320, height: 844 });
 await page.click('.choices button:nth-child(2)');
 await ready();
+assert.ok(page.workers().includes(compiler));
 await expectSourceLines('.cm-content');
 await page.click('.lc-play');
 await ready();
@@ -293,10 +298,13 @@ await clickPreview('1 output updated');
 assert.deepEqual(await values(), ['9', '10', 'false', 'Keep going']);
 await clickPreview('3 outputs updated');
 assert.deepEqual(await values(), ['10', '10', 'true', 'Done']);
+assert.ok(page.workers().includes(compiler));
+await page.setOfflineMode(false);
 await page.click('.lc-docs');
 await page.waitForSelector('.lc-workspace', { hidden: true });
 await page.waitForSelector('#navigation a[href="/compiler"]');
 assert.equal(await page.$('iframe'), null);
+assert.ok(!page.workers().includes(compiler));
 
 await page.evaluateOnNewDocument(() => {
   HTMLCanvasElement.prototype.getContext = () => null;

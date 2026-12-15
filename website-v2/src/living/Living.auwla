@@ -28,9 +28,7 @@ export function Living() {
           <Theme />
         </div>
       </div>
-      for (const lesson of [choice]) {
-        <Workspace key={lesson.name} lesson={lesson} />
-      }
+      <Workspace lesson={choice} />
     </main>
   );
 }

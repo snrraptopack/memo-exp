@@ -143,14 +143,21 @@ export function connect(panels: Panels, initial: string, notify: (update: Update
     worker.postMessage({ id: revision, source: editor.source() });
   }
 
+  function reset() {
+    panels.revealSource();
+    editor.reset(initial);
+    compile();
+  }
+
   compile();
   return {
     run,
     show,
-    reset() {
-      panels.revealSource();
-      editor.reset(initial);
-      compile();
+    reset,
+    selectLesson(source: string) {
+      if (source === initial) return;
+      initial = source;
+      reset();
     },
     destroy() {
       clear();
