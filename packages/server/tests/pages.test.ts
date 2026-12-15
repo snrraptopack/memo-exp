@@ -11,6 +11,7 @@ import type { PageContent } from '@auwla/runtime';
 import { decodePageHtml } from '../../runtime/src/page-html';
 import { decodePageFrames } from '../../runtime/src/page-html';
 import { waitFor } from '../../../test-support/helpers';
+import { installRouteTable } from '@auwla/router/internal';
 
 /**
  * Execute compiler output without temporary files or application-side imports: the compiler
@@ -117,6 +118,9 @@ describe('request-owned server page rendering foundation', () => {
     pending.get('/summary')!(Response.json({label:'Summary ready'}));
     const second=await next;expect(second.value?.html).toContain('Summary ready');expect(second.value?.html).toContain('Loading section');
     expect(second.value?.progress?.regions.length).toBeGreaterThan(0);
+    // Each region is a numbered element: its HTML starts with its marker, whose data is its id,
+    // which a mounted page finds it by (`runtime/src/page-regions.ts`).
+    for(const region of second.value!.progress!.regions)expect(region.html.startsWith(`<!--${region.id}-->`)).toBe(true);
     pending.get('/notes')!(Response.json({label:'Notes ready'}));
     let final=second.value;
     for await(const value of frames)final=value;
@@ -217,6 +221,25 @@ describe('request-owned server page rendering foundation', () => {
     }
     expect(writes).toBe(1);
   });
+  it('renders a page a function returns in an app served below a base', async () => {
+    // The function's URL has the base taken off; read below the app's `/app`, it was "outside
+    // router basePath" and the call failed (2026-12-12).
+    const make = fixture(`import {page} from '@auwla/server';
+      export async function make(name:string){return page(<h1>{name}</h1>);}`);
+    const router = createServerRouter({ routes: createServerFunctionRoutes([
+      { id: 'get', path: '/_fn/get', method: 'GET', parameters: [], handler: () => make('Below') },
+    ]) });
+    // What a built app below `/app` declares at module evaluation.
+    installRouteTable([], '/app');
+    try {
+      const response = await router.fetch(new Request('https://app.test/_fn/get'));
+      expect(response.status).toBe(200);
+      expect(decodePageHtml(await response.text())).toMatchObject({ html: '<h1>Below</h1>' });
+    } finally {
+      installRouteTable([]);
+    }
+  });
+
   it('does not reinterpret ordinary JSON as a page HTML response', async () => {
     const value = {$aw:'page',version:1,id:'spoof',html:'<p>JSON</p>'};
     const router = createServerRouter({routes:createServerFunctionRoutes([{

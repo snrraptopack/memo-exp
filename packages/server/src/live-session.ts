@@ -12,6 +12,7 @@ import { encodeLiveFrame, encodeLiveSocketMessage, LivePatchEncoder } from './li
 import { resolveLiveHeartbeatInterval } from './live-heartbeat';
 import { fromAnotherOrigin } from './request-origin';
 import { isServerFunctionPath, MISSING_FUNCTION_HEADERS } from './missing-function';
+import { LIVE_SOCKET_PREPARE } from './websocket/upgrade';
 
 export const LIVE_SESSION_PATH = '/_aw/live';
 /** Internal header sent by a sharded Cloudflare Worker to stamp the shard index into the session token. */
@@ -50,7 +51,6 @@ interface LiveSocketCapture {
   attach?: LiveSocketAttach;
 }
 
-const LIVE_SOCKET_PREPARE = Symbol.for('auwla:live-socket-prepare');
 
 /** Whether a request is a WebSocket upgrade targeting `/_aw/live` (including below a base path). */
 export function isLiveSocketUpgrade(request: Request): boolean {

@@ -710,6 +710,7 @@ last good one.
 | --- | --- |
 | `project/project.ts` | `createProject`: build, update, and what changed |
 | `project/collect.ts` | The modules the entries reach, and where each import points |
+| `project/incremental.ts` | The project's compile cache: parsed modules by source, printed modules by a signature of what they depend on, so an edit compiles again only what it reaches, with the same output as a cold build. The build's run keeps one of its own for the server's build (`serverRun`, `pipeline.ts`) |
 | `project/host.ts` | `ProjectHost`, `fileSystemHost` (native packages included) and project paths, `../` outside the root |
 | `project/paths.ts` | `statIfPresent`, `isFile`, `isDirectory`: asking about a path that may be absent, where a path through a file (`logo.svg/index.ts`, ENOTDIR) counts as absent |
 | `project/packages/native.ts` | Native packages: resolving a public import to its source file, and `nativePackages` for a bundler's configuration |

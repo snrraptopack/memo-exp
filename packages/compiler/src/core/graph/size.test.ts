@@ -30,10 +30,21 @@ function classifyTime(count: number): number {
   return performance.now() - start;
 }
 
+/** The fastest of `runs` classifications: a collection or another test's load only adds time. */
+function fastest(count: number, runs: number): number {
+  let best = Infinity;
+  for (let run = 0; run < runs; run++) best = Math.min(best, classifyTime(count));
+  return best;
+}
+
 it('classification time grows linearly with the module', () => {
   classifyTime(200); // warm up the JIT
-  const small = Math.min(classifyTime(200), classifyTime(200));
-  const large = Math.min(classifyTime(800), classifyTime(800));
-  // Four times the code: linear is about 4x, quadratic about 16x.
-  expect(large / small).toBeLessThan(10);
+  // On 2026-12-12 this failed in the full compiler run (10.3x, then 12.2x at four times the code)
+  // and passed alone: two scans of the whole module for each statement or component
+  // (`referencesWithin`, `componentUses`) showed only at larger sizes. 1,600 components took 12.8 s,
+  // 78 times as long as 200; now 0.75 s, 4.4 times.
+  const small = fastest(200, 3);
+  const large = fastest(1600, 3);
+  // Eight times the code: linear is about 8x, quadratic about 64x.
+  expect(large / small).toBeLessThan(24);
 }, 60_000);

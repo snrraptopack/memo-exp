@@ -38,6 +38,7 @@ import {
 import {
   prepareInitialRoutedRuntime,
   RoutedPreparationRedirectError,
+  routeTableAt,
   serializeRoutedPreparationState,
 } from '@auwla/router/internal';
 import {
@@ -46,9 +47,10 @@ import {
   type DataRuntime,
 } from '@auwla/data';
 import { nextDataRuntimeSettlement, restoreServerForm } from '@auwla/data/internal';
+import type { ViewDocument } from '@auwla/runtime';
 import type { RenderOptions, RenderPayload } from './index';
 import { serverRootId, type ServerComponent } from './root-id';
-import { writeCreations, type StringRenderableNode } from './string-document';
+import { writeCreations } from './creation-numbers';
 
 /**
  * How data settlement concluded:
@@ -65,13 +67,22 @@ export interface SessionTier {
   readonly document: DocumentLike;
   /** A successful render hands its application runtime to the caller. */
   readonly callerOwnsRuntime?: boolean;
-  /** String writers preserve empty text addresses for fixed browser bindings. */
-  readonly configureInitialBindings?: () => void;
 }
 
 const DEFAULT_SETTLE_TIMEOUT = 5000;
 const SHELL: RenderSettlement = Object.freeze({ status: 'shell' });
 let sessionSequence = 0;
+
+/**
+ * Whether what renders on `document` creates nodes, which the browser numbers as it creates them
+ * (`runtime/src/adoption.ts`, `numberedDocument`). A server program creates views and records, each
+ * taking its numbers from `creations` (`runtime/src/view.ts`), so the server's own document is not
+ * numbered and its clones pay no proxy. Only a DOM the reference renderer is given (`dom.ts`),
+ * where a browser's program renders, numbers its nodes.
+ */
+function rendersNodes(document: DocumentLike): boolean {
+  return (document as Partial<ViewDocument>).cloneView === undefined;
+}
 
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Server render aborted', 'AbortError');
@@ -107,7 +118,7 @@ export class RenderSession {
     this.creations = creations;
     this.applicationRuntime = createApplicationRuntime(`ssr-${++sessionSequence}`, {
       mode: tier.mode,
-      document: creations === undefined ? tier.document : numberedDocument(tier.document, creations),
+      document: creations !== undefined && rendersNodes(tier.document) ? numberedDocument(tier.document, creations) : tier.document,
       effects: 'disabled',
       refs: 'disabled',
       ...(creations === undefined ? {} : { creations }),
@@ -118,6 +129,8 @@ export class RenderSession {
       routeHistory: createMemoryRouteHistory({
         initialEntries: [options.url ?? '/'],
       }),
+      // An application's base names its table too (`RenderOptions.basePath`).
+      ...(options.basePath === undefined ? {} : { basePath: options.basePath, resolver: routeTableAt(options.basePath) }),
     });
     // Relative targets stay relative: the request's own fetch (serve()'s
     // in-memory dispatch, or the caller's) resolves them against the request.
@@ -136,7 +149,6 @@ export class RenderSession {
       throw new Error('auwla: server HTML and browser binding contracts do not match');
     }
     this.initialDelivery = options.initialKey === undefined ? undefined : delivery;
-    if (this.initialBindings) tier.configureInitialBindings?.();
     // The session owns asynchronous update failures too. Preserve the normal
     // microtask drain, but reject this render instead of reporting a process-
     // global exception and serializing partially updated HTML.
@@ -313,10 +325,10 @@ export class RenderSession {
   }
 
   /**
-   * A node's HTML. Compiler output (it clones templates) carries each created node's number,
-   * which a browser adopts (`runtime/src/adoption.ts`); the old compiler's output does not.
+   * A node's HTML. A render that cloned a template carries each created node's number, which a
+   * browser adopts (`runtime/src/adoption.ts`).
    */
-  serialize(node: StringRenderableNode, markers = this.markers, initialBindings = this.initialBindings): string {
+  serialize(node: { toString(markers: boolean, initialTexts?: boolean): string }, markers = this.markers, initialBindings = this.initialBindings): string {
     const write = () => node.toString(markers, initialBindings);
     return this.creations?.cloned === true ? writeCreations(this.creationIds, write) : write();
   }

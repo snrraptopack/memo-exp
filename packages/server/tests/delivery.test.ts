@@ -10,7 +10,8 @@ import { waitFor } from '../../../test-support/helpers';
  * - `buffer` responds with the complete document and Server-Timing.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { createDefine, serve, type RenderReport, type ServerApplication } from '../src/index';
+import { installRouteTable } from '@auwla/router/internal';
+import { createDefine, integrateApplication, serve, type RenderReport, type ServerApplication } from '../src/index';
 import { compileFixture, type CompiledTiers } from './parity-harness';
 
 const TEMPLATE = '<!doctype html><head><title>t</title></head><body><!--ssr-outlet--></body>';
@@ -77,6 +78,22 @@ async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
 }
 
 describe('SSR delivery', () => {
+  it('reads its routes at its own base, whatever another application in the process declared', async () => {
+    // The router keeps the last base a route table declared; a built app served at `/` loaded
+    // after one served below `/app` rendered every page "outside router basePath" (2026-12-12).
+    const harness = createApp();
+    integrateApplication(harness.app, { routes: [], document: () => undefined, assets: () => undefined });
+    installRouteTable([], '/app');
+    try {
+      harness.release();
+      const response = await harness.app.fetch(new Request('https://app.test/'));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('Ada</h1>');
+    } finally {
+      installRouteTable([]);
+    }
+  });
+
   // FINALIZE N1: `resolve` mode waits for all data anyway, so it answers once the render is done,
   // and a render that fails can still answer 500.
   it('answers in resolve mode once the render is done', async () => {

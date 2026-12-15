@@ -1,5 +1,5 @@
 import { waitFor } from '../../../test-support/helpers';
-import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
 import {
   createRouteRuntime,
   createMemoryRouteHistory,
@@ -1063,6 +1063,39 @@ describe('route runtime', () => {
     expect(runtime.route.signal).not.toBe(previous);
     expect(runtime.route.signal.aborted).toBe(false);
     runtime.dispose();
+  });
+
+  it('makes a location signal and an abort reason only when needed, and aborts a read signal on disposal', () => {
+    // Since 2026-12-12 the controller is made on the first read, so a server render, which reads
+    // none, builds no abort reason when it is disposed.
+    const abort = spyOn(AbortController.prototype, 'abort');
+    // Nor an abort reason for a preparation or history retry that is not waiting.
+    const Native = globalThis.DOMException;
+    let made = 0;
+    globalThis.DOMException = class extends Native {
+      constructor(...args: ConstructorParameters<typeof DOMException>) {
+        super(...args);
+        made++;
+      }
+    } as typeof DOMException;
+    try {
+      const unread = createRouteRuntime(browserEnvironment());
+      unread.navigate('/next');
+      made = 0;
+      unread.dispose();
+      expect(abort).not.toHaveBeenCalled();
+      expect(made).toBe(0);
+      // A signal read after disposal is aborted, as before.
+      expect(unread.route.signal.aborted).toBe(true);
+
+      const read = createRouteRuntime(browserEnvironment());
+      const signal = read.route.signal;
+      read.dispose();
+      expect(signal.aborted).toBe(true);
+    } finally {
+      abort.mockRestore();
+      globalThis.DOMException = Native;
+    }
   });
 
   it('publishes an active nested match chain and merged parameters atomically', () => {

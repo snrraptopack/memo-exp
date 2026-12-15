@@ -6,7 +6,7 @@
  */
 import { createStorage, rootFactoryStore } from '@auwla/runtime/server';
 import { normalizeRoutePath, resolveRoutePath } from '@auwla/router';
-import { RoutedPreparationRedirectError } from '@auwla/router/internal';
+import { RoutedPreparationRedirectError, withinBasePath } from '@auwla/router/internal';
 import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
 import {
   createServerRouter,
@@ -155,6 +155,12 @@ export interface ApplicationHandlerOptions<
   readonly onTrace?: TraceHook;
   /** The path the application is served below (`/app`), taken off its own endpoints (`base-path.ts`). */
   readonly base?: string;
+  /**
+   * The base a built application's pages read their routes below: its `base`, or `/`. Set for an
+   * application a tool integrated (`integration.ts`); its renders keep it, whatever another
+   * application in the process declared. Omitted: the compiled route table's (`RenderOptions.basePath`).
+   */
+  readonly applicationBase?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly onError?: (
     error: unknown,
@@ -443,7 +449,10 @@ async function renderPage<
     const source = await options.resolveDocumentTemplate(context.request);
     if (source !== undefined) template = splitDocumentTemplate(source);
   }
-  if (target === undefined || template === undefined) {
+  // A page outside the application's base is none of its pages: its router would refuse the URL.
+  // Until 2026-12-12 the render threw for it (`c66a7307` gave each render the base), a 500.
+  if (target === undefined || template === undefined
+    || (options.applicationBase !== undefined && !withinBasePath(context.url.pathname, options.applicationBase))) {
     return new Response('Not Found', { status: 404 });
   }
 
@@ -468,6 +477,7 @@ async function renderPage<
     ...(policy.deadline === undefined ? {} : { deadline: policy.deadline }),
     ...(nonce === undefined ? {} : { nonce }),
     url: context.url.pathname + context.url.search,
+    ...(options.applicationBase === undefined ? {} : { basePath: options.applicationBase }),
     fetch: createServerFetch(router, context, options.fetch ?? globalThis.fetch),
     routedContext: context,
     ...(nativeForm === undefined ? {} : { nativeForm }),

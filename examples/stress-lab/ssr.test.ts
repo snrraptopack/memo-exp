@@ -62,14 +62,20 @@ const outDir = join(dirname(fileURLToPath(import.meta.url)), 'out');
 mkdirSync(outDir, { recursive: true });
 type Component = (id: string, parent: null) => Node;
 const app: Record<string, Component> = {};
+/** Each root's server build, which the server renders; the browser mounts `app`'s. */
+const server = new Map<Component, Component>();
 // One top-level mount() per application graph: compile each root separately.
 for (const root of ['Profile', 'Rows', 'Editor', 'Broken', 'Inline']) {
-  const output = join(outDir, `ssr-${root}.compiled.ts`);
-  writeFileSync(output, compileModules({
-    './main.ts': `import { mount } from '@auwla/runtime'; import { ${root} } from './app'; mount('root', ${root});`,
-    './app.tsx': source,
-  }, {})['./app.tsx']!);
-  app[root] = (await import(pathToFileURL(output).href) as Record<string, Component>)[root]!;
+  const load = async (environment: 'client' | 'server') => {
+    const output = join(outDir, `ssr-${root}.${environment}.compiled.ts`);
+    writeFileSync(output, compileModules({
+      './main.ts': `import { mount } from '@auwla/runtime'; import { ${root} } from './app'; mount('root', ${root});`,
+      './app.tsx': source,
+    }, { routedEnvironment: environment })['./app.tsx']!);
+    return (await import(pathToFileURL(output).href) as Record<string, Component>)[root]!;
+  };
+  app[root] = await load('client');
+  server.set(app[root], await load('server'));
 }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -78,7 +84,7 @@ afterEach(() => { mounted?.unmount(); mounted = undefined; document.body.innerHT
 
 /** Server-render with `serverData`, then hydrate with a controllable client network. */
 async function hydrate(component: Component, serverData: Record<string, () => Response>) {
-  const result = await render(component, { mode: 'resolve', markers: true,
+  const result = await render(server.get(component)!, { mode: 'resolve', markers: true,
     fetch: (async (input: RequestInfo | URL) => {
       const path = new URL(String(input), 'http://x').pathname;
       return serverData[path]?.() ?? json({ message: 'missing ' + path }, 404);

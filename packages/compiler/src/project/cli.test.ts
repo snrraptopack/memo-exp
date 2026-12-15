@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
@@ -19,6 +18,68 @@ afterAll(async () => {
 function write(path: string, text: string): void {
   mkdirSync(join(root, path, '..'), { recursive: true });
   writeFileSync(join(root, path), text);
+}
+
+/**
+ * Serves a built Vercel Function as Vercel's Node launcher does (`launcherType: 'Nodejs'`), in a
+ * process of `executable` (`node`, or Bun), with Vercel's request context. The Function exports a
+ * handler, or, when it takes upgrades, the server it started (`adapters/src/vercel.ts`), which
+ * requests are forwarded to. `/__kept` answers how many promises the Function gave `waitUntil`,
+ * once they settle; `/__deadline` sets the request's deadline 5.25 s ahead, so a live stream ends
+ * before it.
+ */
+const FUNCTION_RUNNER = `
+import { createServer, request as forward } from 'node:http';
+import { pathToFileURL } from 'node:url';
+const kept = [];
+let deadline;
+globalThis[Symbol.for('@vercel/request-context')] = { get: () => ({ deadline, waitUntil: (work) => { kept.push(work); } }) };
+const { default: exported } = await import(pathToFileURL(process.argv[2]).href);
+
+async function portOf(started) {
+  if (typeof started.port === 'number') return started.port;
+  if (!started.listening) await new Promise((ready) => started.once('listening', ready));
+  return started.address().port;
+}
+const target = typeof exported === 'function' ? undefined : await portOf(exported);
+function send(request, response) {
+  if (target === undefined) return exported(request, response);
+  const outgoing = forward({ host: '127.0.0.1', port: target, path: request.url, method: request.method, headers: request.headers }, (answer) => {
+    response.writeHead(answer.statusCode, answer.headers);
+    answer.pipe(response);
+  });
+  request.pipe(outgoing);
+}
+
+const server = createServer((request, response) => {
+  if (request.url === '/__kept') { Promise.all(kept).then(() => response.end(String(kept.length))); return; }
+  if (request.url === '/__deadline') { deadline = Date.now() + 5250; response.end(); return; }
+  send(request, response);
+});
+server.listen(0, '127.0.0.1', () => console.log('listening ' + server.address().port));
+`;
+
+async function startFunction(executable: string, handler: string): Promise<{ origin: string; stop(): Promise<void> }> {
+  write('function-runner.mjs', FUNCTION_RUNNER);
+  const child = Bun.spawn([executable, join(root, 'function-runner.mjs'), handler], { stdout: 'pipe', stderr: 'inherit' });
+  const reader = child.stdout.getReader();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error(`The Function exited before it listened: ${text}`);
+    text += new TextDecoder().decode(value);
+    const port = /listening (\d+)/.exec(text)?.[1];
+    if (port !== undefined) {
+      reader.releaseLock();
+      return {
+        origin: `http://127.0.0.1:${port}`,
+        async stop() {
+          child.kill();
+          await child.exited;
+        },
+      };
+    }
+  }
 }
 
 write('src/App.tsx', 'export function App() { return <p>hi</p>; }');
@@ -322,21 +383,9 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
       maxDuration: 300,
       supportsResponseStreaming: true,
     });
-    const { default: handler } = await import(pathToFileURL(join(fn, functionConfig.handler)).href);
-    const server = createServer(handler);
-    await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
-    const address = server.address();
-    if (address === null || typeof address === 'string') {
-      throw new Error('Missing test server address');
-    }
-    const origin = `http://127.0.0.1:${address.port}`;
-    const kept: Promise<unknown>[] = [];
-    const context = Symbol.for('@vercel/request-context');
-    const previous = Reflect.get(globalThis, context);
-    let deadline: number | undefined;
-    Reflect.set(globalThis, context, {
-      get: () => ({ deadline, waitUntil: (work: Promise<unknown>) => kept.push(work) }),
-    });
+    // The Function runs on its own runtime, as on Vercel: a Node bundle refuses to load in Bun.
+    const served = await startFunction(runtime === 'vercel-node' ? 'node' : process.execPath, join(fn, functionConfig.handler));
+    const origin = served.origin;
 
     await (async () => {
       const page = await fetch(`${origin}/`);
@@ -352,11 +401,11 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
       expect(await answer.json()).toBe(42);
 
       expect(await (await fetch(`${origin}/after`)).text()).toBe('queued');
-      expect(kept).toHaveLength(1);
-      await kept[0];
+      // What the Function gave `waitUntil`, once it settled.
+      expect(await (await fetch(`${origin}/__kept`)).text()).toBe('1');
       expect(await (await fetch(`${origin}/after-status`)).json()).toBe(true);
 
-      deadline = Date.now() + 5250;
+      await fetch(`${origin}/__deadline`);
       const live = await fetch(`${origin}/_fn/time/getAnswer`, {
         headers: { 'x-aw-stream': 'live' },
         signal: AbortSignal.timeout(2000),
@@ -365,15 +414,8 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
       expect(live.headers.get('content-type')).toContain('text/event-stream');
       expect(frames).toContain('"value":42');
       expect(frames).toEndWith(': aw-reconnect\n\n');
-    })().finally(() => {
-      if (previous === undefined) {
-        Reflect.deleteProperty(globalThis, context);
-      } else {
-        Reflect.set(globalThis, context, previous);
-      }
-      return new Promise<void>((closed) => server.close(() => closed()));
-    });
-  });
+    })().finally(() => served.stop());
+  }, 60_000);
 
   it('builds the server as a Cloudflare Worker that renders, serves its assets and answers in workerd', async () => {
     write('worker/index.html', '<!doctype html><html><head><title>worker</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="./src/main.ts"></script></body></html>');

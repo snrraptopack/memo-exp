@@ -1,7 +1,8 @@
 /**
  * An application mounted below a prefix (`/app`): the compiler's `base` option gives it to
  * `installRouteTable`, which mounts the runtime already made and every one activated later.
- * Its own file: a base, once declared, belongs to the process, as the table does.
+ * Its own file: a base, once declared, belongs to the process, as the table does; a runtime given
+ * a base of its own keeps it.
  */
 import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { createMemoryRouteHistory, createRouteRuntime, setActiveRouteRuntime, type RouteRuntime } from '../src/index';
@@ -87,6 +88,20 @@ describe('a base path', () => {
     // A runtime with routes of its own keeps its own base too.
     const own = activate(createRouteRuntime({ ...at('http://localhost/mine'), routes: [{ id: 'mine', pattern: '/mine' }] }));
     expect(own.route.pathname).toBe('/mine');
+  });
+
+  it('given to a runtime stays its own, whatever a table declares', () => {
+    // A server gives each request's runtime its application's base (`serve()`), so a second
+    // application in the process, below `/app`, cannot move it (2026-12-12).
+    const atRoot = activate(createRouteRuntime({ routeHistory: createMemoryRouteHistory({ initialEntries: ['/projects/one'] }), basePath: '/' }));
+    installRouteTable(TABLE, '/app');
+    expect(atRoot.route.pathname).toBe('/projects/one');
+    expect(atRoot.route.matches.map((match) => match.id)).toEqual(['project']);
+
+    const below = activate(createRouteRuntime({ routeHistory: createMemoryRouteHistory({ initialEntries: ['/shop/projects/two'] }), basePath: '/shop' }));
+    expect(below.route.pathname).toBe('/projects/two');
+    installRouteTable(TABLE);
+    expect(below.route.pathname).toBe('/projects/two');
   });
 
   it('is removed by a table installed again without one, as a hot update that drops it gives', () => {

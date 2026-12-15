@@ -23,3 +23,99 @@ describe("a component's roots", () => {
     expect(code).toMatch(/return _valueRoot\d*;/);
   });
 });
+
+/**
+ * A server program's templates are views (`emitViewNodes`, `wiki5/design.md`). Every case renders
+ * both ways in `tests/delivery/views.test.ts`; these check what the program holds.
+ */
+describe('a server view', () => {
+  const server = (source: string) => compileModules({ './App.tsx': source }, { routedEnvironment: 'server' })['./App.tsx']!;
+
+  it('writes a text into its hole, with no node and no walk to one', () => {
+    const code = server(`export function App() { let n = 1; return <p onClick={() => n++}>a {n} b</p>; }`);
+    expect(code).toContain('_MD.cloneView(');
+    expect(code).not.toContain('cloneTemplate');
+    expect(code).not.toMatch(/firstChild|nextSibling/);
+    // The text hole is written, and its anchor is never made.
+    expect(code).toMatch(/_view\.t\(\d+, /);
+    expect(code).not.toMatch(/_view\.a\(/);
+  });
+
+  it('gives an element with sites a record, and a region a record in its hole', () => {
+    const code = server(`export function App() { let on = false; return <main><button class={on ? 'on' : ''} onClick={() => on = !on}>go</button>{on && <i>on</i>}</main>; }`);
+    expect(code).toMatch(/createViewTemplate\(\[.*\], \[\d+\]\)/);
+    expect(code).toMatch(/const _button\d* = _view\.e\(\d+\);/);
+    // The conditional prints from its hole (`viewCond`); no anchor node is made.
+    expect(code).toMatch(/_MD\.viewCond\(_view, \d+, /);
+    expect(code).not.toMatch(/_view\.a\(/);
+  });
+
+  it('counts the fragment the browser program makes for a root region', () => {
+    // The browser's `createDocumentFragment` is a numbered creation; the view takes its number.
+    const code = server(`export function App() { let on = false; return <>{on && <i>on</i>}</>; }`);
+    expect(code).not.toContain('createDocumentFragment');
+    expect(code).toMatch(/createViewTemplate\(\[null\], \[\], 1\)/);
+  });
+
+  it('notes no site in a dev server build, so no text asks for a node', () => {
+    // The devtools read a browser's nodes; a dev server's build noted each site on its anchor,
+    // the one use of `a(k)` left (2026-12-12).
+    const code = compileModules({ './App.tsx': `export function App() { let n = 1; return <p onClick={() => n++}>a {n} b</p>; }` },
+      { routedEnvironment: 'server', hot: true })['./App.tsx']!;
+    expect(code).not.toContain('noteSite');
+    expect(code).not.toMatch(/_view\.a\(/);
+  });
+
+  it("prints a stateless stored value from its values, with the mount's writes", () => {
+    // `emitPrintedFill`: the checked sites skip the key; a record is written by its setter, a text
+    // as text.
+    const code = server(`export function App({ id, label, on }) {
+      const item = <li key={id} class={on ? 'on' : ''} title={label}>{label}</li>;
+      return <ul>{item}</ul>;
+    }`);
+    expect(code).toMatch(/print: \{ template: _template\d*, values: \[1, 2, 3\], fill\(/);
+    expect(code).toMatch(/_MD\.setClassAttribute\(_record\d*, _value\d+\);/);
+    expect(code).toMatch(/_MD\.setAttributeValue\(_record\d*, "title", _value\d+\);/);
+    expect(code).toMatch(/_view\d+\.t\(\d+, _MD\.textValue\(_value\d+\)\);\s+\}, cuts: \[0, 1\], write\(/);
+    // The writer (`emitPrintedWriter`): the same setters on a fresh record, the text site's raw value
+    // to the server's `text`, and one expression of the constant HTML between the cuts.
+    expect(code).toMatch(/const (_record\d+) = _element\d*\(0\);\s+_MD\.setClassAttribute\(\1, _value\d+\);/);
+    expect(code).toMatch(/const (_value\d+) = _values\d+\[3\];\s+return (_statics\d*)\[0\] \+ _record\d+\.openTag\(_markers\d*\) \+ \2\[1\] \+ _text\d*\(\1\) \+ \2\[2\];/);
+    // The browser's build has no such field.
+    expect(compile(`export function App({ label }) { const item = <li>{label}</li>; return <ul>{item}</ul>; }`)).not.toContain('print:');
+  });
+
+  it('prints through the view a row whose HTML the writer cannot give', () => {
+    // Several roots, an element written with its own rules, a property that can set children: a
+    // fill, and no writer.
+    for (const item of [
+      '<><b>{label}</b><i /></>',
+      '<li><select value={label}><option>a</option></select></li>',
+      '<li innerHTML={label} />',
+      '<li><input value={label} /></li>',
+    ]) {
+      const code = server(`export function App({ label }) { const item = ${item}; return <ul>{item}</ul>; }`);
+      expect(code).toContain('print: {');
+      expect(code).not.toContain(', cuts: ');
+    }
+  });
+
+  it('mounts a stored value that needs more than its values: a listener, a ref', () => {
+    for (const item of [
+      '<li onClick={() => label}>{label}</li>',
+      '<li ref={(node) => node}>{label}</li>',
+    ]) {
+      const code = server(`export function App({ label }) { const item = ${item}; return <ul>{item}</ul>; }`);
+      expect(code).toContain('_renderProgram');
+      expect(code).not.toContain('print:');
+    }
+  });
+
+  it('returns an empty view for a component that renders nothing', () => {
+    // The browser returns an empty fragment, one numbered creation; the view takes its number and
+    // prints nothing, so the server makes no string node for it.
+    const code = server(`export function Nothing() { return <></>; }`);
+    expect(code).toContain('return _MD.emptyView();');
+    expect(code).not.toContain('createDocumentFragment');
+  });
+});
