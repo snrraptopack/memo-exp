@@ -232,7 +232,7 @@ export class RowComponents {
       ? memberPropAccesses(this.plan, param, propNames)
       : null;
     const positional = canPositional && (!is.Identifier(param) || memberAccesses !== null);
-    const invalidates = component.mutations.length > 0;
+    const invalidates = component.mutations.some((mutation) => mutation.targets.length > 0);
     const routed = [...untracked].filter(([node]) => node.start >= fn.start && node.end <= fn.end);
     const scalars = [...scalarText].map((node) => node.start).join(',');
     const signature = `${routed.map(([node]) => node.start).join(',')}|${positional ? 'p' : 'o'}|${JSON.stringify(propNames)}|${scalars}`;
@@ -321,6 +321,7 @@ export class RowComponents {
     });
     const context: SitesContext = {
       names, runtime, batch, entity, id, document, namespace, localListeners, owner,
+      rowComponents: this,
       versions: new Map(), replacements: handlers.replacements, ref: () => '', rows: true,
     };
     const sites = withScalarText(component.sites, scalarText);

@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
-import { createRowList, type RowEntry } from '../src/row-list';
+import { createRowList, uneditedItems, type RowEntry } from '../src/row-list';
 import { reconcileList } from './reference-list';
 import { createComputation, publishVersions, trackRead } from '../src/computation';
 
@@ -1088,4 +1088,61 @@ it('fast-paths single-route refresh in DOM order including no-op flips, misses, 
   // First row triggered a full map (updating 1, 2, 3) and exited before the stale second refresh call.
   expect(order).toEqual([1, 1, 2, 3]);
   expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', 'on']);
+});
+
+it('updates edited closed-list items in place and falls back cleanly when keys change', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const editedAt = new WeakMap<object, number>();
+  let edits = 0;
+  let seen = 0;
+  const updated: number[] = [];
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    const show = (row: Item) => { node.textContent = row.label; };
+    show(item as Item);
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const row = next as Item;
+        updated.push(row.key as number);
+        show(row);
+      },
+    };
+  }, null);
+  const rows = [
+    { key: 1, label: 'a' },
+    { key: 2, label: 'b' },
+    { key: 3, label: 'c' },
+    { key: 4, label: 'd' },
+  ];
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  const nodes = [...parent.querySelectorAll('li')];
+
+  // No-op pass updates zero rows and retains all DOM nodes.
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  expect(updated).toEqual([]);
+
+  // In-place partial edit updates only the edited rows (keys 2 and 4).
+  rows[1]!.label = 'B';
+  editedAt.set(rows[1]!, ++edits);
+  rows[3]!.label = 'D';
+  editedAt.set(rows[3]!, ++edits);
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  expect(updated).toEqual([2, 4]);
+  expect([...parent.querySelectorAll('li')]).toEqual(nodes);
+  expect(nodes.map((n) => n.textContent)).toEqual(['a', 'B', 'c', 'D']);
+
+  // Editing an item's key falls back from in-place update and remounts that row.
+  updated.length = 0;
+  rows[0]!.key = 99;
+  rows[0]!.label = 'A99';
+  editedAt.set(rows[0]!, ++edits);
+  list.map(rows, uneditedItems(editedAt, seen, seen = edits));
+  const after = [...parent.querySelectorAll('li')];
+  expect(after[0]).not.toBe(nodes[0]);
+  expect(after.slice(1)).toEqual(nodes.slice(1));
+  expect(after.map((n) => n.textContent)).toEqual(['A99', 'B', 'c', 'D']);
 });

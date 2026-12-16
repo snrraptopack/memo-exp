@@ -14,7 +14,7 @@
  */
 import type { DocumentLike, FlatRenderList, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import { classValue, type Creations } from '@auwla/runtime/server';
-import { getActiveEnvironment, ViewCond, ViewFused, ViewRegion, ViewRows } from '@auwla/runtime';
+import { getActiveEnvironment, ViewCond, ViewFused, ViewLeaf, ViewRegion, ViewRows } from '@auwla/runtime';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
@@ -970,6 +970,10 @@ export class ViewNode implements ServerNode, ServerView {
         for (const row of content.list.committed()) into.push(row.entry.node as unknown as StreamNode);
         continue;
       }
+      if (content instanceof ViewLeaf) {
+        into.push(content.node as unknown as StreamNode);
+        continue;
+      }
       if (content instanceof ViewCond) {
         for (const node of content.nodes ?? []) into.push(node as unknown as StreamNode);
       }
@@ -1063,6 +1067,10 @@ export class ViewNode implements ServerNode, ServerView {
 
   private text(segment: TextOp, markers: boolean, initial: boolean, id: string | undefined): string {
     const content = this.v[segment.k];
+    if (content instanceof ViewLeaf) {
+      // A static leaf component replaced its placeholder in place (`_text.replaceWith(_leaf.node)`).
+      return (content.node as unknown as ServerNode).toString(markers, initial);
+    }
     let before = '';
     let value: string;
     let after = '';
@@ -1178,6 +1186,7 @@ export class ViewNode implements ServerNode, ServerView {
         if (content instanceof ViewRegion) text += regionText(content);
         else if (content instanceof ViewFused) for (const region of content.regions) text += regionText(region);
         else if (content instanceof ViewRows) for (const row of content.list.committed()) text += row.entry.node.textContent ?? '';
+        else if (content instanceof ViewLeaf) text += (content.node as unknown as { textContent?: string }).textContent ?? '';
         else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';
         else if (segment.op === TEXT) text += (content ?? '') as string;
       } else if (segment.op === OPEN) {

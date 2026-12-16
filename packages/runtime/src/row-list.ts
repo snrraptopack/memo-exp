@@ -17,7 +17,7 @@
  * follow the longest increasing subsequence, and a list that is the whole of
  * its parent clears in one call.
  */
-import { createComputation, publishVersions, runningReadsChanged, trackRead } from './computation';
+import { createComputation, publishVersion, runningReadsChanged, trackRead } from './computation';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import { readListLength } from './list-values';
 import { iteratedItems } from './list-map';
@@ -25,6 +25,7 @@ import { identityOf, ListPass, type Identity, type ListRow } from './list-index'
 import { placeRows } from './list-order';
 import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
 import type { RenderOwner } from './render-value';
+import { writeEpoch } from './write-epoch';
 
 export interface RowEntry {
   /** The row's only root, an element. */
@@ -50,10 +51,21 @@ interface Row extends ListRow {
 }
 
 /**
- * Which items a closed list's edits left alone since its last pass: `true` for all of them, or
- * whether one item was left alone (`uneditedItems`). A row keeping such an item has nothing new.
+ * Lightweight descriptor returned by `uneditedItems` so `reconcile` can skip WeakMap
+ * lookups entirely when no item was edited and avoid checking unknown-edit sentinels per row.
  */
-export type Unedited = boolean | ((item: unknown) => boolean);
+export interface UneditedRecord {
+  readonly editedAt: WeakMap<object, number>;
+  readonly before: number;
+  readonly changed: boolean;
+}
+
+/**
+ * Which items a closed list's edits left alone since its last pass: `true` for all of them,
+ * an `UneditedRecord` (`uneditedItems`), or a custom predicate. A row keeping such an item
+ * has nothing new.
+ */
+export type Unedited = boolean | ((item: unknown) => boolean) | UneditedRecord;
 
 /**
  * For rows that also read state outside their list: `unedited` when nothing the site read has
@@ -72,11 +84,7 @@ export function whenQuiet(unedited: Unedited): Unedited {
  */
 export function uneditedItems(editedAt: WeakMap<object, number>, before: number, now: number): Unedited {
   if (before !== now && (editedAt.get(editedAt) ?? 0) > before) return false;
-  // Asked as each row is reached, not once before the pass, also when nothing was edited before
-  // it: a row made earlier in this pass can edit a later row's item (a custom element's
-  // constructor), and the reference, rendering rows in order, shows that edit in the later row.
-  return (item) => item === null || typeof item !== 'object'
-    || ((editedAt.get(item) ?? 0) <= before && (editedAt.get(editedAt) ?? 0) <= before);
+  return { editedAt, before, changed: before !== now };
 }
 
 export interface RowList {
@@ -366,15 +374,112 @@ export function createRowList(
     // A row keeping an item no edit touched has nothing new to show. After an edit of some items
     // (`rows[i].label = x`), only their rows are evaluated.
     const trusted = current && unedited !== false;
-    const kept = (item: unknown): boolean => trusted && (unedited === true || (unedited as (item: unknown) => boolean)(item));
+    const record = typeof unedited === 'object' && unedited !== null ? unedited : null;
+    const predicate = typeof unedited === 'function' ? unedited : null;
+    const startEpoch = writeEpoch();
+    const kept = (item: unknown): boolean => {
+      if (!trusted) return false;
+      if (unedited === true) return true;
+      if (record !== null) {
+        if (item === null || typeof item !== 'object') return true;
+        // When nothing was edited before this pass and no write has occurred mid-pass,
+        // every item is clean without touching the WeakMap.
+        const midPass = writeEpoch() !== startEpoch;
+        if (!record.changed && !midPass) return true;
+        if (midPass && (record.editedAt.get(record.editedAt) ?? 0) > record.before) return false;
+        return (record.editedAt.get(item) ?? 0) <= record.before;
+      }
+      return predicate!(item);
+    };
     settled = false;
     invalidated = false;
     const previous = rows;
+    const stamp = ++pass;
+    const length = readListLength(array);
+    if (pass !== stamp || disposed) return;
+
+    // In-place fast path: when every existing row keeps its exact item at the same index
+    // (in-place item edits like partial updates / todo toggles, or a no-op copy), update only
+    // the edited rows in place without allocating ListPass/next/replaced or running placeRows.
+    if (trusted && !holes && previous.length > 0 && length === previous.length) {
+      let inPlace = true;
+      let dirty: number[] | null = null;
+      for (let index = 0; index < length; index++) {
+        if (!dense) {
+          const present = index in array;
+          if (pass !== stamp || disposed) return;
+          if (!present) {
+            inPlace = false;
+            break;
+          }
+        }
+        const item = array[index];
+        if (pass !== stamp || disposed) return;
+        const row = previous[index]!;
+        if (!Object.is(row.item, item) || !canReuseKey(row, index, indexed)) {
+          inPlace = false;
+          break;
+        }
+        if (!kept(item)) {
+          if (pass !== stamp || disposed) return;
+          if (row.duplicate) {
+            inPlace = false;
+            break;
+          }
+          (dirty ??= []).push(index);
+        } else if (pass !== stamp || disposed) {
+          return;
+        }
+      }
+      if (inPlace) {
+        if (dirty === null) {
+          settled = true;
+          return;
+        }
+        if (key !== null) {
+          for (let d = 0; d < dirty.length; d++) {
+            const index = dirty[d]!;
+            const row = previous[index]!;
+            const rowKey = key(row.item, index);
+            if (pass !== stamp || disposed) return;
+            if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
+              || (routes !== null && !stableKey(row.item, rowKey))) {
+              inPlace = false;
+              break;
+            }
+          }
+        }
+        if (inPlace) {
+          for (let d = 0; d < dirty.length; d++) {
+            const index = dirty[d]!;
+            const row = previous[index]!;
+            const epoch = writeEpoch();
+            row.entry.update(row.item, index);
+            if (pass !== stamp || disposed) return;
+            if (writeEpoch() !== epoch) {
+              // Rare: a row update wrote state (e.g. a custom element editing later items).
+              // Evaluate any remaining rows whose items are no longer clean in DOM order.
+              for (let rest = index + 1; rest < length; rest++) {
+                const nextRow = previous[rest]!;
+                if (!kept(nextRow.item)) {
+                  if (pass !== stamp || disposed) return;
+                  nextRow.entry.update(nextRow.item, rest);
+                  if (pass !== stamp || disposed) return;
+                }
+              }
+              break;
+            }
+          }
+          settled = true;
+          return;
+        }
+      }
+    }
+
     const next: Row[] = [];
     // Applied on commit: a pass that throws leaves the committed rows as they were.
     // A row's index is its position in `next` unless the array has holes.
     let indexes: number[] | null = null;
-    const stamp = ++pass;
     const matches = new ListPass(previous, stamp, identities, greatest, identityBase);
     const created = matches.created;
     /** Matched rows whose key value changed, with the rows that replace them. */
@@ -385,8 +490,6 @@ export function createRowList(
     // The nested pass recovers this one's new rows and reconciles from the
     // committed rows; this pass then stops without committing anything.
     const superseded = (): boolean => pending !== created || disposed;
-    const length = readListLength(array);
-    if (superseded()) return;
     for (let index = 0; index < length; index++) {
       if (!dense) {
         const present = index in array;
@@ -655,7 +758,7 @@ export function createRowList(
       if (disposed) return;
       invalidated = true;
       version++;
-      publishVersions([versionKey]);
+      publishVersion(versionKey);
     },
     committed() {
       return rows;

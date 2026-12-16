@@ -210,6 +210,128 @@ export function emitSites(
       dispose.push(statement('$$cleanup();', { cleanup }));
       continue;
     }
+    if (
+      site.kind === 'text'
+      && site.leaf !== undefined
+      && context.rowComponents !== undefined
+      && context.values === undefined
+      && context.source === undefined
+    ) {
+      const leaf = site.leaf;
+      const factory = context.rowComponents.factory(
+        { kind: 'component', component: leaf.component, localListeners: leaf.localListeners, props: leaf.props },
+        new Map(),
+      );
+      let leafOwner: string;
+      if (leaf.inSvg) {
+        const ns = names.fresh('_leafNamespace');
+        const inherited = context.namespace ?? buildExpression('void 0');
+        mount.push(hole === null
+          ? statement('const $$ns = $$runtime.renderNamespace($$node.parentNode, $$inherited);', {
+            ns, runtime, node, inherited,
+          })
+          : statement('const $$ns = $$view.n($$k, $$inherited);', {
+            ns, view: hole.view, k: numberLiteral(hole.k), inherited,
+          }));
+        leafOwner = names.fresh('_leafOwner');
+        mount.push(statement('const $$owner = $$value;', {
+          owner: leafOwner,
+          value: renderOwner({ ...context, namespace: ns }),
+        }));
+      } else {
+        leafOwner = slotOwner();
+      }
+      const bindings = plan.siteInputs.get(site.expression) ?? [];
+      const inputs = new Set<string>();
+      for (const binding of bindings) {
+        const version = versions.get(binding);
+        if (version !== undefined) inputs.add(version);
+      }
+      const opaque = !names.server && !replays && batch !== null && bindings.some((binding) => holdsForeignValue(binding.binding));
+      if (opaque && shownWatch === null) {
+        shownWatch = names.fresh('_unwatchShown');
+        mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
+        dispose.push(statement('$$watch();', { watch: shownWatch }));
+      }
+      const needsCollector = batch !== null && (plan.dynamicSites.has(site.expression) || leaf.needsCollector);
+      const computation = needsCollector ? names.fresh('_siteComputation') : null;
+      if (computation !== null) {
+        mount.push(statement('const $$computation = $$runtime.createSiteComputation($$batch, $$entity);', {
+          computation, runtime, batch: batch!, entity,
+        }));
+        mount.push(statement('$$computation.begin();', { computation }));
+        dispose.push(statement('$$computation.dispose();', { computation }));
+      }
+      const leafVar = names.fresh('_leaf');
+      const propValues = () => leaf.props.map(({ value: propValue }) => copy(propValue, replacements));
+      const propsObject = () => b.ObjectExpression({
+        properties: leaf.props.map(({ name, value: propValue }) => b.Property({
+          key: stringLiteral(name),
+          value: copy(propValue, replacements),
+          kind: 'init',
+          method: false,
+          shorthand: false,
+          computed: false,
+        }) as Extract<Expression, { type: 'ObjectExpression' }>['properties'][number]),
+      });
+      const mountCall = factory.positional
+        ? b.CallExpression({
+          callee: buildExpression(factory.name),
+          arguments: [buildExpression(leafOwner), ...propValues()],
+          optional: false,
+        })
+        : b.CallExpression({
+          callee: buildExpression(factory.name),
+          arguments: [propsObject(), buildExpression(leafOwner)],
+          optional: false,
+        });
+      mount.push(statement('const $$leaf = $$call;', { leaf: leafVar, call: mountCall }));
+      if (computation !== null) {
+        mount.push(statement('$$computation.end();', { computation }));
+      }
+      if (hole === null) {
+        mount.push(statement('$$node.replaceWith($$leaf.node);', { node, leaf: leafVar }));
+      } else {
+        mount.push(statement('$$runtime.viewLeaf($$view, $$k, $$leaf.node);', {
+          runtime, view: hole.view, k: numberLiteral(hole.k), leaf: leafVar,
+        }));
+      }
+      if (factory.disposes) {
+        dispose.push(statement('$$leaf.dispose();', { leaf: leafVar }));
+      }
+      const updates = inputs.size > 0 || computation !== null || replays || opaque;
+      if (updates) {
+        const snapshots = [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }));
+        for (const { version, seen } of snapshots) {
+          mount.push(statement('let $$seen = $$version;', { seen, version }));
+        }
+        let updateCall: Statement;
+        if (factory.positional) {
+          updateCall = statement('$$leaf.update();', { leaf: leafVar });
+          if (is.ExpressionStatement(updateCall) && is.CallExpression(updateCall.expression)) {
+            updateCall.expression.arguments = propValues();
+          }
+        } else {
+          updateCall = statement('$$leaf.update($$props);', { leaf: leafVar, props: propsObject() });
+        }
+        const body: Statement[] = [updateCall];
+        if (computation !== null) {
+          body.unshift(statement('$$computation.begin();', { computation }));
+          body.push(statement('$$computation.end();', { computation }));
+        }
+        const tail = snapshots.map(({ version, seen }) => statement('$$seen = $$version;', { seen, version }));
+        body.push(...tail);
+        if (replays || opaque) {
+          update.push(...body);
+        } else {
+          const conditions = snapshots.map(({ version, seen }) => `${version} !== ${seen}`);
+          if (computation !== null) conditions.push(`${computation}.changed()`);
+          update.push(guardedStatements(buildExpression(conditions.join(' || ')), body));
+        }
+      }
+      group = null;
+      continue;
+    }
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined

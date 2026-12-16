@@ -1,5 +1,5 @@
 /** Shared version notifications retain native module/factory values. */
-import { publishVersions } from './computation';
+import { publishVersion, publishVersions } from './computation';
 import { checkSharedMutationRoots, registerSharedMutationRoots } from './mutation';
 import { writeEpoch } from './write-epoch';
 
@@ -27,7 +27,11 @@ export function createSharedWrites(keys: readonly object[], recomputed: readonly
       refreshed = writeEpoch();
     },
     mark(written?: object) {
-      checkSharedMutationRoots(watched);
+      if (watched.length > 0) checkSharedMutationRoots(watched);
+      if (written !== undefined && recomputed.length === 0) {
+        publishVersion(written, written);
+        return;
+      }
       publishVersions(written === undefined ? keys : [written, ...recomputed], written);
     },
     /** Lazy derivations can replace their value after the input write published. */

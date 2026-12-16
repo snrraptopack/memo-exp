@@ -29,7 +29,7 @@ import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
 import type { BindingNode } from '../core/graph';
 import { qualifies } from './keyed-comparisons';
-import type { ComponentPlan, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site } from '../core/plan/model';
+import type { ComponentPlan, LeafComponentCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
 import { alwaysPrimitive } from '../core/plan/template';
@@ -385,12 +385,92 @@ function shownOnlyAsRows(module: Module, fn: FunctionNode, rowElements: Readonly
   });
 }
 
-function rowSites(sites: readonly Site[], plan: (site: Site) => RowListPlan | null, found: Set<Node>): readonly Site[] {
+function siteParentInSvg(template: Template, nodeIndex: number): boolean {
+  for (const node of template.nodes) {
+    if (node.kind === 'element' && node.children.includes(nodeIndex)) {
+      return node.namespace === 'svg' && node.tag !== 'foreignObject';
+    }
+  }
+  return false;
+}
+
+/** Whether a leaf component (or any static leaf it calls) reads dynamic/external state. */
+function leafReadsDynamic(fn: FunctionNode, general: ModulePlan, visited = new Set<FunctionNode>()): boolean {
+  if (visited.has(fn)) return false;
+  visited.add(fn);
+  const plan = general.components.get(fn);
+  if (plan === undefined) return false;
+  if (plan.dynamicSites.size > 0) return true;
+  for (const site of plan.sites) {
+    if (site.kind !== 'text' || !is.JSXElement(site.expression) || !isComponentCall(site.expression)) continue;
+    const tag = site.expression.openingElement.name;
+    if (!is.JSXIdentifier(tag)) return true;
+    const child = leafComponent(tag, general, new Set());
+    if (child === null || leafReadsDynamic(child, general, visited)) return true;
+  }
+  return false;
+}
+
+/**
+ * A static unkeyed child call to a local leaf component (`<TableCell text={'#' + data.id} />`):
+ * mounts directly through the leaf's compiled row factory instead of a ValueSlot and full entity.
+ */
+function staticLeafCall(
+  site: Site,
+  template: Template,
+  ownerFn: Node,
+  general: ModulePlan,
+): LeafComponentCall | null {
+  if (general.sourceFlow !== undefined) return null;
+  if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined
+    || site.parts !== undefined || site.routeRegion === true) {
+    return null;
+  }
+  if (template.roots.includes(site.node)) return null;
+  const element = site.expression;
+  if (!is.JSXElement(element) || !isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) {
+    return null;
+  }
+  if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
+  const props: { name: string; value: Expression }[] = [];
+  const seenNames = new Set<string>();
+  for (const attribute of element.openingElement.attributes) {
+    if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name)) return null;
+    const name = attribute.name.name;
+    if (name === 'key' || name === 'suspend' || name === 'children' || name === '__proto__' || seenNames.has(name)) {
+      return null;
+    }
+    seenNames.add(name);
+    props.push({ name, value: attributeValue(attribute.value) });
+  }
+  const localListeners = new Set<Node>();
+  const fn = leafComponent(element.openingElement.name, general, localListeners);
+  if (fn === null || fn === ownerFn) return null;
+  const leafPlan = general.components.get(fn)!;
+  if (leafPlan.mutations.some((mutation) => mutation.targets.length > 0)) return null;
+  if (leafPlan.sites.some((entry) => entry.kind === 'property' && entry.name === 'leave')) return null;
+  return {
+    component: fn,
+    localListeners,
+    props,
+    inSvg: siteParentInSvg(template, site.node),
+    needsCollector: leafReadsDynamic(fn, general),
+  };
+}
+
+function rowSites(
+  sites: readonly Site[],
+  template: Template,
+  plan: (site: Site) => RowListPlan | null,
+  planLeaf: (site: Site, template: Template) => LeafComponentCall | null,
+  found: Set<Node>,
+): readonly Site[] {
   let changed = false;
   const next = sites.map((site): Site => {
     if (site.kind === 'conditional') {
       const branches = site.branches.map((branch) => {
-        const nested = rowSites(branch.sites, plan, found);
+        if (branch.template === null) return branch;
+        const nested = rowSites(branch.sites, branch.template, plan, planLeaf, found);
         return nested === branch.sites ? branch : { ...branch, sites: nested };
       });
       if (branches.every((branch, index) => branch === site.branches[index])) return site;
@@ -398,10 +478,17 @@ function rowSites(sites: readonly Site[], plan: (site: Site) => RowListPlan | nu
       return { ...site, branches };
     }
     const rows = plan(site);
-    if (rows === null || site.kind !== 'text') return site;
-    changed = true;
-    found.add(rows.call);
-    return { ...site, listStrategy: 'rows', rows };
+    if (rows !== null && site.kind === 'text') {
+      changed = true;
+      found.add(rows.call);
+      return { ...site, listStrategy: 'rows', rows };
+    }
+    const leaf = planLeaf(site, template);
+    if (leaf !== null && site.kind === 'text') {
+      changed = true;
+      return { ...site, leaf };
+    }
+    return site;
   });
   return changed ? next : sites;
 }
@@ -441,11 +528,14 @@ export const rowLists: Optimization = {
     const routed = new Map<Node, BindingNode>();
     const leaves = new Set<FunctionNode>();
     const rowElements = new Set<Node>();
+    let leafCallsFound = 0;
     // Only a component's own sites: the row is declared where its callback is
     // evaluated, in the component's scope. Rows inside stored JSX stay general.
     const components = new Map(general.components);
     for (const [fn, component] of general.components) {
       const inputs = new Map(component.siteInputs);
+      const dynamicSites = new Set(component.dynamicSites);
+      let dynamicChanged = false;
       const plan = (site: Site) => {
         const rows = rowList(site, general, values, calls);
         if (rows === null) return null;
@@ -459,10 +549,29 @@ export const rowLists: Optimization = {
         }
         return withRoutes(rows, site, general, component, inputs, routed);
       };
-      const sites = rowSites(component.sites, plan, found);
-      if (sites !== component.sites) components.set(fn, { ...component, sites, siteInputs: inputs });
+      const planLeaf = (site: Site, template: Template) => {
+        const leaf = staticLeafCall(site, template, fn, general);
+        if (leaf === null) return null;
+        leafCallsFound++;
+        leaves.add(leaf.component);
+        rowElements.add(site.expression);
+        if (leaf.needsCollector && !dynamicSites.has(site.expression)) {
+          dynamicSites.add(site.expression);
+          dynamicChanged = true;
+        }
+        return leaf;
+      };
+      const sites = rowSites(component.sites, component.template, plan, planLeaf, found);
+      if (sites !== component.sites) {
+        components.set(fn, {
+          ...component,
+          sites,
+          siteInputs: inputs,
+          ...(dynamicChanged ? { dynamicSites } : {}),
+        });
+      }
     }
-    if (found.size === 0) return null;
+    if (found.size === 0 && leafCallsFound === 0) return null;
 
     // The row list replaced these callbacks: nothing evaluates their JSX as a
     // stored value any more, so its render program must not be emitted.

@@ -322,6 +322,16 @@ export class ViewRows {
   constructor(readonly list: PrintedRowList) {}
 }
 
+/** A static leaf component's view in its hole: replaces the placeholder with no trailing empty text. */
+export class ViewLeaf {
+  constructor(readonly node: ServerView) {}
+}
+
+/** Place a compiled leaf component's server view directly into hole `k`, matching `_text.replaceWith(_leaf.node)`. */
+export function viewLeaf(view: ServerView, k: number, node: unknown): void {
+  view.v[k] = new ViewLeaf(node as ServerView);
+}
+
 /**
  * The server's `createRowList` for the text site at hole `k`: the same list with no anchor
  * (`createPrintedRowList`), numbered under the number it takes now, as the browser's list takes one

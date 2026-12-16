@@ -50,6 +50,7 @@ interface ComputationStore {
   current: Frame | null;
   spareSite?: Computation | undefined;
   notifying: Set<Computation> | null;
+  singleNotifying: Computation | null;
   queuedRecovery: boolean;
 }
 
@@ -57,6 +58,7 @@ function store(): ComputationStore {
   return getExtensionStore('aw:computation', () => ({
     current: null,
     notifying: null,
+    singleNotifying: null,
     queuedRecovery: false,
   }));
 }
@@ -99,6 +101,7 @@ function scheduleRecovery(state: ComputationStore): void {
   globalThis.queueMicrotask(() => {
     state.queuedRecovery = false;
     state.notifying = null;
+    state.singleNotifying = null;
   });
 }
 
@@ -135,31 +138,79 @@ function noteOwnEdit(written: object): void {
   (current.edited ??= new Set()).add(written);
 }
 
+/**
+ * Single-key publish fast path: avoids allocating `Set`s and key arrays for the
+ * common case of one shared binding with 0 or 1 subscriber and no keyed index.
+ */
+export function publishVersion(key: object, written?: object): void {
+  advanceWriteEpoch();
+  if (written !== undefined) noteOwnEdit(written);
+  const subs = subscribers.get(key);
+  const keyed = keyedIndexes.get(key);
+  if ((subs === undefined || subs.size === 0) && keyed === undefined) return;
+  const state = store();
+  const outer = state.notifying === null && state.singleNotifying === null;
+  if (outer) {
+    scheduleRecovery(state);
+  }
+  if (keyed === undefined && subs !== undefined && subs.size === 1) {
+    const computation = subs.values().next().value!;
+    if (state.singleNotifying === computation || state.notifying?.has(computation) === true) {
+      return;
+    }
+    if (outer) {
+      state.singleNotifying = computation;
+      computation.notify!();
+      state.singleNotifying = null;
+      state.notifying = null;
+    } else {
+      const notified = state.notifying ?? (state.notifying = new Set([state.singleNotifying!]));
+      notified.add(computation);
+      computation.notify!();
+    }
+    return;
+  }
+  publishVersionsInternal([key], state, outer);
+}
+
 export function publishVersions(keys: readonly object[], written?: object): void {
+  if (keys.length === 1) {
+    publishVersion(keys[0]!, written);
+    return;
+  }
   advanceWriteEpoch();
   if (written !== undefined) noteOwnEdit(written);
   const state = store();
-
-  // A shared memo can publish another version while its subscriber runs. Keep
-  // one notification set for the whole wave so cycles cannot notify forever.
-  const outer = state.notifying === null;
-  const notified = state.notifying ?? new Set<Computation>();
-  state.notifying = notified;
+  const outer = state.notifying === null && state.singleNotifying === null;
   if (outer) {
     // A throwing subscriber skips the synchronous reset below. Recover once
     // per application task, without capturing this wave's subscriber set.
     scheduleRecovery(state);
   }
+  publishVersionsInternal(keys, state, outer);
+}
+
+function publishVersionsInternal(keys: readonly object[], state: ComputationStore, outer: boolean): void {
+  // A shared memo can publish another version while its subscriber runs. Keep
+  // one notification set for the whole wave so cycles cannot notify forever.
+  const notified = state.notifying ?? (state.singleNotifying !== null ? new Set([state.singleNotifying]) : new Set<Computation>());
+  state.notifying = notified;
 
   const notifications = new Set<Computation>();
   for (const key of keys) {
-    for (const computation of subscribers.get(key) ?? []) {
-      notifications.add(computation);
+    const subs = subscribers.get(key);
+    if (subs !== undefined) {
+      for (const computation of subs) {
+        notifications.add(computation);
+      }
     }
     const keyed = keyedIndexes.get(key);
     if (keyed !== undefined) {
       for (const computation of keyed.matched) notifications.add(computation);
-      for (const computation of keyed.byValue.get(keyed.value()) ?? []) notifications.add(computation);
+      const matchedByValue = keyed.byValue.get(keyed.value());
+      if (matchedByValue !== undefined) {
+        for (const computation of matchedByValue) notifications.add(computation);
+      }
     }
   }
   for (const computation of notifications) {
@@ -172,6 +223,7 @@ export function publishVersions(keys: readonly object[], written?: object): void
   }
   if (outer) {
     state.notifying = null;
+    state.singleNotifying = null;
   }
 }
 

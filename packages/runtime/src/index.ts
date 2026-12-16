@@ -70,8 +70,8 @@ export type { EffectCallback } from './effect';
 export { cloneTemplate, createTemplateCache } from './markup';
 export type { TemplateNode } from './markup';
 export {
-  cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
-  ViewFused, ViewRows,
+  cloneView, createViewTemplate, emptyView, viewCond, viewFuse, viewLeaf, viewRegion, viewRouteSlot, viewRowList, viewSlot, viewValueBranch,
+  ViewFused, ViewLeaf, ViewRows,
 } from './view';
 export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
 export { ViewCond } from './view-cond';

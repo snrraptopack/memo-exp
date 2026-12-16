@@ -94,6 +94,23 @@ export interface TextSite extends SiteBase {
    * (`routeSlot`) instead of a computation, a slot and an update block per route.
    */
   readonly routeRegion?: boolean;
+  /**
+   * Optional (`optimize/row-lists.ts`): a static unkeyed call to a local leaf
+   * component (`<TableCell text={'#' + data.id} />`) mounted directly via its
+   * compiled row factory instead of a ValueSlot and full component entity.
+   */
+  readonly leaf?: LeafComponentCall;
+}
+
+/** A static unkeyed child call to a local leaf component (`optimize/row-lists.ts`). */
+export interface LeafComponentCall {
+  readonly component: FunctionNode;
+  readonly localListeners: ReadonlySet<Node>;
+  readonly props: readonly { readonly name: string; readonly value: Expression }[];
+  /** True when the leaf's template sits under an `<svg>` element in its caller. */
+  readonly inSvg: boolean;
+  /** True when the leaf reads external/dynamic state that the caller's site computation must capture. */
+  readonly needsCollector: boolean;
 }
 
 /**

@@ -77,7 +77,11 @@ export function setListener(
  * delegation, so phase, order, `currentTarget` and detached dispatch stay native).
  * It removes only the per-row wrapper closure.
  */
-export function setRowListener(node: Node, event: string, handler: Function, batch: WriteBatch): void {
+export function setRowListener(node: Node, event: string, handler: Function, batch: WriteBatch | null): void {
+  if (batch === null) {
+    node.addEventListener(event, batchlessListener(handler as EventListener));
+    return;
+  }
   const shared = (batch.rowListeners ??= {})[event] ??= sharedListener(batch, event);
   (node as unknown as Record<string, Function>)[shared.key] = handler;
   node.addEventListener(event, shared.listener);

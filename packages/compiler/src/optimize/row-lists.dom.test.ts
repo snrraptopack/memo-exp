@@ -732,7 +732,9 @@ it('emits a component only if something other than its rows can use it', () => {
   expect(emitted(item, 'export default Item;')).toBe(true);
   expect(emitted(item, 'globalThis.keep = Item;')).toBe(true);
   expect(emitted(item, 'console.log(Item.name);')).toBe(true);
-  expect(emitted(item, '', '<Item row={{ id: 0 }} />')).toBe(true);
+  // A static unkeyed child leaf call compiles through `_Item_row` too; keyed or stored calls keep `function Item`.
+  expect(emitted(item, '', '<Item row={{ id: 0 }} />')).toBe(false);
+  expect(emitted(item, '', '<Item key={0} row={{ id: 0 }} />')).toBe(true);
   expect(emitted(item, 'const stored = <Item row={{ id: 0 }} />;')).toBe(true);
   expect(emitted(item, 'eval("Item");')).toBe(true);
   // A list that keeps the general path uses the component itself.
@@ -1188,4 +1190,74 @@ it('uses direct className assignment for proven trimmed HTML strings and preserv
   expect(withref.className).toBe('');
   expect(nullable.getAttribute('class')).toBeNull();
   expect(g.getAttribute('class')).toBe('');
+});
+
+it.each([true, false])('mounts static unkeyed leaf component calls directly and keeps reactive, SVG, and fallback semantics (optimize: %p)', async (optimize) => {
+  const source = `
+    let theme = 'light';
+    function Badge({ label }) {
+      function onClick(e) { e.currentTarget.title = label; }
+      return <span class="badge" onClick={onClick}>{label}:{theme}</span>;
+    }
+    function SvgDot({ r }) { return <circle r={r} />; }
+    function Keyed({ label }) { return <b>{label}</b>; }
+    export function App() {
+      let label = 'one';
+      let radius = '4';
+      let show = true;
+      let k = 1;
+      return <main>
+        <div id="direct"><Badge label={label} /></div>
+        <div id="branch">{show ? <span><Badge label={'b:' + label} /></span> : <em>off</em>}</div>
+        <svg id="svg"><SvgDot r={radius} /></svg>
+        <div id="keyed"><Keyed key={k} label={label} /></div>
+        <button id="label" onClick={() => { label = 'two'; radius = '8'; }}>label</button>
+        <button id="theme" onClick={() => { theme = 'dark'; }}>theme</button>
+        <button id="toggle" onClick={() => { show = !show; }}>toggle</button>
+        <button id="rekey" onClick={() => { k = 2; }}>rekey</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('_Badge_row(');
+    expect(compiled).toContain('_SvgDot_row(');
+    expect(compiled).not.toContain('function Badge(');
+    expect(compiled).not.toContain('function SvgDot(');
+    // Keyed component call keeps the general component so dynamic key remounting is preserved.
+    expect(compiled).toContain('function Keyed(');
+  }
+  const { host, click } = await mount(source, optimize);
+  const directBadge = host.querySelector('#direct .badge')! as HTMLElement;
+  const keyedBefore = host.querySelector('#keyed b')!;
+  expect(directBadge.textContent).toBe('one:light');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:one:light');
+  expect(host.querySelector('#svg circle')!.namespaceURI).toBe('http://www.w3.org/2000/svg');
+  expect(host.querySelector('#svg circle')!.getAttribute('r')).toBe('4');
+
+  directBadge.click();
+  expect(directBadge.title).toBe('one');
+
+  // Updating props updates the leaf in place without remounting its DOM node.
+  click('label');
+  expect(host.querySelector('#direct .badge')).toBe(directBadge);
+  expect(directBadge.textContent).toBe('two:light');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:light');
+  expect(host.querySelector('#svg circle')!.getAttribute('r')).toBe('8');
+  directBadge.click();
+  expect(directBadge.title).toBe('two');
+
+  // Updating external module state read inside the leaf still updates through the caller's collector.
+  click('theme');
+  expect(directBadge.textContent).toBe('two:dark');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:dark');
+
+  // Conditional branch disposal & remount cleanly disposes and recreates the leaf.
+  click('toggle');
+  expect(host.querySelector('#branch em')!.textContent).toBe('off');
+  click('toggle');
+  expect(host.querySelector('#branch .badge')!.textContent).toBe('b:two:dark');
+
+  // Keyed component still remounts on key change.
+  click('rekey');
+  expect(host.querySelector('#keyed b')).not.toBe(keyedBefore);
 });

@@ -16,6 +16,7 @@ import {
   defineComponent,
   viewCond,
   viewFuse,
+  viewLeaf,
   viewRouteSlot,
   viewRowList,
   viewSlot,
@@ -1132,5 +1133,26 @@ describe('server views', () => {
       return made as unknown as ServerNode;
     });
     expect(updatesAndStream).toContain('<li>again</li>');
+  });
+
+  it('writes a static leaf component view in place without trailing empty text markers', () => {
+    const leafTpl = createViewTemplate([['td', ['class', 'cell'], '']]);
+    const renderLeaf = (marked: boolean) => render(marked, () => {
+      const row = view([['tr', 0, '']]);
+      const cell = cloneView(leafTpl);
+      cell.t(1, '#1');
+      viewLeaf(row, 1, cell);
+      expect((row as unknown as ServerNode).textContent).toBe('#1');
+      const topParts = (row as unknown as { streamParts(): StreamNode[] }).streamParts();
+      expect(topParts).toHaveLength(1);
+      if (marked) {
+        const children = topParts[0]!.streamParts!();
+        expect(children).toHaveLength(1);
+        expect(children[0]!.toString(false, false)).toBe('<td class="cell">#1</td>');
+      }
+      return row as unknown as ServerNode;
+    });
+    expect(renderLeaf(false)).toBe('<tr><td class="cell">#1</td></tr>');
+    expect(renderLeaf(true)).toBe('<!--[0--><tr><!--[1--><td class="cell">#1</td></tr>');
   });
 });
