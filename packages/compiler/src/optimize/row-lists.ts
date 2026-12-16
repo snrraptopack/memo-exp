@@ -27,8 +27,9 @@
 import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
-import type { BindingNode } from '../core/graph';
-import { qualifies } from './keyed-comparisons';
+import type { BindingNode, SemanticGraph } from '../core/graph';
+import { effectFree } from './effects';
+import { isPureComponentBody } from './row-reuse';
 import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
@@ -394,12 +395,28 @@ function componentKey(module: Module, node: Node, key: Node, rows: RowListPlan, 
 }
 
 /**
- * Route `selected === row.id` by key (`RowListPlan.routes`): the comparison
- * qualifies as keyed (`keyed-comparisons.ts`: `===`/`!==`, a tracked binding
- * read first, an effect-free right side), it is part of the row, and its right
- * side is the key expression itself. Where the binding is the component's own
- * state and every read of it in the site is routed, the site no longer takes
- * it as an input: the list refreshes the affected rows instead.
+ * Strict comparison `binding === other` or `other === binding` eligible for O(1) row-list routing.
+ * Keeps original operand order in the compiled row while routing updates to the two affected keys.
+ */
+function qualifiesRowRoute(
+  module: Module,
+  node: Node,
+  binding: Binding,
+): Extract<Node, { type: 'BinaryExpression' }> | null {
+  const parent = module.parentOf(node);
+  if (!is.BinaryExpression(parent) || (parent.operator !== '===' && parent.operator !== '!==')) return null;
+  const other = parent.left === node ? parent.right : parent.right === node ? parent.left : null;
+  if (other === null || !effectFree(module, other)) return null;
+  const readsBinding = findAll(other, 'Identifier')
+    .some((identifier) => module.referenceOf(identifier)?.binding === binding);
+  return readsBinding ? null : parent;
+}
+
+/**
+ * Route `selected === row.id` or `row.id === selected` by key (`RowListPlan.routes`): the
+ * comparison is `===`/`!==` between a tracked binding and an effect-free key expression.
+ * Where the binding is the component's own state and every read of it in the site is routed,
+ * the site no longer takes it as an input: the list refreshes the affected rows instead.
  */
 function withRoutes(
   rows: RowListPlan, site: Site, general: ModulePlan, component: ComponentPlan,
@@ -434,10 +451,11 @@ function withRoutes(
   }
   const routes: RowListPlan['routes'][number][] = [];
   for (const { node, binding } of reads) {
-    const comparison = qualifies(module, node, binding.binding);
-    if (comparison === null || !is.BinaryExpression(comparison)
-      || (!sameChain(module, comparison.right, rows.key, parameter)
-        && !componentKey(module, comparison.right, rows.key, rows, parameter))) continue;
+    const comparison = qualifiesRowRoute(module, node, binding.binding);
+    if (comparison === null) continue;
+    const keySide = comparison.left === node ? comparison.right : comparison.left;
+    if (!sameChain(module, keySide, rows.key, parameter)
+      && !componentKey(module, keySide, rows.key, rows, parameter)) continue;
     routes.push({ node: comparison, binding });
     routed.set(comparison, binding);
   }
@@ -445,7 +463,8 @@ function withRoutes(
     const uses = binding.binding.references.filter((reference) => !reference.isWrite
       && reference.node.start >= site.expression.start && reference.node.end <= site.expression.end);
     const current = inputs.get(site.expression);
-    if (current !== undefined && uses.every((reference) => routes.some((route) => route.node.left === reference.node))) {
+    if (current !== undefined && uses.every((reference) => routes.some((route) =>
+      route.node.left === reference.node || route.node.right === reference.node))) {
       inputs.set(site.expression, current.filter((input) => input !== binding));
     }
   }
@@ -664,25 +683,65 @@ function collectRows(sites: readonly Site[], shown: Set<Node>): void {
   }
 }
 
-function markCalls(plans: readonly MutationPlan[], found: ReadonlySet<Node>): readonly MutationPlan[] {
+/** Whether a leaf component and all nested leaves/row-lists it renders are pure and tracked-only. */
+function isPureLeafComponent(
+  fn: FunctionNode,
+  general: ModulePlan,
+  components: ReadonlyMap<Node, ComponentPlan>,
+  graph: SemanticGraph,
+  visited = new Set<FunctionNode>(),
+): boolean {
+  if (visited.has(fn)) return true;
+  visited.add(fn);
+  const plan = components.get(fn);
+  if (plan === undefined) return false;
+  if (!isPureComponentBody(general, graph, fn)) return false;
+  return visitSites(plan.sites, (site) => {
+    if (site.kind !== 'text') return true;
+    if (site.rows !== undefined) {
+      return site.rows.row.kind === 'element'
+        || isPureLeafComponent(site.rows.row.component, general, components, graph, visited);
+    }
+    if (site.leaf !== undefined) {
+      return isPureLeafComponent(site.leaf.component, general, components, graph, visited);
+    }
+    // An unlowered JSX component call inside the leaf may have untracked side effects or state.
+    if (is.JSXElement(site.expression) && isComponentCall(site.expression)) return false;
+    return true;
+  });
+}
+
+function markCalls(
+  plans: readonly MutationPlan[],
+  found: ReadonlySet<Node>,
+  reusable: ReadonlySet<Node>,
+): readonly MutationPlan[] {
   let changed = false;
   const next = plans.map((plan) => {
     if (plan.method === undefined || !found.has(plan.operation)) return plan;
     changed = true;
-    return { ...plan, method: { ...plan.method, rowList: true } };
+    return {
+      ...plan,
+      method: {
+        ...plan.method,
+        rowList: true,
+        ...(reusable.has(plan.operation) ? { reusable: true } : {}),
+      },
+    };
   });
   return changed ? next : plans;
 }
 
 export const rowLists: Optimization = {
   name: 'row-lists',
-  match(general: ModulePlan): ModulePlan | null {
+  match(general: ModulePlan, graph: SemanticGraph): ModulePlan | null {
     const values = new Map(general.values.map((value) => [value.node as Node, value]));
     const calls = new Map<Node, MutationPlan>();
     for (const owner of [...general.components.values(), ...general.sharedOwners]) {
       for (const mutation of owner.mutations) calls.set(mutation.operation, mutation);
     }
     const found = new Set<Node>();
+    const reusable = new Set<Node>();
     const replacedCallbacks = new Set<Node>();
     const replacedBodies = new Set<Node>();
     const routed = new Map<Node, BindingNode>();
@@ -713,6 +772,9 @@ export const rowLists: Optimization = {
             leaves.add(rows.row.component);
             rowElements.add(rowShape(rows.callback)!.body);
           }
+          if (rows.row.kind === 'element' || isPureLeafComponent(rows.row.component, general, components, graph)) {
+            reusable.add(rows.call);
+          }
           return withRoutes(rows, site, general, component, inputs, routed);
         };
         const planLeaf = (site: Site, template: Template) => {
@@ -741,7 +803,7 @@ export const rowLists: Optimization = {
       if (!roundChanged) break;
       for (const call of roundFound) found.add(call);
       for (const [fn, component] of components) {
-        const mutations = markCalls(component.mutations, roundFound);
+        const mutations = markCalls(component.mutations, roundFound, reusable);
         if (mutations !== component.mutations) {
           components.set(fn, { ...component, mutations });
           for (const mutation of mutations) calls.set(mutation.operation, mutation);
@@ -779,7 +841,7 @@ export const rowLists: Optimization = {
       .filter((owner) => !((owner.fn !== null && replacedCallbacks.has(owner.fn))
         || (owner.block !== null && replacedBodies.has(owner.block))))
       .map((owner) => {
-        const mutations = markCalls(owner.mutations, found);
+        const mutations = markCalls(owner.mutations, found, reusable);
         return mutations === owner.mutations ? owner : { ...owner, mutations };
       });
     const module = general.module.module;

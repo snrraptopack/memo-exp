@@ -24,6 +24,7 @@ import { iteratedItems } from './list-map';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
 import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
+import { mutationTime, rowNeedsEvaluation } from './mutation';
 import type { RenderOwner } from './render-value';
 import { writeEpoch } from './write-epoch';
 
@@ -48,6 +49,10 @@ interface Row extends ListRow {
   /** The key last evaluated; a primitive key that stays the same keeps its identity. */
   key: unknown;
   index: number;
+  /** Last mutationTime when this row was evaluated (used when `unedited === 1`), or -1. */
+  time: number;
+  /** Tracked reads captured during creation/update when `unedited === 1`, or null when none. */
+  comp: ReturnType<typeof createComputation> | null;
 }
 
 /**
@@ -61,11 +66,13 @@ export interface UneditedRecord {
 }
 
 /**
- * Which items a closed list's edits left alone since its last pass: `true` for all of them,
- * an `UneditedRecord` (`uneditedItems`), or a custom predicate. A row keeping such an item
- * has nothing new.
+ * Which items a list's edits left alone since its last pass:
+ * - `true` / `UneditedRecord` / predicate: closed list (`compiler/src/optimize/closed-lists.ts`).
+ * - `1`: compiler-proven pure non-closed list whose surviving rows can skip updates when their
+ *   item identity, mutation clock (`rowNeedsEvaluation`), and tracked reads are unchanged.
+ * - `false`: evaluate every row on every pass.
  */
-export type Unedited = boolean | ((item: unknown) => boolean) | UneditedRecord;
+export type Unedited = boolean | 1 | ((item: unknown) => boolean) | UneditedRecord;
 
 /**
  * For rows that also read state outside their list: `unedited` when nothing the site read has
@@ -105,6 +112,8 @@ export interface RowList {
   from(items: unknown, unedited?: Unedited): void;
   /** Register a binding compared strictly with the row key, before the first map. */
   route(peek: () => unknown, version: () => number, key?: object): void;
+  /** Enable invalidation tracking when a row handler can mutate its props (`invalidate`). */
+  watch(): void;
   /** Unsupported keys need the authored map again. */
   changed(): boolean;
   /** Refresh only rows matching a routed binding's previous or current value. */
@@ -386,6 +395,80 @@ export function createRowList(
     }
   }
 
+  /** Reusable computation lent to pure non-closed rows that read no tracked state. */
+  let spareComp: ReturnType<typeof createComputation> | null = null;
+
+  /** Build a new row entry, capturing tracked reads when `reusable` (`unedited === 1`). */
+  function makeRow(
+    item: unknown, index: number, identity: Identity, rowKey: unknown,
+    position: number, duplicate: boolean, stamp: number, reusable: boolean,
+  ): Row | null {
+    const activePending = pending;
+    let entry: RowEntry;
+    let time = -1;
+    let comp: ReturnType<typeof createComputation> | null = null;
+    if (!reusable) {
+      entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+    } else {
+      const c = spareComp ?? createComputation();
+      spareComp = null;
+      time = mutationTime();
+      c.begin();
+      try {
+        entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+      } finally {
+        c.end();
+      }
+      if (c.reusableForRow()) {
+        spareComp = c;
+      } else {
+        c.share();
+        comp = c;
+      }
+    }
+    if (pending !== activePending || disposed) {
+      entry.dispose?.();
+      return null;
+    }
+    return { entry, item, identity, key: rowKey, index, position, duplicate, taken: stamp, time, comp };
+  }
+
+  /** Update an existing row, refreshing its mutation clock and tracked reads when `reusable`. */
+  function updateRow(row: Row, item: unknown, index: number, reusable: boolean): void {
+    row.item = item;
+    if (!reusable) {
+      row.entry.update(item, index);
+      return;
+    }
+    const c = row.comp ?? spareComp ?? createComputation();
+    if (c === spareComp) spareComp = null;
+    const time = mutationTime();
+    c.begin();
+    try {
+      row.entry.update(item, index);
+    } finally {
+      c.end();
+    }
+    row.time = time;
+    if (c.reusableForRow()) {
+      row.comp = null;
+      spareComp = c;
+    } else {
+      c.share();
+      row.comp = c;
+    }
+  }
+
+  /** Whether a pure non-closed row keeping its item needs no update on this pass. */
+  function reuseClean(row: Row, item: unknown): boolean {
+    const now = mutationTime();
+    if (row.time === now && row.comp === null) return true;
+    if (rowNeedsEvaluation(item, row.time) || row.comp?.changed() || now !== mutationTime()) return false;
+    row.time = now;
+    row.comp?.share();
+    return true;
+  }
+
   /** Fast clear when emptying a list that has no duplicate-key disposal ordering to separate. */
   function fastClear(previous: Row[]): boolean {
     if (previous.length === 0) {
@@ -412,7 +495,7 @@ export function createRowList(
    * removed/placed bookkeeping, and the second position/base scan while preserving duplicate-key,
    * hole, throwing-key recovery, and reentrancy semantics.
    */
-  function mountFresh(array: readonly unknown[], length: number, dense: boolean, stamp: number): void {
+  function mountFresh(array: readonly unknown[], length: number, dense: boolean, stamp: number, reusable: boolean): void {
     const next: Row[] = [];
     pending = next;
     let map: Map<Identity, Row> | null = null;
@@ -451,13 +534,9 @@ export function createRowList(
           duplicate = map.has(identity);
         }
       }
-      const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
-      if (pending !== next || disposed) {
-        entry.dispose?.();
-        return;
-      }
       const position = next.length;
-      const row: Row = { entry, item, identity, key: rowKey, index, position, duplicate, taken: stamp };
+      const row = makeRow(item, index, identity, rowKey, position, duplicate, stamp, reusable);
+      if (row === null) return;
       next.push(row);
       if (map !== null && !duplicate) map.set(identity, row);
       if (routeable) {
@@ -493,8 +572,9 @@ export function createRowList(
   }
 
   /**
-   * Same-length closed-list fast path: handles in-place mutable item edits, immutable same-key
-   * item replacements, and no-op copies without allocating ListPass or running placeRows.
+   * Same-length fast path for closed lists (`trusted`) and pure non-closed lists (`reusable`):
+   * handles in-place mutable item edits, immutable same-key item replacements, and no-op copies
+   * without allocating ListPass or running placeRows.
    * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
    */
   function tryInPlace(
@@ -503,12 +583,14 @@ export function createRowList(
     length: number,
     stamp: number,
     dense: boolean,
+    reusable: boolean,
     unedited: Unedited,
     record: UneditedRecord | null,
     predicate: ((item: unknown) => boolean) | null,
     startEpoch: number,
   ): boolean {
-    const allKept = unedited === true;
+    const allKept = !reusable && unedited === true;
+    const fastRecord = !reusable && record !== null && !record.changed;
     let dirty: number[] | null = null;
     let dirtyItems: unknown[] | null = null;
     for (let index = 0; index < length; index++) {
@@ -522,7 +604,22 @@ export function createRowList(
       const row = previous[index]!;
       if (Object.is(row.item, item)) {
         if (!canReuseKey(row, index, indexed)) return false;
-        if (!allKept) {
+        if (reusable) {
+          if (key !== null) {
+            const rowKey = key(item, index);
+            if (pass !== stamp || disposed) return true;
+            if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
+              || (routes !== null && !stableKey(item, rowKey))) {
+              return false;
+            }
+          }
+          if (!reuseClean(row, item)) {
+            if (pass !== stamp || disposed) return true;
+            if (row.duplicate) return false;
+            (dirty ??= []).push(index);
+            (dirtyItems ??= []).push(item);
+          }
+        } else if (!(allKept || (fastRecord && writeEpoch() === startEpoch))) {
           const clean = itemKept(item, unedited, record, predicate, startEpoch);
           if (pass !== stamp || disposed) return true;
           if (!clean) {
@@ -548,7 +645,7 @@ export function createRowList(
       settled = true;
       return true;
     }
-    if (key !== null) {
+    if (!reusable && key !== null) {
       for (let d = 0; d < dirty.length; d++) {
         const index = dirty[d]!;
         const row = previous[index]!;
@@ -568,18 +665,19 @@ export function createRowList(
       const row = previous[index]!;
       const nextItem = dirtyItems![d];
       const epoch = writeEpoch();
-      row.item = nextItem;
-      row.entry.update(nextItem, index);
+      updateRow(row, nextItem, index, reusable);
       if (pass !== stamp || disposed) return true;
       if (writeEpoch() !== epoch) {
         for (let rest = index + 1; rest < length; rest++) {
           const nextRow = previous[rest]!;
           const restItem = array[rest];
           if (pass !== stamp || disposed) return true;
-          if (!Object.is(nextRow.item, restItem) || !itemKept(restItem, unedited, record, predicate, startEpoch)) {
-            if (pass !== stamp || disposed) return true;
-            nextRow.item = restItem;
-            nextRow.entry.update(restItem, rest);
+          const clean = Object.is(nextRow.item, restItem) && (reusable
+            ? reuseClean(nextRow, restItem)
+            : itemKept(restItem, unedited, record, predicate, startEpoch));
+          if (pass !== stamp || disposed) return true;
+          if (!clean) {
+            updateRow(nextRow, restItem, rest, reusable);
             if (pass !== stamp || disposed) return true;
           }
         }
@@ -607,6 +705,7 @@ export function createRowList(
     startEpoch: number,
   ): boolean {
     const allKept = unedited === true;
+    const fastRecord = record !== null && !record.changed;
     const minLen = length < previous.length ? length : previous.length;
     let prefix = 0;
     while (prefix < minLen) {
@@ -619,7 +718,8 @@ export function createRowList(
       if (pass !== stamp || disposed) return true;
       const row = previous[prefix]!;
       if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)
-        || (!allKept && !itemKept(item, unedited, record, predicate, startEpoch))) {
+        || (!(allKept || (fastRecord && writeEpoch() === startEpoch))
+          && !itemKept(item, unedited, record, predicate, startEpoch))) {
         if (pass !== stamp || disposed) return true;
         break;
       }
@@ -639,7 +739,8 @@ export function createRowList(
       if (pass !== stamp || disposed) return true;
       const row = previous[prevIdx]!;
       if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)
-        || (!allKept && !itemKept(item, unedited, record, predicate, startEpoch))) {
+        || (!(allKept || (fastRecord && writeEpoch() === startEpoch))
+          && !itemKept(item, unedited, record, predicate, startEpoch))) {
         if (pass !== stamp || disposed) return true;
         break;
       }
@@ -711,14 +812,9 @@ export function createRowList(
       pending = createdPending;
       for (let i = 0; i < insertCount; i++) {
         const index = prefix + i;
-        const item = insertItems[i];
         const rowKey = insertKeys[i]!;
-        const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
-        if (pending !== createdPending || disposed) {
-          entry.dispose?.();
-          return true;
-        }
-        const row: Row = { entry, item, identity: rowKey, key: rowKey, index, position: index, duplicate: false, taken: stamp };
+        const row = makeRow(insertItems[i], index, rowKey, rowKey, index, false, stamp, false);
+        if (row === null) return true;
         inserted[i] = row;
         createdPending.push(row);
         identities?.set(rowKey, row);
@@ -777,11 +873,13 @@ export function createRowList(
     // Rows are current only after a pass that finished, with no routed value or
     // invalidation since: those need the rows evaluated even with the same items.
     const current = settled && !invalidated && !(routes?.some(routeChanged) ?? false);
-    // A row keeping an item no edit touched has nothing new to show. After an edit of some items
-    // (`rows[i].label = x`), only their rows are evaluated.
-    const trusted = current && unedited !== false;
+    // Pure non-closed list (`1`): reuse surviving rows whose item, mutation clock, and reads are unchanged.
+    const reusable = unedited === 1;
+    // Closed list: a row keeping an item no edit touched has nothing new to show.
+    const trusted = current && !reusable && unedited !== false;
     const allKept = trusted && unedited === true;
     const record = trusted && typeof unedited === 'object' && unedited !== null ? unedited : null;
+    const fastRecord = record !== null && !record.changed;
     const predicate = trusted && typeof unedited === 'function' ? unedited : null;
     const startEpoch = trusted && !allKept ? writeEpoch() : 0;
     settled = false;
@@ -793,13 +891,13 @@ export function createRowList(
 
     if (length === 0 && fastClear(previous)) return;
     if (previous.length === 0 && length > 0) {
-      mountFresh(array, length, dense, stamp);
+      mountFresh(array, length, dense, stamp, reusable);
       return;
     }
-    if (trusted && !holes && previous.length > 0) {
-      if (length === previous.length) {
-        if (tryInPlace(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
-      } else if (key !== null) {
+    if (!holes && previous.length > 0) {
+      if (length === previous.length && (trusted || (current && reusable))) {
+        if (tryInPlace(array, previous, length, stamp, dense, reusable, unedited, record, predicate, startEpoch)) return;
+      } else if (trusted && key !== null) {
         if (tryPrefixSuffix(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
       }
     }
@@ -829,7 +927,8 @@ export function createRowList(
       let row = matches.neighbor(1);
       // The next or previous row can sometimes skip both key and body.
       const reuse = key !== null && trusted
-        && (allKept || itemKept(item, unedited, record, predicate, startEpoch));
+        && (allKept || (fastRecord && writeEpoch() === startEpoch)
+          || itemKept(item, unedited, record, predicate, startEpoch));
       if (pending !== created || disposed) return;
       if (reuse) {
         if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
@@ -863,23 +962,25 @@ export function createRowList(
         row = undefined;
       }
       if (row === undefined) {
-        // Avoid allocating a scope key and thunk closure per row when unnumbered.
-        const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
-        if (pending !== created || disposed) {
-          entry.dispose?.();
-          return;
-        }
-        row = { entry, item, identity, key: rowKey, index, position: -1, duplicate: matches.duplicate, taken: stamp };
+        const built = makeRow(item, index, identity, rowKey, -1, matches.duplicate, stamp, reusable);
+        if (built === null) return;
+        row = built;
         matches.add(row, old !== undefined);
         if (old !== undefined) replaced.push([old, row]);
       } else {
         matches.keep(row);
-        // Conversion may itself have edited the item. Check after it runs.
-        const unchanged = trusted && (allKept || itemKept(item, unedited, record, predicate, startEpoch));
-        if (pending !== created || disposed) return;
-        if (!unchanged || !Object.is(row.item, item) || (indexed && row.index !== index)) {
-          row.item = item;
-          row.entry.update(item, index);
+        let skip = false;
+        if (Object.is(row.item, item) && (!indexed || row.index === index)) {
+          if (trusted) {
+            skip = allKept || (fastRecord && writeEpoch() === startEpoch)
+              || itemKept(item, unedited, record, predicate, startEpoch);
+          } else if (reusable && current) {
+            skip = reuseClean(row, item);
+          }
+          if (pending !== created || disposed) return;
+        }
+        if (!skip) {
+          updateRow(row, item, index, reusable);
           if (pending !== created || disposed) return;
         }
       }
@@ -974,14 +1075,14 @@ export function createRowList(
     if (committed.length > 0) removeRows(committed, 0);
   }
 
-  // The mapping site reads this version, so `invalidate` re-runs that site.
-  const versionKey = {};
+  // Lazily allocated when `watch()` is called for a leaf whose handler can mutate its props.
+  let versionKey: object | null = null;
   let version = 0;
   const current = () => version;
   return {
     map(receiver, unedited = false) {
       if (disposed) return;
-      trackRead(current, null, versionKey);
+      if (versionKey !== null) trackRead(current, null, versionKey);
 
       let items: readonly unknown[];
       if (Array.isArray(receiver)) {
@@ -997,7 +1098,7 @@ export function createRowList(
     },
     from(items, unedited = false) {
       if (disposed) return;
-      trackRead(current, null, versionKey);
+      if (versionKey !== null) trackRead(current, null, versionKey);
       reconcile(iteratedItems(items), unedited, true);
       if (!disposed) syncRoutes();
     },
@@ -1007,6 +1108,9 @@ export function createRowList(
         peek, version, key, value: undefined, seen: -1, ready: false,
         computation: key === undefined ? null : createComputation(owner.batch?.mark, owner.entity),
       });
+    },
+    watch() {
+      if (!disposed && versionKey === null) versionKey = {};
     },
     changed() {
       if (disposed) return false;
@@ -1040,12 +1144,14 @@ export function createRowList(
         if (first !== undefined) {
           computation?.begin(false);
           first.entry.update(first.item, first.index);
+          if (first.time >= 0) first.time = mutationTime();
           if (disposed || pass !== stamp) {
             computation?.end(!disposed);
             return;
           }
           if (second !== undefined) {
             second.entry.update(second.item, second.index);
+            if (second.time >= 0) second.time = mutationTime();
             if (disposed || pass !== stamp) {
               computation?.end(!disposed);
               return;
@@ -1074,6 +1180,7 @@ export function createRowList(
       // A full map evaluates rows in DOM order, regardless of which key changed.
       for (const row of [...affected].sort((left, right) => left.position - right.position)) {
         row.entry.update(row.item, row.index);
+        if (row.time >= 0) row.time = mutationTime();
         if (disposed || pass !== stamp) {
           computation?.end(!disposed);
           return;
@@ -1086,7 +1193,7 @@ export function createRowList(
       if (disposed) return;
       invalidated = true;
       version++;
-      publishVersion(versionKey);
+      if (versionKey !== null) publishVersion(versionKey);
     },
     committed() {
       return rows;

@@ -1361,3 +1361,84 @@ it.each([true, false])('lowers general-position leaf calls to bounded RenderProg
   expect(lis()).toEqual([secondLi]);
   expect(secondLi.textContent).toBe('p2:b');
 });
+
+it.each([true, false])('skips unchanged rows in pure non-closed row lists while following edits and tracked reads (optimize: %p)', async (optimize) => {
+  const source = `
+    let tag = 't1';
+    function Cell({ text }) { return <td>{text}</td>; }
+    function Row({ item }) {
+      return <tr class={item.active ? 'on' : ''}>
+        <Cell text={tag + ':' + item.label} />
+        {item.cells.map((c) => <Cell text={c} />)}
+      </tr>;
+    }
+    function Grid({ items }) {
+      return <table><tbody>{items.map((item) => <Row key={item.id} item={item} />)}</tbody></table>;
+    }
+    export function App() {
+      let state = {
+        items: [
+          { id: 1, label: 'a', active: false, cells: ['x', 'y'] },
+          { id: 2, label: 'b', active: false, cells: ['z'] },
+          { id: 3, label: 'c', active: false, cells: ['w'] },
+        ],
+      };
+      return <main>
+        <Grid items={state.items} />
+        <button id="sort" onClick={() => { state = { items: [state.items[2], state.items[0], state.items[1]] }; }}>sort</button>
+        <button id="filter" onClick={() => { state = { items: [state.items[0], state.items[2]] }; }}>filter</button>
+        <button id="activate" onClick={() => { state = { items: [{ ...state.items[0], active: true }, state.items[1]] }; }}>activate</button>
+        <button id="mutate" onClick={() => { state.items[1].cells.push('q'); }}>mutate</button>
+        <button id="tag" onClick={() => { tag = 't2'; }}>tag</button>
+      </main>;
+    }`;
+  if (optimize) {
+    const compiled = compile(source, true);
+    expect(compiled).toContain('.map(items, 1)');
+    expect(compiled).toContain('.map(item.cells, 1)');
+    expect(compiled).not.toContain('.watch()');
+  }
+  const { host, click } = await mount(source, optimize);
+  const textOf = () => [...host.querySelectorAll('tr')].map((tr) => `${tr.className}|${[...tr.querySelectorAll('td')].map((td) => td.textContent).join(',')}`);
+  const row1 = host.querySelectorAll('tr')[0]!;
+  expect(textOf()).toEqual(['|t1:a,x,y', '|t1:b,z', '|t1:c,w']);
+
+  click('sort');
+  expect(host.querySelectorAll('tr')[1]).toBe(row1);
+  expect(textOf()).toEqual(['|t1:c,w', '|t1:a,x,y', '|t1:b,z']);
+
+  click('filter');
+  expect(textOf()).toEqual(['|t1:c,w', '|t1:b,z']);
+
+  click('activate');
+  expect(textOf()).toEqual(['on|t1:c,w', '|t1:b,z']);
+
+  click('mutate');
+  expect(textOf()).toEqual(['on|t1:c,w', '|t1:b,z,q']);
+
+  click('tag');
+  expect(textOf()).toEqual(['on|t2:c,w', '|t2:b,z,q']);
+});
+
+it('routes item.id === selected in O(1) as well as selected === item.id', async () => {
+  const updated = watchRowUpdates();
+  const source = `
+    export function App() {
+      let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }, { id: 3, label: 'c' }];
+      let selected = 1;
+      return <main>
+        <ul>{rows.map((row) => <li key={row.id} class={row.id === selected ? 'danger' : ''}>{row.label}</li>)}</ul>
+        <button id="pick" onClick={() => { selected = 3; }}>pick</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toContain('_rowList.route(');
+  expect(compiled).toContain('row.id === selected');
+  const { host, click } = await mount(source, true);
+  expect([...host.querySelectorAll('li')].map((li) => li.className)).toEqual(['danger', '', '']);
+  updated.length = 0;
+  click('pick');
+  expect([...host.querySelectorAll('li')].map((li) => li.className)).toEqual(['', '', 'danger']);
+  // Only the deselected row (1) and newly selected row (3) re-evaluated.
+  expect(updated).toEqual([1, 3]);
+});

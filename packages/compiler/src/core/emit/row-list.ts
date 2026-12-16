@@ -46,10 +46,15 @@ export function emitRowList(
   for (const route of plan.routes) {
     const binding = route.binding.binding;
     const local = context.versions.has(route.binding);
-    const left = local ? expression(binding.name)
+    const peek = local ? expression(binding.name)
       : expression('$$peek()', { peek: names.of(binding.declarations[0]!, `_peek_${binding.name}`) });
-    // The compiled row reads without tracking; the list refreshes these rows.
-    const comparison = b.BinaryExpression({ operator: route.node.operator, left, right: route.node.right });
+    // The compiled row reads without tracking; preserve original operand order.
+    const onLeft = binding.references.some((reference) => reference.node === route.node.left);
+    const comparison = b.BinaryExpression({
+      operator: route.node.operator,
+      left: onLeft ? peek : route.node.left,
+      right: onLeft ? route.node.right : peek,
+    });
     untracked.set(route.node, comparison);
     replacements.set(route.node, comparison);
   }
@@ -76,6 +81,7 @@ export function emitRowList(
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
 
   let create: Expression;
+  let needsWatch = false;
   let printedArgs: { readonly print: Expression; readonly stride: number; readonly capture: Expression } | null = null;
   if (plan.row.kind === 'element') {
     const value = plan.row.value;
@@ -118,6 +124,7 @@ export function emitRowList(
     const owner = names.fresh('_rowOwner');
     const value = renderOwner({ ...context, namespace });
     if (factory.invalidates && value.type === 'ObjectExpression') {
+      needsWatch = true;
       // A row's handler edit of its props re-renders the list (`RowComponents`).
       value.properties.push(b.Property({
         key: b.Identifier({ name: 'invalidate' }), value: expression('() => $$list.invalidate()', { list }),
@@ -223,6 +230,7 @@ export function emitRowList(
         list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
         print: printedArgs.print, stride: numberLiteral(printedArgs.stride), capture: printedArgs.capture,
       }));
+  if (needsWatch) declarations.push(statement('$$list.watch();', { list }));
   for (const binding of new Set(plan.routes.map((route) => route.binding))) {
     const local = context.versions.get(binding);
     const declared = binding.binding.declarations[0]!;

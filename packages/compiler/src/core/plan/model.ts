@@ -442,6 +442,8 @@ export interface MutationPlan {
     readonly rowReuse?: { readonly usesIndex: boolean; readonly form: 'map' | 'from' };
     /** The call is a text site's whole value, shown by a row list (`optimize/row-lists.ts`). */
     readonly rowList?: boolean;
+    /** Pure non-closed row list whose unchanged rows can skip updates via `mutationTime()`. */
+    readonly reusable?: boolean;
     /** The row list may skip rows whose item is the same (`RowListPlan.moved`). */
     readonly moved?: NonNullable<RowListPlan['moved']>;
   };

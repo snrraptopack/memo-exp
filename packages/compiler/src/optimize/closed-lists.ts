@@ -1435,6 +1435,11 @@ export const closedLists: Optimization = {
           const { binding, outside } = rows;
           return { ...mutation, method: { ...mutation.method, moved: { binding, edited: editedRoots.has(binding), outside } } };
         }
+        if (mutation.method?.reusable === true && mutation.targets.some((target) => rootNodes.has(target.binding))) {
+          // Closed-list item edits use `_edited_<name>` stores rather than `mutationTime()`;
+          // without a `moved` proof, fall back to evaluating rows normally.
+          return { ...mutation, method: { ...mutation.method, reusable: false } };
+        }
         return mutation;
       });
     };

@@ -472,9 +472,8 @@ function emitKnownCall(
     // The rows of the text site this call is (`core/emit/row-list.ts`).
     const moved = method.moved;
     const list = names.of(plan.operation, '_rowList');
-    replacements.set(plan.operation, moved === undefined
-      ? expression(`$$list.${form}($$receiver)`, { list, receiver })
-      : expression(`$$list.${form}($$receiver, $$unedited)`, {
+    replacements.set(plan.operation, moved !== undefined
+      ? expression(`$$list.${form}($$receiver, $$unedited)`, {
         list,
         receiver,
         unedited: whenQuiet(moved.outside, runtime, moved.edited
@@ -483,7 +482,10 @@ function emitKnownCall(
             seen: seenEdits(plan.operation, names), edits: editCounter(moved.binding, names),
           })
           : expression('true')),
-      }));
+      })
+      : method.reusable === true
+        ? expression(`$$list.${form}($$receiver, 1)`, { list, receiver })
+        : expression(`$$list.${form}($$receiver)`, { list, receiver }));
     return;
   }
 

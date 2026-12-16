@@ -436,6 +436,9 @@ export function viewRowList(
       holder.printed = null;
       list.route(peek, version, routeKey);
     },
+    watch() {
+      list.watch();
+    },
     changed() {
       return list.changed();
     },
