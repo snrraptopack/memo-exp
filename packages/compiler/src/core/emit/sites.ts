@@ -90,6 +90,8 @@ export interface SitesContext {
   /** The module being emitted, and printable JSX expressions for flat server list capture. */
   readonly module?: Module;
   readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
+  /** Leaf RenderProgram rerun function name: dynamic sites use zero-allocation `beginLeaf`/`endLeaf`. */
+  readonly leafRerun?: string;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -253,9 +255,19 @@ export function emitSites(
         mount.push(statement('const $$watch = $$runtime.watchShown(() => $$batch.mark());', { watch: shownWatch, runtime, batch: batch! }));
         dispose.push(statement('$$watch();', { watch: shownWatch }));
       }
-      const needsCollector = batch !== null && (plan.dynamicSites.has(site.expression) || leaf.needsCollector);
+      const leafComp = context.leafRerun !== undefined
+        && (plan.dynamicSites.has(site.expression) || leaf.needsCollector)
+        ? names.fresh('_leafComp')
+        : null;
+      const needsCollector = leafComp === null && !replays && batch !== null
+        && (plan.dynamicSites.has(site.expression) || leaf.needsCollector);
       const computation = needsCollector ? names.fresh('_siteComputation') : null;
-      if (computation !== null) {
+      const mountLeafFrame = leafComp !== null ? names.fresh('_frame') : null;
+      if (leafComp !== null) {
+        mount.push(statement('let $$comp = null;', { comp: leafComp }));
+        mount.push(statement('const $$frame = $$runtime.beginLeaf(null);', { frame: mountLeafFrame!, runtime }));
+        dispose.push(statement('if ($$comp !== null) $$comp.dispose();', { comp: leafComp }));
+      } else if (computation !== null) {
         mount.push(statement('const $$computation = $$runtime.createSiteComputation($$batch, $$entity);', {
           computation, runtime, batch: batch!, entity,
         }));
@@ -286,7 +298,11 @@ export function emitSites(
           optional: false,
         });
       mount.push(statement('const $$leaf = $$call;', { leaf: leafVar, call: mountCall }));
-      if (computation !== null) {
+      if (leafComp !== null) {
+        mount.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
+          comp: leafComp, runtime, frame: mountLeafFrame!, owner: slotOwner(), rerun: context.leafRerun!,
+        }));
+      } else if (computation !== null) {
         mount.push(statement('$$computation.end();', { computation }));
       }
       if (hole === null) {
@@ -315,7 +331,13 @@ export function emitSites(
           updateCall = statement('$$leaf.update($$props);', { leaf: leafVar, props: propsObject() });
         }
         const body: Statement[] = [updateCall];
-        if (computation !== null) {
+        if (leafComp !== null) {
+          const updateFrame = names.fresh('_frame');
+          body.unshift(statement('const $$frame = $$runtime.beginLeaf($$comp);', { frame: updateFrame, runtime, comp: leafComp }));
+          body.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
+            comp: leafComp, runtime, frame: updateFrame, owner: slotOwner(), rerun: context.leafRerun!,
+          }));
+        } else if (computation !== null) {
           body.unshift(statement('$$computation.begin();', { computation }));
           body.push(statement('$$computation.end();', { computation }));
         }
@@ -403,8 +425,14 @@ export function emitSites(
 
     const routed = rowList !== null && site.kind === 'text' && site.rows!.routes.length > 0;
     const needsCollector = context.values === undefined && (plan.dynamicSites.has(site.expression) || routed);
-    const computation = needsCollector ? names.fresh('_siteComputation') : null;
-    if (computation !== null) {
+    const leafComp = needsCollector && !routed && context.leafRerun !== undefined ? names.fresh('_leafComp') : null;
+    const mountLeafFrame = leafComp !== null ? names.fresh('_frame') : null;
+    const computation = needsCollector && leafComp === null ? names.fresh('_siteComputation') : null;
+    if (leafComp !== null) {
+      mount.push(statement('let $$comp = null;', { comp: leafComp }));
+      mount.push(statement('const $$frame = $$runtime.beginLeaf(null);', { frame: mountLeafFrame!, runtime }));
+      dispose.push(statement('if ($$comp !== null) $$comp.dispose();', { comp: leafComp }));
+    } else if (computation !== null) {
       // Lists can retain reads across runs and hand the collector to refresh.
       const create = rowList === null
         ? 'const $$computation = $$runtime.createSiteComputation($$batch, $$entity);'
@@ -490,7 +518,11 @@ export function emitSites(
         ? statement('let $$value = $$expression;', { value, expression })
         : statement('$$expression;', { expression }));
     }
-    if (computation !== null) {
+    if (leafComp !== null) {
+      mount.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
+        comp: leafComp, runtime, frame: mountLeafFrame!, owner: slotOwner(), rerun: context.leafRerun!,
+      }));
+    } else if (computation !== null) {
       mount.push(statement('$$computation.end();', { computation }));
     }
     const listener = used && site.kind === 'event' ? names.fresh('_listener') : null;
@@ -646,7 +678,13 @@ export function emitSites(
         : [rowList === null
           ? statement('const $$next = $$expression;', { next, expression })
           : statement('$$expression;', { expression })];
-    if (computation !== null) {
+    if (leafComp !== null) {
+      const updateFrame = names.fresh('_frame');
+      body.unshift(statement('const $$frame = $$runtime.beginLeaf($$comp);', { frame: updateFrame, runtime, comp: leafComp }));
+      body.push(statement('$$comp = $$runtime.endLeaf($$frame, $$owner, $$rerun);', {
+        comp: leafComp, runtime, frame: updateFrame, owner: slotOwner(), rerun: context.leafRerun!,
+      }));
+    } else if (computation !== null) {
       // Rows that read state outside their list keep the site's reads across passes: a pass
       // that skips a row does not read again what that row read (`RowListPlan.moved`).
       const keeps = rowList !== null && site.kind === 'text' && site.rows!.moved?.outside === true;
@@ -1134,7 +1172,7 @@ function viewText(runtime: string, value: string): Expression {
 function printable(site: Site): boolean {
   if (site.kind === 'text') {
     return site.parts === undefined && site.spread !== true && site.listStrategy !== 'rows'
-      && site.routeRegion !== true;
+      && site.routeRegion !== true && site.leaf === undefined;
   }
   if (site.kind === 'attribute') return site.name !== 'action';
   if (site.kind === 'property') return site.name !== 'leave';

@@ -472,6 +472,15 @@ export interface MutationPlan {
   readonly owned?: boolean;
 }
 
+export interface LeafProgramCall {
+  readonly component: FunctionNode;
+  readonly localListeners: ReadonlySet<Node>;
+  /** Attributes in exact authored order, including `key` if present. */
+  readonly attributes: readonly { readonly name: string; readonly value: Expression }[];
+  /** Index of `key` in `attributes`, or `null` when unkeyed. */
+  readonly keyIndex: number | null;
+}
+
 export interface ModulePlan {
   /** Declared server-only code (the `serverOnly` option): plain code unless it renders something. */
   readonly serverOnly?: boolean;
@@ -527,10 +536,15 @@ export interface ModulePlan {
   /** Comparisons whose compiled row copies read untracked; authored callbacks retain tracking. */
   readonly routedComparisons?: ReadonlyMap<Node, BindingNode>;
   /**
-   * Optional (`optimize/row-lists.ts`): leaf components whose only uses are rows. Their
-   * plans stay, since each row is compiled from one, but the components are not emitted.
+   * Optional (`optimize/row-lists.ts`): leaf components whose only uses are rows or leaf programs.
+   * Their plans stay, since each row/program is compiled from one, but the components are not emitted.
    */
   readonly rowOnly?: ReadonlySet<FunctionNode>;
+  /**
+   * Optional (`optimize/row-lists.ts`): general-position calls to stateless local leaf components
+   * (e.g. inside conditionals or branch loops) lowered to lightweight bounded RenderPrograms.
+   */
+  readonly leafCalls?: ReadonlyMap<Node, LeafProgramCall>;
   /** Optional (`optimize/handler-reads.ts`): reads that run in an event handler, so they stay plain. */
   readonly handlerReads?: ReadonlySet<Node>;
 }

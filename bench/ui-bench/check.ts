@@ -93,10 +93,13 @@ async function bundle(extended: boolean, optimize: boolean, source = lists(exten
     assert.match(output['./store.ts']!, /ownedTarget\(/);
     if (optimize) {
       assert.match(output[app]!, /createKeyedField\(Tree, child\.id, "data", child\)/);
-      assert.match(output[app]!, /createKeyedField\(Leaf, child\.id, "data", child\)/);
+      assert.match(output[app]!, /createKeyedRenderValue\(_Leaf_program, \[child\.id, child\], 0, true\)/);
     }
   }
-  if (source === table && optimize) assert.match(output[app]!, /_Cell_row\(/);
+  if (source === table && optimize) {
+    assert.match(output[app]!, /_Cell_row\(/);
+    assert.match(output[app]!, /_Row_row\(/);
+  }
   return browserBundle(output);
 }
 
@@ -317,7 +320,7 @@ try {
     assert.deepEqual(tableResult, {
       removed: optimize ? 1 : 3, same: true, before: 'a', after: 'updated', bubbled: false, count: 500, remaining: 0,
       propScans: optimize ? 0 : 300, filtered: true, filterRemoved: optimize ? 50 : 150,
-      comments: optimize ? 1 : 701, rowCollections: 0, forwarded: 0,
+      comments: optimize ? 0 : 701, rowCollections: 0, forwarded: 0,
     });
     await cells.close();
   }
@@ -337,7 +340,7 @@ try {
   assert.equal(result.emptyScopes, 0);
   assert.equal(result.batches, 0);
   assert.equal(result.cleanupLists, 0);
-  assert.equal(result.cleanupSites, 157);
+  assert.equal(result.cleanupSites, 31);
   assert.equal(result.mountFrames, 1);
 } finally {
   await browser.close();

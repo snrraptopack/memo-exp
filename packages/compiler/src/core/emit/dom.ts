@@ -10,7 +10,7 @@ import { siteNotes, type SiteNotes } from './site-notes';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { Names } from './names';
-import { expression, statement, stringLiteral } from './quote';
+import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
@@ -268,6 +268,22 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
   }
 
   const rowComponents = new RowComponents(plan, names, runtime, replacements);
+  if (plan.leafCalls !== undefined) {
+    const bounded = options.hot === true ? expression('false') : expression('true');
+    for (const [call, leafCall] of plan.leafCalls) {
+      const program = rowComponents.reserveProgram(leafCall);
+      const captured = b.ArrayExpression({ elements: leafCall.attributes.map((attr) => attr.value) });
+      const value = leafCall.keyIndex === null
+        ? expression('$$runtime.createRenderValue($$program, $$values, void 0, $$bounded)', {
+          runtime, program, values: captured, bounded,
+        })
+        : expression('$$runtime.createKeyedRenderValue($$program, $$values, $$index, $$bounded)', {
+          runtime, program, values: captured, index: numberLiteral(leafCall.keyIndex), bounded,
+        });
+      replacements.set(call, value);
+    }
+    rowComponents.emitPrograms();
+  }
   // A parent setup can contain a component declaration. Compose the nested
   // function first, before finishCopy seals the parent's emitted tree.
   const components = [...plan.components.values()].sort((left, right) => right.fn.start - left.fn.start);

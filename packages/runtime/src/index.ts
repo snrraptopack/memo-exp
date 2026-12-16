@@ -90,7 +90,7 @@ export { watchStale } from './stale';
 export { headValue, serverPageHead, type ServerHeadTag } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { beginLeaf, createComputation, createSiteComputation, endLeaf, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
 export { createSharedWrites } from './shared-writes';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';

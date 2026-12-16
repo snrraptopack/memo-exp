@@ -1,8 +1,8 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity } from './kernel';
+import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, registerEntity, unregisterSubtree, type ApplicationRuntime, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
-import type { WriteBatch } from './write-batch';
+import { createWriteBatch, type WriteBatch } from './write-batch';
 
 type Version = () => number;
 interface Dependency {
@@ -52,7 +52,16 @@ interface ComputationStore {
   notifying: Set<Computation> | null;
   singleNotifying: Computation | null;
   queuedRecovery: boolean;
+  leafSeq: number;
 }
+
+interface LeafEntityRecord {
+  readonly id: string;
+  readonly batch: WriteBatch;
+  refs: number;
+}
+
+const leafEntities = new WeakMap<() => void, LeafEntityRecord>();
 
 function store(): ComputationStore {
   return getExtensionStore('aw:computation', () => ({
@@ -60,6 +69,7 @@ function store(): ComputationStore {
     notifying: null,
     singleNotifying: null,
     queuedRecovery: false,
+    leafSeq: 0,
   }));
 }
 
@@ -422,6 +432,9 @@ class Computation implements Frame {
     return !this.captured && this.dependencies === null && this.writes === null && this.edited === null;
   }
 
+  private leafRender: (() => void) | undefined;
+  private leafRecord: LeafEntityRecord | undefined;
+
   /** Only an uninterrupted, empty read may give its frame back. Promote
    * before settlement, which can itself call application code or throw. */
   endSite(batch: WriteBatch, id: string): Computation | null {
@@ -435,6 +448,52 @@ class Computation implements Frame {
       this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
       this.entityId = id;
       this.notifier = batch.mark;
+    }
+    this.end();
+    return this;
+  }
+
+  /**
+   * End a lightweight leaf-program read: returns `null` with zero allocations when no
+   * tracked reactive dependency was touched, and lazily registers a single child entity
+   * for `render` only when a tracked read actually occurred.
+   */
+  endLeaf(
+    batch: WriteBatch | null,
+    parentId: string,
+    parentEntity: Entity | undefined,
+    render: () => void,
+  ): Computation | null {
+    if (batch === null) {
+      const state = store();
+      if (this.running && state.current === this) this.leave(state);
+      if (this.notifier === undefined && this.emptyFrame()) state.spareSite = this;
+      return null;
+    }
+    if (this.notifier === undefined) {
+      const state = store();
+      if (this.running && state.current === this && this.emptyFrame()) {
+        this.leave(state);
+        state.spareSite = this;
+        return null;
+      }
+      let record = leafEntities.get(render);
+      if (record === undefined) {
+        const parent = parentEntity?.id ?? parentId;
+        const leafId = `${parent}/l${++state.leafSeq}`;
+        const entity: Entity = { id: leafId, parent, render };
+        registerEntity(entity);
+        const leafBatch = createWriteBatch(entity);
+        leafBatch.activate();
+        record = { id: leafId, batch: leafBatch, refs: 0 };
+        leafEntities.set(render, record);
+      }
+      record.refs++;
+      this.leafRender = render;
+      this.leafRecord = record;
+      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
+      this.entityId = record.id;
+      this.notifier = record.batch.mark;
     }
     this.end();
     return this;
@@ -597,6 +656,17 @@ class Computation implements Frame {
   dispose(): void {
     this.unsubscribe();
     this.owner?.delete(this);
+    const record = this.leafRecord;
+    if (record !== undefined) {
+      this.leafRecord = undefined;
+      const render = this.leafRender;
+      this.leafRender = undefined;
+      record.refs--;
+      if (record.refs === 0) {
+        if (render !== undefined) leafEntities.delete(render);
+        unregisterSubtree(record.id);
+      }
+    }
   }
 
   private unsubscribe(): void {
@@ -654,4 +724,18 @@ class SiteComputation {
 
 export function createSiteComputation(batch: WriteBatch, entity: Entity) {
   return new SiteComputation(batch, entity.id);
+}
+
+/** Start a zero-allocation read frame for a compiled leaf RenderProgram. */
+export function beginLeaf(frame: Computation | null): Computation {
+  return Computation.beginSite(frame);
+}
+
+/** Finish a leaf RenderProgram read frame, returning `null` if no tracked state was read. */
+export function endLeaf(
+  frame: Computation,
+  owner: { readonly id: string; readonly batch: WriteBatch | null; readonly entity?: Entity },
+  render: () => void,
+): Computation | null {
+  return frame.endLeaf(owner.batch, owner.id, owner.entity, render);
 }

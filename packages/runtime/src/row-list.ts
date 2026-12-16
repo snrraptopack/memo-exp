@@ -131,6 +131,27 @@ function firstNode(row: Row): Node {
   return row.entry.node;
 }
 
+/** Whether a closed-list item was left untouched before and during the current pass. */
+function itemKept(
+  item: unknown,
+  unedited: Unedited,
+  record: UneditedRecord | null,
+  predicate: ((item: unknown) => boolean) | null,
+  startEpoch: number,
+): boolean {
+  if (unedited === true) return true;
+  if (record !== null) {
+    if (item === null || typeof item !== 'object') return true;
+    // When nothing was edited before this pass and no write has occurred mid-pass,
+    // every item is clean without touching the WeakMap.
+    const midPass = writeEpoch() !== startEpoch;
+    if (!record.changed && !midPass) return true;
+    if (midPass && (record.editedAt.get(record.editedAt) ?? 0) > record.before) return false;
+    return (record.editedAt.get(item) ?? 0) <= record.before;
+  }
+  return predicate!(item);
+}
+
 /** An absent key depends on position. Object keys run authored conversion. */
 function canReuseKey(row: Row, index: number, indexed: boolean): boolean {
   if (row.key === null || row.key === undefined) return row.index === index;
@@ -365,6 +386,391 @@ export function createRowList(
     }
   }
 
+  /** Fast clear when emptying a list that has no duplicate-key disposal ordering to separate. */
+  function fastClear(previous: Row[]): boolean {
+    if (previous.length === 0) {
+      settled = true;
+      return true;
+    }
+    for (let i = 0; i < previous.length; i++) {
+      if (previous[i]!.duplicate) return false;
+    }
+    rows = [];
+    identities = null;
+    keyBase = undefined;
+    identityBase = undefined;
+    greatest = -Infinity;
+    holes = false;
+    canRoute = routes !== null && key !== null;
+    settled = true;
+    removeRows(previous, 0);
+    return true;
+  }
+
+  /**
+   * Single-pass initial mount when no previous rows exist: skips ListPass, neighbor checks,
+   * removed/placed bookkeeping, and the second position/base scan while preserving duplicate-key,
+   * hole, throwing-key recovery, and reentrancy semantics.
+   */
+  function mountFresh(array: readonly unknown[], length: number, dense: boolean, stamp: number): void {
+    const next: Row[] = [];
+    pending = next;
+    let map: Map<Identity, Row> | null = null;
+    let maxId = -Infinity;
+    let hasHoles = false;
+    let routeable = routes !== null && key !== null;
+    let base: number | undefined;
+    let idBase: number | undefined;
+    for (let index = 0; index < length; index++) {
+      if (!dense) {
+        const present = index in array;
+        if (pending !== next || disposed) return;
+        if (!present) {
+          hasHoles = true;
+          continue;
+        }
+      }
+      const item = array[index];
+      if (pending !== next || disposed) return;
+      const rowKey = key === null ? undefined : key(item, index);
+      if (pending !== next || disposed) return;
+      const identity: Identity = key === null ? `#${index}` : identityOf(rowKey, index);
+      if (pending !== next || disposed) return;
+      let duplicate = false;
+      if (key !== null) {
+        if (typeof identity === 'number' && identity > maxId) {
+          maxId = identity;
+        } else {
+          if (map === null) {
+            map = new Map();
+            for (let j = 0; j < next.length; j++) {
+              const existing = next[j]!;
+              map.set(existing.identity, existing);
+            }
+          }
+          duplicate = map.has(identity);
+        }
+      }
+      const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+      if (pending !== next || disposed) {
+        entry.dispose?.();
+        return;
+      }
+      const position = next.length;
+      const row: Row = { entry, item, identity, key: rowKey, index, position, duplicate, taken: stamp };
+      next.push(row);
+      if (map !== null && !duplicate) map.set(identity, row);
+      if (routeable) {
+        if (rowKey === null || rowKey === undefined || typeof rowKey === 'object'
+          || typeof rowKey === 'function' || duplicate || !stableKey(item, rowKey)) {
+          routeable = false;
+          base = undefined;
+        } else if (position === 0) {
+          base = typeof rowKey === 'number' && Number.isSafeInteger(rowKey) ? rowKey : undefined;
+        } else if (base !== undefined && (typeof rowKey !== 'number' || !Number.isSafeInteger(rowKey) || rowKey !== base + position)) {
+          base = undefined;
+        }
+        if (pending !== next || disposed) return;
+      }
+      if (key !== null) {
+        if (position === 0) {
+          idBase = typeof identity === 'number' && Number.isSafeInteger(identity) ? identity : undefined;
+        } else if (idBase !== undefined && (typeof identity !== 'number' || !Number.isSafeInteger(identity) || identity !== idBase + position)) {
+          idBase = undefined;
+        }
+      }
+    }
+    pending = null;
+    identities = map;
+    greatest = next.length === 0 ? -Infinity : maxId;
+    keyBase = routeable ? base : undefined;
+    identityBase = idBase;
+    holes = hasHoles;
+    rows = next;
+    canRoute = routeable;
+    settled = true;
+    if (anchor !== null && next.length > 0) insertRows(next, 0, next.length - 1, anchor);
+  }
+
+  /**
+   * Same-length closed-list fast path: handles in-place mutable item edits, immutable same-key
+   * item replacements, and no-op copies without allocating ListPass or running placeRows.
+   * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
+   */
+  function tryInPlace(
+    array: readonly unknown[],
+    previous: Row[],
+    length: number,
+    stamp: number,
+    dense: boolean,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): boolean {
+    const allKept = unedited === true;
+    let dirty: number[] | null = null;
+    let dirtyItems: unknown[] | null = null;
+    for (let index = 0; index < length; index++) {
+      if (!dense) {
+        const present = index in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) return false;
+      }
+      const item = array[index];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[index]!;
+      if (Object.is(row.item, item)) {
+        if (!canReuseKey(row, index, indexed)) return false;
+        if (!allKept) {
+          const clean = itemKept(item, unedited, record, predicate, startEpoch);
+          if (pass !== stamp || disposed) return true;
+          if (!clean) {
+            if (row.duplicate) return false;
+            (dirty ??= []).push(index);
+            (dirtyItems ??= []).push(item);
+          }
+        }
+      } else {
+        // Immutable replacement (`result[i] = { ...row, label }`): stays in place if its key matches.
+        if (key === null || row.duplicate) return false;
+        const rowKey = key(item, index);
+        if (pass !== stamp || disposed) return true;
+        if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
+          || (routes !== null && !stableKey(item, rowKey))) {
+          return false;
+        }
+        (dirty ??= []).push(index);
+        (dirtyItems ??= []).push(item);
+      }
+    }
+    if (dirty === null) {
+      settled = true;
+      return true;
+    }
+    if (key !== null) {
+      for (let d = 0; d < dirty.length; d++) {
+        const index = dirty[d]!;
+        const row = previous[index]!;
+        const nextItem = dirtyItems![d];
+        // Immutable replacements already verified their key above; check mutated same-identity items.
+        if (!Object.is(row.item, nextItem)) continue;
+        const rowKey = key(nextItem, index);
+        if (pass !== stamp || disposed) return true;
+        if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
+          || (routes !== null && !stableKey(nextItem, rowKey))) {
+          return false;
+        }
+      }
+    }
+    for (let d = 0; d < dirty.length; d++) {
+      const index = dirty[d]!;
+      const row = previous[index]!;
+      const nextItem = dirtyItems![d];
+      const epoch = writeEpoch();
+      row.item = nextItem;
+      row.entry.update(nextItem, index);
+      if (pass !== stamp || disposed) return true;
+      if (writeEpoch() !== epoch) {
+        for (let rest = index + 1; rest < length; rest++) {
+          const nextRow = previous[rest]!;
+          const restItem = array[rest];
+          if (pass !== stamp || disposed) return true;
+          if (!Object.is(nextRow.item, restItem) || !itemKept(restItem, unedited, record, predicate, startEpoch)) {
+            if (pass !== stamp || disposed) return true;
+            nextRow.item = restItem;
+            nextRow.entry.update(restItem, rest);
+            if (pass !== stamp || disposed) return true;
+          }
+        }
+        break;
+      }
+    }
+    settled = true;
+    return true;
+  }
+
+  /**
+   * Pure removal (common prefix + suffix) and pure insertion (common prefix + suffix with fresh
+   * increasing numeric keys) on dense closed lists without ListPass or placeRows.
+   * Returns `true` if committed or superseded; `false` to fall back to general reconciliation.
+   */
+  function tryPrefixSuffix(
+    array: readonly unknown[],
+    previous: Row[],
+    length: number,
+    stamp: number,
+    dense: boolean,
+    unedited: Unedited,
+    record: UneditedRecord | null,
+    predicate: ((item: unknown) => boolean) | null,
+    startEpoch: number,
+  ): boolean {
+    const allKept = unedited === true;
+    const minLen = length < previous.length ? length : previous.length;
+    let prefix = 0;
+    while (prefix < minLen) {
+      if (!dense) {
+        const present = prefix in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) break;
+      }
+      const item = array[prefix];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[prefix]!;
+      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)
+        || (!allKept && !itemKept(item, unedited, record, predicate, startEpoch))) {
+        if (pass !== stamp || disposed) return true;
+        break;
+      }
+      if (pass !== stamp || disposed) return true;
+      prefix++;
+    }
+    let suffix = 0;
+    while (prefix + suffix < minLen) {
+      const nextIdx = length - 1 - suffix;
+      const prevIdx = previous.length - 1 - suffix;
+      if (!dense) {
+        const present = nextIdx in array;
+        if (pass !== stamp || disposed) return true;
+        if (!present) break;
+      }
+      const item = array[nextIdx];
+      if (pass !== stamp || disposed) return true;
+      const row = previous[prevIdx]!;
+      if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)
+        || (!allKept && !itemKept(item, unedited, record, predicate, startEpoch))) {
+        if (pass !== stamp || disposed) return true;
+        break;
+      }
+      if (pass !== stamp || disposed) return true;
+      suffix++;
+    }
+
+    if (length < previous.length && prefix + suffix === length) {
+      // Pure removal of `previous[prefix .. previous.length - suffix - 1]`.
+      const removeEnd = previous.length - suffix;
+      for (let i = prefix; i < removeEnd; i++) {
+        if (previous[i]!.duplicate) return false;
+      }
+      const removed = previous.slice(prefix, removeEnd);
+      if (identities !== null) {
+        for (let i = 0; i < removed.length; i++) identities.delete(removed[i]!.identity);
+      }
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < suffix; i++) {
+        const row = previous[removeEnd + i]!;
+        row.position = prefix + i;
+        row.index = prefix + i;
+        next[prefix + i] = row;
+      }
+      if (prefix === 0) {
+        if (keyBase !== undefined) keyBase += removed.length;
+        if (identityBase !== undefined) identityBase += removed.length;
+      } else if (suffix > 0) {
+        keyBase = undefined;
+        identityBase = undefined;
+      }
+      rows = next;
+      settled = true;
+      removeRows(removed, next.length);
+      return true;
+    }
+
+    if (length > previous.length && prefix + suffix === previous.length) {
+      // Pure insertion of `array[prefix .. length - suffix - 1]` with fresh increasing numeric keys.
+      const insertCount = length - previous.length;
+      const insertKeys = new Array<number>(insertCount);
+      const insertItems = new Array<unknown>(insertCount);
+      let maxId = greatest;
+      let routeableInsert = canRoute;
+      for (let i = 0; i < insertCount; i++) {
+        const index = prefix + i;
+        if (!dense) {
+          const present = index in array;
+          if (pass !== stamp || disposed) return true;
+          if (!present) return false;
+        }
+        const item = array[index];
+        if (pass !== stamp || disposed) return true;
+        const rowKey = key!(item, index);
+        if (pass !== stamp || disposed) return true;
+        if (typeof rowKey !== 'number' || !Number.isFinite(rowKey) || rowKey <= maxId) return false;
+        if (routeableInsert && !stableKey(item, rowKey)) {
+          if (pass !== stamp || disposed) return true;
+          routeableInsert = false;
+        }
+        maxId = rowKey;
+        insertKeys[i] = rowKey;
+        insertItems[i] = item;
+      }
+      const inserted = new Array<Row>(insertCount);
+      const createdPending: Row[] = [];
+      const createEpoch = writeEpoch();
+      pending = createdPending;
+      for (let i = 0; i < insertCount; i++) {
+        const index = prefix + i;
+        const item = insertItems[i];
+        const rowKey = insertKeys[i]!;
+        const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
+        if (pending !== createdPending || disposed) {
+          entry.dispose?.();
+          return true;
+        }
+        const row: Row = { entry, item, identity: rowKey, key: rowKey, index, position: index, duplicate: false, taken: stamp };
+        inserted[i] = row;
+        createdPending.push(row);
+        identities?.set(rowKey, row);
+      }
+      pending = null;
+      if (suffix > 0 && writeEpoch() !== createEpoch) {
+        // Rare: creating an inserted row wrote state (e.g. a custom element constructor
+        // editing a later suffix item); refresh any suffix rows that are no longer clean.
+        for (let i = 0; i < suffix; i++) {
+          const row = previous[prefix + i]!;
+          if (!itemKept(row.item, unedited, record, predicate, startEpoch)) {
+            if (pass !== stamp || disposed) return true;
+            row.entry.update(row.item, prefix + insertCount + i);
+            if (pass !== stamp || disposed) return true;
+          }
+        }
+      }
+      if (anchor !== null) {
+        const before = suffix === 0 ? anchor : previous[prefix]!.entry.node;
+        insertRows(inserted, 0, insertCount - 1, before);
+      }
+      const next = new Array<Row>(length);
+      for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
+      for (let i = 0; i < insertCount; i++) next[prefix + i] = inserted[i]!;
+      for (let i = 0; i < suffix; i++) {
+        const row = previous[prefix + i]!;
+        row.position = prefix + insertCount + i;
+        row.index = prefix + insertCount + i;
+        next[prefix + insertCount + i] = row;
+      }
+      greatest = maxId;
+      if (suffix === 0) {
+        // Append: preserve keyBase / identityBase if newly appended keys stay consecutive.
+        for (let i = 0; i < insertCount; i++) {
+          const pos = prefix + i;
+          const k = insertKeys[i]!;
+          if (keyBase !== undefined && (!Number.isSafeInteger(k) || k !== keyBase + pos)) keyBase = undefined;
+          if (identityBase !== undefined && (!Number.isSafeInteger(k) || k !== identityBase + pos)) identityBase = undefined;
+        }
+      } else {
+        keyBase = undefined;
+        identityBase = undefined;
+      }
+      rows = next;
+      canRoute = routeableInsert;
+      settled = true;
+      return true;
+    }
+
+    return false;
+  }
+
   /** `dense`: a hole is an `undefined` item (`from`), not skipped (`map`). */
   function reconcile(array: readonly unknown[], unedited: Unedited, dense: boolean): void {
     recover();
@@ -374,23 +780,10 @@ export function createRowList(
     // A row keeping an item no edit touched has nothing new to show. After an edit of some items
     // (`rows[i].label = x`), only their rows are evaluated.
     const trusted = current && unedited !== false;
-    const record = typeof unedited === 'object' && unedited !== null ? unedited : null;
-    const predicate = typeof unedited === 'function' ? unedited : null;
-    const startEpoch = writeEpoch();
-    const kept = (item: unknown): boolean => {
-      if (!trusted) return false;
-      if (unedited === true) return true;
-      if (record !== null) {
-        if (item === null || typeof item !== 'object') return true;
-        // When nothing was edited before this pass and no write has occurred mid-pass,
-        // every item is clean without touching the WeakMap.
-        const midPass = writeEpoch() !== startEpoch;
-        if (!record.changed && !midPass) return true;
-        if (midPass && (record.editedAt.get(record.editedAt) ?? 0) > record.before) return false;
-        return (record.editedAt.get(item) ?? 0) <= record.before;
-      }
-      return predicate!(item);
-    };
+    const allKept = trusted && unedited === true;
+    const record = trusted && typeof unedited === 'object' && unedited !== null ? unedited : null;
+    const predicate = trusted && typeof unedited === 'function' ? unedited : null;
+    const startEpoch = trusted && !allKept ? writeEpoch() : 0;
     settled = false;
     invalidated = false;
     const previous = rows;
@@ -398,287 +791,16 @@ export function createRowList(
     const length = readListLength(array);
     if (pass !== stamp || disposed) return;
 
-    // Fast clear when emptying a list that has no duplicate-key disposal ordering to separate.
-    if (length === 0) {
-      if (previous.length === 0) {
-        settled = true;
-        return;
-      }
-      let hasDup = false;
-      for (let i = 0; i < previous.length; i++) {
-        if (previous[i]!.duplicate) { hasDup = true; break; }
-      }
-      if (!hasDup) {
-        rows = [];
-        identities = null;
-        keyBase = undefined;
-        identityBase = undefined;
-        greatest = -Infinity;
-        holes = false;
-        canRoute = routes !== null && key !== null;
-        settled = true;
-        removeRows(previous, 0);
-        return;
-      }
+    if (length === 0 && fastClear(previous)) return;
+    if (previous.length === 0 && length > 0) {
+      mountFresh(array, length, dense, stamp);
+      return;
     }
-
-    // Fast paths for closed/trusted dense lists with existing rows:
-    // 1. Same length: in-place mutable item edits, immutable same-key item replacements, or no-op copy.
-    // 2. Pure removal (common prefix + suffix): delete first/middle/last without ListPass or placeRows.
-    // 3. Pure insertion (common prefix + suffix with fresh increasing numeric keys): append/prepend/insertMid in one fragment.
     if (trusted && !holes && previous.length > 0) {
       if (length === previous.length) {
-        let inPlace = true;
-        let dirty: number[] | null = null;
-        let dirtyItems: unknown[] | null = null;
-        for (let index = 0; index < length; index++) {
-          if (!dense) {
-            const present = index in array;
-            if (pass !== stamp || disposed) return;
-            if (!present) { inPlace = false; break; }
-          }
-          const item = array[index];
-          if (pass !== stamp || disposed) return;
-          const row = previous[index]!;
-          if (Object.is(row.item, item)) {
-            if (!canReuseKey(row, index, indexed)) { inPlace = false; break; }
-            if (!kept(item)) {
-              if (pass !== stamp || disposed) return;
-              if (row.duplicate) { inPlace = false; break; }
-              (dirty ??= []).push(index);
-              (dirtyItems ??= []).push(item);
-            } else if (pass !== stamp || disposed) {
-              return;
-            }
-          } else {
-            // Immutable replacement (`result[i] = { ...row, label }`): stays in place if its key matches.
-            if (key === null || row.duplicate) { inPlace = false; break; }
-            const rowKey = key(item, index);
-            if (pass !== stamp || disposed) return;
-            if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
-              || (routes !== null && !stableKey(item, rowKey))) {
-              inPlace = false;
-              break;
-            }
-            (dirty ??= []).push(index);
-            (dirtyItems ??= []).push(item);
-          }
-        }
-        if (inPlace) {
-          if (dirty === null) {
-            settled = true;
-            return;
-          }
-          if (key !== null) {
-            for (let d = 0; d < dirty.length; d++) {
-              const index = dirty[d]!;
-              const row = previous[index]!;
-              const nextItem = dirtyItems![d];
-              // Immutable replacements already verified their key above; check mutated same-identity items.
-              if (!Object.is(row.item, nextItem)) continue;
-              const rowKey = key(nextItem, index);
-              if (pass !== stamp || disposed) return;
-              if (!Object.is(row.key, rowKey) || typeof rowKey === 'object' || typeof rowKey === 'function'
-                || (routes !== null && !stableKey(nextItem, rowKey))) {
-                inPlace = false;
-                break;
-              }
-            }
-          }
-          if (inPlace) {
-            for (let d = 0; d < dirty.length; d++) {
-              const index = dirty[d]!;
-              const row = previous[index]!;
-              const nextItem = dirtyItems![d];
-              const epoch = writeEpoch();
-              row.item = nextItem;
-              row.entry.update(nextItem, index);
-              if (pass !== stamp || disposed) return;
-              if (writeEpoch() !== epoch) {
-                for (let rest = index + 1; rest < length; rest++) {
-                  const nextRow = previous[rest]!;
-                  const restItem = array[rest];
-                  if (pass !== stamp || disposed) return;
-                  if (!Object.is(nextRow.item, restItem) || !kept(restItem)) {
-                    if (pass !== stamp || disposed) return;
-                    nextRow.item = restItem;
-                    nextRow.entry.update(restItem, rest);
-                    if (pass !== stamp || disposed) return;
-                  }
-                }
-                break;
-              }
-            }
-            settled = true;
-            return;
-          }
-        }
+        if (tryInPlace(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
       } else if (key !== null) {
-        const minLen = length < previous.length ? length : previous.length;
-        let prefix = 0;
-        while (prefix < minLen) {
-          if (!dense) {
-            const present = prefix in array;
-            if (pass !== stamp || disposed) return;
-            if (!present) break;
-          }
-          const item = array[prefix];
-          if (pass !== stamp || disposed) return;
-          const row = previous[prefix]!;
-          if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed) || !kept(item)) {
-            if (pass !== stamp || disposed) return;
-            break;
-          }
-          if (pass !== stamp || disposed) return;
-          prefix++;
-        }
-        let suffix = 0;
-        while (prefix + suffix < minLen) {
-          const nextIdx = length - 1 - suffix;
-          const prevIdx = previous.length - 1 - suffix;
-          if (!dense) {
-            const present = nextIdx in array;
-            if (pass !== stamp || disposed) return;
-            if (!present) break;
-          }
-          const item = array[nextIdx];
-          if (pass !== stamp || disposed) return;
-          const row = previous[prevIdx]!;
-          if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed) || !kept(item)) {
-            if (pass !== stamp || disposed) return;
-            break;
-          }
-          if (pass !== stamp || disposed) return;
-          suffix++;
-        }
-
-        if (length < previous.length && prefix + suffix === length) {
-          // Pure removal of `previous[prefix .. previous.length - suffix - 1]`.
-          const removeEnd = previous.length - suffix;
-          let hasDup = false;
-          for (let i = prefix; i < removeEnd; i++) {
-            if (previous[i]!.duplicate) { hasDup = true; break; }
-          }
-          if (!hasDup) {
-            const removed = previous.slice(prefix, removeEnd);
-            if (identities !== null) {
-              for (let i = 0; i < removed.length; i++) identities.delete(removed[i]!.identity);
-            }
-            const next = new Array<Row>(length);
-            for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
-            for (let i = 0; i < suffix; i++) {
-              const row = previous[removeEnd + i]!;
-              row.position = prefix + i;
-              row.index = prefix + i;
-              next[prefix + i] = row;
-            }
-            if (prefix === 0) {
-              if (keyBase !== undefined) keyBase += removed.length;
-              if (identityBase !== undefined) identityBase += removed.length;
-            } else if (suffix > 0) {
-              keyBase = undefined;
-              identityBase = undefined;
-            }
-            rows = next;
-            settled = true;
-            removeRows(removed, next.length);
-            return;
-          }
-        } else if (length > previous.length && prefix + suffix === previous.length) {
-          // Pure insertion of `array[prefix .. length - suffix - 1]` with fresh increasing numeric keys.
-          const insertCount = length - previous.length;
-          const insertKeys = new Array<number>(insertCount);
-          const insertItems = new Array<unknown>(insertCount);
-          let maxId = greatest;
-          let fastInsert = true;
-          let routeableInsert = canRoute;
-          for (let i = 0; i < insertCount; i++) {
-            const index = prefix + i;
-            if (!dense) {
-              const present = index in array;
-              if (pass !== stamp || disposed) return;
-              if (!present) { fastInsert = false; break; }
-            }
-            const item = array[index];
-            if (pass !== stamp || disposed) return;
-            const rowKey = key(item, index);
-            if (pass !== stamp || disposed) return;
-            if (typeof rowKey !== 'number' || !Number.isFinite(rowKey) || rowKey <= maxId) {
-              fastInsert = false;
-              break;
-            }
-            if (routeableInsert && !stableKey(item, rowKey)) {
-              if (pass !== stamp || disposed) return;
-              routeableInsert = false;
-            }
-            maxId = rowKey;
-            insertKeys[i] = rowKey;
-            insertItems[i] = item;
-          }
-          if (fastInsert) {
-            const inserted = new Array<Row>(insertCount);
-            const createdPending: Row[] = [];
-            const createEpoch = writeEpoch();
-            pending = createdPending;
-            for (let i = 0; i < insertCount; i++) {
-              const index = prefix + i;
-              const item = insertItems[i];
-              const rowKey = insertKeys[i]!;
-              const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
-              if (pending !== createdPending || disposed) {
-                entry.dispose?.();
-                return;
-              }
-              const row: Row = { entry, item, identity: rowKey, key: rowKey, index, position: index, duplicate: false, taken: stamp };
-              inserted[i] = row;
-              createdPending.push(row);
-              identities?.set(rowKey, row);
-            }
-            pending = null;
-            if (suffix > 0 && writeEpoch() !== createEpoch) {
-              // Rare: creating an inserted row wrote state (e.g. a custom element constructor
-              // editing a later suffix item); refresh any suffix rows that are no longer clean.
-              for (let i = 0; i < suffix; i++) {
-                const row = previous[prefix + i]!;
-                if (!kept(row.item)) {
-                  if (pass !== stamp || disposed) return;
-                  row.entry.update(row.item, prefix + insertCount + i);
-                  if (pass !== stamp || disposed) return;
-                }
-              }
-            }
-            if (anchor !== null) {
-              const before = suffix === 0 ? anchor : previous[prefix]!.entry.node;
-              insertRows(inserted, 0, insertCount - 1, before);
-            }
-            const next = new Array<Row>(length);
-            for (let i = 0; i < prefix; i++) next[i] = previous[i]!;
-            for (let i = 0; i < insertCount; i++) next[prefix + i] = inserted[i]!;
-            for (let i = 0; i < suffix; i++) {
-              const row = previous[prefix + i]!;
-              row.position = prefix + insertCount + i;
-              row.index = prefix + insertCount + i;
-              next[prefix + insertCount + i] = row;
-            }
-            greatest = maxId;
-            if (suffix === 0) {
-              // Append: preserve keyBase / identityBase if newly appended keys stay consecutive.
-              for (let i = 0; i < insertCount; i++) {
-                const pos = prefix + i;
-                const k = insertKeys[i]!;
-                if (keyBase !== undefined && (!Number.isSafeInteger(k) || k !== keyBase + pos)) keyBase = undefined;
-                if (identityBase !== undefined && (!Number.isSafeInteger(k) || k !== identityBase + pos)) identityBase = undefined;
-              }
-            } else {
-              keyBase = undefined;
-              identityBase = undefined;
-            }
-            rows = next;
-            canRoute = routeableInsert;
-            settled = true;
-            return;
-          }
-        }
+        if (tryPrefixSuffix(array, previous, length, stamp, dense, unedited, record, predicate, startEpoch)) return;
       }
     }
 
@@ -706,7 +828,8 @@ export function createRowList(
       if (pending !== created || disposed) return;
       let row = matches.neighbor(1);
       // The next or previous row can sometimes skip both key and body.
-      const reuse = key !== null && kept(item);
+      const reuse = key !== null && trusted
+        && (allKept || itemKept(item, unedited, record, predicate, startEpoch));
       if (pending !== created || disposed) return;
       if (reuse) {
         if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
@@ -752,7 +875,7 @@ export function createRowList(
       } else {
         matches.keep(row);
         // Conversion may itself have edited the item. Check after it runs.
-        const unchanged = kept(item);
+        const unchanged = trusted && (allKept || itemKept(item, unedited, record, predicate, startEpoch));
         if (pending !== created || disposed) return;
         if (!unchanged || !Object.is(row.item, item) || (indexed && row.index !== index)) {
           row.item = item;

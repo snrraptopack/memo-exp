@@ -12,7 +12,7 @@
  */
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import type { ModulePlan, RowListPlan, Site, Template } from '../plan/model';
+import type { LeafProgramCall, ModulePlan, RowListPlan, Site, Template } from '../plan/model';
 import type { Names } from './names';
 import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
@@ -20,7 +20,7 @@ import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes, type ViewHole } from './template';
 import { emitPrintedFill, emitSites, renderOwner, type SitesContext } from './sites';
 import { buildPrintSpec, siteValue } from './render-value';
-import { destructuredProps } from '../../features/components/plan';
+import { destructuredProps, memberPropAccesses } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
 import { emitMutations, seenEdits } from '../../features/handlers/mutations';
 
@@ -248,10 +248,11 @@ interface RowFactory {
   printed?: { readonly print: string; readonly capture: string; readonly stride: number };
 }
 
-/** Leaf component rows, each compiled once per module (`emitRowList`). */
+/** Leaf component rows and lightweight leaf programs, each compiled once per module. */
 export class RowComponents {
   readonly declarations: Statement[] = [];
   readonly #factories = new Map<Node, Map<string, RowFactory>>();
+  readonly #programs = new Map<Node, Map<string, { readonly name: string; readonly call: LeafProgramCall; emitted: boolean }>>();
 
   constructor(
     private readonly plan: ModulePlan,
@@ -260,6 +261,164 @@ export class RowComponents {
     /** Module-wide rewrites only: the copy reads its props without the component's own tracking. */
     private readonly replacements: ReadonlyMap<Node, Node>,
   ) {}
+
+  /** Reserve a module-level RenderProgram name for a stateless leaf component call. */
+  reserveProgram(call: LeafProgramCall): string {
+    const { component: fn, attributes, keyIndex } = call;
+    const signature = JSON.stringify(attributes.map((attr, index) => index === keyIndex ? '#key' : attr.name));
+    let bySig = this.#programs.get(fn);
+    if (bySig === undefined) this.#programs.set(fn, bySig = new Map());
+    const known = bySig.get(signature);
+    if (known !== undefined) return known.name;
+    const base = is.FunctionDeclaration(fn) && fn.id !== null ? fn.id.name : 'component';
+    const name = this.names.fresh(`_${base}_program`);
+    bySig.set(signature, { name, call, emitted: false });
+    return name;
+  }
+
+  /** Emit all reserved leaf RenderProgram declarations after call replacements are installed. */
+  emitPrograms(): void {
+    for (const [fn, bySig] of this.#programs) {
+      for (const entry of bySig.values()) {
+        if (entry.emitted) continue;
+        entry.emitted = true;
+        this.#emitLeafProgram(fn, entry.name, entry.call);
+      }
+    }
+  }
+
+  #emitLeafProgram(fn: Node, programName: string, call: LeafProgramCall): void {
+    const { names, runtime } = this;
+    const component = this.plan.components.get(fn)!;
+    const param = (fn as Extract<Node, { type: 'FunctionDeclaration' }>).params[0];
+    const propSlots = call.attributes
+      .map((attr, index) => ({ name: attr.name, index }))
+      .filter((slot) => slot.index !== call.keyIndex);
+    const propNames = propSlots.map((slot) => slot.name);
+    const fields = (param === undefined ? null : destructuredProps(param)) ?? [];
+    const memberAccesses = param !== undefined && is.Identifier(param)
+      ? memberPropAccesses(this.plan.module.module, param, propNames)
+      : null;
+
+    const values = names.fresh('_values');
+    const nextValues = names.fresh('_nextValues');
+    const owner = names.fresh('_owner');
+    const document = names.fresh('_document');
+    const id = names.fresh('_leafId');
+    const batch = names.fresh('_leafWrites');
+    const entity = names.fresh('_leafEntity');
+    const namespace = names.fresh('_leafNamespace');
+    const rerun = names.fresh('_rerun');
+
+    const replacements = new Map(this.replacements);
+    const propDeclarations: Statement[] = [];
+    const receive: Statement[] = [];
+
+    if (memberAccesses !== null) {
+      for (const { name: propName, index } of propSlots) {
+        const accesses = memberAccesses.get(propName);
+        if (accesses !== undefined && accesses.length > 0) {
+          const local = names.fresh(`_prop_${propName}`);
+          propDeclarations.push(statement('let $$local = $$values[$$index];', {
+            local, values, index: numberLiteral(index),
+          }));
+          receive.push(statement('$$local = $$next[$$index];', {
+            local, next: nextValues, index: numberLiteral(index),
+          }));
+          for (const access of accesses) {
+            replacements.set(access, b.Identifier({ name: local }));
+          }
+        }
+      }
+      for (const [propName, accesses] of memberAccesses) {
+        if (propNames.includes(propName)) continue;
+        for (const access of accesses) {
+          replacements.set(access, expression('void 0'));
+        }
+      }
+    } else if (fields.length > 0) {
+      for (const { name: propName, index } of propSlots) {
+        for (const field of fields) {
+          if (field.key !== propName) continue;
+          propDeclarations.push(statement('let $$local = $$values[$$index];', {
+            local: field.local.name, values, index: numberLiteral(index),
+          }));
+          receive.push(statement('$$local = $$next[$$index];', {
+            local: field.local.name, next: nextValues, index: numberLiteral(index),
+          }));
+        }
+      }
+      for (const field of fields) {
+        if (!propNames.includes(field.key)) {
+          propDeclarations.push(statement('let $$local;', { local: field.local.name }));
+        }
+      }
+    }
+
+    const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements);
+    const needsLeafComp = !names.server
+      && (component.dynamicSites.size > 0
+        || component.sites.some((site) => site.kind === 'text' && site.leaf?.needsCollector === true));
+    const slots = emitNodes(component.template, component.sites, {
+      names, runtime, document, namespace,
+    });
+    const emitted = emitSites(
+      {
+        sites: component.sites,
+        siteInputs: new Map(),
+        dynamicSites: names.server ? new Set() : component.dynamicSites,
+      },
+      {
+        names, runtime, batch, entity, id, document, namespace,
+        localListeners: call.localListeners, owner, rowComponents: this,
+        versions: new Map(), replacements: handlers.replacements,
+        ref: slots.ref, hole: slots.hole, rows: true, once: undefined,
+        ...(needsLeafComp ? { leafRerun: rerun } : {}),
+      },
+    );
+
+    const root = slots.root(component.template.roots[0]!);
+    let rerunDecl: Statement[] = [];
+    let updateBody: Statement[];
+    if (needsLeafComp) {
+      const fnDecl = statement(`function ${rerun}() {}`, {});
+      if (is.FunctionDeclaration(fnDecl)) fnDecl.body!.body = [...emitted.update];
+      rerunDecl = [fnDecl];
+      updateBody = [...receive, statement('$$rerun();', { rerun })];
+    } else {
+      updateBody = [...receive, ...emitted.update];
+    }
+
+    const renderEntry = leafRenderEntry(root, nextValues, updateBody, emitted.dispose);
+    const mountBody = withoutUnusedLocals([
+      statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
+      statement('const $$id = $$owner.id;', { id, owner }),
+      statement('const $$batch = $$owner.batch;', { batch, owner }),
+      statement('const $$entity = $$owner.entity;', { entity, owner }),
+      statement('const $$namespace = $$owner.namespace;', { namespace, owner }),
+      ...propDeclarations,
+      ...handlers.declarations,
+      ...component.setup.map((local) => copy(local, handlers.replacements)),
+      ...slots.statements,
+      ...emitted.mount,
+      ...rerunDecl,
+      b.ReturnStatement({ argument: renderEntry }),
+    ], [document, id, batch, entity, namespace, ...(names.server ? slots.navigation : [])]);
+
+    const decl = statement('const $$program = { mount($$values, $$owner) {} };', {
+      program: programName, values, owner,
+    });
+    if (decl.type === 'VariableDeclaration') {
+      const init = decl.declarations[0]?.init;
+      if (init?.type === 'ObjectExpression') {
+        const prop = init.properties[0];
+        if (prop?.type === 'Property' && prop.value.type === 'FunctionExpression') {
+          prop.value.body!.body = mountBody;
+        }
+      }
+    }
+    this.declarations.push(decl);
+  }
 
   factory(
     row: Extract<RowListPlan['row'], { kind: 'component' }>,
@@ -273,10 +432,12 @@ export class RowComponents {
     const canPositional = param !== undefined && distinctProps
       && !row.props.some((prop) => needsPropertyName(prop.value));
     const memberAccesses = canPositional && is.Identifier(param)
-      ? memberPropAccesses(this.plan, param, propNames)
+      ? memberPropAccesses(this.plan.module.module, param, propNames)
       : null;
     const positional = canPositional && (!is.Identifier(param) || memberAccesses !== null);
-    const invalidates = component.mutations.some((mutation) => mutation.targets.length > 0);
+    const invalidates = component.mutations.some(
+      (mutation) => mutation.targets.length > 0 && mutation.method?.kind !== 'read',
+    );
     const routed = [...untracked].filter(([node]) => node.start >= fn.start && node.end <= fn.end);
     const scalars = [...scalarText].map((node) => node.start).join(',');
     const signature = `${routed.map(([node]) => node.start).join(',')}|${positional ? 'p' : 'o'}|${JSON.stringify(propNames)}|${scalars}`;
@@ -501,44 +662,6 @@ function membersOnly(plan: ModulePlan, param: Extract<Node, { type: 'Identifier'
   });
 }
 
-/**
- * When every runtime reference to `props` is a read-only non-computed member access
- * (`props.item`) that cannot observe `props` as `this` or read an inherited `Object.prototype`
- * field, return the member nodes grouped by property name so the row can accept positional args.
- */
-function memberPropAccesses(
-  plan: ModulePlan,
-  param: Extract<Node, { type: 'Identifier' }>,
-  propNames: readonly string[],
-): Map<string, Node[]> | null {
-  const module = plan.module.module;
-  const binding = module.bindings.find((candidate) => candidate.declarations[0] === param);
-  if (binding === undefined) return null;
-  const accesses = new Map<string, Node[]>();
-  for (const reference of binding.references) {
-    if (reference.inTypePosition) continue;
-    const parent = module.parentOf(reference.node);
-    if (
-      reference.isWrite
-      || !is.MemberExpression(parent)
-      || parent.computed
-      || parent.optional
-      || parent.object !== reference.node
-      || !is.Identifier(parent.property)
-    ) {
-      return null;
-    }
-    const grandparent = module.parentOf(parent);
-    if (isCallReceiver(parent, grandparent) || isMutationTarget(parent, grandparent)) return null;
-    const propName = parent.property.name;
-    if (!propNames.includes(propName) && propName in Object.prototype) return null;
-    let list = accesses.get(propName);
-    if (list === undefined) accesses.set(propName, list = []);
-    list.push(parent);
-  }
-  return accesses;
-}
-
 function isCallReceiver(member: Node, parent: Node | null): boolean {
   if (parent === null) return false;
   if (is.CallExpression(parent) && parent.callee === member) return true;
@@ -546,15 +669,29 @@ function isCallReceiver(member: Node, parent: Node | null): boolean {
   return false;
 }
 
-function isMutationTarget(node: Node, parent: Node | null): boolean {
-  if (parent === null) return false;
-  if (is.AssignmentExpression(parent) && parent.left === node) return true;
-  if (is.UpdateExpression(parent) && parent.argument === node) return true;
-  if (is.UnaryExpression(parent) && parent.operator === 'delete' && parent.argument === node) return true;
-  if ((is.ForInStatement(parent) || is.ForOfStatement(parent)) && parent.left === node) return true;
-  if (is.ArrayPattern(parent) || is.ObjectPattern(parent) || is.RestElement(parent)) return true;
-  if (is.AssignmentPattern(parent) && parent.left === node) return true;
-  return false;
+/** `{ nodes: [root], update(nextValues) { ... }, dispose() { ... } }` for a leaf RenderProgram. */
+function leafRenderEntry(
+  root: string,
+  nextValues: string,
+  update: readonly Statement[],
+  dispose: readonly Statement[],
+): Expression {
+  const value = expression('({ nodes: [$$root], update($$next) {}, dispose() {} })', {
+    root: expression(root),
+    next: nextValues,
+  });
+  if (value.type !== 'ObjectExpression') return value;
+  for (const property of value.properties) {
+    if (property.type !== 'Property' || property.key.type !== 'Identifier' || property.value.type !== 'FunctionExpression') {
+      continue;
+    }
+    if (property.key.name === 'update') {
+      property.value.body!.body = [...update];
+    } else if (property.key.name === 'dispose') {
+      property.value.body!.body = [...dispose];
+    }
+  }
+  return value;
 }
 
 function captureSlot(buf: string, offset: string, index: number, value: Expression): Statement {
