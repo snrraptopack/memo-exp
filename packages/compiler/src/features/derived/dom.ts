@@ -291,7 +291,7 @@ export function emitMemos(
       const declarator = copy(memo.declarator, replacements);
       walk(declarator.id, { Property(node) { if (node.shorthand) node.shorthand = false; } });
       const value = declarator.init ?? expression('void 0');
-      const assign = statement('($$target = $$value);', { target: declarator.id, value });
+      const assign = statement(is.Identifier(declarator.id) ? '$$target = $$value;' : '($$target = $$value);', { target: declarator.id, value });
       const body = [assign];
       if (fields !== undefined) {
         // Each key is listed only when what its own value reads has changed.
@@ -749,7 +749,7 @@ function hoistDeclaration(declaration: Extract<Statement, { type: 'VariableDecla
   if (declared.length > 0) {
     setup.push(statement(`${declaration.kind === 'var' ? 'var' : 'let'} ${declared.join(', ')};`, {}));
   }
-  return [statement('($$target = $$value);', { target: declarator.id, value: declarator.init ?? expression('void 0') })];
+  return [statement(is.Identifier(declarator.id) ? '$$target = $$value;' : '($$target = $$value);', { target: declarator.id, value: declarator.init ?? expression('void 0') })];
 }
 
 /** A deferred class declaration: its name is hoisted, its class assigned when reached. */

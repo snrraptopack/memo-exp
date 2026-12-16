@@ -509,7 +509,7 @@ function unregisterSubtreeInState(k: KernelState, id: EntityId): void {
 
 function removeRegisteredEntity(k: KernelState, id: EntityId): void {
   k.registry.delete(id);
-  k.dirty.delete(id);
+  if (k.dirty.size > 0) k.dirty.delete(id);
   k.idsCache = null;
 }
 

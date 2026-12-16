@@ -504,13 +504,17 @@ export function emitSites(
     for (const { version, seen } of snapshots) {
       mount.push(statement('let $$seen = $$version;', { seen, version }));
     }
-    const next = names.fresh('_next');
+    const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
+      && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
+    const next = directLocal || parts !== null || rowList !== null ? '' : names.fresh('_next');
     const nextParts = new Map(dynamicParts.map((part) => [part.value!, names.fresh('_nextPart')]));
     const body: Statement[] = parts !== null
       ? dynamicParts.map((part) => statement('const $$next = $$source;', { next: nextParts.get(part.value!)!, source: part.source! }))
-      : [rowList === null
-        ? statement('const $$next = $$expression;', { next, expression })
-        : statement('$$expression;', { expression })];
+      : directLocal
+        ? []
+        : [rowList === null
+          ? statement('const $$next = $$expression;', { next, expression })
+          : statement('$$expression;', { expression })];
     if (computation !== null) {
       // Rows that read state outside their list keep the site's reads across passes: a pass
       // that skips a row does not read again what that row read (`RowListPlan.moved`).
@@ -525,11 +529,12 @@ export function emitSites(
         ...dynamicParts.map((part) => statement('$$value = $$next;', { value: part.value!, next: nextParts.get(part.value!)! })),
       ]));
     } else if (rowList === null) {
-      const writes = used ? write(next) : [];
-      writes.push(statement('$$value = $$next;', { value, next }));
+      const target = directLocal && is.Identifier(expression) ? expression.name : next;
+      const writes = used ? write(target) : [];
+      writes.push(statement('$$value = $$target;', { value, target }));
       // Equality also keeps an unchanged prop from replacing text a user typed.
       // NaN compares unequal and writes the same thing again, which shows nothing.
-      body.push(guardedStatements(buildExpression(`${next} !== ${value}`), writes));
+      body.push(guardedStatements(buildExpression(`${target} !== ${value}`), writes));
     }
 
     if (joined !== null) {
@@ -1048,7 +1053,14 @@ function writeValue(
     // Every caller compared the value first, so reading the node's text back would only
     // build a string to compare again.
     if (hole !== null) {
-      return [statement('$$view.t($$k, $$text);', { view: hole.view, k: numberLiteral(hole.k), text: viewText(runtime, value) })];
+      return [statement('$$view.t($$k, $$text);', {
+        view: hole.view,
+        k: numberLiteral(hole.k),
+        text: site.directText === true ? buildExpression('String($$value)', { value }) : viewText(runtime, value),
+      })];
+    }
+    if (site.directText === true) {
+      return [statement('$$node.data = $$value;', { node, value })];
     }
     return [statement('$$node.data = $$runtime.textValue($$value);', { runtime, node, value })];
   }

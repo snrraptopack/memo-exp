@@ -451,7 +451,20 @@ it.each(modes)('compiles sequential derived chains cleanly without redundant run
     expect(code).not.toContain('cleanupSites');
     expect(code).not.toContain('createBuildScope');
     expect(code).not.toContain('unchangedWrite');
+    expect(code).not.toContain('textValue');
+    expect(code).not.toContain('const _next');
+    expect(code).not.toMatch(/\(doubled\s*=/);
     expect(code.match(/let _from\d* = _countVersion;/g)).toHaveLength(1);
+
+    const mixed = compileModules({
+      './App.tsx': `export function App() {
+        let count = 0;
+        const even = count % 2 === 0;
+        const empty = count > 2 ? null : undefined;
+        return <main><span>{even}</span><span>{empty}</span><button onClick={() => count++}>+</button></main>;
+      }`,
+    }, { runtimePath: '@auwla/runtime/testing', optimize: true })['./App.tsx']!;
+    expect(mixed).toContain('_MD.textValue');
   }
   const { root, click } = await compile(source, optimize);
   const values = () => [...root.querySelectorAll('output')].map((node) => node.textContent);

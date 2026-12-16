@@ -141,7 +141,13 @@ component bindings are also recorded on `ComponentPlan.primitive` so scalar memo
 compare directly with `Object.is`. When memos, setup statements, and sites run no
 authored code (`memosRunNoCode`, `setupRunsNoCode`, `siteRunsNoCode`), text sites
 need no disposal guard and `ComponentPlan.quietScope` allows `core/emit/dom.ts`
-to elide `BuildScope` and register the entity after mount.
+to elide `BuildScope` and register the entity after mount. When a primitive text
+expression is additionally proven to produce only `string | number | bigint`
+(`alwaysDirectText`, excluding `null`, `undefined`, `boolean`, and `regex`
+literals), `TextSite.directText` allows `core/emit/sites.ts` to write `_text.data
+= value` directly on the browser (or `String(value)` into `_view.t` on the
+server) without `_MD.textValue(...)`, and local identifier updates read the
+binding directly instead of introducing a temporary `const _next`.
 
 A former slot keeps an active flag (`TextSite.guardDisposal`) when it updates and
 preceding code can unmount the view. Adjacent guarded text sites with no

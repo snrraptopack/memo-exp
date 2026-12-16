@@ -51,6 +51,7 @@ export class ListPass<Row extends ListRow> {
     private readonly stamp: number,
     public identities: Map<Identity, Row> | null,
     public greatest: number,
+    private readonly identityBase?: number,
   ) {}
 
   lookup(): Map<Identity, Row> {
@@ -81,7 +82,7 @@ export class ListPass<Row extends ListRow> {
     return undefined;
   }
 
-  /** Try adjacent runs before allocating a lookup. Increasing numeric ids are new. */
+  /** Try adjacent runs and sequential numeric positions before allocating a lookup. */
   take(identity: Identity): Row | undefined {
     this.duplicate = false;
     if (typeof identity === 'number' && identity > this.greatest) return undefined;
@@ -90,6 +91,19 @@ export class ListPass<Row extends ListRow> {
       // A filter often skips just one row. Look across that gap without
       // consuming it. A later move can still take the skipped occurrence.
       if (this.identities === null) row = this.candidate(2, identity);
+      if (row === undefined && this.identityBase !== undefined && typeof identity === 'number') {
+        const at = identity - this.identityBase;
+        if (at >= 0 && at < this.previous.length) {
+          const direct = this.previous[at];
+          if (direct !== undefined && direct.identity === identity && !direct.duplicate) {
+            if (direct.taken === this.stamp) {
+              this.duplicate = true;
+              return undefined;
+            }
+            row = direct;
+          }
+        }
+      }
       if (row === undefined) {
         row = this.lookup().get(identity);
         if (row === undefined) return undefined;
@@ -151,6 +165,7 @@ interface IndexedRow<Row> extends ListRow {
 
 interface CachedIndex<Row> {
   readonly greatest: number;
+  readonly identityBase?: number;
   readonly rows: readonly Row[];
   readonly entries: IndexedRow<Row>[];
   readonly lookup: Map<Identity, IndexedRow<Row>> | null;
@@ -171,15 +186,22 @@ export interface RetainedListIndex<Row extends ValueRow> {
 function restore<Row extends ValueRow>(rows: readonly Row[]): CachedIndex<Row> {
   if (rows.length === 0) return { rows, entries: [], lookup: null, greatest: -Infinity };
   let greatest = -Infinity;
+  const firstIdentity = rows[0]!.identity;
+  let identityBase: number | undefined = typeof firstIdentity === 'number' && Number.isSafeInteger(firstIdentity)
+    ? firstIdentity
+    : undefined;
   const lookup = new Map<Identity, IndexedRow<Row>>();
   const entries = rows.map((row, position) => {
     const identity = row.identity;
     if (typeof identity === 'number' && identity > greatest) greatest = identity;
+    if (identityBase !== undefined && (typeof identity !== 'number' || !Number.isSafeInteger(identity) || identity !== identityBase + position)) {
+      identityBase = undefined;
+    }
     const entry = { row, identity, position, duplicate: lookup.has(identity), taken: 0 };
     if (!entry.duplicate) lookup.set(identity, entry);
     return entry;
   });
-  return { rows, entries, lookup, greatest };
+  return { rows, entries, lookup, greatest, identityBase };
 }
 
 export function createRetainedListIndex<Row extends ValueRow>(): RetainedListIndex<Row> {
@@ -193,8 +215,9 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
       cached = null;
       const current = ++stamp;
       for (let i = 0; i < prior.entries.length; i++) prior.entries[i]!.position = i;
-      const pass = new ListPass(prior.entries, current, prior.lookup, prior.greatest);
+      const pass = new ListPass(prior.entries, current, prior.lookup, prior.greatest, prior.identityBase);
       const entries: IndexedRow<Row>[] = [];
+      let nextBase: number | undefined;
       const next = readListValues(items, (value, index) => {
         const identity = operations.identity(value, index);
         let entry = pass.take(identity);
@@ -204,6 +227,12 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
           pass.add(entry);
         } else {
           pass.keep(entry);
+        }
+        const position = entries.length;
+        if (position === 0) {
+          if (typeof identity === 'number' && Number.isSafeInteger(identity)) nextBase = identity;
+        } else if (nextBase !== undefined && (typeof identity !== 'number' || !Number.isSafeInteger(identity) || identity !== nextBase + position)) {
+          nextBase = undefined;
         }
         entries.push(entry);
         return entry.row;
@@ -220,7 +249,13 @@ export function createRetainedListIndex<Row extends ValueRow>(): RetainedListInd
         }
       }
       if (!superseded?.()) {
-        cached = { rows: next.rows, entries, lookup: pass.identities, greatest: entries.length ? pass.greatest : -Infinity };
+        cached = {
+          rows: next.rows,
+          entries,
+          lookup: pass.identities,
+          greatest: entries.length ? pass.greatest : -Infinity,
+          identityBase: entries.length ? nextBase : undefined,
+        };
       }
       return { ...next, entries, ordered: pass.ordered, created: pass.created };
     },

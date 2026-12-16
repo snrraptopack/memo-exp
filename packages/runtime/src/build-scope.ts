@@ -24,6 +24,18 @@ interface BuildStore {
   queued: boolean;
 }
 
+interface MutableBuildFrame {
+  readonly owner: object;
+  readonly scope: object;
+  previous: BuildFrame | null;
+  epoch: number;
+  invocation: boolean;
+  onAbandon?: () => void;
+  setupEntity?: Entity;
+  store: BuildStore;
+  captured?: boolean;
+}
+
 export interface BuildFrame {
   readonly owner: object;
   readonly scope: object;
@@ -156,6 +168,9 @@ onCommitFinished((failed) => {
 export function captureBuildScope(): () => void {
   const store = buildStore();
   const current = store.current;
+  for (let frame = current as MutableBuildFrame | null; frame !== null && frame.captured !== true; frame = frame.previous as MutableBuildFrame | null) {
+    frame.captured = true;
+  }
   const epoch = store.epoch;
   const restoreComputation = recoveryHooks.captureComputations();
   const restoreMutations = recoveryHooks.captureMutations();
@@ -183,9 +198,11 @@ class Scope implements SetupScope {
   // A lexical block shares its surrounding setup's write ownership, but needs
   // a distinct scope identity to tell whether that particular block is active.
   private readonly owner: object;
+  private reusable: MutableBuildFrame | null = null;
+  private reusableActive = false;
 
   constructor(private readonly shared: boolean, inheritOwner: boolean, private readonly invocation: boolean) {
-    this.owner = inheritOwner ? this.store.current?.owner ?? {} : {};
+    this.owner = inheritOwner ? this.store.current?.owner ?? this : this;
   }
 
   private activeStore(): BuildStore {
@@ -202,10 +219,42 @@ class Scope implements SetupScope {
 
   private open(onAbandon?: () => void, setupEntity?: Entity): BuildFrame {
     const active = this.activeStore();
-    const frame: BuildFrame = {
-      owner: this.owner, scope: this, previous: active.current, epoch: active.epoch, onAbandon, setupEntity, store: active,
-      invocation: this.invocation || (active.current?.invocation ?? false),
-    };
+    let frame: MutableBuildFrame;
+    if (!this.shared && !this.reusableActive) {
+      if (this.reusable === null) {
+        this.reusable = {
+          owner: this.owner,
+          scope: this,
+          previous: active.current,
+          epoch: active.epoch,
+          onAbandon,
+          setupEntity,
+          store: active,
+          invocation: this.invocation || (active.current?.invocation ?? false),
+        };
+      } else {
+        frame = this.reusable;
+        frame.previous = active.current;
+        frame.epoch = active.epoch;
+        frame.onAbandon = onAbandon;
+        frame.setupEntity = setupEntity;
+        frame.store = active;
+        frame.invocation = this.invocation || (active.current?.invocation ?? false);
+      }
+      frame = this.reusable;
+      this.reusableActive = true;
+    } else {
+      frame = {
+        owner: this.owner,
+        scope: this,
+        previous: active.current,
+        epoch: active.epoch,
+        onAbandon,
+        setupEntity,
+        store: active,
+        invocation: this.invocation || (active.current?.invocation ?? false),
+      };
+    }
     active.current = frame;
     // A throwing setup cannot execute its leave. Discard abandoned frames
     // at the next synchronous boundary without wrapping authored code.
@@ -219,6 +268,12 @@ class Scope implements SetupScope {
       return;
     }
     active.current = frame.previous;
+    if (frame === this.reusable && (frame as MutableBuildFrame).captured !== true) {
+      this.reusable.previous = null;
+      this.reusable.onAbandon = undefined;
+      this.reusable.setupEntity = undefined;
+      this.reusableActive = false;
+    }
   }
 
   building(): boolean {

@@ -696,7 +696,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     // A new bounded component has no DOM until the forward mount below.
     // With retained rows already in order, only new anchors need placement.
     if (!next.ordered || hasNewAnchor(next.created)) {
-      placeRows(next.entries, next.ordered, text, firstNode, insertRanges);
+      placeRows(next.entries, next.ordered, text, firstNode, insertRanges, next.created.length);
     }
 
     if (writing !== revision) return;

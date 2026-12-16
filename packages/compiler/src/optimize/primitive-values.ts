@@ -1,11 +1,11 @@
 /** Primitive storage cannot own mutable aliases or need a child-value region. */
-import type { Binding, Expression } from 'yuku';
+import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
-import { alwaysPrimitive } from '../core/plan/template';
+import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
 import type { Optimization } from '.';
 
 /** Every admitted initializer and successful store has a primitive result. */
@@ -133,6 +133,43 @@ export const primitiveValues: Optimization = {
       const binding = module.referenceOf(identifier)?.binding;
       return binding != null && primitives.has(binding);
     };
+    const directBindings = new Set<Binding>();
+    for (const binding of primitives) {
+      const node = graph.bindings.get(binding);
+      const declarator = node !== undefined ? binding.file.parentOf(binding.declarations[0]!) : null;
+      if (node !== undefined && is.VariableDeclarator(declarator) && declarator.init !== null) {
+        directBindings.add(binding);
+      }
+    }
+    const isDirect = (identifier: Extract<Site['expression'], { type: 'Identifier' }>): boolean => {
+      const binding = module.referenceOf(identifier)?.binding;
+      return binding != null && directBindings.has(binding);
+    };
+    let refined = true;
+    while (refined && directBindings.size > 0) {
+      refined = false;
+      for (const binding of [...directBindings]) {
+        const node = graph.bindings.get(binding)!;
+        const declarator = binding.file.parentOf(binding.declarations[0]!) as Extract<Node, { type: 'VariableDeclarator' }>;
+        let ok = alwaysDirectText(declarator.init!, isDirect);
+        if (ok) {
+          for (const { site } of node.writes) {
+            if (site.kind !== 'assign') continue;
+            const op = site.node;
+            if (is.AssignmentExpression(op)
+              && (op.operator === '=' || op.operator === '&&=' || op.operator === '||=' || op.operator === '??=')
+              && !alwaysDirectText(op.right, isDirect)) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (!ok) {
+          directBindings.delete(binding);
+          refined = true;
+        }
+      }
+    }
     /**
      * Evaluating this runs no authored code: no call, getter or conversion of an
      * object. Such an expression cannot dispose the view it belongs to.
@@ -222,12 +259,28 @@ export const primitiveValues: Optimization = {
       let changed = false;
       let settled = quiet;
       const next = sites.map((site): Site => {
-        if (site.kind === 'text' && !site.primitive && !site.spread && alwaysPrimitive(site.expression, proven)) {
-          changed = true;
-          // A former value slot ignored writes after disposal. Only authored code
-          // running since this update began can have disposed this view.
+        if (site.kind === 'text' && !site.spread) {
+          const becamePrimitive = !site.primitive && alwaysPrimitive(site.expression, proven);
+          const direct = site.parts === undefined && (site.directText === true || alwaysDirectText(site.expression, isDirect));
+          const becameDirect = direct && site.directText !== true;
+          if (becamePrimitive) {
+            changed = true;
+            // A former value slot ignored writes after disposal. Only authored code
+            // running since this update began can have disposed this view.
+            settled &&= runsNoCode(site.expression);
+            return {
+              ...site,
+              primitive: true,
+              guardDisposal: !settled,
+              ...(direct ? { directText: true } : {}),
+            };
+          }
           settled &&= runsNoCode(site.expression);
-          return { ...site, primitive: true, guardDisposal: !settled };
+          if (becameDirect) {
+            changed = true;
+            return { ...site, directText: true };
+          }
+          return site;
         }
 
         settled &&= site.kind !== 'conditional' && runsNoCode(site.expression);

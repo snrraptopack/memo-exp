@@ -953,3 +953,66 @@ it('evaluates routed rows when the routed value changed before the pass', () => 
   list.map(rows.slice(), true);
   expect([...parent.querySelectorAll('li')].map((node) => node.className)).toEqual(['', 'on']);
 });
+
+it('places unmounted null-node runs alongside staying rows and exits early after all moves finish', () => {
+  const { placeRows } = require('../src/list-order') as typeof import('../src/list-order');
+  const parent = document.createElement('div');
+  const anchor = document.createTextNode('end');
+  parent.append(anchor);
+  const a = document.createElement('span'); a.textContent = 'a';
+  const b = document.createElement('span'); b.textContent = 'b';
+  const c = document.createElement('span'); c.textContent = 'c';
+  parent.insertBefore(a, anchor);
+  parent.insertBefore(b, anchor);
+  parent.insertBefore(c, anchor);
+
+  let firstCalls = 0;
+  const rows = [
+    { position: 0, node: a },
+    { position: -1, node: null as Node | null },
+    { position: 2, node: c },
+    { position: 1, node: b },
+  ];
+  placeRows(
+    rows,
+    false,
+    anchor,
+    (row) => { firstCalls++; return row.node; },
+    (list, start, end, before) => {
+      for (let i = start; i <= end; i++) {
+        const node = list[i]!.node;
+        if (node !== null) parent.insertBefore(node, before);
+      }
+    },
+    1,
+  );
+  expect([...parent.childNodes].map((n) => n.textContent)).toEqual(['a', 'c', 'b', 'end']);
+  expect(firstCalls).toBeLessThan(rows.length + 2);
+});
+
+it('fast-paths row-list swaps on sequential numeric keys and append early-exit', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let updates = 0;
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    node.textContent = (item as Item).label;
+    return { node, dispose() {}, update(next) { updates++; node.textContent = (next as Item).label; } };
+  });
+  const src = Array.from({ length: 50 }, (_, i) => ({ key: i + 1, label: `r${i + 1}` }));
+  list.map(src, true);
+
+  // Swap 2 non-adjacent rows (index 1 and index 48), leaving everything else unedited.
+  const next = src.slice();
+  next[1] = src[48]!;
+  next[48] = src[1]!;
+  list.map(next, true);
+  expect(updates).toBe(0);
+  expect([...parent.querySelectorAll('li')].map((el) => el.textContent)).toEqual(next.map((x) => x.label));
+
+  // Ordered append hits early exit after placing created rows.
+  const appended = [...next, { key: 51, label: 'r51' }, { key: 52, label: 'r52' }];
+  list.map(appended, true);
+  expect([...parent.querySelectorAll('li')].map((el) => el.textContent)).toEqual(appended.map((x) => x.label));
+});

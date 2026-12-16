@@ -94,7 +94,7 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
  */
 export function disposeOwnerCleanups(owner: EntityId): unknown[] | void {
   const cleanups = peekExtensionStore<CleanupStore>('cleanup')?.cleanups;
-  if (cleanups === undefined) return;
+  if (cleanups === undefined || cleanups.size === 0) return;
   const disposers = cleanups.get(owner);
   if (disposers === undefined || disposers === null) return;
 

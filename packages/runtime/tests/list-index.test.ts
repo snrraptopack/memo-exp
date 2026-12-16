@@ -1,6 +1,6 @@
 /** Native first-unused behavior and retained-index work, without timing claims. */
 import { afterEach, expect, it } from 'bun:test';
-import { createRetainedListIndex, ListPass } from '../src/list-index';
+import { createRetainedListIndex, identityOf, ListPass, type Identity } from '../src/list-index';
 import type { RowOperations } from '../src/list-values';
 import { reconcileList } from './reference-list';
 
@@ -231,4 +231,56 @@ it('builds one matching map for repeated 1000-row work instead of one per update
   expect(retainedBuilds).toBe(1);
   expect(generalBuilds).toBe(30);
   expect(afterClear).toBe(1);
+});
+
+function numericOperations() {
+  let next = 0;
+  type NumericRow = { readonly identity: Identity; readonly instance: number };
+  const actions: RowOperations<NumericRow> = {
+    identity: identityOf,
+    create: (identity) => ({ identity, instance: next++ }),
+    remove() {},
+  };
+  return { actions, rows: [] as NumericRow[] };
+}
+
+it('matches 2-row swaps on sequential numeric identities without allocating a lookup map', () => {
+  let builds = 0;
+  globalThis.Map = class CountedMap<Key, Value> extends NativeMap<Key, Value> {
+    constructor(entries?: Iterable<readonly [Key, Value]> | null) {
+      super(entries);
+      builds++;
+    }
+  };
+  const { actions } = numericOperations();
+  const indexed = createRetainedListIndex<{ readonly identity: Identity; readonly instance: number }>();
+  const items = Array.from({ length: 100 }, (_, i) => i + 1);
+  let rows = indexed.reconcile([], items, actions).rows;
+  const swapped = items.slice();
+  swapped[1] = items[98]!;
+  swapped[98] = items[1]!;
+  rows = indexed.reconcile(rows, swapped, actions).rows;
+  const swapBuilds = builds;
+  expect(rows.map((r) => r.identity)).toEqual(swapped);
+  // Swap again (previous list is non-sequential now -> builds one map lazily).
+  const swappedBack = swapped.slice();
+  swappedBack[1] = items[1]!;
+  swappedBack[98] = items[98]!;
+  rows = indexed.reconcile(rows, swappedBack, actions).rows;
+  globalThis.Map = NativeMap;
+  expect(swapBuilds).toBe(0);
+  expect(builds).toBe(1);
+  expect(rows.map((r) => r.identity)).toEqual(items);
+});
+
+it('handles duplicates, floats, and key-type changes safely when sequential base is active', () => {
+  const { actions } = numericOperations();
+  const indexed = createRetainedListIndex<{ readonly identity: Identity; readonly instance: number }>();
+  let rows = indexed.reconcile([], [1, 2, 3, 4], actions).rows;
+  // Duplicate identity 2 triggers duplicate handling even though identityBase === 1.
+  rows = indexed.reconcile(rows, [1, 2, 2, 4], actions).rows;
+  expect(rows.map((r) => r.identity)).toEqual([1, 2, 2, 4]);
+  // Float identity and string identity fallback.
+  rows = indexed.reconcile(rows, [1, 2.5, '4', 4], actions).rows;
+  expect(rows.map((r) => r.identity)).toEqual([1, 2.5, 4, 4]);
 });

@@ -194,3 +194,39 @@ it.each([true, false])('leaves no registered entity when a quiet-scope component
   expect(_internals().registry.has('quiet-throw')).toBe(false);
   expect(_internals().registry.size).toBe(before);
 });
+
+behaves('directText updates numbers, negative zero, NaN and strings alongside nullable primitive sites', {
+  source: `
+    export function App() {
+      let step = 0;
+      const values = [0, -0, NaN, '', 'hi', '123'];
+      let current = 0;
+      const flag = step % 2 === 0;
+      const maybe = step === 0 ? null : step === 1 ? undefined : 'ok';
+      const formatted = 'v:' + current;
+      function advance() {
+        step++;
+        current = values[step] ?? 99;
+      }
+      return (
+        <main>
+          <span id="cur">{current}</span>
+          <span id="fmt">{formatted}</span>
+          <span id="flag">{flag}</span>
+          <span id="maybe">{maybe}</span>
+          <button onClick={() => advance()}>next</button>
+        </main>
+      );
+    }
+  `,
+  steps: [{ click: 'button' }, { click: 'button' }, { click: 'button' }, { click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    const cur = ['0', '0', 'NaN', '', 'hi', '123'][observation];
+    const fmt = ['v:0', 'v:0', 'v:NaN', 'v:', 'v:hi', 'v:123'][observation];
+    const maybe = ['', '', 'ok', 'ok', 'ok', 'ok'][observation];
+    expect(container.querySelector('#cur')?.textContent).toBe(cur);
+    expect(container.querySelector('#fmt')?.textContent).toBe(fmt);
+    expect(container.querySelector('#flag')?.textContent).toBe('');
+    expect(container.querySelector('#maybe')?.textContent).toBe(maybe);
+  },
+});

@@ -1,5 +1,5 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type Entity } from './kernel';
+import { getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
 import type { WriteBatch } from './write-batch';
@@ -75,6 +75,21 @@ function ownershipReference(): WeakRef<OwnedComputations> {
   return getExtensionStore('aw:computation-ownership-reference', () => new WeakRef(owned()));
 }
 
+function ownershipReferenceFor(runtime: ApplicationRuntime | undefined): WeakRef<OwnedComputations> {
+  if (runtime === undefined) return ownershipReference();
+  const extensions = runtime.state.extensions;
+  const existing = extensions.get('aw:computation-ownership-reference') as WeakRef<OwnedComputations> | undefined;
+  if (existing !== undefined) return existing;
+  let owners = extensions.get('aw:owned-computations') as OwnedComputations | undefined;
+  if (owners === undefined) {
+    owners = new Map<string, Set<Computation>>();
+    extensions.set('aw:owned-computations', owners);
+  }
+  const ref = new WeakRef(owners);
+  extensions.set('aw:computation-ownership-reference', ref);
+  return ref;
+}
+
 /** Create the callback outside a notification wave's lexical environment. */
 function scheduleRecovery(state: ComputationStore): void {
   if (state.queuedRecovery) {
@@ -89,7 +104,7 @@ function scheduleRecovery(state: ComputationStore): void {
 
 onEntityDispose((id) => {
   const owners = peekExtensionStore<OwnedComputations>('aw:owned-computations');
-  if (owners === undefined) return;
+  if (owners === undefined || owners.size === 0) return;
   const computations = owners.get(id);
   if (computations === undefined) return;
   for (const computation of computations) computation.dispose();
@@ -357,7 +372,7 @@ class Computation implements Frame {
 
   /** Only an uninterrupted, empty read may give its frame back. Promote
    * before settlement, which can itself call application code or throw. */
-  endSite(batch: WriteBatch, id: string, owners: WeakRef<OwnedComputations>): Computation | null {
+  endSite(batch: WriteBatch, id: string): Computation | null {
     if (this.notifier === undefined) {
       const state = store();
       if (this.running && state.current === this && this.emptyFrame()) {
@@ -365,7 +380,7 @@ class Computation implements Frame {
         state.spareSite = this;
         return null;
       }
-      this.owners = owners;
+      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
       this.entityId = id;
       this.notifier = batch.mark;
     }
@@ -565,7 +580,6 @@ export function createComputation(notify?: () => void, entity?: Entity, keepsOwn
  * actually needs storage across runs. Nested reads cannot borrow a live frame. */
 class SiteComputation {
   private frame: Computation | null = null;
-  private readonly owners = ownershipReference();
 
   constructor(private readonly batch: WriteBatch, private readonly id: string) {}
 
@@ -574,7 +588,7 @@ class SiteComputation {
   }
 
   end(): void {
-    this.frame = this.frame!.endSite(this.batch, this.id, this.owners);
+    this.frame = this.frame!.endSite(this.batch, this.id);
   }
 
   changed(): boolean {

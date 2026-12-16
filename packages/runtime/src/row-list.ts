@@ -180,6 +180,8 @@ export function createRowList(
   let canRoute = false;
   /** If set, every committed row's raw key equals this number plus its position. */
   let keyBase: number | undefined;
+  /** If set, every committed row's sequential numeric identity equals this number plus its position. */
+  let identityBase: number | undefined;
   /** The last pass finished, so every row shows its item. */
   let settled = false;
   /** A row edited what it shows (`invalidate`). */
@@ -356,7 +358,7 @@ export function createRowList(
     // A row's index is its position in `next` unless the array has holes.
     let indexes: number[] | null = null;
     const stamp = ++pass;
-    const matches = new ListPass(previous, stamp, identities, greatest);
+    const matches = new ListPass(previous, stamp, identities, greatest, identityBase);
     const created = matches.created;
     /** Matched rows whose key value changed, with the rows that replace them. */
     const replaced: [old: Row, row: Row][] = [];
@@ -384,6 +386,9 @@ export function createRowList(
       if (reuse) {
         if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
           row = matches.neighbor(-1);
+          if ((row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) && index < previous.length) {
+            row = previous[index];
+          }
         }
         if (row !== undefined && Object.is(row.item, item) && row.taken !== stamp && !row.duplicate
           && canReuseKey(row, index, indexed)) {
@@ -453,13 +458,15 @@ export function createRowList(
     if (next.length === 0) greatest = -Infinity;
     for (const [, row] of replaced) identities?.set(row.identity, row);
     if (anchor !== null && !nothingStays && (!ordered || created.length > 0)) {
-      placeRows(next, ordered, anchor, firstNode, insertRows);
+      placeRows(next, ordered, anchor, firstNode, insertRows, created.length);
     }
     // A matched row kept its key: another key value would have replaced it above. The
     // same rows in the same order at the same indexes have nothing to record.
     if (!ordered || created.length > 0 || next.length !== previous.length || indexes !== null || holes) {
       const first = routeable && next.length > 0 ? next[0]!.key : undefined;
       let base = typeof first === 'number' ? first : undefined;
+      const firstIdentity = key !== null && next.length > 0 ? next[0]!.identity : undefined;
+      let idBase = typeof firstIdentity === 'number' && Number.isSafeInteger(firstIdentity) ? firstIdentity : undefined;
       for (let position = 0; position < next.length; position++) {
         const row = next[position]!;
         row.index = indexes === null ? position : indexes[position]!;
@@ -469,8 +476,12 @@ export function createRowList(
         if (base !== undefined && (!Number.isSafeInteger(row.key) || row.key !== base + position)) {
           base = undefined;
         }
+        if (idBase !== undefined && (typeof row.identity !== 'number' || !Number.isSafeInteger(row.identity) || row.identity !== idBase + position)) {
+          idBase = undefined;
+        }
       }
       keyBase = base;
+      identityBase = idBase;
     }
     holes = indexes !== null;
     rows = next;
@@ -509,6 +520,7 @@ export function createRowList(
     rows = [];
     identities = null;
     keyBase = undefined;
+    identityBase = undefined;
     canRoute = false;
     if (committed.length > 0) removeRows(committed, 0);
   }

@@ -1,7 +1,7 @@
 /** Compiler-owned local write commits, independent of scheduler eagerness. */
 import {
   committing, enqueueEntityInvalidations, getActiveApplicationRuntime, getEntity, getExtensionStore,
-  onEntityRender, runInApplicationRuntime, type Entity,
+  onEntityRender, runInApplicationRuntime, type ApplicationRuntime, type Entity,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 import { isBuilding } from './build-scope';
@@ -103,6 +103,16 @@ function createBatchIndex(): WeakMap<Entity, LocalWriteBatch> {
 
 function batchIndex(): WeakMap<Entity, LocalWriteBatch> {
   return getExtensionStore('aw:write-batches', createBatchIndex);
+}
+
+function batchIndexFor(runtime: ApplicationRuntime): WeakMap<Entity, LocalWriteBatch> {
+  const extensions = runtime.state.extensions;
+  let index = extensions.get('aw:write-batches') as WeakMap<Entity, LocalWriteBatch> | undefined;
+  if (index === undefined) {
+    index = createBatchIndex();
+    extensions.set('aw:write-batches', index);
+  }
+  return index;
 }
 
 onEntityRender((entity) => {
@@ -213,9 +223,8 @@ export interface WriteBatch {
 /** State lives on the batch; helper methods are shared rather than per-row closures. */
 class LocalWriteBatch implements WriteBatch {
   readonly runtime = getActiveApplicationRuntime();
-  // Remember the creating application's index. A callback may first mark
-  // this batch while another application is active.
-  private registerOnWrite: WeakMap<Entity, LocalWriteBatch> | null = batchIndex();
+  // Remember the creating application's index lazily when a boundary queues a write.
+  private registered = false;
   private active = false;
   private mounting = false;
   private dirty = false;
@@ -276,9 +285,9 @@ class LocalWriteBatch implements WriteBatch {
   private queueBoundary(): void {
     // The render hook only needs to find a batch that could have a pending
     // write. A batch consumed synchronously in commitBatches is already clean.
-    if (this.registerOnWrite !== null) {
-      this.registerOnWrite.set(this.entity, this);
-      this.registerOnWrite = null;
+    if (!this.registered) {
+      batchIndexFor(this.runtime).set(this.entity, this);
+      this.registered = true;
     }
     pendingBoundaries.add(this);
     this.queueRecovery();

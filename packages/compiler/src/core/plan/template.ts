@@ -160,12 +160,14 @@ class TemplateBuilder {
       return node;
     }
     const node = this.add({ kind: 'placeholder' });
+    const directText = !spread && !this.context.sourceReadiness && alwaysDirectText(expression);
     this.sites.push({
       kind: 'text',
       node,
       expression,
       reactive: this.context.reactive(expression),
       primitive: !spread && !this.context.sourceReadiness && alwaysPrimitive(expression),
+      ...(directText ? { directText: true } : {}),
       spread,
     });
     return node;
@@ -326,6 +328,37 @@ export function alwaysPrimitive(
   if (is.LogicalExpression(value)) return alwaysPrimitive(value.left, identifier) && alwaysPrimitive(value.right, identifier);
   if (is.ConditionalExpression(value)) return alwaysPrimitive(value.consequent, identifier) && alwaysPrimitive(value.alternate, identifier);
   if (is.SequenceExpression(value)) return alwaysPrimitive(value.expressions.at(-1)!, identifier);
+  return false;
+}
+
+const DIRECT_TEXT_BINARY = new Set(['+', '-', '*', '/', '%', '**', '<<', '>>', '>>>', '&', '|', '^']);
+
+/**
+ * Whether the expression is proven to always produce `string | number | bigint`
+ * (never `null`, `undefined`, `boolean`, `symbol`, or an object), so `Text.data = value`
+ * and `String(value)` match `textValue(value)` without helper overhead.
+ */
+export function alwaysDirectText(
+  expression: Expression,
+  identifier?: (node: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
+  const value = unwrap(expression);
+  if (is.Identifier(value)) return identifier?.(value) ?? false;
+  if (is.Literal(value)) {
+    return !('regex' in value)
+      && (typeof value.value === 'string' || typeof value.value === 'number' || typeof value.value === 'bigint');
+  }
+  if (is.TemplateLiteral(value)) return true;
+  if (is.UpdateExpression(value)) return true;
+  if (is.UnaryExpression(value)) {
+    return value.operator === '+' || value.operator === '-' || value.operator === '~' || value.operator === 'typeof';
+  }
+  if (is.BinaryExpression(value)) return DIRECT_TEXT_BINARY.has(value.operator);
+  if (is.LogicalExpression(value)) return alwaysDirectText(value.left, identifier) && alwaysDirectText(value.right, identifier);
+  if (is.ConditionalExpression(value)) {
+    return alwaysDirectText(value.consequent, identifier) && alwaysDirectText(value.alternate, identifier);
+  }
+  if (is.SequenceExpression(value)) return alwaysDirectText(value.expressions.at(-1)!, identifier);
   return false;
 }
 

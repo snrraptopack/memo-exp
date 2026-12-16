@@ -73,6 +73,6 @@ export function App() {
 }
 `;
 
-export function compileScenario(source: string): string {
-  return compile(source, { runtimePath: '@auwla/runtime' });
+export function compileScenario(source: string, routedEnvironment: 'client' | 'server' = 'client'): string {
+  return compile(source, { runtimePath: '@auwla/runtime', routedEnvironment });
 }
