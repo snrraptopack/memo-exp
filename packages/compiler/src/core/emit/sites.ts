@@ -124,8 +124,10 @@ export function emitSites(
   // Duplicate attributes still evaluate in source order, but only their last
   // value reaches the DOM. Discarding earlier expressions would lose effects.
   const lastSiteByKey = new Map<string, Site>();
+  const refNodes = new Set<number>();
   for (const site of plan.sites) {
     lastSiteByKey.set(siteKey(site), site);
+    if (site.kind === 'ref') refNodes.add(site.node);
   }
 
   // Route slots side by side wait here, to share one call when they fold (`route-runs.ts`).
@@ -433,8 +435,11 @@ export function emitSites(
           fused, runtime, view: hole.view, k: numberLiteral(hole.k), parts: partList(current), owner: slotOwner(),
         })];
     };
+    const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
     const write = (next: string): Statement[] => {
-      const body = writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
+      const body = directClass
+        ? emitDirectClass(node, next, context.namespace, false)
+        : writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
 
       return textActive === null ? body : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
     };
@@ -481,7 +486,11 @@ export function emitSites(
     } else if (parts !== null) {
       mount.push(...writeParts(new Map()));
     } else if (used && rowList === null) {
-      mount.push(...writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole));
+      if (directClass) {
+        mount.push(...emitDirectClass(node, value, context.namespace, !refNodes.has(site.node)));
+      } else {
+        mount.push(...writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole));
+      }
     }
     if (!updates) {
       if (region !== null) {
@@ -1008,6 +1017,33 @@ function printable(site: Site): boolean {
   if (site.kind === 'attribute') return site.name !== 'action';
   if (site.kind === 'property') return site.name !== 'leave';
   return false;
+}
+
+/**
+ * Browser-only direct `class` assignment for proven pre-trimmed string expressions.
+ * Preserves SVG's `setAttribute('class', ...)` when runtime namespace is `'svg'`, and
+ * skips initial `''` on freshly cloned/adopted template nodes that carry no static `class`
+ * or `ref` site.
+ */
+function emitDirectClass(
+  node: string,
+  value: string,
+  namespace: string | Expression | undefined,
+  skipEmpty: boolean,
+): Statement[] {
+  const alwaysHtml = namespace === undefined
+    || (typeof namespace === 'object' && is.Literal(namespace) && namespace.value === 'html');
+  const assign = alwaysHtml
+    ? statement('$$node.className = $$value;', { node, value })
+    : statement('$$namespace === "svg" ? $$node.setAttribute("class", $$value) : $$node.className = $$value;', {
+      namespace, node, value,
+    });
+  if (!skipEmpty) return [assign];
+  return [b.IfStatement({
+    test: b.Identifier({ name: value }),
+    consequent: assign,
+    alternate: null,
+  })];
 }
 
 function writeValue(

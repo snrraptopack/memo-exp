@@ -187,11 +187,18 @@ class TemplateBuilder {
     for (const attribute of element.openingElement.attributes) {
       this.attribute(attribute, attributes, sites, namespace);
     }
+    const hasStaticClass = attributes.some((entry) => entry.name === 'class');
 
     // Attribute expressions run before child expressions, even though template
     // nodes are numbered children first. Keep evaluation order separate.
     const firstSite = this.sites.length;
-    for (const site of sites) this.sites.push({ ...site, node: -1 } as Site);
+    for (const site of sites) {
+      if (hasStaticClass && site.kind === 'attribute' && site.directClass === true) {
+        this.sites.push({ ...site, directClass: false, node: -1 } as Site);
+      } else {
+        this.sites.push({ ...site, node: -1 } as Site);
+      }
+    }
     const children = this.children(element.children, [...ancestors, tag], childNamespace);
     const node = this.add({ kind: 'element', tag, namespace, attributes, children });
     for (let offset = 0; offset < sites.length; offset++) {
@@ -243,7 +250,14 @@ class TemplateBuilder {
       if (constant !== null) attributes.push({ name: written, value: isClass ? constant.trim() : constant });
       return;
     }
-    sites.push({ kind: 'attribute', name: written, expression, reactive: this.context.reactive(expression) });
+    const directClass = namespace === 'html' && written === 'class' && alwaysTrimmedString(expression);
+    sites.push({
+      kind: 'attribute',
+      name: written,
+      expression,
+      reactive: this.context.reactive(expression),
+      ...(directClass ? { directClass: true } : {}),
+    });
   }
 
   private add(node: TemplateNode): number {
@@ -359,6 +373,36 @@ export function alwaysDirectText(
     return alwaysDirectText(value.consequent, identifier) && alwaysDirectText(value.alternate, identifier);
   }
   if (is.SequenceExpression(value)) return alwaysDirectText(value.expressions.at(-1)!, identifier);
+  return false;
+}
+
+/**
+ * Whether the expression syntactically produces a pre-trimmed string (never nullish,
+ * boolean, array, object, or whitespace-padded), so browser HTML `class` sites can
+ * assign `className` directly without `setClassAttribute` normalization.
+ */
+function alwaysTrimmedString(expression: Expression): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) {
+    return typeof value.value === 'string' && value.value === value.value.trim();
+  }
+  if (is.ConditionalExpression(value)) {
+    return alwaysTrimmedString(value.consequent) && alwaysTrimmedString(value.alternate);
+  }
+  if (is.LogicalExpression(value)) {
+    return alwaysTrimmedString(value.left) && alwaysTrimmedString(value.right);
+  }
+  if (is.TemplateLiteral(value)) {
+    if (value.expressions.length === 0) {
+      const cooked = value.quasis[0]?.value.cooked;
+      return typeof cooked === 'string' && cooked === cooked.trim();
+    }
+    const first = value.quasis[0]?.value.cooked;
+    const last = value.quasis[value.quasis.length - 1]?.value.cooked;
+    if (typeof first !== 'string' || first.length === 0 || first !== first.trimStart()) return false;
+    if (typeof last !== 'string' || last.length === 0 || last !== last.trimEnd()) return false;
+    return value.expressions.every((expr) => alwaysDirectText(expr));
+  }
   return false;
 }
 

@@ -114,7 +114,7 @@ export function createCondRegion(
     }
     const factory = branches[idx] ?? null;
     if (factory !== null) {
-      entry = buildInScope(scope, `b${idx}`, () => factory());
+      entry = scope === undefined ? factory() : buildInScope(scope, `b${idx}`, () => factory());
     }
     if (disposed) {
       const returned = entry;

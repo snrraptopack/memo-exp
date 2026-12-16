@@ -208,9 +208,26 @@ export function createRowList(
     return !route.ready || route.version() !== route.seen;
   }
 
+  /** Locate the single committed row matching a routed primitive key, or `undefined`. */
+  function findRoutedRow(value: unknown): Row | undefined {
+    if (keyBase !== undefined) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value)) return undefined;
+      const position = value - keyBase;
+      return position >= 0 && position < rows.length ? rows[position] : undefined;
+    }
+    // Primitive row keys cannot strictly equal an object, null or undefined.
+    // In particular, never coerce an authored object to perform this lookup.
+    if (value === null || value === undefined || typeof value === 'object' || typeof value === 'function') return undefined;
+    identities ??= new ListPass(rows, pass, null, greatest).lookup();
+    const row = identities.get(identityOf(value, 0));
+    return row !== undefined && row.key === value ? row : undefined;
+  }
+
   /** Shared bindings wake the owner once per list, never once per row. */
   function syncRoutes(): void {
-    for (const route of routes ?? []) {
+    if (routes === null) return;
+    for (let index = 0; index < routes.length; index++) {
+      const route = routes[index]!;
       const computation = route.computation;
       computation?.begin();
       if (route.key !== undefined) trackRead(route.version, null, route.key);
@@ -415,7 +432,8 @@ export function createRowList(
         row = undefined;
       }
       if (row === undefined) {
-        const entry = buildInScope(scope, `r${index}`, () => create(item, index));
+        // Avoid allocating a scope key and thunk closure per row when unnumbered.
+        const entry = scope === undefined ? create(item, index) : buildInScope(scope, `r${index}`, () => create(item, index));
         if (superseded()) {
           entry.dispose?.();
           return;
@@ -566,22 +584,53 @@ export function createRowList(
     },
     refresh(computation) {
       if (disposed || !canRoute || pending !== null || routes === null) return;
+      // The common single-route case (e.g. `selected === item.id`) affects at most
+      // two rows; update them in DOM order without allocating filter/Set/sort buffers.
+      if (routes.length === 1) {
+        const route = routes[0]!;
+        if (!routeChanged(route)) return;
+        const next = route.peek();
+        if (route.ready && route.value === next) {
+          syncRoutes();
+          return;
+        }
+        let first = findRoutedRow(route.value);
+        let second = findRoutedRow(next);
+        if (first === second) second = undefined;
+        if (first === undefined) {
+          first = second;
+          second = undefined;
+        } else if (second !== undefined && first.position > second.position) {
+          const swap = first;
+          first = second;
+          second = swap;
+        }
+        const stamp = pass;
+        if (first !== undefined) {
+          computation?.begin(false);
+          first.entry.update(first.item, first.index);
+          if (disposed || pass !== stamp) {
+            computation?.end(!disposed);
+            return;
+          }
+          if (second !== undefined) {
+            second.entry.update(second.item, second.index);
+            if (disposed || pass !== stamp) {
+              computation?.end(!disposed);
+              return;
+            }
+          }
+          computation?.end();
+        }
+        syncRoutes();
+        return;
+      }
       const changed = routes.filter(routeChanged);
       if (changed.length === 0) return;
       const affected = new Set<Row>();
       const add = (value: unknown) => {
-        if (keyBase !== undefined) {
-          if (typeof value !== 'number' || !Number.isSafeInteger(value)) return;
-          const position = value - keyBase;
-          if (position >= 0 && position < rows.length) affected.add(rows[position]!);
-          return;
-        }
-        // Primitive row keys cannot strictly equal an object, null or undefined.
-        // In particular, never coerce an authored object to perform this lookup.
-        if (value === null || value === undefined || typeof value === 'object' || typeof value === 'function') return;
-        identities ??= new ListPass(rows, pass, null, greatest).lookup();
-        const row = identities.get(identityOf(value, 0));
-        if (row !== undefined && row.key === value) affected.add(row);
+        const row = findRoutedRow(value);
+        if (row !== undefined) affected.add(row);
       };
       for (const route of changed) {
         const next = route.peek();

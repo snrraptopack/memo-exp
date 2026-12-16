@@ -592,7 +592,10 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     else open('aw:value');
     const parent = text.parentNode!;
     const namespace = renderNamespace(parent, owner.namespace);
-    entry = buildInScope(scope, 'v', () => captured.program.mount(captured.values, { ...owner, namespace }));
+    const mountOwner = namespace === owner.namespace ? owner : { ...owner, namespace };
+    entry = scope === undefined
+      ? captured.program.mount(captured.values, mountOwner)
+      : buildInScope(scope, 'v', () => captured.program.mount(captured.values, mountOwner));
     currentProgram = captured.program;
     currentKey = captured.key;
 

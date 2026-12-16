@@ -161,6 +161,8 @@ export interface RowListPlan {
 export interface AttributeSite extends SiteBase {
   readonly kind: 'attribute';
   readonly name: string;
+  /** True when an HTML `class` expression syntactically yields a pre-trimmed string and the template has no static `class`. */
+  readonly directClass?: boolean;
 }
 
 export interface PropertySite extends SiteBase {

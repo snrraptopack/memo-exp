@@ -226,8 +226,12 @@ export class RowComponents {
     const param = fn.params[0];
     const propNames = row.props.map((prop) => prop.name);
     const distinctProps = new Set(propNames).size === propNames.length && !propNames.includes('__proto__');
-    const positional = param !== undefined && !is.Identifier(param) && distinctProps
+    const canPositional = param !== undefined && distinctProps
       && !row.props.some((prop) => needsPropertyName(prop.value));
+    const memberAccesses = canPositional && is.Identifier(param)
+      ? memberPropAccesses(this.plan, param, propNames)
+      : null;
+    const positional = canPositional && (!is.Identifier(param) || memberAccesses !== null);
     const invalidates = component.mutations.length > 0;
     const routed = [...untracked].filter(([node]) => node.start >= fn.start && node.end <= fn.end);
     const scalars = [...scalarText].map((node) => node.start).join(',');
@@ -253,6 +257,65 @@ export class RowComponents {
     // they notify the list, which shows its rows again (`optimize/row-lists.ts`).
     const invalidate = names.fresh('_invalidate');
     const replacements = new Map([...this.replacements, ...routed]);
+    const positionalParams: string[] = [];
+    const nextParams: string[] = [];
+    const propDeclarations: Statement[] = [];
+    const receive: Statement[] = [];
+    if (positional) {
+      if (memberAccesses !== null) {
+        for (const propName of propNames) {
+          const accesses = memberAccesses.get(propName);
+          if (accesses !== undefined && accesses.length > 0) {
+            const local = names.fresh(`_prop_${propName}`);
+            const next = names.fresh(`_next_${propName}`);
+            positionalParams.push(local);
+            nextParams.push(next);
+            receive.push(statement('$$local = $$next;', { local, next }));
+            for (const access of accesses) {
+              replacements.set(access, b.Identifier({ name: local }));
+            }
+          } else {
+            positionalParams.push(names.fresh('_unused'));
+            nextParams.push(names.fresh('_unused'));
+          }
+        }
+        // Unpassed non-prototype properties (e.g. `props.optional`) are always `undefined`.
+        for (const [propName, accesses] of memberAccesses) {
+          if (propNames.includes(propName)) continue;
+          for (const access of accesses) {
+            replacements.set(access, expression('void 0'));
+          }
+        }
+      } else {
+        for (const propName of propNames) {
+          const matching = fields.filter((field) => field.key === propName);
+          if (matching.length === 1) {
+            const local = matching[0]!.local.name;
+            const next = names.fresh(`_next_${local}`);
+            positionalParams.push(local);
+            nextParams.push(next);
+            receive.push(statement('$$local = $$next;', { local, next }));
+          } else if (matching.length > 1) {
+            const incoming = names.fresh('_prop');
+            const next = names.fresh('_nextProp');
+            positionalParams.push(incoming);
+            nextParams.push(next);
+            for (const field of matching) {
+              propDeclarations.push(statement('let $$local = $$incoming;', { local: field.local.name, incoming }));
+              receive.push(statement('$$local = $$next;', { local: field.local.name, next }));
+            }
+          } else {
+            positionalParams.push(names.fresh('_unused'));
+            nextParams.push(names.fresh('_unused'));
+          }
+        }
+        for (const field of fields) {
+          if (!propNames.includes(field.key)) {
+            propDeclarations.push(statement('let $$local;', { local: field.local.name }));
+          }
+        }
+      }
+    }
     const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements, {
       notifiers: new Map(component.state.map((binding) => [binding, invalidate])),
     });
@@ -264,37 +327,6 @@ export class RowComponents {
 
     let declaration: Statement;
     if (positional) {
-      const positionalParams: string[] = [];
-      const nextParams: string[] = [];
-      const propDeclarations: Statement[] = [];
-      const receive: Statement[] = [];
-      for (const propName of propNames) {
-        const matching = fields.filter((field) => field.key === propName);
-        if (matching.length === 1) {
-          const local = matching[0]!.local.name;
-          const next = names.fresh(`_next_${local}`);
-          positionalParams.push(local);
-          nextParams.push(next);
-          receive.push(statement('$$local = $$next;', { local, next }));
-        } else if (matching.length > 1) {
-          const incoming = names.fresh('_prop');
-          const next = names.fresh('_nextProp');
-          positionalParams.push(incoming);
-          nextParams.push(next);
-          for (const field of matching) {
-            propDeclarations.push(statement('let $$local = $$incoming;', { local: field.local.name, incoming }));
-            receive.push(statement('$$local = $$next;', { local: field.local.name, next }));
-          }
-        } else {
-          positionalParams.push(names.fresh('_unused'));
-          nextParams.push(names.fresh('_unused'));
-        }
-      }
-      for (const field of fields) {
-        if (!propNames.includes(field.key)) {
-          propDeclarations.push(statement('let $$local;', { local: field.local.name }));
-        }
-      }
       const body = emitRow(component.template, sites, context, (emitted, root) => {
         factory.disposes = emitted.dispose.length > 0;
         return entry(root, nextParams, [...receive, ...emitted.update], emitted.dispose);
@@ -395,8 +427,64 @@ function membersOnly(plan: ModulePlan, param: Extract<Node, { type: 'Identifier'
     const parent = module.parentOf(reference.node);
     if (reference.isWrite || !is.MemberExpression(parent) || parent.object !== reference.node) return false;
     const grandparent = module.parentOf(parent);
-    return !(is.CallExpression(grandparent) && grandparent.callee === parent);
+    return !isCallReceiver(parent, grandparent);
   });
+}
+
+/**
+ * When every runtime reference to `props` is a read-only non-computed member access
+ * (`props.item`) that cannot observe `props` as `this` or read an inherited `Object.prototype`
+ * field, return the member nodes grouped by property name so the row can accept positional args.
+ */
+function memberPropAccesses(
+  plan: ModulePlan,
+  param: Extract<Node, { type: 'Identifier' }>,
+  propNames: readonly string[],
+): Map<string, Node[]> | null {
+  const module = plan.module.module;
+  const binding = module.bindings.find((candidate) => candidate.declarations[0] === param);
+  if (binding === undefined) return null;
+  const accesses = new Map<string, Node[]>();
+  for (const reference of binding.references) {
+    if (reference.inTypePosition) continue;
+    const parent = module.parentOf(reference.node);
+    if (
+      reference.isWrite
+      || !is.MemberExpression(parent)
+      || parent.computed
+      || parent.optional
+      || parent.object !== reference.node
+      || !is.Identifier(parent.property)
+    ) {
+      return null;
+    }
+    const grandparent = module.parentOf(parent);
+    if (isCallReceiver(parent, grandparent) || isMutationTarget(parent, grandparent)) return null;
+    const propName = parent.property.name;
+    if (!propNames.includes(propName) && propName in Object.prototype) return null;
+    let list = accesses.get(propName);
+    if (list === undefined) accesses.set(propName, list = []);
+    list.push(parent);
+  }
+  return accesses;
+}
+
+function isCallReceiver(member: Node, parent: Node | null): boolean {
+  if (parent === null) return false;
+  if (is.CallExpression(parent) && parent.callee === member) return true;
+  if (is.TaggedTemplateExpression(parent) && parent.tag === member) return true;
+  return false;
+}
+
+function isMutationTarget(node: Node, parent: Node | null): boolean {
+  if (parent === null) return false;
+  if (is.AssignmentExpression(parent) && parent.left === node) return true;
+  if (is.UpdateExpression(parent) && parent.argument === node) return true;
+  if (is.UnaryExpression(parent) && parent.operator === 'delete' && parent.argument === node) return true;
+  if ((is.ForInStatement(parent) || is.ForOfStatement(parent)) && parent.left === node) return true;
+  if (is.ArrayPattern(parent) || is.ObjectPattern(parent) || is.RestElement(parent)) return true;
+  if (is.AssignmentPattern(parent) && parent.left === node) return true;
+  return false;
 }
 
 /** A row's nodes and sites, ending with the entry `finish` returns for its root. */

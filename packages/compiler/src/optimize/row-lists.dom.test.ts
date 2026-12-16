@@ -1093,3 +1093,99 @@ it('keeps object props for anonymous functions, duplicate attributes, and mutati
   edit.click();
   expect(edit.textContent).toBe('2');
 });
+
+it('compiles read-only non-destructured props leaf rows positionally with direct passthrough', async () => {
+  const source = `
+    let selected = 1;
+    function Row(props) {
+      return <li
+        class={selected === props.item.id ? 'danger' : ''}
+        data-extra={String(props.extra)}
+        onClick={() => { props.item.label += '!'; selected = props.item.id; }}
+      >{props.item.id}:{props.item.label}</li>;
+    }
+    function Proto(props) { return <li>{typeof props.toString}:{props.item.id}</li>; }
+    function WriteProp(props) { return <li onClick={() => { props.item = { id: 9 }; }}>{props.item.id}</li>; }
+    export function App() {
+      let rows = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }];
+      return <main>
+        <ul id="pos">{rows.map((item) => <Row key={item.id} item={item} />)}</ul>
+        <ul id="proto">{rows.map((item) => <Proto key={item.id} item={item} />)}</ul>
+        <ul id="write">{rows.map((item) => <WriteProp key={item.id} item={item} />)}</ul>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toMatch(/function _Row_row\(_rowOwner\d*, _prop_item\d*\)/);
+  expect(compiled).toMatch(/\(item\) => _Row_row\(_rowOwner\d*, item\)/);
+  // Accessing inherited Object.prototype members or assigning to props.<key> keeps object props.
+  expect(compiled).toMatch(/function _Proto_row\(props, _rowOwner\d*\)/);
+  expect(compiled).toMatch(/function _WriteProp_row\(props, _rowOwner\d*\)/);
+
+  const { host } = await mount(source, true);
+  const items = () => [...host.querySelectorAll('#pos li')] as HTMLElement[];
+  expect(items().map((li) => `${li.className}|${li.getAttribute('class')}|${li.dataset.extra}|${li.textContent}`)).toEqual([
+    'danger|danger|undefined|1:a',
+    '|null|undefined|2:b',
+  ]);
+  items()[1]!.click();
+  expect(items().map((li) => `${li.className}|${li.textContent}`)).toEqual([
+    '|1:a',
+    'danger|2:b!',
+  ]);
+  expect([...host.querySelectorAll('#proto li')].map((li) => li.textContent)).toEqual(['function:1', 'function:2']);
+});
+
+it('uses direct className assignment for proven trimmed HTML strings and preserves edge cases', async () => {
+  const source = `
+    function SvgChild({ on }) { return <g class={on ? 'on' : ''} />; }
+    export function App() {
+      let on = false;
+      let kind = 'primary';
+      return <main>
+        <div id="direct" class={on ? 'active' : ''}>d</div>
+        <div id="tpl" class={\`btn \${kind}-item\`}>t</div>
+        <div id="padded" class={on ? '  spaced  ' : ''}>p</div>
+        <div id="nullable" class={on ? 'yes' : null}>n</div>
+        <div id="withref" ref={(el) => { el.className = 'preset'; }} class={on ? 'on' : ''}>r</div>
+        <svg id="svg"><rect class={on ? 'hit' : ''} /><SvgChild on={on} /></svg>
+        <button id="toggle" onClick={() => { on = !on; kind = 'secondary'; }}>go</button>
+      </main>;
+    }`;
+  const compiled = compile(source, true);
+  expect(compiled).toContain('.className = ');
+  // Padded string, nullable class, and direct <svg> children stay on setClassAttribute.
+  expect(compiled).toContain('_MD.setClassAttribute(');
+
+  const { host, click } = await mount(source, true);
+  const direct = host.querySelector('#direct')!;
+  const tpl = host.querySelector('#tpl')!;
+  const padded = host.querySelector('#padded')!;
+  const nullable = host.querySelector('#nullable')!;
+  const withref = host.querySelector('#withref')!;
+  const rect = host.querySelector('#svg rect')!;
+  const g = host.querySelector('#svg g')!;
+
+  // Fresh mount with '' skips creating an empty class="" attribute on #direct,
+  // while #withref keeps the class its post-mount ref assigned and updates cleanly on toggle.
+  expect(direct.className).toBe('');
+  expect(direct.getAttribute('class')).toBeNull();
+  expect(tpl.className).toBe('btn primary-item');
+  expect(withref.className).toBe('preset');
+  expect(nullable.getAttribute('class')).toBeNull();
+  expect(g.getAttribute('class')).toBeNull();
+
+  click('toggle');
+  expect(direct.className).toBe('active');
+  expect(tpl.className).toBe('btn secondary-item');
+  expect(padded.className).toBe('spaced');
+  expect(nullable.className).toBe('yes');
+  expect(withref.className).toBe('on');
+  expect(rect.getAttribute('class')).toBe('hit');
+  expect(g.getAttribute('class')).toBe('on');
+
+  click('toggle');
+  expect(direct.className).toBe('');
+  expect(withref.className).toBe('');
+  expect(nullable.getAttribute('class')).toBeNull();
+  expect(g.getAttribute('class')).toBe('');
+});

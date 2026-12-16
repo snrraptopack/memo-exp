@@ -1016,3 +1016,76 @@ it('fast-paths row-list swaps on sequential numeric keys and append early-exit',
   list.map(appended, true);
   expect([...parent.querySelectorAll('li')].map((el) => el.textContent)).toEqual(appended.map((x) => x.label));
 });
+
+it('fast-paths single-route refresh in DOM order including no-op flips, misses, and superseding', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let selected: number | null = null;
+  let version = 0;
+  const order: number[] = [];
+  let supersedeOn: number | null = null;
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    const show = (row: Item) => { node.className = selected === row.key ? 'on' : ''; };
+    show(item as Item);
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const key = (next as Item).key as number;
+        order.push(key);
+        show(next as Item);
+        if (supersedeOn === key) {
+          supersedeOn = null;
+          list.map([{ key: 1, label: 'a' }, { key: 2, label: 'b' }, { key: 3, label: 'c' }], false);
+        }
+      },
+    };
+  }, ['key']);
+  list.route(() => selected, () => version);
+  const src = [{ key: 1, label: 'a' }, { key: 2, label: 'b' }, { key: 3, label: 'c' }];
+  list.map(src, true);
+
+  // Unset -> key 3.
+  selected = 3;
+  version++;
+  list.refresh();
+  expect(order).toEqual([3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', 'on']);
+
+  // Reverse DOM order selection (3 -> 1) still updates in DOM order [1, 3].
+  order.length = 0;
+  selected = 1;
+  version++;
+  list.refresh();
+  expect(order).toEqual([1, 3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['on', '', '']);
+
+  // Transient flip returning to the same value updates no rows.
+  order.length = 0;
+  version += 2;
+  list.refresh();
+  expect(order).toEqual([]);
+
+  // Selecting a missing key only clears the previous row.
+  order.length = 0;
+  selected = 999;
+  version++;
+  list.refresh();
+  expect(order).toEqual([1]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', '']);
+
+  // Superseding during the first row update stops before the second.
+  selected = 1;
+  version++;
+  list.refresh();
+  order.length = 0;
+  supersedeOn = 1;
+  selected = 3;
+  version++;
+  list.refresh();
+  // First row triggered a full map (updating 1, 2, 3) and exited before the stale second refresh call.
+  expect(order).toEqual([1, 1, 2, 3]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.className)).toEqual(['', '', 'on']);
+});
