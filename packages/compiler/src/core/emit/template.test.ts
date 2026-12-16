@@ -179,4 +179,29 @@ describe('a server view', () => {
     `);
     expect(browser).not.toContain('createPrintedList');
   });
+
+  it('emits printable viewRowList specs for reactive inline and leaf component rows on the server', () => {
+    const comp = server(`
+      let rows = [{ id: 1, label: 'a', active: true }];
+      function TableRow({ item }) {
+        return <tr class={item.active ? 'active' : 'idle'}><td>{item.id}</td><td>{item.label}</td></tr>;
+      }
+      export function App() {
+        return <table><tbody>{rows.map((row) => <TableRow item={row} key={row.id} />)}</tbody></table>;
+      }
+    `);
+    // Pure callback-param prop before `key` still compiles as a leaf component row list with flat printing.
+    expect(comp).toContain('_TableRow_row_print');
+    expect(comp).toContain('_TableRow_row_capture');
+    expect(comp).not.toContain('function TableRow(');
+    expect(comp).toMatch(/_MD\.viewRowList\(_view\d*, \d+, _slotOwner\d*, \(row\) => row\.id, \(row\) => _TableRow_row\(_rowOwner\d*, row\), void 0, _TableRow_row_print\d*, 3, _TableRow_row_capture\d*\)/);
+
+    const inline = server(`
+      let rows = [{ id: 1, label: 'a' }];
+      export function App() {
+        return <ul>{rows.map((row) => <li key={row.id} class={row.id > 0 ? 'ok' : ''}>{row.label}</li>)}</ul>;
+      }
+    `);
+    expect(inline).toMatch(/_MD\.viewRowList\(_view\d*, \d+, _slotOwner\d*, \(row\) => row\.id, [\s\S]*?, void 0, _rowPrint\d*, 2, \(_buf\d*, _o\d*, row\) => \{/);
+  });
 });

@@ -12,7 +12,7 @@
  * text escaping and empty-text addresses, and the same creation numbers (`runtime/src/adoption.ts`),
  * so a browser adopts it unchanged.
  */
-import type { DocumentLike, FlatRenderList, PreparedRange, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
+import type { DocumentLike, FlatRenderList, PreparedRange, PrintedRowBuffer, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
 import { classValue, type Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewLeaf, ViewRegion, ViewRows } from '@auwla/runtime';
 import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
@@ -326,6 +326,63 @@ function flatRowsHtml(region: ViewRegion, rows: FlatRenderList, markers: boolean
     }
   }
   return out;
+}
+
+/** Flat-buffered HTML for a printable server `viewRowList` (`ViewRows.printed`). */
+function printedViewRowsHtml(holder: ViewRows, printed: PrintedRowBuffer, markers: boolean, initial: boolean): string {
+  const count = printed.count;
+  if (count === 0) return '';
+  const text = initial ? writtenInitialText : writtenText;
+  const print = printed.print;
+  const write = print.write!;
+  const plan = planFor(print, holder.namespace);
+  const statics = plan.statics;
+  const element = plan.element as unknown as Parameters<typeof write>[3];
+  const classTag = plan.classTag;
+  const values = printed.values;
+  const stride = printed.stride;
+  const indices = printed.indices;
+  let out = '';
+
+  const scope = writingCreations() ? holder.scope : undefined;
+  if (scope === undefined) {
+    for (let i = 0, o = 0; i < count; i++, o += stride) {
+      out += write(values, statics, text, element, markers, classTag, o);
+    }
+    return out;
+  }
+
+  const head = flat(`<!--[${scope.id}r`);
+  const tail = flat(`:0${plan.suffix}-->`);
+  if (indices === null) {
+    for (let i = 0, o = 0; i < count; i++, o += stride) {
+      out += `${head}${i}${tail}${write(values, statics, text, element, markers, classTag, o)}`;
+    }
+  } else {
+    for (let i = 0, o = 0; i < count; i++, o += stride) {
+      out += `${head}${indices[i]!}${tail}${write(values, statics, text, element, markers, classTag, o)}`;
+    }
+  }
+  return out;
+}
+
+/** Build individual `ServerView` nodes on demand for streaming or `textContent` of a flat-printed `ViewRows`. */
+function materializePrintedViewRows(holder: ViewRows, printed: PrintedRowBuffer): ServerNode[] {
+  const nodes: ServerNode[] = new Array(printed.count);
+  const print = printed.print;
+  const stride = printed.stride;
+  const values = printed.values;
+  const scope = holder.scope;
+  const indices = printed.indices;
+  const slice = new Array<unknown>(stride);
+  for (let i = 0, o = 0; i < printed.count; i++, o += stride) {
+    for (let s = 0; s < stride; s++) slice[s] = values[o + s];
+    const id = scope === undefined ? undefined : `${scope.id}r${indices === null ? i : indices[i]!}:0`;
+    const row = new ViewNode(print.template, holder.namespace, id, undefined);
+    print.fill(slice, row);
+    nodes[i] = row as unknown as ServerNode;
+  }
+  return nodes;
 }
 
 /**
@@ -967,7 +1024,11 @@ export class ViewNode implements ServerNode, ServerView {
         continue;
       }
       if (content instanceof ViewRows) {
-        for (const row of content.list.committed()) into.push(row.entry.node as unknown as StreamNode);
+        if (content.printed !== null) {
+          for (const node of materializePrintedViewRows(content, content.printed)) into.push(node as unknown as StreamNode);
+        } else {
+          for (const row of content.list.committed()) into.push(row.entry.node as unknown as StreamNode);
+        }
         continue;
       }
       if (content instanceof ViewLeaf) {
@@ -1085,7 +1146,11 @@ export class ViewNode implements ServerNode, ServerView {
       }
     } else if (content instanceof ViewRows) {
       // A row list's rows go before its anchor, whose text nothing writes.
-      for (const row of content.list.committed()) before += (row.entry.node as unknown as ServerNode).toString(markers, initial);
+      if (content.printed !== null) {
+        before = printedViewRowsHtml(content, content.printed, markers, initial);
+      } else {
+        for (const row of content.list.committed()) before += (row.entry.node as unknown as ServerNode).toString(markers, initial);
+      }
       value = '';
     } else if (content instanceof ViewRegion) {
       // A region prints where its anchor was, and its end text as the anchor did.
@@ -1185,7 +1250,13 @@ export class ViewNode implements ServerNode, ServerView {
         const content = this.v[segment.k];
         if (content instanceof ViewRegion) text += regionText(content);
         else if (content instanceof ViewFused) for (const region of content.regions) text += regionText(region);
-        else if (content instanceof ViewRows) for (const row of content.list.committed()) text += row.entry.node.textContent ?? '';
+        else if (content instanceof ViewRows) {
+          if (content.printed !== null) {
+            for (const node of materializePrintedViewRows(content, content.printed)) text += node.textContent ?? '';
+          } else {
+            for (const row of content.list.committed()) text += row.entry.node.textContent ?? '';
+          }
+        }
         else if (content instanceof ViewLeaf) text += (content.node as unknown as { textContent?: string }).textContent ?? '';
         else if (content instanceof ViewCond) for (const node of content.nodes ?? []) text += node.textContent ?? '';
         else if (segment.op === TEXT) text += (content ?? '') as string;

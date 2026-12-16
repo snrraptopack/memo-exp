@@ -75,7 +75,7 @@ export {
 } from './view';
 export { createPrintedList, FlatRenderList, ViewRegion } from './view-region';
 export { ViewCond } from './view-cond';
-export type { ServerView, ViewDocument, ViewTemplate } from './view';
+export type { PrintedRowBuffer, ServerView, ViewDocument, ViewTemplate } from './view';
 export {
   createWriteBatch, rejectConstAssignment, unchangedWrite, flushWritesBeforeAwait, resumeWritesAfterAwait,
   enterCallback, leaveCallback,

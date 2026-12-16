@@ -1155,4 +1155,86 @@ describe('server views', () => {
     expect(renderLeaf(false)).toBe('<tr><td class="cell">#1</td></tr>');
     expect(renderLeaf(true)).toBe('<!--[0--><tr><!--[1--><td class="cell">#1</td></tr>');
   });
+
+  it('prints flat-buffered viewRowList rows identically to mounted views across plain, marked, sparse, bailout, and streaming', () => {
+    const rowTpl = createViewTemplate([['tr', 0, ['td', 0, '']]], [0]);
+    const print = {
+      template: rowTpl,
+      values: [0, 1],
+      fill(values: readonly unknown[], made: ServerView) {
+        setClassAttribute(made.e(0), values[0]);
+        made.t(2, textValue(values[1]));
+      },
+      cuts: [0, 2],
+      write(
+        values: readonly unknown[],
+        statics: readonly string[],
+        text: (value: unknown) => string,
+        _element: (k: number) => unknown,
+        _markers: boolean,
+        classTag: (k: number, value: unknown, next: number) => string,
+        o = 0,
+      ) {
+        return `${classTag(0, values[o], 1)}${text(values[o + 1])}${statics[2]}`;
+      },
+    };
+    const owner = { id: 'rows', entity: undefined, batch: null };
+    const create = (item: unknown) => {
+      const r = item as { id: number; cls: string; label: unknown };
+      const made = cloneView(rowTpl);
+      setClassAttribute(made.e(0), r.cls);
+      const slot = viewSlot(null, made, 2, r.label, owner, true);
+      slot?.write(r.label);
+      return { node: made as unknown as ChildNode, update() {}, dispose() { slot?.dispose(); } };
+    };
+    const capture = (buf: unknown[], o: number, item: unknown) => {
+      const r = item as { cls: string; label: unknown };
+      buf[o] = r.cls;
+      buf[o + 1] = r.label;
+    };
+
+    const items = [
+      { id: 1, cls: 'active', label: 'one' },
+      { id: 2, cls: '', label: '<two>' },
+    ];
+    const runPrinted = (marked: boolean, data: unknown[]) => render(marked, () => {
+      const tbody = view([['tbody', 0, '']]);
+      const list = viewRowList(tbody, 1, owner, (item) => (item as { id: number }).id, create, null, print, 2, capture);
+      list.map(data);
+      return tbody as unknown as ServerNode;
+    });
+    const runMounted = (marked: boolean, data: unknown[]) => render(marked, () => {
+      const tbody = view([['tbody', 0, '']]);
+      const list = viewRowList(tbody, 1, owner, (item) => (item as { id: number }).id, create, null);
+      list.map(data);
+      return tbody as unknown as ServerNode;
+    });
+
+    expect(runPrinted(false, items)).toBe(runMounted(false, items));
+    expect(runPrinted(true, items)).toBe(runMounted(true, items));
+    expect(runPrinted(true, items)).toBe('<!--[0^--><tbody><!--[1r0:0--><tr class="active"><td>one</td></tr><!--[1r1:0--><tr><td>&lt;two&gt;</td></tr></tbody>');
+
+    // Sparse array keeps original array index in marked creation IDs.
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse = [{ id: 1, cls: 'a', label: 'x' }, , { id: 3, cls: 'b', label: 'z' }];
+    expect(runPrinted(true, sparse)).toBe(runMounted(true, sparse));
+
+    // Non-primitive value bails out cleanly to mounted viewRowList.
+    const innerTpl = createViewTemplate([['b', 0, 'hi']]);
+    const nonPrim = [{ id: 1, cls: 'a', label: createRenderValue({ mount: () => ({ nodes: [cloneView(innerTpl) as unknown as Node], update() {}, dispose() {} }) }, []) }];
+    expect(runPrinted(false, nonPrim)).toBe('<tbody><tr class="a"><td><b>hi</b></td></tr></tbody>');
+
+    // textContent and streamParts materialize rows on demand.
+    render(true, () => {
+      const tbody = view([['tbody', 0, '']]);
+      const list = viewRowList(tbody, 1, owner, (item) => (item as { id: number }).id, create, null, print, 2, capture);
+      list.map(items);
+      expect((tbody as unknown as ServerNode).textContent).toBe('one<two>');
+      const top = (tbody as unknown as { streamParts(): StreamNode[] }).streamParts();
+      expect(top).toHaveLength(1);
+      const parts = top[0]!.streamParts!();
+      expect(parts.map((p) => p.toString(false, false))).toEqual(['<tr class="active"><td>one</td></tr>', '<tr><td>&lt;two&gt;</td></tr>']);
+      return tbody as unknown as ServerNode;
+    });
+  });
 });

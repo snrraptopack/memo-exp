@@ -315,7 +315,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     replacements.set(component.fn, insideComponent ? emitted : finishCopy(emitted));
   }
 
-  hoisted.push(...rowComponents.declarations, ...names.hoisted, ...shareProgramShapes(programs, names));
+  hoisted.push(...names.hoisted, ...rowComponents.declarations, ...shareProgramShapes(programs, names));
   const output = copy(module.program, replacements);
   const sharedBody = shared.moduleBody();
   if (sharedBody !== null) {

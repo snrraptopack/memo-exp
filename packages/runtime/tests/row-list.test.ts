@@ -1146,3 +1146,88 @@ it('updates edited closed-list items in place and falls back cleanly when keys c
   expect(after.slice(1)).toEqual(nodes.slice(1));
   expect(after.map((n) => n.textContent)).toEqual(['A99', 'B', 'c', 'D']);
 });
+
+it('fast-paths immutable same-key replacements, pure removals, pure insertions, and key-collision fallbacks', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  const updated: number[] = [];
+  const created: number[] = [];
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const row = item as Item;
+    created.push(row.key as number);
+    const node = document.createElement('li');
+    node.textContent = row.label;
+    return {
+      node,
+      dispose() {},
+      update(next) {
+        const nextRow = next as Item;
+        updated.push(nextRow.key as number);
+        node.textContent = nextRow.label;
+      },
+    };
+  }, null);
+
+  let src = [
+    { key: 1, label: 'a' },
+    { key: 2, label: 'b' },
+    { key: 3, label: 'c' },
+    { key: 4, label: 'd' },
+    { key: 5, label: 'e' },
+  ];
+  list.map(src, true);
+  const initialNodes = [...parent.querySelectorAll('li')];
+  created.length = 0;
+
+  // Immutable same-key object replacement (React/Octane updateRows pattern).
+  src = src.slice();
+  src[0] = { key: 1, label: 'A!' };
+  src[3] = { key: 4, label: 'D!' };
+  list.map(src, true);
+  expect(created).toEqual([]);
+  expect(updated).toEqual([1, 4]);
+  expect([...parent.querySelectorAll('li')]).toEqual(initialNodes);
+  expect(initialNodes.map((n) => n.textContent)).toEqual(['A!', 'b', 'c', 'D!', 'e']);
+
+  // Pure middle removal (index 2).
+  updated.length = 0;
+  src = [...src.slice(0, 2), ...src.slice(3)];
+  list.map(src, true);
+  expect(updated).toEqual([]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['A!', 'b', 'D!', 'e']);
+
+  // Pure first removal (`removeFirst`).
+  src = src.slice(1);
+  list.map(src, true);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['b', 'D!', 'e']);
+
+  // Pure append with fresh increasing keys.
+  created.length = 0;
+  src = [...src, { key: 6, label: 'f' }, { key: 7, label: 'g' }];
+  list.map(src, true);
+  expect(created).toEqual([6, 7]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['b', 'D!', 'e', 'f', 'g']);
+
+  // Pure prepend and middle insertion with fresh increasing keys.
+  created.length = 0;
+  src = [{ key: 8, label: 'h' }, ...src];
+  list.map(src, true);
+  expect(created).toEqual([8]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'e', 'f', 'g']);
+
+  created.length = 0;
+  src = [...src.slice(0, 3), { key: 9, label: 'i' }, { key: 10, label: 'j' }, ...src.slice(3)];
+  list.map(src, true);
+  expect(created).toEqual([9, 10]);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'i', 'j', 'e', 'f', 'g']);
+
+  // Duplicate key insertion falls back safely to general matching.
+  src = [...src, { key: 2, label: 'dup' }];
+  list.map(src, true);
+  expect([...parent.querySelectorAll('li')].map((n) => n.textContent)).toEqual(['h', 'b', 'D!', 'i', 'j', 'e', 'f', 'g', 'dup']);
+
+  // Fast clear empties DOM cleanly.
+  list.map([], true);
+  expect([...parent.querySelectorAll('li')]).toEqual([]);
+});

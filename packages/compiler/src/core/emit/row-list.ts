@@ -18,7 +18,8 @@ import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes, type ViewHole } from './template';
-import { emitSites, renderOwner, type SitesContext } from './sites';
+import { emitPrintedFill, emitSites, renderOwner, type SitesContext } from './sites';
+import { buildPrintSpec, siteValue } from './render-value';
 import { destructuredProps } from '../../features/components/plan';
 import { needsPropertyName } from '../../features/components/dom';
 import { emitMutations, seenEdits } from '../../features/handlers/mutations';
@@ -75,6 +76,7 @@ export function emitRowList(
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
 
   let create: Expression;
+  let printedArgs: { readonly print: Expression; readonly stride: number; readonly capture: Expression } | null = null;
   if (plan.row.kind === 'element') {
     const value = plan.row.value;
     const sites = value.keyIndex === null ? value.sites : value.sites.filter((_, index) => index !== value.keyIndex);
@@ -86,11 +88,28 @@ export function emitRowList(
       owner = names.fresh('_rowOwner');
       declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
     }
-    const body = [...declare, ...emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
+    const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
       const next = params.map((param) => names.fresh(`_${param}`));
       return entry(root, next, [...assign(params, next), ...recompute(), ...emitted.update], emitted.dispose);
-    })];
+    });
+    const body = [...declare, ...rowEmitted.statements];
     create = arrow(params, b.BlockStatement({ body }));
+    if (names.server && hole !== null && plan.declarations.length === 0 && plan.routes.length === 0 && rowEmitted.template !== undefined) {
+      const printed = emitPrintedFill(value.template, sites, rowEmitted.hole, rowEmitted.cuts ?? null, names, runtime);
+      const spec = printed !== null && printed.writer !== null ? buildPrintSpec(rowEmitted.template, printed) : null;
+      if (spec !== null) {
+        const printName = names.fresh('_rowPrint');
+        declarations.push(statement('const $$print = $$spec;', { print: printName, spec }));
+        const buf = names.fresh('_buf');
+        const offset = names.fresh('_o');
+        const captureBody = sites.map((site, index) => captureSlot(buf, offset, index, copy(siteValue(site), replacements)));
+        printedArgs = {
+          print: expression(printName),
+          stride: sites.length,
+          capture: arrow([buf, offset, ...params], b.BlockStatement({ body: captureBody })),
+        };
+      }
+    }
   } else {
     const rows = context.rowComponents;
     if (rows === undefined) throw new Error('auwla: a component row list needs the module\'s row components');
@@ -142,6 +161,25 @@ export function emitRowList(
         ];
         create = arrow(params, b.BlockStatement({ body }));
       }
+      if (names.server && hole !== null && plan.declarations.length === 0 && plan.routes.length === 0 && factory.printed !== undefined) {
+        const { print: printName, capture: captureName, stride } = factory.printed;
+        if (directPassthrough) {
+          printedArgs = { print: expression(printName), stride, capture: expression(captureName) };
+        } else {
+          const buf = names.fresh('_buf');
+          const offset = names.fresh('_o');
+          const call = b.CallExpression({
+            callee: expression(captureName),
+            arguments: [expression(buf), expression(offset), ...propValues()],
+            optional: false,
+          });
+          printedArgs = {
+            print: expression(printName),
+            stride,
+            capture: arrow([buf, offset, ...params], call),
+          };
+        }
+      }
     } else {
       const props = () => b.ObjectExpression({
         properties: rowPlan.props.map(({ name, value }) => b.Property({
@@ -177,9 +215,14 @@ export function emitRowList(
     ? statement('const $$list = $$runtime.createRowList($$anchor, $$owner, $$key, $$create, $$path);', {
       list, runtime, anchor, owner: listOwner, key, create, path,
     })
-    : statement('const $$list = $$runtime.viewRowList($$view, $$k, $$owner, $$key, $$create, $$path);', {
-      list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
-    }));
+    : printedArgs === null
+      ? statement('const $$list = $$runtime.viewRowList($$view, $$k, $$owner, $$key, $$create, $$path);', {
+        list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
+      })
+      : statement('const $$list = $$runtime.viewRowList($$view, $$k, $$owner, $$key, $$create, $$path, $$print, $$stride, $$capture);', {
+        list, runtime, view: hole.view, k: numberLiteral(hole.k), owner: listOwner, key, create, path,
+        print: printedArgs.print, stride: numberLiteral(printedArgs.stride), capture: printedArgs.capture,
+      }));
   for (const binding of new Set(plan.routes.map((route) => route.binding))) {
     const local = context.versions.get(binding);
     const declared = binding.binding.declarations[0]!;
@@ -202,6 +245,7 @@ interface RowFactory {
   readonly positional: boolean;
   readonly invalidates: boolean;
   disposes: boolean;
+  printed?: { readonly print: string; readonly capture: string; readonly stride: number };
 }
 
 /** Leaf component rows, each compiled once per module (`emitRowList`). */
@@ -328,10 +372,35 @@ export class RowComponents {
 
     let declaration: Statement;
     if (positional) {
-      const body = emitRow(component.template, sites, context, (emitted, root) => {
+      const rowEmitted = emitRow(component.template, sites, context, (emitted, root) => {
         factory.disposes = emitted.dispose.length > 0;
         return entry(root, nextParams, [...receive, ...emitted.update], emitted.dispose);
       });
+      if (names.server && component.setup.length === 0 && component.mutations.length === 0 && rowEmitted.template !== undefined) {
+        const printed = emitPrintedFill(component.template, sites, rowEmitted.hole, rowEmitted.cuts ?? null, names, runtime);
+        const spec = printed !== null && printed.writer !== null ? buildPrintSpec(rowEmitted.template, printed) : null;
+        if (spec !== null) {
+          const printName = names.fresh(`${name}_print`);
+          const captureName = names.fresh(`${name}_capture`);
+          const buf = names.fresh('_buf');
+          const offset = names.fresh('_o');
+          this.declarations.push(statement('const $$print = $$spec;', { print: printName, spec }));
+          const captureDecl = statement(`function ${captureName}() {}`, {});
+          if (is.FunctionDeclaration(captureDecl)) {
+            captureDecl.params = [
+              b.Identifier({ name: buf }),
+              b.Identifier({ name: offset }),
+              ...positionalParams.map((paramName) => b.Identifier({ name: paramName })),
+            ];
+            captureDecl.body!.body = [
+              ...propDeclarations,
+              ...sites.map((site, index) => captureSlot(buf, offset, index, copy(siteValue(site), handlers.replacements))),
+            ];
+          }
+          this.declarations.push(captureDecl);
+          factory.printed = { print: printName, capture: captureName, stride: sites.length };
+        }
+      }
       declaration = statement(`function ${name}($$owner) {}`, { owner });
       if (is.FunctionDeclaration(declaration)) {
         declaration.params = [
@@ -350,11 +419,11 @@ export class RowComponents {
           // The leaf proof permits only listener declarations here. Copy them
           // once beside the live prop bindings their bodies close over.
           ...component.setup.map((local) => copy(local, handlers.replacements)),
-          ...body,
+          ...rowEmitted.statements,
         ], [document, id, batch, entity, namespace]);
       }
     } else {
-      const body = emitRow(component.template, sites, context, (emitted, root) => {
+      const rowEmitted = emitRow(component.template, sites, context, (emitted, root) => {
         const next = names.fresh('_nextProps');
         // The general receiver keeps the props object while its fields are the
         // same. Where the object is only read through members, its identity is
@@ -383,7 +452,7 @@ export class RowComponents {
           // The leaf proof permits only listener declarations here. Copy them
           // once beside the live prop bindings their bodies close over.
           ...component.setup.map((local) => copy(local, handlers.replacements)),
-          ...body,
+          ...rowEmitted.statements,
         ], [document, id, batch, entity, namespace]);
       }
     }
@@ -488,13 +557,26 @@ function isMutationTarget(node: Node, parent: Node | null): boolean {
   return false;
 }
 
+function captureSlot(buf: string, offset: string, index: number, value: Expression): Statement {
+  const slot = index === 0
+    ? expression('$$buf[$$offset]', { buf, offset })
+    : expression('$$buf[$$offset + $$index]', { buf, offset, index: numberLiteral(index) });
+  return b.ExpressionStatement({
+    expression: b.AssignmentExpression({
+      operator: '=',
+      left: slot as never,
+      right: value as never,
+    }),
+  }) as Statement;
+}
+
 /** A row's nodes and sites, ending with the entry `finish` returns for its root. */
 function emitRow(
   shape: Template,
   sites: readonly Site[],
   context: SitesContext,
   finish: (emitted: ReturnType<typeof emitSites>, root: string) => Expression,
-): Statement[] {
+) {
   const { names, runtime } = context;
   const slots = emitNodes(shape, sites, {
     names, runtime, document: context.document, namespace: context.namespace,
@@ -507,7 +589,12 @@ function emitRow(
     b.ReturnStatement({ argument: finish(emitted, slots.root(shape.roots[0]!)) }),
   ];
   // A server view declares every site's node; a text written into its hole reads none.
-  return names.server ? withoutUnusedLocals(body, slots.navigation) : body;
+  return {
+    statements: names.server ? withoutUnusedLocals(body, slots.navigation) : body,
+    template: slots.template,
+    hole: slots.hole,
+    cuts: slots.cuts,
+  };
 }
 
 function assign(params: readonly string[], next: readonly string[]): Statement[] {

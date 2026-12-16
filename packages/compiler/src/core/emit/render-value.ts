@@ -148,36 +148,50 @@ function renderEntry(
  * `PrintedProgram`). The region fills it in its own namespace: a template that does not take the
  * slot's has no element whose namespace the slot decides, so either compiles the same.
  */
-function addPrint(declaration: Statement, template: string, printed: PrintedFill): void {
-  if (declaration.type !== 'VariableDeclaration') return;
-  const object = declaration.declarations[0]!.init;
-  if (object?.type !== 'ObjectExpression') return;
-  const holder = statement('const _ = { print: { template: $$template, values: $$checked, fill($$values, $$view) {} } };', {
+/** Build `{ template, values, fill(values, view) {}, cuts?, write?(...) }` for a printable server template. */
+export function buildPrintSpec(template: string, printed: PrintedFill): Expression | null {
+  const holder = statement('const _ = { template: $$template, values: $$checked, fill($$values, $$view) {} };', {
     template,
     checked: b.ArrayExpression({ elements: printed.checked.map((index) => numberLiteral(index)) }),
     values: printed.values,
     view: printed.view,
   });
-  if (holder.type !== 'VariableDeclaration') return;
-  const print = (holder.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties[0]!;
-  if (print.type !== 'Property' || print.value.type !== 'ObjectExpression') return;
-  const fill = print.value.properties[2]!;
+  if (holder.type !== 'VariableDeclaration') return null;
+  const spec = holder.declarations[0]!.init;
+  if (spec?.type !== 'ObjectExpression') return null;
+  const fill = spec.properties[2]!;
   if (fill.type === 'Property' && fill.value.type === 'FunctionExpression') fill.value.body!.body = printed.body;
   const writer = printed.writer;
   if (writer !== null) {
     // `cuts` and `write(values, statics, text, element, markers, classTag, offset = 0)` (`PrintedWriter`).
     const [values, statics, text, element, markers, classTag, offset] = writer.params;
-    const holder = statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers, $$classTag, $$offset = 0) {} };', {
+    const extra = statement('const _ = { cuts: $$cuts, write($$values, $$statics, $$text, $$element, $$markers, $$classTag, $$offset = 0) {} };', {
       cuts: b.ArrayExpression({ elements: writer.cuts.map((k) => numberLiteral(k)) }),
       values, statics, text, element, markers, classTag, offset,
     });
-    if (holder.type !== 'VariableDeclaration') return;
-    const added = (holder.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties;
+    if (extra.type !== 'VariableDeclaration') return null;
+    const added = (extra.declarations[0]!.init as Extract<Node, { type: 'ObjectExpression' }>).properties;
     const write = added[1]!;
     if (write.type === 'Property' && write.value.type === 'FunctionExpression') write.value.body!.body = writer.body;
-    print.value.properties.push(...added);
+    spec.properties.push(...added);
   }
-  object.properties.push(print);
+  return spec;
+}
+
+function addPrint(declaration: Statement, template: string, printed: PrintedFill): void {
+  if (declaration.type !== 'VariableDeclaration') return;
+  const object = declaration.declarations[0]!.init;
+  if (object?.type !== 'ObjectExpression') return;
+  const spec = buildPrintSpec(template, printed);
+  if (spec === null) return;
+  object.properties.push(b.Property({
+    key: b.Identifier({ name: 'print' }),
+    value: spec,
+    kind: 'init',
+    method: false,
+    shorthand: false,
+    computed: false,
+  }) as (typeof object.properties)[number]);
 }
 
 function programDeclaration(program: string, values: string, owner: string, body: Statement[]): Statement {

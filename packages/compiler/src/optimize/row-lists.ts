@@ -42,6 +42,25 @@ import type { Optimization } from '.';
 type Element = Extract<Node, { type: 'JSXElement' }>;
 type RowProp = Extract<RowListPlan['row'], { kind: 'component' }>['props'][number];
 
+function pureBeforeKey(expression: Expression, params: ReadonlySet<Binding>, module: Module): boolean {
+  const value = unwrap(expression);
+  if (is.Literal(value)) return !('regex' in value);
+  if (is.Identifier(value)) {
+    const binding = module.referenceOf(value)?.binding;
+    return binding !== null && binding !== undefined && params.has(binding);
+  }
+  return false;
+}
+
+function callbackParamBindings(callback: RowListPlan['callback'], module: Module): Set<Binding> {
+  const result = new Set<Binding>();
+  for (const param of callback.params) {
+    const binding = module.bindings.find((candidate) => candidate.declarations[0] === param);
+    if (binding !== undefined) result.add(binding);
+  }
+  return result;
+}
+
 function rowList(site: Site, general: ModulePlan, values: ReadonlyMap<Node, RenderValuePlan>, calls: ReadonlyMap<Node, MutationPlan>): RowListPlan | null {
   if (site.kind !== 'text' || site.primitive || site.spread === true) return null;
   const call = site.expression;
@@ -52,21 +71,25 @@ function rowList(site: Site, general: ModulePlan, values: ReadonlyMap<Node, Rend
   const shape = rowShape(callback);
   if (shape === null || observesDeclared(general, callback, shape.declarations, shape.bindings)) return null;
   const { body, declarations } = shape;
+  const module = general.module.module;
+  const paramBindings = callbackParamBindings(callback, module);
   const value = values.get(body);
   let rows: RowListPlan | null;
   if (value !== undefined) {
     if (value.template.roots.length !== 1) return null;
     if (value.template.nodes[value.template.roots[0]!]!.kind !== 'element') return null;
-    if (value.keyIndex !== null && value.keyIndex !== 0) return null;
+    if (value.keyIndex !== null && !value.sites.slice(0, value.keyIndex).every((entry) => pureBeforeKey(entry.expression, paramBindings, module))) {
+      return null;
+    }
     // A row writes its text with no computation to collect what an object's own `toString` reads:
     // the general path converts each capture inside the site's (`core/resolve/conversions.ts`).
     if (value.convertingSites !== undefined) return null;
     rows = {
-      call, callback, key: value.keyIndex === null ? null : value.sites[0]!.expression,
+      call, callback, key: value.keyIndex === null ? null : value.sites[value.keyIndex]!.expression,
       routes: [], declarations, row: { kind: 'element', value },
     };
   } else {
-    rows = componentRow(call, callback, body, declarations, general);
+    rows = componentRow(call, callback, body, declarations, general, paramBindings);
   }
   // The key is worked out from the item alone (`createRowList`), before the row's own names.
   if (rows !== null && rows.key !== null && readsDeclared(general.module.module, rows.key, shape.bindings)) return null;
@@ -147,7 +170,7 @@ function readsDeclared(module: Module, node: Node, declared: readonly Node[]): b
 /** `<Row key={…} a={…} />` with plain attributes, no children, for a leaf component. */
 function componentRow(
   call: RowListPlan['call'], callback: RowListPlan['callback'], element: Element,
-  declarations: RowListPlan['declarations'], general: ModulePlan,
+  declarations: RowListPlan['declarations'], general: ModulePlan, paramBindings: ReadonlySet<Binding>,
 ): RowListPlan | null {
   if (!isComponentCall(element) || !is.JSXIdentifier(element.openingElement.name)) return null;
   if (element.children.some((child) => !is.JSXText(child) || cleanJsxText(child.value) !== '')) return null;
@@ -162,7 +185,11 @@ function componentRow(
     named.push({ name, value: attributeValue(attribute.value) });
   }
   const keys = named.filter((attribute) => attribute.name === 'key');
-  if (keys.length > 1 || (keys.length === 1 && named[0]!.name !== 'key')) return null;
+  const keyIndex = named.findIndex((attribute) => attribute.name === 'key');
+  if (keys.length > 1) return null;
+  if (keyIndex > 0 && !named.slice(0, keyIndex).every((attribute) => pureBeforeKey(attribute.value, paramBindings, general.module.module))) {
+    return null;
+  }
   const localListeners = new Set<Node>();
   const fn = leafComponent(element.openingElement.name, general, localListeners);
   if (fn === null) return null;

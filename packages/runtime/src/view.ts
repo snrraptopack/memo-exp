@@ -17,8 +17,9 @@ import type { Creations } from './adoption';
 import type { CreationScope } from './creation-scope';
 import { reserveIn } from './creation-scope';
 import { getActiveEnvironment } from './kernel';
+import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
-import { disposeSlot, routeWrites, type RenderOwner, type ValueSlot } from './render-value';
+import { disposeSlot, routeWrites, type RenderOwner, type RenderProgram, type ValueSlot } from './render-value';
 import { createPrintedRowList, type PrintedRowList, type RowFactory, type RowKey } from './row-list';
 import { ViewRegion } from './view-region';
 import { ViewCond } from './view-cond';
@@ -317,9 +318,24 @@ export function viewValueBranch(
   };
 }
 
-/** A row list in its hole: the view prints its committed rows, then the hole's empty end text. */
+/** Flat captured values for a printable server `viewRowList`, printed without per-row views. */
+export interface PrintedRowBuffer {
+  readonly print: NonNullable<RenderProgram['print']>;
+  readonly values: unknown[];
+  readonly stride: number;
+  readonly count: number;
+  /** Original array indices when a sparse `map` skipped holes; `null` when dense `0..count-1`. */
+  readonly indices: readonly number[] | null;
+}
+
+/** A row list in its hole: the view prints its committed rows (or flat printed buffer), then the hole's empty end text. */
 export class ViewRows {
-  constructor(readonly list: PrintedRowList) {}
+  printed: PrintedRowBuffer | null = null;
+  constructor(
+    readonly list: PrintedRowList,
+    readonly namespace: 'html' | 'svg' = 'html',
+    readonly scope: CreationScope | undefined = undefined,
+  ) {}
 }
 
 /** A static leaf component's view in its hole: replaces the placeholder with no trailing empty text. */
@@ -332,10 +348,15 @@ export function viewLeaf(view: ServerView, k: number, node: unknown): void {
   view.v[k] = new ViewLeaf(node as ServerView);
 }
 
+const arrayIterator = Array.prototype[Symbol.iterator];
+
 /**
  * The server's `createRowList` for the text site at hole `k`: the same list with no anchor
  * (`createPrintedRowList`), numbered under the number it takes now, as the browser's list takes one
- * where it is created.
+ * where it is created. When `print` and `capture` are provided (a stateless printable row template),
+ * the initial pass captures values into one flat buffer so `server/src/view.ts` prints rows directly
+ * without cloning a `ServerView` per row, falling back transparently on non-primitives, object keys,
+ * custom iterables, or subsequent updates.
  */
 export function viewRowList(
   view: ServerView,
@@ -344,11 +365,98 @@ export function viewRowList(
   key: RowKey | null,
   create: RowFactory,
   keyPath?: readonly string[] | null,
+  print?: NonNullable<RenderProgram['print']>,
+  stride?: number,
+  capture?: (buf: unknown[], offset: number, item: unknown, index: number) => void,
 ): PrintedRowList {
   const creations = view.c;
-  const list = createPrintedRowList(owner, key, create, keyPath, creations === undefined ? undefined : reserveIn(creations));
-  view.v[k] = new ViewRows(list);
-  return list;
+  const scope = creations === undefined ? undefined : reserveIn(creations);
+  const namespace = view.n(k, owner.namespace ?? 'html');
+  const list = createPrintedRowList(owner, key, create, keyPath, scope);
+  const holder = new ViewRows(list, namespace, scope);
+  view.v[k] = holder;
+  if (print === undefined || print.write === undefined || stride === undefined || capture === undefined) {
+    return list;
+  }
+
+  let first = true;
+  let hasRoutes = false;
+  const checked = print.values;
+  const checkLen = checked.length;
+
+  function tryPrint(items: unknown, dense: boolean): boolean {
+    if (!first || hasRoutes) return false;
+    first = false;
+    if (!Array.isArray(items)) return false;
+    if (dense && items[Symbol.iterator] !== arrayIterator) return false;
+    const length = readListLength(items);
+    const values = new Array<unknown>(length * stride!);
+    let indices: number[] | null = null;
+    let count = 0;
+    for (let index = 0; index < length; index++) {
+      if (!dense && !(index in items)) {
+        if (indices === null) {
+          indices = new Array<number>(count);
+          for (let at = 0; at < count; at++) indices[at] = at;
+        }
+        continue;
+      }
+      const item = items[index];
+      if (key !== null) {
+        const rowKey = key(item, index);
+        if (rowKey !== null && (typeof rowKey === 'object' || typeof rowKey === 'function')) return false;
+      }
+      const offset = count * stride!;
+      capture!(values, offset, item, index);
+      for (let c = 0; c < checkLen; c++) {
+        const entry = values[offset + checked[c]!];
+        if (entry !== null && (typeof entry === 'object' || typeof entry === 'function')) return false;
+      }
+      if (indices !== null) indices.push(index);
+      count++;
+    }
+    if (count > 0 && scope !== undefined) scope.creations.cloned = true;
+    holder.printed = { print: print!, values, stride: stride!, count, indices };
+    return true;
+  }
+
+  return {
+    map(receiver, unedited) {
+      if (tryPrint(receiver, false)) return;
+      holder.printed = null;
+      list.map(receiver, unedited);
+    },
+    from(items, unedited) {
+      if (tryPrint(items, true)) return;
+      holder.printed = null;
+      list.from(items, unedited);
+    },
+    route(peek, version, routeKey) {
+      hasRoutes = true;
+      holder.printed = null;
+      list.route(peek, version, routeKey);
+    },
+    changed() {
+      return list.changed();
+    },
+    refresh(computation) {
+      if (holder.printed !== null) return;
+      list.refresh(computation);
+    },
+    invalidate() {
+      first = false;
+      holder.printed = null;
+      list.invalidate();
+    },
+    committed() {
+      return list.committed();
+    },
+    dispose() {
+      first = false;
+      holder.printed = null;
+      list.dispose();
+    },
+  };
 }
 
 /**
