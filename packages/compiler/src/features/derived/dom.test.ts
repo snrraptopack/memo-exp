@@ -454,7 +454,9 @@ it.each(modes)('compiles sequential derived chains cleanly without redundant run
     expect(code).not.toContain('textValue');
     expect(code).not.toContain('const _next');
     expect(code).not.toMatch(/\(doubled\s*=/);
-    expect(code.match(/let _from\d* = _countVersion;/g)).toHaveLength(1);
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).not.toContain('_countVersion');
+    expect(code).not.toContain('_from');
 
     const mixed = compileModules({
       './App.tsx': `export function App() {

@@ -61,6 +61,7 @@ interface Optimization {
 | File | Makes faster |
 | --- | --- |
 | `called-functions.ts` (built) | Removes component functions that are only called or installed as listeners from state: no version, mutation root, tracked read or site update |
+| `inert-locals.ts` (built) | Removes component-local imperative-only bindings (only read in event handlers, `$cleanup`, or private imperative helpers, and unaliased) and immutable static literal `const` data from state, writes, mutation roots, and tracked reads |
 | `primitive-values.ts` (built) | Proves component-local bindings remain primitive; writes text without a generic child slot and omits immutable mutation roots, preserving disposal and version behavior |
 | `retained-list-index.ts` (built) | Selects private row-index retention for non-primitive child sites, without changing authored expression evaluation |
 | `method-facts.ts` (built) | What each known method name does: copy, read or edit ("Method calls" below) |

@@ -3,9 +3,9 @@ import { b, type Expression, type Node, type Statement } from 'yuku';
 import type { RenderValuePlan, Site } from '../plan/model';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
-import { expression, numberLiteral, statement } from './quote';
+import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import type { SiteNotes } from './site-notes';
-import { emitNodes } from './template';
+import { emitNodes, inheritedNodes } from './template';
 import { emitPrintedFill, emitSites, type PrintedFill, type PrintedListInfo } from './sites';
 
 export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: string, sourceValues: boolean, notes?: SiteNotes) {
@@ -23,11 +23,28 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // already handles inherited SVG, foreignObject, and per-namespace cloning;
   // only node creation differs, not the site's updates or disposal program.
   const shape = plan.template;
+  const slots = emitNodes(shape, plan.sites, { names, runtime, document, namespace });
+
+  // A zero-site single-root browser template only clones itself: delegate to `staticProgram`.
+  if (!names.server && !sourceValues && notes === undefined && plan.sites.length === 0
+    && shape.roots.length === 1 && slots.template !== undefined) {
+    const inherits = inheritedNodes(shape).size > 0;
+    const declaration = !inherits && shape.namespace === 'svg'
+      ? statement('const $$program = $$runtime.staticProgram($$template, $$ns);', {
+        program, runtime, template: slots.template, ns: stringLiteral('svg'),
+      })
+      : statement('const $$program = $$runtime.staticProgram($$template);', {
+        program, runtime, template: slots.template,
+      });
+    const captured = b.ArrayExpression({ elements: [] });
+    const value = expression('$$runtime.createRenderValue($$program, $$values)', { runtime, program, values: captured });
+    return { declaration, replacement: value as Node, printedList: null };
+  }
+
   // Plain multi-site browser programs share one `update` function for both mount and update so
   // every site's DOM write is emitted once instead of twice.
   const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
   const unifiedInit = unified ? names.fresh('_init') : undefined;
-  const slots = emitNodes(shape, plan.sites, { names, runtime, document, namespace });
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },
     {

@@ -9,7 +9,10 @@ import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
 import type { Optimization } from '.';
 
 /** Every admitted initializer and successful store has a primitive result. */
-function staysPrimitive(node: BindingNode): boolean {
+function staysPrimitive(
+  node: BindingNode,
+  known?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean,
+): boolean {
   const { binding } = node;
   const module = binding.file;
 
@@ -38,7 +41,17 @@ function staysPrimitive(node: BindingNode): boolean {
     return false;
   }
 
-  if (declarator.init !== null && !alwaysPrimitive(declarator.init)) {
+  // Reading this binding itself inside one of its own writes preserves primitiveness by induction
+  // once its initializer is proven primitive (e.g. `let x = 0; x = flag ? x : 1;`).
+  const initKnown = known;
+  const writeKnown = known === undefined
+    ? undefined
+    : (identifier: Extract<Node, { type: 'Identifier' }>): boolean => {
+      const ref = module.referenceOf(identifier)?.binding;
+      return ref === binding || known(identifier);
+    };
+
+  if (declarator.init !== null && !alwaysPrimitive(declarator.init, initKnown)) {
     return false;
   }
 
@@ -78,7 +91,7 @@ function staysPrimitive(node: BindingNode): boolean {
     // Plain and logical assignments can store their RHS unchanged.
     if ((operation.operator === '=' || operation.operator === '&&='
       || operation.operator === '||=' || operation.operator === '??=')
-      && !alwaysPrimitive(operation.right)) {
+      && !alwaysPrimitive(operation.right, writeKnown)) {
       return false;
     }
   }
@@ -102,7 +115,7 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     return new Set();
   }
 
-  const primitives = new Set<Binding>();
+  const candidates: BindingNode[] = [];
 
   for (const binding of module.bindings) {
     const node = graph.bindings.get(binding);
@@ -111,8 +124,25 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     // or factory's state has more than one activation and stays general.
     const owned = node !== undefined
       && (node.owner.runner === null ? isModuleState(plan, node) : plan.components.has(node.owner.runner));
-    if (owned && staysPrimitive(node)) {
-      primitives.add(binding);
+    if (owned) {
+      candidates.push(node);
+    }
+  }
+
+  const primitives = new Set<Binding>();
+  const isProven = (identifier: Extract<Node, { type: 'Identifier' }>): boolean => {
+    const ref = module.referenceOf(identifier)?.binding;
+    return ref != null && primitives.has(ref);
+  };
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of candidates) {
+      if (primitives.has(node.binding)) continue;
+      if (staysPrimitive(node, isProven)) {
+        primitives.add(node.binding);
+        grew = true;
+      }
     }
   }
 

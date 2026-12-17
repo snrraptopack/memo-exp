@@ -10,6 +10,14 @@ whilst being more correct". The 2026-10-28 bundle work also measures production
 minified and compressed output; the old compiler is a comparison, not a size goal
 (`../decisions.md`).
 
+## Bitmask emission (`core/emit/bitmask.ts`)
+
+For self-contained browser components with up to 30 local state/derived bindings,
+pure acyclic derivations, and direct DOM sites, `core/emit/bitmask.ts` emits a
+single 32-bit `_dirty` bitmask instead of per-binding `_xVersion`/`_from`/`_seen`
+counters, shares one `_w`/`_a` write helper across all state writes, and fuses
+single-site primitive derived text writes straight into their derivation change check.
+
 ## What the old compiler emits (the speed baseline)
 
 This is the output that ranked second of ten in Octane (`d6e678b`, `testing.md`).

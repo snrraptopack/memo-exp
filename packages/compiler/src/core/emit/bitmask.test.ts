@@ -1,0 +1,228 @@
+/**
+ * Bitmask dirty-tracking, staticProgram, mountSlot, inert-locals, and static-data proofs.
+ */
+import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mount, setScheduler } from '@auwla/runtime/testing';
+import { clearCompiledApps } from '../../../tests/harness/compilers';
+import { compileModules } from '../../pipeline';
+
+let sequence = 0;
+const mounted: { root: HTMLElement; unmount: () => void }[] = [];
+
+afterEach(() => {
+  for (const entry of mounted.splice(0)) {
+    entry.unmount();
+    entry.root.remove();
+  }
+  clearCompiledApps();
+});
+
+async function mountApp(source: string, extra: Record<string, string> = {}) {
+  const id = sequence++;
+  const entryPath = `./App${id}.tsx`;
+  const modules = compileModules({ [entryPath]: source, ...extra }, { runtimePath: '@auwla/runtime/testing', optimize: true });
+  const directory = join(import.meta.dirname, '../../../tests/out/bitmask');
+  mkdirSync(directory, { recursive: true });
+  const dir = join(directory, `case-${id}`);
+  mkdirSync(dir, { recursive: true });
+  for (const [rel, code] of Object.entries(modules)) {
+    const file = join(dir, rel.replace(/^\.\//, '').replace(/\.tsx?$/, '.js'));
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, code.replace(/from\s+["']\.\/([^"']+)\.tsx?["']/g, 'from "./$1.js"'));
+  }
+  const mod = await import(pathToFileURL(join(dir, `App${id}.js`)).href);
+  setScheduler((run) => run());
+  const root = document.createElement('div');
+  document.body.append(root);
+  const app = mount(root, mod.App);
+  mounted.push({ root, unmount: () => app.unmount() });
+  return { root, app, code: modules[entryPath]!, modules, mod };
+}
+
+describe('lean emission', () => {
+  it('emits bitmask dirty tracking with fused derived text for multi-state components', async () => {
+    const { root, code } = await mountApp(`
+      export function App() {
+        let a = 1;
+        let b = 10;
+        const doubled = a * 2;
+        const sum = doubled + b;
+        return (
+          <section>
+            <output id="a">{a}</output>
+            <output id="b">{b}</output>
+            <output id="d">{doubled}</output>
+            <output id="s">{sum}</output>
+            <button id="incA" onClick={() => a = a + 1}>a</button>
+            <button id="sameA" onClick={() => a = a}>same</button>
+            <button id="incB" onClick={() => b = b + 5}>b</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).not.toContain('_aVersion');
+    expect(code).not.toContain('_bVersion');
+    expect(code).not.toContain('_from');
+
+    const text = () => [...root.querySelectorAll('output')].map((el) => el.textContent);
+    expect(text()).toEqual(['1', '10', '2', '12']);
+
+    (root.querySelector('#sameA') as HTMLButtonElement).click();
+    expect(text()).toEqual(['1', '10', '2', '12']);
+
+    (root.querySelector('#incA') as HTMLButtonElement).click();
+    expect(text()).toEqual(['2', '10', '4', '14']);
+
+    (root.querySelector('#incB') as HTMLButtonElement).click();
+    expect(text()).toEqual(['2', '15', '4', '19']);
+  });
+
+  it('uses staticProgram for zero-site stored templates and mountSlot for static child components', async () => {
+    const { root, code, app, mod } = await mountApp(`
+      export let cleaned = 0;
+      function Badge() {
+        $cleanup(() => { cleaned++; });
+        return <span class="badge">ok</span>;
+      }
+      export function App() {
+        let on = false;
+        const icon = on ? <i class="on" /> : <i class="off" />;
+        return <section><Badge /><div>{icon}</div><button onClick={() => on = !on}>toggle</button></section>;
+      }
+    `);
+
+    expect(code).toContain('_MD.staticProgram(');
+    expect(code).toContain('_MD.mountSlot(');
+    expect(root.querySelector('.badge')!.textContent).toBe('ok');
+    expect(root.querySelector('i.off')).not.toBeNull();
+
+    (root.querySelector('button') as HTMLButtonElement).click();
+    expect(root.querySelector('i.on')).not.toBeNull();
+
+    app.unmount();
+    expect(mod.cleaned).toBe(1);
+  });
+
+  it('strips reactive tracking from imperative-only locals while preserving aliased mutation tracking', async () => {
+    const { root, code, app, mod } = await mountApp(`
+      export let stopped = 0;
+      export function App() {
+        let playing = false;
+        let handle;
+        function toggle() {
+          if (playing) {
+            handle = undefined;
+            playing = false;
+            stopped++;
+          } else {
+            handle = { id: 1 };
+            playing = true;
+          }
+        }
+        $cleanup(() => { if (handle) stopped++; });
+        return <button onClick={toggle}>{playing ? 'on' : 'off'}</button>;
+      }
+    `);
+
+    expect(code).not.toContain('_handleVersion');
+    expect(code).not.toContain('watchMutationRoots');
+
+    const btn = root.querySelector('button') as HTMLButtonElement;
+    expect(btn.textContent).toBe('off');
+    btn.click();
+    expect(btn.textContent).toBe('on');
+    app.unmount();
+    expect(mod.stopped).toBe(1);
+
+    // Anti-aliasing check: an imperative local aliased to reactive state and mutated via a method MUST stay tracked.
+    const aliased = await mountApp(`
+      export function App() {
+        const items = [1, 2];
+        let alias;
+        function grab() { alias = items; }
+        function add() { alias.push(3); }
+        return (
+          <section>
+            <output>{items.join(',')}</output>
+            <button id="grab" onClick={grab}>grab</button>
+            <button id="add" onClick={add}>add</button>
+          </section>
+        );
+      }
+    `);
+    expect(aliased.root.querySelector('output')!.textContent).toBe('1,2');
+    (aliased.root.querySelector('#grab') as HTMLButtonElement).click();
+    (aliased.root.querySelector('#add') as HTMLButtonElement).click();
+    expect(aliased.root.querySelector('output')!.textContent).toBe('1,2,3');
+  });
+
+  it('skips shared tracking for unmutated static record arrays and keeps mutated ones tracked', async () => {
+    const staticCase = await mountApp(`
+      const projects = [
+        { name: 'Auwla', kind: 'Compiler' },
+        { name: 'JASX', kind: 'JVM' },
+      ];
+      export function App() {
+        let selected = 0;
+        const current = projects[selected];
+        return (
+          <section>
+            <h1>{current.name}</h1>
+            <p>{current.kind}</p>
+            <button onClick={() => selected = selected === 0 ? 1 : 0}>next</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(staticCase.code).not.toContain('watchSharedRoots');
+    expect(staticCase.code).not.toContain('_read_projects');
+    expect(staticCase.root.querySelector('h1')!.textContent).toBe('Auwla');
+    (staticCase.root.querySelector('button') as HTMLButtonElement).click();
+    expect(staticCase.root.querySelector('h1')!.textContent).toBe('JASX');
+    expect(staticCase.root.querySelector('p')!.textContent).toBe('JVM');
+    staticCase.app.unmount();
+
+    // Mutating a record element MUST keep shared tracking intact.
+    const mutatedCase = await mountApp(`
+      const projects = [{ name: 'Auwla' }];
+      export function App() {
+        const current = projects[0];
+        return (
+          <section>
+            <h1>{current.name}</h1>
+            <button onClick={() => { projects[0].name = 'Renamed'; }}>rename</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(mutatedCase.code).toContain('watchSharedRoots');
+    expect(mutatedCase.root.querySelector('h1')!.textContent).toBe('Auwla');
+    (mutatedCase.root.querySelector('button') as HTMLButtonElement).click();
+    expect(mutatedCase.root.querySelector('h1')!.textContent).toBe('Renamed');
+  });
+
+  it('proves transitive primitive bindings and primitive format calls as direct text', async () => {
+    const { root, code } = await mountApp(`
+      export function App() {
+        let count = 1000;
+        const copy = count;
+        const label = copy.toLocaleString('en-US');
+        return <section><output>{label}</output><button onClick={() => count += 500}>+</button></section>;
+      }
+    `);
+
+    expect(code).toContain('Object.is(');
+    expect(code).not.toContain('childSlot');
+    expect(code).not.toContain('textValue');
+    expect(root.querySelector('output')!.textContent).toBe((1000).toLocaleString('en-US'));
+    (root.querySelector('button') as HTMLButtonElement).click();
+    expect(root.querySelector('output')!.textContent).toBe((1500).toLocaleString('en-US'));
+  });
+});

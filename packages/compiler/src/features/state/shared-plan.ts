@@ -3,10 +3,11 @@ import { b, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import { isReactive, type BindingNode, type SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
-import { importedDefinition, isParameter, isWrittenGlobal, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
+import { importedDefinition, isParameter, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
 import { lifecycleKind } from '../../core/resolve/ambient';
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
+import { isImmutableStaticData } from '../../core/plan/static-data';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';
@@ -65,10 +66,10 @@ export function planSharedReads(
       if (!owned && plain.settled(binding)) continue;
       // A primitive nothing replaces cannot change, so nothing needs to follow it.
       if (holdsPrimitive(binding)) continue;
-      // A private constant array of primitives read only by index or `.length`, or a private
-      // constant function only ever called bare, cannot escape or observably mutate as a binding.
+      // A private constant array or plain record of primitives whose reference never escapes, or
+      // a private constant function only ever called bare, cannot observably mutate as a binding.
       if (!owned && !dynamicScope && (
-        isImmutablePrimitiveArray(binding, entry.module, exportedBindings, namespaceBindings, graph)
+        isImmutableStaticData(binding, entry.module, graph, exportedBindings, namespaceBindings)
         || isCalleeOnlyConstant(binding, entry.module, exportedBindings, namespaceBindings, graph)
       )) continue;
       if (!followed(binding)) continue;
@@ -152,135 +153,6 @@ export function sharedSetup(body: readonly Node[], planned: ReadonlySet<Node>): 
     }) as unknown as Statement);
   }
   return setup;
-}
-
-/** Non-mutating Array methods whose receiver reference does not escape when arguments don't expose it. */
-const PURE_ARRAY_READ_METHODS = new Set([
-  'at', 'concat', 'entries', 'includes', 'indexOf', 'join', 'keys', 'lastIndexOf',
-  'slice', 'toReversed', 'values',
-]);
-
-/** Non-mutating Array higher-order methods whose 3rd callback parameter is the array itself. */
-const PURE_ARRAY_CALLBACK_METHODS = new Set([
-  'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex',
-  'flatMap', 'forEach', 'map', 'some',
-]);
-
-/** Non-mutating reduce methods whose 4th callback parameter is the array itself. */
-const PURE_ARRAY_REDUCE_METHODS = new Set(['reduce', 'reduceRight']);
-
-/** Whether `callback` is an inline function expression that cannot receive the array receiver parameter. */
-function safeArrayCallback(callback: Node | undefined, maxSafeParams: number): boolean {
-  if (callback === undefined) return false;
-  if (!is.ArrowFunctionExpression(callback) && !is.FunctionExpression(callback)) return false;
-  if (callback.params.length > maxSafeParams) return false;
-  if (callback.params.some((param) => is.RestElement(param))) return false;
-  // A non-arrow `function` could access the extra array argument through `arguments`.
-  if (is.FunctionExpression(callback) && callback.body !== null
-    && findAll(callback.body, 'Identifier').some((id) => id.name === 'arguments')) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Unexported `const` array literal of primitive literals whose reference never escapes and is only
- * read by index (`arr[i]`), `.length`, `for..of`, or non-mutating Array methods whose callbacks
- * cannot receive the array. No code can observe or perform a mutation on it, so it needs no
- * shared reader or mutation root.
- */
-function isImmutablePrimitiveArray(
-  node: BindingNode,
-  module: Module,
-  exportedBindings: ReadonlySet<BindingNode['binding']>,
-  namespaceBindings: ReadonlySet<BindingNode['binding']>,
-  graph: SemanticGraph,
-): boolean {
-  if ((node.kind !== 'Constant' && node.kind !== 'State') || node.initial === null) return false;
-  if (exportedBindings.has(node.binding) || namespaceBindings.has(node.binding)) return false;
-  if (node.binding.declarations.length !== 1) return false;
-  const declarator = module.parentOf(node.binding.declarations[0]!);
-  const declaration = declarator === null ? null : module.parentOf(declarator);
-  if (!is.VariableDeclarator(declarator) || !is.Identifier(declarator.id)
-    || !is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
-  const { initializer, builders } = node.initial;
-  if (initializer === null || !is.ArrayExpression(initializer) || builders.length > 0) return false;
-  for (const element of initializer.elements) {
-    if (element === null || is.SpreadElement(element)) return false;
-    if (is.Literal(element)) {
-      if ('regex' in element && element.regex != null) return false;
-      continue;
-    }
-    if (is.UnaryExpression(element) && (element.operator === '-' || element.operator === '+')
-      && is.Literal(element.argument) && typeof element.argument.value === 'number') {
-      continue;
-    }
-    return false;
-  }
-  const safeArrayFrom = !isWrittenGlobal(graph.resolved.globals, 'Array');
-  for (const reference of node.binding.references) {
-    if (reference.inTypePosition) continue;
-    if (reference.isWrite) return false;
-    const parent = module.parentOf(reference.node);
-    // `for (const item of arr)` reads elements without exposing the array reference.
-    if (is.ForOfStatement(parent) && parent.right === reference.node) continue;
-    // `Array.from(arr)` or `Array.from(arr, (item, index) => ...)` (as `.auwla` lowers `for..of`):
-    // iterates `arr` and only passes `(element, index)` to the mapper, never the array itself.
-    if (safeArrayFrom && is.CallExpression(parent) && parent.arguments[0] === reference.node
-      && parent.arguments.length <= 2
-      && !parent.arguments.some((arg) => is.SpreadElement(arg))
-      && is.MemberExpression(parent.callee) && !parent.callee.computed
-      && is.Identifier(parent.callee.object) && parent.callee.object.name === 'Array'
-      && module.referenceOf(parent.callee.object)?.binding == null
-      && is.Identifier(parent.callee.property) && parent.callee.property.name === 'from') {
-      continue;
-    }
-    if (!is.MemberExpression(parent) || parent.object !== reference.node) return false;
-    const gp = module.parentOf(parent);
-    if (!parent.computed) {
-      if (!is.Identifier(parent.property)) return false;
-      const prop = parent.property.name;
-      if (prop === 'length') {
-        if (gp !== null && (
-          (is.AssignmentExpression(gp) && gp.left === parent)
-          || is.UpdateExpression(gp)
-          || (is.UnaryExpression(gp) && gp.operator === 'delete')
-          || (is.CallExpression(gp) && gp.callee === parent)
-          || (is.NewExpression(gp) && gp.callee === parent)
-          || (is.TaggedTemplateExpression(gp) && gp.tag === parent)
-          || ((is.ForInStatement(gp) || is.ForOfStatement(gp)) && gp.left === parent)
-          || is.ArrayPattern(gp) || is.ObjectPattern(gp) || is.RestElement(gp) || is.AssignmentPattern(gp)
-        )) return false;
-        continue;
-      }
-      // Pure method call `arr.slice(...)`, `arr.entries()`, `arr.map((x, i) => ...)`, etc.
-      if (is.CallExpression(gp) && gp.callee === parent) {
-        if (PURE_ARRAY_READ_METHODS.has(prop)) continue;
-        if (PURE_ARRAY_CALLBACK_METHODS.has(prop) && gp.arguments.length <= 2
-          && !gp.arguments.some((arg) => is.SpreadElement(arg))
-          && safeArrayCallback(gp.arguments[0], 2)) {
-          continue;
-        }
-        if (PURE_ARRAY_REDUCE_METHODS.has(prop) && gp.arguments.length <= 2
-          && !gp.arguments.some((arg) => is.SpreadElement(arg))
-          && safeArrayCallback(gp.arguments[0], 3)) {
-          continue;
-        }
-      }
-      return false;
-    }
-    if (gp !== null) {
-      if (is.AssignmentExpression(gp) && gp.left === parent) return false;
-      if (is.UpdateExpression(gp)) return false;
-      if (is.UnaryExpression(gp) && gp.operator === 'delete') return false;
-      if (is.CallExpression(gp) && gp.callee === parent) return false;
-      if (is.NewExpression(gp) && gp.callee === parent) return false;
-      if (is.TaggedTemplateExpression(gp) && gp.tag === parent) return false;
-      if ((is.ForInStatement(gp) || is.ForOfStatement(gp)) && gp.left === parent) return false;
-      if (is.ArrayPattern(gp) || is.ObjectPattern(gp) || is.RestElement(gp) || is.AssignmentPattern(gp)) return false;
-    }
-  }
-  return true;
 }
 
 /**

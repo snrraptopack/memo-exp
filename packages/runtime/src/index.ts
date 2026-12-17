@@ -126,6 +126,7 @@ export {
   createRenderValue, createKeyedRenderValue, createPresentationValue, createValueSlot, createIndexedValueSlot, renderNamespace,
   childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch, routeSlot, routeSlots,
 } from './render-value';
+export { mountSlot, staticProgram } from './mount-slot';
 export {
   componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
   defineComponent, sameProps, sameValue, valueComponent,

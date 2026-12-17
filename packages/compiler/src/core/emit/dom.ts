@@ -12,6 +12,7 @@ import { withoutUnusedLocals } from './locals';
 import { Names } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
+import { canEmitBitmask, emitBitmaskBody } from './bitmask';
 import { emitLocalState } from '../../features/state/dom';
 import { emitConstWrites, emitWrites } from '../../features/handlers/dom';
 import { emitCallbackBoundaries, planCallbackBoundaries } from '../../features/handlers/callbacks';
@@ -426,6 +427,25 @@ function emitComponent(
   const needsBatch = plan.state.length > 0 || ownsWork;
   if (inert(plan, ownsWork || helperCleanups)) {
     return emitInert(plan, names, runtime, id, parent);
+  }
+  const bitmaskOptions = {
+    names,
+    runtime,
+    id,
+    parent,
+    external,
+    hasEffects: groups.length > 0,
+    ownsLifecycle,
+    helperCleanups,
+    sourceFlow,
+    hasRefBindings: refs.some((ref) => plan.state.includes(ref.binding)),
+    hasStaleChecks: staleKey !== undefined,
+    hasNotes: notes !== undefined,
+  };
+  if (canEmitBitmask(plan, bitmaskOptions)) {
+    const bitmask = emitBitmaskBody(plan, bitmaskOptions);
+    const fullBody = [...bitmask.body, ...returnNodes(plan, bitmask.slots, names, bitmask.document, runtime)];
+    return componentFunction(plan, bitmask.params, fullBody, bitmask.candidates);
   }
   const batch = needsBatch || sourceFlow ? names.fresh('_writes') : null;
   const update = names.fresh('_update');

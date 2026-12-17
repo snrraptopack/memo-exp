@@ -46,7 +46,7 @@ describe('a component whose setup runs nothing', () => {
       'parameter pattern': `export function A({ label = make() }) { return <b>a</b>; }`,
       child: `function B() { return <i>b</i>; } export function A() { return <b><B /></b>; }`,
       value: `export function A(props) { return <b>{props.label}</b>; }`,
-      state: `export function A() { let n = 0; return <b onClick={() => n++}>a</b>; }`,
+      state: `export function A() { let n = 0; return <b onClick={() => n++}>{n}</b>; }`,
     };
     for (const [what, source] of Object.entries(kept)) {
       expect({ what, setup: SETUP.test(component(compile(source), 'A')) }).toEqual({ what, setup: true });

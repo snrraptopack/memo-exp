@@ -167,6 +167,7 @@ export function emitNodes(template: Template, sites: readonly Site[], context: T
     follows: (previous, next) => follows(template, previous, next),
     navigation,
     hole: () => null,
+    template: cache,
   };
 }
 

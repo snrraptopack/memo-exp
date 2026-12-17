@@ -119,6 +119,14 @@ export function emitComponentCall(
   // The runtime extracts key after evaluating the object. This preserves key
   // expressions and spread getters in their native left-to-right order.
   const factory = known ? 'createCompiledValue' : 'createComponentValue';
+  if (data === undefined && presentation === undefined) {
+    return expression(
+      known && shape !== undefined
+        ? '$$runtime.createCompiledValue($$tag, $$props, void 0, void 0, true)'
+        : `$$runtime.${factory}($$tag, $$props)`,
+      { runtime, tag, props: b.ObjectExpression({ properties }) },
+    );
+  }
   return expression(data === undefined
     ? known && shape !== undefined
       ? '$$runtime.createCompiledValue($$tag, $$props, void 0, $$presentation, true)'

@@ -126,6 +126,8 @@ export interface SitesContext {
    * of emitting every site write twice.
    */
   readonly unifiedInit?: string;
+  /** True inside a conditional branch, where disposal belongs to the branch rather than `owner.id`. */
+  readonly inBranch?: boolean;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -587,6 +589,25 @@ export function emitSites(
       expression = buildExpression('$$evaluate()', { evaluate });
     }
 
+    // Static top-level non-primitive child sites (such as `<Header />` or `<Icon name="arrow" />`)
+    // mount and register cleanup in a single `mountSlot(...)` call, dropping `let _value`,
+    // `let _valueSlot = null`, and a per-site `disposeSlot` entry.
+    if (!updates && used && site.kind === 'text' && !site.primitive
+      && rowList === null && parts === null && hole === null && !names.server
+      && context.values === undefined && context.rows !== true && context.inBranch !== true
+      && context.source === undefined && context.sourceValues !== true
+      && computation === null && leafComp === null) {
+      const indexed = site.listStrategy === 'retained-index';
+      mount.push(indexed
+        ? statement('$$runtime.mountSlot($$node, $$expression, $$owner, true);', {
+          runtime, node, expression, owner: slotOwner(),
+        })
+        : statement('$$runtime.mountSlot($$node, $$expression, $$owner);', {
+          runtime, node, expression, owner: slotOwner(),
+        }));
+      continue;
+    }
+
     const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
       && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
     // A bare primitive `Derived` binding (or `State` updated only via `++`/`--`) only bumps its
@@ -707,8 +728,8 @@ export function emitSites(
         : statement('const $$namespace = $$view.n($$k, $$inherited);', {
           namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
         }));
-      // A branch has its own namespace, so its slots need their own owner.
-      const branchContext = { ...context, namespace, owner: undefined };
+      // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
+      const branchContext = { ...context, namespace, owner: undefined, inBranch: true };
       const factories = site.branches.map((branch) => emitBranch(branch, value, plan, branchContext));
       if (context.source !== undefined) {
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
