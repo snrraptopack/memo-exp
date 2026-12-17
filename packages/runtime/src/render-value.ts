@@ -12,7 +12,10 @@ import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
-import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
+import {
+  beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse, nextStaying,
+  removeNode, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
+} from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -304,11 +307,22 @@ function removeBounded(entry: RenderEntry, end: Text): void {
     return;
   }
   const node = entry.nodes[0]!;
-  if (!leaveInUse() && !node.isConnected) {
+  if (!leaveInUse()) {
+    // Zero-closure / zero-array fast path for single-node bounded disposal without `leave`.
+    const own = beginDeferredRemoval(node);
     try {
       entry.dispose();
     } finally {
-      removeOwnedNode(end, node);
+      if (own) {
+        const waiting = takeDeferredRemovals();
+        try {
+          removeOwnedNode(end, node);
+        } finally {
+          flushDeferredRemovals(waiting);
+        }
+      } else {
+        removeUnlessEnclosed(node, () => removeOwnedNode(end, node));
+      }
     }
     return;
   }

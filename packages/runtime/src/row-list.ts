@@ -22,7 +22,10 @@ import { buildInScope, reserveCreationScope, type CreationScope } from './creati
 import { iteratedItems, readListLength } from './list-values';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
-import { disposeBeforeRemoving, leaveInUse, removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
+import {
+  beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse,
+  removedWithEnclosing, removeOwnedNode, removeUnlessEnclosed, staysToLeave, takeDeferredRemovals,
+} from './leave-bridge';
 import type { RenderOwner } from './render-value';
 import { writeEpoch } from './write-epoch';
 
@@ -306,15 +309,30 @@ export function createRowList(
       disposeRow(row);
       return;
     }
-    if (row.entry.dispose !== undefined && (leaveInUse() || row.entry.node.isConnected)) {
+    if (leaveInUse()) {
       disposeRow(row, () => removeOwnedNode(anchor, row.entry.node));
       return;
     }
-    // Avoid building a removal frame and closures for leaf cells or detached trees.
-    try {
-      row.entry.dispose?.();
-    } finally {
+    const dispose = row.entry.dispose;
+    if (dispose === undefined) {
       removeOwnedNode(anchor, row.entry.node);
+      return;
+    }
+    // Zero-closure deferral for connected rows with nested disposals (e.g. table filter).
+    const own = beginDeferredRemoval(row.entry.node);
+    try {
+      dispose.call(row.entry);
+    } finally {
+      if (own) {
+        const waiting = takeDeferredRemovals();
+        try {
+          removeOwnedNode(anchor, row.entry.node);
+        } finally {
+          flushDeferredRemovals(waiting);
+        }
+      } else {
+        removeOwnedNode(anchor, row.entry.node);
+      }
     }
   }
 
@@ -613,6 +631,9 @@ export function createRowList(
     predicate: ((item: unknown) => boolean) | null,
     startEpoch: number,
   ): boolean {
+    const allKept = reuse === null && unedited === true;
+    const fastRecord = reuse === null && record !== null && !record.changed;
+    const reuseNow = reuse !== null ? reuse.time() : -1;
     let dirty: number[] | null = null;
     let dirtyItems: unknown[] | null = null;
     for (let index = 0; index < length; index++) {
@@ -631,13 +652,13 @@ export function createRowList(
             const k = checkSameKey(row, item, index, stamp);
             if (k !== 1) return k === -1;
           }
-          if (!reuseClean(row, item, reuse)) {
+          if (!(row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) && !reuseClean(row, item, reuse)) {
             if (pass !== stamp || disposed) return true;
             if (row.duplicate) return false;
             (dirty ??= []).push(index);
             (dirtyItems ??= []).push(item);
           }
-        } else if (!itemKept(item, unedited, record, predicate, startEpoch)) {
+        } else if (!(allKept || (fastRecord && writeEpoch() === startEpoch)) && !itemKept(item, unedited, record, predicate, startEpoch)) {
           if (pass !== stamp || disposed) return true;
           if (row.duplicate) return false;
           (dirty ??= []).push(index);
@@ -712,6 +733,8 @@ export function createRowList(
     startEpoch: number,
   ): boolean {
     const minLen = length < previous.length ? length : previous.length;
+    const allKept = unedited === true;
+    const fastRecord = record !== null && !record.changed;
     let prefix = 0;
     while (prefix < minLen) {
       if (!dense) {
@@ -723,7 +746,7 @@ export function createRowList(
       if (pass !== stamp || disposed) return true;
       const row = previous[prefix]!;
       if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, prefix, indexed)
-        || !itemKept(item, unedited, record, predicate, startEpoch)) {
+        || (!(allKept || (fastRecord && writeEpoch() === startEpoch)) && !itemKept(item, unedited, record, predicate, startEpoch))) {
         if (pass !== stamp || disposed) return true;
         break;
       }
@@ -743,7 +766,7 @@ export function createRowList(
       if (pass !== stamp || disposed) return true;
       const row = previous[prevIdx]!;
       if (!Object.is(row.item, item) || row.duplicate || !canReuseKey(row, nextIdx, indexed)
-        || !itemKept(item, unedited, record, predicate, startEpoch)) {
+        || (!(allKept || (fastRecord && writeEpoch() === startEpoch)) && !itemKept(item, unedited, record, predicate, startEpoch))) {
         if (pass !== stamp || disposed) return true;
         break;
       }
@@ -875,7 +898,10 @@ export function createRowList(
     const trusted = current && reuse === null && unedited !== false;
     const record = trusted && typeof unedited === 'object' && unedited !== null ? unedited as UneditedRecord : null;
     const predicate = trusted && typeof unedited === 'function' ? unedited : null;
-    const startEpoch = trusted && unedited !== true ? writeEpoch() : 0;
+    const startEpoch = (trusted && unedited !== true) || reuse !== null ? writeEpoch() : 0;
+    const reuseNow = reuse !== null ? reuse.time() : -1;
+    const allKept = trusted && unedited === true;
+    const fastRecord = record !== null && !record.changed;
     settled = false;
     invalidated = false;
     const previous = rows;
@@ -917,7 +943,8 @@ export function createRowList(
       if (pending !== created || disposed) return;
       let row = matches.neighbor(1);
       // The next or previous row can sometimes skip both key and body.
-      const keepDirect = key !== null && trusted && itemKept(item, unedited, record, predicate, startEpoch);
+      const keepDirect = key !== null && trusted
+        && (allKept || (fastRecord && writeEpoch() === startEpoch) || itemKept(item, unedited, record, predicate, startEpoch));
       if (pending !== created || disposed) return;
       if (keepDirect) {
         if (row === undefined || !Object.is(row.item, item) || row.taken === stamp || row.duplicate) {
@@ -957,8 +984,10 @@ export function createRowList(
         matches.keep(row);
         let skip = false;
         if (Object.is(row.item, item) && (!indexed || row.index === index)) {
-          if (trusted) skip = itemKept(item, unedited, record, predicate, startEpoch);
-          else if (reuse !== null && current) skip = reuseClean(row, item, reuse);
+          if (trusted) skip = allKept || (fastRecord && writeEpoch() === startEpoch) || itemKept(item, unedited, record, predicate, startEpoch);
+          else if (reuse !== null && current) {
+            skip = (row.time === reuseNow && row.comp === null && writeEpoch() === startEpoch) || reuseClean(row, item, reuse);
+          }
           if (pending !== created || disposed) return;
         }
         if (!skip) {

@@ -184,3 +184,29 @@ it('skips shared readers and mutation roots for unmutated local primitive array 
   expect(code).toContain('read: () => ESCAPED');
   expect(code).toContain('read: () => EXPORTED');
 });
+
+it('skips shared readers and mutation roots for private callee-only const functions while watching exported or dereferenced ones', () => {
+  const output = compileModules({
+    './App.tsx': `
+      function makeCounter(start) {
+        let n = start;
+        return () => ++n;
+      }
+      const nextId = makeCounter(0);
+      const inspected = makeCounter(0);
+      export const exported = makeCounter(0);
+      export function App() {
+        let value = 0;
+        return <main>
+          <p>{value}:{inspected.name}</p>
+          <button onClick={() => { value = nextId() + exported(); }}>go</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_nextId');
+  expect(code).not.toContain('read: () => nextId');
+  expect(code).toContain('read: () => inspected');
+  expect(code).toContain('read: () => exported');
+});

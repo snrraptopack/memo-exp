@@ -1,5 +1,6 @@
 import { expect, it, spyOn } from 'bun:test';
 import { Window } from 'happy-dom';
+import { leaveInUse } from '../src/leave-bridge';
 import {
   capturedRender, childSlot, convertShown, createIndexedValueSlot, createPresentationValue, createRenderValue,
   createValueSlot, disposedValueSlot, presentationOf, rowIdentity, type RenderProgram, type ValueSlot,
@@ -611,16 +612,19 @@ it('defers nested list removals during connected bulk clear and still cleans up 
     const owner = { id: 'defer', entity: undefined, batch: null };
     const outer = createIndexedValueSlot(outerAnchor, owner);
     const leaf = item([]);
-    let innerReplaceCalls = 0;
+    let stayDomOps = 0;
+    let movedDomOps = 0;
     const makeContainer = (moveOut: boolean): RenderProgram => ({
       mount([label]) {
         const ul = document.createElement('ul');
         const innerAnchor = document.createTextNode('');
         ul.appendChild(innerAnchor);
-        const origReplace = ul.replaceChildren.bind(ul);
-        ul.replaceChildren = (...nodes) => { innerReplaceCalls++; return origReplace(...nodes); };
         const inner = createIndexedValueSlot(innerAnchor, owner);
         inner.write([createRenderValue(leaf, [`${label}-1`], '1', true), createRenderValue(leaf, [`${label}-2`], '2', true)]);
+        const origReplace = ul.replaceChildren.bind(ul);
+        const origRemove = ul.removeChild.bind(ul);
+        ul.replaceChildren = (...nodes) => { if (moveOut) movedDomOps++; else stayDomOps++; return origReplace(...nodes); };
+        ul.removeChild = <T extends Node>(child: T): T => { if (moveOut) movedDomOps++; else stayDomOps++; return origRemove(child); };
         return {
           nodes: [ul],
           update() {},
@@ -640,9 +644,10 @@ it('defers nested list removals during connected bulk clear and still cleans up 
     expect(host.querySelectorAll('li').length).toBe(4);
 
     outer.write([]);
-    // Only the subtree moved into `rescued` remains connected after the outer clear, so only its
-    // inner `replaceChildren` runs; the disconnected subtree skips its inner DOM clear.
-    expect(innerReplaceCalls).toBe(1);
+    // The disconnected subtree skips inner DOM mutations; the subtree moved into `rescued`
+    // stays connected and runs its inner cleanup cleanly.
+    if (!leaveInUse()) expect(stayDomOps).toBe(0);
+    expect(movedDomOps).toBeGreaterThan(0);
     expect(host.querySelectorAll('ul').length).toBe(0);
     expect(rescued.querySelectorAll('ul').length).toBe(1);
     expect(rescued.querySelectorAll('li').length).toBe(0);

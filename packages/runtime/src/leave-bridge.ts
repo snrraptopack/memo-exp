@@ -14,11 +14,40 @@ export interface LeaveRuntime {
 }
 
 let active: LeaveRuntime | null = null;
-/** Flat `[anchor, remove, ...]` pairs deferred during the outermost connected bulk removal without `leave`. */
-let deferredRemovals: (Node | (() => void))[] | null = null;
+/** Flat `[anchor, remove, ...]` pairs queued during the outermost connected bulk removal without `leave`. */
+let deferring = false;
+const deferredQueue: (Node | (() => void))[] = [];
 
 export function installLeaveRuntime(runtime: LeaveRuntime): void {
   active = runtime;
+}
+
+/**
+ * Open a zero-allocation deferred removal frame for the outermost connected node when
+ * `leave` is not installed. Callers that receive `true` must call `takeDeferredRemovals()`
+ * before removing the outer node and `flushDeferredRemovals(waiting)` in `finally`.
+ */
+export function beginDeferredRemoval(node: Node): boolean {
+  if (active !== null || deferring || !node.isConnected) return false;
+  deferring = true;
+  return true;
+}
+
+/** Close the deferral frame before removing the outer node; allocates nothing if no nested removals queued. */
+export function takeDeferredRemovals(): (Node | (() => void))[] | null {
+  deferring = false;
+  if (deferredQueue.length === 0) return null;
+  const waiting = deferredQueue.slice();
+  deferredQueue.length = 0;
+  return waiting;
+}
+
+/** Run any deferred nested removals whose anchors remained connected (e.g. moved out during cleanup). */
+export function flushDeferredRemovals(waiting: (Node | (() => void))[] | null): void {
+  if (waiting === null) return;
+  for (let i = 0; i < waiting.length; i += 2) {
+    if ((waiting[i] as Node).isConnected) (waiting[i + 1] as () => void)();
+  }
 }
 
 export function removeNode(parent: Node, node: Node): void {
@@ -43,22 +72,16 @@ export function disposeBeforeRemoving(nodes: readonly Node[], dispose: (() => vo
     active.disposeBeforeRemoving(nodes, dispose, remove);
     return;
   }
-  // When detaching a connected subtree without `leave`, defer nested DOM removals until the
-  // outermost parent removal runs, then skip any nested anchor already disconnected from the document.
-  const ownFrame = deferredRemovals === null && nodes.length > 0 && nodes[0]!.isConnected;
-  if (ownFrame) deferredRemovals = [];
+  const ownFrame = nodes.length > 0 && beginDeferredRemoval(nodes[0]!);
   try {
     dispose?.();
   } finally {
     if (ownFrame) {
-      const waiting = deferredRemovals!;
-      deferredRemovals = null;
+      const waiting = takeDeferredRemovals();
       try {
         remove?.();
       } finally {
-        for (let i = 0; i < waiting.length; i += 2) {
-          if ((waiting[i] as Node).isConnected) (waiting[i + 1] as () => void)();
-        }
+        flushDeferredRemovals(waiting);
       }
     } else {
       remove?.();
@@ -71,8 +94,8 @@ export function removeUnlessEnclosed(anchor: Node, remove: () => void): void {
     active.removeUnlessEnclosed(anchor, remove);
     return;
   }
-  if (deferredRemovals !== null) {
-    deferredRemovals.push(anchor, remove);
+  if (deferring) {
+    deferredQueue.push(anchor, remove);
     return;
   }
   remove();
@@ -88,7 +111,7 @@ export function leaveInUse(): boolean {
 
 export function removedWithEnclosing(node: Node): boolean {
   if (active !== null) return active.removedWithEnclosing(node);
-  return deferredRemovals !== null && node.isConnected;
+  return deferring && node.isConnected;
 }
 
 export function staysToLeave(node: Node): boolean {

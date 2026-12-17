@@ -1,7 +1,7 @@
 /** Shared native bindings belong to a module or a particular factory invocation. */
 import { b, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import type { BindingNode, SemanticGraph } from '../../core/graph';
+import { isReactive, type BindingNode, type SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { importedDefinition, isParameter, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
 import type { SharedReadPlan } from '../../core/plan/model';
@@ -64,8 +64,12 @@ export function planSharedReads(
       if (!owned && plain.settled(binding)) continue;
       // A primitive nothing replaces cannot change, so nothing needs to follow it.
       if (holdsPrimitive(binding)) continue;
-      // A private constant array of primitives read only by index or `.length` cannot escape or mutate.
-      if (!owned && !dynamicScope && isImmutablePrimitiveArray(binding, entry.module, exportedBindings, namespaceBindings)) continue;
+      // A private constant array of primitives read only by index or `.length`, or a private
+      // constant function only ever called bare, cannot escape or observably mutate as a binding.
+      if (!owned && !dynamicScope && (
+        isImmutablePrimitiveArray(binding, entry.module, exportedBindings, namespaceBindings)
+        || isCalleeOnlyConstant(binding, entry.module, exportedBindings, namespaceBindings, graph)
+      )) continue;
       if (!followed(binding)) continue;
       const owner = storageOwner(binding);
       if (owner !== null && (components.has(owner) || (!is.BlockStatement(owner) && (!is.Function(owner) || !is.BlockStatement(owner.body))))) continue;
@@ -197,4 +201,53 @@ function isImmutablePrimitiveArray(
     }
   }
   return true;
+}
+
+/**
+ * Unexported `const` binding initialized by a compiled function/factory without reactive reads
+ * or foreign imports, whose every reference is a bare `CallExpression` callee (`fn(...)`). In
+ * strict ESM, its value cannot be reassigned and bare calls pass `this === undefined`, so its
+ * binding identity never changes (any closure state inside the callee tracks itself independently).
+ */
+function isCalleeOnlyConstant(
+  node: BindingNode,
+  module: Module,
+  exportedBindings: ReadonlySet<BindingNode['binding']>,
+  namespaceBindings: ReadonlySet<BindingNode['binding']>,
+  graph: SemanticGraph,
+): boolean {
+  if ((node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') || node.initial === null || node.writes.length > 0) return false;
+  if (exportedBindings.has(node.binding) || namespaceBindings.has(node.binding)) return false;
+  if (node.binding.declarations.length !== 1) return false;
+  // Conservative: stay general if any module in the program imports uncompiled external packages.
+  if (graph.resolved.modules.some((entry) => entry.module.imports.some(
+    (imp) => !imp.typeOnly && imp.resolvedFile === null && !imp.specifier.startsWith('@auwla/'),
+  ))) return false;
+  const declarator = module.parentOf(node.binding.declarations[0]!);
+  const declaration = declarator === null ? null : module.parentOf(declarator);
+  if (!is.VariableDeclarator(declarator) || !is.Identifier(declarator.id)
+    || !is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
+  if (node.initial.initializer === null || node.initial.builders.length > 0) return false;
+  // Initializer may only read non-reactive bindings or unmutated compiled function declarations.
+  const staticRead = (target: BindingNode['reads'][number]['target']): boolean => {
+    if (!isReactive(target)) return true;
+    if (target.binding === null || target.writes.length > 0) return false;
+    const decl = target.binding.declarations[0];
+    return decl !== undefined && is.FunctionDeclaration(target.binding.file.parentOf(decl));
+  };
+  if (!node.reads.every((edge) => staticRead(edge.target))) return false;
+  let seen = false;
+  for (const reference of node.binding.references) {
+    if (reference.inTypePosition) continue;
+    if (reference.isWrite) return false;
+    seen = true;
+    let current: Node = reference.node;
+    let parent = module.parentOf(current);
+    while (is.ParenthesizedExpression(parent)) {
+      current = parent;
+      parent = module.parentOf(current);
+    }
+    if (!is.CallExpression(parent) || parent.callee !== current) return false;
+  }
+  return seen;
 }

@@ -182,7 +182,7 @@ export interface RetainedListIndex<Row extends ValueRow> {
   clear(): void;
 }
 
-/** Rebuild only after a throw, reentry or a caller explicitly discarding its index. */
+/** Rebuild only after a throw, reentry, fresh mount or a caller explicitly discarding its index. */
 function restore<Row extends ValueRow>(rows: readonly Row[]): CachedIndex<Row> {
   if (rows.length === 0) return { rows, entries: [], lookup: null, greatest: -Infinity };
   let greatest = -Infinity;
@@ -190,17 +190,31 @@ function restore<Row extends ValueRow>(rows: readonly Row[]): CachedIndex<Row> {
   let identityBase: number | undefined = typeof firstIdentity === 'number' && Number.isSafeInteger(firstIdentity)
     ? firstIdentity
     : undefined;
-  const lookup = new Map<Identity, IndexedRow<Row>>();
-  const entries = rows.map((row, position) => {
+  let lookup: Map<Identity, IndexedRow<Row>> | null = null;
+  const entries = new Array<IndexedRow<Row>>(rows.length);
+  for (let position = 0; position < rows.length; position++) {
+    const row = rows[position]!;
     const identity = row.identity;
-    if (typeof identity === 'number' && identity > greatest) greatest = identity;
+    let duplicate = false;
+    if (typeof identity === 'number' && identity > greatest) {
+      greatest = identity;
+    } else {
+      if (lookup === null) {
+        lookup = new Map();
+        for (let j = 0; j < position; j++) {
+          const prev = entries[j]!;
+          lookup.set(prev.identity, prev);
+        }
+      }
+      duplicate = lookup.has(identity);
+    }
     if (identityBase !== undefined && (typeof identity !== 'number' || !Number.isSafeInteger(identity) || identity !== identityBase + position)) {
       identityBase = undefined;
     }
-    const entry = { row, identity, position, duplicate: lookup.has(identity), taken: 0 };
-    if (!entry.duplicate) lookup.set(identity, entry);
-    return entry;
-  });
+    const entry: IndexedRow<Row> = { row, identity, position, duplicate, taken: 0 };
+    if (lookup !== null && !duplicate) lookup.set(identity, entry);
+    entries[position] = entry;
+  }
   return { rows, entries, lookup, greatest, identityBase };
 }
 
