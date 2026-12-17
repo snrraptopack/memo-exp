@@ -225,4 +225,84 @@ describe('lean emission', () => {
     (root.querySelector('button') as HTMLButtonElement).click();
     expect(root.querySelector('output')!.textContent).toBe((1500).toLocaleString('en-US'));
   });
+
+  it('compiles prop + index-only conditional components with bitmask and no object discriminator', async () => {
+    const { root, code } = await mountApp(`
+      const paths = { a: 'M1', b: 'M2', special: 'M9' };
+      export function Icon({ name }) {
+        return (
+          <svg>
+            {name === 'special'
+              ? <path class="special" d={paths.special} />
+              : <path class="normal" d={paths[name]} />}
+          </svg>
+        );
+      }
+      export function App() {
+        let name = 'a';
+        return (
+          <section>
+            <Icon name={name} />
+            <button id="toB" onClick={() => name = 'b'}>b</button>
+            <button id="toS" onClick={() => name = 'special'}>s</button>
+            <button id="toA" onClick={() => name = 'a'}>a</button>
+          </section>
+        );
+      }
+    `);
+
+    const iconStart = code.indexOf('export function Icon(');
+    const iconCode = code.slice(iconStart, code.indexOf('export function App('));
+    expect(iconCode).toContain('let _dirty = 0;');
+    expect(iconCode).not.toContain('createSiteComputation');
+    expect(iconCode).not.toContain('value: void 0');
+    expect(iconCode).not.toContain('_nameVersion');
+    expect(iconCode).not.toContain('_branchNamespace');
+
+    expect(root.querySelector('path.normal')!.getAttribute('d')).toBe('M1');
+    (root.querySelector('#toB') as HTMLButtonElement).click();
+    expect(root.querySelector('path.normal')!.getAttribute('d')).toBe('M2');
+    (root.querySelector('#toS') as HTMLButtonElement).click();
+    expect(root.querySelector('path.special')!.getAttribute('d')).toBe('M9');
+    (root.querySelector('#toA') as HTMLButtonElement).click();
+    expect(root.querySelector('path.normal')!.getAttribute('d')).toBe('M1');
+  });
+
+  it('preserves selector evaluation count and branch updates with multi-state bitmask conditionals', async () => {
+    const { root, code, mod } = await mountApp(`
+      export let checks = 0;
+      function check(flag) { checks++; return flag; }
+      export function App() {
+        let show = true;
+        let label = 'one';
+        let count = 0;
+        const doubled = count * 2;
+        return (
+          <section>
+            {show ? <p>{label}:{doubled}</p> : <em>off:{doubled}</em>}
+            <button id="label" onClick={() => label = 'two'}>label</button>
+            <button id="inc" onClick={() => count++}>inc</button>
+            <button id="toggle" onClick={() => show = !show}>toggle</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('let _dirty = 0;');
+    expect(code).not.toContain('value: void 0');
+    expect(root.querySelector('p')!.textContent).toBe('one:0');
+
+    (root.querySelector('#label') as HTMLButtonElement).click();
+    expect(root.querySelector('p')!.textContent).toBe('two:0');
+
+    (root.querySelector('#inc') as HTMLButtonElement).click();
+    expect(root.querySelector('p')!.textContent).toBe('two:2');
+
+    (root.querySelector('#toggle') as HTMLButtonElement).click();
+    expect(root.querySelector('em')!.textContent).toBe('off:2');
+
+    (root.querySelector('#inc') as HTMLButtonElement).click();
+    expect(root.querySelector('em')!.textContent).toBe('off:4');
+    expect(mod.checks).toBe(0);
+  });
 });

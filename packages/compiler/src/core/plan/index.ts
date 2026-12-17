@@ -23,6 +23,7 @@ import { planLocalState } from '../../features/state/plan';
 import { mergeMutations, planImportedMutations, planMutations, planReadonlyBindings, planWrites } from '../../features/handlers/plan';
 import { markCompiledCalls } from '../../features/handlers/compiled-calls';
 import { plainFunctionValues } from './plain-functions';
+import { moduleStaticData, staticFieldRead } from './static-data';
 import { groupsOfModule, planMemos } from '../../features/derived/plan';
 import { planWatched } from '../../features/derived/watched';
 import { planSharedReads, sharedSetup } from '../../features/state/shared-plan';
@@ -392,11 +393,15 @@ function planSiteInputs(
   const siteInputs = new Map<Expression, readonly BindingNode[]>();
   const dynamicSites = new Set<Expression>();
   const convertingSites = new Set<Expression>();
+  const staticData = moduleStaticData(graph);
 
   for (const site of allSites(sites)) {
+    const knownStaticField = site.kind !== 'conditional' && site.kind !== 'ref' && site.kind !== 'key'
+      ? staticFieldRead(site.expression, entry.module, graph)
+      : null;
     // Showing an object as text calls its own `toString`, which may read anything: the site
     // collects its reads, and converts the value while collecting (`conversions.ts`).
-    if (showsAsText(site) && queries.conversionMayRunCode(entry.module, site.expression)) {
+    if (knownStaticField?.primitive !== true && showsAsText(site) && queries.conversionMayRunCode(entry.module, site.expression)) {
       dynamicSites.add(site.expression);
       convertingSites.add(site.expression);
     }
@@ -409,7 +414,7 @@ function planSiteInputs(
         continue;
       }
       const facts = queries.inputsOf(entry.module, expression);
-      if (facts.opaque) {
+      if (facts.opaque && knownStaticField?.getterFree !== true) {
         dynamicSites.add(site.expression);
       }
       for (const read of facts.reads) {
@@ -425,6 +430,9 @@ function planSiteInputs(
           continue;
         }
         if (isFixedTag(entry.module, read.reference.node, node)) {
+          continue;
+        }
+        if (storageOwner(node) === null && staticData.has(node.binding)) {
           continue;
         }
         inputs.add(node);

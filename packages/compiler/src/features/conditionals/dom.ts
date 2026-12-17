@@ -19,10 +19,21 @@ export interface SelectionContext {
   /** Deferred setup inside a component's selector program. */
   readonly once?: EmitOnce;
   readonly source?: { readonly data: string; readonly policy: Expression; readonly fallback: number };
+  /** Emit bare numeric branch indices (`0`, `1`, …) instead of `{ index, value: void 0 }` when no branch carries a value. */
+  readonly indexOnly?: boolean;
+}
+
+/** Whether every branch selected by `node` has `value === null` (no value-carrying branch). */
+export function isIndexOnlySelection(node: ConditionalSelection): boolean {
+  if (node.kind === 'branch') return node.value === null;
+  if (node.kind === 'test') return isIndexOnlySelection(node.consequent) && isIndexOnlySelection(node.alternate);
+  if (node.kind === 'program') return [...node.returns.values()].every(isIndexOnlySelection);
+  return false;
 }
 
 export function emitSelection(selection: ConditionalSelection, context: SelectionContext) {
   const { names, runtime, replacements, versions, once } = context;
+  const indexOnly = context.indexOnly === true && context.source === undefined && isIndexOnlySelection(selection);
   const declarations: Statement[] = [];
   const waiting = (value: Expression): Expression => expression('({ index: $$index, value: $$data.presentSourceValue($$value, $$policy) })', {
     index: numberLiteral(context.source!.fallback),
@@ -31,6 +42,7 @@ export function emitSelection(selection: ConditionalSelection, context: Selectio
     policy: context.source!.policy,
   });
   function choice(index: number, value: Expression = expression('void 0')): Expression {
+    if (indexOnly) return numberLiteral(index);
     return expression('({ index: $$index, value: $$value })', {
       index: numberLiteral(index),
       value,

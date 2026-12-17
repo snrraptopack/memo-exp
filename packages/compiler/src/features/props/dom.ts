@@ -15,10 +15,10 @@ export function emitProps(
   runtime: string,
   batch: string | null,
   external: ReadonlyMap<Node, Node>,
+  bitmask?: { readonly dirty: string; readonly bits: ReadonlyMap<BindingNode, number> },
 ) {
   const parameter = names.fresh('_props');
   const cell = names.fresh('_propsCell');
-  const incoming = names.fresh('_incomingProps');
   const patterns = plan.fn.params;
   const setup: Statement[] = [];
   const receive: Statement[] = [];
@@ -89,21 +89,22 @@ export function emitProps(
   const changed = names.fresh('_propsChanged');
   setup.push(statement('let $$seen = $$runtime.mutationTime();', { seen, runtime }));
   const body = declareParameters(patterns, cell, 'const', temporaryPattern);
+  const bump = (binding: BindingNode): Expression => bitmask !== undefined
+    ? expression('$$dirty |= $$bit', { dirty: bitmask.dirty, bit: numberLiteral(bitmask.bits.get(binding)!) })
+    : expression('$$version++', { version: versions.get(binding)! });
   body.push(statement(reads.length > 0 ? 'let $$changed = true;' : 'let $$changed = false;', { changed }));
   if (reads.length > 0) {
     body.push(statement('$$version++;', { version: argumentsVersion }));
   }
   for (const { binding, next, previous, rest, separate } of entries) {
-    const version = versions.get(binding)!;
-
     // Nothing in the child assigns this, so its value is what the parent last sent.
     if (!separate) {
       body.push(statement(`if (!$$runtime.sameValue($$next, $$binding) || $$runtime.mutatedSince($$binding, $$seen)) {
         $$binding = $$next;
-        $$version++;
+        $$bump;
         $$changed = true;
       }`, {
-        runtime, next, binding: binding.binding.name, version, changed, seen,
+        runtime, next, binding: binding.binding.name, bump: bump(binding), changed, seen,
       }));
       continue;
     }
@@ -112,13 +113,13 @@ export function emitProps(
     body.push(statement(`if (!$$same($$next, $$previous)) {
       $$binding = $$next;
       $$previous = $$next;
-      $$version++;
+      $$bump;
       $$changed = true;
     } else if ($$runtime.mutatedSince($$previous, $$seen)) {
-      $$version++;
+      $$bump;
       $$changed = true;
     }`, {
-      runtime, next, previous, binding: binding.binding.name, version, changed, seen,
+      runtime, next, previous, binding: binding.binding.name, bump: bump(binding), changed, seen,
       same: expression(rest ? '$$runtime.sameProps' : '$$runtime.sameValue', { runtime }),
     }));
   }
@@ -128,7 +129,7 @@ export function emitProps(
   }
   const receiver = b.ArrowFunctionExpression({
     id: null,
-    params: [b.Identifier({ name: incoming })],
+    params: [],
     body: b.BlockStatement({ body }),
     async: false,
     generator: false,

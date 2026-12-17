@@ -6,14 +6,26 @@
  * cannot be mutated. Shared between module-level shared planning (`features/state/shared-plan.ts`)
  * and component-local optimization (`optimize/inert-locals.ts`).
  */
-import type { Binding, Node } from 'yuku';
+import type { Binding, Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../graph';
-import { isWrittenGlobal } from '../resolve';
+import { isWrittenGlobal, namespaceModule, openNamespaces } from '../resolve';
 import { findAll, type Module } from '../syntax';
 import { methodFact } from '../../optimize/method-facts';
+import { unwrap } from './jsx';
+import { storageOwner } from './storage';
 
-type StaticShape = 'primitive-array' | 'primitive-record' | 'record-array';
+export type StaticShape = 'primitive-array' | 'primitive-record' | 'record-array';
+
+export interface StaticDataInfo {
+  readonly shape: StaticShape;
+  /** Property names present on every record with a primitive literal value (for records/record-arrays). */
+  readonly primitiveFields?: ReadonlySet<string>;
+  /** Property names present on every record with a string or number literal value (safe for direct `.data =`). */
+  readonly directFields?: ReadonlySet<string>;
+}
+
+const RESERVED_OBJECT_KEYS = new Set(['constructor', 'prototype', '__proto__']);
 
 function isPrimitiveLiteral(node: Node): boolean {
   if (is.Literal(node)) return !('regex' in node && node.regex != null);
@@ -295,6 +307,206 @@ function onlyReadOnlyRecordArray(
     return false;
   }
   return true;
+}
+
+function extractRecordFields(records: readonly Extract<Node, { type: 'ObjectExpression' }>[]): {
+  readonly primitiveFields: ReadonlySet<string>;
+  readonly directFields: ReadonlySet<string>;
+} {
+  if (records.length === 0) return { primitiveFields: new Set(), directFields: new Set() };
+  let primIntersection: Set<string> | null = null;
+  let directIntersection: Set<string> | null = null;
+  for (const obj of records) {
+    const prim = new Set<string>();
+    const direct = new Set<string>();
+    for (const prop of obj.properties) {
+      if (!is.Property(prop) || prop.kind !== 'init' || prop.computed || prop.method) continue;
+      const key = is.Identifier(prop.key) ? prop.key.name : is.Literal(prop.key) && typeof prop.key.value === 'string' ? prop.key.value : null;
+      if (key === null || RESERVED_OBJECT_KEYS.has(key)) continue;
+      prim.add(key);
+      if (is.Literal(prop.value) && (typeof prop.value.value === 'string' || typeof prop.value.value === 'number')
+        && !('regex' in prop.value && prop.value.regex != null)) {
+        direct.add(key);
+      } else if (is.UnaryExpression(prop.value) && (prop.value.operator === '-' || prop.value.operator === '+')
+        && is.Literal(prop.value.argument) && typeof prop.value.argument.value === 'number') {
+        direct.add(key);
+      }
+    }
+    primIntersection = primIntersection === null ? prim : new Set([...primIntersection].filter((k: string) => prim.has(k)));
+    directIntersection = directIntersection === null ? direct : new Set([...directIntersection].filter((k: string) => direct.has(k)));
+  }
+  return { primitiveFields: primIntersection ?? new Set(), directFields: directIntersection ?? new Set() };
+}
+
+function staticDataInfo(initializer: Node): StaticDataInfo | null {
+  const shape = staticShape(initializer);
+  if (shape === null) return null;
+  if (shape === 'primitive-record' && is.ObjectExpression(initializer)) {
+    return { shape, ...extractRecordFields([initializer]) };
+  }
+  if (shape === 'record-array' && is.ArrayExpression(initializer)) {
+    const records = initializer.elements.filter((el): el is Extract<Node, { type: 'ObjectExpression' }> => el !== null && is.ObjectExpression(el));
+    return { shape, ...extractRecordFields(records) };
+  }
+  return { shape };
+}
+
+const staticDataCache = new WeakMap<SemanticGraph, ReadonlyMap<Binding, StaticDataInfo>>();
+
+/** Cached map of unexported module-level immutable static data bindings in `graph`. */
+export function moduleStaticData(graph: SemanticGraph): ReadonlyMap<Binding, StaticDataInfo> {
+  const cached = staticDataCache.get(graph);
+  if (cached !== undefined) return cached;
+
+  const map = new Map<Binding, StaticDataInfo>();
+  const namespaces = new Set(openNamespaces(graph.resolved));
+  const namespaceBindings = new Set<Binding>();
+  for (const entry of graph.resolved.modules) {
+    for (const binding of entry.module.bindings) {
+      const ns = namespaceModule(binding);
+      if (ns !== null) namespaces.add(ns);
+    }
+  }
+  for (const namespace of namespaces) {
+    for (const name of namespace.exportedNames()) {
+      const definition = namespace.resolveExport(name)?.binding;
+      if (definition != null) namespaceBindings.add(definition);
+    }
+  }
+  for (const entry of graph.resolved.modules) {
+    const exportedBindings = new Set<Binding>();
+    for (const name of entry.module.exportedNames()) {
+      const definition = entry.module.resolveExport(name)?.binding;
+      if (definition != null) exportedBindings.add(definition);
+    }
+    const dynamicScope = findAll(entry.module.program, 'WithStatement').length > 0
+      || findAll(entry.module.program, 'CallExpression').some((call) => is.Identifier(call.callee) && call.callee.name === 'eval');
+    if (dynamicScope) continue;
+    for (const binding of entry.module.bindings) {
+      const node = graph.bindings.get(binding);
+      if (node === undefined || storageOwner(node) !== null) continue;
+      if (!isImmutableStaticData(node, entry.module, graph, exportedBindings, namespaceBindings)) continue;
+      const info = staticDataInfo(node.initial!.initializer!);
+      if (info !== null) map.set(binding, info);
+    }
+  }
+  staticDataCache.set(graph, map);
+  return map;
+}
+
+/**
+ * Resolve whether `binding` holds a plain primitive-record from immutable static data:
+ * either directly (`const paths = { ... }`), via iteration (`for..of` / `entries()` / `.map()`),
+ * or via a `const item = arr[i]` lookup on a static record array.
+ */
+export function staticRecordOf(
+  binding: Binding,
+  module: Module,
+  graph: SemanticGraph,
+): { readonly info: StaticDataInfo; readonly guaranteedElement: boolean } | null {
+  const staticMap = moduleStaticData(graph);
+  const direct = staticMap.get(binding);
+  if (direct !== undefined && direct.shape === 'primitive-record') {
+    return { info: direct, guaranteedElement: true };
+  }
+  if (binding.declarations.length !== 1) return null;
+  const decl = binding.declarations[0]!;
+  const parent = module.parentOf(decl);
+
+  // `const project = projects[selected]` (or `projects[selected] ?? projects[0]`).
+  if (is.VariableDeclarator(parent) && parent.id === decl && parent.init !== null) {
+    const declaration = module.parentOf(parent);
+    if (is.VariableDeclaration(declaration) && declaration.kind === 'const') {
+      const init = unwrap(parent.init);
+      if (is.MemberExpression(init) && init.computed && is.Identifier(init.object)) {
+        const arrBinding = module.referenceOf(init.object)?.binding;
+        const arrInfo = arrBinding == null ? undefined : staticMap.get(arrBinding);
+        if (arrInfo !== undefined && arrInfo.shape === 'record-array') {
+          return { info: arrInfo, guaranteedElement: false };
+        }
+      }
+    }
+  }
+
+  // `Array.from(projects.entries(), ([i, item]) => ...)` or `for (const [i, item] of projects.entries())`.
+  if (is.ArrayPattern(parent) && parent.elements[1] === decl) {
+    const gp = module.parentOf(parent);
+    let entriesCall: Node | null = null;
+    if (is.ArrowFunctionExpression(gp) || is.FunctionExpression(gp)) {
+      const call = module.parentOf(gp);
+      if (is.CallExpression(call) && call.arguments[1] === gp) entriesCall = call.arguments[0] ?? null;
+    } else if (is.VariableDeclarator(gp) && gp.id === parent) {
+      const declNode = module.parentOf(gp);
+      const loop = declNode === null ? null : module.parentOf(declNode);
+      if (is.ForOfStatement(loop) && loop.left === declNode) entriesCall = loop.right;
+    }
+    if (entriesCall !== null && is.CallExpression(entriesCall)
+      && is.MemberExpression(entriesCall.callee) && !entriesCall.callee.computed
+      && is.Identifier(entriesCall.callee.property) && entriesCall.callee.property.name === 'entries'
+      && is.Identifier(entriesCall.callee.object)) {
+      const arrBinding = module.referenceOf(entriesCall.callee.object)?.binding;
+      const arrInfo = arrBinding == null ? undefined : staticMap.get(arrBinding);
+      if (arrInfo !== undefined && arrInfo.shape === 'record-array') {
+        return { info: arrInfo, guaranteedElement: true };
+      }
+    }
+  }
+
+  // `Array.from(projects, (item) => ...)` or `projects.map((item) => ...)`.
+  if (is.ArrowFunctionExpression(parent) || is.FunctionExpression(parent)) {
+    const call = module.parentOf(parent);
+    if (is.CallExpression(call)) {
+      let arrNode: Node | null = null;
+      if (call.arguments[1] === parent && parent.params[0] === decl) {
+        arrNode = call.arguments[0] ?? null;
+      } else if (call.arguments[0] === parent && is.MemberExpression(call.callee) && !call.callee.computed
+        && is.Identifier(call.callee.property)) {
+        const fact = methodFact(call.callee.property.name);
+        if (fact !== undefined && fact.array === true && fact.elementParam !== undefined
+          && parent.params[fact.elementParam] === decl) {
+          arrNode = call.callee.object;
+        }
+      }
+      if (arrNode !== null && is.Identifier(arrNode)) {
+        const arrBinding = module.referenceOf(arrNode)?.binding;
+        const arrInfo = arrBinding == null ? undefined : staticMap.get(arrBinding);
+        if (arrInfo !== undefined && arrInfo.shape === 'record-array') {
+          return { info: arrInfo, guaranteedElement: true };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Whether `expr` is a getter-free static record field read (`paths.github`, `project.name`,
+ * `item.category`) and whether its result is guaranteed primitive / direct text.
+ */
+export function staticFieldRead(
+  expr: Expression,
+  module: Module,
+  graph: SemanticGraph,
+): { readonly primitive: boolean; readonly directText: boolean; readonly getterFree: boolean } | null {
+  const value = unwrap(expr);
+  if (!is.MemberExpression(value)) return null;
+  const obj = unwrap(value.object);
+  if (!is.Identifier(obj)) return null;
+  const binding = module.referenceOf(obj)?.binding;
+  if (binding == null) return null;
+  const record = staticRecordOf(binding, module, graph);
+  if (record === null) return null;
+  if (value.computed) {
+    // Computed lookup on a static primitive record (`paths[name]`) runs no getter on the object,
+    // though an unknown key like `'toString'` could read `Object.prototype`, so keep value general.
+    return record.guaranteedElement ? { primitive: false, directText: false, getterFree: true } : null;
+  }
+  if (!is.Identifier(value.property)) return null;
+  const prop = value.property.name;
+  if (!record.info.primitiveFields?.has(prop)) return null;
+  const isDirect = record.guaranteedElement && record.info.directFields?.has(prop) === true;
+  return { primitive: true, directText: isDirect, getterFree: true };
 }
 
 /**

@@ -1,19 +1,24 @@
 /**
  * Bitmask dirty-tracking and fused topological flush (`wiki/compiler/output.md`, "Bitmask emission").
  *
- * For a self-contained browser component with up to 30 local state/derived bindings, one 32-bit
+ * For a self-contained browser component with up to 30 local state/prop/derived bindings, one 32-bit
  * integer (`let _dirty = 0;`) replaces per-binding `_xVersion`, `_from`, and `_seen` counters,
- * shared `_w`/`_a` helpers replace per-binding `_write`/`_assign` wrappers, and single-site
- * primitive deriveds fuse their DOM write straight into their change check.
+ * shared `_w`/`_a` helpers replace per-binding `_write`/`_assign` wrappers, single-site primitive
+ * deriveds fuse their DOM write straight into their change check, and index-only conditional
+ * branches check the outer `_mask` bitmask without per-branch `_seen` snapshots.
  */
-import { b, type Expression, type Node, type Statement } from 'yuku';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
 import type { BindingNode } from '../graph';
-import type { ComponentPlan, Site } from '../plan';
-import type { MemoGroupPlan } from '../plan/model';
+import type { ComponentPlan, Site, Template } from '../plan';
+import type { ConditionalBranch, MemoGroupPlan } from '../plan/model';
 import { unwrap } from '../plan/jsx';
+import { findAll, isNamed } from '../syntax';
+import { emitSelection, isIndexOnlySelection } from '../../features/conditionals/dom';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
+import { emitProps } from '../../features/props/dom';
 import { copy } from './copy';
+import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
 import { emitNodes } from './template';
@@ -33,16 +38,60 @@ export interface BitmaskOptions {
   readonly hasNotes: boolean;
 }
 
+/** Whether `fn` reads its own `arguments` object (not inside a nested non-arrow function). */
+function readsOwnArguments(fn: ComponentPlan['fn']): boolean {
+  let found = false;
+  walk(fn.body!, {
+    enter(node, ctx) {
+      if (is.Function(node) && !is.ArrowFunctionExpression(node)) {
+        ctx.skip();
+      } else if (isNamed(node, 'arguments')) {
+        found = true;
+      }
+    },
+  });
+  return found;
+}
+
+/** Whether every site (recursively through index-only conditional branches) qualifies for bitmask emission. */
+function sitesEligible(sites: readonly Site[], plan: ComponentPlan, stateSet: ReadonlySet<BindingNode>): boolean {
+  for (const site of sites) {
+    if (site.kind === 'key') return false;
+    if (site.kind === 'ref') continue;
+    if (site.kind === 'conditional') {
+      if (!site.branches.every((branch) => branch.template !== null)) return false;
+      if (!isIndexOnlySelection(site.selection)) return false;
+      const selectorBindings = plan.siteInputs.get(site.expression) ?? [];
+      if (selectorBindings.some((binding) => holdsForeignValue(binding.binding) || !stateSet.has(binding))) {
+        return false;
+      }
+      if (!site.branches.every((branch) => sitesEligible(branch.sites, plan, stateSet))) return false;
+      continue;
+    }
+    if (site.kind === 'text') {
+      if ((site.parts !== undefined && !site.primitive) || site.rows !== undefined || site.leaf !== undefined
+        || site.guardDisposal === true || site.routeRegion === true
+        || (site.whileShown?.length ?? 0) > 0) {
+        return false;
+      }
+    }
+    const bindings = plan.siteInputs.get(site.expression) ?? [];
+    if (bindings.some((binding) => holdsForeignValue(binding.binding))) return false;
+    if (bindings.some((binding) => !stateSet.has(binding))) return false;
+  }
+  return true;
+}
+
 /** Whether `plan` qualifies for compact bitmask dirty-tracking emission. */
 export function canEmitBitmask(plan: ComponentPlan, options: BitmaskOptions): boolean {
   if (options.names.server || options.hasNotes || options.hasStaleChecks || options.sourceFlow) return false;
   if (options.hasEffects || options.helperCleanups || options.hasRefBindings) return false;
   if (plan.state.length === 0 || plan.state.length > 30) return false;
-  if (plan.fn.params.length > 0) return false;
+  if (plan.fn.params.length > 0 && readsOwnArguments(plan.fn)) return false;
   if (plan.deferred.size > 0 || plan.takeovers.length > 0 || plan.mutationRoots.length > 0) return false;
   if (plan.trackedReads.length > 0 || (plan.watched?.length ?? 0) > 0) return false;
   if (plan.mutations.length > 0 || plan.replayMutations.length > 0 || plan.replayWrites.length > 0) return false;
-  if (plan.readonlyBindings.some((b) => b.writes.some(({ site }) => site.kind === 'assign' || site.kind === 'update'))
+  if (plan.readonlyBindings.some((binding) => binding.writes.some(({ site }) => site.kind === 'assign' || site.kind === 'update'))
     || plan.sources !== undefined) return false;
   if (plan.dynamicSites.size > 0 || (plan.convertingSites?.size ?? 0) > 0) return false;
 
@@ -76,27 +125,12 @@ export function canEmitBitmask(plan: ComponentPlan, options: BitmaskOptions): bo
     return false;
   }
 
-  // Every site must be a direct DOM site (text, attribute, property, style, event) with local inputs.
-  for (const site of plan.sites) {
-    if (site.kind === 'ref' || site.kind === 'conditional' || site.kind === 'key') return false;
-    if (site.kind === 'text') {
-      if (site.parts !== undefined || site.rows !== undefined || site.leaf !== undefined
-        || site.guardDisposal === true || site.routeRegion === true
-        || (site.whileShown?.length ?? 0) > 0) {
-        return false;
-      }
-    }
-    const bindings = plan.siteInputs.get(site.expression) ?? [];
-    if (bindings.some((binding) => holdsForeignValue(binding.binding))) return false;
-    if (bindings.some((binding) => !stateSet.has(binding))) return false;
-  }
-
-  return true;
+  return sitesEligible(plan.sites, plan, stateSet);
 }
 
 /**
  * Emit a qualifying component using one 32-bit `_dirty` bitmask, shared `_w`/`_a` write helpers,
- * and fused single-site primitive derivation flushes.
+ * index-only conditional branches, and fused single-site primitive derivation flushes.
  */
 export function emitBitmaskBody(
   plan: ComponentPlan,
@@ -110,7 +144,6 @@ export function emitBitmaskBody(
 } {
   const { names, runtime, id, parent, external } = options;
   const document = names.fresh('_document');
-  const props = names.fresh('_props');
   const namespace = names.fresh('_namespace');
   const setupOnly = names.fresh('_setupOnly');
   const dirty = names.fresh('_dirty');
@@ -125,6 +158,8 @@ export function emitBitmaskBody(
   const bits = new Map<BindingNode, number>();
   plan.state.forEach((binding, index) => bits.set(binding, 1 << index));
 
+  const props = emitProps(plan, new Map(), names, runtime, batch, external, { dirty, bits });
+
   // Shared write helpers: at most one `_w` and one `_a` per component.
   const writeHelper = names.fresh('_w');
   const assignHelper = names.fresh('_a');
@@ -132,7 +167,7 @@ export function emitBitmaskBody(
   let usesAssignHelper = false;
   let assignNeedsUnchangedCheck = false;
 
-  const replacements = new Map<Node, Node>(external);
+  const replacements = new Map<Node, Node>([...external, ...props.replacements]);
   const orderedWrites = [...plan.writes].sort((left, right) => {
     return (left.operation.end - left.operation.start) - (right.operation.end - right.operation.start);
   });
@@ -174,27 +209,34 @@ export function emitBitmaskBody(
     return cloned;
   });
 
-  // Identify duplicate attribute keys so only the last site writes the DOM (preserving evaluation order).
+  // Identify duplicate attribute keys at top level so only the last site writes the DOM.
   const lastSiteByKey = new Map<string, Site>();
   for (const site of plan.sites) lastSiteByKey.set(siteKey(site), site);
 
-  // Count how many downstream memos and sites read each derived binding so we can:
-  // (1) fuse a bare single-site primitive text write straight into its derivation check, and
-  // (2) omit `_mask |= bit` when nothing downstream reads that bit.
+  // Count reads recursively across memos, top-level sites, and all conditional branch sites so we
+  // only fuse top-level deriveds that nothing else reads and keep `_mask |= bit` whenever needed.
   const memoReadCount = new Map<BindingNode, number>();
   for (const group of plan.memos) {
     for (const input of group.inputs) memoReadCount.set(input, (memoReadCount.get(input) ?? 0) + 1);
   }
   const siteReadCount = new Map<BindingNode, number>();
-  for (const site of plan.sites) {
-    for (const binding of plan.siteInputs.get(site.expression) ?? []) {
-      siteReadCount.set(binding, (siteReadCount.get(binding) ?? 0) + 1);
+  let hasConditionals = false;
+  const countSites = (sites: readonly Site[]): void => {
+    for (const site of sites) {
+      for (const binding of plan.siteInputs.get(site.expression) ?? []) {
+        siteReadCount.set(binding, (siteReadCount.get(binding) ?? 0) + 1);
+      }
+      if (site.kind === 'conditional') {
+        hasConditionals = true;
+        for (const branch of site.branches) countSites(branch.sites);
+      }
     }
-  }
+  };
+  countSites(plan.sites);
 
   const slots = emitNodes(plan.template, plan.sites, { names, runtime, document, namespace, whole: true });
 
-  // Detect derived bindings eligible for fused text writes right inside their derivation check.
+  // Detect derived bindings eligible for fused top-level primitive text writes inside their memo.
   const fusedSiteByBinding = new Map<BindingNode, { readonly site: Site; readonly node: string }>();
   const fusedSites = new Set<Site>();
   const derivedBindings = new Set(plan.memos.flatMap((group) => group.computations.map((memo) => memo.targets[0]!)));
@@ -209,133 +251,31 @@ export function emitBitmaskBody(
     fusedSites.add(site);
   }
 
-  // Emit mount, update, and disposal for all sites.
-  const mount: Statement[] = [];
-  const siteUpdates: Statement[] = [];
-  const dispose: Statement[] = [];
-  let slotOwner: string | null = null;
-  const ensureSlotOwner = (): string => {
-    if (slotOwner === null) {
-      slotOwner = names.fresh('_slotOwner');
-      mount.push(statement('const $$owner = { id: $$id, batch: $$batch, entity: $$entity, namespace: $$namespace };', {
-        owner: slotOwner, id, batch, entity, namespace,
-      }));
-    }
-    return slotOwner;
-  };
-
-  interface SiteGroup { readonly mask: number; readonly body: Statement[] }
-  let openGroup: SiteGroup | null = null;
-
-  for (const site of plan.sites) {
-    const node = slots.ref(site.node);
-    const used = lastSiteByKey.get(siteKey(site)) === site;
-    const expr = copy(site.expression, replacements) as Expression;
-    const bindings = plan.siteInputs.get(site.expression) ?? [];
-    let siteMask = 0;
-    for (const binding of bindings) siteMask |= bits.get(binding) ?? 0;
-
-    if (site.kind === 'event' && used && siteMask === 0) {
-      mount.push(statement('$$runtime.setFixedListener($$node, $$event, $$expr, $$batch);', {
-        runtime, node, event: stringLiteral(site.event), expr, batch,
-      }));
-      continue;
-    }
-
-    // Static top-level non-primitive child site (`<Header />`, `<Icon />`): single `mountSlot` call.
-    if (siteMask === 0 && used && site.kind === 'text' && !site.primitive) {
-      const indexed = site.listStrategy === 'retained-index';
-      mount.push(indexed
-        ? statement('$$runtime.mountSlot($$node, $$expr, $$owner, true);', {
-          runtime, node, expr, owner: ensureSlotOwner(),
-        })
-        : statement('$$runtime.mountSlot($$node, $$expr, $$owner);', {
-          runtime, node, expr, owner: ensureSlotOwner(),
-        }));
-      continue;
-    }
-
-    // Static primitive text, attribute, or property site: write directly once on mount without `_value`.
-    if (siteMask === 0 && used && (site.kind === 'text' || site.kind === 'attribute' || site.kind === 'property')) {
-      mount.push(...emitDirectSiteWrite(site, expr, node, runtime, batch, namespace, null, null, ensureSlotOwner));
-      continue;
-    }
-
-    // Fused single-site primitive derived text: write initial text here; update runs inside its memo.
-    if (fusedSites.has(site) && site.kind === 'text') {
-      const targetName = (expr as Extract<Node, { type: 'Identifier' }>).name;
-      mount.push(statement(site.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
-        node, runtime, value: targetName,
-      }));
-      continue;
-    }
-
-    // Bare primitive state updated only by `++`/`--`: no `_value` cache needed.
-    const directNoCache = used && site.kind === 'text' && site.primitive && is.Identifier(expr)
-      && bindings.length === 1 && bindings[0]!.kind === 'State'
-      && bindings[0]!.writes.length > 0
-      && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node));
-
-    if (directNoCache) {
-      const targetName = expr.name;
-      const writeStmt = statement(site.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
-        node, runtime, value: targetName,
-      });
-      mount.push(writeStmt);
-      if (siteMask !== 0) {
-        const updateWrite = statement(site.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
-          node, runtime, value: targetName,
-        });
-        if (openGroup !== null && openGroup.mask === siteMask) {
-          openGroup.body.push(updateWrite);
-        } else {
-          const groupBody: Statement[] = [updateWrite];
-          siteUpdates.push(ifMask(mask, siteMask, groupBody));
-          openGroup = { mask: siteMask, body: groupBody };
-        }
-      }
-      continue;
-    }
-
-    const value = names.fresh('_value');
-    const listener = used && site.kind === 'event' ? names.fresh('_listener') : null;
-    const valueSlot = used && site.kind === 'text' && !site.primitive ? names.fresh('_valueSlot') : null;
-    mount.push(statement('let $$value = $$expr;', { value, expr }));
-    if (valueSlot !== null) {
-      mount.push(statement('let $$slot = null;', { slot: valueSlot }));
-      dispose.push(statement('$$slot = $$runtime.disposeSlot($$slot);', { slot: valueSlot, runtime }));
-    }
-    if (listener !== null && site.kind === 'event') {
-      mount.push(statement('let $$listener = $$runtime.setListener($$node, $$event, void 0, $$value, $$batch);', {
-        listener, runtime, node, event: stringLiteral(site.event), value, batch,
-      }));
-    } else if (used) {
-      mount.push(...emitDirectSiteWrite(site, value, node, runtime, batch, namespace, listener, valueSlot, ensureSlotOwner));
-    }
-
-    if (siteMask === 0) continue;
-
-    const next = names.fresh('_next');
-    const writes: Statement[] = used
-      ? emitDirectSiteWrite(site, next, node, runtime, batch, namespace, listener, valueSlot, ensureSlotOwner)
-      : [];
-    writes.push(statement('$$value = $$next;', { value, next }));
-    const stepBody: Statement[] = [
-      statement('const $$next = $$expr;', { next, expr }),
-      b.IfStatement({
-        test: buildExpression(`${next} !== ${value}`),
-        consequent: b.BlockStatement({ body: writes }),
-        alternate: null,
-      }),
-    ];
-    if (openGroup !== null && openGroup.mask === siteMask) {
-      openGroup.body.push(...stepBody);
-    } else {
-      const groupBody = [...stepBody];
-      siteUpdates.push(ifMask(mask, siteMask, groupBody));
-      openGroup = { mask: siteMask, body: groupBody };
-    }
+  // If only one root state/prop bit can ever be set in `_dirty`, entering `if (_mask)` already
+  // proves that bit is set, so `if (_mask & singleRootBit)` can be flattened directly.
+  const writtenBits = new Set<number>();
+  for (const write of plan.writes) writtenBits.add(bits.get(write.targets[0]!)!);
+  for (const binding of plan.state) {
+    if (binding.kind === 'Prop') writtenBits.add(bits.get(binding)!);
   }
+  const singleRootBit = writtenBits.size === 1 ? [...writtenBits][0]! : 0;
+
+  const emittedSites = emitBitmaskSites(plan.sites, slots.ref, {
+    plan,
+    bits,
+    mask,
+    singleRootBit,
+    replacements,
+    names,
+    runtime,
+    document,
+    id,
+    entity,
+    batch,
+    namespace,
+    inBranch: false,
+    fusedSites,
+  });
 
   // Emit topological memo groups into `_update` using `_mask`, merging adjacent groups with the
   // same `inputMask` so `if (_mask & 1)` is tested once instead of once per sibling derived.
@@ -350,21 +290,10 @@ export function emitBitmaskBody(
     }
   }
 
-  // If only one root state bit can ever be set in `_dirty`, entering `if (_mask)` already proves
-  // that bit is set, so `if (_mask & singleRootBit)` can be flattened directly.
-  const writtenBits = new Set(plan.writes.map((w) => bits.get(w.targets[0]!)!));
-  const singleRootBit = writtenBits.size === 1 ? [...writtenBits][0]! : 0;
-
   const memoUpdates: Statement[] = memoGroups.flatMap(({ inputMask, body }) => {
     return singleRootBit !== 0 && inputMask === singleRootBit ? body : [ifMask(mask, inputMask, body)];
   });
-  const flattenedSiteUpdates: Statement[] = siteUpdates.flatMap((stmt) => {
-    if (singleRootBit !== 0 && is.IfStatement(stmt) && is.BinaryExpression(stmt.test)
-      && stmt.test.operator === '&' && is.Literal(stmt.test.right) && stmt.test.right.value === singleRootBit) {
-      return is.BlockStatement(stmt.consequent) ? stmt.consequent.body as Statement[] : [stmt.consequent];
-    }
-    return [stmt];
-  });
+  const flattenedSiteUpdates: Statement[] = flattenSingleRoot(emittedSites.updates, singleRootBit);
 
   const helperDecls: Statement[] = [];
   if (usesWriteHelper) {
@@ -381,9 +310,13 @@ export function emitBitmaskBody(
     }));
   }
 
-  const needsScope = !(plan.quietScope === true && dispose.length === 0 && !options.ownsLifecycle);
+  const needsOuterMask = hasConditionals
+    && emittedSites.mount.some((stmt) => findAll(stmt, 'Identifier').some((ident) => ident.name === mask));
+  const needsScope = !(plan.quietScope === true && emittedSites.dispose.length === 0
+    && !options.ownsLifecycle && !hasConditionals && props.setup.length === 0);
   const body: Statement[] = [
     statement('let $$dirty = 0;', { dirty }),
+    ...(needsOuterMask ? [statement('let $$mask = 0;', { mask })] : []),
     ...helperDecls,
   ];
 
@@ -394,6 +327,8 @@ export function emitBitmaskBody(
       statement('$$runtime.registerEntity($$entity);', { runtime, entity }),
       statement('const $$scope = $$runtime.createBuildScope();', { scope, runtime }),
       statement('const $$setupFrame = $$scope.enterSetup($$entity);', { setupFrame, scope, entity }),
+      ...props.setup,
+      ...props.receive,
       ...setupStatements,
       b.IfStatement({
         test: b.Identifier({ name: setupOnly }),
@@ -423,14 +358,16 @@ export function emitBitmaskBody(
   body.push(
     statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
     ...slots.statements,
-    ...mount,
+    ...emittedSites.mount,
   );
 
-  if (dispose.length > 0) {
+  if (emittedSites.dispose.length > 0) {
     const cleanup = statement('$$runtime.cleanupSites($$id, () => {});', { runtime, id });
     if (cleanup.type === 'ExpressionStatement' && cleanup.expression.type === 'CallExpression') {
       const cb = cleanup.expression.arguments[1]!;
-      if (cb.type === 'ArrowFunctionExpression' && cb.body.type === 'BlockStatement') cb.body.body = [...dispose];
+      if (cb.type === 'ArrowFunctionExpression' && cb.body.type === 'BlockStatement') {
+        cb.body.body = [...emittedSites.dispose];
+      }
     }
     body.push(cleanup);
   }
@@ -439,8 +376,11 @@ export function emitBitmaskBody(
     body.push(statement('$$runtime.registerEntity($$entity);', { runtime, entity }));
   }
 
+  const assignMask = needsOuterMask
+    ? statement('$$mask = $$dirty;', { mask, dirty })
+    : statement('let $$mask = $$dirty;', { mask, dirty });
   const updateInner: Statement[] = [
-    statement('let $$mask = $$dirty;', { mask, dirty }),
+    assignMask,
     b.IfStatement({
       test: b.Identifier({ name: mask }),
       consequent: b.BlockStatement({
@@ -473,12 +413,312 @@ export function emitBitmaskBody(
   if (needsScope) body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
 
   return {
-    params: [id, parent, props, namespace, setupOnly],
+    params: [id, parent, props.parameter, namespace, setupOnly],
     body,
     candidates: [document, ...slots.navigation],
     slots,
     document,
   };
+}
+
+interface BitmaskSitesContext {
+  readonly plan: ComponentPlan;
+  readonly bits: ReadonlyMap<BindingNode, number>;
+  readonly mask: string;
+  readonly singleRootBit: number;
+  readonly replacements: ReadonlyMap<Node, Node>;
+  readonly names: Names;
+  readonly runtime: string;
+  readonly document: string;
+  readonly id: string;
+  readonly entity: string;
+  readonly batch: string;
+  readonly namespace: string;
+  readonly inBranch: boolean;
+  readonly fusedSites: ReadonlySet<Site>;
+}
+
+/** Collect the union of bitmask bits read by `sites` and any nested conditional branches. */
+function maskOfSites(sites: readonly Site[], plan: ComponentPlan, bits: ReadonlyMap<BindingNode, number>): number {
+  let result = 0;
+  for (const site of sites) {
+    for (const binding of plan.siteInputs.get(site.expression) ?? []) {
+      result |= bits.get(binding) ?? 0;
+    }
+    if (site.kind === 'conditional') {
+      for (const branch of site.branches) result |= maskOfSites(branch.sites, plan, bits);
+    }
+  }
+  return result;
+}
+
+function flattenSingleRoot(stmts: readonly Statement[], singleRootBit: number): Statement[] {
+  if (singleRootBit === 0) return [...stmts];
+  return stmts.flatMap((stmt) => {
+    if (is.IfStatement(stmt) && is.BinaryExpression(stmt.test)
+      && stmt.test.operator === '&' && is.Literal(stmt.test.right) && stmt.test.right.value === singleRootBit) {
+      return is.BlockStatement(stmt.consequent) ? stmt.consequent.body as Statement[] : [stmt.consequent];
+    }
+    return [stmt];
+  });
+}
+
+function emitBitmaskSites(
+  sites: readonly Site[],
+  ref: (nodeIndex: number) => string,
+  ctx: BitmaskSitesContext,
+): { readonly mount: Statement[]; readonly updates: Statement[]; readonly dispose: Statement[] } {
+  const { plan, bits, mask, singleRootBit, replacements, names, runtime, id, entity, batch, namespace, inBranch, fusedSites } = ctx;
+  const lastSiteByKey = new Map<string, Site>();
+  for (const site of sites) lastSiteByKey.set(siteKey(site), site);
+
+  const mount: Statement[] = [];
+  const updates: Statement[] = [];
+  const dispose: Statement[] = [];
+  let slotOwner: string | null = null;
+  const ensureSlotOwner = (): string => {
+    if (slotOwner === null) {
+      slotOwner = names.fresh('_slotOwner');
+      mount.push(statement('const $$owner = { id: $$id, batch: $$batch, entity: $$entity, namespace: $$namespace };', {
+        owner: slotOwner, id, batch, entity, namespace,
+      }));
+    }
+    return slotOwner;
+  };
+
+  interface SiteGroup { readonly mask: number; readonly body: Statement[] }
+  let openGroup: SiteGroup | null = null;
+
+  for (const site of sites) {
+    const node = ref(site.node);
+    const used = lastSiteByKey.get(siteKey(site)) === site;
+
+    if (site.kind === 'ref') {
+      const cleanup = names.fresh('_releaseRef');
+      const refExpr = copy(site.expression, replacements);
+      mount.push(statement('const $$cleanup = $$runtime.ownCleanup($$entity.id, $$runtime.mountRef($$node, $$ref));', {
+        cleanup, runtime, entity, node, ref: refExpr,
+      }));
+      dispose.push(statement('$$cleanup();', { cleanup }));
+      openGroup = null;
+      continue;
+    }
+
+    if (site.kind === 'conditional') {
+      const region = names.fresh('_conditional');
+      const branchNs = names.fresh('_branchNamespace');
+      const selection = emitSelection(site.selection, {
+        names, runtime, replacements, versions: new Map(), indexOnly: true,
+      });
+      mount.push(...selection.declarations);
+      let selectorMask = 0;
+      for (const binding of plan.siteInputs.get(site.expression) ?? []) selectorMask |= bits.get(binding) ?? 0;
+      const totalMask = selectorMask | site.branches.reduce((acc, branch) => acc | maskOfSites(branch.sites, plan, bits), 0);
+
+      const factories = site.branches.map((branch) => emitBitmaskBranch(branch, { ...ctx, namespace: branchNs, inBranch: true }));
+      const branches = b.ArrayExpression({ elements: factories });
+      if (findAll(branches, 'Identifier').some((ident) => ident.name === branchNs)) {
+        mount.push(statement('const $$ns = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
+          ns: branchNs, runtime, slot: node, inherited: namespace,
+        }));
+      }
+
+      const inlineSelect = selectorMask === totalMask && selection.declarations.length === 0;
+      let selectFn: Expression;
+      const condBody: Statement[] = [];
+      if (inlineSelect) {
+        selectFn = buildExpression('() => $$expr', { expr: selection.expression });
+      } else {
+        const condValue = names.fresh('_cond');
+        mount.push(statement('let $$cond = $$expr;', { cond: condValue, expr: selection.expression }));
+        selectFn = buildExpression('() => $$cond', { cond: condValue });
+        if (selectorMask !== 0) {
+          const recompute = statement('$$cond = $$expr;', { cond: condValue, expr: selection.expression });
+          condBody.push(selectorMask === totalMask ? recompute : ifMask(mask, selectorMask, [recompute]));
+        }
+      }
+
+      const suffix = stringLiteral(`:${region}`);
+      mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, $$select, $$branches, $$slot);', {
+        region, runtime, slot: node, id, suffix, select: selectFn, branches,
+      }));
+      mount.push(statement('$$slot.remove();', { slot: node }));
+      dispose.push(statement('$$region.dispose();', { region }));
+
+      if (totalMask !== 0) {
+        condBody.push(statement('$$region.update();', { region }));
+        updates.push(ifMask(mask, totalMask, condBody));
+      }
+      openGroup = null;
+      continue;
+    }
+
+    const expr: Expression = site.kind === 'text' && site.parts !== undefined
+      ? site.parts.map((part): Expression => typeof part === 'string'
+        ? stringLiteral(part)
+        : buildExpression('$$runtime.textValue($$part)', { runtime, part: copy(part, replacements) as Expression }))
+        .reduce((left, right) => b.BinaryExpression({ operator: '+', left, right }))
+      : copy(site.expression, replacements) as Expression;
+    const isDirectText = site.kind === 'text' && (site.directText === true || site.parts !== undefined);
+    const effectiveSite: Site = isDirectText && site.kind === 'text' && site.directText !== true
+      ? { ...site, directText: true }
+      : site;
+    const bindings = plan.siteInputs.get(site.expression) ?? [];
+    let siteMask = 0;
+    for (const binding of bindings) siteMask |= bits.get(binding) ?? 0;
+
+    if (effectiveSite.kind === 'event' && used && siteMask === 0) {
+      mount.push(statement('$$runtime.setFixedListener($$node, $$event, $$expr, $$batch);', {
+        runtime, node, event: stringLiteral(effectiveSite.event), expr, batch,
+      }));
+      continue;
+    }
+
+    // Static top-level non-primitive child site (`<Header />`, `<Icon />`): single `mountSlot` call.
+    if (!inBranch && siteMask === 0 && used && effectiveSite.kind === 'text' && !effectiveSite.primitive) {
+      const indexed = effectiveSite.listStrategy === 'retained-index';
+      mount.push(indexed
+        ? statement('$$runtime.mountSlot($$node, $$expr, $$owner, true);', {
+          runtime, node, expr, owner: ensureSlotOwner(),
+        })
+        : statement('$$runtime.mountSlot($$node, $$expr, $$owner);', {
+          runtime, node, expr, owner: ensureSlotOwner(),
+        }));
+      continue;
+    }
+
+    // Static primitive text, attribute, or property site: write directly once on mount without `_value`.
+    if (siteMask === 0 && used && ((effectiveSite.kind === 'text' && effectiveSite.primitive) || effectiveSite.kind === 'attribute' || effectiveSite.kind === 'property')) {
+      mount.push(...emitDirectSiteWrite(effectiveSite, expr, node, runtime, batch, namespace, null, null, ensureSlotOwner));
+      continue;
+    }
+
+    // Fused single-site primitive derived text: write initial text here; update runs inside its memo.
+    if (!inBranch && fusedSites.has(site) && effectiveSite.kind === 'text') {
+      const targetName = (expr as Extract<Node, { type: 'Identifier' }>).name;
+      mount.push(statement(effectiveSite.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
+        node, runtime, value: targetName,
+      }));
+      continue;
+    }
+
+    // Bare primitive state updated only by `++`/`--`: no `_value` cache needed.
+    const directNoCache = used && effectiveSite.kind === 'text' && effectiveSite.primitive && effectiveSite.parts === undefined && is.Identifier(expr)
+      && bindings.length === 1 && bindings[0]!.kind === 'State'
+      && bindings[0]!.writes.length > 0
+      && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node));
+
+    if (directNoCache) {
+      const targetName = expr.name;
+      mount.push(statement(effectiveSite.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
+        node, runtime, value: targetName,
+      }));
+      if (siteMask !== 0) {
+        const updateWrite = statement(effectiveSite.directText === true ? '$$node.data = $$value;' : '$$node.data = $$runtime.textValue($$value);', {
+          node, runtime, value: targetName,
+        });
+        if (openGroup !== null && openGroup.mask === siteMask) {
+          openGroup.body.push(updateWrite);
+        } else {
+          const groupBody: Statement[] = [updateWrite];
+          updates.push(ifMask(mask, siteMask, groupBody));
+          openGroup = { mask: siteMask, body: groupBody };
+        }
+      }
+      continue;
+    }
+
+    const value = names.fresh('_value');
+    const listener = used && effectiveSite.kind === 'event' ? names.fresh('_listener') : null;
+    const valueSlot = used && effectiveSite.kind === 'text' && !effectiveSite.primitive ? names.fresh('_valueSlot') : null;
+    mount.push(statement('let $$value = $$expr;', { value, expr }));
+    if (valueSlot !== null) {
+      mount.push(statement('let $$slot = null;', { slot: valueSlot }));
+      dispose.push(statement('$$slot = $$runtime.disposeSlot($$slot);', { slot: valueSlot, runtime }));
+    }
+    if (listener !== null && effectiveSite.kind === 'event') {
+      mount.push(statement('let $$listener = $$runtime.setListener($$node, $$event, void 0, $$value, $$batch);', {
+        listener, runtime, node, event: stringLiteral(effectiveSite.event), value, batch,
+      }));
+    } else if (used) {
+      mount.push(...emitDirectSiteWrite(effectiveSite, value, node, runtime, batch, namespace, listener, valueSlot, ensureSlotOwner));
+    }
+
+    if (siteMask === 0) continue;
+
+    const next = names.fresh('_next');
+    const writes: Statement[] = used
+      ? emitDirectSiteWrite(effectiveSite, next, node, runtime, batch, namespace, listener, valueSlot, ensureSlotOwner)
+      : [];
+    writes.push(statement('$$value = $$next;', { value, next }));
+    const stepBody: Statement[] = [
+      statement('const $$next = $$expr;', { next, expr }),
+      b.IfStatement({
+        test: buildExpression(`${next} !== ${value}`),
+        consequent: b.BlockStatement({ body: writes }),
+        alternate: null,
+      }),
+    ];
+    if (openGroup !== null && openGroup.mask === siteMask) {
+      openGroup.body.push(...stepBody);
+    } else {
+      const groupBody = [...stepBody];
+      updates.push(ifMask(mask, siteMask, groupBody));
+      openGroup = { mask: siteMask, body: groupBody };
+    }
+  }
+
+  return { mount, updates: flattenSingleRoot(updates, singleRootBit), dispose };
+}
+
+function emitBitmaskBranch(branch: ConditionalBranch, ctx: BitmaskSitesContext): Expression {
+  const { names, runtime, document, namespace } = ctx;
+  const template: Template = branch.template!;
+  const slots = emitNodes(template, branch.sites, { names, runtime, document, namespace });
+  const emitted = emitBitmaskSites(branch.sites, slots.ref, ctx);
+  const roots = [...new Set(template.roots.map(slots.root))];
+
+  const props = [
+    b.Property({
+      kind: 'init',
+      key: b.Identifier({ name: 'nodes' }),
+      value: b.ArrayExpression({ elements: roots.map((name) => b.Identifier({ name })) }),
+      method: false, shorthand: false, computed: false,
+    }),
+    b.Property({
+      kind: 'init',
+      key: b.Identifier({ name: 'update' }),
+      value: b.FunctionExpression({
+        id: null, params: [], body: b.BlockStatement({ body: emitted.updates }),
+        async: false, generator: false, expression: false,
+      }),
+      method: true, shorthand: false, computed: false,
+    }),
+  ];
+  if (emitted.dispose.length > 0) {
+    props.push(b.Property({
+      kind: 'init',
+      key: b.Identifier({ name: 'dispose' }),
+      value: b.FunctionExpression({
+        id: null, params: [], body: b.BlockStatement({ body: emitted.dispose }),
+        async: false, generator: false, expression: false,
+      }),
+      method: true, shorthand: false, computed: false,
+    }));
+  }
+
+  const branchBody = withoutUnusedLocals([
+    ...slots.statements,
+    ...emitted.mount,
+    b.ReturnStatement({ argument: b.ObjectExpression({ properties: props as never }) }),
+  ], slots.navigation);
+
+  return b.ArrowFunctionExpression({
+    id: null,
+    params: [],
+    body: b.BlockStatement({ body: branchBody }),
+    async: false, generator: false, expression: false,
+  });
 }
 
 function emitBitmaskMemoGroup(

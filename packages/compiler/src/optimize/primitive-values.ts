@@ -5,6 +5,7 @@ import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
+import { staticFieldRead } from '../core/plan/static-data';
 import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
 import type { Optimization } from '.';
 
@@ -195,7 +196,15 @@ export const primitiveValues: Optimization = {
     }
 
     if (primitives.size === 0 && identityOnly.size === 0) {
-      return null;
+      // Still check whether any site reads a static primitive record field (`project.name`, `item.category`).
+      const hasStaticField = (sites: readonly Site[]): boolean => sites.some((site) => {
+        if (site.kind === 'text' && !site.spread && (!site.primitive || site.directText !== true)
+          && staticFieldRead(site.expression, module, graph) !== null) return true;
+        return site.kind === 'conditional' && site.branches.some((branch) => hasStaticField(branch.sites));
+      });
+      const anyStatic = [...general.components.values()].some((c) => hasStaticField(c.sites))
+        || general.values.some((v) => hasStaticField(v.sites));
+      if (!anyStatic) return null;
     }
     const proven = (identifier: Extract<Site['expression'], { type: 'Identifier' }>): boolean => {
       const binding = module.referenceOf(identifier)?.binding;
@@ -244,6 +253,7 @@ export const primitiveValues: Optimization = {
      */
     const runsNoCode = (expression: Expression): boolean => {
       const value = unwrap(expression);
+      if (staticFieldRead(value, module, graph)?.primitive === true) return true;
       if (is.Literal(value)) return !('regex' in value);
       if (is.Identifier(value)) return proven(value);
       if (is.TemplateLiteral(value)) return value.expressions.every(runsNoCode);
@@ -328,8 +338,10 @@ export const primitiveValues: Optimization = {
       let settled = quiet;
       const next = sites.map((site): Site => {
         if (site.kind === 'text' && !site.spread) {
-          const becamePrimitive = !site.primitive && alwaysPrimitive(site.expression, proven);
-          const direct = site.parts === undefined && (site.directText === true || alwaysDirectText(site.expression, isDirect));
+          const staticField = staticFieldRead(site.expression, module, graph);
+          const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven) || staticField?.primitive === true);
+          const direct = site.parts === undefined
+            && (site.directText === true || alwaysDirectText(site.expression, isDirect) || staticField?.directText === true);
           const becameDirect = direct && site.directText !== true;
           if (becamePrimitive) {
             changed = true;
@@ -351,14 +363,17 @@ export const primitiveValues: Optimization = {
           return site;
         }
 
-        settled &&= site.kind !== 'conditional' && runsNoCode(site.expression);
+        settled &&= site.kind === 'conditional'
+          ? site.selectorInputs.every(runsNoCode)
+          : runsNoCode(site.expression);
 
         if (site.kind !== 'conditional') {
           return site;
         }
 
+        const branchQuiet = settled;
         const branches = site.branches.map((branch) => {
-          const nested = specialize(branch.sites, false);
+          const nested = specialize(branch.sites, branchQuiet);
 
           if (nested === branch.sites) {
             return branch;
@@ -367,6 +382,7 @@ export const primitiveValues: Optimization = {
           changed = true;
           return { ...branch, sites: nested };
         });
+        settled &&= branches.every((branch) => branch.sites.every(siteRunsNoCode));
 
         return branches.some((branch, index) => branch !== site.branches[index])
           ? { ...site, branches }

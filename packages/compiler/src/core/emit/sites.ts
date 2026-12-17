@@ -9,7 +9,7 @@ import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
-import { emitSelection, type EmitOnce } from '../../features/conditionals/dom';
+import { emitSelection, isIndexOnlySelection, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes, type ViewCut, type ViewHole } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
@@ -442,10 +442,16 @@ export function emitSites(
       mount.push(...rowList.declarations);
       dispose.push(statement('$$list.dispose();', { list: rowList.list }));
     }
+    const condIndexOnly = site.kind === 'conditional'
+      && context.values === undefined
+      && context.source === undefined
+      && site.branches.every((branch) => branch.template !== null)
+      && isIndexOnlySelection(site.selection);
     const selection = site.kind === 'conditional'
       ? emitSelection(site.selection, {
         names, runtime, replacements, versions, once: context.once,
         source: context.source === undefined ? undefined : { ...context.source, fallback: site.branches.length },
+        indexOnly: condIndexOnly,
       })
       : null;
     if (selection !== null) {
@@ -721,13 +727,6 @@ export function emitSites(
       // A server view holds the region as a record in the placeholder's hole (`viewCond`).
       const condHole = context.hole?.(site.node) ?? null;
       const inherited = context.namespace ?? stringLiteral(site.namespace);
-      mount.push(condHole === null
-        ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
-          namespace, runtime, slot: node, inherited,
-        })
-        : statement('const $$namespace = $$view.n($$k, $$inherited);', {
-          namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
-        }));
       // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
       const branchContext = { ...context, namespace, owner: undefined, inBranch: true };
       const factories = site.branches.map((branch) => emitBranch(branch, value, plan, branchContext));
@@ -735,15 +734,27 @@ export function emitSites(
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
       const branches = b.ArrayExpression({ elements: factories });
+      if (findAll(branches, 'Identifier').some((id) => id.name === namespace)) {
+        mount.push(condHole === null
+          ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
+            namespace, runtime, slot: node, inherited,
+          })
+          : statement('const $$namespace = $$view.n($$k, $$inherited);', {
+            namespace, view: condHole.view, k: numberLiteral(condHole.k), inherited,
+          }));
+      }
       const suffix = stringLiteral(`:${region}`);
+      const selectFn = condIndexOnly
+        ? buildExpression('() => $$value', { value })
+        : buildExpression('() => $$value.index', { value });
       if (condHole === null) {
-        mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, () => $$value.index, $$branches, $$slot);', {
-          region, runtime, slot: node, id: context.id, suffix, value, branches,
+        mount.push(statement('const $$region = $$runtime.createCondRegion($$slot.parentNode, $$id + $$suffix, $$select, $$branches, $$slot);', {
+          region, runtime, slot: node, id: context.id, suffix, select: selectFn, branches,
         }));
         mount.push(statement('$$slot.remove();', { slot: node }));
       } else {
-        mount.push(statement('const $$region = $$runtime.viewCond($$view, $$k, $$id + $$suffix, () => $$value.index, $$branches);', {
-          region, runtime, view: condHole.view, k: numberLiteral(condHole.k), id: context.id, suffix, value, branches,
+        mount.push(statement('const $$region = $$runtime.viewCond($$view, $$k, $$id + $$suffix, $$select, $$branches);', {
+          region, runtime, view: condHole.view, k: numberLiteral(condHole.k), id: context.id, suffix, select: selectFn, branches,
         }));
       }
       dispose.push(statement('$$region.dispose();', { region }));

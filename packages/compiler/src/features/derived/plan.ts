@@ -6,6 +6,7 @@ import { variableDeclaration, type InputQueries } from '../../core/graph/inputs'
 import type { Module } from '../../core/resolve';
 import type { FieldPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
+import { moduleStaticData, type StaticDataInfo } from '../../core/plan/static-data';
 import { cannotReplay, nestedVarStatement } from './computations';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { literalFields } from './literal-fields';
@@ -159,7 +160,8 @@ export function planMemos(
     list.push(memo);
     owners.set(owner, list);
   }
-  return new Map([...owners].map(([owner, memos]) => [owner, groupMemos(memos, queries)]));
+  const staticData = moduleStaticData(graph);
+  return new Map([...owners].map(([owner, memos]) => [owner, groupMemos(memos, queries, staticData)]));
 }
 
 /**
@@ -188,7 +190,7 @@ interface Group {
 }
 
 /** A shared statement is indivisible: reset its outputs and replay it once. */
-function groupMemos(memos: readonly MemoPlan[], queries: InputQueries): MemoGroupPlan[] {
+function groupMemos(memos: readonly MemoPlan[], queries: InputQueries, staticData: ReadonlyMap<import('yuku').Binding, StaticDataInfo>): MemoGroupPlan[] {
   const groups: Group[] = [];
   for (const memo of memos) {
     const declared = memo.nested ? [] : [memo.declarator];
@@ -217,6 +219,7 @@ function groupMemos(memos: readonly MemoPlan[], queries: InputQueries): MemoGrou
     const inputs = new Set<BindingNode>();
     for (const memo of group.computations) {
       for (const input of memo.inputs) {
+        if (storageOwner(input) === null && staticData.has(input.binding)) continue;
         if (owners.get(input) !== group) inputs.add(input);
       }
     }
