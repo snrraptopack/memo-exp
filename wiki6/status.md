@@ -1,5 +1,12 @@
 # Progress
 
+## Slice 14: Lean `reconcile` Hot Loop, `neighbor(2)` Direct Reuse & Tight Non-Bulk `removeRows` on 2026-12-17
+
+1. **Restored lean `reconcile()` bytecode & added `neighbor(2)` to `keepDirect` ([row-list.ts](../packages/runtime/src/row-list.ts))**: Removed the Slice 13 duplicated `allKept` / `fastRecord` / `reuseNow` locals from `reconcile()` and `tryPrefixSuffix()` (relying on `itemKept`'s inlined fast check, keeping `reuseNow` only in `tryInPlace`) and collapsed the candidate checks in `keepDirect` into `directMatch(row, item, stamp)` while adding `matches.neighbor(2)` — recovering the Slice 13 runtime regression on Octane `reverse`, `shuffle`, `rotateb`, and `removeevery10` and skipping `key()` / `identityOf()` / `ListPass.take()` on every skipped-row boundary in `removeevery10` and `table filter`.
+2. **Inlineable `disposeAndDetach` & tight leaf-row `removeRows` ([row-list.ts](../packages/runtime/src/row-list.ts))**: Extracted the nested `try/finally` deferral frame out of `disposeAndDetach` into a cold `disposeDeferred` helper, and added a fast parent-cached removal loop in `removeRows` when `!holdsOnly && !leaveInUse()` for rows with `dispose === undefined` (re-reading `anchor.parentNode` only if a row actually runs a disposer).
+
+Verified with `packages/runtime` build + full suite (344/344), `packages/compiler` (`row-lists.dom` + `conditionals-and-lists.closed`: 151/151), `bun bench/ui-bench/check.ts` in Edge, `bun run bench:ssr`, and `bun run bench:ssr:throughput --quick`.
+
 ## Slice 13: Zero-Allocation Removal Deferral, Lazy `restore(rows)` Map, Hoisted `reuseRow` & Octane Bundle Reduction on 2026-12-17
 
 1. **Zero-allocation connected removal deferral & hoisted `reuseRow` (recovering setter-store UI-Bench regressions while keeping Slice 12's −30–32% `table removeAll` / −19% `tree removeAll` / −14% class-store wins)**:
