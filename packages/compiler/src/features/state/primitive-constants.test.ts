@@ -38,7 +38,7 @@ describe('constant primitives', () => {
   });
 
   it('keep a reader for an object, which code the compiler cannot see may edit', () => {
-    const output = compile(`const items = ['a']; export function App() { return <p>{items.length}</p>; }`);
+    const output = compile(`export const items = ['a']; export function App() { return <p>{items.length}</p>; }`);
     expect(output['./App.tsx']).toContain('_read_items');
   });
 

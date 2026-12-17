@@ -237,3 +237,36 @@ it('skips shared readers for constant primitive arrays read only by pure methods
   expect(code).not.toContain('read: () => COLORS');
   expect(code).toContain('read: () => LEAKED');
 });
+
+it('skips shared tracking for non-escaping effect and helper locals while keeping escaped closures tracked', () => {
+  const output = compileModules({
+    './App.tsx': `
+      function compute() {
+        let seed = 7;
+        const next = () => (seed = (seed * 3) % 97);
+        return next() + next();
+      }
+      export function App() {
+        let count = 0;
+        let escaped: (() => number) | undefined;
+        $effect(() => {
+          const targets = [1, 2, 3];
+          function onScroll() { count = targets.length; }
+          window.addEventListener('scroll', onScroll);
+          return () => window.removeEventListener('scroll', onScroll);
+        });
+        $effect(() => {
+          let secret = 1;
+          escaped = () => secret;
+          setTimeout(() => { secret = 2; }, 10);
+        });
+        return <p>{count}:{compute()}:{escaped?.()}</p>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_seed');
+  expect(code).not.toContain('_read_targets');
+  expect(code).not.toContain('_read_onScroll');
+  expect(code).toContain('_read_secret');
+});

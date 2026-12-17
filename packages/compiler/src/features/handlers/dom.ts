@@ -35,6 +35,7 @@ export function emitWrites(
   writes: readonly WritePlan[], versions: ReadonlyMap<BindingNode, string>, names: Names, runtime: string, batch: string | null,
   initial: ReadonlyMap<Node, Node> = new Map(),
   handled: ReadonlySet<BindingNode> = new Set(),
+  primitives?: ReadonlySet<BindingNode>,
 ): WritesEmit {
   const replacements = new Map(initial);
   const declarations: Statement[] = [];
@@ -59,17 +60,38 @@ export function emitWrites(
   };
 
   // `_assign(n, n = 1)`: the value before and after, so a write that changes
-  // nothing reports nothing (`wiki/decisions.md`, 2026-11-05).
+  // nothing reports nothing (`wiki/decisions.md`, 2026-11-05). Inline the version
+  // bump directly so bindings that only use `_assign` never emit a second `_write` wrapper.
   const assigners = new Map<string, string>();
-  const assignFor = (helper: string): string => {
-    const existing = assigners.get(helper);
+  const assignFor = (targets: readonly BindingNode[]): string => {
+    const changed = targets.map((target) => versions.get(target)!);
+    const key = [...changed].sort().join(',');
+    const existing = assigners.get(key);
     if (existing !== undefined) return existing;
     const assign = names.fresh('_assign');
-    assigners.set(helper, assign);
-    declarations.push(statement(
-      'function $$assign($$before, $$after) { return $$runtime.unchangedWrite($$before, $$after) ? $$after : $$helper($$after); }',
-      { assign, before: names.fresh('_before'), after: names.fresh('_after'), helper, runtime },
-    ));
+    assigners.set(key, assign);
+    const before = names.fresh('_before');
+    const after = names.fresh('_after');
+    const bump: Statement[] = changed.map((version) => statement('$$version++;', { version }));
+    if (batch !== null) bump.push(statement('$$batch.mark();', { batch }));
+    const unchanged = targets.every((target) => primitives?.has(target) === true)
+      ? expression('Object.is($$before, $$after)', { before, after })
+      : expression('$$runtime.unchangedWrite($$before, $$after)', { runtime, before, after });
+    declarations.push(b.FunctionDeclaration({
+      id: b.Identifier({ name: assign }),
+      params: [b.Identifier({ name: before }), b.Identifier({ name: after })],
+      body: b.BlockStatement({
+        body: [
+          b.IfStatement({
+            test: b.UnaryExpression({ operator: '!', prefix: true, argument: unchanged }),
+            consequent: b.BlockStatement({ body: bump }),
+            alternate: null,
+          }),
+          b.ReturnStatement({ argument: b.Identifier({ name: after }) }),
+        ],
+      }),
+      async: false, generator: false, expression: false,
+    }));
     return assign;
   };
 
@@ -114,9 +136,9 @@ export function emitWrites(
       continue;
     }
 
-    const helper = helperFor(targets);
     const operation = copy(write.operation, replacements);
     if (is.ForOfStatement(operation) || is.ForInStatement(operation)) {
+      const helper = helperFor(targets);
       const body = is.BlockStatement(operation.body) ? operation.body.body : [operation.body];
       operation.body = b.BlockStatement({ body: [statement('$$helper();', { helper }), ...body] });
       replacements.set(write.operation, operation);
@@ -125,6 +147,7 @@ export function emitWrites(
 
     if (is.AssignmentExpression(operation)
       && ['&&=', '||=', '??='].includes(operation.operator)) {
+      const helper = helperFor(targets);
       // Targets in this slice are binding assignments, so reading the identifier
       // twice has no observable getter or computed-key effect.
       const operator = operation.operator.slice(0, -1) as '&&' | '||' | '??';
@@ -137,9 +160,10 @@ export function emitWrites(
       // only a write in the body can run there.
       && targets[0]!.writes.some(({ site }) => site.node === original && site.timing === 'later')) {
       replacements.set(write.operation, expression('$$assign($$before, $$operation)', {
-        assign: assignFor(helper), before: copy(unwrap(operation.left)) as Expression, operation,
+        assign: assignFor(targets), before: copy(unwrap(operation.left)) as Expression, operation,
       }));
     } else {
+      const helper = helperFor(targets);
       replacements.set(write.operation, expression('$$helper($$operation)', { helper, operation }));
     }
   }

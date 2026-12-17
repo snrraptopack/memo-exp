@@ -120,6 +120,12 @@ export interface SitesContext {
   readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
   /** Leaf RenderProgram rerun function name: dynamic sites use zero-allocation `beginLeaf`/`endLeaf`. */
   readonly leafRerun?: string;
+  /**
+   * When set (plain multi-site `render-value.ts` programs), `mount` only declares site locals and
+   * `update` guards each write with `$$init || next !== prev`, so mount calls `update` once instead
+   * of emitting every site write twice.
+   */
+  readonly unifiedInit?: string;
 }
 
 /** The update block the next site with the same inputs joins. */
@@ -135,6 +141,7 @@ export function emitSites(
   context: SitesContext,
 ): SitesEmit {
   const { names, runtime, batch, versions, replacements, entity } = context;
+  const unifiedInit = context.unifiedInit;
   // Captured programs and rows evaluate every site on each update.
   const replays = context.values !== undefined || context.rows === true;
   const mount: Statement[] = [];
@@ -144,6 +151,48 @@ export function emitSites(
   let group: SiteGroup | null = null;
   let shownWatch: string | null = null;
   let sharedTextActive: { readonly name: string; readonly disposeAt: number } | null = null;
+
+  // Versions read by 2+ non-adjacent plain site groups share one `_seen` snapshot and one dirty
+  // flag computed at the top of `update`, instead of repeating `let _seenN` and `_seenN = _v`.
+  const sharedVersions = new Map<string, { readonly seen: string; readonly dirty: string; mounted: boolean }>();
+  if (!replays && versions.size > 0) {
+    const counts = new Map<string, number>();
+    let prevKey: string | null = null;
+    for (const site of plan.sites) {
+      if (site.kind === 'ref' || site.kind === 'key') continue;
+      if (site.kind === 'conditional') { prevKey = null; continue; }
+      if (site.kind === 'text' && site.leaf !== undefined && context.rowComponents !== undefined
+        && context.values === undefined && context.source === undefined) { prevKey = null; continue; }
+      const siteBindings = plan.siteInputs.get(site.expression) ?? [];
+      const siteInputs = new Set<string>();
+      for (const b of siteBindings) {
+        const v = versions.get(b);
+        if (v !== undefined) siteInputs.add(v);
+      }
+      const hasWhileShown = site.kind === 'text' && (site.whileShown?.length ?? 0) > 0;
+      const isOpaque = !names.server && batch !== null && siteBindings.some((b) => holdsForeignValue(b.binding));
+      const hasComp = batch !== null && plan.dynamicSites.has(site.expression);
+      const isRouted = site.kind === 'text' && site.rows !== undefined && site.rows.routes.length > 0;
+      if (siteInputs.size === 0 || hasWhileShown || isOpaque || hasComp || isRouted) {
+        prevKey = null;
+        continue;
+      }
+      const key = [...siteInputs].sort().join();
+      if (key !== prevKey) {
+        for (const v of siteInputs) counts.set(v, (counts.get(v) ?? 0) + 1);
+        prevKey = key;
+      }
+    }
+    for (const [version, count] of counts) {
+      if (count >= 2) {
+        sharedVersions.set(version, {
+          seen: names.fresh('_seen'),
+          dirty: names.fresh('_dirty'),
+          mounted: false,
+        });
+      }
+    }
+  }
   const slotOwner = (): string => {
     if (owner === undefined) {
       owner = names.fresh('_slotOwner');
@@ -538,11 +587,26 @@ export function emitSites(
       expression = buildExpression('$$evaluate()', { evaluate });
     }
 
+    const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
+      && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
+    // A bare primitive `Derived` binding (or `State` updated only via `++`/`--`) only bumps its
+    // version when its value actually changed, so caching `let _value` and re-testing `x !== _value`
+    // for a `Text.data` write is redundant.
+    const skipValueCache = directLocal && used && whileShown.size === 0 && hole === null && !names.server
+      && site.guardDisposal !== true
+      && (bindings[0]!.kind === 'Derived'
+        || (bindings[0]!.kind === 'State'
+          && bindings[0]!.writes.length > 0
+          && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node))));
+
+    const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
     if (parts !== null) {
       for (const part of dynamicParts) {
         mount.push(statement('let $$value = $$source;', { value: part.value!, source: part.source! }));
       }
-    } else {
+    } else if (unifiedInit !== undefined) {
+      if (used) mount.push(statement('let $$value;', { value }));
+    } else if (!skipValueCache) {
       // A row list shows its rows inside `map`; there is no value to keep.
       mount.push(rowList === null
         ? statement('let $$value = $$expression;', { value, expression })
@@ -619,10 +683,9 @@ export function emitSites(
           fused, runtime, view: hole.view, k: numberLiteral(hole.k), parts: partList(current), owner: slotOwner(),
         })];
     };
-    const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
     const write = (next: string): Statement[] => {
       const body = directClass
-        ? emitDirectClass(node, next, context.namespace, false)
+        ? emitDirectClass(node, next, context.namespace)
         : writeValue(site, next, node, runtime, eventBatch, listener, valueSlot, hole);
 
       return textActive === null ? body : [guardedStatements(buildExpression('$$active', { active: textActive }), body)];
@@ -664,16 +727,21 @@ export function emitSites(
       }
       dispose.push(statement('$$region.dispose();', { region }));
     } else if (listener !== null && site.kind === 'event') {
-      mount.push(statement('let $$listener = $$runtime.setListener($$node, $$event, void 0, $$value, $$batch);', {
-        listener, runtime, node, event: stringLiteral(site.event), value, batch: eventBatch,
-      }));
+      if (unifiedInit !== undefined) {
+        mount.push(statement('let $$listener;', { listener }));
+      } else {
+        mount.push(statement('let $$listener = $$runtime.setListener($$node, $$event, void 0, $$value, $$batch);', {
+          listener, runtime, node, event: stringLiteral(site.event), value, batch: eventBatch,
+        }));
+      }
     } else if (parts !== null) {
       mount.push(...writeParts(new Map()));
-    } else if (used && rowList === null) {
+    } else if (used && rowList === null && unifiedInit === undefined) {
       if (directClass) {
-        mount.push(...emitDirectClass(node, value, context.namespace, !refNodes.has(site.node)));
+        mount.push(...emitDirectClass(node, value, context.namespace));
       } else {
-        mount.push(...writeValue(site, value, node, runtime, eventBatch, listener, valueSlot, hole));
+        const mountTarget = skipValueCache && is.Identifier(expression) ? expression.name : value;
+        mount.push(...writeValue(site, mountTarget, node, runtime, eventBatch, listener, valueSlot, hole));
       }
     }
     if (!updates) {
@@ -691,14 +759,24 @@ export function emitSites(
       ? [...inputs].sort().join() : null;
     const open: SiteGroup | null = group;
     const joined: SiteGroup | null = groupKey !== null && open?.key === groupKey ? open : null;
-    const snapshots: { version: string; seen: string }[] = joined === null
-      ? [...inputs].map((version) => ({ version, seen: names.fresh('_seen') }))
-      : [];
-    for (const { version, seen } of snapshots) {
-      mount.push(statement('let $$seen = $$version;', { seen, version }));
+    const snapshots: { version: string; seen: string }[] = [];
+    const sharedGroupFlags: string[] = [];
+    if (joined === null) {
+      for (const version of inputs) {
+        const shared = whileShown.size === 0 && !replays && !opaque ? sharedVersions.get(version) : undefined;
+        if (shared !== undefined) {
+          if (!shared.mounted) {
+            mount.push(statement('let $$seen = $$version;', { seen: shared.seen, version }));
+            shared.mounted = true;
+          }
+          sharedGroupFlags.push(shared.dirty);
+        } else {
+          const seen = names.fresh('_seen');
+          snapshots.push({ version, seen });
+          mount.push(statement('let $$seen = $$version;', { seen, version }));
+        }
+      }
     }
-    const directLocal = parts === null && rowList === null && computation === null && !replays && !opaque
-      && site.kind === 'text' && site.primitive && is.Identifier(expression) && bindings.length === 1 && versions.has(bindings[0]!);
     const next = directLocal || parts !== null || rowList !== null ? '' : names.fresh('_next');
     const nextParts = new Map(dynamicParts.map((part) => [part.value!, names.fresh('_nextPart')]));
     const body: Statement[] = parts !== null
@@ -730,10 +808,19 @@ export function emitSites(
     } else if (rowList === null) {
       const target = directLocal && is.Identifier(expression) ? expression.name : next;
       const writes = used ? write(target) : [];
-      writes.push(statement('$$value = $$target;', { value, target }));
-      // Equality also keeps an unchanged prop from replacing text a user typed.
-      // NaN compares unequal and writes the same thing again, which shows nothing.
-      body.push(guardedStatements(buildExpression(`${target} !== ${value}`), writes));
+      if (skipValueCache) {
+        body.push(...writes);
+      } else {
+        if (used || unifiedInit === undefined) writes.push(statement('$$value = $$target;', { value, target }));
+        // Equality also keeps an unchanged prop from replacing text a user typed.
+        // NaN compares unequal and writes the same thing again, which shows nothing.
+        if (used || unifiedInit === undefined) {
+          const guard = unifiedInit !== undefined
+            ? buildExpression(`${unifiedInit} || ${target} !== ${value}`)
+            : buildExpression(`${target} !== ${value}`);
+          body.push(guardedStatements(guard, writes));
+        }
+      }
     }
 
     if (joined !== null) {
@@ -744,9 +831,12 @@ export function emitSites(
       body.push(...tail);
       // A falsy value skips the versions only a shown value reads. Their snapshots catch up the
       // next time the body runs, which reads them all afresh.
-      const conditions = snapshots.map(({ version, seen }) => whileShown.has(version)
-        ? `(${value} && ${version} !== ${seen})`
-        : `${version} !== ${seen}`);
+      const conditions = [
+        ...sharedGroupFlags,
+        ...snapshots.map(({ version, seen }) => whileShown.has(version)
+          ? `(${value} && ${version} !== ${seen})`
+          : `${version} !== ${seen}`),
+      ];
       if (computation !== null) {
         conditions.push(`${computation}.changed()`);
       }
@@ -768,6 +858,15 @@ export function emitSites(
     }
   }
   flushRun();
+  const sharedHeader: Statement[] = [];
+  for (const [version, entry] of sharedVersions) {
+    if (!entry.mounted) continue;
+    sharedHeader.push(
+      statement('const $$dirty = $$version !== $$seen;', { dirty: entry.dirty, version, seen: entry.seen }),
+      statement('if ($$dirty) $$seen = $$version;', { dirty: entry.dirty, seen: entry.seen, version }),
+    );
+  }
+  if (sharedHeader.length > 0) update.unshift(...sharedHeader);
   return { mount, update, dispose };
 }
 
@@ -1219,7 +1318,6 @@ function emitDirectClass(
   node: string,
   value: string,
   namespace: string | Expression | undefined,
-  skipEmpty: boolean,
 ): Statement[] {
   const alwaysHtml = namespace === undefined
     || (typeof namespace === 'object' && is.Literal(namespace) && namespace.value === 'html');
@@ -1228,12 +1326,7 @@ function emitDirectClass(
     : statement('$$namespace === "svg" ? $$node.setAttribute("class", $$value) : $$node.className = $$value;', {
       namespace, node, value,
     });
-  if (!skipEmpty) return [assign];
-  return [b.IfStatement({
-    test: b.Identifier({ name: value }),
-    consequent: assign,
-    alternate: null,
-  })];
+  return [assign];
 }
 
 function writeValue(

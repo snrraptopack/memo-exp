@@ -4,6 +4,7 @@ import { is } from 'yuku/utils';
 import { isReactive, type BindingNode, type SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { importedDefinition, isParameter, isWrittenGlobal, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
+import { lifecycleKind } from '../../core/resolve/ambient';
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
@@ -73,6 +74,9 @@ export function planSharedReads(
       if (!followed(binding)) continue;
       const owner = storageOwner(binding);
       if (owner !== null && (components.has(owner) || (!is.BlockStatement(owner) && (!is.Function(owner) || !is.BlockStatement(owner.body))))) continue;
+      // A local declared inside an `$effect` callback or plain helper whose reading closures
+      // never escape to any component render or reactive derivation needs no shared tracking.
+      if (!owned && !dynamicScope && owner !== null && isNonEscapingFunctionLocal(binding, owner, entry.module, components)) continue;
       const declarator = variableDeclaration(binding.binding);
       if (declarator?.init !== null && declarator?.init !== undefined && components.has(declarator.init)) continue;
       const parent = entry.module.parentOf(binding.binding.declarations[0]!);
@@ -326,4 +330,167 @@ function isCalleeOnlyConstant(
     if (!is.CallExpression(parent) || parent.callee !== current) return false;
   }
   return seen;
+}
+
+/** Browser async/event/observer APIs whose callbacks run outside any reactive render turn. */
+const ASYNC_EFFECT_CALLBACK_METHODS = new Set([
+  'addEventListener', 'removeEventListener', 'then', 'catch', 'finally',
+]);
+const ASYNC_EFFECT_CALLBACK_GLOBALS = new Set([
+  'setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask', 'requestIdleCallback',
+]);
+const ASYNC_EFFECT_OBSERVER_CTORS = new Set([
+  'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'PerformanceObserver',
+]);
+/** Synchronous Array iteration methods whose callback does not escape the enclosing call. */
+const SYNC_ARRAY_CALLBACK_METHODS = new Set([
+  'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex',
+  'flatMap', 'forEach', 'map', 'reduce', 'reduceRight', 'some', 'sort',
+]);
+
+function unwrapParens(node: Node, module: Module): Node {
+  let current = node;
+  while (true) {
+    const parent = module.parentOf(current);
+    if (!is.ParenthesizedExpression(parent)) return current;
+    current = parent;
+  }
+}
+
+function isEffectCallback(module: Module, fn: Node): boolean {
+  const unwrapped = unwrapParens(fn, module);
+  const parent = module.parentOf(unwrapped);
+  return is.CallExpression(parent) && parent.arguments[0] === unwrapped && lifecycleKind(module, parent) === '$effect';
+}
+
+/** Whether `expr` is passed directly as a callback to a known non-escaping or effect-async API. */
+function isSafeCallbackPosition(expr: Node, module: Module, enclosingFn: Node, inEffect: boolean): boolean {
+  const unwrapped = unwrapParens(expr, module);
+  const parent = module.parentOf(unwrapped);
+  if (parent === null) return false;
+
+  // Cleanup function returned directly from `$effect(() => () => teardown())`.
+  if (inEffect && is.ReturnStatement(parent) && parent.argument === unwrapped
+    && runnerOf(module, parent) === enclosingFn) {
+    return true;
+  }
+
+  // Synchronous `.map(...)`, `.forEach(...)`, etc. called directly inside the helper.
+  if (is.CallExpression(parent) && parent.arguments[0] === unwrapped) {
+    if (is.MemberExpression(parent.callee) && !parent.callee.computed && is.Identifier(parent.callee.property)) {
+      const prop = parent.callee.property.name;
+      if (SYNC_ARRAY_CALLBACK_METHODS.has(prop)) return true;
+      if (inEffect && ASYNC_EFFECT_CALLBACK_METHODS.has(prop)) return true;
+    }
+    if (inEffect && is.Identifier(parent.callee) && ASYNC_EFFECT_CALLBACK_GLOBALS.has(parent.callee.name)
+      && module.referenceOf(parent.callee)?.binding == null) {
+      return true;
+    }
+  }
+
+  // `target.addEventListener('scroll', fn)` / `removeEventListener('scroll', fn)` (2nd argument).
+  if (inEffect && is.CallExpression(parent) && parent.arguments[1] === unwrapped
+    && is.MemberExpression(parent.callee) && !parent.callee.computed && is.Identifier(parent.callee.property)
+    && (parent.callee.property.name === 'addEventListener' || parent.callee.property.name === 'removeEventListener')) {
+    return true;
+  }
+
+  // `new IntersectionObserver(cb)` / `ResizeObserver` / `MutationObserver`.
+  if (inEffect && is.NewExpression(parent) && parent.arguments[0] === unwrapped
+    && is.Identifier(parent.callee) && ASYNC_EFFECT_OBSERVER_CTORS.has(parent.callee.name)
+    && module.referenceOf(parent.callee)?.binding == null) {
+    return true;
+  }
+
+  return false;
+}
+
+/** Whether a nested function declared or written inside `enclosingFn` stays non-escaping. */
+function isNonEscapingClosure(closure: Node, module: Module, enclosingFn: Node, inEffect: boolean): boolean {
+  // Anonymous or named expression passed directly into a safe callback or effect cleanup return.
+  if (isSafeCallbackPosition(closure, module, enclosingFn, inEffect)) return true;
+
+  // Named local function (`function f() {}` or `const f = () => {}`) whose every use stays safe.
+  let binding = null;
+  if (is.FunctionDeclaration(closure) && closure.id !== null) {
+    binding = module.bindingOf(closure.id);
+  } else if (is.FunctionExpression(closure) || is.ArrowFunctionExpression(closure)) {
+    const unwrapped = unwrapParens(closure, module);
+    const declarator = module.parentOf(unwrapped);
+    const declaration = declarator === null ? null : module.parentOf(declarator);
+    if (is.VariableDeclarator(declarator) && declarator.init === unwrapped && is.Identifier(declarator.id)
+      && is.VariableDeclaration(declaration) && declaration.kind === 'const') {
+      binding = module.bindingOf(declarator.id);
+    }
+  }
+  if (binding === null) return false;
+
+  for (const reference of binding.references) {
+    if (reference.inTypePosition) continue;
+    if (reference.isWrite) return false;
+    // Reference must stay within `enclosingFn`.
+    if (!insideNode(reference.node, enclosingFn)) return false;
+    const unwrapped = unwrapParens(reference.node, module);
+    const parent = module.parentOf(unwrapped);
+    // Direct call `f(...)` inside `enclosingFn` (or inside another non-escaping nested function).
+    if (is.CallExpression(parent) && parent.callee === unwrapped) continue;
+    if (isSafeCallbackPosition(unwrapped, module, enclosingFn, inEffect)) continue;
+    return false;
+  }
+  return true;
+}
+
+function insideNode(node: Node, container: Node): boolean {
+  return node.start >= container.start && node.end <= container.end;
+}
+
+/**
+ * Local binding owned by a non-component function (such as an `$effect` callback or an ordinary
+ * helper like `leafPoints()`) whose reading closures never escape to any component render, nested
+ * `$effect`, or reactive derivation.
+ */
+function isNonEscapingFunctionLocal(
+  binding: BindingNode,
+  owner: Node,
+  module: Module,
+  components: ReadonlySet<Node>,
+): boolean {
+  const enclosingFn = is.Function(owner)
+    ? owner
+    : [...module.ancestors(owner)].find((ancestor) => is.Function(ancestor)) ?? null;
+  if (enclosingFn === null || components.has(enclosingFn)) return false;
+
+  // Conservative: stay general if `enclosingFn` defines a component or registers a nested `$effect`,
+  // or if the module uses async source intrinsics (`$fetch` / `$read`) where effect suspension
+  // relies on shared frame completion.
+  for (const component of components) {
+    if (component !== enclosingFn && insideNode(component, enclosingFn)) return false;
+  }
+  const hasNestedEffect = findAll(enclosingFn, 'CallExpression').some((call) => lifecycleKind(module, call) === '$effect');
+  if (hasNestedEffect) return false;
+  const usesAsyncSources = module.imports.some((imp) => !imp.typeOnly
+    && (imp.specifier === '@auwla/data' || imp.specifier.startsWith('@auwla/data/')));
+  if (usesAsyncSources) return false;
+
+  const inEffect = isEffectCallback(module, enclosingFn);
+  const checkedClosures = new Set<Node>();
+
+  for (const reference of binding.binding.references) {
+    if (reference.inTypePosition) continue;
+    const runner = runnerOf(module, reference.node);
+    if (runner === null || runner === enclosingFn) continue;
+    if (!insideNode(runner, enclosingFn)) return false;
+
+    // Walk up to the outermost nested function directly inside `enclosingFn`.
+    let topInner: Node = runner;
+    for (const ancestor of module.ancestors(runner)) {
+      if (ancestor === enclosingFn) break;
+      if (is.Function(ancestor)) topInner = ancestor;
+    }
+    if (checkedClosures.has(topInner)) continue;
+    checkedClosures.add(topInner);
+    if (!isNonEscapingClosure(topInner, module, enclosingFn, inEffect)) return false;
+  }
+
+  return true;
 }

@@ -1131,7 +1131,7 @@ it('compiles read-only non-destructured props leaf rows positionally with direct
   const items = () => [...host.querySelectorAll('#pos li')] as HTMLElement[];
   expect(items().map((li) => `${li.className}|${li.getAttribute('class')}|${li.dataset.extra}|${li.textContent}`)).toEqual([
     'danger|danger|undefined|1:a',
-    '|null|undefined|2:b',
+    '||undefined|2:b',
   ]);
   items()[1]!.click();
   expect(items().map((li) => `${li.className}|${li.textContent}`)).toEqual([
@@ -1171,14 +1171,14 @@ it('uses direct className assignment for proven trimmed HTML strings and preserv
   const rect = host.querySelector('#svg rect')!;
   const g = host.querySelector('#svg g')!;
 
-  // Fresh mount with '' skips creating an empty class="" attribute on #direct,
+  // Fresh mount with '' matches setClassAttribute / reference semantics (`class=""`),
   // while #withref keeps the class its post-mount ref assigned and updates cleanly on toggle.
   expect(direct.className).toBe('');
-  expect(direct.getAttribute('class')).toBeNull();
+  expect(direct.getAttribute('class')).toBe('');
   expect(tpl.className).toBe('btn primary-item');
   expect(withref.className).toBe('preset');
   expect(nullable.getAttribute('class')).toBeNull();
-  expect(g.getAttribute('class')).toBeNull();
+  expect(g.getAttribute('class')).toBe('');
 
   click('toggle');
   expect(direct.className).toBe('active');

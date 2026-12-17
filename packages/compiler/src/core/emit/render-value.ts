@@ -23,6 +23,10 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   // already handles inherited SVG, foreignObject, and per-namespace cloning;
   // only node creation differs, not the site's updates or disposal program.
   const shape = plan.template;
+  // Plain multi-site browser programs share one `update` function for both mount and update so
+  // every site's DOM write is emitted once instead of twice.
+  const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
+  const unifiedInit = unified ? names.fresh('_init') : undefined;
   const slots = emitNodes(shape, plan.sites, { names, runtime, document, namespace });
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },
@@ -37,6 +41,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       sourceValues,
       namespace,
       notes,
+      unifiedInit,
       // What the sites would rebuild field by field is the object it was given.
       owner,
       versions: new Map(),
@@ -47,21 +52,50 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   );
   // A server view is the one node that carries every root.
   const roots = [...new Set(shape.roots.map(slots.root))];
-  const entry = renderEntry(roots, next, [
-    statement('$$values = $$next;', { values, next }),
-    ...sites.update,
-  ], sites.dispose);
-
-  const mountBody = withoutUnusedLocals([
-    statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
-    statement('const $$id = $$owner.id;', { id, owner }),
-    statement('const $$entity = $$owner.entity;', { entity, owner }),
-    statement('const $$batch = $$owner.batch;', { batch, owner }),
-    statement('const $$namespace = $$owner.namespace;', { namespace, owner }),
-    ...slots.statements,
-    ...sites.mount,
-    b.ReturnStatement({ argument: entry }),
-  ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
+  const mountBody = unified
+    ? (() => {
+      const updateFn = names.fresh('_update');
+      const updateBody: Statement[] = [
+        statement('$$values = $$next;', { values, next }),
+        ...sites.update,
+        statement('$$init = false;', { init: unifiedInit! }),
+      ];
+      const entry = unifiedEntry(roots, updateFn, sites.dispose);
+      return withoutUnusedLocals([
+        statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
+        statement('const $$id = $$owner.id;', { id, owner }),
+        statement('const $$entity = $$owner.entity;', { entity, owner }),
+        statement('const $$batch = $$owner.batch;', { batch, owner }),
+        statement('const $$namespace = $$owner.namespace;', { namespace, owner }),
+        ...slots.statements,
+        statement('let $$init = true;', { init: unifiedInit! }),
+        ...sites.mount,
+        b.FunctionDeclaration({
+          id: b.Identifier({ name: updateFn }),
+          params: [b.Identifier({ name: next })],
+          body: b.BlockStatement({ body: updateBody }),
+          async: false, generator: false, expression: false,
+        }),
+        statement('$$updateFn($$values);', { updateFn, values }),
+        b.ReturnStatement({ argument: entry }),
+      ], [document, id, entity, batch, namespace]);
+    })()
+    : (() => {
+      const entry = renderEntry(roots, next, [
+        statement('$$values = $$next;', { values, next }),
+        ...sites.update,
+      ], sites.dispose);
+      return withoutUnusedLocals([
+        statement('const $$document = $$runtime.getActiveEnvironment().document;', { document, runtime }),
+        statement('const $$id = $$owner.id;', { id, owner }),
+        statement('const $$entity = $$owner.entity;', { entity, owner }),
+        statement('const $$batch = $$owner.batch;', { batch, owner }),
+        statement('const $$namespace = $$owner.namespace;', { namespace, owner }),
+        ...slots.statements,
+        ...sites.mount,
+        b.ReturnStatement({ argument: entry }),
+      ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
+    })();
   const declaration = programDeclaration(program, values, owner, mountBody);
   // A server program prints a stateless row from its values (`emitPrintedFill`). Source values
   // make every text a region (`viewRegion`), which the fill does not write.
@@ -115,6 +149,42 @@ export function siteValue(site: Site): Expression {
  */
 export function conversionOf(site: Site): 'convertShown' | 'convertToText' {
   return site.kind === 'text' ? 'convertShown' : 'convertToText';
+}
+
+/** Plain multi-site programs with no special mount-only regions unify mount and update. */
+function canUnifyRenderValue(sites: readonly Site[]): boolean {
+  let updating = 0;
+  for (const site of sites) {
+    if (site.kind === 'key') continue;
+    if (site.kind === 'ref' || site.kind === 'conditional') return false;
+    if (site.kind === 'text') {
+      if (site.parts !== undefined || site.rows !== undefined || site.leaf !== undefined
+        || site.guardDisposal === true || site.routeRegion === true) {
+        return false;
+      }
+    }
+    updating++;
+  }
+  return updating >= 2;
+}
+
+function unifiedEntry(
+  roots: readonly string[],
+  updateFn: string,
+  dispose: readonly Statement[],
+): Expression {
+  const entry = expression('({ nodes: $$nodes, update: $$updateFn, dispose() {} })', {
+    nodes: b.ArrayExpression({ elements: roots.map((root) => b.Identifier({ name: root })) }),
+    updateFn,
+  });
+  if (entry.type !== 'ObjectExpression') return entry;
+  for (const property of entry.properties) {
+    if (property.type === 'Property' && property.key.type === 'Identifier'
+      && property.key.name === 'dispose' && property.value.type === 'FunctionExpression') {
+      property.value.body!.body = [...dispose];
+    }
+  }
+  return entry;
 }
 
 function renderEntry(
