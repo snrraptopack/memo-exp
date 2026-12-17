@@ -46,6 +46,24 @@ const update = await project.update(['./src/Title.tsx']);   // { build, changed,
 - `languages` (a compile option) adds authoring syntaxes such as `.auwla`: the project collects
   their files as source and their imports from the TSX they become, and the Bun and Vite
   plugins load them like `.tsx` files ([source languages](core.md#source-languages)).
+- `plain` (`ProjectOptions.plain`, `ApplicationOptions.plain`, `AuwlaViteOptions.plain`) names
+  files or folders (`['src/visual', 'src/ambience.ts']`) skipped during `collectModules` so they
+  stay plain JavaScript/TypeScript for the bundler instead of entering the reactive graph.
+
+## Deploy
+
+`project/deploy.ts` owns one-step deployment for both client-only SPAs and fullstack apps
+(`detectDeployTarget`, `prepareSpaDeployOutput`, `planDeployCommand`, `runDeploy`):
+
+- **Vercel** (`project/vercel.ts`): `writeVercelOutput` packages fullstack SSR + static assets;
+  `writeVercelStaticOutput` packages client-only SPAs into `.vercel/output/static` with a v3
+  `config.json` fallback to `/index.html`, ready for `vercel deploy --prebuilt [--prod]`.
+- **Cloudflare** (`project/cloudflare.ts`): `configureCloudflareProject` / `finishCloudflareBuild`
+  package fullstack Workers; `writeCloudflareStaticOutput` writes `.auwla/cloudflare-spa.json`
+  with `assets.not_found_handling: 'single-page-application'` so client-only SPAs deploy in one
+  step with `wrangler deploy` without a server entry or manual Wrangler config.
+- `auwla deploy [--target cloudflare|vercel] [--prod] [--skip-build]` in `packages/vite/src/cli.ts`
+  is a thin wrapper over `requireDeployTarget` and `runDeploy`.
 
 ## Updates
 

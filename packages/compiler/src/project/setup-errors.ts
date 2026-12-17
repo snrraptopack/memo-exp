@@ -134,6 +134,28 @@ export const SETUP_ERRORS = {
     fix: modern ? 'Install @cloudflare/vite-plugin v2.' : 'Use @cloudflare/vite-plugin v1 with Wrangler or migrate the project to cloudflare.config.ts.',
     code: 'AW-P010',
   }, 'package.json'),
+
+  deployTargetMissing: (): CompileError => new CompileError({
+    what: '`auwla deploy` could not tell which host to deploy to',
+    why: 'No deploy target was passed with `--target`, and the project has no Cloudflare or Vercel runtime or config file.',
+    fix: 'Pass `--target cloudflare` or `--target vercel`, or set `runtime` in `auwla()` in `vite.config.ts`.',
+    example: { before: 'auwla deploy', after: 'auwla deploy --target cloudflare' },
+    code: 'AW-P011',
+  }, VITE_CONFIG),
+
+  deployCliMissing: (cli: string, installHint: string): CompileError => new CompileError({
+    what: `\`auwla deploy\` could not find the '${cli}' CLI`,
+    why: `Auwla delegates the final upload to ${cli}, and it was not found in the project or on PATH.`,
+    fix: `Install it (${installHint}) and run \`auwla deploy\` again.`,
+    code: 'AW-P012',
+  }, 'package.json'),
+
+  deployBuildMissing: (target: string, expectedPath: string): CompileError => new CompileError({
+    what: `\`auwla deploy\` could not find the built output for '${target}'`,
+    why: 'Deploying with `--skip-build` requires an existing production build for the selected target.',
+    fix: 'Run `auwla deploy` without `--skip-build`, or run `auwla build` first.',
+    code: 'AW-P013',
+  }, expectedPath),
 } as const;
 
 /**

@@ -26,9 +26,9 @@ import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
 import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
 import {
-  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hostEntryModule, importCandidates,
+  BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hasWranglerConfig, hostEntryModule, importCandidates,
   initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, requireClientEntry,
-  standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeLinkedTypes, writeVercelOutput,
+  standaloneDeliveryModule, VERCEL_HANDLER, writeBuiltServer, writeCloudflareStaticOutput, writeLinkedTypes, writeVercelOutput, writeVercelStaticOutput,
   type Application, type ApplicationBuild, type ApplicationUpdate, type BundleFile, type CompileError, type DeliveryOptions, type ProjectBuild,
   type SourceLanguage,
 } from '@auwla/compiler';
@@ -366,10 +366,26 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       if (client === undefined) throw new Error('auwla: missing client build environment');
       await clearBuiltServer(client.config.root);
       await builder.build(client);
-      if (serverEntry === undefined) return;
+      const clientDirectory = resolve(client.config.root, client.config.build.outDir);
+      if (serverEntry === undefined) {
+        if (vercel) {
+          const output = await writeVercelStaticOutput({
+            root: client.config.root,
+            clientDirectory,
+            base: client.config.base,
+          });
+          client.config.logger.info(`auwla: wrote ${output}`);
+        } else if (runtime === 'cloudflare' && !hasWranglerConfig(client.config.root)) {
+          const output = await writeCloudflareStaticOutput({
+            root: client.config.root,
+            clientDirectory,
+          });
+          client.config.logger.info(`auwla: wrote ${output}`);
+        }
+        return;
+      }
       const ssr = builder.environments.ssr;
       if (ssr === undefined) throw new Error('auwla: missing server build environment');
-      const clientDirectory = resolve(client.config.root, client.config.build.outDir);
       const serverDirectory = resolve(ssr.config.root, ssr.config.build.outDir);
       clientFolder = relative(serverDirectory, clientDirectory).replaceAll('\\', '/');
       productionDelivery = {

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
-import { dirname, relative, resolve } from 'node:path';
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, relative, resolve } from 'node:path';
 import type { SourceLanguage } from '../core/parse/languages';
 import { LIVE_BINDING, LIVE_HOST, SOCKET_BINDING, SOCKET_HOST } from '../server/delivery';
 import { analyzeServerFunctions } from '../server/functions';
@@ -10,6 +10,14 @@ import { SETUP_ERRORS } from './setup-errors';
 import { writeBuiltServer } from './start';
 
 export const CLOUDFLARE_BUILD_OUTPUT = '.cloudflare/output/v1/config.json';
+export const CLOUDFLARE_SPA_CONFIG = '.auwla/cloudflare-spa.json';
+
+export interface CloudflareStaticOutputOptions {
+  readonly root: string;
+  readonly clientDirectory: string;
+  readonly name?: string;
+  readonly compatibilityDate?: string;
+}
 
 export interface CloudflareProjectConfig {
   worker: {
@@ -162,4 +170,59 @@ export async function finishCloudflareBuild(options: {
   const output = modern ? resolve(root, CLOUDFLARE_BUILD_OUTPUT) : resolve(workerDirectory, 'wrangler.json');
   await stat(output);
   await writeBuiltServer(root, 'cloudflare', output);
+}
+
+/** Turn a package or directory name into a valid Cloudflare Worker name (`[a-z0-9-]`). */
+function sanitizeWorkerName(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/^@[^/]+\//, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned === '' ? 'auwla-app' : cleaned;
+}
+
+/** Read a default Worker name from `package.json`, falling back to the project folder name. */
+function defaultWorkerName(root: string): string {
+  const manifest = resolve(root, 'package.json');
+  if (existsSync(manifest)) {
+    try {
+      const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown };
+      if (typeof parsed.name === 'string' && parsed.name.trim() !== '') {
+        return sanitizeWorkerName(parsed.name);
+      }
+    } catch {
+      // Ignore malformed package.json and fall back to folder name.
+    }
+  }
+  return sanitizeWorkerName(basename(resolve(root)));
+}
+
+/**
+ * Write a Workers Static Assets Wrangler config for a client-only SPA (`not_found_handling:
+ * 'single-page-application'`), so `auwla deploy --target cloudflare` needs no server entry or
+ * hand-written `wrangler.json`.
+ */
+export async function writeCloudflareStaticOutput(options: CloudflareStaticOutputOptions): Promise<string> {
+  const { root, clientDirectory, name = defaultWorkerName(root), compatibilityDate = '2025-04-01' } = options;
+  const shell = resolve(clientDirectory, 'index.html');
+  const shellStat = await stat(shell).catch(() => null);
+  if (shellStat === null || !shellStat.isFile()) {
+    throw new Error(`auwla: missing built client index.html in ${clientDirectory}`);
+  }
+
+  const output = resolve(root, CLOUDFLARE_SPA_CONFIG);
+  const directory = relative(dirname(output), resolve(clientDirectory)).replaceAll('\\', '/') || '.';
+  const config = {
+    name: sanitizeWorkerName(name),
+    compatibility_date: compatibilityDate,
+    assets: {
+      directory,
+      not_found_handling: 'single-page-application',
+    },
+  };
+
+  await mkdir(dirname(output), { recursive: true });
+  await writeFile(output, `${JSON.stringify(config, null, 2)}\n`);
+  return output;
 }

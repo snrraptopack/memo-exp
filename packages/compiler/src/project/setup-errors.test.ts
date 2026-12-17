@@ -18,6 +18,9 @@ describe('setup errors', () => {
     [SETUP_ERRORS.buildRequired(), '`auwla start` could not find a server build (.auwla/start.json)', 'AW-P008'],
     [SETUP_ERRORS.buildRequired('node', 'bun'), "`auwla start` could not find a 'node' server build (.auwla/start.json)", 'AW-P008'],
     [SETUP_ERRORS.wranglerRequired(), '`auwla start` could not find Wrangler (package.json)', 'AW-P009'],
+    [SETUP_ERRORS.deployTargetMissing(), '`auwla deploy` could not tell which host to deploy to (vite.config.ts)', 'AW-P011'],
+    [SETUP_ERRORS.deployCliMissing('vercel', 'npm i -g vercel'), "`auwla deploy` could not find the 'vercel' CLI (package.json)", 'AW-P012'],
+    [SETUP_ERRORS.deployBuildMissing('vercel', '.vercel/output/config.json'), "`auwla deploy` could not find the built output for 'vercel' (.vercel/output/config.json)", 'AW-P013'],
   ])('%#: say what, where, why and how to fix', (error, first, code) => {
     const lines = error.message.split('\n');
     expect(lines[0]).toBe(`auwla: ${first}`);
