@@ -982,7 +982,9 @@ class Proof {
   /** A row reads its item through `item.field`, in its sites and handlers alike. */
   #rowList(module: Module, rows: RowListPlan): void {
     const { callback } = rows;
-    const [item, index] = callback.params.map((param) => bindingOfParameter(module, param));
+    const [item, index] = rows.entries !== undefined
+      ? [bindingOfParameter(module, rows.entries.itemNode), bindingOfParameter(module, rows.entries.indexNode)]
+      : callback.params.map((param) => bindingOfParameter(module, param));
     if (item !== undefined) {
       if (item === null) {
         this.#fail();
@@ -1095,8 +1097,9 @@ class Proof {
     const stable = (expression: Node): boolean => this.#deterministic(module, expression, routed);
     if (rows.key !== null && !stable(rows.key)) return false;
     // A key that reads the index moves with it, so an item alone does not decide it.
-    if (rows.key !== null && rows.callback.params.length > 1) {
-      const index = bindingOfParameter(module, rows.callback.params[1]!);
+    if (rows.key !== null && (rows.entries !== undefined || rows.callback.params.length > 1)) {
+      const indexParam = rows.entries !== undefined ? rows.entries.indexNode : rows.callback.params[1]!;
+      const index = bindingOfParameter(module, indexParam);
       if (index !== null && index.references.some((reference) => reference.node.start >= rows.key!.start && reference.node.end <= rows.key!.end)) return false;
     }
     if (rows.row.kind === 'component') {

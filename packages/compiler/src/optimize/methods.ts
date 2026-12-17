@@ -210,7 +210,15 @@ function withRowReuse(plan: MutationPlan, general: ModulePlan, graph: SemanticGr
   const rows = mapping !== null && !wrappedBySources(general, call) && !shortCircuits(call)
     ? rowReuse(general, graph, mapping.callback)
     : null;
-  return { ...plan, method: { kind: 'read', ...(rows === null ? {} : { rowReuse: { ...rows, form: mapping!.form } }) } };
+  return {
+    ...plan,
+    method: {
+      kind: 'read',
+      ...(rows === null ? {} : {
+        rowReuse: { ...rows, form: mapping!.form, ...(mapping!.entries !== undefined ? { entries: true as const } : {}) },
+      }),
+    },
+  };
 }
 
 function wrappedBySources(general: ModulePlan, call: Call): boolean {

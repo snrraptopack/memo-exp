@@ -305,4 +305,80 @@ describe('lean emission', () => {
     expect(root.querySelector('em')!.textContent).toBe('off:4');
     expect(mod.checks).toBe(0);
   });
+
+  it('keeps called string constants, Intl formatters, and Date getters off reactive tracking', async () => {
+    const { root, code } = await mountApp(`
+      const email = 'hello@example.com';
+      const fmt = new Intl.DateTimeFormat('en-US', { year: 'numeric' });
+      export let copied = '';
+      function copyText(v) { copied = v; }
+      export function App() {
+        let count = 0;
+        let formatted = fmt.format(new Date(Date.UTC(2025, 0, 2)));
+        return (
+          <section>
+            <span id="email">{email}</span>
+            <span id="fmt">{formatted}</span>
+            <span id="year">{new Date().getFullYear()}</span>
+            <button id="copy" onClick={() => { copyText(email); count++; }}>{count}</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).not.toContain('_emailVersion');
+    expect(code).not.toContain('_fmtVersion');
+    expect(code).not.toContain('createSiteComputation');
+    expect(code).not.toContain('childSlot');
+    expect(root.querySelector('#email')!.textContent).toBe('hello@example.com');
+    expect(root.querySelector('#year')!.textContent).toBe(String(new Date().getFullYear()));
+    (root.querySelector('#copy') as HTMLButtonElement).click();
+    expect(root.querySelector('#copy')!.textContent).toBe('1');
+  });
+
+  it('lowers Array.from(arr.entries(), ([i, item]) => ...) to createRowList and skips acyclic propagate loops', async () => {
+    const { root, code } = await mountApp(`
+      const labels = ['Alpha', 'Beta', 'Gamma'];
+      export function App() {
+        let active = 0;
+        let items = ['A', 'B'];
+        const upper = items.map((x) => x.toLowerCase());
+        const summary = upper.join(',');
+        return (
+          <section>
+            <p id="summary">{summary}</p>
+            <div id="static">
+              {Array.from(labels.entries(), ([i, label]) => (
+                <button key={label} aria-pressed={active === i} onClick={() => active = i}>{i}:{label}</button>
+              ))}
+            </div>
+            <ul id="dyn">
+              {Array.from(items.entries(), ([idx, val]) => (
+                <li key={val}>{idx}-{val}</li>
+              ))}
+            </ul>
+            <button id="swap" onClick={() => items = ['B', 'C', 'A']}>swap</button>
+          </section>
+        );
+      }
+    `);
+
+    expect(code).toContain('createRowList');
+    expect(code).not.toContain('.entries()');
+    expect(code).not.toContain('while (_propagate');
+    expect(root.querySelector('#summary')!.textContent).toBe('a,b');
+    const buttons = root.querySelectorAll('#static button');
+    expect(buttons.length).toBe(3);
+    expect(buttons[0]!.textContent).toBe('0:Alpha');
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('false');
+
+    (buttons[2] as HTMLButtonElement).click();
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('false');
+    expect(buttons[2]!.getAttribute('aria-pressed')).toBe('true');
+
+    (root.querySelector('#swap') as HTMLButtonElement).click();
+    expect(root.querySelector('#summary')!.textContent).toBe('b,c,a');
+    expect([...root.querySelectorAll('#dyn li')].map((n) => n.textContent)).toEqual(['0-B', '1-C', '2-A']);
+  });
 });

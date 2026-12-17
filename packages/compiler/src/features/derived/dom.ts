@@ -393,26 +393,25 @@ export function emitMemos(
         condition: groupConditions.get(group)!,
       }));
     }
-    const needsLoop = tracking.size > 0
-      || plan.memos.some((group, groupIndex) => group.upstream.some((dependency) => dependency.group >= groupIndex));
-    const propagation: Statement[] = [];
-    for (const group of plan.memos) {
+    const propagation: { readonly statement: Statement; readonly backEdge: boolean }[] = [];
+    for (let groupIndex = 0; groupIndex < plan.memos.length; groupIndex++) {
+      const group = plan.memos[groupIndex]!;
       for (const dependency of group.upstream) {
         const changed = dirty.get(group)!;
         const upstream = dirty.get(plan.memos[dependency.group]!)!;
         const guard = conjoin([b.Identifier({ name: upstream }), active([dependency.binding])]);
-        propagation.push(statement(needsLoop
-          ? `if (!$$changed && $$guard) {
+        propagation.push({
+          backEdge: dependency.group >= groupIndex,
+          statement: statement(`if (!$$changed && $$guard) {
             $$changed = true;
             $$propagate = true;
-          }`
-          : `if (!$$changed && $$guard) {
-            $$changed = true;
-          }`, { changed, guard, propagate }));
+          }`, { changed, guard, propagate }),
+        });
       }
       const computation = tracking.get(group);
       if (computation === undefined) continue;
-      for (const upstreamGroup of plan.memos) {
+      for (let upstreamIndex = 0; upstreamIndex < plan.memos.length; upstreamIndex++) {
+        const upstreamGroup = plan.memos[upstreamIndex]!;
         if (upstreamGroup === group) continue;
         for (const memo of upstreamGroup.computations) {
           for (const target of memo.targets) {
@@ -425,24 +424,34 @@ export function emitMemos(
             const depends = collectors.map((collector) => expression('$$computation.dependsOn($$key)', { computation: collector, key }))
               .reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
             const guard = conjoin([b.Identifier({ name: dirty.get(upstreamGroup)! }), active([target]), depends]);
-            propagation.push(statement(`if (!$$changed && $$guard) {
-              $$changed = true; $$propagate = true;
-            }`, {
-              changed: dirty.get(group)!, guard, propagate,
-            }));
+            propagation.push({
+              backEdge: upstreamIndex >= groupIndex,
+              statement: statement(`if (!$$changed && $$guard) {
+                $$changed = true;
+                $$propagate = true;
+              }`, {
+                changed: dirty.get(group)!, guard, propagate,
+              }),
+            });
           }
         }
       }
     }
     if (propagation.length > 0) {
+      const needsLoop = propagation.some((entry) => entry.backEdge);
       if (needsLoop) {
         checks.push(statement('let $$propagate = true;', { propagate }));
         checks.push(b.WhileStatement({
           test: b.Identifier({ name: propagate }),
-          body: b.BlockStatement({ body: [statement('$$propagate = false;', { propagate }), ...propagation] }),
+          body: b.BlockStatement({ body: [statement('$$propagate = false;', { propagate }), ...propagation.map((e) => e.statement)] }),
         }));
       } else {
-        checks.push(...propagation);
+        for (const entry of propagation) {
+          if (is.IfStatement(entry.statement) && is.BlockStatement(entry.statement.consequent)) {
+            entry.statement.consequent.body = entry.statement.consequent.body.slice(0, 1);
+          }
+          checks.push(entry.statement);
+        }
       }
     }
   }

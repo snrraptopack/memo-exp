@@ -61,7 +61,9 @@ export function emitRowList(
   }
   const rowContext = { ...context, replacements };
   const list = names.of(plan.call, '_rowList');
-  const params = plan.callback.params.map((param) => (param as { name: string }).name);
+  const params = plan.entries !== undefined
+    ? [plan.entries.item, plan.entries.index]
+    : plan.callback.params.map((param) => (param as { name: string }).name);
   // The row's own `const` names: declared once per row, and worked out again after
   // each new item is taken, so its sites and handlers read the current values.
   const declare = plan.declarations.map(({ name, init }) => statement('let $$name = $$init;', {

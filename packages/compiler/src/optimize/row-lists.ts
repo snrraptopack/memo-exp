@@ -29,7 +29,7 @@ import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { effectFree } from './effects';
-import { isPureComponentBody } from './row-reuse';
+import { isPureComponentBody, rowReuse } from './row-reuse';
 import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
@@ -55,9 +55,17 @@ function pureBeforeKey(expression: Expression, params: ReadonlySet<Binding>, mod
 
 function callbackParamBindings(callback: RowListPlan['callback'], module: Module): Set<Binding> {
   const result = new Set<Binding>();
-  for (const param of callback.params) {
+  const add = (param: Node | null | undefined) => {
+    if (param == null) return;
     const binding = module.bindings.find((candidate) => candidate.declarations[0] === param);
     if (binding !== undefined) result.add(binding);
+  };
+  for (const param of callback.params) {
+    if (is.ArrayPattern(param)) {
+      for (const el of param.elements) add(el);
+    } else {
+      add(param);
+    }
   }
   return result;
 }
@@ -65,20 +73,43 @@ function callbackParamBindings(callback: RowListPlan['callback'], module: Module
 function rowList(
   site: Site,
   general: ModulePlan,
+  graph: SemanticGraph,
   components: ReadonlyMap<Node, ComponentPlan>,
   values: ReadonlyMap<Node, RenderValuePlan>,
   calls: ReadonlyMap<Node, MutationPlan>,
+  syntheticCalls: Map<Node, MutationPlan>,
 ): RowListPlan | null {
   if (site.kind !== 'text' || site.primitive || site.spread === true || site.rows !== undefined) return null;
   const call = site.expression;
-  if (!is.CallExpression(call) || calls.get(call)?.method?.rowReuse === undefined) return null;
-  const callback = mappingCall(general.module.module, call)?.callback;
-  if (callback === undefined || !is.ArrowFunctionExpression(callback)) return null;
-  if (!callback.params.every((param) => is.Identifier(param))) return null;
+  if (!is.CallExpression(call)) return null;
+  const module = general.module.module;
+  const mapping = mappingCall(module, call);
+  if (mapping === null) return null;
+  const callback = mapping.callback;
+  if (!is.ArrowFunctionExpression(callback)) return null;
+  if (mapping.entries === undefined && !callback.params.every((param) => is.Identifier(param))) return null;
+
+  let existing = calls.get(call);
+  if (existing?.method?.rowReuse === undefined) {
+    // Static or literal arrays (`['7D', '30D']`, `prompts`, `projects`) have no `MutationPlan`
+    // because they never mutate; still allow row-list lowering when the callback is pure.
+    if (existing !== undefined || general.sourceFlow !== undefined || call.optional) return null;
+    if (is.MemberExpression(call.callee) && call.callee.optional) return null;
+    const reuse = rowReuse(general, graph, callback);
+    if (reuse === null) return null;
+    existing = {
+      operation: call,
+      kind: 'call',
+      targets: [],
+      method: {
+        kind: 'read',
+        rowReuse: { ...reuse, form: mapping.form, ...(mapping.entries !== undefined ? { entries: true as const } : {}) },
+      },
+    };
+  }
   const shape = rowShape(callback);
   if (shape === null || observesDeclared(general, callback, shape.declarations, shape.bindings)) return null;
   const { body, declarations } = shape;
-  const module = general.module.module;
   const paramBindings = callbackParamBindings(callback, module);
   const value = values.get(body);
   let rows: RowListPlan | null;
@@ -92,14 +123,22 @@ function rowList(
     // the general path converts each capture inside the site's (`core/resolve/conversions.ts`).
     if (value.convertingSites !== undefined) return null;
     rows = {
-      call, callback, key: value.keyIndex === null ? null : value.sites[value.keyIndex]!.expression,
+      call, callback,
+      ...(mapping.entries !== undefined ? { entries: mapping.entries } : {}),
+      key: value.keyIndex === null ? null : value.sites[value.keyIndex]!.expression,
       routes: [], declarations, row: { kind: 'element', value },
     };
   } else {
     rows = componentRow(call, callback, body, declarations, general, components, paramBindings);
+    if (rows !== null && mapping.entries !== undefined) {
+      rows = { ...rows, entries: mapping.entries };
+    }
   }
   // The key is worked out from the item alone (`createRowList`), before the row's own names.
   if (rows !== null && rows.key !== null && readsDeclared(general.module.module, rows.key, shape.bindings)) return null;
+  if (rows !== null && !calls.has(call)) {
+    syntheticCalls.set(call, existing);
+  }
   return rows;
 }
 
@@ -423,7 +462,7 @@ function withRoutes(
   inputs: Map<Node, readonly BindingNode[]>, routed: Map<Node, BindingNode>,
 ): RowListPlan {
   const module = general.module.module;
-  const param = rows.callback.params[0];
+  const param = rows.entries !== undefined ? rows.entries.itemNode : rows.callback.params[0];
   if (rows.key === null || param === undefined) return rows;
   const parameter = module.bindings.find((binding) => binding.declarations[0] === param);
   if (parameter === undefined) return rows;
@@ -760,9 +799,10 @@ export const rowLists: Optimization = {
       for (const [fn, component] of components) {
         const inputs = new Map(component.siteInputs);
         const dynamicSites = new Set(component.dynamicSites);
+        const syntheticCalls = new Map<Node, MutationPlan>();
         let dynamicChanged = false;
         const plan = (site: Site) => {
-          const rows = rowList(site, general, components, values, calls);
+          const rows = rowList(site, general, graph, components, values, calls, syntheticCalls);
           if (rows === null) return null;
           replacedCallbacks.add(rows.callback);
           if (is.BlockStatement(rows.callback.body)) {
@@ -792,10 +832,15 @@ export const rowLists: Optimization = {
         const sites = rowSites(component.sites, component.template, plan, planLeaf, roundFound);
         if (sites !== component.sites) {
           roundChanged = true;
+          const mutations = syntheticCalls.size === 0
+            ? component.mutations
+            : [...component.mutations, ...syntheticCalls.values()];
+          for (const [callNode, mut] of syntheticCalls) calls.set(callNode, mut);
           components.set(fn, {
             ...component,
             sites,
             siteInputs: inputs,
+            mutations,
             ...(dynamicChanged ? { dynamicSites } : {}),
           });
         }

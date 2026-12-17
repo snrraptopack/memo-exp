@@ -72,7 +72,7 @@ export function rowReuse(general: ModulePlan, graph: SemanticGraph, callback: No
   const module = general.module.module;
   if (!effectFree(module, callback, { ownFunctions: true }) || !ownCallsPure(module, graph, callback) || !returnsJsx(callback)) return null;
   if (!freeReadsTracked(general, graph, module, callback)) return null;
-  return { usesIndex: callback.params.length === 2 };
+  return { usesIndex: callback.params.length === 2 || is.ArrayPattern(callback.params[0]) };
 }
 
 /** Whether a leaf component's render body has no side effects, impure own calls, or untracked free reads. */

@@ -79,6 +79,10 @@ const FACTS = new Map<string, MethodFact>(Object.entries({
   match: read(), matchAll: read(), search: read(), localeCompare: read(), normalize: read(),
   toFixed: read(-1, NONE, false, STR), toPrecision: read(-1, NONE, false, STR), toExponential: read(-1, NONE, false, STR),
   toString: read(), toLocaleString: read(-1, NONE, false, STR), valueOf: read(),
+  // Date numeric getters.
+  getFullYear: position(), getMonth: position(), getDate: position(), getDay: position(),
+  getHours: position(), getMinutes: position(), getSeconds: position(), getMilliseconds: position(),
+  getTime: position(), getTimezoneOffset: position(),
 }));
 
 export function methodFact(name: string): MethodFact | undefined {

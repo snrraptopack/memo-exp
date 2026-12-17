@@ -471,12 +471,19 @@ function emitKnownCall(
 
   if (method.rowList === true) {
     // The rows of the text site this call is (`core/emit/row-list.ts`).
+    // For `Array.from(arr.entries(), ([i, item]) => ...)`, pass `arr` directly so `list.from`
+    // iterates elements and supplies `(item, index)` without allocating `[index, item]` tuples.
+    const listReceiver = method.rowReuse?.entries === true
+      && is.CallExpression(receiver)
+      && is.MemberExpression(receiver.callee)
+      ? receiver.callee.object
+      : receiver;
     const moved = method.moved;
     const list = names.of(plan.operation, '_rowList');
     replacements.set(plan.operation, moved !== undefined
       ? expression(`$$list.${form}($$receiver, $$unedited)`, {
         list,
-        receiver,
+        receiver: listReceiver,
         unedited: whenQuiet(moved.outside, runtime, moved.edited
           ? expression('$$runtime.uneditedItems($$editedAt, $$seen, $$seen = $$edits)', {
             runtime, editedAt: editedItems(moved.binding, names),
@@ -485,8 +492,8 @@ function emitKnownCall(
           : expression('true')),
       })
       : method.reusable === true
-        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver, runtime })
-        : expression(`$$list.${form}($$receiver)`, { list, receiver }));
+        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver: listReceiver, runtime })
+        : expression(`$$list.${form}($$receiver)`, { list, receiver: listReceiver }));
     return;
   }
 

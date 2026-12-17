@@ -18,7 +18,6 @@ import { unwrap } from '../core/plan/jsx';
 import { isImmutableStaticData } from '../core/plan/static-data';
 import { alwaysPrimitive } from '../core/plan/template';
 import { isWrittenGlobal } from '../core/resolve';
-import { functionValue } from '../core/resolve/functions';
 import { findAll, type Module } from '../core/syntax';
 import { hasDynamicScope } from './closed-lists';
 import { methodFact } from './method-facts';
@@ -81,7 +80,14 @@ function imperativeFunctions(module: Module, plan: ModulePlan): ReadonlySet<Node
     for (const binding of module.bindings) {
       if (binding.declarations.length !== 1) continue;
       const decl = binding.declarations[0]!;
-      const fn = functionValue(module, decl);
+      const declParent = module.parentOf(decl);
+      let fn: Node | null = null;
+      if (is.FunctionDeclaration(declParent) && declParent.id === decl) {
+        fn = declParent;
+      } else if (is.VariableDeclarator(declParent) && declParent.id === decl && declParent.init !== null) {
+        const init = unwrap(declParent.init);
+        if (is.Function(init)) fn = init;
+      }
       if (fn === null || fns.has(fn) || plan.components.has(fn)) continue;
       const onlyImperative = binding.references.every((reference) => {
         if (reference.node === decl || reference.inTypePosition) return true;
@@ -103,6 +109,8 @@ function imperativeFunctions(module: Module, plan: ModulePlan): ReadonlySet<Node
   }
   return fns;
 }
+
+const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame']);
 
 /** Whether an initializer/assigned RHS cannot alias an existing reactive non-primitive object. */
 function isUnaliasedRhs(expr: Expression, module: Module, reactiveBindings: ReadonlySet<Binding>, graph: SemanticGraph): boolean {
@@ -128,6 +136,9 @@ function isUnaliasedRhs(expr: Expression, module: Module, reactiveBindings: Read
       if (resolved.specifier.startsWith('@auwla/')) return false;
     } else if (isWrittenGlobal(graph.resolved.globals, callee.name)) {
       return false;
+    } else if (is.CallExpression(value) && TIMER_GLOBALS.has(callee.name)) {
+      // Timer registration calls always return a primitive handle, even when their callback captures state.
+      return true;
     }
     for (const arg of value.arguments) {
       if (is.SpreadElement(arg)) return false;
@@ -146,6 +157,7 @@ function isImperativeOnly(
   component: ComponentPlan,
   imperativeFns: ReadonlySet<Node>,
   refNodes: ReadonlySet<Node>,
+  refAssignments: ReadonlySet<Node>,
   reactiveBindings: ReadonlySet<Binding>,
   module: Module,
   graph: SemanticGraph,
@@ -164,10 +176,15 @@ function isImperativeOnly(
   const declarator = module.parentOf(decl);
   if (!is.VariableDeclarator(declarator) || declarator.id !== decl) return false;
 
-  // Never drop a binding that has a property-store mutation (`x.prop = y`), since `x` could
-  // alias another reactive root whose observers rely on `mutationTarget(x)`.
+  // A DOM ref binding written solely by `ref={node}` never aliases a reactive JS state object,
+  // even when imperative handlers write DOM properties (`dialog.scrollTop = 0`) or call DOM APIs.
+  const ownWrites = component.writes.filter((w) => w.targets.includes(node));
+  const domRefOnly = declarator.init === null && ownWrites.length > 0 && ownWrites.every((w) => refAssignments.has(w.operation));
+
+  // Never drop a non-DOM-ref binding that has a property-store mutation (`x.prop = y`), since `x`
+  // could alias another reactive root whose observers rely on `mutationTarget(x)`.
   const targetingMutations = component.mutations.filter((m) => m.targets.some((t) => t.binding === node));
-  if (targetingMutations.some((m) => m.kind === 'store')) return false;
+  if (!domRefOnly && targetingMutations.some((m) => m.kind === 'store')) return false;
 
   // Every non-declaration, non-type, non-ref reference must lie inside an imperative function.
   for (const reference of binding.references) {
@@ -176,14 +193,12 @@ function isImperativeOnly(
     if (!insideImperative(module, reference.node, imperativeFns)) return false;
   }
 
-  // If `node` has a call mutation (e.g. `audio?.stop()` or `dialog?.showModal()`), verify that
+  // If `node` has a call mutation (e.g. `audio?.stop()` or `clearTimeout(timer)`), verify that
   // its value cannot alias another reactive object in the module.
-  if (targetingMutations.length > 0) {
+  if (!domRefOnly && targetingMutations.length > 0) {
     if (declarator.init !== null && !isUnaliasedRhs(declarator.init, module, reactiveBindings, graph)) return false;
-    for (const write of component.writes) {
-      if (!write.targets.includes(node)) continue;
-      // Synthetic `ref={node}` assignment writes a DOM node, never a reactive JS state alias.
-      if (write.operation.start === 0 && write.operation.end === 0) continue;
+    for (const write of ownWrites) {
+      if (refAssignments.has(write.operation)) continue;
       if (!is.AssignmentExpression(write.operation) || write.operation.operator !== '=') return false;
       if (!isUnaliasedRhs(write.operation.right, module, reactiveBindings, graph)) return false;
     }
@@ -200,6 +215,7 @@ export const inertLocals: Optimization = {
 
     const imperativeFns = imperativeFunctions(module, general);
     const refNodes = new Set<Node>(general.refs.map((ref) => ref.expression));
+    const refAssignments = new Set<Node>(general.refs.map((ref) => ref.assignment));
     const reactiveBindings = new Set<Binding>();
     for (const component of general.components.values()) {
       for (const node of component.state) reactiveBindings.add(node.binding);
@@ -214,7 +230,7 @@ export const inertLocals: Optimization = {
       const inert = new Set<Binding>();
       const staticRoots = new Set<Binding>();
       for (const node of component.state) {
-        if (isImperativeOnly(node, component, imperativeFns, refNodes, reactiveBindings, module, graph)) {
+        if (isImperativeOnly(node, component, imperativeFns, refNodes, refAssignments, reactiveBindings, module, graph)) {
           inert.add(node.binding);
           continue;
         }

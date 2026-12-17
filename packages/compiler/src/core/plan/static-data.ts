@@ -15,7 +15,40 @@ import { methodFact } from '../../optimize/method-facts';
 import { unwrap } from './jsx';
 import { storageOwner } from './storage';
 
-export type StaticShape = 'primitive-array' | 'primitive-record' | 'record-array';
+export type StaticShape = 'primitive-array' | 'primitive-record' | 'record-array' | 'intl-formatter';
+
+const INTL_FORMATTERS = new Set([
+  'Collator', 'DateTimeFormat', 'DisplayNames', 'DurationFormat',
+  'ListFormat', 'NumberFormat', 'PluralRules', 'RelativeTimeFormat', 'Segmenter',
+]);
+
+const INTL_READ_METHODS = new Set([
+  'compare', 'format', 'formatRange', 'formatRangeToParts', 'formatToParts',
+  'of', 'resolvedOptions', 'select', 'selectRange', 'segment',
+]);
+
+/** `Intl` formatter methods that always return a primitive string. */
+const INTL_STRING_METHODS = new Set(['format', 'formatRange', 'select', 'selectRange']);
+
+/** Whether `expr` is a string-returning method call on an unmutated static `Intl` formatter. */
+export function isStaticIntlStringCall(
+  expr: Node,
+  module: Module,
+  graph: SemanticGraph,
+  redefined: ReadonlySet<string>,
+): boolean {
+  const value = unwrap(expr as Expression);
+  if (!is.CallExpression(value) || value.optional) return false;
+  if (!is.MemberExpression(value.callee) || value.callee.computed || !is.Identifier(value.callee.property)) return false;
+  const method = value.callee.property.name;
+  if (!INTL_STRING_METHODS.has(method) || redefined.has(method)) return false;
+  if (isWrittenGlobal(graph.resolved.globals, 'Intl')) return false;
+  const obj = unwrap(value.callee.object);
+  if (!is.Identifier(obj)) return false;
+  const binding = module.referenceOf(obj)?.binding;
+  if (binding == null) return false;
+  return moduleStaticData(graph).get(binding)?.shape === 'intl-formatter';
+}
 
 export interface StaticDataInfo {
   readonly shape: StaticShape;
@@ -47,7 +80,20 @@ function isPrimitiveRecordLiteral(node: Node): boolean {
   return true;
 }
 
-function staticShape(initializer: Node): StaticShape | null {
+function isIntlFormatterLiteral(node: Node, module: Module, safeIntl: boolean): boolean {
+  if (!safeIntl || !is.NewExpression(node)) return false;
+  if (!is.MemberExpression(node.callee) || node.callee.computed) return false;
+  if (!is.Identifier(node.callee.object) || node.callee.object.name !== 'Intl'
+    || module.referenceOf(node.callee.object)?.binding != null) return false;
+  if (!is.Identifier(node.callee.property) || !INTL_FORMATTERS.has(node.callee.property.name)) return false;
+  return node.arguments.every((arg) => !is.SpreadElement(arg)
+    && (isPrimitiveLiteral(arg) || isPrimitiveRecordLiteral(arg)));
+}
+
+function staticShape(initializer: Node, module?: Module, safeIntl = false): StaticShape | null {
+  if (module !== undefined && isIntlFormatterLiteral(initializer, module, safeIntl)) {
+    return 'intl-formatter';
+  }
   if (is.ObjectExpression(initializer)) {
     return isPrimitiveRecordLiteral(initializer) ? 'primitive-record' : null;
   }
@@ -349,8 +395,22 @@ function isDirectLiteral(node: Node): boolean {
     && is.Literal(node.argument) && typeof node.argument.value === 'number';
 }
 
-function staticDataInfo(initializer: Node): StaticDataInfo | null {
-  const shape = staticShape(initializer);
+function onlyReadOnlyIntlFormatter(binding: Binding, module: Module): boolean {
+  const decl = binding.declarations[0];
+  for (const reference of binding.references) {
+    if (reference.inTypePosition || reference.node === decl) continue;
+    if (reference.isWrite) return false;
+    const parent = module.parentOf(reference.node);
+    if (!is.MemberExpression(parent) || parent.object !== reference.node || parent.computed) return false;
+    if (!is.Identifier(parent.property) || !INTL_READ_METHODS.has(parent.property.name)) return false;
+    const gp = module.parentOf(parent);
+    if (!is.CallExpression(gp) || gp.callee !== parent) return false;
+  }
+  return true;
+}
+
+function staticDataInfo(initializer: Node, module?: Module, safeIntl = false): StaticDataInfo | null {
+  const shape = staticShape(initializer, module, safeIntl);
   if (shape === null) return null;
   if (shape === 'primitive-array' && is.ArrayExpression(initializer)) {
     const allDirect = initializer.elements.every((el) => el !== null && isDirectLiteral(el));
@@ -401,7 +461,8 @@ export function moduleStaticData(graph: SemanticGraph): ReadonlyMap<Binding, Sta
       const node = graph.bindings.get(binding);
       if (node === undefined || storageOwner(node) !== null) continue;
       if (!isImmutableStaticData(node, entry.module, graph, exportedBindings, namespaceBindings)) continue;
-      const info = staticDataInfo(node.initial!.initializer!);
+      const safeIntl = !isWrittenGlobal(graph.resolved.globals, 'Intl');
+      const info = staticDataInfo(node.initial!.initializer!, entry.module, safeIntl);
       if (info !== null) map.set(binding, info);
     }
   }
@@ -624,7 +685,8 @@ export function isImmutableStaticData(
   exportedBindings?: ReadonlySet<Binding>,
   namespaceBindings?: ReadonlySet<Binding>,
 ): boolean {
-  if ((node.kind !== 'Constant' && node.kind !== 'State') || node.initial === null) return false;
+  if ((node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived' && node.kind !== 'Opaque')
+    || node.initial === null) return false;
   if (node.writes.some(({ site }) => site.kind === 'assign' || site.kind === 'update')) return false;
   if (exportedBindings?.has(node.binding) || namespaceBindings?.has(node.binding)) return false;
   if (node.binding.declarations.length !== 1) return false;
@@ -634,8 +696,11 @@ export function isImmutableStaticData(
     || !is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
   const { initializer, builders } = node.initial;
   if (initializer === null || builders.length > 0) return false;
-  const shape = staticShape(initializer);
+  const safeIntl = !isWrittenGlobal(graph.resolved.globals, 'Intl');
+  const shape = staticShape(initializer, module, safeIntl);
   if (shape === null) return false;
+  if ((node.kind === 'Derived' || node.kind === 'Opaque') && shape !== 'intl-formatter') return false;
+  if (shape === 'intl-formatter') return onlyReadOnlyIntlFormatter(node.binding, module);
   const safeArrayFrom = !isWrittenGlobal(graph.resolved.globals, 'Array');
   const seen = new Set<Binding>();
   if (shape === 'primitive-record') return onlyReadOnlyRecord(node.binding, module, seen);

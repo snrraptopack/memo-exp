@@ -30,9 +30,9 @@ import { effectFree, ownFunctionOf, STABLE_GLOBALS } from '../../optimize/effect
 /** Keys JavaScript calls without being asked: converting, serializing or awaiting the object. */
 const IMPLICIT_KEYS = new Set(['toString', 'valueOf', 'toJSON', 'toLocaleString', 'then']);
 
-/** Built-in globals a fixed value may read: those that answer the same in every run of the page. */
+/** Built-in globals a fixed value may read: those that never read reactive state. */
 function fixedGlobal(name: string): boolean {
-  return STABLE_GLOBALS.has(name) || name === 'Intl';
+  return STABLE_GLOBALS.has(name) || name === 'Intl' || name === 'Date';
 }
 
 /**
@@ -45,7 +45,7 @@ export function fixedDeclaration(
   isStaticData?: (binding: Binding) => boolean,
 ): boolean {
   const init = declarator.init;
-  if (init === null || !effectFree(module, init, { ownFunctions: true })) return false;
+  if (init === null || !effectFree(module, init, { ownFunctions: true, isStaticData })) return false;
   if (!destructuresSafely(module, declarator.id, init)) return false;
   return runsFixed(module, init, init, new Set(), isStaticData);
 }
@@ -155,7 +155,7 @@ function runsFixed(
             return;
           }
         }
-        if (!callee || node.computed || !builtInValue(module, node.object)) fail(context);
+        if (!callee || node.computed || !builtInValue(module, node.object, isStaticData)) fail(context);
         return;
       }
 
@@ -242,14 +242,22 @@ function isLiteral(value: Node): boolean {
  * A receiver whose methods are the host's: a built-in namespace (`JSON`, `Math`, `Intl`), a
  * literal or array made here, a fixed built-in made with `new`, or the result of such a call.
  */
-function builtInValue(module: Module, node: Node): boolean {
-  if (is.Identifier(node)) return module.referenceOf(node)?.binding === null && fixedGlobal(node.name);
+function builtInValue(module: Module, node: Node, isStaticData?: (binding: Binding) => boolean): boolean {
+  if (is.Identifier(node)) {
+    const binding = module.referenceOf(node)?.binding;
+    if (binding == null) return fixedGlobal(node.name);
+    if (isStaticData !== undefined) {
+      const def = importedDefinition(binding) ?? binding;
+      if (isStaticData(def)) return true;
+    }
+    return false;
+  }
   if (is.Literal(node) || is.TemplateLiteral(node) || is.ArrayExpression(node)) return true;
   if (is.NewExpression(node)) {
     const callee = node.callee;
-    return (is.Identifier(callee) && builtInValue(module, callee))
-      || (is.MemberExpression(callee) && !callee.computed && builtInValue(module, callee.object));
+    return (is.Identifier(callee) && builtInValue(module, callee, isStaticData))
+      || (is.MemberExpression(callee) && !callee.computed && builtInValue(module, callee.object, isStaticData));
   }
-  if (is.CallExpression(node) && is.MemberExpression(node.callee)) return builtInValue(module, node.callee.object);
+  if (is.CallExpression(node) && is.MemberExpression(node.callee)) return builtInValue(module, node.callee.object, isStaticData);
   return false;
 }

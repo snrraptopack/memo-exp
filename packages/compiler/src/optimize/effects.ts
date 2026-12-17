@@ -1,4 +1,5 @@
 /** Whether evaluating authored code can do more than read and create values. */
+import type { Binding } from 'yuku';
 import { walk, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../core/syntax';
@@ -47,6 +48,8 @@ export interface EffectOptions {
   readonly nameWrites?: boolean;
   /** Also accept calls of host functions that edit nothing they are given (`callEditsNoArgument`). */
   readonly hostCalls?: boolean;
+  /** Optional predicate identifying module-level immutable static data bindings (only read-only methods). */
+  readonly isStaticData?: (binding: Binding) => boolean;
 }
 
 /** Whether `id` names a host global: nothing in the program declares it. */
@@ -126,6 +129,14 @@ function methodCallIsPure(module: Module, call: Extract<Node, { type: 'CallExpre
     if (PURE_NAMESPACES.has(owner) || PURE_MEMBERS.get(owner)?.has(name) === true) return true;
   }
 
+  if (options.isStaticData !== undefined && is.Identifier(callee.object)) {
+    const binding = module.referenceOf(callee.object)?.binding;
+    const def = binding == null ? null : importedDefinition(binding) ?? binding;
+    if (def !== null && options.isStaticData(def)) {
+      return call.arguments.every((argument) => !is.Function(argument) || effectFree(module, argument, options));
+    }
+  }
+
   const fact = methodFact(name);
   if (fact === undefined || fact.kind === 'edit' || redefinedNames(module).has(name)) return false;
 
@@ -173,12 +184,24 @@ export function ownFunctionOf(module: Module, call: Extract<Node, { type: 'CallE
   return null;
 }
 
+const ownFunctionsStatic = new WeakMap<Function, WeakMap<Node, boolean>>();
+
 /** A call of a function declared in the program whose own body is effect-free. */
 function ownFunctionIsPure(module: Module, call: Extract<Node, { type: 'CallExpression' }>, options: EffectOptions): boolean {
   const own = ownFunctionOf(module, call);
   if (own === null) return false;
 
-  const verdicts = options.nameWrites === true ? ownFunctionsWritingNames : ownFunctions;
+  let verdicts: WeakMap<Node, boolean>;
+  if (options.isStaticData !== undefined) {
+    let table = ownFunctionsStatic.get(options.isStaticData);
+    if (table === undefined) {
+      table = new WeakMap();
+      ownFunctionsStatic.set(options.isStaticData, table);
+    }
+    verdicts = table;
+  } else {
+    verdicts = options.nameWrites === true ? ownFunctionsWritingNames : ownFunctions;
+  }
   const known = verdicts.get(own.fn);
   if (known !== undefined) return known;
 

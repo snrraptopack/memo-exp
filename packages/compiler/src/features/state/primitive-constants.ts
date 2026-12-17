@@ -48,11 +48,15 @@ function decidePrimitiveConstants(graph: SemanticGraph): (node: BindingNode) => 
       const named = graph.bindings.get(definition);
       return named !== undefined && holdsPrimitive(named);
     }
-    if (node.kind !== 'Constant' || node.initial === null) return false;
+    if ((node.kind !== 'Constant' && node.kind !== 'State') || node.initial === null) return false;
     const { initializer, pattern, builders } = node.initial;
     // Destructuring takes a part of another value; a builder edits it after its declaration.
     if (initializer === null || (pattern !== undefined && !is.Identifier(pattern)) || builders.length > 0) return false;
-    if (node.writes.some(({ site }) => site.path.length === 0)) return false;
+    // A primitive cannot be edited by passing it to a call (`writeText(email)`), only replaced
+    // by a direct assignment or update on the binding itself.
+    if (node.writes.some(({ site }) => (site.kind === 'assign' || site.kind === 'update') && site.path.length === 0)) {
+      return false;
+    }
     return givesPrimitive(initializer, node.binding.file);
   }
 
