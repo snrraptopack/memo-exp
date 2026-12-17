@@ -210,3 +210,30 @@ it('skips shared readers and mutation roots for private callee-only const functi
   expect(code).toContain('read: () => inspected');
   expect(code).toContain('read: () => exported');
 });
+
+it('skips shared readers for constant primitive arrays read only by pure methods or Array.from, while watching callbacks that take the array argument', () => {
+  const output = compileModules({
+    './App.tsx': `
+      const PROMPTS = ['One', 'Two', 'Three'];
+      const COLORS = ['#aaa', '#bbb'];
+      const LEAKED = ['x', 'y'];
+      export function App() {
+        let i = 0;
+        const first = PROMPTS.slice(0, 2).map((s, idx) => idx + s);
+        return <main>
+          <p>{first.join(',')}</p>
+          <div>{Array.from(COLORS, (c) => <span key={c}>{c}</span>)}</div>
+          <div>{Array.from(PROMPTS.entries(), ([idx, label]) => <span key={idx}>{label}</span>)}</div>
+          <p>{LEAKED.map((v, idx, arr) => { arr.push('z'); return v; }).join(',')}</p>
+          <button onClick={() => i++}>{i}</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_PROMPTS');
+  expect(code).not.toContain('read: () => PROMPTS');
+  expect(code).not.toContain('_read_COLORS');
+  expect(code).not.toContain('read: () => COLORS');
+  expect(code).toContain('read: () => LEAKED');
+});

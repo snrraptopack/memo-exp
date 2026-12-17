@@ -44,6 +44,8 @@ export interface BunPluginOptions extends CompileModulesOptions {
   readonly delivery?: string;
   /** The folder project paths are relative to. Default: the working directory. */
   readonly root?: string;
+  /** Files or folders excluded from reactive compilation (`['src/visual', 'src/ambience.ts']`). */
+  readonly plain?: readonly string[];
 }
 
 const DELIVERY = './.auwla/delivery.ts';

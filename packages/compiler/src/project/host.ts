@@ -44,7 +44,7 @@ export function fileSystemHost(root: string): ProjectHost {
       // warns about every server module's `node:fs` as if it were bound for the browser.
       if (runtimeBuiltin(specifier)) return false;
       const file = packages.resolve(specifier, join(root, importer));
-      if (file === undefined) return undefined;
+      if (file === false || file === undefined) return file;
       realRoot ??= realpathSync.native(root);
       return projectPath(realRoot, file);
     },

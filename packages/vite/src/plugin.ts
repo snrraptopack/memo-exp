@@ -132,10 +132,17 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   /** The warnings printed for the last build, so an edit prints only those it brought. */
   let printedWarnings = new Set<string>();
 
-  /** The server program's warnings (`CompiledModules.warnings`), as the compiler writes them. */
+  /** Compiler warnings from the client and server programs (`CompiledModules.warnings`). */
   function printWarnings(build: ApplicationBuild): void {
-    if (build.server === undefined || !build.server.ok) return;
-    const lines = new Set((build.server.warnings ?? []).map(formatWarning));
+    const warnings = [
+      ...(build.client.ok ? build.client.warnings ?? [] : []),
+      ...(build.server?.ok ? build.server.warnings ?? [] : []),
+    ];
+    if (warnings.length === 0) {
+      printedWarnings = new Set();
+      return;
+    }
+    const lines = new Set(warnings.map(formatWarning));
     for (const line of lines) {
       if (!printedWarnings.has(line)) config?.logger.warn(line);
     }
@@ -674,10 +681,15 @@ function sideOf(environment: string): Side {
 }
 
 /** The compiler options the Vite options carry; the compiler ignores the old compiler's others. */
-function compileOptions(options: AuwlaViteOptions): { runtimePath?: string; languages?: readonly SourceLanguage[] } {
+function compileOptions(options: AuwlaViteOptions): {
+  runtimePath?: string;
+  languages?: readonly SourceLanguage[];
+  plain?: readonly string[];
+} {
   return {
     ...(options.runtimePath === undefined ? {} : { runtimePath: options.runtimePath }),
     ...(options.languages === undefined ? {} : { languages: options.languages }),
+    ...(options.plain === undefined ? {} : { plain: options.plain }),
   };
 }
 

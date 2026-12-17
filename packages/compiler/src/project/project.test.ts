@@ -226,4 +226,31 @@ describe('fileSystemHost', () => {
     // Anything else is still left to the default rule or the bundler.
     expect(await host.resolve!('some-package', './src/App.tsx')).toBeUndefined();
   });
+
+  it('excludes files and folders listed in plain from reactive compilation', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'compiler-plain-'));
+    mkdirSync(join(root, 'src', 'visual'), { recursive: true });
+    writeFileSync(join(root, 'src', 'App.tsx'), `
+      import { start } from './visual/motion';
+      import { chime } from './ambience';
+      import { label } from './helper';
+      export function App() { return <button onClick={() => { start(); chime(); }}>{label()}</button>; }
+    `);
+    writeFileSync(join(root, 'src', 'visual', 'motion.ts'), `export function start() { let t = 0; return () => ++t; }`);
+    writeFileSync(join(root, 'src', 'ambience.ts'), `export function chime() { let step = 0; return () => ++step; }`);
+    writeFileSync(join(root, 'src', 'helper.ts'), `export function label() { return 'Go'; }`);
+
+    const build = await createProject({
+      entries: ['src/App.tsx'],
+      host: fileSystemHost(root),
+      plain: ['src/visual', 'src/ambience.ts'],
+    }).build();
+    rmSync(root, { recursive: true, force: true });
+
+    expect(build.ok).toBe(true);
+    if (!build.ok) return;
+    expect([...build.modules].sort()).toEqual(['./src/App.tsx', './src/helper.ts']);
+    expect(build.output['./src/visual/motion.ts']).toBeUndefined();
+    expect(build.output['./src/ambience.ts']).toBeUndefined();
+  });
 });

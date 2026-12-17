@@ -11,7 +11,7 @@ import { BindingFlags, Project, type Binding, type Export } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
-import { CompileError, compilerBug } from '../diagnostics';
+import { CompileError, compilerBug, type CompileWarning } from '../diagnostics';
 import type { ParsedModule } from '../parse';
 import type { SourceStylesheet } from '../parse/languages';
 import { composeOrigins, type TextOrigin } from '../parse/text-edits';
@@ -32,6 +32,7 @@ export { namespaceExport, namespaceModule } from './exports';
 
 export interface ResolvedModule {
   readonly stylesheet?: SourceStylesheet;
+  readonly warnings?: readonly CompileWarning[];
   readonly path: string;
   /** yuku's model: bindings, references, imports, exports, scopes, the AST. */
   readonly module: Module;
@@ -117,6 +118,7 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
     return {
       path: input.path, module, hasJsx: input.hasJsx, writes: findWrites(module), authored: input.authored, origin,
       ...(input.stylesheet === undefined ? {} : { stylesheet: input.stylesheet }),
+      ...(input.warnings === undefined ? {} : { warnings: input.warnings }),
     };
   });
 

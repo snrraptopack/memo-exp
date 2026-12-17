@@ -16,7 +16,8 @@
  * It reads no files and uses no runtime's APIs, so it runs wherever the compiler runs.
  */
 import type { SourceLanguage, TextOrigin } from '@auwla/compiler';
-import type { VerbatimMapping } from './model';
+import { warningAt, type CompileWarning } from '@auwla/compiler/analysis';
+import type { ChildView, ElementView, FragmentView, VerbatimMapping } from './model';
 import { normalizeForLanguage } from './normalize';
 
 type Tsx = ReturnType<SourceLanguage['toTsx']>;
@@ -51,12 +52,63 @@ export const auwlaSource: SourceLanguage = {
 function toTsx(text: string, path: string): Tsx {
   // A syntax error throws a `JsxPlusError`, which is a located `CompileError`.
   const normalized = normalizeForLanguage(text, path);
+  const warnings = objectLiteralChildWarnings(normalized.roots, text, path);
   return {
     code: normalized.code,
     origin: copiedSpanOrigin(normalized.mappings),
     ...(normalized.styleRecipe !== undefined ? { stylesheet: normalized.styleRecipe }
       : normalized.stylesheet === undefined ? {} : { stylesheet: normalized.stylesheet }),
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
+}
+
+/** Matches a shorthand object literal like `{count}` written by React/JSX habit inside markup. */
+const SHORTHAND_OBJECT_CHILD = /^\{\s*([A-Za-z_$][\w$]*)\s*\}$/;
+
+/**
+ * Warn when a lowercase HTML/SVG element directly contains `{name}` in `.auwla` markup: unlike JSX,
+ * `{name}` is an ordinary JavaScript object literal `{ name: name }` and renders `[object Object]`.
+ * Uppercase components are skipped because a component may intentionally accept an object child.
+ */
+function objectLiteralChildWarnings(
+  roots: readonly (ElementView | FragmentView)[],
+  source: string,
+  path: string,
+): CompileWarning[] {
+  const warnings: CompileWarning[] = [];
+
+  const visitChildren = (children: readonly ChildView[], intrinsicTag: string | null): void => {
+    for (const child of children) {
+      if (child.kind === 'element') {
+        const nextTag = /^[a-z]/.test(child.name) ? child.name : null;
+        visitChildren(child.children, nextTag);
+      } else if (child.kind === 'fragment') {
+        visitChildren(child.children, intrinsicTag);
+      } else if (child.kind === 'if') {
+        visitChildren(child.consequent.children, intrinsicTag);
+        if (child.alternate !== null) {
+          if (child.alternate.kind === 'if') visitChildren([child.alternate], intrinsicTag);
+          else visitChildren(child.alternate.children, intrinsicTag);
+        }
+      } else if (child.kind === 'for') {
+        visitChildren(child.body.children, intrinsicTag);
+      } else if (child.kind === 'expression' && intrinsicTag !== null) {
+        const match = SHORTHAND_OBJECT_CHILD.exec(child.source.trim());
+        if (match === null) continue;
+        const name = match[1]!;
+        warnings.push(warningAt({
+          what: `\`{${name}}\` inside \`<${intrinsicTag}>\` is an object literal, not a variable`,
+          why: `In \`.auwla\` markup, expressions don't use braces, so \`{${name}}\` creates \`{ ${name}: ${name} }\` and renders \`[object Object]\`.`,
+          fix: `Remove the braces and write \`<${intrinsicTag}>${name}</${intrinsicTag}>\`.`,
+          example: { before: `<${intrinsicTag}>{${name}}</${intrinsicTag}>`, after: `<${intrinsicTag}>${name}</${intrinsicTag}>` },
+          code: 'JPX2001',
+        }, path, source, child.range[0]));
+      }
+    }
+  };
+
+  visitChildren(roots, null);
+  return warnings;
 }
 
 /**
