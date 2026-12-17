@@ -83,14 +83,16 @@ export {
 export { createBuildScope, captureBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
   mutationTarget, ownedTarget, mergeFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, globalData, watchShown, noteShownChange, editArray,
-  watchMutationRoots, checkMutationRoots,
-  mutatedSince, mutationTime,
+  watchMutationRoots, checkMutationRoots, watchSharedRoots,
+  mutatedSince, mutationTime, reuseRow,
 } from './mutation';
+export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
 export { headValue, serverPageHead, type ServerHeadTag } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { beginLeaf, createComputation, createSiteComputation, endLeaf, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { beginLeaf, endLeaf } from './leaf-computation';
 export { createSharedWrites } from './shared-writes';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';

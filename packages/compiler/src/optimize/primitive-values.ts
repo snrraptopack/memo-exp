@@ -119,16 +119,54 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
   return primitives;
 }
 
+/**
+ * Whether every read of `node` only tests its identity, truthiness, or `typeof`
+ * (`===`, `!==`, `!x`, `typeof x`, or a branch test). In-place mutations to an object
+ * held by `node` can never change any of these operations, so `node` never needs to
+ * be watched as a mutation root (reassignments still bump its version).
+ */
+function identityOnlyReads(node: BindingNode): boolean {
+  if (node.kind !== 'Constant' && node.kind !== 'State' && node.kind !== 'Derived') return false;
+  const module = node.binding.file;
+  for (const reference of node.binding.references) {
+    if (reference.inTypePosition || reference.isWrite) continue;
+    let current: Node = reference.node;
+    let parent = module.parentOf(current);
+    while (is.ParenthesizedExpression(parent)) {
+      current = parent;
+      parent = module.parentOf(current);
+    }
+    if (is.BinaryExpression(parent) && (parent.operator === '===' || parent.operator === '!==')) continue;
+    if (is.UnaryExpression(parent) && (parent.operator === '!' || parent.operator === 'typeof')) continue;
+    if ((is.IfStatement(parent) || is.ConditionalExpression(parent)) && parent.test === current) continue;
+    return false;
+  }
+  return true;
+}
+
 export const primitiveValues: Optimization = {
   name: 'primitive-values',
   match(general, graph) {
     const primitives = primitiveBindings(general, graph);
-
-    if (primitives.size === 0) {
-      return null;
+    const module = general.module.module;
+    const dynamicScope = general.sourceFlow !== undefined
+      || findAll(module.program, 'WithStatement').length > 0
+      || findAll(module.program, 'CallExpression').some((call) => {
+        const callee = unwrap(call.callee);
+        return is.Identifier(callee) && callee.name === 'eval';
+      });
+    const identityOnly = new Set<Binding>();
+    if (!dynamicScope) {
+      for (const component of general.components.values()) {
+        for (const root of component.mutationRoots) {
+          if (!primitives.has(root.binding) && identityOnlyReads(root)) identityOnly.add(root.binding);
+        }
+      }
     }
 
-    const module = general.module.module;
+    if (primitives.size === 0 && identityOnly.size === 0) {
+      return null;
+    }
     const proven = (identifier: Extract<Site['expression'], { type: 'Identifier' }>): boolean => {
       const binding = module.referenceOf(identifier)?.binding;
       return binding != null && primitives.has(binding);
@@ -315,7 +353,7 @@ export const primitiveValues: Optimization = {
       // Setup runs once, before the sites exist; only memos run again before them.
       const quietMemos = memosRunNoCode(component);
       const sites = specialize(component.sites, quietMemos);
-      const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding));
+      const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding) && !identityOnly.has(node.binding));
       const primitive = new Set(component.state.filter((node) => primitives.has(node.binding)));
       const quietScope = component.takeovers.length === 0
         && mutationRoots.length === 0

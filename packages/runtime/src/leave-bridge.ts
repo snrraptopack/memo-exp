@@ -14,6 +14,8 @@ export interface LeaveRuntime {
 }
 
 let active: LeaveRuntime | null = null;
+/** Flat `[anchor, remove, ...]` pairs deferred during the outermost connected bulk removal without `leave`. */
+let deferredRemovals: (Node | (() => void))[] | null = null;
 
 export function installLeaveRuntime(runtime: LeaveRuntime): void {
   active = runtime;
@@ -41,16 +43,36 @@ export function disposeBeforeRemoving(nodes: readonly Node[], dispose: (() => vo
     active.disposeBeforeRemoving(nodes, dispose, remove);
     return;
   }
+  // When detaching a connected subtree without `leave`, defer nested DOM removals until the
+  // outermost parent removal runs, then skip any nested anchor already disconnected from the document.
+  const ownFrame = deferredRemovals === null && nodes.length > 0 && nodes[0]!.isConnected;
+  if (ownFrame) deferredRemovals = [];
   try {
     dispose?.();
   } finally {
-    remove?.();
+    if (ownFrame) {
+      const waiting = deferredRemovals!;
+      deferredRemovals = null;
+      try {
+        remove?.();
+      } finally {
+        for (let i = 0; i < waiting.length; i += 2) {
+          if ((waiting[i] as Node).isConnected) (waiting[i + 1] as () => void)();
+        }
+      }
+    } else {
+      remove?.();
+    }
   }
 }
 
 export function removeUnlessEnclosed(anchor: Node, remove: () => void): void {
   if (active !== null) {
     active.removeUnlessEnclosed(anchor, remove);
+    return;
+  }
+  if (deferredRemovals !== null) {
+    deferredRemovals.push(anchor, remove);
     return;
   }
   remove();
@@ -65,7 +87,8 @@ export function leaveInUse(): boolean {
 }
 
 export function removedWithEnclosing(node: Node): boolean {
-  return active !== null && active.removedWithEnclosing(node);
+  if (active !== null) return active.removedWithEnclosing(node);
+  return deferredRemovals !== null && node.isConnected;
 }
 
 export function staysToLeave(node: Node): boolean {

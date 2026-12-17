@@ -36,6 +36,7 @@ export function emitRowList(
   context: SitesContext,
   hole: ViewHole | null = null,
   ownerRef?: string,
+  staticNamespace: 'inherit' | 'html' | 'svg' | null = null,
 ): {
   readonly list: string;
   readonly declarations: readonly Statement[];
@@ -69,15 +70,28 @@ export function emitRowList(
   const recompute = () => plan.declarations.map(({ name, init }) => statement('$$name = $$init;', {
     name, init: copy(init, replacements),
   }));
-  const namespace = names.fresh('_rowNamespace');
   const inherited = context.namespace ?? expression('void 0');
-  const declarations: Statement[] = [hole === null
-    ? statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
-      namespace, runtime, anchor, inherited,
-    })
-    : statement('const $$namespace = $$view.n($$k, $$inherited);', {
-      namespace, view: hole.view, k: numberLiteral(hole.k), inherited,
-    })];
+  const declarations: Statement[] = [];
+  let namespace: string | Expression;
+  let sameAsOwner = false;
+  if (hole !== null) {
+    const nsName = names.fresh('_rowNamespace');
+    namespace = nsName;
+    declarations.push(statement('const $$namespace = $$view.n($$k, $$inherited);', {
+      namespace: nsName, view: hole.view, k: numberLiteral(hole.k), inherited,
+    }));
+  } else if (staticNamespace === 'inherit') {
+    namespace = inherited;
+    sameAsOwner = true;
+  } else if (staticNamespace === 'html' || staticNamespace === 'svg') {
+    namespace = stringLiteral(staticNamespace);
+  } else {
+    const nsName = names.fresh('_rowNamespace');
+    namespace = nsName;
+    declarations.push(statement('const $$namespace = $$runtime.renderNamespace($$anchor.parentNode, $$inherited);', {
+      namespace: nsName, runtime, anchor, inherited,
+    }));
+  }
   if (plan.moved?.edited === true) declarations.push(statement('let $$seen = 0;', { seen: seenEdits(plan.call, names) }));
 
   let create: Expression;
@@ -91,8 +105,12 @@ export function emitRowList(
     // shares one owner for its value slots, as component rows do.
     let owner: string | undefined;
     if (sites.some((site) => site.kind === 'text' && !site.primitive)) {
-      owner = names.fresh('_rowOwner');
-      declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
+      if (sameAsOwner && ownerRef !== undefined) {
+        owner = ownerRef;
+      } else {
+        owner = names.fresh('_rowOwner');
+        declarations.push(statement('const $$owner = $$value;', { owner, value: renderOwner({ ...context, namespace }) }));
+      }
     }
     const rowEmitted = emitRow(value.template, sites, { ...rowContext, namespace, owner }, (emitted, root) => {
       const next = params.map((param) => names.fresh(`_${param}`));
@@ -121,17 +139,22 @@ export function emitRowList(
     if (rows === undefined) throw new Error('auwla: a component row list needs the module\'s row components');
     const rowPlan = plan.row;
     const factory = rows.factory(rowPlan, untracked);
-    const owner = names.fresh('_rowOwner');
-    const value = renderOwner({ ...context, namespace });
-    if (factory.invalidates && value.type === 'ObjectExpression') {
-      needsWatch = true;
-      // A row's handler edit of its props re-renders the list (`RowComponents`).
-      value.properties.push(b.Property({
-        key: b.Identifier({ name: 'invalidate' }), value: expression('() => $$list.invalidate()', { list }),
-        kind: 'init', method: false, shorthand: false, computed: false,
-      }) as (typeof value.properties)[number]);
+    let owner: string;
+    if (sameAsOwner && ownerRef !== undefined && !factory.invalidates) {
+      owner = ownerRef;
+    } else {
+      owner = names.fresh('_rowOwner');
+      const value = renderOwner({ ...context, namespace });
+      if (factory.invalidates && value.type === 'ObjectExpression') {
+        needsWatch = true;
+        // A row's handler edit of its props re-renders the list (`RowComponents`).
+        value.properties.push(b.Property({
+          key: b.Identifier({ name: 'invalidate' }), value: expression('() => $$list.invalidate()', { list }),
+          kind: 'init', method: false, shorthand: false, computed: false,
+        }) as (typeof value.properties)[number]);
+      }
+      declarations.push(statement('const $$owner = $$value;', { owner, value }));
     }
-    declarations.push(statement('const $$owner = $$value;', { owner, value }));
     if (factory.positional) {
       const propValues = () => rowPlan.props.map(({ value }) => copy(value, replacements));
       const singleProp = rowPlan.props.length === 1 ? rowPlan.props[0]!.value : null;
@@ -726,7 +749,7 @@ function emitRow(
   const slots = emitNodes(shape, sites, {
     names, runtime, document: context.document, namespace: context.namespace,
   });
-  const emitted = emitSites({ sites, siteInputs: new Map(), dynamicSites: new Set() },
+  const emitted = emitSites({ template: shape, sites, siteInputs: new Map(), dynamicSites: new Set() },
     { ...context, ref: slots.ref, hole: slots.hole, rows: true, once: undefined });
   const body = [
     ...slots.statements,

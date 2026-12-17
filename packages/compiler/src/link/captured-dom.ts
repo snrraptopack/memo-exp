@@ -89,8 +89,8 @@ export function emitCapturedValues(
       declarations.push(...statements(`
         Object.defineProperty($$value, 'name', { value: 'default', configurable: true });
         $$initialized = true;
-        $$batch.watch([{ read: () => $$value, notify: $$notify }]);
-      `, { value, initialized, batch, notify }));
+        $$runtime.watchSharedRoots($$batch, [{ read: () => $$value, notify: $$notify }]);
+      `, { value, initialized, runtime, batch, notify }));
     }
     setup = { value, holder, batch, notify, initialized, inferName, hoisted };
     privateExports.add(capture.reader);
@@ -127,7 +127,7 @@ export function emitCapturedValues(
     return [
       ...initialize,
       statement('$$initialized = true;', { initialized }),
-      statement('$$batch.watch([{ read: () => $$value, notify: $$notify }]);', { batch, value, notify }),
+      statement('$$runtime.watchSharedRoots($$batch, [{ read: () => $$value, notify: $$notify }]);', { runtime, batch, value, notify }),
       exported,
     ];
   });

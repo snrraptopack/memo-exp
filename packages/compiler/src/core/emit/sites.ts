@@ -33,7 +33,35 @@ export interface SitesEmit {
   readonly update: readonly Statement[];
   readonly dispose: readonly Statement[];
 }
-export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites' | 'convertingSites'>;
+export type SitesPlan = Pick<ComponentPlan, 'sites' | 'siteInputs' | 'dynamicSites' | 'convertingSites'> & {
+  readonly template?: Template;
+};
+
+/**
+ * Static namespace of `nodeIndex` inside `template`, or `null` when it is a root whose
+ * parent is outside this template (so runtime `renderNamespace` must inspect `parentNode`).
+ */
+function templateSiteNamespace(template: Template | undefined, nodeIndex: number): 'inherit' | 'html' | 'svg' | null {
+  if (template === undefined || template.roots.includes(nodeIndex)) return null;
+  let current = nodeIndex;
+  while (true) {
+    let parent = -1;
+    for (let i = current + 1; i < template.nodes.length; i++) {
+      const candidate = template.nodes[i]!;
+      if (candidate.kind === 'element' && candidate.children.includes(current)) {
+        parent = i;
+        break;
+      }
+    }
+    if (parent === -1) return 'inherit';
+    const element = template.nodes[parent]!;
+    if (element.kind === 'element') {
+      if (element.tag === 'foreignObject') return 'html';
+      if (element.tag === 'svg') return 'svg';
+    }
+    current = parent;
+  }
+}
 
 export interface SitesContext {
   names: Names;
@@ -357,7 +385,7 @@ export function emitSites(
     const value = names.fresh('_value');
     // The row list exists before the site's `map` call passes it to the runtime.
     const rowList = site.kind === 'text' && site.listStrategy === 'rows' && site.rows !== undefined
-      ? emitRowList(site.rows, node, context, hole, slotOwner())
+      ? emitRowList(site.rows, node, context, hole, slotOwner(), templateSiteNamespace(plan.template, site.node))
       : null;
     if (rowList !== null) {
       mount.push(...rowList.declarations);
@@ -446,8 +474,10 @@ export function emitSites(
     const used = site.kind !== 'key' && lastSiteByKey.get(siteKey(site)) === site;
     // Evaluating a row's function literal again would create the same function
     // over the same row bindings; only its identity, which no authored code
-    // sees, would differ.
-    const rowLiteral = context.rows === true && site.kind === 'event' && isFunctionLiteral(site.expression);
+    // sees, would differ. Local listeners in a leaf component are also constant
+    // functions closing over live row bindings, so they can share one listener.
+    const rowLiteral = context.rows === true && site.kind === 'event'
+      && (isFunctionLiteral(site.expression) || context.localListeners?.has(site.expression) === true);
     const inputs = new Set<string>();
     const bindings = context.values === undefined ? plan.siteInputs.get(site.expression) ?? [] : [];
     for (const binding of bindings) {

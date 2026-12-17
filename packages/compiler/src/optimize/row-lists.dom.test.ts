@@ -1018,7 +1018,7 @@ it('forwards single-prop destructured leaf rows directly without wrapper closure
         <button id="swap" onClick={() => { cells = ['x', 'y']; }}>swap</button></main>;
     }`;
   const compiled = compile(source, true);
-  expect(compiled).toMatch(/\(cell\) => _Cell_row\(_rowOwner\d*, cell\)/);
+  expect(compiled).toMatch(/\(cell\) => _Cell_row\(_(?:row|slot)Owner\d*, cell\)/);
   expect(compiled).not.toContain('invalidate');
   expect(compiled.slice(compiled.indexOf('function _Cell_row'), compiled.indexOf('const _template'))).not.toContain('_slotOwner');
 
@@ -1394,8 +1394,8 @@ it.each([true, false])('skips unchanged rows in pure non-closed row lists while 
     }`;
   if (optimize) {
     const compiled = compile(source, true);
-    expect(compiled).toContain('.map(items, 1)');
-    expect(compiled).toContain('.map(item.cells, 1)');
+    expect(compiled).toContain('.map(items, _MD.reuseRow)');
+    expect(compiled).toContain('.map(item.cells, _MD.reuseRow)');
     expect(compiled).not.toContain('.watch()');
   }
   const { host, click } = await mount(source, optimize);

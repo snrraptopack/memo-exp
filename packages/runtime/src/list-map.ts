@@ -21,7 +21,7 @@
  */
 import { createComputation } from './computation';
 import { mutationTime, rowNeedsEvaluation } from './mutation';
-import { readListLength } from './list-values';
+import { iteratedItems, readListLength } from './list-values';
 import { RenderValue } from './render-capture';
 
 interface Row {
@@ -62,19 +62,6 @@ export interface RowCache {
 /** `receiver.map(callback)`, through the cache when the receiver is an array. */
 export function mapRows(receiver: any, cache: RowCache, callback: Function): unknown {
   return Array.isArray(receiver) ? cache.map(receiver, callback) : receiver.map(callback);
-}
-
-const arrayValues = Array.prototype[Symbol.iterator];
-
-/**
- * The items `Array.from(items)` would iterate. An array that iterates with the
- * intrinsic iterator gives its own elements in order, holes as `undefined`, so
- * it is read directly (`dense`). Anything else is collected the way `Array.from`
- * collects it: through its iterator, or as an array-like.
- */
-export function iteratedItems(items: unknown): readonly unknown[] {
-  if (Array.isArray(items) && items[Symbol.iterator] === arrayValues) return items;
-  return Array.from(items as Iterable<unknown> | ArrayLike<unknown>);
 }
 
 /**

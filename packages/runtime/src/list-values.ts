@@ -17,6 +17,19 @@ export interface ListValues<Row extends ValueRow> {
   readonly values: unknown[];
 }
 
+const arrayValues = Array.prototype[Symbol.iterator];
+
+/**
+ * The items `Array.from(items)` would iterate. An array that iterates with the
+ * intrinsic iterator gives its own elements in order, holes as `undefined`, so
+ * it is read directly (`dense`). Anything else is collected the way `Array.from`
+ * collects it: through its iterator, or as an array-like.
+ */
+export function iteratedItems(items: unknown): readonly unknown[] {
+  if (Array.isArray(items) && items[Symbol.iterator] === arrayValues) return items;
+  return Array.from(items as Iterable<unknown> | ArrayLike<unknown>);
+}
+
 /** Native LengthOfArrayLike, including non-integer lengths supplied by proxies. */
 export function readListLength(items: readonly unknown[]): number {
   // Unary + retains ToNumber errors for Symbols/BigInts. Arithmetic implements

@@ -600,3 +600,55 @@ it('clears a full list with one replaceChildren when parent boundaries hold, and
   expect(reenter.root.textContent).toBe('z');
   reenter.output.dispose();
 });
+
+it('defers nested list removals during connected bulk clear and still cleans up moved-out subtrees', () => {
+  const host = document.createElement('div');
+  const rescued = document.createElement('div');
+  document.body.append(host, rescued);
+  try {
+    const outerAnchor = document.createTextNode('');
+    host.appendChild(outerAnchor);
+    const owner = { id: 'defer', entity: undefined, batch: null };
+    const outer = createIndexedValueSlot(outerAnchor, owner);
+    const leaf = item([]);
+    let innerReplaceCalls = 0;
+    const makeContainer = (moveOut: boolean): RenderProgram => ({
+      mount([label]) {
+        const ul = document.createElement('ul');
+        const innerAnchor = document.createTextNode('');
+        ul.appendChild(innerAnchor);
+        const origReplace = ul.replaceChildren.bind(ul);
+        ul.replaceChildren = (...nodes) => { innerReplaceCalls++; return origReplace(...nodes); };
+        const inner = createIndexedValueSlot(innerAnchor, owner);
+        inner.write([createRenderValue(leaf, [`${label}-1`], '1', true), createRenderValue(leaf, [`${label}-2`], '2', true)]);
+        return {
+          nodes: [ul],
+          update() {},
+          dispose() {
+            if (moveOut) rescued.appendChild(ul);
+            inner.dispose();
+          },
+        };
+      },
+    });
+    const stayIn = makeContainer(false);
+    const moveOut = makeContainer(true);
+    outer.write([
+      createRenderValue(stayIn, ['a'], 'a', true),
+      createRenderValue(moveOut, ['b'], 'b', true),
+    ]);
+    expect(host.querySelectorAll('li').length).toBe(4);
+
+    outer.write([]);
+    // Only the subtree moved into `rescued` remains connected after the outer clear, so only its
+    // inner `replaceChildren` runs; the disconnected subtree skips its inner DOM clear.
+    expect(innerReplaceCalls).toBe(1);
+    expect(host.querySelectorAll('ul').length).toBe(0);
+    expect(rescued.querySelectorAll('ul').length).toBe(1);
+    expect(rescued.querySelectorAll('li').length).toBe(0);
+    outer.dispose();
+  } finally {
+    host.remove();
+    rescued.remove();
+  }
+});

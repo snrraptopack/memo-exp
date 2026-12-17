@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import {
   captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
-  ownedTarget, registerSharedMutationRoots, watchShown,
+  ownedTarget, registerSharedMutationRoots, watchSharedRoots, watchShown,
 } from '../src/mutation';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
@@ -229,7 +229,7 @@ it('skips walking a shared root its own edit notified, and finds it from an alia
   const writes = createSharedWrites([{}], []);
   let notified = 0;
   const notify = () => { notified++; };
-  writes.watch([{ read: () => data, notify }]);
+  watchSharedRoots(writes, [{ read: () => data, notify }]);
   // `data[0].label = …`: the compiled edit passes `data`'s own notifier.
   mutationTarget(item, 'label', notify).value = 'b';
   expect([walks, notified]).toEqual([0, 1]);
@@ -282,7 +282,7 @@ it('checks shared binding identities without reflecting over their unchanged dat
   });
   const key = {};
   const writes = createSharedWrites([key], []);
-  writes.watch([{ read: () => value, notify() {} }]);
+  watchSharedRoots(writes, [{ read: () => value, notify() {} }]);
   store(value, 'count', 1);
   expect(walks).toBeGreaterThan(0);
   walks = 0;

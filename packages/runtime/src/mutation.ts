@@ -291,6 +291,15 @@ export function checkSharedMutationRoots(bindings: readonly Root[]): void {
   }
 }
 
+/** Attach mutable shared roots to a `createSharedWrites` owner without coupling `shared-writes.ts` to `mutation.ts`. */
+export function watchSharedRoots(
+  owner: { attachWatched(roots: readonly Root[], checker: (watched: readonly Root[]) => void): readonly Root[] },
+  roots: readonly Root[],
+): void {
+  const watched = owner.attachWatched(roots, checkSharedMutationRoots);
+  registerSharedMutationRoots(owner, watched);
+}
+
 /** Whether a root's set can be extended to its new value instead of walked from scratch. */
 function extendable(reach: Reach | undefined): reach is Reach {
   return reach !== undefined && !reach.untracked && reach.extensions < EXTENSIONS_BEFORE_REBUILD;
@@ -441,6 +450,12 @@ export function mutatedSince(value: unknown, time: number): boolean {
 export function rowNeedsEvaluation(value: unknown, time: number): boolean {
   return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
 }
+
+/** Passed to `rowList.map`/`from` for pure non-closed row reuse so `row-list.ts` never statically imports `mutation.ts`. */
+export const reuseRow = Object.freeze({
+  time: mutationTime,
+  needs: rowNeedsEvaluation,
+});
 
 function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   try {

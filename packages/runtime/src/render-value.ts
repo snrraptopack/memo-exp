@@ -4,7 +4,7 @@ import type { ServerView, ViewTemplate } from './view';
 import type { CondBranchFactory } from './cond';
 import { joinText, setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
-import type { RowOperations } from './list-values';
+import { readListLength, type RowOperations } from './list-values';
 import { placeRows } from './list-order';
 import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
 import { takeVerified } from './list-map';
@@ -12,7 +12,7 @@ import { RenderValue, type CapturedRender } from './render-capture';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import type { MountedPage } from './content-region';
 import { isRenderablePage, mountPage } from './page-bridge';
-import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeOwnedNode, removeUnlessEnclosed } from './leave-bridge';
+import { disposeBeforeRemoving, leaveInUse, nextStaying, removeNode, removeOwnedNode, removeUnlessEnclosed, staysToLeave } from './leave-bridge';
 import { createComputation } from './computation';
 
 export interface RenderOwner {
@@ -228,7 +228,6 @@ function expandFused(text: Text, count: number, owner: RenderOwner): readonly Va
 }
 
 const noSlots: readonly ValueSlot[] = Object.freeze([]);
-const noRoots: readonly Node[] = Object.freeze([]);
 
 /** Dispose an expanded site; it writes nothing from now on. */
 export function disposeFused(fused: readonly ValueSlot[] | null): readonly ValueSlot[] {
@@ -305,7 +304,7 @@ function removeBounded(entry: RenderEntry, end: Text): void {
     return;
   }
   const node = entry.nodes[0]!;
-  if (!leaveInUse()) {
+  if (!leaveInUse() && !node.isConnected) {
     try {
       entry.dispose();
     } finally {
@@ -470,10 +469,13 @@ export function childSlot(
   // The site's number is taken at its first write, which every render makes at mount, so the
   // slot an object makes later still numbers its content where the browser does (`adoption.ts`).
   if (slot !== null) return slot;
-  let scope = siteScopes.get(text);
+  let scope = anySiteScope ? siteScopes.get(text) : undefined;
   if (scope === undefined) {
     scope = reserveCreationScope();
-    if (scope !== undefined) siteScopes.set(text, scope);
+    if (scope !== undefined) {
+      anySiteScope = true;
+      siteScopes.set(text, scope);
+    }
   }
   if (value === null || typeof value !== 'object') {
     setTextData(text, value);
@@ -481,6 +483,7 @@ export function childSlot(
   }
   return createSlot(text, owner, indexed, scope);
 }
+let anySiteScope = false;
 const siteScopes = new WeakMap<Text, CreationScope>();
 
 function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = reserveCreationScope()): ValueSlot {
@@ -534,7 +537,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     };
     // Only the transition runtime needs a snapshot before disposal. Cleanup
     // can change the contents, so the removal itself always uses live bounds.
-    const roots = leaveInUse() ? range() : noRoots;
+    const roots = leaveInUse() ? range() : [text];
     // Nested regions may replace their roots. Remove the live range between anchors rather than
     // relying on the nodes returned by the original mount. Inside a node an enclosing region
     // removes whole, the range leaves with it, unless a cleanup or that region's removal moves it
@@ -604,8 +607,126 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
     }
   }
 
+  function mountRows(target: Row[], values: readonly unknown[], writing: number): void {
+    // Mount in source order after all keys and removals. A contiguous run
+    // of empty rows shares one insertion point. An interrupted mount can
+    // leave such rows anywhere, including among otherwise retained rows.
+    let boundary = -1;
+    let before: Node = text;
+    let destination: RenderOwner | undefined;
+    for (let i = 0; i < target.length && writing === revision; i++) {
+      const row = target[i]!;
+      const value = values[i];
+      if (row.slot !== null) {
+        row.slot.write(value);
+        continue;
+      }
+      const captured = capturedOf(value);
+      if (row.entry !== null) {
+        if (value === row.value && takeVerified(value as object, captured)) continue;
+        const old = capturedOf(row.value)!;
+        if (old.program === captured?.program && Object.is(old.key, captured.key)) {
+          row.entry.update(captured.values);
+          if (writing !== revision) return;
+          row.value = value;
+          continue;
+        }
+        removeRow(row, text);
+        if (writing !== revision) return;
+      }
+      if (boundary <= i) {
+        boundary = i + 1;
+        while (boundary < target.length && rowStart(target[boundary]!) === null) boundary++;
+        before = boundary < target.length ? rowStart(target[boundary]!)! : text;
+      }
+      const parent = text.parentNode!;
+      if (!captured?.bounded) {
+        const anchor = text.ownerDocument.createTextNode('');
+        parent.insertBefore(anchor, before);
+        row.text = anchor;
+        row.slot = createSlot(anchor, owner, indexed);
+        row.slot.write(value);
+        continue;
+      }
+      if (destination === undefined) {
+        const namespace = renderNamespace(parent, owner.namespace);
+        destination = namespace === owner.namespace ? owner : { ...owner, namespace };
+      }
+      const mounted = captured.program.mount(captured.values, destination);
+      if (writing !== revision) {
+        mounted.dispose();
+        return;
+      }
+      row.entry = mounted;
+      row.value = value;
+      for (const node of mounted.nodes) parent.insertBefore(node, before);
+    }
+  }
+
   function writeList(items: readonly unknown[]): void {
     const writing = revision;
+    if (rows === null && indexed && scope === undefined) {
+      clear();
+      open('aw:list');
+      rows = [];
+      const length = readListLength(items);
+      if (writing !== revision || length === 0) return;
+      const freshRows: Row[] = [];
+      const freshValues: unknown[] = [];
+      let allBounded = true;
+      for (let i = 0; i < length; i++) {
+        if (!(i in items)) {
+          if (writing !== revision) return;
+          continue;
+        }
+        if (writing !== revision) return;
+        const item = items[i];
+        if (writing !== revision) return;
+        const captured = capturedOf(item);
+        const identity = identityOf(captured?.key, i);
+        if (writing !== revision) return;
+        if (captured?.bounded) {
+          freshRows.push({ identity, slot: null, text: null, entry: null, value: undefined });
+        } else {
+          allBounded = false;
+          const anchor = text.ownerDocument.createTextNode('');
+          freshRows.push({ identity, slot: createSlot(anchor, owner, indexed), text: anchor, entry: null, value: undefined });
+        }
+        freshValues.push(item);
+      }
+      if (freshRows.length === 0) return;
+      if (!allBounded) {
+        const parent = text.parentNode!;
+        for (let i = 0; i < freshRows.length; i++) {
+          const anchor = freshRows[i]!.text;
+          if (anchor !== null) parent.insertBefore(anchor, text);
+        }
+      }
+      rows = freshRows;
+      if (allBounded) {
+        const firstParent = text.parentNode!;
+        const namespace = renderNamespace(firstParent, owner.namespace);
+        const destination = namespace === owner.namespace ? owner : { ...owner, namespace };
+        for (let i = 0; i < freshRows.length && writing === revision; i++) {
+          const row = freshRows[i]!;
+          const value = freshValues[i];
+          const captured = capturedOf(value)!;
+          const mounted = captured.program.mount(captured.values, destination);
+          if (writing !== revision) {
+            mounted.dispose();
+            return;
+          }
+          row.entry = mounted;
+          row.value = value;
+          const parent = text.parentNode!;
+          const nodes = mounted.nodes;
+          for (let n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n]!, text);
+        }
+        return;
+      }
+      mountRows(freshRows, freshValues, writing);
+      return;
+    }
     if (rows === null) {
       clear();
       open('aw:list');
@@ -632,8 +753,11 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
       },
       removeAll(removed, superseded) {
         const opening = openingAnchor;
-        const parent = !leaveInUse() && opening !== null ? text.parentElement : null;
-        if (opening === null || parent === null || parent.firstChild !== opening || parent.lastChild !== text) {
+        const parent = opening !== null ? text.parentElement : null;
+        const leavingActive = leaveInUse();
+        const canBulk = opening !== null && parent !== null && parent.firstChild === opening && parent.lastChild === text
+          && (!leavingActive || !removed.some((row) => row.slot !== null || (row.entry !== null && row.entry.nodes.some(staysToLeave))));
+        if (!canBulk) {
           for (const row of removed) {
             if (superseded?.()) break;
             removeRow(row, text);
@@ -643,7 +767,8 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
         const detached: (Node | null)[] = new Array(removed.length);
         let disposedCount = 0;
         let expectedNodes = 0;
-        try {
+        const allBounded = removed.every((row) => row.slot === null);
+        const dispose = () => {
           for (let i = 0; i < removed.length; i++) {
             if (superseded?.()) break;
             const row = removed[i]!;
@@ -667,15 +792,16 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
               detached[i] = null;
             }
           }
-        } finally {
+        };
+        const remove = () => {
           if (
             disposedCount === removed.length
             && !superseded?.()
-            && !leaveInUse()
             && text.parentElement === parent
             && parent.firstChild === opening
             && parent.lastChild === text
             && parent.childNodes.length === expectedNodes + 2
+            && (!leaveInUse() || !detached.some((node) => node !== null && staysToLeave(node)))
           ) {
             parent.replaceChildren(opening, text);
           } else {
@@ -688,6 +814,16 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
                 removeOwnedNode(text, node);
               }
             }
+          }
+        };
+        if (allBounded) {
+          const roots = leavingActive ? removed.flatMap((row) => row.entry?.nodes ?? []) : [text];
+          disposeBeforeRemoving(roots, dispose, () => removeUnlessEnclosed(text, remove));
+        } else {
+          try {
+            dispose();
+          } finally {
+            remove();
           }
         }
       },
@@ -704,59 +840,7 @@ function createSlot(text: Text, owner: RenderOwner, indexed: boolean, scope = re
 
     if (writing !== revision) return;
     rows = next.rows;
-    // Mount in source order after all keys and removals. A contiguous run
-    // of empty rows shares one insertion point. An interrupted mount can
-    // leave such rows anywhere, including among otherwise retained rows.
-    let boundary = -1;
-    let before: Node = text;
-    let destination: RenderOwner | undefined;
-    for (let i = 0; i < rows.length && writing === revision; i++) {
-      const row = rows[i]!;
-      const value = next.values[i];
-      if (row.slot !== null) {
-        row.slot.write(value);
-        continue;
-      }
-      const captured = capturedOf(value);
-      if (row.entry !== null) {
-        if (value === row.value && takeVerified(value as object, captured)) continue;
-        const old = capturedOf(row.value)!;
-        if (old.program === captured?.program && Object.is(old.key, captured.key)) {
-          row.entry.update(captured.values);
-          if (writing !== revision) return;
-          row.value = value;
-          continue;
-        }
-        removeRow(row, text);
-        if (writing !== revision) return;
-      }
-      if (boundary <= i) {
-        boundary = i + 1;
-        while (boundary < rows.length && rowStart(rows[boundary]!) === null) boundary++;
-        before = boundary < rows.length ? rowStart(rows[boundary]!)! : text;
-      }
-      const parent = text.parentNode!;
-      if (!captured?.bounded) {
-        const anchor = text.ownerDocument.createTextNode('');
-        parent.insertBefore(anchor, before);
-        row.text = anchor;
-        row.slot = createSlot(anchor, owner, indexed);
-        row.slot.write(value);
-        continue;
-      }
-      if (destination === undefined) {
-        const namespace = renderNamespace(parent, owner.namespace);
-        destination = namespace === owner.namespace ? owner : { ...owner, namespace };
-      }
-      const mounted = captured.program.mount(captured.values, destination);
-      if (writing !== revision) {
-        mounted.dispose();
-        return;
-      }
-      row.entry = mounted;
-      row.value = value;
-      for (const node of mounted.nodes) parent.insertBefore(node, before);
-    }
+    mountRows(rows, next.values, writing);
   }
 
   /**

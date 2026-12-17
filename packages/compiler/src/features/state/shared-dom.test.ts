@@ -155,3 +155,32 @@ it('imports the runtime when a module reads imported state and writes class rece
   expect(output['./helper.ts']).toContain('import * as _MD from');
   expect(output['./helper.ts']).toContain('_MD.mutationTarget(');
 });
+
+it('skips shared readers and mutation roots for unmutated local primitive array constants while watching mutable or escaped ones', () => {
+  const output = compileModules({
+    './App.tsx': `
+      const LABELS = ['one', 'two'];
+      const MUTABLE = ['a', 'b'];
+      const ESCAPED = ['x', 'y'];
+      export const EXPORTED = ['p', 'q'];
+      function leak(arr) { return arr[0]; }
+      export function App() {
+        let i = 0;
+        return <main>
+          <p>{LABELS[i % LABELS.length]}</p>
+          <p>{MUTABLE[0]}</p>
+          <p>{leak(ESCAPED)}</p>
+          <p>{EXPORTED[0]}</p>
+          <button onClick={() => { i++; MUTABLE.push('c'); }}>go</button>
+        </main>;
+      }
+    `,
+  });
+  const code = output['./App.tsx']!;
+  expect(code).not.toContain('_read_LABELS');
+  expect(code).not.toContain('read: () => LABELS');
+  expect(code).toContain('_MD.watchSharedRoots(');
+  expect(code).toContain('read: () => MUTABLE');
+  expect(code).toContain('read: () => ESCAPED');
+  expect(code).toContain('read: () => EXPORTED');
+});

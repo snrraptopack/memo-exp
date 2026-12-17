@@ -18,6 +18,7 @@ export interface SharedOwnerEmit {
    * only versions and keys. A write during its own setup has no readers yet to tell.
    */
   readonly simple: boolean;
+  readonly runtime: string;
   readonly invocation: string;
   readonly plan: SharedOwnerPlan;
   readonly versions: ReadonlyMap<BindingNode, string>;
@@ -195,7 +196,7 @@ export function emitSharedState(
     declarations.push(statement('const $$batch = $$runtime.createSharedWrites($$keys, $$recomputed);', {
       batch, runtime, keys: keyList(keys.keys()), recomputed: keyList(recomputed),
     }));
-    owners.push({ simple, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers });
+    owners.push({ simple, runtime, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers });
   }
   type ReadableModule = Pick<SharedReadPlan, 'path'>;
   const imported = new Map<ReadableModule, Map<string, string>>();
@@ -477,8 +478,8 @@ function watchBindingsDeclaredBy(owner: SharedOwnerEmit, node: Statement): State
       continue;
     }
 
-    watches.push(statement('$$batch.watch([{ read: () => $$binding, notify: $$notify }]);', {
-      batch: owner.batch, binding: binding.binding.name, notify: owner.notifiers.get(binding)!,
+    watches.push(statement('$$runtime.watchSharedRoots($$batch, [{ read: () => $$binding, notify: $$notify }]);', {
+      runtime: owner.runtime, batch: owner.batch, binding: binding.binding.name, notify: owner.notifiers.get(binding)!,
     }));
   }
   return watches;

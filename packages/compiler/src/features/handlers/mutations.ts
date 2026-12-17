@@ -458,7 +458,8 @@ function emitKnownCall(
   const callback = call.arguments[form === 'from' ? 1 : 0]!;
 
   if (method.kind === 'edit') {
-    replacements.set(plan.operation, expression('$$runtime.editArray($$receiver, $$name, $$arguments, $$notify)', {
+    const helper = plan.closed !== undefined ? 'editClosedArray' : 'editArray';
+    replacements.set(plan.operation, expression(`$$runtime.${helper}($$receiver, $$name, $$arguments, $$notify)`, {
       runtime,
       receiver,
       name: stringLiteral((call.callee.property as { name: string }).name),
@@ -484,7 +485,7 @@ function emitKnownCall(
           : expression('true')),
       })
       : method.reusable === true
-        ? expression(`$$list.${form}($$receiver, 1)`, { list, receiver })
+        ? expression(`$$list.${form}($$receiver, $$runtime.reuseRow)`, { list, receiver, runtime })
         : expression(`$$list.${form}($$receiver)`, { list, receiver }));
     return;
   }

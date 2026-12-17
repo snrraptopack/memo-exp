@@ -7,6 +7,7 @@ import { importedDefinition, isParameter, namespaceModule, openNamespaces, runne
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
+import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';
 import { reactivelyRead } from './reactive-reads';
 
@@ -48,6 +49,13 @@ export function planSharedReads(
       ...entry.module.references.map((reference) => reference.name),
       ...entry.module.exportedNames(),
     ]);
+    const dynamicScope = findAll(entry.module.program, 'WithStatement').length > 0
+      || findAll(entry.module.program, 'CallExpression').some((call) => is.Identifier(call.callee) && call.callee.name === 'eval');
+    const exportedBindings = new Set<BindingNode['binding']>();
+    for (const name of entry.module.exportedNames()) {
+      const def = entry.module.resolveExport(name)?.binding;
+      if (def != null) exportedBindings.add(def);
+    }
     for (const binding of graph.bindings.values()) {
       if (binding.binding.file !== entry.module || importedDefinition(binding.binding) !== null) continue;
       const owned = requestOwned?.has(binding.binding) === true;
@@ -56,6 +64,8 @@ export function planSharedReads(
       if (!owned && plain.settled(binding)) continue;
       // A primitive nothing replaces cannot change, so nothing needs to follow it.
       if (holdsPrimitive(binding)) continue;
+      // A private constant array of primitives read only by index or `.length` cannot escape or mutate.
+      if (!owned && !dynamicScope && isImmutablePrimitiveArray(binding, entry.module, exportedBindings, namespaceBindings)) continue;
       if (!followed(binding)) continue;
       const owner = storageOwner(binding);
       if (owner !== null && (components.has(owner) || (!is.BlockStatement(owner) && (!is.Function(owner) || !is.BlockStatement(owner.body))))) continue;
@@ -134,4 +144,57 @@ export function sharedSetup(body: readonly Node[], planned: ReadonlySet<Node>): 
     }) as unknown as Statement);
   }
   return setup;
+}
+
+/**
+ * Unexported `const` array literal of primitive literals whose reference never
+ * escapes and is only read by element index (`arr[i]`) or `.length`. No code can
+ * observe or perform a mutation on it, so it needs no shared reader or mutation root.
+ */
+function isImmutablePrimitiveArray(
+  node: BindingNode,
+  module: Module,
+  exportedBindings: ReadonlySet<BindingNode['binding']>,
+  namespaceBindings: ReadonlySet<BindingNode['binding']>,
+): boolean {
+  if ((node.kind !== 'Constant' && node.kind !== 'State') || node.initial === null || node.writes.length > 0) return false;
+  if (exportedBindings.has(node.binding) || namespaceBindings.has(node.binding)) return false;
+  if (node.binding.declarations.length !== 1) return false;
+  const declarator = module.parentOf(node.binding.declarations[0]!);
+  const declaration = declarator === null ? null : module.parentOf(declarator);
+  if (!is.VariableDeclarator(declarator) || !is.Identifier(declarator.id)
+    || !is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
+  const { initializer, builders } = node.initial;
+  if (initializer === null || !is.ArrayExpression(initializer) || builders.length > 0) return false;
+  for (const element of initializer.elements) {
+    if (element === null || is.SpreadElement(element)) return false;
+    if (is.Literal(element)) {
+      if ('regex' in element && element.regex != null) return false;
+      continue;
+    }
+    if (is.UnaryExpression(element) && (element.operator === '-' || element.operator === '+')
+      && is.Literal(element.argument) && typeof element.argument.value === 'number') {
+      continue;
+    }
+    return false;
+  }
+  for (const reference of node.binding.references) {
+    if (reference.inTypePosition) continue;
+    if (reference.isWrite) return false;
+    const parent = module.parentOf(reference.node);
+    if (!is.MemberExpression(parent) || parent.object !== reference.node) return false;
+    if (!parent.computed && !(is.Identifier(parent.property) && parent.property.name === 'length')) return false;
+    const gp = module.parentOf(parent);
+    if (gp !== null) {
+      if (is.AssignmentExpression(gp) && gp.left === parent) return false;
+      if (is.UpdateExpression(gp)) return false;
+      if (is.UnaryExpression(gp) && gp.operator === 'delete') return false;
+      if (is.CallExpression(gp) && gp.callee === parent) return false;
+      if (is.NewExpression(gp) && gp.callee === parent) return false;
+      if (is.TaggedTemplateExpression(gp) && gp.tag === parent) return false;
+      if ((is.ForInStatement(gp) || is.ForOfStatement(gp)) && gp.left === parent) return false;
+      if (is.ArrayPattern(gp) || is.ObjectPattern(gp) || is.RestElement(gp) || is.AssignmentPattern(gp)) return false;
+    }
+  }
+  return true;
 }
