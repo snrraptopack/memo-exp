@@ -19,6 +19,8 @@ export type StaticShape = 'primitive-array' | 'primitive-record' | 'record-array
 
 export interface StaticDataInfo {
   readonly shape: StaticShape;
+  /** True for `'primitive-array'` when every element is a string or number literal (safe for direct `.data =`). */
+  readonly allDirect?: boolean;
   /** Property names present on every record with a primitive literal value (for records/record-arrays). */
   readonly primitiveFields?: ReadonlySet<string>;
   /** Property names present on every record with a string or number literal value (safe for direct `.data =`). */
@@ -338,9 +340,22 @@ function extractRecordFields(records: readonly Extract<Node, { type: 'ObjectExpr
   return { primitiveFields: primIntersection ?? new Set(), directFields: directIntersection ?? new Set() };
 }
 
+function isDirectLiteral(node: Node): boolean {
+  if (is.Literal(node)) {
+    return (typeof node.value === 'string' || typeof node.value === 'number')
+      && !('regex' in node && node.regex != null);
+  }
+  return is.UnaryExpression(node) && (node.operator === '-' || node.operator === '+')
+    && is.Literal(node.argument) && typeof node.argument.value === 'number';
+}
+
 function staticDataInfo(initializer: Node): StaticDataInfo | null {
   const shape = staticShape(initializer);
   if (shape === null) return null;
+  if (shape === 'primitive-array' && is.ArrayExpression(initializer)) {
+    const allDirect = initializer.elements.every((el) => el !== null && isDirectLiteral(el));
+    return { shape, allDirect };
+  }
   if (shape === 'primitive-record' && is.ObjectExpression(initializer)) {
     return { shape, ...extractRecordFields([initializer]) };
   }
@@ -472,6 +487,95 @@ export function staticRecordOf(
         const arrInfo = arrBinding == null ? undefined : staticMap.get(arrBinding);
         if (arrInfo !== undefined && arrInfo.shape === 'record-array') {
           return { info: arrInfo, guaranteedElement: true };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Resolve whether `arrNode` is an immutable static `'primitive-array'` (module, local, or inline literal). */
+function primitiveArrayInfo(arrNode: Node, module: Module, graph: SemanticGraph): StaticDataInfo | null {
+  const unwrapped = unwrap(arrNode);
+  if (is.ArrayExpression(unwrapped)) {
+    const info = staticDataInfo(unwrapped);
+    return info?.shape === 'primitive-array' ? info : null;
+  }
+  if (!is.Identifier(unwrapped)) return null;
+  const binding = module.referenceOf(unwrapped)?.binding;
+  if (binding == null) return null;
+  const modInfo = moduleStaticData(graph).get(binding);
+  if (modInfo !== undefined) return modInfo.shape === 'primitive-array' ? modInfo : null;
+  const node = graph.bindings.get(binding);
+  if (node !== undefined && storageOwner(node) !== null && isImmutableStaticData(node, module, graph)) {
+    const info = staticDataInfo(node.initial!.initializer!);
+    return info?.shape === 'primitive-array' ? info : null;
+  }
+  return null;
+}
+
+/**
+ * Whether `expr` is an identifier bound to an element (or numeric index) of an immutable static
+ * primitive array (`sections.map(s => ...)`, `Array.from(prompts.entries(), ([i, text]) => ...)`,
+ * `['7D', '30D'].entries()`).
+ */
+export function staticPrimitiveElement(
+  expr: Expression,
+  module: Module,
+  graph: SemanticGraph,
+): { readonly primitive: boolean; readonly directText: boolean } | null {
+  const value = unwrap(expr);
+  if (!is.Identifier(value)) return null;
+  const binding = module.referenceOf(value)?.binding;
+  if (binding == null || binding.declarations.length !== 1) return null;
+  const decl = binding.declarations[0]!;
+  const parent = module.parentOf(decl);
+
+  // `Array.from(arr.entries(), ([i, el]) => ...)` or `for (const [i, el] of arr.entries())`.
+  if (is.ArrayPattern(parent) && (parent.elements[0] === decl || parent.elements[1] === decl)) {
+    const isIndex = parent.elements[0] === decl;
+    const gp = module.parentOf(parent);
+    let entriesCall: Node | null = null;
+    if (is.ArrowFunctionExpression(gp) || is.FunctionExpression(gp)) {
+      const call = module.parentOf(gp);
+      if (is.CallExpression(call) && call.arguments[1] === gp) entriesCall = call.arguments[0] ?? null;
+    } else if (is.VariableDeclarator(gp) && gp.id === parent) {
+      const declNode = module.parentOf(gp);
+      const loop = declNode === null ? null : module.parentOf(declNode);
+      if (is.ForOfStatement(loop) && loop.left === declNode) entriesCall = loop.right;
+    }
+    if (entriesCall !== null && is.CallExpression(entriesCall)
+      && is.MemberExpression(entriesCall.callee) && !entriesCall.callee.computed
+      && is.Identifier(entriesCall.callee.property) && entriesCall.callee.property.name === 'entries') {
+      const info = primitiveArrayInfo(entriesCall.callee.object, module, graph);
+      if (info !== null) {
+        return { primitive: true, directText: isIndex || info.allDirect === true };
+      }
+    }
+  }
+
+  // `Array.from(arr, (el, i) => ...)` or `arr.map((el, i) => ...)`.
+  if (is.ArrowFunctionExpression(parent) || is.FunctionExpression(parent)) {
+    const call = module.parentOf(parent);
+    if (is.CallExpression(call)) {
+      let arrNode: Node | null = null;
+      let isIndex = false;
+      if (call.arguments[1] === parent && (parent.params[0] === decl || parent.params[1] === decl)) {
+        arrNode = call.arguments[0] ?? null;
+        isIndex = parent.params[1] === decl;
+      } else if (call.arguments[0] === parent && is.MemberExpression(call.callee) && !call.callee.computed
+        && is.Identifier(call.callee.property)) {
+        const fact = methodFact(call.callee.property.name);
+        if (fact !== undefined && fact.array === true && fact.elementParam !== undefined) {
+          if (parent.params[fact.elementParam] === decl) arrNode = call.callee.object;
+          else if (parent.params[fact.elementParam + 1] === decl) { arrNode = call.callee.object; isIndex = true; }
+        }
+      }
+      if (arrNode !== null) {
+        const info = primitiveArrayInfo(arrNode, module, graph);
+        if (info !== null) {
+          return { primitive: true, directText: isIndex || info.allDirect === true };
         }
       }
     }

@@ -5,8 +5,9 @@ import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
-import { staticFieldRead } from '../core/plan/static-data';
+import { staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
 import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
+import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
 /** Every admitted initializer and successful store has a primitive result. */
@@ -196,10 +197,11 @@ export const primitiveValues: Optimization = {
     }
 
     if (primitives.size === 0 && identityOnly.size === 0) {
-      // Still check whether any site reads a static primitive record field (`project.name`, `item.category`).
+      // Still check whether any site reads a static primitive record field or static primitive array element.
       const hasStaticField = (sites: readonly Site[]): boolean => sites.some((site) => {
         if (site.kind === 'text' && !site.spread && (!site.primitive || site.directText !== true)
-          && staticFieldRead(site.expression, module, graph) !== null) return true;
+          && (staticFieldRead(site.expression, module, graph) !== null
+            || staticPrimitiveElement(site.expression, module, graph) !== null)) return true;
         return site.kind === 'conditional' && site.branches.some((branch) => hasStaticField(branch.sites));
       });
       const anyStatic = [...general.components.values()].some((c) => hasStaticField(c.sites))
@@ -247,6 +249,16 @@ export const primitiveValues: Optimization = {
         }
       }
     }
+    const redefined = redefinedNames(module);
+    const pureFormatCall = (value: Node): boolean => {
+      if (!is.CallExpression(value) || !is.MemberExpression(value.callee) || value.callee.computed) return false;
+      if (!is.Identifier(value.callee.property)) return false;
+      const name = value.callee.property.name;
+      if (redefined.has(name) || methodFact(name)?.stringResult !== true) return false;
+      if (value.arguments.some((arg) => is.SpreadElement(arg))) return false;
+      return runsNoCode(value.callee.object as Expression)
+        && value.arguments.every((arg) => runsNoCode(arg as Expression));
+    };
     /**
      * Evaluating this runs no authored code: no call, getter or conversion of an
      * object. Such an expression cannot dispose the view it belongs to.
@@ -254,6 +266,8 @@ export const primitiveValues: Optimization = {
     const runsNoCode = (expression: Expression): boolean => {
       const value = unwrap(expression);
       if (staticFieldRead(value, module, graph)?.primitive === true) return true;
+      if (staticPrimitiveElement(value, module, graph) !== null) return true;
+      if (pureFormatCall(value)) return true;
       if (is.Literal(value)) return !('regex' in value);
       if (is.Identifier(value)) return proven(value);
       if (is.TemplateLiteral(value)) return value.expressions.every(runsNoCode);
@@ -339,9 +353,12 @@ export const primitiveValues: Optimization = {
       const next = sites.map((site): Site => {
         if (site.kind === 'text' && !site.spread) {
           const staticField = staticFieldRead(site.expression, module, graph);
-          const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven) || staticField?.primitive === true);
+          const staticEl = staticField === null ? staticPrimitiveElement(site.expression, module, graph) : null;
+          const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven)
+            || staticField?.primitive === true || staticEl?.primitive === true);
           const direct = site.parts === undefined
-            && (site.directText === true || alwaysDirectText(site.expression, isDirect) || staticField?.directText === true);
+            && (site.directText === true || alwaysDirectText(site.expression, isDirect)
+              || staticField?.directText === true || staticEl?.directText === true);
           const becameDirect = direct && site.directText !== true;
           if (becamePrimitive) {
             changed = true;
@@ -399,13 +416,30 @@ export const primitiveValues: Optimization = {
       // Setup runs once, before the sites exist; only memos run again before them.
       const quietMemos = memosRunNoCode(component);
       const sites = specialize(component.sites, quietMemos);
+      const localState = new Set(component.state);
+      let dynamicSites = component.dynamicSites;
+      if (dynamicSites.size > 0 && general.sourceFlow === undefined) {
+        let pruned = false;
+        const nextDynamic = new Set<Expression>();
+        for (const expr of dynamicSites) {
+          const inputs = component.siteInputs.get(expr) ?? [];
+          if (component.convertingSites?.has(expr) !== true
+            && inputs.every((binding) => localState.has(binding))
+            && runsNoCode(expr)) {
+            pruned = true;
+            continue;
+          }
+          nextDynamic.add(expr);
+        }
+        if (pruned) dynamicSites = nextDynamic;
+      }
       const mutationRoots = component.mutationRoots.filter((node) => !primitives.has(node.binding) && !identityOnly.has(node.binding));
       const primitive = new Set(component.state.filter((node) => primitives.has(node.binding)));
       const quietScope = component.takeovers.length === 0
         && mutationRoots.length === 0
         && component.deferred.size === 0
         && (component.watched?.length ?? 0) === 0
-        && component.dynamicSites.size === 0
+        && dynamicSites.size === 0
         && component.sources === undefined
         && (component.convertingSites?.size ?? 0) === 0
         && component.fn.params.every((param) => is.Identifier(param))
@@ -414,11 +448,13 @@ export const primitiveValues: Optimization = {
         && setupRunsNoCode(component)
         && sites.every(siteRunsNoCode);
 
-      if (sites !== component.sites || mutationRoots.length !== component.mutationRoots.length || primitive.size > 0 || quietScope) {
+      if (sites !== component.sites || dynamicSites !== component.dynamicSites
+        || mutationRoots.length !== component.mutationRoots.length || primitive.size > 0 || quietScope) {
         changed = true;
         components.set(fn, {
           ...component,
           sites,
+          ...(dynamicSites === component.dynamicSites ? {} : { dynamicSites }),
           mutationRoots,
           ...(primitive.size === 0 ? {} : { primitive }),
           ...(quietScope ? { quietScope } : {}),

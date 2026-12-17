@@ -14,7 +14,7 @@ import type { ComponentPlan, Site, Template } from '../plan';
 import type { ConditionalBranch, MemoGroupPlan } from '../plan/model';
 import { unwrap } from '../plan/jsx';
 import { findAll, isNamed } from '../syntax';
-import { emitSelection, isIndexOnlySelection } from '../../features/conditionals/dom';
+import { emitSelection, isIndexOnlySelection, usedBranchIndices } from '../../features/conditionals/dom';
 import { holdsForeignValue } from '../../features/handlers/foreign-values';
 import { emitProps } from '../../features/props/dom';
 import { copy } from './copy';
@@ -59,13 +59,14 @@ function sitesEligible(sites: readonly Site[], plan: ComponentPlan, stateSet: Re
     if (site.kind === 'key') return false;
     if (site.kind === 'ref') continue;
     if (site.kind === 'conditional') {
-      if (!site.branches.every((branch) => branch.template !== null)) return false;
       if (!isIndexOnlySelection(site.selection)) return false;
+      const used = usedBranchIndices(site.selection);
+      if (!site.branches.every((branch, index) => branch.template !== null || !used.has(index))) return false;
       const selectorBindings = plan.siteInputs.get(site.expression) ?? [];
       if (selectorBindings.some((binding) => holdsForeignValue(binding.binding) || !stateSet.has(binding))) {
         return false;
       }
-      if (!site.branches.every((branch) => sitesEligible(branch.sites, plan, stateSet))) return false;
+      if (!site.branches.every((branch, index) => !used.has(index) || sitesEligible(branch.sites, plan, stateSet))) return false;
       continue;
     }
     if (site.kind === 'text') {
@@ -515,7 +516,16 @@ function emitBitmaskSites(
       for (const binding of plan.siteInputs.get(site.expression) ?? []) selectorMask |= bits.get(binding) ?? 0;
       const totalMask = selectorMask | site.branches.reduce((acc, branch) => acc | maskOfSites(branch.sites, plan, bits), 0);
 
-      const factories = site.branches.map((branch) => emitBitmaskBranch(branch, { ...ctx, namespace: branchNs, inBranch: true }));
+      const usedBranches = usedBranchIndices(site.selection);
+      const factories: Expression[] = site.branches.map((branch, index) => {
+        if (branch.template === null && !usedBranches.has(index)) {
+          return b.Literal({ value: null, raw: 'null' });
+        }
+        return emitBitmaskBranch(branch, { ...ctx, namespace: branchNs, inBranch: true });
+      });
+      while (factories.length > 0 && is.Literal(factories.at(-1)!) && (factories.at(-1) as { value: unknown }).value === null) {
+        factories.pop();
+      }
       const branches = b.ArrayExpression({ elements: factories });
       if (findAll(branches, 'Identifier').some((ident) => ident.name === branchNs)) {
         mount.push(statement('const $$ns = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {

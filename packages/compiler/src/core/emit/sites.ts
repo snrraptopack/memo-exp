@@ -9,7 +9,7 @@ import { copy } from './copy';
 import { withoutUnusedLocals } from './locals';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement, stringLiteral } from './quote';
-import { emitSelection, isIndexOnlySelection, type EmitOnce } from '../../features/conditionals/dom';
+import { emitSelection, isIndexOnlySelection, usedBranchIndices, type EmitOnce } from '../../features/conditionals/dom';
 import { emitNodes, type ViewCut, type ViewHole } from './template';
 import { conversionOf, siteValue } from './render-value';
 import { emitRowList, type RowComponents } from './row-list';
@@ -442,11 +442,12 @@ export function emitSites(
       mount.push(...rowList.declarations);
       dispose.push(statement('$$list.dispose();', { list: rowList.list }));
     }
+    const condUsed = site.kind === 'conditional' ? usedBranchIndices(site.selection) : null;
     const condIndexOnly = site.kind === 'conditional'
       && context.values === undefined
       && context.source === undefined
-      && site.branches.every((branch) => branch.template !== null)
-      && isIndexOnlySelection(site.selection);
+      && isIndexOnlySelection(site.selection)
+      && site.branches.every((branch, index) => branch.template !== null || !condUsed!.has(index));
     const selection = site.kind === 'conditional'
       ? emitSelection(site.selection, {
         names, runtime, replacements, versions, once: context.once,
@@ -566,7 +567,10 @@ export function emitSites(
       }));
       continue;
     }
-    if (site.kind === 'event' && used && (!updates || context.localListeners?.has(site.expression))) {
+    const constantRowListener = context.rows === true && site.kind === 'event' && used
+      && inputs.size === 0 && computation === null && !opaque && is.Identifier(site.expression)
+      && context.module !== undefined && isConstantFunctionBinding(site.expression, context.module);
+    if (site.kind === 'event' && used && (!updates || constantRowListener || context.localListeners?.has(site.expression))) {
       // The listener stays installed. A row-local function closes over
       // live prop bindings, even when other sites replay on every update.
       mount.push(statement('$$runtime.setFixedListener($$node, $$event, $$expression, $$batch);', {
@@ -626,6 +630,10 @@ export function emitSites(
           && bindings[0]!.writes.length > 0
           && bindings[0]!.writes.every(({ site: writeSite }) => is.UpdateExpression(writeSite.node))));
 
+    const freshChildValue = used && site.kind === 'text' && !site.primitive && parts === null && rowList === null
+      && hole === null && unifiedInit === undefined && !names.server && whileShown.size === 0
+      && isFreshRuntimeValue(expression, runtime);
+
     const directClass = !names.server && hole === null && site.kind === 'attribute' && site.directClass === true;
     if (parts !== null) {
       for (const part of dynamicParts) {
@@ -633,6 +641,8 @@ export function emitSites(
       }
     } else if (unifiedInit !== undefined) {
       if (used) mount.push(statement('let $$value;', { value }));
+    } else if (freshChildValue) {
+      mount.push(statement('const $$value = $$expression;', { value, expression }));
     } else if (!skipValueCache) {
       // A row list shows its rows inside `map`; there is no value to keep.
       mount.push(rowList === null
@@ -729,11 +739,21 @@ export function emitSites(
       const inherited = context.namespace ?? stringLiteral(site.namespace);
       // A branch has its own namespace and disposal lifecycle, so its slots keep branch disposal.
       const branchContext = { ...context, namespace, owner: undefined, inBranch: true };
-      const factories = site.branches.map((branch) => emitBranch(branch, value, plan, branchContext));
+      const factories: (Expression | null)[] = site.branches.map((branch, index) => {
+        if (condIndexOnly && branch.template === null && !condUsed!.has(index)) {
+          return b.Literal({ value: null, raw: 'null' });
+        }
+        return emitBranch(branch, value, plan, branchContext);
+      });
+      if (condIndexOnly) {
+        while (factories.length > 0 && is.Literal(factories.at(-1)!) && (factories.at(-1) as { value: unknown }).value === null) {
+          factories.pop();
+        }
+      }
       if (context.source !== undefined) {
         factories.push(emitBranch({ template: null, sites: [] }, value, plan, branchContext));
       }
-      const branches = b.ArrayExpression({ elements: factories });
+      const branches = b.ArrayExpression({ elements: factories as Expression[] });
       if (findAll(branches, 'Identifier').some((id) => id.name === namespace)) {
         mount.push(condHole === null
           ? statement('const $$namespace = $$runtime.renderNamespace($$slot.parentNode, $$inherited);', {
@@ -840,7 +860,7 @@ export function emitSites(
     } else if (rowList === null) {
       const target = directLocal && is.Identifier(expression) ? expression.name : next;
       const writes = used ? write(target) : [];
-      if (skipValueCache) {
+      if (skipValueCache || freshChildValue) {
         body.push(...writes);
       } else {
         if (used || unifiedInit === undefined) writes.push(statement('$$value = $$target;', { value, target }));
@@ -1430,4 +1450,30 @@ function writeValue(
   return [statement(`${listener} = $$runtime.setListener($$node, $$event, ${listener}, $$value, $$batch);`, {
     runtime, node, value, event: stringLiteral(site.event), batch,
   })];
+}
+
+/** Whether `ident` refers to an unmutated outer `FunctionDeclaration` (never changes across row updates). */
+function isConstantFunctionBinding(ident: Extract<Node, { type: 'Identifier' }>, module: Module): boolean {
+  const binding = module.referenceOf(ident)?.binding;
+  if (binding == null || binding.file !== module || binding.declarations.length !== 1) return false;
+  if (binding.references.some((ref) => ref.isWrite)) return false;
+  const decl = binding.declarations[0]!;
+  const parent = module.parentOf(decl);
+  if (!is.FunctionDeclaration(parent) || parent.id !== decl) return false;
+  const declOwner = [...module.ancestors(parent)].find((ancestor) => is.Function(ancestor)) ?? null;
+  const useOwner = [...module.ancestors(ident)].find((ancestor) => is.Function(ancestor)) ?? null;
+  return declOwner !== useOwner;
+}
+
+const FRESH_VALUE_HELPERS = new Set(['createCompiledValue', 'createRenderValue', 'createKeyedRenderValue']);
+
+/** Whether `expr` always allocates a fresh runtime descriptor object (`_next !== _value` is always true). */
+function isFreshRuntimeValue(expr: Expression, runtime: string): boolean {
+  return is.CallExpression(expr)
+    && is.MemberExpression(expr.callee)
+    && !expr.callee.computed
+    && is.Identifier(expr.callee.object)
+    && expr.callee.object.name === runtime
+    && is.Identifier(expr.callee.property)
+    && FRESH_VALUE_HELPERS.has(expr.callee.property.name);
 }

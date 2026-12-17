@@ -306,9 +306,12 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
         effectInputProbes: sourceFlow.effectInputProbes,
       }, staleChecks ? componentKey(module, plan.module.path, component.fn) : undefined, routeReads,
       notes,
-      names.server && plan.sourceFlow === undefined && printedLists.size > 0
-        ? { module, printedLists }
-        : undefined);
+      {
+        module,
+        printedLists: names.server && plan.sourceFlow === undefined && printedLists.size > 0
+          ? printedLists
+          : undefined,
+      });
     const enclosingFunction = [...module.ancestors(component.fn)].find((ancestor) => {
       return ancestor !== component.fn && is.Function(ancestor);
     });
@@ -398,10 +401,10 @@ function emitComponent(
   routeReads?: RouteReads,
   /** In a development build, the module's text: each site notes what it shows (`SitesContext.notes`). */
   notes?: SiteNotes,
-  /** Server-only printable list capture context (`createPrintedList`). */
+  /** Module context and optional server-only printable list capture map (`createPrintedList`). */
   printedListContext?: {
     readonly module: import('../syntax').Module;
-    readonly printedLists: ReadonlyMap<Node, PrintedListInfo>;
+    readonly printedLists?: ReadonlyMap<Node, PrintedListInfo>;
   },
 ): Node {
   const document = names.fresh('_document');

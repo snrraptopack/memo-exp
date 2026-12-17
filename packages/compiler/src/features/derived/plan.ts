@@ -6,7 +6,7 @@ import { variableDeclaration, type InputQueries } from '../../core/graph/inputs'
 import type { Module } from '../../core/resolve';
 import type { FieldPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
-import { moduleStaticData, type StaticDataInfo } from '../../core/plan/static-data';
+import { isImmutableStaticData, moduleStaticData, type StaticDataInfo } from '../../core/plan/static-data';
 import { cannotReplay, nestedVarStatement } from './computations';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { literalFields } from './literal-fields';
@@ -16,6 +16,12 @@ import { fixedDeclaration } from './fixed';
 export function planMemos(
   graph: SemanticGraph, queries: InputQueries, components: ReadonlySet<Node | null>, plain: PlainFunctionValues,
 ): ReadonlyMap<Node | null, readonly MemoGroupPlan[]> {
+  const staticData = moduleStaticData(graph);
+  const isStaticData = (binding: import('yuku').Binding): boolean => {
+    if (staticData.has(binding)) return true;
+    const node = graph.bindings.get(binding);
+    return node !== undefined && storageOwner(node) !== null && isImmutableStaticData(node, node.binding.file, graph);
+  };
   const declarations = new Map<VariableDeclarator, BindingNode[]>();
   for (const node of graph.bindings.values()) {
     const owner = storageOwner(node);
@@ -104,7 +110,7 @@ export function planMemos(
     }
     // A declaration that can never change, and that nothing later builds, runs once as written:
     // no computation around it and no branch running it again (`fixed.ts`).
-    if (builders.size === 0 && possibleBuilders.size === 0 && fixedDeclaration(module, declarator)) {
+    if (builders.size === 0 && possibleBuilders.size === 0 && fixedDeclaration(module, declarator, isStaticData)) {
       continue;
     }
     const inputs = new Set<BindingNode>();
@@ -160,7 +166,6 @@ export function planMemos(
     list.push(memo);
     owners.set(owner, list);
   }
-  const staticData = moduleStaticData(graph);
   return new Map([...owners].map(([owner, memos]) => [owner, groupMemos(memos, queries, staticData)]));
 }
 

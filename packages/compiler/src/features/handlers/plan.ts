@@ -137,10 +137,12 @@ function aliasBindings(graph: SemanticGraph, entry: ResolvedModule, tracked: Rea
     if (isValueImport(binding) || isFreshLocal(binding)) continue;
 
     const name = binding.declarations[0];
-    const parent = name === undefined ? null : module.parentOf(patternRoot(module, name));
+    const root = name === undefined ? null : patternRoot(module, name);
+    const parent = root === null ? null : module.parentOf(root);
     if (is.VariableDeclarator(parent)) {
       aliases.push(node);
-    } else if (parent !== null && is.Function(parent) && (containsJsx(parent) || reportsThroughParameters(module, parent))) {
+    } else if (parent !== null && is.Function(parent) && parent.id !== root
+      && (containsJsx(parent) || reportsThroughParameters(module, parent))) {
       aliases.push(node);
     }
   }
