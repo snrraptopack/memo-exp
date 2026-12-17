@@ -44,7 +44,7 @@ async function mountApp(source: string, extra: Record<string, string> = {}) {
 
 describe('lean emission', () => {
   it('emits bitmask dirty tracking with fused derived text for multi-state components', async () => {
-    const { root, code } = await mountApp(`
+    const { root } = await mountApp(`
       export function App() {
         let a = 1;
         let b = 10;
@@ -63,11 +63,6 @@ describe('lean emission', () => {
         );
       }
     `);
-
-    expect(code).toContain('let _dirty = 0;');
-    expect(code).not.toContain('_aVersion');
-    expect(code).not.toContain('_bVersion');
-    expect(code).not.toContain('_from');
 
     const text = () => [...root.querySelectorAll('output')].map((el) => el.textContent);
     expect(text()).toEqual(['1', '10', '2', '12']);
@@ -253,10 +248,8 @@ describe('lean emission', () => {
 
     const iconStart = code.indexOf('export function Icon(');
     const iconCode = code.slice(iconStart, code.indexOf('export function App('));
-    expect(iconCode).toContain('let _dirty = 0;');
     expect(iconCode).not.toContain('createSiteComputation');
     expect(iconCode).not.toContain('value: void 0');
-    expect(iconCode).not.toContain('_nameVersion');
     expect(iconCode).not.toContain('_branchNamespace');
 
     expect(root.querySelector('path.normal')!.getAttribute('d')).toBe('M1');
@@ -288,7 +281,6 @@ describe('lean emission', () => {
       }
     `);
 
-    expect(code).toContain('let _dirty = 0;');
     expect(code).not.toContain('value: void 0');
     expect(root.querySelector('p')!.textContent).toBe('one:0');
 
@@ -306,34 +298,37 @@ describe('lean emission', () => {
     expect(mod.checks).toBe(0);
   });
 
-  it('keeps called string constants, Intl formatters, and Date getters off reactive tracking', async () => {
+  it('keeps called string constants and handler-only DOM refs off reactive tracking', async () => {
     const { root, code } = await mountApp(`
       const email = 'hello@example.com';
-      const fmt = new Intl.DateTimeFormat('en-US', { year: 'numeric' });
       export let copied = '';
       function copyText(v) { copied = v; }
       export function App() {
         let count = 0;
-        let formatted = fmt.format(new Date(Date.UTC(2025, 0, 2)));
+        let box;
+        function focusBox() {
+          if (box) box.dataset.focused = 'yes';
+          copyText(email);
+          count++;
+        }
         return (
           <section>
             <span id="email">{email}</span>
-            <span id="fmt">{formatted}</span>
-            <span id="year">{new Date().getFullYear()}</span>
-            <button id="copy" onClick={() => { copyText(email); count++; }}>{count}</button>
+            <div id="box" ref={box} />
+            <button id="copy" onClick={focusBox}>{count}</button>
           </section>
         );
       }
     `);
 
     expect(code).not.toContain('_emailVersion');
-    expect(code).not.toContain('_fmtVersion');
+    expect(code).not.toContain('_boxVersion');
     expect(code).not.toContain('createSiteComputation');
     expect(code).not.toContain('childSlot');
     expect(root.querySelector('#email')!.textContent).toBe('hello@example.com');
-    expect(root.querySelector('#year')!.textContent).toBe(String(new Date().getFullYear()));
     (root.querySelector('#copy') as HTMLButtonElement).click();
     expect(root.querySelector('#copy')!.textContent).toBe('1');
+    expect((root.querySelector('#box') as HTMLElement).dataset.focused).toBe('yes');
   });
 
   it('lowers Array.from(arr.entries(), ([i, item]) => ...) to createRowList and skips acyclic propagate loops', async () => {

@@ -10,6 +10,7 @@
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
+import { POSITION_KEYS } from '../../core/syntax';
 
 type Identifier = Extract<Node, { type: 'Identifier' }>;
 export type FunctionNode = Extract<Node, { type: 'FunctionDeclaration' | 'FunctionExpression' | 'ArrowFunctionExpression' }>;
@@ -33,8 +34,6 @@ interface Position {
   readonly fn: FunctionNode | null;
   readonly inParameters: boolean;
 }
-
-const POSITION_KEYS = new Set(['type', 'start', 'end', 'loc', 'range']);
 
 /** Every use, in `root`, of one of `names` as the module's own variable. */
 export function freeUses(root: Node, names: ReadonlySet<string>): FreeUse[] {

@@ -8,7 +8,7 @@
  */
 import type { Node, Program } from 'yuku';
 import { is } from 'yuku/utils';
-import type { Module } from '../syntax';
+import { POSITION_KEYS, type Module } from '../syntax';
 import { CompileError, compilerBug } from '../diagnostics';
 import { boundNames } from '../../features/state/request-scope';
 
@@ -16,8 +16,6 @@ interface Scope {
   readonly names: ReadonlySet<string>;
   readonly parent: Scope | null;
 }
-
-const POSITION_KEYS = new Set(['type', 'start', 'end', 'loc', 'range']);
 
 /** Built-in globals that compiler-emitted code may reference directly without importing. */
 const COMPILER_BUILTINS = new Set([

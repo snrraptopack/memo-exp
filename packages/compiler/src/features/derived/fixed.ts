@@ -32,7 +32,7 @@ const IMPLICIT_KEYS = new Set(['toString', 'valueOf', 'toJSON', 'toLocaleString'
 
 /** Built-in globals a fixed value may read: those that never read reactive state. */
 function fixedGlobal(name: string): boolean {
-  return STABLE_GLOBALS.has(name) || name === 'Intl' || name === 'Date';
+  return STABLE_GLOBALS.has(name) || name === 'Intl';
 }
 
 /**
@@ -45,7 +45,7 @@ export function fixedDeclaration(
   isStaticData?: (binding: Binding) => boolean,
 ): boolean {
   const init = declarator.init;
-  if (init === null || !effectFree(module, init, { ownFunctions: true, isStaticData })) return false;
+  if (init === null || !effectFree(module, init, { ownFunctions: true })) return false;
   if (!destructuresSafely(module, declarator.id, init)) return false;
   return runsFixed(module, init, init, new Set(), isStaticData);
 }

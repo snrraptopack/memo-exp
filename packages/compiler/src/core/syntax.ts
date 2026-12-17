@@ -11,6 +11,12 @@ import {
 /** One analyzed file: its program, comments, scopes, bindings, references, imports and exports. */
 export type Module = SourceFile;
 
+/** AST node metadata keys that describe source span rather than child nodes. */
+export const SPAN_KEYS: ReadonlySet<string> = new Set(['start', 'end', 'loc', 'range']);
+
+/** AST node metadata keys skipped when walking child fields (`type` plus `SPAN_KEYS`). */
+export const POSITION_KEYS: ReadonlySet<string> = new Set(['type', ...SPAN_KEYS]);
+
 /** Analyzes one file on its own, outside a project. */
 export function analyze(source: string, options: Omit<ParseOptions, 'analyze'> = {}): Module {
   return parse(source, { ...options, analyze: true });

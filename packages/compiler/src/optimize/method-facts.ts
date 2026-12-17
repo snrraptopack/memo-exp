@@ -32,6 +32,10 @@ export interface MethodFact {
   readonly exposesElement?: boolean;
   /** Whether calling this on a proven string/number primitive always produces a string. */
   readonly stringResult?: boolean;
+  /** First argument position whose values become elements of the array (`concat`, `push`, `splice`, `with`, etc.). */
+  readonly elementsFrom?: number;
+  /** Whether a callback at `callback` compares two elements (`sort`, `toSorted`). */
+  readonly compares?: boolean;
 }
 
 const NONE: readonly number[] = [];
@@ -42,11 +46,13 @@ interface ExtraFact {
   readonly elementParam?: number;
   readonly exposesElement?: boolean;
   readonly stringResult?: boolean;
+  readonly elementsFrom?: number;
+  readonly compares?: boolean;
 }
 
 const copy = (callback = -1, converted = NONE, extra?: ExtraFact): MethodFact => ({ kind: 'copy', callback, converted, primitive: false, ...extra });
 const read = (callback = -1, converted = NONE, primitive = false, extra?: ExtraFact): MethodFact => ({ kind: 'read', callback, converted, primitive, ...extra });
-const edit = (callback = -1, converted = NONE): MethodFact => ({ kind: 'edit', callback, converted, primitive: false, array: true });
+const edit = (callback = -1, converted = NONE, extra?: ExtraFact): MethodFact => ({ kind: 'edit', callback, converted, primitive: false, array: true, ...extra });
 const position = (callback = -1, extra?: ExtraFact) => read(callback, NONE, true, extra);
 
 const ARR = { array: true } as const;
@@ -58,16 +64,41 @@ const STR = { stringResult: true } as const;
 
 const FACTS = new Map<string, MethodFact>(Object.entries({
   // Arrays.
-  slice: copy(-1, [0, 1], ARR_EL), concat: copy(-1, NONE, ARR_EL), toReversed: copy(-1, NONE, ARR_EL),
-  toSorted: copy(0, NONE, ARR_EL), toSpliced: copy(-1, [0, 1], ARR_EL), with: copy(-1, [0], ARR_EL),
-  flat: copy(-1, [0], ARR_EL), flatMap: copy(0, NONE, ARR_CB), map: copy(0, NONE, ARR_CB), filter: copy(0, NONE, ARR_CB_EL),
-  indexOf: read(-1, [1], true, ARR), lastIndexOf: read(-1, [1], true, ARR), includes: read(-1, [1], true, ARR),
-  at: read(-1, [0], false, ARR_EL), join: position(-1, ARR),
-  find: read(0, NONE, false, ARR_CB_EL), findIndex: position(0, ARR_CB), findLast: read(0, NONE, false, ARR_CB_EL), findLastIndex: position(0, ARR_CB),
-  some: position(0, ARR_CB), every: position(0, ARR_CB), reduce: read(0, NONE, false, ARR_REDUCE), reduceRight: read(0, NONE, false, ARR_REDUCE), forEach: read(0, NONE, false, ARR_CB),
-  keys: read(-1, NONE, false, ARR), values: read(-1, NONE, false, ARR_EL), entries: read(-1, NONE, false, ARR_EL),
-  push: edit(), pop: edit(), shift: edit(), unshift: edit(), reverse: edit(),
-  splice: edit(-1, [0, 1]), fill: edit(-1, [1, 2]), sort: edit(0),
+  slice: copy(-1, [0, 1], ARR_EL),
+  concat: copy(-1, NONE, { ...ARR_EL, elementsFrom: 0 }),
+  toReversed: copy(-1, NONE, ARR_EL),
+  toSorted: copy(0, NONE, { ...ARR_EL, compares: true }),
+  toSpliced: copy(-1, [0, 1], { ...ARR_EL, elementsFrom: 2 }),
+  with: copy(-1, [0], { ...ARR_EL, elementsFrom: 1 }),
+  flat: copy(-1, [0], ARR_EL),
+  flatMap: copy(0, NONE, ARR_CB),
+  map: copy(0, NONE, ARR_CB),
+  filter: copy(0, NONE, ARR_CB_EL),
+  indexOf: read(-1, [1], true, ARR),
+  lastIndexOf: read(-1, [1], true, ARR),
+  includes: read(-1, [1], true, ARR),
+  at: read(-1, [0], false, ARR_EL),
+  join: position(-1, ARR),
+  find: read(0, NONE, false, ARR_CB_EL),
+  findIndex: position(0, ARR_CB),
+  findLast: read(0, NONE, false, ARR_CB_EL),
+  findLastIndex: position(0, ARR_CB),
+  some: position(0, ARR_CB),
+  every: position(0, ARR_CB),
+  reduce: read(0, NONE, false, ARR_REDUCE),
+  reduceRight: read(0, NONE, false, ARR_REDUCE),
+  forEach: read(0, NONE, false, ARR_CB),
+  keys: read(-1, NONE, false, ARR),
+  values: read(-1, NONE, false, ARR_EL),
+  entries: read(-1, NONE, false, ARR_EL),
+  push: edit(-1, NONE, { elementsFrom: 0 }),
+  pop: edit(),
+  shift: edit(),
+  unshift: edit(-1, NONE, { elementsFrom: 0 }),
+  reverse: edit(),
+  splice: edit(-1, [0, 1], { elementsFrom: 2 }),
+  fill: edit(-1, [1, 2]),
+  sort: edit(0, NONE, { compares: true }),
   // Map and Set lookups.
   get: read(), has: position(),
   // Strings and numbers. Their receiver cannot change at all.
@@ -79,10 +110,6 @@ const FACTS = new Map<string, MethodFact>(Object.entries({
   match: read(), matchAll: read(), search: read(), localeCompare: read(), normalize: read(),
   toFixed: read(-1, NONE, false, STR), toPrecision: read(-1, NONE, false, STR), toExponential: read(-1, NONE, false, STR),
   toString: read(), toLocaleString: read(-1, NONE, false, STR), valueOf: read(),
-  // Date numeric getters.
-  getFullYear: position(), getMonth: position(), getDate: position(), getDay: position(),
-  getHours: position(), getMinutes: position(), getSeconds: position(), getMilliseconds: position(),
-  getTime: position(), getTimezoneOffset: position(),
 }));
 
 export function methodFact(name: string): MethodFact | undefined {

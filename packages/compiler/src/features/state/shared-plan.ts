@@ -8,6 +8,7 @@ import { lifecycleKind } from '../../core/resolve/ambient';
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import { isImmutableStaticData } from '../../core/plan/static-data';
+import { methodFact } from '../../optimize/method-facts';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';
@@ -214,11 +215,6 @@ const ASYNC_EFFECT_CALLBACK_GLOBALS = new Set([
 const ASYNC_EFFECT_OBSERVER_CTORS = new Set([
   'IntersectionObserver', 'ResizeObserver', 'MutationObserver', 'PerformanceObserver',
 ]);
-/** Synchronous Array iteration methods whose callback does not escape the enclosing call. */
-const SYNC_ARRAY_CALLBACK_METHODS = new Set([
-  'every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex',
-  'flatMap', 'forEach', 'map', 'reduce', 'reduceRight', 'some', 'sort',
-]);
 
 function unwrapParens(node: Node, module: Module): Node {
   let current = node;
@@ -251,7 +247,8 @@ function isSafeCallbackPosition(expr: Node, module: Module, enclosingFn: Node, i
   if (is.CallExpression(parent) && parent.arguments[0] === unwrapped) {
     if (is.MemberExpression(parent.callee) && !parent.callee.computed && is.Identifier(parent.callee.property)) {
       const prop = parent.callee.property.name;
-      if (SYNC_ARRAY_CALLBACK_METHODS.has(prop)) return true;
+      const fact = methodFact(prop);
+      if (fact !== undefined && fact.array === true && fact.callback >= 0) return true;
       if (inEffect && ASYNC_EFFECT_CALLBACK_METHODS.has(prop)) return true;
     }
     if (inEffect && is.Identifier(parent.callee) && ASYNC_EFFECT_CALLBACK_GLOBALS.has(parent.callee.name)

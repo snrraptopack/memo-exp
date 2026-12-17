@@ -16,6 +16,7 @@
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { isNamed } from '../core/syntax';
+import { methodFact } from '../optimize/method-facts';
 
 type Path = readonly (string | number)[];
 
@@ -33,8 +34,6 @@ export interface PageSources {
   /** The project path `specifier` names from `importer`, when it is one of the page's modules. */
   resolve(specifier: string, importer: string): string | undefined;
 }
-
-const ARRAY_CALLBACKS = new Set(['map', 'filter', 'find', 'findLast', 'some', 'every', 'forEach', 'flatMap']);
 
 /**
  * The paths component `component` of module `root` reads from its inputs, an array of `count`
@@ -195,7 +194,8 @@ export function pageInputPaths(sources: PageSources, root: string, component: st
   const call = (node: Extract<Node, { type: 'CallExpression' }>, environment: Environment, module: string): Value => {
     const callee = node.callee;
     const args = node.arguments as Node[];
-    if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.property) && ARRAY_CALLBACKS.has(callee.property.name)) {
+    if (is.MemberExpression(callee) && !callee.computed && is.Identifier(callee.property)
+      && methodFact(callee.property.name)?.elementParam === 0) {
       const source = expression(callee.object, environment, module);
       const callback = args[0];
       if (callback !== undefined && (is.ArrowFunctionExpression(callback) || is.FunctionExpression(callback))) {

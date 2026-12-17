@@ -59,7 +59,7 @@ function declaredEmpty(module: Module, name: Node): boolean {
  * an ordinary prop, which could store anything there. Observing such a binding finds
  * nothing, because a mutation snapshot does not look inside a ref's node.
  */
-function holdsOnlyNodes(module: Module, node: BindingNode): boolean {
+export function holdsOnlyNodes(module: Module, node: BindingNode): boolean {
   const { binding } = node;
   const name = binding.declarations[0];
   if (node.kind !== 'Ref' || name === undefined || binding.declarations.length !== 1 || !declaredEmpty(module, name)) return false;

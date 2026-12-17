@@ -133,7 +133,7 @@ const PHRASING = new Set([
 
 /** An element the parser closes when the same kind opens inside it. */
 const NOT_SELF_NESTING = new Set(['a', 'form', 'button', 'li', 'dt', 'dd', 'nobr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+export const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 // Only proven ordinary HTML elements use parsing as a creation shortcut.
 // Everything else is still accepted and uses native DOM creation. In particular,

@@ -19,7 +19,7 @@ import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../core/syntax';
 import { unwrap } from '../core/plan/jsx';
-import { redefinedNames } from './method-facts';
+import { methodFact, redefinedNames } from './method-facts';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 
@@ -39,10 +39,6 @@ export interface MappingCall {
   };
 }
 
-const ARRAY_RETURNING_METHODS = new Set([
-  'slice', 'filter', 'map', 'flatMap', 'concat', 'toReversed', 'toSorted', 'toSpliced', 'with', 'flat', 'split',
-]);
-
 /** Whether `node` is provably an Array value (so `node.entries()` yields `[index, item]` pairs). */
 export function isProvenArray(module: Module, node: Node, seen = new Set<Binding>()): boolean {
   const value = unwrap(node);
@@ -56,7 +52,9 @@ export function isProvenArray(module: Module, node: Node, seen = new Set<Binding
     if (prop === 'from' && isIntrinsicArray(module, value.callee.object) && !redefinedNames(module).has('from')) {
       return true;
     }
-    if (ARRAY_RETURNING_METHODS.has(prop) && !redefinedNames(module).has(prop)) {
+    const fact = methodFact(prop);
+    if (((fact !== undefined && fact.array === true && fact.kind === 'copy') || prop === 'split')
+      && !redefinedNames(module).has(prop)) {
       return true;
     }
   }

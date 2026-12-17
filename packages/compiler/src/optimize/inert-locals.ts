@@ -21,6 +21,7 @@ import { isWrittenGlobal } from '../core/resolve';
 import { findAll, type Module } from '../core/syntax';
 import { hasDynamicScope } from './closed-lists';
 import { methodFact } from './method-facts';
+import { holdsOnlyNodes } from './methods';
 import type { Optimization } from '.';
 
 function eventValues(plan: ModulePlan): ReadonlySet<Node> {
@@ -110,8 +111,6 @@ function imperativeFunctions(module: Module, plan: ModulePlan): ReadonlySet<Node
   return fns;
 }
 
-const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval', 'requestAnimationFrame']);
-
 /** Whether an initializer/assigned RHS cannot alias an existing reactive non-primitive object. */
 function isUnaliasedRhs(expr: Expression, module: Module, reactiveBindings: ReadonlySet<Binding>, graph: SemanticGraph): boolean {
   const value = unwrap(expr);
@@ -136,9 +135,6 @@ function isUnaliasedRhs(expr: Expression, module: Module, reactiveBindings: Read
       if (resolved.specifier.startsWith('@auwla/')) return false;
     } else if (isWrittenGlobal(graph.resolved.globals, callee.name)) {
       return false;
-    } else if (is.CallExpression(value) && TIMER_GLOBALS.has(callee.name)) {
-      // Timer registration calls always return a primitive handle, even when their callback captures state.
-      return true;
     }
     for (const arg of value.arguments) {
       if (is.SpreadElement(arg)) return false;
@@ -163,7 +159,7 @@ function isImperativeOnly(
   graph: SemanticGraph,
 ): boolean {
   const { binding } = node;
-  if (node.kind !== 'State' || binding.file !== module || binding.declarations.length !== 1) return false;
+  if ((node.kind !== 'State' && node.kind !== 'Ref') || binding.file !== module || binding.declarations.length !== 1) return false;
   if (component.deferred.size > 0) return false;
   if (component.watched?.some((w) => w.inputs.includes(node))) return false;
   if (component.takeovers.includes(node)) return false;
@@ -176,10 +172,11 @@ function isImperativeOnly(
   const declarator = module.parentOf(decl);
   if (!is.VariableDeclarator(declarator) || declarator.id !== decl) return false;
 
-  // A DOM ref binding written solely by `ref={node}` never aliases a reactive JS state object,
-  // even when imperative handlers write DOM properties (`dialog.scrollTop = 0`) or call DOM APIs.
+  // A DOM ref binding written solely by `ref={node}` on a host element never aliases a reactive
+  // JS state object, even when imperative handlers write DOM properties (`dialog.scrollTop = 0`).
   const ownWrites = component.writes.filter((w) => w.targets.includes(node));
-  const domRefOnly = declarator.init === null && ownWrites.length > 0 && ownWrites.every((w) => refAssignments.has(w.operation));
+  const domRefOnly = holdsOnlyNodes(module, node) && ownWrites.length > 0 && ownWrites.every((w) => refAssignments.has(w.operation));
+  if (node.kind === 'Ref' && !domRefOnly) return false;
 
   // Never drop a non-DOM-ref binding that has a property-store mutation (`x.prop = y`), since `x`
   // could alias another reactive root whose observers rely on `mutationTarget(x)`.

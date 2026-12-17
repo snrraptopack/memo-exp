@@ -5,10 +5,9 @@ import { findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import type { ComponentPlan, ModulePlan, Site } from '../core/plan';
 import { unwrap } from '../core/plan/jsx';
-import { isStaticIntlStringCall, staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
+import { staticFieldRead, staticPrimitiveElement } from '../core/plan/static-data';
 import { storageOwner } from '../core/plan/storage';
 import { alwaysDirectText, alwaysPrimitive } from '../core/plan/template';
-import { isWrittenGlobal } from '../core/resolve';
 import { methodFact, redefinedNames } from './method-facts';
 import type { Optimization } from '.';
 
@@ -16,7 +15,6 @@ import type { Optimization } from '.';
 function staysPrimitive(
   node: BindingNode,
   known?: (identifier: Extract<Node, { type: 'Identifier' }>) => boolean,
-  extra?: (expr: Expression) => boolean,
 ): boolean {
   const { binding } = node;
   const module = binding.file;
@@ -56,8 +54,7 @@ function staysPrimitive(
       return ref === binding || known(identifier);
     };
 
-  if (declarator.init !== null && !alwaysPrimitive(declarator.init, initKnown)
-    && !(extra !== undefined && extra(declarator.init))) {
+  if (declarator.init !== null && !alwaysPrimitive(declarator.init, initKnown)) {
     return false;
   }
 
@@ -97,8 +94,7 @@ function staysPrimitive(
     // Plain and logical assignments can store their RHS unchanged.
     if ((operation.operator === '=' || operation.operator === '&&='
       || operation.operator === '||=' || operation.operator === '??=')
-      && !alwaysPrimitive(operation.right, writeKnown)
-      && !(extra !== undefined && extra(operation.right))) {
+      && !alwaysPrimitive(operation.right, writeKnown)) {
       return false;
     }
   }
@@ -139,8 +135,6 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     }
   }
 
-  const redefined = redefinedNames(module);
-  const extraPrimitive = (expr: Expression): boolean => isStaticIntlStringCall(expr, module, graph, redefined);
   const primitives = new Set<Binding>();
   const isProven = (identifier: Extract<Node, { type: 'Identifier' }>): boolean => {
     const ref = module.referenceOf(identifier)?.binding;
@@ -151,7 +145,7 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     grew = false;
     for (const node of candidates) {
       if (primitives.has(node.binding)) continue;
-      if (staysPrimitive(node, isProven, extraPrimitive)) {
+      if (staysPrimitive(node, isProven)) {
         primitives.add(node.binding);
         grew = true;
       }
@@ -241,16 +235,14 @@ export const primitiveValues: Optimization = {
       for (const binding of [...directBindings]) {
         const node = graph.bindings.get(binding)!;
         const declarator = binding.file.parentOf(binding.declarations[0]!) as Extract<Node, { type: 'VariableDeclarator' }>;
-        let ok = alwaysDirectText(declarator.init!, isDirect)
-          || isStaticIntlStringCall(declarator.init!, module, graph, redefined);
+        let ok = alwaysDirectText(declarator.init!, isDirect);
         if (ok) {
           for (const { site } of node.writes) {
             if (site.kind !== 'assign') continue;
             const op = site.node;
             if (is.AssignmentExpression(op)
               && (op.operator === '=' || op.operator === '&&=' || op.operator === '||=' || op.operator === '??=')
-              && !alwaysDirectText(op.right, isDirect)
-              && !isStaticIntlStringCall(op.right, module, graph, redefined)) {
+              && !alwaysDirectText(op.right, isDirect)) {
               ok = false;
               break;
             }
@@ -271,27 +263,11 @@ export const primitiveValues: Optimization = {
       return runsNoCode(value.callee.object as Expression)
         && value.arguments.every((arg) => runsNoCode(arg as Expression));
     };
-    const safeDate = !isWrittenGlobal(graph.resolved.globals, 'Date');
-    const pureDateGetter = (value: Node): boolean => {
-      if (!safeDate || !is.CallExpression(value) || value.arguments.length !== 0) return false;
-      if (!is.MemberExpression(value.callee) || value.callee.computed || !is.Identifier(value.callee.property)) return false;
-      const name = value.callee.property.name;
-      if (redefined.has(name) || methodFact(name)?.primitive !== true) return false;
-      const recv = unwrap(value.callee.object);
-      return is.NewExpression(recv) && is.Identifier(recv.callee) && recv.callee.name === 'Date'
-        && module.referenceOf(recv.callee)?.binding == null
-        && recv.arguments.every((arg) => !is.SpreadElement(arg) && runsNoCode(arg as Expression));
-    };
-    /**
-     * Evaluating this runs no authored code: no call, getter or conversion of an
-     * object. Such an expression cannot dispose the view it belongs to.
-     */
     const runsNoCode = (expression: Expression): boolean => {
       const value = unwrap(expression);
       if (staticFieldRead(value, module, graph)?.primitive === true) return true;
       if (staticPrimitiveElement(value, module, graph) !== null) return true;
       if (pureFormatCall(value)) return true;
-      if (pureDateGetter(value)) return true;
       if (is.Literal(value)) return !('regex' in value);
       if (is.Identifier(value)) return proven(value);
       if (is.TemplateLiteral(value)) return value.expressions.every(runsNoCode);
@@ -378,12 +354,11 @@ export const primitiveValues: Optimization = {
         if (site.kind === 'text' && !site.spread) {
           const staticField = staticFieldRead(site.expression, module, graph);
           const staticEl = staticField === null ? staticPrimitiveElement(site.expression, module, graph) : null;
-          const dateNum = pureDateGetter(unwrap(site.expression));
           const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven)
-            || staticField?.primitive === true || staticEl?.primitive === true || dateNum);
+            || staticField?.primitive === true || staticEl?.primitive === true);
           const direct = site.parts === undefined
             && (site.directText === true || alwaysDirectText(site.expression, isDirect)
-              || staticField?.directText === true || staticEl?.directText === true || dateNum);
+              || staticField?.directText === true || staticEl?.directText === true);
           const becameDirect = direct && site.directText !== true;
           if (becamePrimitive) {
             changed = true;
