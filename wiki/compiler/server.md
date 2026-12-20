@@ -795,9 +795,18 @@ including middleware, argument transport, room isolation, private results, and
 late joins. On those hosts and both Vercel outputs a room reports zero closes
 after its first snapshot and one on departure. `packages/server/tests/socket-upgrade.test.ts`
 covers interrupted handshakes. Bun coverage includes multi-listener delivery and a stopped reader.
-A browser uses the generated facade and verifies reconnection. A connection that has opened
-reconnects whatever the close code, except 1000 and 1008, for as long as it is open: after
-250 ms, doubling to 30 s (`packages/data/tests/socket.test.ts`).
+A browser uses the generated facade to recover from a first HTTP 503 and a later
+server restart. Before the first `ready`, the client retries up to five times.
+Browsers can report both a refused upgrade and a network interruption as 1006,
+so persistent failures must still reject `ready`. After a snapshot the client
+keeps reconnecting. Normal closure (1000), policy refusal (1008) and explicit
+`close()` stop retries. Delays start at 250 ms and double to 30 s. A separate
+deadline for receiving `ready` grows from 10 s to 60 s. Late events from a
+timed-out socket cannot affect its replacement.
+
+`packages/data/tests/socket.test.ts` also covers calls during backoff. Each
+build frame restarts its count per endpoint on a new `pass`, so repeated calls
+retain independent connections and a changed argument cancels the old retry.
 The [authoring guide](../../docs/12-server-functions.md#websocket-rooms) shows the API.
 
 ## Server pages

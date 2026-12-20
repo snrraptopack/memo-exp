@@ -47,10 +47,15 @@ import { createDefine } from '@auwla/server';
 export const define = createDefine();
 `);
 write('server/functions/_middleware.ts', `
+let unavailable = true;
 export const middleware = [async (context, next) => {
   const cookie = context.request.headers.get('cookie');
   const viewer = context.request.headers.get('x-viewer') ?? cookie?.match(/(?:^|; )viewer=([^;]+)/)?.[1];
   if (!viewer) return new Response('Viewer required', { status: 401 });
+  if (viewer === 'Retry' && unavailable) {
+    unavailable = false;
+    return new Response('Restarting', { status: 503 });
+  }
   context.state.viewer = viewer;
   return next();
 }];
@@ -498,6 +503,25 @@ export const openRoom = define.function({
   }, 20_000);
 
   const chrome = browserExecutable();
+
+  test.skipIf(chrome === null)('one browser tab recovers from a 503 on its first room upgrade', async () => {
+    const { server } = await bunHost();
+    const browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
+    const page = await browser.newPage();
+    await (async () => {
+      await page.goto(server.url.href);
+      await page.waitForFunction('typeof globalThis.openRoom === "function"');
+      const result = await page.evaluate(`(async () => {
+        document.cookie = 'viewer=Retry';
+        const room = openRoom('retry');
+        const snapshot = await room.ready;
+        const edit = await room.send(1);
+        room.close();
+        return { snapshot, edit };
+      })()`);
+      expect(result).toEqual({ snapshot: { count: 0, viewer: 'Retry' }, edit: { count: 1, viewer: 'Retry' } });
+    })().finally(() => closeBrowser(browser));
+  }, 25_000);
 
   test.skipIf(chrome === null)('browser facade tracks state, correlates replies and rereads after reconnect', async () => {
     const { server, app } = await bunHost();

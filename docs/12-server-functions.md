@@ -206,6 +206,9 @@ room.close();
 - `ready` resolves with the first initial value. `onMessage` receives the initial
   value, public updates, and a fresh initial value after reconnecting. `$track`
   exposes `status` (`connecting`, `open`, `closed`, `error`) and `error`.
+  A failed or stalled connection retries up to five times before the first
+  snapshot. After that, reconnection continues until the connection recovers,
+  you call `close()`, or the server closes with code 1000 or 1008.
   An interrupted `send()` rejects because the server may already have handled it.
 - Open the connection in browser setup or an event handler and call `close()`
   when the connection's owner goes away. `close` on the server session is an

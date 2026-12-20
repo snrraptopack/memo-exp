@@ -29,6 +29,7 @@ interface MutableBuildFrame {
   readonly scope: object;
   previous: BuildFrame | null;
   epoch: number;
+  pass: number;
   invocation: boolean;
   onAbandon?: () => void;
   setupEntity?: Entity;
@@ -41,6 +42,8 @@ export interface BuildFrame {
   readonly scope: object;
   readonly previous: BuildFrame | null;
   readonly epoch: number;
+  /** Distinguishes consecutive uses of one frame, even within the same synchronous turn. */
+  readonly pass: number;
   readonly invocation: boolean;
   readonly onAbandon?: () => void;
   /** Only component setup owns an unfinished entity. An update never does. */
@@ -227,6 +230,7 @@ class Scope implements SetupScope {
           scope: this,
           previous: active.current,
           epoch: active.epoch,
+          pass: 0,
           onAbandon,
           setupEntity,
           store: active,
@@ -236,6 +240,7 @@ class Scope implements SetupScope {
         frame = this.reusable;
         frame.previous = active.current;
         frame.epoch = active.epoch;
+        frame.pass++;
         frame.onAbandon = onAbandon;
         frame.setupEntity = setupEntity;
         frame.store = active;
@@ -249,6 +254,7 @@ class Scope implements SetupScope {
         scope: this,
         previous: active.current,
         epoch: active.epoch,
+        pass: 0,
         onAbandon,
         setupEntity,
         store: active,

@@ -4,7 +4,8 @@ Last updated: 2026-12-20.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session
-if the native handshake fails.
+if the native handshake fails. The browser retries interrupted or silent first
+connections and reuses matching connections across component updates.
 
 [Scroll policies](compiler/routes.md#scroll-policy-around-a-destination) now
 render through server views and preserve child identity during adoption.
