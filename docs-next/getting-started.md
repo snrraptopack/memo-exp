@@ -3,7 +3,7 @@
 You'll need Node 24.11 or newer. Bun 1.4.3 or newer works too.
 
 The starter and these guides use `.auwla`. For type checking and editor features
-in `.auwla` files, use **TypeScript 7.1 beta**. If you prefer to stay on your
+in `.auwla` files, use **TypeScript 7.1**. If you prefer to stay on your
 current TypeScript version, write components in standard JSX in `.tsx` files.
 Both formats compile with Auwla and can be used in the same app.
 
@@ -85,7 +85,7 @@ Install Auwla, Vite and TypeScript:
 
 ```bash
 npm install @auwla/runtime@0.1.0
-npm install -D @auwla/vite@0.1.0 @auwla/jsx-plus@0.1.0 vite@8 typescript@7.1.0-beta
+npm install -D @auwla/vite@0.1.0 @auwla/jsx-plus@0.1.0 vite@8 typescript@7.1.2
 ```
 
 - `@auwla/runtime` is the small library your compiled app runs on.
@@ -274,11 +274,14 @@ the build locally, run `npx vite preview`.
 1. Install **Auwla** (`amiheretheophilus.auwla-vscode`) and **TypeScript 7**
    (`TypeScriptTeam.native-preview`) in VS Code. You can also
    [build and install the Auwla extension from source](https://github.com/snrraptopack/memo-exp/tree/main/packages/editor-vscode#working-on-this-extension).
-2. Use `typescript@7.1.0-beta` in your project. The starter already pins this
+2. Use `typescript@7.1.2` in your project. The starter pins this
    version and installs `@auwla/jsx-plus`, which provides the mapper that lets
    TypeScript read `.auwla` files.
 3. In the Command Palette, run **TypeScript: Enable TypeScript 7** if needed.
    Then run **TypeScript: Select TypeScript Version… → Use Workspace Version**.
+
+In a monorepo, open its root in VS Code so the installed mapper is inside the
+workspace. VS Code needs workspace trust and content mapper permission to run it.
 
 Run `npm run check` to check the project from the terminal. It uses
 `tsc --runExternalCode` to load the same mapper.
@@ -301,7 +304,7 @@ export function Counter() {
 }
 ```
 
-Keep the TypeScript 7.1 beta setup if the project also includes `.auwla` files.
+Use the TypeScript 7.1 setup if the project also includes `.auwla` files.
 
 ## Next
 

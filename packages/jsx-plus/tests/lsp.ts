@@ -7,7 +7,7 @@
 import { expect } from 'bun:test';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { offsetAt, rpcProcess, typescriptExecutable, type LspRange, type TextEdit } from './rpc';
+import { offsetAt, packageRoot, rpcProcess, typescriptExecutable, type LspRange, type TextEdit } from './rpc';
 
 export interface Diagnostic {
   code: number | string;
@@ -81,9 +81,12 @@ export async function withLanguageServer<T>(
   const versions = new Map<string, number>();
 
   try {
+    // The fixtures resolve the mapper from the repository's node_modules.
+    // TypeScript 7.1 only loads configured mapper packages inside the open workspace.
+    const workspaceRoot = resolve(packageRoot, '../..');
     const initialization = await peer.connection.sendRequest<LanguageServer['initialization']>('initialize', {
       processId: process.pid,
-      rootUri: pathToFileURL(root).href,
+      rootUri: pathToFileURL(workspaceRoot).href,
       capabilities: {
         workspace: { configuration: true },
         general: { positionEncodings: ['utf-16'] },

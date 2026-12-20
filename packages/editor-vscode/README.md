@@ -13,11 +13,14 @@ Support for `.auwla` files, the component language of [Auwla](https://github.com
 
 1. Install **Auwla** (`amiheretheophilus.auwla-vscode`) and **TypeScript 7**
    (`TypeScriptTeam.native-preview`). A project made with `npx auwla-create` suggests both.
-2. Open your project's folder. Use `typescript@7.1.0-beta` and `@auwla/jsx-plus`
+2. Open your project's folder. Use `typescript@7.1.2` and `@auwla/jsx-plus`
    in your project, as the starter does. Keep Node on your `PATH` so TypeScript
    can run the project's `.auwla` checker.
 3. Run **TypeScript: Select TypeScript Version… → Use Workspace Version** from
-   the Command Palette so VS Code uses the project's TypeScript 7.1 beta.
+   the Command Palette so VS Code uses the project's TypeScript SDK.
+
+In a monorepo, open its root so TypeScript can load the mapper from the
+workspace's dependencies.
 
 Highlighting and the CSS help work without TypeScript 7; the extension says so in a message and in
 the **Auwla** output channel. If the TypeScript 7 output says it is disabled, run **TypeScript:

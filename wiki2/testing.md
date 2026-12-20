@@ -54,10 +54,12 @@ Compiled UI tests separately exercise object-valued branch children and ternarie
 ending in markup in both compiler modes.
 
 `tests/checking.test.ts` and `tests/mapper-lsp.test.ts` run the installed pinned
-TypeScript 7.1-beta CLI and language server with the real mapper process. They
+TypeScript 7.1 CLI and language server with the real mapper process. They
 check exact copied-span/edit fidelity, project close/reopen/isolation, CLI mapper
 permission, authored Unicode diagnostics and ref rename edits applied back to
-source. A missing-quote edit reports its authored location and a valid replacement
+source. The LSP client opens the repository workspace because stable TypeScript
+7.1 requires configured mapper packages to be inside the open workspace.
+A missing-quote edit reports its authored location and a valid replacement
 clears it. See [tooling](tooling.md) for verified launch/permission settings and
 the limitations of this first TSX projection. This explicit mapper-host probe is
 separate from ordinary package type checking with `bun check`.

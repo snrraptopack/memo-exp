@@ -5,7 +5,7 @@ import { findMapperPackage } from './mapper-package';
 import { registerCss } from './css';
 import { registerTags } from './tags';
 
-/** The provider matching the pinned TypeScript 7.1-beta extension API. */
+/** The VS Code provider that exposes TypeScript's content-mapper API. */
 const TYPESCRIPT_EXTENSION = 'TypeScriptTeam.native-preview';
 
 type MapperHost = Pick<ExtensionAPI, 'registerContentMappers'>
@@ -74,7 +74,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         warnedVersion = sdk.version;
         const action = 'Select Workspace SDK';
         void vscode.window.showWarningMessage(
-          `Auwla needs TypeScript 7.1 or later for content mappers. The selected server is ${sdk.version}. Choose the workspace TypeScript 7.1.0-beta SDK.`,
+          `Auwla needs TypeScript 7.1 or later for content mappers. The selected server is ${sdk.version}. Choose the workspace SDK.`,
           action,
         ).then((selected) => {
           if (selected === action) {

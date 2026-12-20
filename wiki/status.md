@@ -29,8 +29,9 @@ in `packages/create-auwla`. A starter-only pack can reuse published dependency
 versions from an earlier batch with `release:pack --versions-from`.
 
 The [editor setup guide](../docs-next/getting-started.md#editor-support) describes
-how to select TypeScript 7.1 beta for `.auwla` in VS Code and how to use standard
-JSX in `.tsx` with TypeScript 5.7 through 6.
+how to select stable TypeScript 7.1 for `.auwla` in VS Code and how to use standard
+JSX in `.tsx` with TypeScript 5.7 through 6. The workspace and starter pin 7.1.2.
+The tsserver plugin keeps its TypeScript 6 dependency.
 
 The Cloudflare live-host decision records how the shared Durable Object is sized,
 using Ember's room storage and SSE frames as examples. The browser checks ran in

@@ -33,7 +33,7 @@ tsserver plugins.
 
 **Which projects get it.** A project with only `.tsx` files, on TypeScript 5.7
 to 6, gets these underlines as you type. A project with `.auwla` files needs
-TypeScript 7.1 beta, which loads no plugins yet: its `.tsx` files are still type
+TypeScript 7.1, which loads no tsserver plugins. Its `.tsx` files are still type
 checked, and Auwla's errors in them show at build time and in Vite's overlay,
 not in the editor. The plugin moves to TypeScript 7 when 7 supports plugins.
 
