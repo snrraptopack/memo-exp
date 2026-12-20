@@ -17,9 +17,9 @@ Wrangler projects use the existing delivery path with asset metadata from the
 bundle. See [Cloudflare build output](compiler/project.md#cloudflare-build-output).
 
 `bun run release:pack` prepares npm tarballs for selected framework packages and
-versions. Its package list scrolls within the terminal. The picker, packed
-workspace dependencies, and starter version map
-use npm's `latest` tags by default, with overrides from an earlier release batch
+prints each package as it packs. The package list scrolls within the terminal.
+The picker, packed workspace dependencies, and starter version map use npm's
+`latest` tags by default, with overrides from an earlier release batch
 or explicitly set versions. It uses Bun's pack list and applies the release
 versions in the staged tarballs. The workspace keeps its local links.
 `bun run release:publish` checks and publishes a selected batch, with the starter

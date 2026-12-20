@@ -376,9 +376,12 @@ async function main(): Promise<void> {
   try {
     const archives: string[] = [];
     for (const item of selected) {
+      const { name } = item.manifest;
+      console.log(`Packing ${archives.length + 1}/${selected.size} ${name}@${versions.get(name)}`);
       archives.push(await pack(item, versions, scratch));
     }
     const parent = resolve(values.out ?? join(root, '.auwla', 'releases'));
+    console.log('Saving tarballs...');
     const destination = await saveRelease(parent, archives);
     console.log(`Tarballs: ${destination}`);
   } finally {

@@ -65,8 +65,8 @@ bun run release:pack
 Choose the packages, include local dependencies if needed, and set the versions
 for this release. The picker defaults to each package's public npm `latest` tag.
 Enter a new version for each package you intend to publish. The command shows
-the plan before it writes tarballs. Use `bun run release:pack --dry-run` to open
-the picker and only print the plan.
+the plan before it writes tarballs and prints each package as it packs. Use
+`bun run release:pack --dry-run` to open the picker and only print the plan.
 
 To set versions on the command line, pass package names with their release
 versions. Use the versions chosen for the release in place of the examples below.
