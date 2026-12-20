@@ -112,6 +112,11 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
 - `:disabled` becomes `.aw-disabled`, the class a disabled element gets;
 - `body` and `html` become `page`, Lynx's root element.
 
+Rules that select through an ancestor, such as `.row.done .title`, need Lynx's CSS invalidation:
+without it, a later class change on the row restyles the row but not its title. The build turns
+it on for every bundle (`rsbuild.config.ts`, `pluginCssInvalidation`), since the template plugin
+leaves it off and `pluginLynxConfig` does not pass it on.
+
 An element's Lynx classes are its scope classes, its authored `class`, then `aw-disabled` while
 it is disabled. The scope class counts for one class of specificity, where `:where` counts for
 none, so a scoped rule weighs slightly more on Lynx than in a browser. Between two scoped rules,
