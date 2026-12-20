@@ -1,8 +1,9 @@
 # Prototype plan
 
-The web counter builds and runs in Chromium. The fixture covers independent
-instances, keyboard and mouse activation, disabled controls, and events
-delivered after teardown. Mobile and desktop verification are pending.
+The same counter builds for Chromium and Windows Lynxtron. Both fixtures
+cover independent instances and disabled controls. A separate browser
+fixture covers HTML and SVG compatibility and events delivered after
+teardown. Mobile verification is pending.
 
 ## 1. Check the authoring experience
 
@@ -13,14 +14,14 @@ delivered after teardown. Mobile and desktop verification are pending.
 - [x] Type-check the generated TSX. A mistaken `disabled="false"` reports a type error.
 - [x] Connect the opt-in mapper. Check authored prop diagnostics, attribute completion, and the props of an imported `Text`.
 - [ ] Offer completion for partially typed built-in names.
-- [x] Keep Lynx tooling outside the Auwla workspace. The standalone native
-  experiment builds without Auwla's browser runtime.
+- [x] Keep Lynx tooling outside the Auwla workspace. Its fixture reuses
+  Auwla's runtime for state and writes.
 
 ## 2. Run the same counter on two renderers
 
-Use the same [counter fixture](../packages/universal/tests/fixtures/counter/App.auwla)
-for both builds. The web build has a browser integration test. The next
-renderer should cover the same cases on one Lynx host.
+Both builds use the same [counter fixture](../packages/universal/tests/fixtures/counter/Counter.auwla).
+The web build checks keyboard and click input. The Lynx smoke test invokes
+the same compiled callback through the native control adapter.
 
 | Action | Expected result |
 | --- | --- |
@@ -41,5 +42,5 @@ desktop test leaves Android and iOS unverified. Exercise at least one mobile
 host and one desktop host before claiming support for both. Use those results
 to decide which styling, input and scrolling behavior to explore next.
 
-The [Lynx experiment](lynx.md) has a Windows smoke test for the native
-operations. The shared `.auwla` fixture still needs a native compiler output.
+The [Lynx experiment](lynx.md) exercises the compiled counter, including
+retained text nodes, disabled presses, and a fresh counter after teardown.

@@ -2,8 +2,9 @@
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
 The web prototype and its TypeScript content mapper live in
-`packages/universal`. The [Lynx experiment](lynx.md) verifies the desktop
-host and native operations. Compiling `.auwla` to those operations is pending.
+`packages/universal`. Both demos compile the same
+[Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla)
+with two independent instances on each screen.
 
 ## What you write
 
@@ -46,9 +47,11 @@ From the repository root, with workspace dependencies installed, run
 bun run --cwd packages/universal/tests/fixtures/counter vite
 ```
 
-Open the local URL Vite prints. One counter can be removed and mounted again.
-The second counter and total presses make it easy to check that the two
-instances have independent state.
+Open the local URL Vite prints. Press **Increment** on either counter.
+Its count stops at 3 and its double stops at 6, while the other counter
+keeps its own state. The [Windows desktop demo](lynx.md) shows the same
+two counters and controls. The SVG compatibility case lives in a separate
+[web regression fixture](../packages/universal/tests/fixtures/counter/WebChecks.auwla).
 
 The counter's `tsconfig.json` enables the universal TypeScript mapper. Build
 the JSX+ tooling once after a fresh checkout and run the checker with

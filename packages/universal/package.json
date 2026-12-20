@@ -4,7 +4,8 @@
   "type": "module",
   "private": true,
   "exports": {
-    "./web": "./src/web.ts"
+    "./web": "./src/web.ts",
+    "./resolve": "./src/resolve.ts"
   },
   "typescript": {
     "contentMapper": {

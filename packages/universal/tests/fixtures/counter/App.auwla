@@ -1,57 +1,10 @@
-function Counter({ onIncrement }: { onIncrement: () => void }) {
-  let count = 0;
-  const double = count * 2;
-
-  function increment() {
-    count++;
-    onIncrement();
-  }
-
-  return (
-    <View>
-      <Text>"Count {count}"</Text>
-      <Text>"Double {double}"</Text>
-      <Pressable onPress={increment} disabled={count >= 3}>
-        <Text>"Increment"</Text>
-      </Pressable>
-    </View>
-  );
-}
+import { Counter } from './Counter.auwla';
 
 export function App() {
-  let firstVisible = true;
-  let presses = 0;
-
-  function toggleFirst() {
-    firstVisible = !firstVisible;
-  }
-
-  function recordPress() {
-    presses++;
-  }
-
   return (
-    <>
-      <Pressable onPress={toggleFirst}>
-        <Text>"Toggle first counter"</Text>
-      </Pressable>
-
-      <p id="press-count">"Total presses {presses}"</p>
-
-      <section aria-label="First counter">
-        if (firstVisible) {
-          <Counter onIncrement={recordPress} />
-        }
-      </section>
-
-      <section aria-label="Second counter">
-        <Counter onIncrement={recordPress} />
-      </section>
-
-      <svg width="85" height="24">
-        <view id="counter-preview" viewBox="0 0 85 24" />
-        <text x="0" y="16">"SVG label"</text>
-      </svg>
-    </>
+    <View>
+      <Counter />
+      <Counter />
+    </View>
   );
 }

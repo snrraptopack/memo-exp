@@ -9,6 +9,7 @@ export interface BuiltInTag<Name extends string> {
   readonly name: Name;
   readonly opening: TagRange;
   readonly closing?: TagRange;
+  readonly attributes: readonly (TagRange & { readonly name: string })[];
 }
 
 function tagRange(node: TagRange): TagRange {
@@ -45,10 +46,18 @@ export function resolveBuiltIns<Name extends string>(
     }
 
     const closing = node.closingElement?.name;
+    const attributes: (TagRange & { name: string })[] = [];
+    for (const attribute of node.openingElement.attributes) {
+      if (attribute.type === 'JSXAttribute' && attribute.name.type === 'JSXIdentifier') {
+        attributes.push({ ...tagRange(attribute.name), name: attribute.name.name });
+      }
+    }
+
     tags.push({
       name,
       opening: tagRange(opening),
       ...(closing === undefined ? {} : { closing: tagRange(closing) }),
+      attributes,
     });
   }
 

@@ -1,5 +1,5 @@
 import { afterAll, expect, it } from 'bun:test';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { build, preview } from 'vite';
@@ -15,10 +15,26 @@ afterAll(() => {
   }
 });
 
-it.skipIf(executablePath === null)('builds and runs the universal counter in Chromium', async () => {
+it.skipIf(executablePath === null)('builds the shared counter in Chromium', async () => {
+  await runDemo(exerciseSharedCounter);
+}, 60_000);
+
+it.skipIf(executablePath === null)('preserves SVG and cleans up removed web controls', async () => {
+  await runDemo(exerciseWebChecks, './WebChecks.auwla');
+}, 60_000);
+
+type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
+
+async function runDemo(exercise: (browser: Browser, url: string) => Promise<void>, entry?: string): Promise<void> {
   const root = mkdtempSync(join(import.meta.dir, '../.counter-test-'));
   copies.push(root);
   cpSync(fixture, root, { recursive: true });
+
+  if (entry !== undefined) {
+    const main = join(root, 'main.ts');
+    const source = readFileSync(main, 'utf8');
+    writeFileSync(main, source.replace('./App.auwla', entry));
+  }
 
   await build({ root, logLevel: 'silent' });
 
@@ -29,11 +45,50 @@ it.skipIf(executablePath === null)('builds and runs the universal counter in Chr
     expect(url).toBeDefined();
 
     const browser = await puppeteer.launch({ executablePath: executablePath!, args: ['--no-sandbox'] });
-    await exerciseCounter(browser, url!).finally(() => closeBrowser(browser));
+    await exercise(browser, url!).finally(() => closeBrowser(browser));
   })().finally(() => host.close());
-}, 35_000);
+}
 
-async function exerciseCounter(browser: Awaited<ReturnType<typeof puppeteer.launch>>, url: string): Promise<void> {
+async function exerciseSharedCounter(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage();
+  await page.goto(url);
+
+  const first = '#app > div > div:nth-child(1)';
+  const second = '#app > div > div:nth-child(2)';
+  const button = `${first} button`;
+  await page.waitForSelector(button);
+
+  function labels(section: string) {
+    return page.$$eval(`${section} span`, (nodes) => {
+      return nodes.map((label) => label.textContent);
+    });
+  }
+
+  expect(await page.$$eval('#app button', (buttons) => buttons.length)).toBe(2);
+  expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
+  expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
+
+  const countLabel = await page.$(`${first} span`);
+  await page.focus(button);
+  await page.keyboard.press('Space');
+  await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${first} span`);
+  expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
+
+  await page.click(button);
+  await page.click(button);
+  await page.waitForSelector(`${button}:disabled`);
+  await page.$eval(button, (node) => {
+    node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+
+  expect(await labels(first)).toEqual(['Count 3', 'Double 6', 'Increment']);
+  expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
+  expect(await countLabel!.evaluate((node, selector) => {
+    return node === document.querySelector(selector);
+  }, `${first} span`)).toBe(true);
+}
+
+async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {
   const page = await browser.newPage();
   await page.goto(url);
   await page.waitForSelector('[aria-label="First counter"] button');
@@ -56,7 +111,6 @@ async function exerciseCounter(browser: Awaited<ReturnType<typeof puppeteer.laun
   });
   expect(svgNamespaces).toEqual(['http://www.w3.org/2000/svg', 'http://www.w3.org/2000/svg']);
 
-  // The web renderer should provide native focus and keyboard activation.
   await page.focus(button);
   await page.keyboard.press('Space');
   await page.waitForFunction((region) => document.querySelector(region)?.textContent?.includes('Count 1'), {}, first);

@@ -68,9 +68,9 @@ renderer should be able to implement it without changing how Auwla tracks
 state. Leave packaging, thread coordination, layout queries and native
 handles to the integration until a shared feature needs them.
 
-The [existing output notes](../wiki/compiler/output.md) describe today's web
-path. The source-language hook only provides TSX. A native renderer still
-needs a way to turn Auwla's updates into Lynx operations.
+The [existing output notes](../wiki/compiler/output.md) describe the web
+path. The [Lynx experiment](lynx.md) consumes the compiled template,
+text writes and event sites through a small native adapter.
 [Vue Lynx](https://vue.lynxjs.org/guide/introduction) and the
 [Lynxtron announcement](https://lynxjs.org/next/blog/lynxtron) are references
 for evaluating a separate renderer and desktop host.

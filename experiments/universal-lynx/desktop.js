@@ -24,11 +24,13 @@ app.whenReady().then(() => {
 
     lynxBridge.once('counter-probe', (result) => {
       clearTimeout(timeout);
-      const { firstTap, afterDisabled, afterDisposal, second, labels, remounted, mountedInOrder } = result;
-      const countsMatch = firstTap === 1 && afterDisabled === 3 && afterDisposal === 3 && second === 0;
-      const labelsMatch = labels?.join(', ') === 'Count 3, Double 6'
+      const { afterFirst, afterDisposal, second, labels, remounted, mountedInOrder, textRetained } = result;
+      const labelsMatch = afterFirst?.join(', ') === 'Count 1, Double 2'
+        && labels?.join(', ') === 'Count 3, Double 6'
+        && afterDisposal?.join(', ') === 'Count 3, Double 6'
+        && second?.join(', ') === 'Count 0, Double 0'
         && remounted?.join(', ') === 'Count 0, Double 0';
-      if (!countsMatch || !labelsMatch || mountedInOrder !== true) {
+      if (!labelsMatch || mountedInOrder !== true || textRetained !== true) {
         console.error('Unexpected Lynx counter results.', result);
         app.exit(1);
         return;

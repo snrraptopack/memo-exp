@@ -37,7 +37,7 @@ it('type checks the generated components and reports invalid props', async () =>
       };
     }
 
-    const counter = readFileSync(join(import.meta.dir, 'fixtures/counter/App.auwla'), 'utf8');
+    const counter = readFileSync(join(import.meta.dir, 'fixtures/counter/WebChecks.auwla'), 'utf8');
     const valid = check(counter);
     expect(valid.exitCode, valid.output).toBe(0);
 

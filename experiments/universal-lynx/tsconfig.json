@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
-    "types": ["@rsbuild/core/types", "node"],
-    "lib": ["ES2022"],
+    "types": ["@rsbuild/core/types", "bun", "node"],
+    "lib": ["ESNext"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "noEmit": true,
@@ -9,5 +9,5 @@
     "strict": true,
     "target": "ES2022"
   },
-  "include": ["src", "rsbuild.config.ts"]
+  "include": ["src", "compile-counter.ts", "rsbuild.config.ts"]
 }

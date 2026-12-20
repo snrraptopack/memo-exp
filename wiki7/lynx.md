@@ -1,16 +1,26 @@
 # Lynx renderer experiment
 
-The [Lynx experiment](../experiments/universal-lynx/package.json) is a
-standalone npm project. Its dependencies stay outside the Auwla workspace.
-Rsbuild generates a Lynx bundle from TypeScript. Lynxtron loads that bundle.
+The [Lynx experiment](../experiments/universal-lynx/package.json) keeps its
+Lynx dependencies outside the Auwla workspace. The build uses Auwla to
+compile the shared [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla)
+fixture. Rsbuild bundles that output with the native host code, and
+Lynxtron loads the bundle.
 The experiment uses [Lynx's Element API](https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime)
 for views, text, event registration and cleanup. The toolchain follows the
 [vanilla Lynx example](https://www.npmjs.com/package/%40lynx-example/vanilla).
 
 ## Run on Windows
 
-Use Node 24 for this experiment. The pinned Lynx script runtime declares
-support through Node 24. Run these commands from the repository root.
+Use Bun and Node 24 for this experiment. The pinned Lynx script runtime
+declares support through Node 24. On a fresh checkout, install the workspace
+and build its runtime first.
+
+```powershell
+bun install --frozen-lockfile
+bun run --cwd packages/runtime build
+```
+
+Run the native build and smoke test from the repository root.
 
 ```powershell
 npm --prefix experiments/universal-lynx ci
@@ -28,6 +38,9 @@ Windows 11 x64 with Lynxtron 0.0.34 renders the first frame. The smoke test
 invokes the registered callback directly from Lynx's main thread. It reads
 back the native text nodes after updating them, checks the other counter's
 state, exercises the disabled and disposed states, and mounts a fresh counter.
+`textRetained: true` confirms that the compiled counter updated the
+existing raw text node. Both targets display two counters with the same
+labels, maximum count and Increment controls.
 The Node host receives the result through the
 [Lynxtron bridge](https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx).
 
@@ -44,19 +57,22 @@ when replacing the first counter. The experiment now flushes child removals
 before removing their parent and checks that the replacement returns to
 its original position. See the [layout cleanup in Lynx](https://github.com/lynx-family/lynx/blob/develop/core/renderer/ui_wrapper/layout/layout_context.cc).
 
-## Connect the Auwla compiler
+## How the shared counter compiles
 
-The native counter uses explicit TypeScript updates to verify the host.
-The existing web counter still compiles from `.auwla`. Its output imports
-`@auwla/runtime`, writes directly to text nodes through `.data`, and
-uses the browser template and component operations. A source-language
-transform can choose component definitions. It cannot turn those browser
-operations into native ones.
+The web build uses the universal web profile. The native build resolves
+the same unbound tags through the source-language hook. It feeds those
+tags into Auwla's existing client compiler and selects a small
+[Lynx runtime adapter](../experiments/universal-lynx/src/counter-runtime.ts).
+The adapter creates Lynx elements from the compiled template, writes
+native text and disabled state, and registers the compiled event handler
+for a Lynx tap.
 
-The next compiler experiment should start with one dynamic text binding.
-Reuse the existing binding analysis and express the update through a
-renderer operation. Compare that output through the web and Lynx
-implementations before applying the same approach to events or component
-lifecycle. Keep window creation and bundle loading in the host project.
-The [current emission notes](../wiki/compiler/output.md) describe the
-browser path.
+Auwla owns state, derived values and write batches on both targets. Each
+Lynx instance executes its compiled handler in its own Auwla runtime
+before the host flushes layout. PrimJS uses a local `queueMicrotask`
+fallback for Auwla's recovery hooks. The compiler and runtime packages
+have no Lynx dependencies.
+
+The native adapter covers the template and event shapes used by this
+counter. SVG stays in a browser compatibility test. Additional markup,
+native accessibility and mobile behavior need their own checks.

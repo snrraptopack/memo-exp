@@ -1,0 +1,18 @@
+export function Counter() {
+  let count = 0;
+  const double = count * 2;
+
+  function increment() {
+    count++;
+  }
+
+  return (
+    <View>
+      <Text>"Count {count}"</Text>
+      <Text>"Double {double}"</Text>
+      <Pressable onPress={increment} disabled={count >= 3}>
+        <Text>"Increment"</Text>
+      </Pressable>
+    </View>
+  );
+}

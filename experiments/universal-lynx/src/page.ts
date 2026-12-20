@@ -1,41 +1,8 @@
 import { flushElementTree, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { createPressable, createText, createView } from './elements';
+import { mountCounter } from './mount-counter';
 import './page.css';
-
-function createCounter(pageId: number) {
-  const view = createView(pageId, 'counter');
-  const countText = createText(pageId, 'Count 0');
-  const doubleText = createText(pageId, 'Double 0');
-  const label = createText(pageId, 'Increment');
-  let count = 0;
-
-  // Explicit updates exercise the host API ahead of compiler integration.
-  function increment(): void {
-    count++;
-    countText.setText(`Count ${count}`);
-    doubleText.setText(`Double ${count * 2}`);
-    button.setDisabled(count >= 3);
-    flushElementTree();
-  }
-
-  const button = createPressable(pageId, label.element, increment);
-  __AppendElement(view, countText.element);
-  __AppendElement(view, doubleText.element);
-  __AppendElement(view, button.element);
-
-  return {
-    view,
-    button,
-    labels() {
-      return [countText.currentText(), doubleText.currentText()];
-    },
-    count() {
-      return count;
-    },
-  };
-}
 
 function removeCounterTree(parent: ElementRef, element: ElementRef): void {
   const children = __GetChildren(element);
@@ -57,8 +24,8 @@ function startPage(): void {
   __SetClasses(page, 'page');
 
   onRenderPage(() => {
-    let first = createCounter(pageId);
-    const second = createCounter(pageId);
+    let first = mountCounter(pageId);
+    const second = mountCounter(pageId);
     __AppendElement(page, first.view);
     __AppendElement(page, second.view);
 
@@ -67,23 +34,25 @@ function startPage(): void {
         return;
       }
 
+      const initialTextId = first.textId();
+
       // Exercise the listener on the real engine. Synthetic event dispatch
       // does not reach the tap listener on this windowless Lynxtron version.
-      first.button.press();
-      const firstTap = first.count();
-      first.button.press();
-      first.button.press();
-      first.button.press();
-      const afterDisabled = first.count();
+      first.press();
+      const afterFirst = first.labels();
+      first.press();
+      first.press();
+      first.press();
       const labels = first.labels();
+      const textRetained = first.textId() === initialTextId;
 
       const retired = first;
-      retired.button.setDisabled(false);
-      retired.button.dispose();
+      retired.dispose();
+      retired.press();
+      const afterDisposal = retired.labels();
       removeCounterTree(page, retired.view);
-      retired.button.press();
 
-      first = createCounter(pageId);
+      first = mountCounter(pageId);
       __InsertElementBefore(page, first.view, second.view);
       flushElementTree();
 
@@ -93,11 +62,11 @@ function startPage(): void {
         && mountedIds[1] === __GetElementUniqueID(second.view);
 
       sendMessage('counter-probe', {
-        firstTap,
-        afterDisabled,
-        afterDisposal: retired.count(),
-        second: second.count(),
+        afterFirst,
+        afterDisposal,
+        second: second.labels(),
         labels,
+        textRetained,
         remounted: first.labels(),
         mountedInOrder,
       });
@@ -105,13 +74,21 @@ function startPage(): void {
 
     onDestroy(() => {
       stopProbe();
-      first.button.dispose();
-      second.button.dispose();
+      first.dispose();
+      second.dispose();
     });
   });
 }
 
 if (__MAIN_THREAD__) {
+  if (typeof globalThis.queueMicrotask !== 'function') {
+    // PrimJS supplies Promise jobs without the browser's queueMicrotask API.
+    // Auwla uses this hook to recover abandoned component build scopes.
+    globalThis.queueMicrotask = (run) => {
+      void Promise.resolve().then(run);
+    };
+  }
+
   startPage();
 } else if (__BACKGROUND__) {
   const page = bindPage();
