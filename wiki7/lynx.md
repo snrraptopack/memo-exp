@@ -90,7 +90,8 @@ the head.
 - **Moves.** A view that moves keeps its Lynx element and everything in it. A removed view's
   native children leave their Lynx parents innermost first, before the view leaves its own, so
   Lynx never destroys a view that still holds children. The node keeps its children in the tree
-  and gets them back natively if the runtime inserts it again.
+  and gets them back natively if the runtime inserts it again. A list that empties at once reads
+  its anchor's `parentElement` and replaces the parent's children in one call.
 - **Events.** The runtime adds its batched listener with `addEventListener`, as on a DOM element.
   The tree registers the Lynx listener behind it, runs the listeners inside the app's runtime and
   flushes the element tree. An event that reaches a view off the page, or a disabled one, does
@@ -116,8 +117,10 @@ Two Lynx options, both off by default, give the CSS a browser's behavior. The bu
 each bundle's template plugin (`rsbuild.config.ts`, `TEMPLATE_CSS_OPTIONS`), because the vanilla
 Lynx plugin has no option for them:
 
-- `enableCSSInheritance`: text inherits `font-family`, `color`, `font-size` and the other text
-  properties, so a font set on the page reaches every label.
+- `enableCSSInheritance`, with `customCSSInheritanceList` naming the properties CSS itself
+  inherits: text inherits `font-family`, `color`, `font-size` and the others, so a font set on the
+  page reaches every label. Lynx's default list also inherits `text-decoration`, which a browser
+  never does; with it, a reopened task's text kept its strike.
 - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it, so
   finishing a task strikes its title at once (`.row.done .title`).
 
@@ -164,8 +167,8 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
 - **Todo** ([todo-probe.ts](../experiments/universal-lynx/src/todo-probe.ts)): typing enables
   Add, Enter adds the task and clears the input through `setValue`, finishing a task moves its row
   below the open tasks as the same Lynx view, the filters show their tasks with the chosen one
-  marked, delete and clear remove rows, and the Done filter shows the empty message. After every
-  change Lynx's child order matches the list.
+  marked, clearing the finished tasks while Done shows both empties the list at once and shows the
+  empty message, and delete removes a row. After every change Lynx's child order matches the list.
 - **Window title**: the host records each title the app sends. The todo app sends
   `2 left · Todos`, `3 left`, `2 left`, `1 left`, and the window shows the last one. The counter
   sends none.

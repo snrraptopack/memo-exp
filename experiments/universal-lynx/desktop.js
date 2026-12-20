@@ -73,12 +73,12 @@ const APPS = {
         },
         doneOnly: { titles: ['Render Auwla on the desktop', 'Style the todo app'], selected: true },
         activeOnly: { titles: ['Try it on Android', 'Buy milk'], nativeOrder: true },
-        deleted: { titles: ['Buy milk', 'Render Auwla on the desktop', 'Style the todo app'], count: '1 left' },
-        cleared: { titles: ['Buy milk'], count: '1 left', clearDisabled: true, nativeOrder: true },
-        empty: { titles: [], message: ['Nothing here.'] },
+        cleared: { titles: [], message: ['Nothing here.'], count: '2 left', clearDisabled: true },
+        allAgain: { titles: ['Try it on Android', 'Buy milk'], message: [], nativeOrder: true },
+        deleted: { titles: ['Buy milk'], count: '1 left', nativeOrder: true },
       },
       // The title follows the open tasks: 2, then 3 after adding, 2 after finishing one,
-      // 1 after deleting an open one. Clearing finished tasks leaves it at 1.
+      // 1 after deleting an open one. Clearing finished tasks leaves it as it is.
       titles: ['2 left · Todos', '3 left · Todos', '2 left · Todos', '1 left · Todos'],
     },
   },

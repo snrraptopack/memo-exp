@@ -12,9 +12,9 @@ const ENTRIES = {
  * The CSS behavior Auwla's styles expect, as options of Lynx's template plugin, which encodes
  * each bundle. Both are off by default.
  *
- * - `enableCSSInheritance`: text inherits `font-family`, `color`, `font-size` and the other text
- *   properties from its ancestors, as in a browser. Without it, a font set on the page never
- *   reaches the text.
+ * - `enableCSSInheritance` with `customCSSInheritanceList`: text inherits `font-family`, `color`,
+ *   `font-size` and the other properties CSS inherits from its ancestors, as in a browser.
+ *   Without it, a font set on the page never reaches the text.
  *   https://lynxjs.org/api/rspeedy/react-rsbuild-plugin.pluginreactlynxoptions.enablecssinheritance
  * - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it,
  *   as `.row.done .title` does. Without it, finishing a task restyles the row but not its title.
@@ -22,6 +22,23 @@ const ENTRIES = {
  */
 const TEMPLATE_CSS_OPTIONS = {
   enableCSSInheritance: true,
+  /**
+   * The text properties CSS itself inherits. Lynx's default list also passes `text-decoration`
+   * down, which a browser never inherits: a finished task's strike could then stay on its text
+   * after the task is reopened. A strike set on a label shows without inheritance.
+   */
+  customCSSInheritanceList: [
+    'color',
+    'direction',
+    'font-family',
+    'font-size',
+    'font-style',
+    'font-weight',
+    'letter-spacing',
+    'line-height',
+    'text-align',
+    'text-shadow',
+  ],
   enableCSSInvalidation: true,
 };
 

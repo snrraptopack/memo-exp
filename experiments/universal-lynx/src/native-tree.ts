@@ -111,6 +111,11 @@ export class NativeNode {
     return this.localName.toUpperCase();
   }
 
+  /** The parent when it is an element: a list reads it to clear all its rows at once. */
+  get parentElement(): NativeNode | null {
+    return this.parentNode?.nodeType === ELEMENT ? this.parentNode : null;
+  }
+
   get firstChild(): NativeNode | null {
     return this.childNodes[0] ?? null;
   }

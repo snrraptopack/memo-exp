@@ -68,28 +68,28 @@ export function exerciseTodos(root: NativeNode) {
     nativeOrder: nativeOrder(),
   };
 
-  // The filters show the finished tasks, then the open ones, then all again.
+  // The filters show the finished tasks, then the open ones.
   done.dispatchNative('press');
   const doneOnly = { titles: titles(), selected: nativeClasses(done).includes('selected') };
   active.dispatchNative('press');
   const activeOnly = { titles: titles(), nativeOrder: nativeOrder() };
-  all.dispatchNative('press');
 
-  // Delete "Try it on Android", then clear the finished tasks.
-  oneWithClass(rowWithTitle('Try it on Android'), 'remove').dispatchNative('press');
-  const deleted = { titles: titles(), count: labelOf(count) };
+  // Clear the finished tasks while the Done filter shows both: the list empties all at once and
+  // shows its empty message.
+  done.dispatchNative('press');
   clear.dispatchNative('press');
   const cleared = {
     titles: titles(),
+    message: withClass(list, 'empty').map(labelOf),
     count: labelOf(count),
     clearDisabled: clear.disabled,
-    nativeOrder: nativeOrder(),
   };
 
-  // With nothing finished, the Done filter shows its empty message.
-  done.dispatchNative('press');
-  const empty = { titles: titles(), message: withClass(list, 'empty').map(labelOf) };
+  // All shows the open tasks again, then "Try it on Android" is deleted.
   all.dispatchNative('press');
+  const allAgain = { titles: titles(), message: withClass(list, 'empty').map(labelOf), nativeOrder: nativeOrder() };
+  oneWithClass(rowWithTitle('Try it on Android'), 'remove').dispatchNative('press');
+  const deleted = { titles: titles(), count: labelOf(count), nativeOrder: nativeOrder() };
 
-  return { initial, typed, added, finished, doneOnly, activeOnly, deleted, cleared, empty };
+  return { initial, typed, added, finished, doneOnly, activeOnly, cleared, allAgain, deleted };
 }

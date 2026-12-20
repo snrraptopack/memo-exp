@@ -241,17 +241,29 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   await waitForTitles(['Try it on Android', 'Buy milk']);
   await all!.click();
 
-  // Delete one task, then clear the finished ones.
+  // Reopening a finished task takes its strike away, and finishing it again brings it back.
+  await all!.click();
+  await waitForTitles(['Try it on Android', 'Buy milk', 'Render Auwla on the desktop', 'Style the todo app']);
+  await page.click('.list .row:last-child .check');
+  await waitForTitles(['Style the todo app', 'Try it on Android', 'Buy milk', 'Render Auwla on the desktop']);
+  expect(await style('.list .row:first-child .title', 'text-decoration-line')).toBe('none');
+  await page.click('.list .row:first-child .check');
+  await waitForTitles(['Try it on Android', 'Buy milk', 'Render Auwla on the desktop', 'Style the todo app']);
+
+  // Clear the finished tasks while Done shows both: the list empties at once.
+  await done!.click();
+  await waitForTitles(['Render Auwla on the desktop', 'Style the todo app']);
+  await page.click('.clear');
+  await page.waitForSelector('.empty');
+  expect(await titles()).toEqual([]);
+  expect(await page.$eval('.empty', (node) => node.textContent)).toBe('Nothing here.');
+  expect(await page.$eval('.clear', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+
+  // All shows the open tasks again; then one is deleted.
+  await all!.click();
+  await waitForTitles(['Try it on Android', 'Buy milk']);
   const tryRow = (await page.$$('.list .row'))[0]!;
   await (await tryRow.$('.remove'))!.click();
-  await waitForTitles(['Buy milk', 'Render Auwla on the desktop', 'Style the todo app']);
-  await page.click('.clear');
   await waitForTitles(['Buy milk']);
-  expect(await page.$eval('.clear', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
   expect(await page.title()).toBe('1 left · Todos');
-
-  // With nothing finished, the Done filter shows its empty message.
-  await done!.click();
-  await page.waitForSelector('.empty');
-  expect(await page.$eval('.empty', (node) => node.textContent)).toBe('Nothing here.');
 }
