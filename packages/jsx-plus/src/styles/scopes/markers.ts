@@ -17,10 +17,17 @@ function attributeFor(filename: string, owner: string): string {
   return `data-aw-s-${(first >>> 0).toString(36)}-${(second >>> 0).toString(36)}`;
 }
 
-/** Share the compiler's native-element and component-boundary facts, never its emitter. */
+/**
+ * Share the compiler's native-element and component-boundary facts, never its emitter.
+ *
+ * `hostComponents` are component names a renderer turns into its own elements, such as the
+ * universal `View` (`language.ts`, `AuwlaSourceOptions`). The compiler reports their unbound tags
+ * with the native elements, so they get the same scope attributes.
+ */
 export function markStyles(
   pieces: readonly Piece[], blocks: readonly StyleBlock[], filename: string,
   report: (explanation: Explanation, authoredOffset: number) => never,
+  hostComponents: readonly string[] = [],
 ) {
   const local = blocks.filter((block) => !block.global && block.id === undefined);
   const attributes = new Map<StyleBlock, string>();
@@ -31,7 +38,7 @@ export function markStyles(
   const output = assemble(pieces);
   let ownership: MarkupOwnership;
   try {
-    ownership = inspectMarkup(output.code);
+    ownership = inspectMarkup(output.code, { hostComponents });
   } catch (error) {
     if (!(error instanceof CompileError) || error.line === undefined || error.column === undefined) {
       throw error;

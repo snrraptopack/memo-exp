@@ -15,7 +15,7 @@ export interface MarkupFunction {
 
 export interface NativeMarkup {
   readonly range: AnalysisRange;
-  /** The element's tag, `div`. */
+  /** The element's tag, `div`, or a host component's name, `View` (`MarkupOptions`). */
   readonly tag: string;
   /** Insert attributes here, before the opening tag's closing `>` or `/>`. */
   readonly attributesAt: number;
@@ -28,12 +28,23 @@ export interface MarkupOwnership {
   readonly elements: readonly NativeMarkup[];
 }
 
+export interface MarkupOptions {
+  /**
+   * Component names a renderer turns into its own elements, such as the universal `View` and
+   * `Text` (`packages/universal`). A bare tag with one of these names and no binding in scope is
+   * reported with the elements. A tag whose name is imported, declared or a parameter is the
+   * author's own component, and a member tag (`<UI.View>`) never matches.
+   */
+  readonly hostComponents?: readonly string[];
+}
+
 /**
  * Inspect already-normalized TSX. Detached input coordinates survive TypeScript
  * and slot lowering. No source language is called recursively, no graph of
  * reactive computations is built, and nothing is emitted.
  */
-export function inspectMarkup(source: string): MarkupOwnership {
+export function inspectMarkup(source: string, options: MarkupOptions = {}): MarkupOwnership {
+  const hostComponents = new Set(options.hostComponents);
   // Input is TSX, regardless of the caller's authoring extension. Errors and
   // ranges name this input; the authoring frontend maps them back to its file.
   const parsed = parseModule('./Markup.tsx', source);
@@ -52,8 +63,18 @@ export function inspectMarkup(source: string): MarkupOwnership {
   }));
   const elements: NativeMarkup[] = [];
 
+  /** A bare host component tag with nothing in scope by its name (`MarkupOptions`). */
+  const hostComponentTag = (element: Extract<Node, { type: 'JSXElement' }>): string | null => {
+    const name = element.openingElement.name;
+    if (!is.JSXIdentifier(name) || !hostComponents.has(name.name)) {
+      return null;
+    }
+
+    return module.referenceOf(name)?.binding == null ? name.name : null;
+  };
+
   for (const element of findAll(module.program, 'JSXElement')) {
-    const tag = intrinsicTag(element);
+    const tag = intrinsicTag(element) ?? hostComponentTag(element);
     if (tag === null) {
       continue;
     }

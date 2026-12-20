@@ -1,6 +1,6 @@
 import type { NormalizedSource } from '@auwla/jsx-plus/checking-project';
 import { insertText, type Insertion } from './edits.ts';
-import { insertWebComponents } from './web.ts';
+import { webComponents } from './web.ts';
 
 type Mapping = NormalizedSource['mappings'][number];
 
@@ -43,7 +43,7 @@ function copySpan(mapping: Mapping, start: number, end: number, shift: number): 
 }
 
 export function projectUniversalWeb(normalized: NormalizedSource): NormalizedSource {
-  const insertions = insertWebComponents(normalized.code);
+  const insertions = webComponents.insert(normalized.code);
   if (insertions.length === 0) {
     return normalized;
   }

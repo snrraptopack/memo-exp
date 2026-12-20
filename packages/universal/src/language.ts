@@ -1,12 +1,27 @@
 import type { SourceLanguage } from '@auwla/compiler';
-import { auwlaSource } from '@auwla/jsx-plus/language';
+import { createAuwlaSource } from '@auwla/jsx-plus/language';
+import { SCOPE_ATTRIBUTE_PREFIX } from './components.ts';
 import { insertText, type Insertion } from './edits.ts';
 import { resolveBuiltIns, type TagRange } from './resolve.ts';
 
-/** A renderer provides ordinary TSX definitions for the built-ins it implements. */
+/**
+ * A renderer provides ordinary TSX definitions for the built-ins it implements.
+ *
+ * `alias` is the name the definition must declare. `scopes` are the scope attributes the module's
+ * `<style>` blocks put on that built-in's tags (`data-aw-s-…`, see `components.ts`), sorted. The
+ * definition accepts each as a prop and puts it on the element it renders, so the module's
+ * scoped CSS selects that element.
+ */
 export type ComponentDefinitions<Name extends string> = {
-  readonly [Component in Name]: (alias: string) => string;
+  readonly [Component in Name]: (alias: string, scopes: readonly string[]) => string;
 };
+
+/** The built-ins a renderer defines, and how to add their definitions to a module. */
+export interface ComponentSet {
+  readonly names: readonly string[];
+  /** The insertions that prefix each built-in tag and append the definitions it uses. */
+  insert(code: string): Insertion[];
+}
 
 const PREFIX = '__AwUniversal';
 
@@ -21,17 +36,21 @@ function availablePrefix(name: string, used: Set<string>): string {
   return prefix;
 }
 
-export function componentInsertions<Name extends string>(names: readonly Name[], definitions: ComponentDefinitions<Name>) {
+export function componentInsertions<Name extends string>(
+  names: readonly Name[],
+  definitions: ComponentDefinitions<Name>,
+): ComponentSet {
   const possibleBuiltIn = new RegExp(`<(?:${names.join('|')})\\b`);
 
-  return function insertComponents(code: string): Insertion[] {
+  function insert(code: string): Insertion[] {
     if (!possibleBuiltIn.test(code)) {
       return [];
     }
 
     const { tags, usedNames } = resolveBuiltIns(code, names);
     const prefixes = new Map<Name, string>();
-    const declarations: string[] = [];
+    // Every scope attribute each built-in's tags carry in this module, for its definition.
+    const scopes = new Map<Name, Set<string>>();
     const insertions: Insertion[] = [];
 
     function prefixTag(range: TagRange, prefix: string): void {
@@ -43,7 +62,13 @@ export function componentInsertions<Name extends string>(names: readonly Name[],
       if (prefix === undefined) {
         prefix = availablePrefix(tag.name, usedNames);
         prefixes.set(tag.name, prefix);
-        declarations.push(definitions[tag.name](prefix + tag.name));
+        scopes.set(tag.name, new Set());
+      }
+
+      for (const attribute of tag.attributes) {
+        if (attribute.name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+          scopes.get(tag.name)!.add(attribute.name);
+        }
       }
 
       prefixTag(tag.opening, prefix);
@@ -52,28 +77,44 @@ export function componentInsertions<Name extends string>(names: readonly Name[],
       }
     }
 
+    // One definition per built-in the module uses, written once all its scopes are known.
+    const declarations: string[] = [];
+    for (const [name, prefix] of prefixes) {
+      const sorted = [...scopes.get(name)!].sort();
+      declarations.push(definitions[name](prefix + name, sorted));
+    }
+
     if (declarations.length > 0) {
       insertions.push({ at: code.length, text: `\n${declarations.join('\n')}\n` });
     }
 
     return insertions;
-  };
+  }
+
+  return { names, insert };
 }
 
-export function universalLanguage(insertComponents: (code: string) => Insertion[]): SourceLanguage {
+/**
+ * The `.auwla` language with a renderer's built-ins. The module is normalized with the built-in
+ * names as host components (`createAuwlaSource`), so a local `<style>` marks a `<View>` as it
+ * marks a `<div>`. Then the renderer's definitions are added.
+ */
+export function universalLanguage(components: ComponentSet): SourceLanguage {
+  const source = createAuwlaSource({ hostComponents: components.names });
+
   // Import collection and compilation ask for the same module. Keep one
   // result per normalized module without retaining old versions.
   const cache = new WeakMap<ReturnType<SourceLanguage['toTsx']>, ReturnType<SourceLanguage['toTsx']>>();
   return {
-    extensions: auwlaSource.extensions,
+    extensions: source.extensions,
     toTsx(text, path) {
-      const normalized = auwlaSource.toTsx(text, path);
+      const normalized = source.toTsx(text, path);
       const cached = cache.get(normalized);
       if (cached !== undefined) {
         return cached;
       }
 
-      const insertions = insertComponents(normalized.code);
+      const insertions = components.insert(normalized.code);
       if (insertions.length === 0) {
         cache.set(normalized, normalized);
         return normalized;

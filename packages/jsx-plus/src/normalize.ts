@@ -50,10 +50,16 @@ function readRoots(context: MarkupContext, host: string): Markup[] {
   }
 }
 
-function normalizeFile(source: string, filename: string, validateHost: boolean, deferStyles = false): NormalizedSource {
+function normalizeFile(
+  source: string,
+  filename: string,
+  validateHost: boolean,
+  deferStyles = false,
+  hostComponents: readonly string[] = [],
+): NormalizedSource {
   const context = new MarkupContext(source, filename, !validateHost);
   try {
-    const result = normalizeIn(context, validateHost, deferStyles);
+    const result = normalizeIn(context, validateHost, deferStyles, hostComponents);
     if (!validateHost && context.joinedSiblings.length > 0) {
       // The editor leaves host errors to TypeScript, except one a missing `;` explains.
       const problem = firstError(parseModule(result.code).diagnostics);
@@ -100,7 +106,16 @@ function reportJoinedSibling(context: MarkupContext, failedAt: number): void {
   }
 }
 
-function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles = false): NormalizedSource {
+/**
+ * `hostComponents`: component names a renderer turns into its own elements (`language.ts`,
+ * `AuwlaSourceOptions`). Local styles mark them as they mark native elements.
+ */
+function normalizeIn(
+  context: MarkupContext,
+  validateHost: boolean,
+  deferStyles = false,
+  hostComponents: readonly string[] = [],
+): NormalizedSource {
   const { source, filename } = context;
   const styles = readStyleBlocks(source, filename, !validateHost);
   const roots = readRoots(context, styles.host);
@@ -128,7 +143,8 @@ function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles 
     stylesheet = styles.blocks.map((block) => source.slice(block.bodyStart, block.bodyEnd)).join('\n');
   } else if (styles.blocks.length > 0) {
     // Only a file with styles loads the CSS parser (`styles/load.ts`).
-    const marked = markStyles(pieces, styles.blocks, filename, (explanation, offset) => context.error(explanation, offset));
+    const report = (explanation: Parameters<typeof context.error>[0], offset: number) => context.error(explanation, offset);
+    const marked = markStyles(pieces, styles.blocks, filename, report, hostComponents);
     output = assemble(marked.pieces);
     const recipe = stylesheetRecipe(source, filename, styles.blocks, marked.attributes);
     if (deferStyles && recipe.dependencies.length > 0) {
@@ -155,7 +171,14 @@ export function normalizeForChecking(source: string, filename: string): Normaliz
   return normalizeFile(source, filename, false);
 }
 
-/** Production language entry: sources outside this file are linked by the compiler. */
-export function normalizeForLanguage(source: string, filename: string): NormalizedSource {
-  return normalizeFile(source, filename, true, true);
+/**
+ * Production language entry: sources outside this file are linked by the compiler.
+ * `hostComponents` are a renderer's built-in components (`language.ts`, `AuwlaSourceOptions`).
+ */
+export function normalizeForLanguage(
+  source: string,
+  filename: string,
+  options: { readonly hostComponents?: readonly string[] } = {},
+): NormalizedSource {
+  return normalizeFile(source, filename, true, true, options.hostComponents);
 }

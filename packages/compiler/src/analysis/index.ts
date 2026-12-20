@@ -5,7 +5,7 @@ import type { CompileModulesOptions } from '../options';
 import type { CompilerAnalysis } from './model';
 
 export { CompileError, compilerBug, ERRORS_REFERENCE, formatReason, syntaxMistake, warningAt, type CompileWarning, type Explanation } from '../core/diagnostics';
-export { inspectMarkup, type MarkupOwnership, type MarkupFunction, type NativeMarkup } from './markup';
+export { inspectMarkup, type MarkupFunction, type MarkupOptions, type MarkupOwnership, type NativeMarkup } from './markup';
 
 export type {
   AnalysisBinding,

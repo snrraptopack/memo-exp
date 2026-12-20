@@ -15,7 +15,7 @@ editor mapping remain in the separate JSX+ package.
 | `frontend.ts` | Shared parse → resolve → graph ordering |
 | `serialize.ts` | Copy existing graph facts into detached records |
 | `analysis.test.ts` | Classification, scope, coordinates and provenance tests |
-| `markup.ts`, `markup.test.ts` | `inspectMarkup(normalizedTsx)`: native-element insertion positions, enclosing functions and existing component boundaries, mapped through type/slot lowering to input offsets |
+| `markup.ts`, `markup.test.ts` | `inspectMarkup(normalizedTsx, { hostComponents })`: native-element insertion positions, enclosing functions and existing component boundaries, mapped through type/slot lowering to input offsets. `hostComponents` names components a renderer turns into elements (the universal `View`); a bare tag with such a name and no binding in scope is reported with the elements |
 
 The production pipeline calls `analysis/frontend.ts` for its unchanged frontend
 sequence, then continues with the existing remaining stages. Inspection imports

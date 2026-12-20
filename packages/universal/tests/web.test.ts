@@ -56,7 +56,37 @@ it('keeps SVG, browser globals, unknown names and private aliases distinct', () 
   expect(code).toContain('<Veiw />');
 });
 
-it('returns the original normalized result when the module uses no built-ins', () => {
+it('returns the normalized module unchanged when it uses no built-ins', () => {
   const authored = 'export function App() { return <svg><text>"Map"</text></svg> }';
-  expect(universalWeb.toTsx(authored, path)).toBe(auwlaSource.toTsx(authored, path));
+  const output = universalWeb.toTsx(authored, path);
+
+  expect(output.code).toBe(auwlaSource.toTsx(authored, path).code);
+  expect(output.code).not.toContain('__AwUniversal');
+});
+
+it('passes class and the module\'s style scopes to the elements the built-ins render', () => {
+  const authored = `
+<style>
+  .card { padding: 8px; }
+</style>
+export function Card({ done }: { done: boolean }) {
+  return (
+    <View class={done ? "card done" : "card"}>
+      <Text class="label">"Hi"</Text>
+      <TextInput placeholder="Name" />
+    </View>
+  );
+}`;
+  const { code } = universalWeb.toTsx(authored, path);
+  const scope = /data-aw-s-[\w-]+/.exec(code)![0];
+
+  // The tags carry the scope as a prop, and each definition puts it on its element.
+  expect(code).toContain(`<__AwUniversalView class={done ? "card done" : "card"} ${scope}="">`);
+  expect(code).toContain(`'${scope}': scope0,`);
+  expect(code).toContain(`<div class={className} ${scope}={scope0}>{children}</div>`);
+  expect(code).toContain(`<span class={className} ${scope}={scope0}>{children}</span>`);
+  expect(code).toContain('placeholder={placeholder} onInput={changed} onKeyDown={keyDown}');
+  // Only the built-ins the module uses are defined.
+  expect(code).not.toContain('function __AwUniversalPressable');
+  expect(code).not.toContain('function __AwUniversalScrollView');
 });

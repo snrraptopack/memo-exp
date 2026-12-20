@@ -78,6 +78,18 @@ their JS code is not executed. Rules acquire the consumer's scope and relative
 asset URLs are rebased from the defining file. No JSX+ project wrapper is involved.
 Detailed builds can supply `assetSources`; projects collect those files themselves.
 
+## Host components
+
+A renderer can name components that it turns into its own elements, such as
+the universal `View` and `Text` (`wiki7/elements.md`). `createAuwlaSource`
+takes them as `hostComponents`; the compiler's `inspectMarkup` reports a bare
+tag with such a name, and nothing in scope by that name, with the native
+elements. Such a tag then receives the same scope attributes as an element, and
+the renderer carries them to the element it makes. A tag whose name is imported,
+declared or a parameter, and a member tag such as `<UI.View>`, is the author's
+own component and receives none. The ordinary `.auwla` language names no host
+components.
+
 ## Static CSS transformation
 
 Each eligible native element receives a deterministic static attribute. A local

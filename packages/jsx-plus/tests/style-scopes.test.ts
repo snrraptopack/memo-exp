@@ -7,7 +7,7 @@ import { toModuleFunction } from '../../compiler/src/core/parse/module-function'
 import * as runtime from '../../runtime/src/index';
 import * as serverRuntime from '@auwla/runtime';
 import { renderToString } from '../../server/src/index';
-import { auwlaSource, normalize } from '../src';
+import { auwlaSource, createAuwlaSource, normalize } from '../src';
 import { authoredOffset } from '../src/source';
 import { createCssSession } from '../src/styles/tooling';
 import { projectForChecking } from '../src/checking/project';
@@ -440,4 +440,33 @@ it('marks no head tag: in a <head> block they go to the document head, where no 
   expect(result.code).toMatch(/<main class="page" data-aw-s-[\w-]+="">/);
   expect(result.code).toContain('<title>');
   expect(result.code).toContain('<meta name="description" content="Plans" />');
+});
+
+it('marks a renderer\'s host components as elements, but not an author\'s component of that name', () => {
+  const language = createAuwlaSource({ hostComponents: ['View', 'Text'] });
+  const source = `import { Label } from './ui';
+<style>
+  .row { padding: 4px; }
+</style>
+export function Row({ Text }) {
+  return <View class="row"><Text /></View>;
+}
+export function App() {
+  <style>
+    .title { color: teal; }
+  </style>
+  return <View><Text class="title">"Hi"</Text><Label /></View>;
+}`;
+  const { code } = language.toTsx(source, './App.auwla');
+
+  // Row's View gets the file's scope; its Text is a parameter, the author's own component.
+  expect(code).toMatch(/<View class="row" data-aw-s-[\w-]+="">/);
+  expect(code).toMatch(/<Text \/>/);
+  // App's built-ins get the file's scope and App's private one; the imported Label gets none.
+  expect(code).toMatch(/<View data-aw-s-[\w-]+="" data-aw-s-[\w-]+="">/);
+  expect(code).toMatch(/<Text class="title" data-aw-s-[\w-]+="" data-aw-s-[\w-]+="">/);
+  expect(code).toContain('<Label />');
+
+  // The ordinary language leaves every component alone.
+  expect(auwlaSource.toTsx(source, './App.auwla').code).not.toMatch(/<(View|Text)[^>]*data-aw-s-/);
 });

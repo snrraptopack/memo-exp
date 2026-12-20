@@ -22,3 +22,24 @@ it('reports insertion positions in input TSX after lowering types, enums and slo
     .toEqual(['<svg', '<path ', '<text']);
   expect(result.elements.every((element) => /^\/?\>/.test(source.slice(element.attributesAt)))).toBe(true);
 });
+
+it('reports a host component like an element only where nothing in scope has its name', () => {
+  const source = `import { Text } from './ui';
+  import * as UI from './ui';
+  export function App() {
+    return <View><Text /><UI.View /><Label /></View>;
+  }
+  export function Local({ View }) {
+    return <View />;
+  }`;
+  const result = inspectMarkup(source, { hostComponents: ['View', 'Text', 'Label'] });
+
+  // The imported Text, the member tag and the parameter named View are the author's components.
+  expect(result.elements.map((element) => element.tag)).toEqual(['View', 'Label']);
+  expect(result.elements.map((element) => source.slice(element.range[0], element.attributesAt)))
+    .toEqual(['<View', '<Label ']);
+  expect(result.elements.map((element) => element.functions)).toEqual([[0], [0]]);
+
+  // Without the option no component is an element.
+  expect(inspectMarkup(source).elements).toEqual([]);
+});

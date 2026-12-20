@@ -5,6 +5,7 @@
   "private": true,
   "exports": {
     "./web": "./src/web.ts",
+    "./native": "./src/native.ts",
     "./resolve": "./src/resolve.ts"
   },
   "typescript": {

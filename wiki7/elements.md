@@ -1,7 +1,9 @@
 # Components and types
 
 [Universal components](README.md) use PascalCase. The built-in names are
-`View` and `Text` in this draft. Authors can still define their own components.
+listed in [components.ts](../packages/universal/src/components.ts): `View`,
+`Text`, `Pressable`, `TextInput` and `ScrollView`. Authors can still define
+their own components.
 
 ## A counter
 
@@ -43,17 +45,38 @@ to this sketch. App authors would write only the markup above.
 interface UniversalComponentProps<Child> {
   View: {
     children?: Child
+    class?: string
   }
   Text: {
     children?: string | number
+    class?: string
   }
   Pressable: {
     children: Child
     onPress: () => void
     disabled?: boolean
+    class?: string
+  }
+  TextInput: {
+    value?: string
+    placeholder?: string
+    onChangeText?: (text: string) => void
+    onSubmit?: () => void
+    class?: string
+  }
+  ScrollView: {
+    children?: Child
+    class?: string
   }
 }
 ```
+
+`TextInput` is one line of text. The author keeps the text in their own state:
+`value` shows it and `onChangeText` receives each edit, so
+`value={draft} onChangeText={(text) => { draft = text; }}` keeps them in step,
+and setting `draft = ''` clears the input. Enter calls `onSubmit`. A
+`ScrollView`'s content scrolls once it is taller than the view, so give it a
+height in its class.
 
 `Child` is supplied by the target. The [current browser types](../packages/compiler/src/jsx-types.ts)
 include DOM nodes in `JSX.Child`. A native project should be able to check
@@ -67,6 +90,42 @@ focus behavior and one activation per action.
 The callback needs no platform event object. Passing a DOM mouse event or
 a Lynx touch event into shared code would bind the author to that host.
 Decide what extra information to expose when a concrete gesture needs it.
+
+## Styling
+
+Built-ins are styled the way Auwla styles any markup: a component's
+`<style>` block and the `class` prop ([styling](../wiki2/styling.md)). A
+local style reaches a built-in as it reaches a `<div>`, and class
+conditions, file-level styles, `@use` and `<style global>` keep their
+meaning.
+
+```tsx
+export function Row({ done }: { done: boolean }) {
+  <style>
+    .row { padding: 10px; }
+    .row.done .title { text-decoration: line-through; }
+    .remove:disabled { opacity: 0.5; }
+  </style>
+
+  return (
+    <View class={done ? "row done" : "row"}>
+      <Text class="title">"Buy milk"</Text>
+    </View>
+  );
+}
+```
+
+JSX+ marks the built-ins as host components (`createAuwlaSource`'s
+`hostComponents`, [style scopes](../wiki2/spec/style-scopes.md)): each
+resolved built-in tag gets the scope attributes of its component and file.
+The web definitions pass `class` and those attributes to the element they
+render. A native renderer receives them in the template and translates them
+for its host ([Lynx](lynx.md#styles)). An imported or local component with a
+built-in's name is the author's own component and gets no scope attribute.
+
+Use properties both hosts support, such as flex layout, padding, margin,
+borders, colors and font size. `:disabled` selects a disabled `Pressable` or
+`TextInput` on both. A global `body` rule styles the page behind the app.
 
 ## Existing names
 
