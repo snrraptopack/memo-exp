@@ -3,6 +3,8 @@
 The [universal components prototype](../../wiki7/renderers.md) supplies web
 definitions for `<View>` and `<Text>` through the source-language API. The
 existing compiler emits those definitions with its ordinary component path.
+The [Lynx experiment](../../wiki7/lynx.md) records the remaining gap between
+browser text-node writes and native element operations.
 
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy

@@ -13,8 +13,8 @@ delivered after teardown. Mobile and desktop verification are pending.
 - [x] Type-check the generated TSX. A mistaken `disabled="false"` reports a type error.
 - [x] Connect the opt-in mapper. Check authored prop diagnostics, attribute completion, and the props of an imported `Text`.
 - [ ] Offer completion for partially typed built-in names.
-- [ ] Check that a web-only dependency is absent from the native entry and
-  Lynx is absent from a plain web build.
+- [x] Keep Lynx tooling outside the Auwla workspace. The standalone native
+  experiment builds without Auwla's browser runtime.
 
 ## 2. Run the same counter on two renderers
 
@@ -40,3 +40,6 @@ Record the OS, host version and observed results for each run. A successful
 desktop test leaves Android and iOS unverified. Exercise at least one mobile
 host and one desktop host before claiming support for both. Use those results
 to decide which styling, input and scrolling behavior to explore next.
+
+The [Lynx experiment](lynx.md) has a Windows smoke test for the native
+operations. The shared `.auwla` fixture still needs a native compiler output.

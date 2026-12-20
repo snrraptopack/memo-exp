@@ -6,6 +6,8 @@ The [universal components web prototype](../wiki7/README.md) runs a counter
 in Chromium on `prototype/universal-elements`. The opt-in source language
 and web definitions live in `packages/universal`. An opt-in TypeScript
 mapper checks component props and supports attribute completion.
+The [Lynx experiment](../wiki7/lynx.md) verifies native updates on Windows.
+Connecting the Auwla compiler to those operations is pending.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

@@ -1,0 +1,19 @@
+.page {
+  padding: 18px;
+  gap: 14px;
+}
+
+.counter {
+  padding: 14px;
+  gap: 8px;
+}
+
+.pressable {
+  padding: 10px;
+  border-radius: 6px;
+  background-color: #b9dfca;
+}
+
+.pressable.disabled {
+  opacity: 0.5;
+}

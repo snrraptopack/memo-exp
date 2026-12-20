@@ -2,7 +2,8 @@
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
 The web prototype and its TypeScript content mapper live in
-`packages/universal`. Lynx rendering is pending.
+`packages/universal`. The [Lynx experiment](lynx.md) verifies the desktop
+host and native operations. Compiling `.auwla` to those operations is pending.
 
 ## What you write
 
@@ -62,6 +63,7 @@ bun run tsc -p packages/universal/tests/fixtures/counter --runExternalCode
 1. [Components and types](elements.md) covers a counter, proposed props and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the first checks and what remains unverified.
+4. [Lynx experiment](lynx.md) covers the Windows smoke test and the compiler boundary.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).
