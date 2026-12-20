@@ -6,6 +6,7 @@ import { basename, join, resolve } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { parseArgs } from 'node:util';
 import { select, text } from '../packages/create-auwla/src/prompts';
+import { readRegistryPackage } from './release-registry';
 
 const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
 const manifestFields = [...dependencyFields, 'devDependencies'] as const;
@@ -29,7 +30,8 @@ interface ReleasePackage {
 const help = `Usage: bun run release:pack [--all] [--with-deps] [--versions-from <release>] [--dry-run] [--out <directory>] [package[@version] ...]
 
 Run without package arguments in a terminal to choose packages and versions interactively.
-Select by package folder or npm name. An omitted version uses package.json.
+Select by package folder or npm name. Defaults come from npm's latest tag.
+Packages that have never been published use their package.json version.
 --all includes every public framework package. Explicit targets can set versions in that batch.
 --with-deps includes local runtime and peer dependencies, plus packages used by selected starters.
 --versions-from uses the versions in an earlier release folder. Explicit versions still take precedence.
@@ -56,7 +58,10 @@ async function releasePackages(root: string): Promise<ReleasePackage[]> {
   return result;
 }
 
-async function choosePackages(packages: readonly ReleasePackage[]): Promise<Set<ReleasePackage>> {
+async function choosePackages(
+  packages: readonly ReleasePackage[],
+  versions: ReadonlyMap<string, string>,
+): Promise<Set<ReleasePackage>> {
   const mode = await select('Which packages do you want to pack?', [
     { value: 'selected', label: 'Choose packages' },
     { value: 'all', label: 'All public packages' },
@@ -70,7 +75,7 @@ async function choosePackages(packages: readonly ReleasePackage[]): Promise<Set<
     const options = packages.filter(item => !chosen.has(item)).map(item => ({
       value: item,
       label: item.manifest.name,
-      hint: item.manifest.version,
+      hint: versions.get(item.manifest.name),
     }));
     const question = chosen.size === 0 ? 'Choose a package' : 'Add another package?';
     const next = await select<ReleasePackage | undefined>(question, chosen.size === 0 ? options : [
@@ -89,9 +94,33 @@ function validVersion(version: string): boolean {
   return exactVersion.test(version) && Bun.semver.satisfies(version, version);
 }
 
+async function resolveReleaseVersions(
+  packages: readonly ReleasePackage[],
+  pinnedVersions: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const entries = await Promise.all(packages.map(async ({ manifest: { name, version } }) => {
+    const pinned = pinnedVersions.get(name);
+    if (pinned !== undefined) {
+      return [name, pinned] as const;
+    }
+
+    const metadata = await readRegistryPackage(name);
+    if (metadata === undefined) {
+      return [name, version] as const;
+    }
+
+    const latest = metadata['dist-tags']?.latest;
+    if (typeof latest !== 'string' || !validVersion(latest)) {
+      throw new Error(`npm has no valid latest version for ${name}. Set an explicit version or use --versions-from.`);
+    }
+    return [name, latest] as const;
+  }));
+  return new Map(entries);
+}
+
 async function chooseVersions(selected: ReadonlySet<ReleasePackage>, versions: Map<string, string>): Promise<void> {
   const edit = await select('Which versions do you want to pack?', [
-    { value: false, label: 'Use the current package versions' },
+    { value: false, label: 'Use the default release versions' },
     { value: true, label: 'Set release versions' },
   ]);
   if (!edit) {
@@ -99,10 +128,11 @@ async function chooseVersions(selected: ReadonlySet<ReleasePackage>, versions: M
   }
 
   for (const { manifest } of selected) {
-    let version = await text(`Version for ${manifest.name}`, manifest.version);
+    const fallback = versions.get(manifest.name) ?? manifest.version;
+    let version = await text(`Version for ${manifest.name}`, fallback);
     while (!validVersion(version)) {
-      console.log(`Enter an exact version such as ${manifest.version} or ${manifest.version}-rc.1.`);
-      version = await text(`Version for ${manifest.name}`, manifest.version);
+      console.log('Enter an exact version such as 1.2.3 or 1.2.3-rc.1.');
+      version = await text(`Version for ${manifest.name}`, fallback);
     }
     versions.set(manifest.name, version);
   }
@@ -268,14 +298,10 @@ async function main(): Promise<void> {
   const root = resolve(import.meta.dir, '..');
   const packages = await releasePackages(root);
   const byName = new Map(packages.map(item => [item.manifest.name, item]));
-  const versions = new Map(packages.map(({ manifest }) => [manifest.name, manifest.version]));
-  if (values['versions-from'] !== undefined) {
-    const previous = await readReleaseVersions(resolve(values['versions-from']), byName);
-    for (const [name, version] of previous) {
-      versions.set(name, version);
-    }
-  }
-  const selected = interactive ? await choosePackages(packages) : new Set(values.all ? packages : []);
+  const pinnedVersions = values['versions-from'] === undefined
+    ? new Map<string, string>()
+    : await readReleaseVersions(resolve(values['versions-from']), byName);
+  let selected = new Set(values.all ? packages : []);
   const explicit = new Set<string>();
   for (const target of positionals) {
     const at = target.lastIndexOf('@');
@@ -294,9 +320,14 @@ async function main(): Promise<void> {
       if (!validVersion(version)) {
         throw new Error(`Expected an exact version in ${target}`);
       }
-      versions.set(item.manifest.name, version);
+      pinnedVersions.set(item.manifest.name, version);
     }
   }
+  const versions = await resolveReleaseVersions(packages, pinnedVersions);
+  if (interactive) {
+    selected = await choosePackages(packages, versions);
+  }
+
   let withDependencies = values['with-deps'] === true;
   if (interactive && !withDependencies && selected.size < packages.length) {
     withDependencies = await select('Include local runtime and peer dependencies?', [
