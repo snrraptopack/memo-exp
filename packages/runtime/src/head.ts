@@ -18,6 +18,10 @@
  * nothing is copied: the render's winners are read once (`serverPageHead`) and written into the
  * page's head by `@auwla/server`, which keeps the template's overridden tags in a
  * `<template data-aw-head-original>` so the browser can bring them back.
+ *
+ * A renderer with no document head, such as a native desktop window, gives the application a
+ * head target (`setHeadTarget`). The winners go to it as plain data each time they are worked
+ * out, and the renderer shows what its host supports: a window shows the title.
  */
 import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
 import { getActiveEnvironment } from './kernel';
@@ -32,6 +36,27 @@ interface Block {
   readonly order: number;
 }
 
+/** One tag the head shows, as plain data for a renderer with no document head (`HeadTarget`). */
+export interface HeadTag {
+  /** What it replaces for: `title`, `meta:name:description`. Null for a tag every block shows. */
+  readonly key: string | null;
+  /** The tag's name: `title`, `meta` or `link`. */
+  readonly tag: string;
+  /** Its attributes, in order. */
+  readonly attributes: readonly (readonly [string, string])[];
+  /** Its text: a title's words. */
+  readonly text: string;
+}
+
+/**
+ * Where a renderer with no document head shows the page's head. `show` receives the winning tags
+ * after each block mounts, updates or goes away, and an empty list once no block is left, when the
+ * renderer goes back to its own default (a window's original title).
+ */
+export interface HeadTarget {
+  show(tags: readonly HeadTag[]): void;
+}
+
 interface HeadStore {
   readonly blocks: Set<Block>;
   order: number;
@@ -41,6 +66,8 @@ interface HeadStore {
   originals: Map<string, Element> | null;
   /** Browser: where each original was while a block covers it, so it comes back to its place. */
   readonly places: Map<string, Comment>;
+  /** A renderer with no document head: where the winners go instead (`setHeadTarget`). */
+  target: HeadTarget | null;
 }
 
 const MARK = 'data-aw-head';
@@ -48,8 +75,19 @@ const ORIGINAL = 'data-aw-head-original';
 
 function store(): HeadStore {
   return getExtensionStore('aw:head', () => ({
-    blocks: new Set(), order: 0, copies: new Map(), originals: null, places: new Map(),
+    blocks: new Set(), order: 0, copies: new Map(), originals: null, places: new Map(), target: null,
   }));
+}
+
+/**
+ * Show the active application's head through `target`, for a renderer whose document has no head.
+ * Call it inside the application's runtime (`runWithApplicationRuntime`), before mounting. The
+ * target is shown the current winners at once, so setting it later misses nothing. `null` removes it.
+ */
+export function setHeadTarget(target: HeadTarget | null): void {
+  const state = store();
+  state.target = target;
+  target?.show(headTags(state));
 }
 
 const HEAD_PROGRAM: RenderProgram = {
@@ -149,11 +187,40 @@ function tagsOf(holder: DocumentFragment | ServerView): Element[] {
   return tags;
 }
 
+/** The winners as plain data, in the order the head shows them (`HeadTag`). */
+function headTags(state: HeadStore): HeadTag[] {
+  const { keyed, unkeyed } = chosen(state);
+  const tags: HeadTag[] = [];
+
+  for (const [key, element] of keyed) {
+    tags.push(headTag(key, element));
+  }
+
+  for (const element of unkeyed) {
+    tags.push(headTag(null, element));
+  }
+
+  return tags;
+}
+
+function headTag(key: string | null, element: Element): HeadTag {
+  return {
+    key,
+    tag: element.tagName.toLowerCase(),
+    attributes: attributesOf(element),
+    text: element.textContent ?? '',
+  };
+}
+
 function reconcile(state: HeadStore): void {
   const document = getActiveEnvironment().document as Document;
-  // A server's document has no head: its render's tags are read at the end (`serverPageHead`).
   const head = (document as { head?: HTMLHeadElement | null }).head;
-  if (head == null) return;
+  if (head == null) {
+    // A renderer with no document head shows the winners itself (`setHeadTarget`). A server's
+    // document has neither: its render's tags are read at the end (`serverPageHead`).
+    state.target?.show(headTags(state));
+    return;
+  }
   state.originals ??= readOriginals(head);
   const { keyed, unkeyed } = chosen(state);
 

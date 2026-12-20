@@ -88,7 +88,14 @@ export {
 } from './mutation';
 export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
-export { headValue, serverPageHead, type ServerHeadTag } from './head';
+export {
+  headValue,
+  serverPageHead,
+  setHeadTarget,
+  type HeadTag,
+  type HeadTarget,
+  type ServerHeadTag,
+} from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
 export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';

@@ -37,7 +37,11 @@ function AnalysisPage() {
   browser the winners are copied into `document.head`, marked `data-aw-head`. `index.html`'s tag
   for a key a block sets is set aside, a comment keeping its place, and comes back when no block
   sets that key. Once no block is left, the next one reads the head afresh (after hot replacement,
-  or another app in the runtime).
+  or another app in the runtime). A renderer whose document has no head, such as a native desktop
+  window, gives the application a head target (`setHeadTarget`): after each change the winners go
+  to it as plain data (`HeadTag`: key, tag, attributes, text), and an empty list once no block is
+  left, so the renderer can go back to its own default. The Lynx experiment shows the title as the
+  window's title (`wiki7/lynx.md`).
 - **Server** (`server/src/page-head.ts`, `session.ts`'s `pageHead`): after the first render the
   session reads the winners (`serverPageHead`), and the handler writes them before `</head>`, in
   both deliveries. Streaming waits only for that first render, which runs at once after
@@ -69,7 +73,8 @@ function AnalysisPage() {
 - `src/features/head/head.test.ts`: tags reach the head and follow what they read; the deepest
   component wins and what it covered comes back; the head is read afresh after every block is
   gone; a module with no `<head>` is unchanged; `headValue` comes from the build's runtime
-  module; a server render reads a stateless page's tags and its static layout's; the four
+  module; a server render reads a stateless page's tags and its static layout's; a document with
+  no head gives the winners, their updates and finally an empty list to the head target; the four
   compile errors.
 - `server/tests/page-head.test.ts`: the template's overridden tags are kept, others left alone,
   meta matched by whole value.

@@ -24,7 +24,8 @@ afterEach(() => {
   document.head.replaceChildren();
 });
 
-async function mountApp(app: string): Promise<HTMLElement> {
+/** Compile `app`, import it and call its `start(host, ...extra)`, which mounts it. */
+async function mountApp(app: string, ...extra: unknown[]): Promise<HTMLElement> {
   const directory = join(import.meta.dirname, '../../../tests/out/head', `build-${sequence++}`);
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'App.tsx'), compileModules({ './App.tsx': app }, OPTIONS)['./App.tsx']!);
@@ -32,7 +33,7 @@ async function mountApp(app: string): Promise<HTMLElement> {
   const module = await import(pathToFileURL(join(directory, 'App.tsx')).href);
   const host = document.createElement('div');
   document.body.append(host);
-  applications.push(module.start(host));
+  applications.push(module.start(host, ...extra));
   return host;
 }
 
@@ -108,6 +109,83 @@ it('lets the deepest component win for a key, and brings back what it covered wh
   for (const app of applications.splice(0)) app.unmount();
   // index.html's own tags are back, and only those.
   expect(head()).toBe('<meta charset="utf-8"> <title>Site <meta name="description" content="The site">');
+  host.remove();
+});
+
+it('gives a renderer with no document head the winners through its head target', async () => {
+  // The module mounts in a runtime of its own whose document has no head, as a native window's
+  // renderer does, and hands each list of winning tags to the test.
+  const shown: unknown[] = [];
+  const host = await mountApp(`
+    import {
+      createApplicationRuntime,
+      mount,
+      runWithApplicationRuntime,
+      setHeadTarget,
+      setScheduler,
+    } from '@auwla/runtime/testing';
+
+    function Page(props) {
+      return (
+        <section>
+          <head>
+            <title>{'Count ' + props.count}</title>
+            <meta name="description" content="Counting" />
+          </head>
+        </section>
+      );
+    }
+
+    export function App() {
+      let open = true;
+      let count = 1;
+      return (
+        <main>
+          <button id="more" onClick={() => count++}>more</button>
+          <button id="close" onClick={() => { open = false; }}>close</button>
+          {open && <Page count={count} />}
+        </main>
+      );
+    }
+
+    export function start(host, shown) {
+      // Everything a document does, except that it has no head.
+      const headless = new Proxy(document, {
+        get(target, key) {
+          if (key === 'head') return null;
+          const value = Reflect.get(target, key, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const runtime = createApplicationRuntime(undefined, { document: headless });
+      return runWithApplicationRuntime(runtime, () => {
+        // Each application runtime has its own scheduler: settle writes at once, as the test's does.
+        setScheduler((run) => run());
+        setHeadTarget({ show: (tags) => shown.push(tags) });
+        return mount(host, App);
+      });
+    }
+  `, shown);
+
+  const title = { key: 'title', tag: 'title', attributes: [], text: 'Count 1' };
+  const description = {
+    key: 'meta:name:description',
+    tag: 'meta',
+    attributes: [['name', 'description'], ['content', 'Counting']],
+    text: '',
+  };
+
+  // Setting the target shows the current winners (none yet), then the page's block mounts.
+  expect(shown.at(-1)).toEqual([title, description]);
+  // The browser's own head is never touched.
+  expect(document.title).toBe('Site');
+
+  host.querySelector<HTMLButtonElement>('#more')!.click();
+  expect(shown.at(-1)).toEqual([{ ...title, text: 'Count 2' }, description]);
+
+  // With no block left the renderer gets an empty list and goes back to its own default.
+  host.querySelector<HTMLButtonElement>('#close')!.click();
+  expect(shown.at(-1)).toEqual([]);
   host.remove();
 });
 
