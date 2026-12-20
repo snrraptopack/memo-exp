@@ -3,8 +3,9 @@
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
 The web prototype and its TypeScript content mapper live in
 `packages/universal`. Both demos compile the same
-[Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla)
-with two independent instances on each screen.
+[App.auwla](../packages/universal/tests/fixtures/counter/App.auwla) and
+[Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla).
+Each screen shows two independent counters and a toggle for the first one.
 
 ## What you write
 
@@ -48,9 +49,10 @@ bun run --cwd packages/universal/tests/fixtures/counter vite
 ```
 
 Open the local URL Vite prints. Press **Increment** on either counter.
-Its count stops at 3 and its double stops at 6, while the other counter
-keeps its own state. The [Windows desktop demo](lynx.md) shows the same
-two counters and controls. The SVG compatibility case lives in a separate
+Its count stops at 3 and its double stops at 6. Press **Toggle first counter**
+twice to remove the first counter and mount it at zero. The second counter
+keeps its state and position. The [Windows desktop demo](lynx.md) uses the
+same app. The SVG compatibility case lives in a separate
 [web regression fixture](../packages/universal/tests/fixtures/counter/WebChecks.auwla).
 
 The counter's `tsconfig.json` enables the universal TypeScript mapper. Build

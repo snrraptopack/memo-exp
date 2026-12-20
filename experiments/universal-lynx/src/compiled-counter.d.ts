@@ -1,5 +1,5 @@
-declare module '*.__lynx.js' {
+declare module '*.auwla' {
   type NativeRoot = ReturnType<typeof import('./counter-runtime').cloneTemplate>;
 
-  export function Counter(id: string, parent: string | null): NativeRoot;
+  export function App(id: string, parent: string | null): NativeRoot;
 }

@@ -53,8 +53,9 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   const page = await browser.newPage();
   await page.goto(url);
 
-  const first = '#app > div > div:nth-child(1)';
-  const second = '#app > div > div:nth-child(2)';
+  const toggle = '#app > div > button';
+  const first = '#app > div > div:nth-of-type(1)';
+  const second = '#app > div > div:nth-of-type(2)';
   const button = `${first} button`;
   await page.waitForSelector(button);
 
@@ -64,7 +65,8 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
     });
   }
 
-  expect(await page.$$eval('#app button', (buttons) => buttons.length)).toBe(2);
+  expect(await page.$eval(toggle, (node) => node.textContent)).toBe('Toggle first counter');
+  expect(await page.$$eval('#app button', (buttons) => buttons.length)).toBe(3);
   expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
   expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
 
@@ -86,6 +88,28 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   expect(await countLabel!.evaluate((node, selector) => {
     return node === document.querySelector(selector);
   }, `${first} span`)).toBe(true);
+
+  const secondButton = await page.$(`${second} button`);
+  await page.click(`${second} button`);
+  await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${second} span`);
+
+  await page.click(toggle);
+  await page.waitForSelector(button, { hidden: true });
+  expect(await labels(first)).toEqual([]);
+  expect(await labels(second)).toEqual(['Count 1', 'Double 2', 'Increment']);
+
+  await page.click(toggle);
+  await page.waitForSelector(`${button}:enabled`);
+  expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
+  expect(await countLabel!.evaluate((node) => node.isConnected)).toBe(false);
+  expect(await secondButton!.evaluate((node, selector) => {
+    return node === document.querySelector(selector);
+  }, `${second} button`)).toBe(true);
+
+  await page.click(button);
+  await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${first} span`);
+  expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
+  expect(await labels(second)).toEqual(['Count 1', 'Double 2', 'Increment']);
 }
 
 async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {

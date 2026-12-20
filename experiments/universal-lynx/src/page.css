@@ -1,10 +1,8 @@
 .page {
   padding: 18px;
-  gap: 14px;
 }
 
-.counter {
-  padding: 14px;
+.stack {
   gap: 8px;
 }
 

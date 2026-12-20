@@ -4,8 +4,9 @@ The [universal components prototype](../../wiki7/renderers.md) supplies web
 definitions for `<View>` and `<Text>` through the source-language API. The
 existing compiler emits those definitions with its ordinary component path.
 The [Lynx experiment](../../wiki7/lynx.md) uses the existing client output
-for the shared counter. Its adapter handles template creation, text writes,
-disabled state and the event listener calls emitted for that fixture.
+for the shared counter app. Its adapter handles template creation, text writes,
+disabled state and events. The experiment provides structural anchors and
+fragments to the existing conditional and component slot output.
 
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy

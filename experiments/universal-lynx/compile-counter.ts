@@ -1,12 +1,12 @@
-import { compile, type SourceLanguage } from '@auwla/compiler';
+import { compileModules, type SourceLanguage } from '@auwla/compiler';
 import { auwlaSource } from '@auwla/jsx-plus/language';
 import { resolveBuiltIns, type TagRange } from '@auwla/universal/resolve';
 
-const source = new URL('../../packages/universal/tests/fixtures/counter/Counter.auwla', import.meta.url);
-const output = new URL('./.auwla/Counter.__lynx.js', import.meta.url);
+const source = new URL('../../packages/universal/tests/fixtures/counter/', import.meta.url);
+const output = new URL('./.auwla/', import.meta.url);
 const tags = { View: 'view', Text: 'text', Pressable: 'pressable' } as const;
 
-const nativeCounter: SourceLanguage = {
+const nativeLanguage: SourceLanguage = {
   extensions: auwlaSource.extensions,
   toTsx(text, path) {
     const normalized = auwlaSource.toTsx(text, path);
@@ -44,10 +44,18 @@ const nativeCounter: SourceLanguage = {
   },
 };
 
-const compiled = compile(await Bun.file(source).text(), {
-  moduleId: './Counter.auwla',
-  languages: [nativeCounter],
+const modules = {
+  './App.auwla': await Bun.file(new URL('App.auwla', source)).text(),
+  './Counter.auwla': await Bun.file(new URL('Counter.auwla', source)).text(),
+};
+
+const compiled = compileModules(modules, {
+  entries: ['./App.auwla'],
+  languages: [nativeLanguage],
   runtimePath: '../src/counter-runtime',
 });
 
-await Bun.write(output, compiled);
+// Preserve the relative import between the two compiled modules.
+for (const [path, code] of Object.entries(compiled)) {
+  await Bun.write(new URL(path, output), code);
+}

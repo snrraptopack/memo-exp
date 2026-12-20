@@ -1,4 +1,4 @@
-import type { ElementRef, ViewElementRef } from '@lynx-js/type-element-api';
+import type { ViewElementRef } from '@lynx-js/type-element-api';
 
 export function createView(pageId: number, className: string): ViewElementRef {
   const element = __CreateView(pageId);
@@ -23,9 +23,8 @@ export function createText(pageId: number, value: string) {
   };
 }
 
-export function createPressable(pageId: number, child: ElementRef, onPress: () => void) {
+export function createPressable(pageId: number, onPress: () => void) {
   const element = createView(pageId, 'pressable');
-  __AppendElement(element, child);
 
   let enabled = true;
   let disposed = false;

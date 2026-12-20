@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
 
 const probe = process.argv.includes('--probe');
@@ -24,13 +25,20 @@ app.whenReady().then(() => {
 
     lynxBridge.once('counter-probe', (result) => {
       clearTimeout(timeout);
-      const { afterFirst, afterDisposal, second, labels, remounted, mountedInOrder, textRetained } = result;
-      const labelsMatch = afterFirst?.join(', ') === 'Count 1, Double 2'
-        && labels?.join(', ') === 'Count 3, Double 6'
-        && afterDisposal?.join(', ') === 'Count 3, Double 6'
-        && second?.join(', ') === 'Count 0, Double 0'
-        && remounted?.join(', ') === 'Count 0, Double 0';
-      if (!labelsMatch || mountedInOrder !== true || textRetained !== true) {
+      const expected = {
+        initial: [['Count 0', 'Double 0'], ['Count 0', 'Double 0']],
+        afterFirst: ['Count 1', 'Double 2'],
+        disabled: ['Count 3', 'Double 6'],
+        textRetained: true,
+        firstRemoved: true,
+        freshView: true,
+        remounted: ['Count 0', 'Double 0'],
+        afterRemountPress: ['Count 1', 'Double 2'],
+        second: ['Count 1', 'Double 2'],
+        mountedInOrder: true,
+      };
+
+      if (!isDeepStrictEqual(result, expected)) {
         console.error('Unexpected Lynx counter results.', result);
         app.exit(1);
         return;

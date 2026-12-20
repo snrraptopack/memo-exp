@@ -1,7 +1,7 @@
 # Prototype plan
 
-The same counter builds for Chromium and Windows Lynxtron. Both fixtures
-cover independent instances and disabled controls. A separate browser
+The same app builds for Chromium and Windows Lynxtron. Both runs cover
+independent instances, disabled controls and a conditional remount. A separate browser
 fixture covers HTML and SVG compatibility and events delivered after
 teardown. Mobile verification is pending.
 
@@ -19,7 +19,7 @@ teardown. Mobile verification is pending.
 
 ## 2. Run the same counter on two renderers
 
-Both builds use the same [counter fixture](../packages/universal/tests/fixtures/counter/Counter.auwla).
+Both builds use the same [app fixture](../packages/universal/tests/fixtures/counter/App.auwla).
 The web build checks keyboard and click input. The Lynx smoke test invokes
 the same compiled callback through the native control adapter.
 
@@ -29,8 +29,11 @@ the same compiled callback through the native control adapter.
 | Activate the first counter once | Its labels show 1 and 2. The second counter stays at 0 and 0. |
 | Activate twice more | The first counter shows 3 and 6 and becomes disabled. |
 | Attempt another activation | Both labels stay unchanged. |
-| Remove the first counter and deliver a late event | No handler runs for the removed counter. The other counter still works. |
-| Mount a fresh counter | It starts at 0 and 0. One activation increments it once. |
+| Activate the second counter, then toggle the first off | The first leaves the tree. The second keeps its view and shows 1 and 2. |
+| Toggle the first counter back on | It starts at 0 and 0. One activation increments it once. |
+
+Separate checks deliver a late event to a removed web control and to a
+disposed Lynx control. Both ignore that event.
 
 Verify keyboard activation and accessible names where supported. Compare
 existing HTML and SVG output before and after enabling the prototype.

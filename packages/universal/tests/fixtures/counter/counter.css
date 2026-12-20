@@ -3,17 +3,14 @@ body {
   font: 16px system-ui, sans-serif;
 }
 
-#app > div {
-  display: grid;
-  gap: 14px;
+#app {
   padding: 18px;
 }
 
-#app > div > div {
+#app div {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px;
 }
 
 #app button {

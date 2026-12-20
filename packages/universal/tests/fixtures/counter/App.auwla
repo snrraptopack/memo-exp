@@ -1,9 +1,22 @@
 import { Counter } from './Counter.auwla';
 
 export function App() {
+  let firstVisible = true;
+
+  function toggleFirst() {
+    firstVisible = !firstVisible;
+  }
+
   return (
     <View>
-      <Counter />
+      <Pressable onPress={toggleFirst}>
+        <Text>"Toggle first counter"</Text>
+      </Pressable>
+      <View>
+        if (firstVisible) {
+          <Counter />
+        }
+      </View>
       <Counter />
     </View>
   );

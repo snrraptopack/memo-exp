@@ -7,8 +7,9 @@ in Chromium on `prototype/universal-elements`. The opt-in source language
 and web definitions live in `packages/universal`. An opt-in TypeScript
 mapper checks component props and supports attribute completion.
 The [Lynx experiment](../wiki7/lynx.md) and the browser now show the same
-compiled counter, including its press handler and disabled state. The SVG
-compatibility check runs in a separate web fixture.
+compiled app, including both counters, disabled state and the toggle that
+remounts the first counter while preserving the second. The SVG compatibility
+check runs in a separate web fixture. Android execution is pending.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

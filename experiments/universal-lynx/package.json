@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run compile-counter.ts && rsbuild build",
+    "preview": "rsbuild preview",
     "start": "lynxtron ./desktop.js",
     "smoke": "lynxtron ./desktop.js --probe"
   },

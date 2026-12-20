@@ -61,7 +61,7 @@ it('updates a retained label and ignores taps after disable or disposal', () => 
     label.setText(`Count ${count}`);
   }
 
-  const pressable = createPressable(1, label.element, increment);
+  const pressable = createPressable(1, increment);
   const control = pressable.element as unknown as FakeElement;
   const tap = control.events.get('tap')!;
   tap();
