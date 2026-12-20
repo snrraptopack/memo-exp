@@ -1,58 +1,152 @@
-import type { ViewElementRef } from '@lynx-js/type-element-api';
+/**
+ * The native element behind each universal built-in, and what it does with attributes and events.
+ *
+ * The native build lowercases each built-in tag (`@auwla/universal/native`): `<View>` reaches the
+ * runtime as `view`, `<TextInput>` as `textinput`. The native tree (`native-tree.ts`) asks this
+ * file for the tag's kind, creates its Lynx element, and lets the kind give meaning to the
+ * attributes and events it owns. Classes, scope attributes and `disabled` are the tree's own:
+ * every kind gets them.
+ *
+ * Lynx element API: https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
+ */
+import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 
-export function createView(pageId: number, className: string): ViewElementRef {
-  const element = __CreateView(pageId);
-  __SetClasses(element, className);
-  return element;
+/** One of Auwla's events (the compiler's name, `press`) and the Lynx event behind it. */
+export interface NativeEventSource {
+  /** The Lynx event: `tap`, `input`, `confirm`. */
+  readonly native: string;
+  /** What the author's handler receives, read from the Lynx event. Nothing when absent. */
+  argument?(element: ElementRef, event: ElementEvent): unknown;
 }
 
-/** Keep the text node so updates can go directly to the existing label. */
-export function createText(pageId: number, value: string) {
-  const element = __CreateText(pageId);
-  const content = __CreateRawText(value);
-  __AppendElement(element, content);
-
-  return {
-    element,
-    currentText(): unknown {
-      return __GetAttributeByName(content, 'text');
-    },
-    setText(next: string): void {
-      __SetAttribute(content, 'text', next);
-    },
-  };
+/** An input event's `detail.value`: the text the input shows after the edit. */
+function typedValue(event: ElementEvent): string {
+  const detail = event.detail as { readonly value?: unknown } | undefined;
+  return String(detail?.value ?? '');
 }
 
-export function createPressable(pageId: number, onPress: () => void) {
-  const element = createView(pageId, 'pressable');
+export interface NativeKind {
+  /** Make the Lynx element on the page with this unique id. */
+  create(pageId: number): ElementRef;
+  /** The events this element sends, by the name the compiler gives the author's prop. */
+  readonly events: Readonly<Record<string, NativeEventSource>>;
+  /** Apply an attribute this element gives meaning to. `null` removes it. */
+  applyAttribute?(element: ElementRef, name: string, value: string | null): void;
+  /** Show `value`, written by the compiled code as the element's `value` property. */
+  applyValue?(element: ElementRef, value: string): void;
+}
 
-  let enabled = true;
-  let disposed = false;
-  const options = {};
+/** `<View>`: a container. */
+const view: NativeKind = {
+  create(pageId) {
+    return __CreateView(pageId);
+  },
+  events: {},
+};
 
-  function press(): void {
-    if (enabled && !disposed) {
-      onPress();
+/** `<Text>`: a label. Its text is a raw text child (`native-tree.ts`), which updates in place. */
+const text: NativeKind = {
+  create(pageId) {
+    return __CreateText(pageId);
+  },
+  events: {},
+};
+
+/** `<Pressable onPress>`: a view that reports a tap as `press`. */
+const pressable: NativeKind = {
+  create(pageId) {
+    return __CreateView(pageId);
+  },
+  events: {
+    press: { native: 'tap' },
+  },
+};
+
+/**
+ * `<TextInput>`: Lynx's `<input>`. It has no `value` attribute; its text is set with the
+ * `setValue` method and each edit arrives as an `input` event whose `detail.value` is the text.
+ * Enter arrives as `confirm`.
+ *
+ * The text the input shows is remembered per element, so writing back the value the user just
+ * typed (the usual `value={draft}` with `onChangeText={(text) => draft = text}`) calls nothing,
+ * and only a different value, such as clearing it after a submit, calls `setValue`.
+ *
+ * https://lynxjs.org/next/api/elements/built-in/input
+ */
+const shownText = new WeakMap<ElementRef, string>();
+
+const textInput: NativeKind = {
+  create(pageId) {
+    const element = __CreateElement('input', pageId);
+    shownText.set(element, '');
+    return element;
+  },
+  events: {
+    changetext: {
+      native: 'input',
+      argument(element, event) {
+        const typed = typedValue(event);
+        shownText.set(element, typed);
+        return typed;
+      },
+    },
+    submit: { native: 'confirm' },
+  },
+  applyAttribute(element, name, value) {
+    if (name === 'placeholder') {
+      __SetAttribute(element, 'placeholder', value ?? '');
+    } else if (name === 'disabled') {
+      __SetAttribute(element, 'disabled', value !== null);
     }
+  },
+  applyValue(element, value) {
+    if (shownText.get(element) === value) {
+      return;
+    }
+
+    shownText.set(element, value);
+    __InvokeUIMethod(element, 'setValue', { value }, () => {});
+  },
+};
+
+/** `<ScrollView>`: Lynx's vertical `<scroll-view>`. Give it a height in its class. */
+const scrollView: NativeKind = {
+  create(pageId) {
+    const element = __CreateScrollView(pageId);
+    __SetAttribute(element, 'scroll-orientation', 'vertical');
+    return element;
+  },
+  events: {},
+};
+
+const KINDS: Readonly<Record<string, NativeKind>> = {
+  view,
+  text,
+  pressable,
+  textinput: textInput,
+  scrollview: scrollView,
+};
+
+/**
+ * Tags that are never shown: a `<head>` block's tags. The runtime's head store reads them from
+ * the tree, and the page shows the title as the window's title (`head.ts`).
+ */
+export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link']);
+
+/** The kind for `tag`. Shared markup only has built-ins, so anything else is a mistake. */
+export function nativeKind(tag: string): NativeKind {
+  const kind = KINDS[tag];
+  if (kind === undefined) {
+    throw new Error(
+      `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
+        + '(View, Text, Pressable, TextInput, ScrollView); keep web-only elements out of it.',
+    );
   }
 
-  __AddEventListener(element, 'tap', press, options);
+  return kind;
+}
 
-  return {
-    element,
-    press,
-    setDisabled(disabled: boolean): void {
-      enabled = !disabled;
-      __SetClasses(element, disabled ? 'pressable disabled' : 'pressable');
-    },
-    dispose(): void {
-      if (disposed) {
-        return;
-      }
-
-      // Native input may already be queued when its view is removed.
-      disposed = true;
-      __RemoveEventListener(element, 'tap', press, options);
-    },
-  };
+/** The text the input shows, as far as this file knows: for checks. */
+export function inputText(element: ElementRef): string | undefined {
+  return shownText.get(element);
 }

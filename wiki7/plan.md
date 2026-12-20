@@ -1,9 +1,11 @@
 # Prototype plan
 
-The same app builds for Chromium and Windows Lynxtron. Both runs cover
-independent instances, disabled controls and a conditional remount. A separate browser
-fixture covers HTML and SVG compatibility and events delivered after
-teardown. Mobile verification is pending.
+The same apps build for Chromium and Lynxtron: a counter and a todo app. Both
+targets cover independent instances, disabled controls, a conditional
+remount, text input, a keyed list that reorders, component `<style>` blocks
+and the page head. A separate browser fixture covers HTML and SVG
+compatibility and events delivered after teardown. Mobile verification is
+pending.
 
 ## 1. Check the authoring experience
 
@@ -16,12 +18,14 @@ teardown. Mobile verification is pending.
 - [ ] Offer completion for partially typed built-in names.
 - [x] Keep Lynx tooling outside the Auwla workspace. Its fixture reuses
   Auwla's runtime for state and writes.
+- [x] Style the built-ins with component `<style>` blocks and `class`, scoped
+  as Auwla scopes elements ([elements.md](elements.md#styling)).
 
 ## 2. Run the same counter on two renderers
 
 Both builds use the same [app fixture](../packages/universal/tests/fixtures/counter/App.auwla).
-The web build checks keyboard and click input. The Lynx smoke test invokes
-the same compiled callback through the native control adapter.
+The web build checks keyboard and click input. The Lynx smoke test delivers
+each tap to the compiled handler the way Lynx does.
 
 | Action | Expected result |
 | --- | --- |
@@ -33,17 +37,31 @@ the same compiled callback through the native control adapter.
 | Toggle the first counter back on | It starts at 0 and 0. One activation increments it once. |
 
 Separate checks deliver a late event to a removed web control and to a
-disposed Lynx control. Both ignore that event.
+removed Lynx view. Both ignore that event.
 
-Verify keyboard activation and accessible names where supported. Compare
-existing HTML and SVG output before and after enabling the prototype.
+## 3. Run a real app on two renderers
 
-## 3. Verify host support separately
+Both builds use the same [todo app](../packages/universal/tests/fixtures/todo/App.auwla).
+The web test types, clicks and reads computed styles in Chromium. The Lynx
+smoke test delivers each keystroke, Enter and tap the way Lynx does, and
+reads Lynx's own elements ([lynx.md](lynx.md#what-the-experiment-verifies)).
+
+| Action | Expected result |
+| --- | --- |
+| Open the app | Open tasks first, then finished ones. The title reads `2 left · Todos`. |
+| Type a task | Add becomes enabled. |
+| Press Enter | The task joins the open tasks, the input empties and the title reads `3 left`. |
+| Finish a task | Its row moves below the open tasks as the same element, styled as finished. |
+| Choose Done, then Active | Each shows only its tasks; the chosen filter is filled. |
+| Delete a task, then clear finished ones | Their rows leave; Clear finished becomes disabled. |
+| Choose Done with nothing finished | The empty message shows. |
+
+## 4. Verify host support separately
 
 Record the OS, host version and observed results for each run. A successful
 desktop test leaves Android and iOS unverified. Exercise at least one mobile
 host and one desktop host before claiming support for both. Use those results
-to decide which styling, input and scrolling behavior to explore next.
+to decide which input, focus and scrolling behavior to explore next.
 
-The [Lynx experiment](lynx.md) exercises the compiled counter, including
-retained text nodes, disabled presses, and a fresh counter after teardown.
+Verify keyboard activation and accessible names where supported. Compare
+existing HTML and SVG output before and after enabling the prototype.

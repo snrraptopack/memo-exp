@@ -1,0 +1,95 @@
+/**
+ * The todo app's smoke test, run on the Lynx main thread (`desktop.js --probe --app todo`).
+ *
+ * A windowless host delivers no input, so the checks deliver each keystroke, Enter and tap to its
+ * element the way Lynx would (`NativeNode.dispatchNative`), with the same event data. Everything
+ * after that is the app's real path: Auwla's handlers, its list and conditions, the native tree's
+ * moves, and the Lynx elements the checks read back.
+ */
+import { inputText } from './elements';
+import type { NativeNode } from './native-tree';
+import { elementId, labelOf, nativeChildIds, nativeClasses, oneWithClass, withClass } from './probe-tree';
+
+export function exerciseTodos(root: NativeNode) {
+  const input = oneWithClass(root, 'input');
+  const add = oneWithClass(root, 'add');
+  const list = oneWithClass(root, 'list');
+  const count = oneWithClass(root, 'count');
+  const clear = oneWithClass(root, 'clear');
+  const [all, active, done] = withClass(root, 'filter');
+  if (all === undefined || active === undefined || done === undefined) {
+    throw new Error('The app did not render its three filters.');
+  }
+
+  /** The rows on screen, top to bottom. */
+  const rows = () => withClass(list, 'row');
+  const titles = () => rows().map((row) => labelOf(oneWithClass(row, 'title')));
+  const rowWithTitle = (title: string) => {
+    const row = rows().find((candidate) => labelOf(oneWithClass(candidate, 'title')) === title);
+    if (row === undefined) {
+      throw new Error(`No row shows "${title}".`);
+    }
+    return row;
+  };
+  /** Whether Lynx holds the rows' views in the order Auwla shows them. */
+  const nativeOrder = () => nativeChildIds(list).join() === rows().map(elementId).join();
+
+  const initial = {
+    titles: titles(),
+    count: labelOf(count),
+    addDisabled: add.disabled,
+    clear: labelOf(clear),
+  };
+
+  // Type a task, then press Enter.
+  input.dispatchNative('changetext', { detail: { value: 'Buy milk' } });
+  const typed = { addDisabled: add.disabled };
+  input.dispatchNative('submit');
+  const added = {
+    titles: titles(),
+    count: labelOf(count),
+    // The input was cleared through Lynx's setValue.
+    inputText: inputText(input.element!),
+    nativeOrder: nativeOrder(),
+  };
+
+  // Finish "Style the todo app": it moves below the open tasks, keeping its native view.
+  const styleRow = rowWithTitle('Style the todo app');
+  const styleId = elementId(styleRow);
+  oneWithClass(styleRow, 'check').dispatchNative('press');
+  const finishedRow = rowWithTitle('Style the todo app');
+  const finished = {
+    titles: titles(),
+    count: labelOf(count),
+    clear: labelOf(clear),
+    sameView: elementId(finishedRow) === styleId,
+    classes: nativeClasses(finishedRow).filter((name) => !name.startsWith('aw-s-')),
+    scoped: nativeClasses(finishedRow).some((name) => name.startsWith('aw-s-')),
+    nativeOrder: nativeOrder(),
+  };
+
+  // The filters show the finished tasks, then the open ones, then all again.
+  done.dispatchNative('press');
+  const doneOnly = { titles: titles(), selected: nativeClasses(done).includes('selected') };
+  active.dispatchNative('press');
+  const activeOnly = { titles: titles(), nativeOrder: nativeOrder() };
+  all.dispatchNative('press');
+
+  // Delete "Try it on Android", then clear the finished tasks.
+  oneWithClass(rowWithTitle('Try it on Android'), 'remove').dispatchNative('press');
+  const deleted = { titles: titles(), count: labelOf(count) };
+  clear.dispatchNative('press');
+  const cleared = {
+    titles: titles(),
+    count: labelOf(count),
+    clearDisabled: clear.disabled,
+    nativeOrder: nativeOrder(),
+  };
+
+  // With nothing finished, the Done filter shows its empty message.
+  done.dispatchNative('press');
+  const empty = { titles: titles(), message: withClass(list, 'empty').map(labelOf) };
+  all.dispatchNative('press');
+
+  return { initial, typed, added, finished, doneOnly, activeOnly, deleted, cleared, empty };
+}

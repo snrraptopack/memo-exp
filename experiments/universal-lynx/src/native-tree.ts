@@ -1,28 +1,122 @@
+/**
+ * The part of the DOM Auwla's runtime works on, built on Lynx's element API.
+ *
+ * The runtime keeps its own state, lists, conditions, listeners and head. What it needs from the
+ * page is a tree of nodes: children and siblings, text data, attributes, a class name, event
+ * listeners and a document that makes fragments, text nodes and comments. This file gives it that
+ * tree, and keeps Lynx's native element tree in step with it.
+ *
+ * Three sorts of node live here:
+ *
+ * - **Native elements** own a Lynx element (`element`): a view, a text, an input. Their tag's
+ *   kind (`elements.ts`) says what their attributes and events mean.
+ * - **Logical nodes** exist only here: comments, fragments and the anchor text nodes that regions
+ *   and slots mark their places with. Lynx's layout never sees them.
+ * - **Head elements** (`title`, `meta`, `link`) are logical too. The runtime's head store reads
+ *   their tag, attributes and text (`runtime/src/head.ts`), and the page shows the title as the
+ *   window's title (`head.ts`).
+ *
+ * Classes: an element's Lynx classes are its scope classes, then its authored `class`, then
+ * `aw-disabled` while it is disabled. A `<style>` scope attribute (`data-aw-s-…`) becomes the
+ * class `aw-s-…`, because Lynx CSS has no attribute selectors; the build rewrites the scoped CSS
+ * to match (`build/lynx-css.ts`).
+ */
 import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import type { ElementRef } from '@lynx-js/type-element-api';
-import type { DocumentLike } from '@auwla/runtime/client';
-import type { createPressable } from './elements';
+import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import {
+  getActiveApplicationRuntime,
+  runWithApplicationRuntime,
+  type ApplicationRuntime,
+  type DocumentLike,
+} from '@auwla/runtime/client';
+import { HEAD_TAGS, nativeKind, type NativeKind } from './elements';
 
-export interface NativeControl extends ReturnType<typeof createPressable> {
-  setClick(handler: () => void): void;
+const ELEMENT = 1;
+const TEXT = 3;
+const COMMENT = 8;
+const FRAGMENT = 11;
+
+type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof FRAGMENT;
+
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
+const DISABLED_CLASS = 'aw-disabled';
+
+type Listener = (this: NativeNode, argument?: unknown) => void;
+
+/** A native element's listeners for one of Auwla's events, and the Lynx listener behind them. */
+interface EventBinding {
+  readonly listeners: Set<Listener>;
+  readonly native: (event: ElementEvent) => void;
+  readonly nativeName: string;
 }
 
-// Auwla's regions and slots need anchors and fragments. Keep them in this
-// tree without introducing additional views into the native layout.
 export class NativeNode {
   readonly childNodes: NativeNode[] = [];
   readonly ownerDocument = nativeDocument;
+  readonly namespaceURI = HTML_NAMESPACE;
   parentNode: NativeNode | null = null;
 
+  /** The element's attributes, in the order they were set (the head store reads them as a Map). */
+  readonly attributes = new Map<string, string>();
+
+  /** A native element's kind (`elements.ts`). */
+  readonly kind: NativeKind | undefined;
+  /** Whether this node is the page itself, the root of everything shown. */
+  isPage = false;
+
+  /** The application runtime the node was made in: its events run inside it. */
+  private readonly runtime: ApplicationRuntime | undefined;
+  private readonly events = new Map<string, EventBinding>();
+  private text: string;
+  /** Set while a removed node's native children are out of its Lynx element. */
+  private nativeChildrenReleased = false;
+
   constructor(
-    readonly nodeType: 1 | 3 | 8 | 11,
+    readonly nodeType: NodeType,
+    /** The Lynx element, for a native element or a text inside `<Text>`. */
     readonly element?: ElementRef,
-    readonly control?: NativeControl,
-    private text = '',
-  ) {}
+    /** An element's tag in lowercase: `view`, `textinput`, `title`. */
+    readonly localName = '',
+    data = '',
+    kind?: NativeKind,
+  ) {
+    this.text = data;
+    this.kind = kind;
+    this.runtime = kind === undefined ? undefined : getActiveApplicationRuntime();
+  }
+
+  /** A native element for `tag`, made on the page with this unique id. */
+  static element(tag: string, pageId: number): NativeNode {
+    if (HEAD_TAGS.has(tag)) {
+      return new NativeNode(ELEMENT, undefined, tag);
+    }
+
+    const kind = nativeKind(tag);
+    return new NativeNode(ELEMENT, kind.create(pageId), tag, '', kind);
+  }
+
+  /** The page's root, which everything shown descends from. */
+  static page(element: ElementRef): NativeNode {
+    const page = new NativeNode(ELEMENT, element, 'page');
+    page.isPage = true;
+    return page;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // What the runtime reads
+  // ---------------------------------------------------------------------------------------------
+
+  get tagName(): string {
+    return this.localName.toUpperCase();
+  }
 
   get firstChild(): NativeNode | null {
     return this.childNodes[0] ?? null;
+  }
+
+  get lastChild(): NativeNode | null {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
   }
 
   get nextSibling(): NativeNode | null {
@@ -34,88 +128,117 @@ export class NativeNode {
     return siblings[siblings.indexOf(this) + 1] ?? null;
   }
 
-  get data(): string {
-    if (this.element !== undefined && this.nodeType === 3) {
-      return __GetAttributeByName(this.element, 'text') as string;
+  get previousSibling(): NativeNode | null {
+    const siblings = this.parentNode?.childNodes;
+    if (siblings === undefined) {
+      return null;
     }
 
+    return siblings[siblings.indexOf(this) - 1] ?? null;
+  }
+
+  /** Whether the node is on the page now. An event that reaches a node off the page is ignored. */
+  get isConnected(): boolean {
+    let node: NativeNode | null = this;
+    while (node !== null) {
+      if (node.isPage) {
+        return true;
+      }
+      node = node.parentNode;
+    }
+
+    return false;
+  }
+
+  /** A text or comment node's text. */
+  get data(): string {
     return this.text;
   }
 
   set data(value: string) {
     this.text = value;
-    if (this.element !== undefined && this.nodeType === 3) {
+
+    if (this.element !== undefined) {
+      // A raw text inside <Text>: Lynx updates the label in place.
       __SetAttribute(this.element, 'text', value);
+    } else if (value !== '' && this.nodeType === TEXT && this.parentNode?.element !== undefined) {
+      // Lynx shows text only inside a text element; outside one it would silently vanish.
+      throw new Error(
+        `auwla: the text "${value}" is not inside a <Text>. Native hosts show text only in <Text>.`,
+      );
     }
   }
+
+  get textContent(): string {
+    if (this.nodeType === TEXT || this.nodeType === COMMENT) {
+      return this.text;
+    }
+
+    return this.childNodes.map((child) => child.textContent).join('');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Structure
+  // ---------------------------------------------------------------------------------------------
 
   appendChild(node: NativeNode): NativeNode {
     return this.insertBefore(node, null);
   }
 
+  /**
+   * Insert `node` before `before`, or last. A fragment inserts its children. A node that is
+   * already in a tree moves, its Lynx element and everything inside it with it. A node that was
+   * removed earlier gets its native children back first (`releaseNativeChildren`).
+   */
   insertBefore(node: NativeNode, before: NativeNode | null): NativeNode {
     if (before !== null && before.parentNode !== this) {
-      throw new Error('The insertion anchor must belong to its parent.');
+      throw new Error('auwla: the insertion anchor must belong to its parent.');
     }
     if (node === before) {
       return node;
     }
-    if (node.nodeType === 11) {
+
+    if (node.nodeType === FRAGMENT) {
       for (const child of [...node.childNodes]) {
         this.insertBefore(child, before);
       }
-
       return node;
     }
 
-    const previous = node.parentNode;
-    if (previous?.element !== undefined && node.element !== undefined) {
-      throw new Error('Moving an attached Lynx element is outside this experiment.');
-    }
-    previous?.unlink(node);
+    node.parentNode?.detach(node);
+    node.restoreNativeChildren();
 
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
     this.childNodes.splice(index, 0, node);
     node.parentNode = this;
 
-    if (this.element !== undefined && node.element !== undefined) {
-      // A logical anchor may sit before another real native sibling.
-      let next = node.nextSibling;
-      while (next !== null && next.element === undefined) {
-        next = next.nextSibling;
-      }
-
-      if (next?.element === undefined) {
-        __AppendElement(this.element, node.element);
+    if (this.holdsNativeChildren && node.element !== undefined) {
+      // Logical anchors may sit between native siblings: insert before the next native one.
+      const next = node.nextNativeSibling();
+      if (next === null) {
+        __AppendElement(this.element!, node.element);
       } else {
-        __InsertElementBefore(this.element, node.element, next.element);
+        __InsertElementBefore(this.element!, node.element, next.element);
       }
     }
 
     return node;
   }
 
+  /**
+   * Remove `node` from the page. Its native children leave their Lynx parents first, innermost
+   * first, before its own view leaves this one, so Lynx never destroys a view that still holds
+   * children. The node keeps its own children here, in case the runtime inserts it again.
+   */
   removeChild(node: NativeNode): NativeNode {
     if (node.parentNode !== this) {
-      throw new Error('The removed node must belong to its parent.');
+      throw new Error('auwla: the removed node must belong to its parent.');
     }
 
-    node.control?.dispose();
-    const hasNativeChildren = node.childNodes.some((child) => child.element !== undefined);
-    for (const child of [...node.childNodes]) {
-      node.removeChild(child);
+    if (!isDestroyed()) {
+      node.releaseNativeChildren();
     }
-
-    if (this.element !== undefined && node.element !== undefined && !isDestroyed()) {
-      if (hasNativeChildren) {
-        // On a live page, Lynx commits child removals before losing their parent.
-        // During host shutdown Lynx owns layout teardown and rejects a flush.
-        flushElementTree();
-      }
-      __RemoveElement(this.element, node.element);
-    }
-    this.unlink(node);
-
+    this.detach(node);
     return node;
   }
 
@@ -123,23 +246,260 @@ export class NativeNode {
     this.parentNode?.removeChild(this);
   }
 
-  private unlink(node: NativeNode): void {
+  /** Replace every child with `nodes`, as a list clearing itself does. */
+  replaceChildren(...nodes: NativeNode[]): void {
+    for (const child of [...this.childNodes]) {
+      if (!nodes.includes(child)) {
+        this.removeChild(child);
+      }
+    }
+    for (const node of nodes) {
+      this.appendChild(node);
+    }
+  }
+
+  /**
+   * Take `node` out of this node's children, and its Lynx element out of this one's. While the
+   * host is closing, Lynx tears the layout down itself and rejects changes, so only the tree
+   * here changes then.
+   */
+  private detach(node: NativeNode): void {
+    if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
+      if (node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined)) {
+        // Commit the children's removals before the view that held them leaves its parent.
+        flushElementTree();
+      }
+      __RemoveElement(this.element!, node.element);
+    }
+
     this.childNodes.splice(this.childNodes.indexOf(node), 1);
     node.parentNode = null;
   }
+
+  /**
+   * Whether this node's Lynx element holds its children's Lynx elements now: a native element
+   * whose children were not released (`releaseNativeChildren`).
+   */
+  private get holdsNativeChildren(): boolean {
+    return this.element !== undefined && !this.nativeChildrenReleased;
+  }
+
+  /**
+   * Take every native child out of this node's Lynx element, innermost first. The children stay
+   * this node's children here; `restoreNativeChildren` puts them back.
+   */
+  private releaseNativeChildren(): void {
+    if (!this.holdsNativeChildren) {
+      return;
+    }
+
+    for (const child of this.childNodes) {
+      child.releaseNativeChildren();
+      if (child.element !== undefined) {
+        __RemoveElement(this.element!, child.element);
+      }
+    }
+
+    this.nativeChildrenReleased = true;
+  }
+
+  /** Put released native children back into this node's Lynx element, in order. */
+  private restoreNativeChildren(): void {
+    if (!this.nativeChildrenReleased) {
+      return;
+    }
+
+    this.nativeChildrenReleased = false;
+    for (const child of this.childNodes) {
+      child.restoreNativeChildren();
+      if (child.element !== undefined) {
+        __AppendElement(this.element!, child.element);
+      }
+    }
+  }
+
+  /** The first sibling after this node that has a Lynx element. */
+  private nextNativeSibling(): NativeNode | null {
+    let next = this.nextSibling;
+    while (next !== null && next.element === undefined) {
+      next = next.nextSibling;
+    }
+
+    return next;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Attributes and classes
+  // ---------------------------------------------------------------------------------------------
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name);
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+    this.applyAttribute(name);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+    this.applyAttribute(name);
+  }
+
+  /** The authored `class`, which compiled code writes as a property. */
+  get className(): string {
+    return this.getAttribute('class') ?? '';
+  }
+
+  set className(value: string) {
+    this.setAttribute('class', value);
+  }
+
+  /** A text input's text, which compiled code writes as a property. */
+  set value(value: unknown) {
+    if (this.element !== undefined) {
+      this.kind?.applyValue?.(this.element, value == null ? '' : String(value));
+    }
+  }
+
+  /** Whether `disabled` is set: a disabled element sends no events. */
+  get disabled(): boolean {
+    return this.attributes.has('disabled');
+  }
+
+  private applyAttribute(name: string): void {
+    if (this.element === undefined || this.kind === undefined) {
+      return;
+    }
+
+    if (name === 'class' || name === 'disabled' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+      this.applyClasses();
+    }
+    if (name !== 'class') {
+      this.kind.applyAttribute?.(this.element, name, this.getAttribute(name));
+    }
+  }
+
+  /** Lynx classes: scope classes, then the authored class, then `aw-disabled` while disabled. */
+  private applyClasses(): void {
+    const classes: string[] = [];
+
+    for (const name of this.attributes.keys()) {
+      if (name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+        classes.push(`aw-s-${name.slice(SCOPE_ATTRIBUTE_PREFIX.length)}`);
+      }
+    }
+
+    const authored = this.className.trim();
+    if (authored !== '') {
+      classes.push(authored);
+    }
+
+    if (this.disabled) {
+      classes.push(DISABLED_CLASS);
+    }
+
+    __SetClasses(this.element!, classes.join(' '));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Events
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Listen for one of Auwla's events: `press`, `changetext`, `submit`. The runtime calls this
+   * with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM element.
+   */
+  addEventListener(event: string, listener: Listener): void {
+    const binding = this.events.get(event) ?? this.bind(event);
+    binding.listeners.add(listener);
+  }
+
+  removeEventListener(event: string, listener: Listener): void {
+    const binding = this.events.get(event);
+    if (binding === undefined) {
+      return;
+    }
+
+    binding.listeners.delete(listener);
+    if (binding.listeners.size === 0) {
+      __RemoveEventListener(this.element!, binding.nativeName, binding.native, {});
+      this.events.delete(event);
+    }
+  }
+
+  /**
+   * Deliver a Lynx event as Auwla's `event`: the path a real tap or keystroke takes. A check
+   * calls it directly, because a windowless host delivers no input (`todo-probe.ts`).
+   */
+  dispatchNative(event: string, lynxEvent: ElementEvent = {}): void {
+    this.events.get(event)?.native(lynxEvent);
+  }
+
+  /** Register the Lynx listener behind one of this element's events. */
+  private bind(event: string): EventBinding {
+    const source = this.kind?.events[event];
+    if (this.element === undefined || source === undefined) {
+      throw new Error(`auwla: <${this.localName}> sends no "${event}" event on a native host.`);
+    }
+
+    const listeners = new Set<Listener>();
+    const native = (lynxEvent: ElementEvent) => {
+      // Input can still be queued for a view that has left the page, or is disabled.
+      if (!this.isConnected || this.disabled) {
+        return;
+      }
+
+      const argument = source.argument?.(this.element!, lynxEvent);
+      runWithApplicationRuntime(this.runtime!, () => {
+        for (const listener of [...listeners]) {
+          listener.call(this, argument);
+        }
+      });
+
+      // Show what the handlers changed now, before the next frame.
+      flushElementTree();
+    };
+
+    __AddEventListener(this.element, source.native, native, {});
+    const binding = { listeners, native, nativeName: source.native };
+    this.events.set(event, binding);
+    return binding;
+  }
 }
 
+/** What the runtime asks the environment's document for. */
 const nativeDocument = {
   createComment(data: string): NativeNode {
-    return new NativeNode(8, undefined, undefined, data);
+    return new NativeNode(COMMENT, undefined, '', data);
   },
   createTextNode(data: string): NativeNode {
-    return new NativeNode(3, undefined, undefined, data);
+    return new NativeNode(TEXT, undefined, '', data);
   },
   createDocumentFragment(): NativeNode {
-    return new NativeNode(11);
+    return new NativeNode(FRAGMENT);
   },
 };
 
-// The experiment implements the structural methods used by this compiled app.
+/** The document a native application runtime is created with (`mount-app.ts`). */
 export const nativeRuntimeDocument = nativeDocument as unknown as DocumentLike;
+
+/** A text node, which owns a Lynx raw text when it sits inside a `<Text>`. */
+export function nativeText(value: string, insideText: boolean): NativeNode {
+  const element = insideText ? __CreateRawText(value) : undefined;
+  return new NativeNode(TEXT, element, '', value);
+}
+
+/** A comment or an empty placeholder: a logical anchor for a region or slot. */
+export function nativeComment(): NativeNode {
+  return new NativeNode(COMMENT);
+}
+
+/** A fragment holding several template roots. */
+export function nativeFragment(): NativeNode {
+  return new NativeNode(FRAGMENT);
+}

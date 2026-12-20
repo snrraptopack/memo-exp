@@ -6,7 +6,6 @@ import { build, preview } from 'vite';
 import { browserExecutable, closeBrowser } from '../../../test-support/browser';
 
 const executablePath = browserExecutable();
-const fixture = join(import.meta.dir, 'fixtures/counter');
 const copies: string[] = [];
 
 afterAll(() => {
@@ -16,19 +15,28 @@ afterAll(() => {
 });
 
 it.skipIf(executablePath === null)('builds the shared counter in Chromium', async () => {
-  await runDemo(exerciseSharedCounter);
+  await runDemo('counter', exerciseSharedCounter);
 }, 60_000);
 
 it.skipIf(executablePath === null)('preserves SVG and cleans up removed web controls', async () => {
-  await runDemo(exerciseWebChecks, './WebChecks.auwla');
+  await runDemo('counter', exerciseWebChecks, './WebChecks.auwla');
+}, 60_000);
+
+it.skipIf(executablePath === null)('builds the shared todo app in Chromium, styled by its <style> blocks', async () => {
+  await runDemo('todo', exerciseTodos);
 }, 60_000);
 
 type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
 
-async function runDemo(exercise: (browser: Browser, url: string) => Promise<void>, entry?: string): Promise<void> {
-  const root = mkdtempSync(join(import.meta.dir, '../.counter-test-'));
+/** Build a copy of `fixtures/<name>` with Vite, preview it, and run `exercise` in Chromium. */
+async function runDemo(
+  name: string,
+  exercise: (browser: Browser, url: string) => Promise<void>,
+  entry?: string,
+): Promise<void> {
+  const root = mkdtempSync(join(import.meta.dir, `../.${name}-test-`));
   copies.push(root);
-  cpSync(fixture, root, { recursive: true });
+  cpSync(join(import.meta.dir, 'fixtures', name), root, { recursive: true });
 
   if (entry !== undefined) {
     const main = join(root, 'main.ts');
@@ -172,4 +180,78 @@ async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {
   expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
   expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
   expect(await page.$eval('#press-count', (node) => node.textContent)).toBe('Total presses 4');
+}
+
+async function exerciseTodos(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage();
+  await page.goto(url);
+  await page.waitForSelector('.row');
+
+  /** The task titles on screen, top to bottom. */
+  function titles() {
+    return page.$$eval('.list .row .title', (nodes) => nodes.map((node) => node.textContent));
+  }
+
+  /** A style property of the first element matching `selector`, as the browser computed it. */
+  function style(selector: string, property: string) {
+    return page.$eval(selector, (node, name) => getComputedStyle(node).getPropertyValue(name), property);
+  }
+
+  async function waitForTitles(expected: string[]) {
+    await page.waitForFunction((wanted) => {
+      const shown = Array.from(document.querySelectorAll('.list .row .title'), (node) => node.textContent);
+      return JSON.stringify(shown) === JSON.stringify(wanted);
+    }, {}, expected);
+  }
+
+  // Open tasks first, then finished ones. The <head> sets the page title.
+  expect(await titles()).toEqual(['Style the todo app', 'Try it on Android', 'Render Auwla on the desktop']);
+  expect(await page.$eval('.count', (node) => node.textContent)).toBe('2 left');
+  expect(await page.title()).toBe('2 left · Todos');
+
+  // The <style> blocks reach the built-ins' elements, scoped to their components.
+  expect(await style('.app', 'display')).toBe('flex');
+  expect(await style('.add', 'background-color')).toBe('rgb(59, 107, 90)');
+  expect(await style('.row', 'background-color')).toBe('rgb(255, 255, 255)');
+  expect(await style('.row.done .title', 'text-decoration-line')).toBe('line-through');
+  expect(await page.$eval('.add', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+
+  // Type a task and press Enter: it joins the open tasks and the input empties.
+  await page.type('.input', 'Buy milk');
+  await page.waitForSelector('.add:enabled');
+  await page.keyboard.press('Enter');
+  await waitForTitles(['Style the todo app', 'Try it on Android', 'Buy milk', 'Render Auwla on the desktop']);
+  expect(await page.$eval('.input', (node) => (node as HTMLInputElement).value)).toBe('');
+  expect(await page.title()).toBe('3 left · Todos');
+
+  // Finish "Style the todo app": its row moves below the open tasks as the same element.
+  const styleRow = await page.$('.list .row');
+  await page.click('.list .row .check');
+  await waitForTitles(['Try it on Android', 'Buy milk', 'Render Auwla on the desktop', 'Style the todo app']);
+  expect(await styleRow!.evaluate((node) => node === document.querySelector('.list .row:last-child'))).toBe(true);
+  expect(await styleRow!.evaluate((node) => node.className)).toBe('row done');
+  expect(await page.title()).toBe('2 left · Todos');
+
+  // The chosen filter is filled, and shows only its tasks.
+  const [all, active, done] = await page.$$('.filter');
+  await done!.click();
+  await waitForTitles(['Render Auwla on the desktop', 'Style the todo app']);
+  expect(await style('.filter.selected', 'background-color')).toBe('rgb(59, 107, 90)');
+  await active!.click();
+  await waitForTitles(['Try it on Android', 'Buy milk']);
+  await all!.click();
+
+  // Delete one task, then clear the finished ones.
+  const tryRow = (await page.$$('.list .row'))[0]!;
+  await (await tryRow.$('.remove'))!.click();
+  await waitForTitles(['Buy milk', 'Render Auwla on the desktop', 'Style the todo app']);
+  await page.click('.clear');
+  await waitForTitles(['Buy milk']);
+  expect(await page.$eval('.clear', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+  expect(await page.title()).toBe('1 left · Todos');
+
+  // With nothing finished, the Done filter shows its empty message.
+  await done!.click();
+  await page.waitForSelector('.empty');
+  expect(await page.$eval('.empty', (node) => node.textContent)).toBe('Nothing here.');
 }

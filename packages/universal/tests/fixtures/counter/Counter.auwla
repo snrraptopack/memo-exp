@@ -1,3 +1,37 @@
+<style>
+  .counter {
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    margin-top: 8px;
+    border-radius: 8px;
+    background-color: #ffffff;
+  }
+
+  .label {
+    margin-bottom: 6px;
+    font-size: 16px;
+    color: #1f2a24;
+  }
+
+  .increment {
+    padding: 10px;
+    border-width: 0px;
+    border-radius: 6px;
+    background-color: #b9dfca;
+  }
+
+  .increment-label {
+    font-size: 15px;
+    color: #1f2a24;
+  }
+
+  /* A disabled button on the web, and the same state on a native host. */
+  .increment:disabled {
+    opacity: 0.5;
+  }
+</style>
+
 export function Counter() {
   let count = 0;
   const double = count * 2;
@@ -7,11 +41,11 @@ export function Counter() {
   }
 
   return (
-    <View>
-      <Text>"Count {count}"</Text>
-      <Text>"Double {double}"</Text>
-      <Pressable onPress={increment} disabled={count >= 3}>
-        <Text>"Increment"</Text>
+    <View class="counter">
+      <Text class="label">"Count {count}"</Text>
+      <Text class="label">"Double {double}"</Text>
+      <Pressable class="increment" onPress={increment} disabled={count >= 3}>
+        <Text class="increment-label">"Increment"</Text>
       </Pressable>
     </View>
   );

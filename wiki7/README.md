@@ -2,21 +2,33 @@
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
 The web prototype and its TypeScript content mapper live in
-`packages/universal`. Both demos compile the same
-[App.auwla](../packages/universal/tests/fixtures/counter/App.auwla) and
-[Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla).
-Each screen shows two independent counters and a toggle for the first one.
+`packages/universal`. The web build and the [Lynx desktop build](lynx.md)
+compile the same two apps:
+
+| App | Files | What it shows |
+| --- | --- | --- |
+| Counter | [App.auwla](../packages/universal/tests/fixtures/counter/App.auwla), [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla) | Two independent counters and a toggle that remounts the first. |
+| Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) | Add, finish, filter, delete and clear tasks, with the open count in the title. |
 
 ## What you write
 
 **Option B** gives Auwla built-in components with PascalCase names. Write
-`<View>` and `<Text>` directly in a `.auwla` file without UI imports or
-platform checks. Lowercase `<view>` and `<text>` keep their SVG meaning.
+`<View>`, `<Text>`, `<Pressable>`, `<TextInput>` and `<ScrollView>` directly
+in a `.auwla` file without UI imports or platform checks. Lowercase `<view>`
+and `<text>` keep their SVG meaning. Style them with a component's `<style>`
+block and `class`, as any Auwla markup.
 
 ```tsx
 export function Greeting({ name }: { name: string }) {
+  <style>
+    .card { padding: 12px; border-radius: 8px; }
+  </style>
+
   return (
-    <View>
+    <View class="card">
+      <head>
+        <title>"Hello, {name}"</title>
+      </head>
       <Text>"Hello, {name}"</Text>
     </View>
   )
@@ -24,8 +36,9 @@ export function Greeting({ name }: { name: string }) {
 ```
 
 The author chooses a container and a text label. The project supplies the
-target. The web build uses `div` and `span` and updates the label when
-`name` changes. The Lynx implementation can choose its own native elements.
+target. The web build uses `div` and `span`, updates the label when `name`
+changes and sets the page title. The Lynx build uses native views and text,
+and sets the window title.
 
 ## Decisions
 
@@ -34,41 +47,47 @@ target. The web build uses `div` and `span` and updates the label when
 | Chosen | Built-in universal components such as `<View>` and `<Text>`, without imports. |
 | Chosen | Keep platform behavior separate so another renderer can be added later. |
 | Chosen | Preserve existing HTML and SVG behavior. |
-| Implemented on web | Local and imported components take precedence over built-ins with the same name. |
-| Proposed | Start with web and Lynx. Explore mobile and desktop hosts using the same Lynx renderer. |
-| Prototype | A Vite project opts in with `languages: [universalWeb]`. `Pressable` exposes a provisional `onPress` callback and `disabled` prop. |
+| Chosen | Style built-ins with Auwla's own `<style>` blocks and `class` ([styling](elements.md#styling)). |
+| Chosen | On the desktop, a component's `<head>` title is the window's title. |
+| Implemented | Local and imported components take precedence over built-ins with the same name. |
+| Implemented | Web and Lynx desktop (Lynxtron) run the counter and the todo app from the same files. |
+| Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onPress`, `onChangeText` and `onSubmit` are provisional names. |
 | Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
-| Open | Additional components, shared styling and completion for partial built-in tag names. |
+| Open | Further components (images, lists that virtualize), focus and accessibility on native hosts, and completion for partial built-in tag names. |
 
-## Run the counter
+## Run the apps on the web
 
 From the repository root, with workspace dependencies installed, run
 
 ```powershell
+bun run --cwd packages/universal/tests/fixtures/todo vite
 bun run --cwd packages/universal/tests/fixtures/counter vite
 ```
 
-Open the local URL Vite prints. Press **Increment** on either counter.
-Its count stops at 3 and its double stops at 6. Press **Toggle first counter**
-twice to remove the first counter and mount it at zero. The second counter
-keeps its state and position. The [Windows desktop demo](lynx.md) uses the
-same app. The SVG compatibility case lives in a separate
+Open the local URL Vite prints. In the todo app, type a task and press Enter,
+tick it off, and switch between All, Active and Done; the tab's title follows
+the number of open tasks. In the counter, press **Increment** until the count
+stops at 3, and press **Toggle first counter** twice to remount the first
+counter at zero while the second keeps its count.
+
+[Run them on the desktop](lynx.md#run-on-windows) with Lynxtron. The SVG
+compatibility case lives in a separate
 [web regression fixture](../packages/universal/tests/fixtures/counter/WebChecks.auwla).
 
-The counter's `tsconfig.json` enables the universal TypeScript mapper. Build
+Each app's `tsconfig.json` enables the universal TypeScript mapper. Build
 the JSX+ tooling once after a fresh checkout and run the checker with
 
 ```powershell
 bun run --cwd packages/jsx-plus build
-bun run tsc -p packages/universal/tests/fixtures/counter --runExternalCode
+bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 ```
 
 ## Reading order
 
-1. [Components and types](elements.md) covers a counter, proposed props and name conflicts.
+1. [Components and types](elements.md) covers the built-ins, their props, styling and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
-3. [Prototype plan](plan.md) lists the first checks and what remains unverified.
-4. [Lynx experiment](lynx.md) covers the Windows smoke test and the compiler boundary.
+3. [Prototype plan](plan.md) lists the checks and what remains unverified.
+4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, the window title and the smoke tests.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).

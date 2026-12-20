@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run compile-counter.ts && rsbuild build",
+    "build": "bun run build/build-apps.ts && rsbuild build",
     "preview": "rsbuild preview",
     "start": "lynxtron ./desktop.js",
-    "smoke": "lynxtron ./desktop.js --probe"
+    "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo"
   },
   "dependencies": {
     "@lynx-js/lynx-runtime": "0.0.1"

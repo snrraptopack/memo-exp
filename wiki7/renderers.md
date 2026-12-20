@@ -31,10 +31,12 @@ supplies the target.
 
 | File | Responsibility |
 | --- | --- |
+| [components.ts](../packages/universal/src/components.ts) | The built-in names every renderer implements. |
 | [resolve.ts](../packages/universal/src/resolve.ts) | Find built-in tags using the existing JSX binding analysis. |
-| [language.ts](../packages/universal/src/language.ts) | Use the source-language hook to normalize `.auwla` and add the selected definitions. |
+| [language.ts](../packages/universal/src/language.ts) | Normalize `.auwla` with the built-ins as styled host components and add the selected definitions, each given its module's scope attributes. |
 | [edits.ts](../packages/universal/src/edits.ts) | Keep source offsets through tag replacements. |
 | [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
+| [native.ts](../packages/universal/src/native.ts) | Lowercase the built-in tags for a native renderer, which creates their elements itself. |
 | [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
 | [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |
 
@@ -55,6 +57,12 @@ Keep the Lynx dependency inside the Lynx integration. A web app should build
 without any mobile or desktop packages installed. Shared code should be able
 to use a text label without importing a browser node, a native view or a
 window API. A platform-specific feature can live behind an ordinary component.
+
+The page head is shared the same way. A component's `<head>` works out its
+winning tags in the runtime on every target. A browser copies them into
+`document.head`; a renderer with no document head receives them through a
+head target (`setHeadTarget`, `wiki/compiler/head.md`) and shows what its host
+supports. The Lynx desktop host shows the title as the window's title.
 
 ## How to test the separation
 

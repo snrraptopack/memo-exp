@@ -2,13 +2,15 @@
 
 Last updated: 2026-12-20.
 
-The [universal components web prototype](../wiki7/README.md) runs a counter
-in Chromium on `prototype/universal-elements`. The opt-in source language
-and web definitions live in `packages/universal`. An opt-in TypeScript
-mapper checks component props and supports attribute completion.
-The [Lynx experiment](../wiki7/lynx.md) and the browser now show the same
-compiled app, including both counters, disabled state and the toggle that
-remounts the first counter while preserving the second. The SVG compatibility
+The [universal components prototype](../wiki7/README.md) on
+`prototype/universal-elements` runs a counter and a todo app from the same
+`.auwla` files in Chromium and in a Lynxtron desktop window
+([Lynx experiment](../wiki7/lynx.md)). The built-ins are `View`, `Text`,
+`Pressable`, `TextInput` and `ScrollView`, styled by component `<style>`
+blocks and `class` on both targets. A component's `<head>` sets the page
+title in a browser and the window title on the desktop, through the runtime's
+head target ([head](compiler/head.md)). An opt-in TypeScript mapper checks
+component props and supports attribute completion. The SVG compatibility
 check runs in a separate web fixture. Android execution is pending.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session

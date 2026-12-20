@@ -1,0 +1,91 @@
+<style>
+  /* One task: a check box, its title and a delete button, side by side. */
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: 10px;
+    background-color: #ffffff;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-right: 12px;
+    padding: 0px;
+    border-width: 2px;
+    border-style: solid;
+    border-color: #3b6b5a;
+    border-radius: 12px;
+    background-color: #ffffff;
+  }
+
+  .check-mark {
+    font-size: 14px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .title {
+    flex: 1;
+    font-size: 15px;
+    color: #1f2a24;
+  }
+
+  .remove {
+    padding: 6px 10px;
+    border-width: 0px;
+    border-radius: 6px;
+    background-color: #f3e3de;
+  }
+
+  .remove-label {
+    font-size: 13px;
+    color: #9c3d2a;
+  }
+
+  /* A finished task: a filled check and a faded, struck-through title. */
+  .row.done {
+    background-color: #eef3ef;
+  }
+
+  .row.done .check {
+    background-color: #3b6b5a;
+  }
+
+  .row.done .title {
+    color: #7d8a82;
+    text-decoration: line-through;
+  }
+</style>
+
+type Todo = { id: number; title: string; done: boolean };
+
+export function TodoRow({
+  todo,
+  onToggle,
+  onRemove,
+}: {
+  todo: Todo;
+  onToggle: (id: number) => void;
+  onRemove: (id: number) => void;
+}) {
+  return (
+    <View class={todo.done ? "row done" : "row"}>
+      <Pressable class="check" onPress={() => onToggle(todo.id)}>
+        <Text class="check-mark">todo.done ? "✓" : ""</Text>
+      </Pressable>
+
+      <Text class="title">todo.title</Text>
+
+      <Pressable class="remove" onPress={() => onRemove(todo.id)}>
+        <Text class="remove-label">"Delete"</Text>
+      </Pressable>
+    </View>
+  );
+}

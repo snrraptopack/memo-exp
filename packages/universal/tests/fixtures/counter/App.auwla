@@ -1,5 +1,34 @@
 import { Counter } from './Counter.auwla';
 
+<style global>
+  /* The page behind the app: <body> on the web, the page element on a native host. */
+  body {
+    margin: 0px;
+    background-color: #eef1ec;
+    font-family: system-ui, sans-serif;
+  }
+</style>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+  }
+
+  .toggle {
+    padding: 10px;
+    border-width: 0px;
+    border-radius: 6px;
+    background-color: #3b6b5a;
+  }
+
+  .toggle-label {
+    font-size: 15px;
+    color: #ffffff;
+  }
+</style>
+
 export function App() {
   let firstVisible = true;
 
@@ -8,9 +37,9 @@ export function App() {
   }
 
   return (
-    <View>
-      <Pressable onPress={toggleFirst}>
-        <Text>"Toggle first counter"</Text>
+    <View class="app">
+      <Pressable class="toggle" onPress={toggleFirst}>
+        <Text class="toggle-label">"Toggle first counter"</Text>
       </Pressable>
       <View>
         if (firstVisible) {

@@ -1,0 +1,90 @@
+/**
+ * Auwla's scoped CSS, rewritten for Lynx.
+ *
+ * A component's `<style>` compiles to ordinary CSS whose local selectors end in
+ * `:where([data-aw-s-…])`, the scope attribute JSX+ puts on the component's elements
+ * (`wiki2/spec/style-scopes.md`). Lynx CSS has class, id, type and combinator selectors, but no
+ * attribute selectors and no `:where` (https://lynxjs.org/api/css/selectors). The native tree
+ * turns each scope attribute into a class instead (`src/native-tree.ts`), so this rewrite turns
+ * each scope selector into that class:
+ *
+ *     .row.done .title:where([data-aw-s-ab-cd])   →   .row.done .title.aw-s-ab-cd
+ *
+ * The class counts for one class of specificity, where `:where` counts for none. A scoped rule
+ * therefore weighs a little more on a native host than in a browser; between two scoped rules
+ * the order and weight stay as written.
+ *
+ * Two more selectors have a native counterpart:
+ *
+ * - `:disabled` becomes `.aw-disabled`, the class a disabled element gets on a native host.
+ * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
+ *
+ * Everything else is passed on as written.
+ */
+import { generate, parse, walk, type CssNode, type List, type ListItem } from 'css-tree';
+
+const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
+const SCOPE_CLASS_PREFIX = 'aw-s-';
+const DISABLED_CLASS = 'aw-disabled';
+const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
+
+export function toLynxCss(css: string): string {
+  const ast = parse(css);
+
+  walk(ast, {
+    enter(node: CssNode, item: ListItem<CssNode> | null, list: List<CssNode> | null) {
+      if (item === null || list === null) {
+        return;
+      }
+
+      const replacement = nativeSelector(node);
+      if (replacement !== null) {
+        list.replace(item, list.createItem(replacement));
+      }
+    },
+  });
+
+  return generate(ast);
+}
+
+/** The native counterpart of one simple selector, or null to keep it as written. */
+function nativeSelector(node: CssNode): CssNode | null {
+  if (node.type === 'PseudoClassSelector' && node.name === 'where') {
+    const scope = scopeAttribute(node);
+    return scope === null ? null : { type: 'ClassSelector', name: SCOPE_CLASS_PREFIX + scope };
+  }
+
+  if (node.type === 'PseudoClassSelector' && node.name === 'disabled') {
+    return { type: 'ClassSelector', name: DISABLED_CLASS };
+  }
+
+  if (node.type === 'TypeSelector' && DOCUMENT_ELEMENTS.has(node.name)) {
+    return { type: 'TypeSelector', name: 'page' };
+  }
+
+  return null;
+}
+
+/**
+ * The hash of a `:where([data-aw-s-…])` scope selector: the part after `data-aw-s-`. Null for
+ * any other `:where`, which is left as written.
+ */
+function scopeAttribute(where: CssNode & { type: 'PseudoClassSelector' }): string | null {
+  const selectorList = where.children?.first;
+  if (selectorList?.type !== 'SelectorList' || selectorList.children.size !== 1) {
+    return null;
+  }
+
+  const selector = selectorList.children.first;
+  if (selector?.type !== 'Selector' || selector.children.size !== 1) {
+    return null;
+  }
+
+  const attribute = selector.children.first;
+  if (attribute?.type !== 'AttributeSelector' || attribute.matcher !== null) {
+    return null;
+  }
+
+  const name = attribute.name.name;
+  return name.startsWith(SCOPE_ATTRIBUTE_PREFIX) ? name.slice(SCOPE_ATTRIBUTE_PREFIX.length) : null;
+}
