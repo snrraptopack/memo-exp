@@ -11,6 +11,8 @@ import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
+// The initial values a browser falls back to when a rule stops matching.
+import './initial-values.css';
 
 /** The message carrying the window title to the host (`desktop.js`). */
 const WINDOW_TITLE = 'window-title';

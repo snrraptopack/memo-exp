@@ -1,0 +1,25 @@
+/*
+  The initial values a browser falls back to, for Lynx.
+
+  When a rule stops matching an element, a browser computes the property from the remaining rules
+  or, with none left, from the property's initial value. Lynx keeps the value the last matching
+  rule gave until another rule sets the property. So `.row.done .title { text-decoration:
+  line-through }` left the strike on a reopened task's title, because no other rule sets
+  `text-decoration` on it.
+
+  This rule gives the elements the built-ins make (`elements.ts`) those initial values. A type
+  selector weighs less than any class, so every authored rule wins over it, and when that rule
+  stops matching, this one restores the initial value. The raw text inside a <Text> is left out:
+  it shows its label's decoration. Only properties CSS does not inherit are listed: an inherited
+  one (color, font-family) must come from the parent, not from here.
+
+  The page imports it before the app's styles (`page.ts`).
+*/
+view,
+text,
+input,
+scroll-view {
+  text-decoration: none;
+  opacity: 1;
+  background-color: transparent;
+}

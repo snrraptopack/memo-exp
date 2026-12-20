@@ -24,8 +24,7 @@ const TEMPLATE_CSS_OPTIONS = {
   enableCSSInheritance: true,
   /**
    * The text properties CSS itself inherits. Lynx's default list also passes `text-decoration`
-   * down, which a browser never inherits: a finished task's strike could then stay on its text
-   * after the task is reopened. A strike set on a label shows without inheritance.
+   * down, which a browser never inherits; a strike set on a label shows without inheritance.
    */
   customCSSInheritanceList: [
     'color',

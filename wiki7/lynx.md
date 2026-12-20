@@ -120,9 +120,16 @@ Lynx plugin has no option for them:
 - `enableCSSInheritance`, with `customCSSInheritanceList` naming the properties CSS itself
   inherits: text inherits `font-family`, `color`, `font-size` and the others, so a font set on the
   page reaches every label. Lynx's default list also inherits `text-decoration`, which a browser
-  never does; with it, a reopened task's text kept its strike.
+  never does.
 - `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it, so
   finishing a task strikes its title at once (`.row.done .title`).
+
+When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
+value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
+`.row.done .title` sets `text-decoration`. The page loads
+[initial-values.css](../experiments/universal-lynx/src/initial-values.css) first: it gives the
+elements the built-ins make the initial `text-decoration`, `opacity` and `background-color`.
+A type selector weighs less than any class, so authored rules always win over it.
 
 Lynx knows fonts by name, so a font list names the system fonts before the generic names a
 browser understands: `"Segoe UI", "Helvetica Neue", system-ui, sans-serif`.
