@@ -617,8 +617,11 @@ class PrintedPart implements StreamNode {
 
   constructor(
     private readonly captured: CapturedRender,
-    /** The row's view's number, and the namespace it is filled in (`printedView`). */
-    private readonly id: string,
+    /**
+     * The row's view's number, and the namespace it is filled in (`printedView`). Undefined in a
+     * render that writes no numbers: such a part is only read for its element (`Reading`).
+     */
+    private readonly id: string | undefined,
     private readonly namespace: 'html' | 'svg',
     private readonly root: number,
     readonly creation: string,
@@ -856,23 +859,33 @@ function regionText(region: ViewRegion): string {
   return text + region.text;
 }
 
-/** The nodes a region holds, in order, as streaming walks them (`stream-regions.ts`). */
-function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
+/**
+ * Why a caller walks a hole's contents.
+ *
+ * - `stream`: the parts streaming sends (`stream-regions.ts`). A printed row in a render that
+ *   writes no numbers streams nothing, so it is left out.
+ * - `elements`: the elements a `<head>` block shows (`ViewNode.elements`). Every printed row
+ *   counts, numbered or not: a static `<title>` is printed, not mounted, and is still the page's.
+ */
+type Reading = 'stream' | 'elements';
+
+/** The nodes a region holds, in order (`Reading`). */
+function regionParts(region: ViewRegion, into: StreamNode[], reading: Reading): StreamNode[] {
   const nodes = region.nodes;
   if (nodes !== null) for (const node of nodes) into.push(node as unknown as StreamNode);
-  if (region.printed !== null) printedParts(region.printed, region.printedId, region.namespace, into);
+  if (region.printed !== null) printedParts(region.printed, region.printedId, region.namespace, into, reading);
   const rows = region.rows;
-  if (rows !== null) for (const row of rows) regionParts(row, into);
+  if (rows !== null) for (const row of rows) regionParts(row, into, reading);
   const printedRows = region.printedRows;
   if (printedRows !== null) {
     for (let index = 0; index < printedRows.length; index++) {
-      printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into);
+      printedParts(printedRows[index]!, region.printedRowId(index), region.namespace, into, reading);
     }
   }
   const flatRows = region.flatRows;
   if (flatRows !== null) {
     for (let index = 0, o = 0; index < flatRows.count; index++, o += flatRows.stride) {
-      printedParts(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace, into);
+      printedParts(flatRowCaptured(flatRows, o), region.printedRowId(index), region.namespace, into, reading);
     }
   }
   return into;
@@ -880,13 +893,23 @@ function regionParts(region: ViewRegion, into: StreamNode[]): StreamNode[] {
 
 /**
  * A printed row's root elements, as streaming walks a mounted view's (`ViewNode.streamParts`): each
- * a part numbered as the view's root would be. An unnumbered row has none, as it streams nothing.
+ * a part numbered as the view's root would be. An unnumbered row streams nothing, so streaming
+ * gets none of its parts; reading elements gets them all (`Reading`).
  */
-function printedParts(captured: CapturedRender, id: string | undefined, namespace: 'html' | 'svg', into: StreamNode[]): void {
-  if (id === undefined) return;
+function printedParts(
+  captured: CapturedRender,
+  id: string | undefined,
+  namespace: 'html' | 'svg',
+  into: StreamNode[],
+  reading: Reading,
+): void {
+  if (id === undefined && reading === 'stream') return;
   const view = compiled(captured.program.print!.template, namespace);
   view.roots.forEach((root, index) => {
-    if (root.element) into.push(new PrintedPart(captured, id, namespace, index, id + root.suffix, view.holes[root.k]!.namespace));
+    if (!root.element) return;
+    // An unnumbered part is only read for its element, which needs no creation number.
+    const creation = id === undefined ? '' : id + root.suffix;
+    into.push(new PrintedPart(captured, id, namespace, index, creation, view.holes[root.k]!.namespace));
   });
 }
 
@@ -1011,16 +1034,16 @@ export class ViewNode implements ServerNode, ServerView {
     return parts;
   }
 
-  /** The nodes holes `[from, to)` hold: what their region records show. */
-  holeContents(from: number, to: number, into: StreamNode[]): StreamNode[] {
+  /** The nodes holes `[from, to)` hold: what their region records show (`Reading`). */
+  holeContents(from: number, to: number, into: StreamNode[], reading: Reading = 'stream'): StreamNode[] {
     for (let k = from; k < to; k++) {
       const content = this.v[k];
       if (content instanceof ViewRegion) {
-        regionParts(content, into);
+        regionParts(content, into, reading);
         continue;
       }
       if (content instanceof ViewFused) {
-        for (const region of content.regions) regionParts(region, into);
+        for (const region of content.regions) regionParts(region, into, reading);
         continue;
       }
       if (content instanceof ViewRows) {
@@ -1054,7 +1077,7 @@ export class ViewNode implements ServerNode, ServerView {
         elements.push(this.rootTag(root) as unknown as Element);
         continue;
       }
-      for (const node of this.holeContents(root.k, root.end, [])) elementsOf(node as unknown as ServerNode, elements);
+      for (const node of this.holeContents(root.k, root.end, [], 'elements')) elementsOf(node as unknown as ServerNode, elements);
     }
     return elements;
   }

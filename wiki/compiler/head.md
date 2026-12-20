@@ -22,9 +22,13 @@ function AnalysisPage() {
 
 - **Compiler** (`src/features/head/lower.ts`, exported by `src/features/head/index.ts`), at parse time after slots (`core/parse/index.ts`,
   `lowerMarkup`): `<head>…</head>` becomes `{$headValue(<>…</>)}`, `headValue` imported from
-  `@auwla/runtime`. Only the tags are rewritten, so the content keeps its place and its
-  errors their positions. It is then a value its site shows like any other, so the tags follow
-  what they read with nothing special in later stages.
+  the build's runtime module (`runtimePath`, default `@auwla/runtime`), as every other runtime
+  call is, so a build with its own runtime entry keeps one runtime. Only the tags are rewritten,
+  so the content keeps its place and its errors their positions. It is then a value its site
+  shows like any other, so the tags follow what they read with nothing special in later stages.
+  A component that shows a `<head>` is never compiled as a leaf program
+  (`optimize/row-lists.ts`, `showsHead`): a leaf has no entity, so its block would take its
+  caller's depth and lose to the caller's own `<head>`.
 - **Runtime** (`runtime/src/head.ts`): the value's program builds the tags in a holder off the
   page and puts nothing where `<head>` was (the site keeps only its own anchor comment). After each
   block mounts, updates or goes away, the head is worked out again. Tags are keyed: `title`,
@@ -39,7 +43,9 @@ function AnalysisPage() {
   both deliveries. Streaming waits only for that first render, which runs at once after
   preparation, so `$routed` data is in the title. The template's tag for a key the page sets is
   moved into a `<template data-aw-head-original>`, which the browser reads back as `index.html`'s
-  originals, and the tags the server wrote are dropped there for the blocks' own copies.
+  originals, and the tags the server wrote are dropped there for the blocks' own copies. A block's
+  tags are read from its view (`server/src/view.ts`, `ViewNode.elements`), printed rows included
+  in a render that writes no numbers: a static `<title>` is printed, not mounted.
 - **JSX+** (`jsx-plus/src/styles/scopes/markers.ts`): no scope attribute on `title`, `meta` or
   `link`. Head tags are never shown, so no style applies to them, and in a `<head>` block they
   are copied into the document head. `inspectMarkup` reports each element's tag for this.
@@ -62,7 +68,9 @@ function AnalysisPage() {
 
 - `src/features/head/head.test.ts`: tags reach the head and follow what they read; the deepest
   component wins and what it covered comes back; the head is read afresh after every block is
-  gone; a module with no `<head>` is unchanged; the four compile errors.
+  gone; a module with no `<head>` is unchanged; `headValue` comes from the build's runtime
+  module; a server render reads a stateless page's tags and its static layout's; the four
+  compile errors.
 - `server/tests/page-head.test.ts`: the template's overridden tags are kept, others left alone,
   meta matched by whole value.
 - `vite/tests/next-plugin.test.ts`: a dev server sends the page's title in its HTML.

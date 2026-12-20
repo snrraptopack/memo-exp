@@ -40,8 +40,16 @@ export interface ParsedModule {
 /**
  * `languages`: a module whose extension a source language owns is read as the TSX the language
  * gives (`languages.ts`). `authored` stays the text as written, and `origin` leads back to it.
+ *
+ * `runtimePath`: the runtime module the build's emitted code imports (`options.ts`). Lowering
+ * `<head>` imports `headValue` from it, so a build with its own runtime entry keeps one runtime.
  */
-export function parseModule(path: string, authored: string, languages?: readonly SourceLanguage[]): ParsedModule {
+export function parseModule(
+  path: string,
+  authored: string,
+  languages?: readonly SourceLanguage[],
+  runtimePath?: string,
+): ParsedModule {
   const written = moduleText(path, authored, languages);
   const { text, lang } = written;
   const { program, diagnostics } = parse(text, { lang, sourceType: 'module' });
@@ -58,7 +66,7 @@ export function parseModule(path: string, authored: string, languages?: readonly
 
   const hasJsx = findAll(program, ['JSXElement', 'JSXFragment']).length > 0;
   try {
-    return lowerModule(path, authored, written, program, hasJsx);
+    return lowerModule(path, authored, written, program, hasJsx, runtimePath);
   } catch (error) {
     // Lowering locates its errors in the text it read, the language's TSX for such a module.
     throw authoredError(error, [{ path, analyzed: text, authored, origin: written.origin }], languages);
@@ -72,10 +80,11 @@ function lowerModule(
   written: ReturnType<typeof moduleText>,
   program: Parameters<typeof lowerTypeScript>[0],
   hasJsx: boolean,
+  runtimePath: string | undefined,
 ): ParsedModule {
   const { text, lang } = written;
   if (lang !== 'ts' && lang !== 'tsx') {
-    const markup = hasJsx ? lowerMarkup(path, text) : { text, origin: UNEDITED };
+    const markup = hasJsx ? lowerMarkup(path, text, runtimePath) : { text, origin: UNEDITED };
     return {
       ...(written.stylesheet === undefined ? {} : { stylesheet: written.stylesheet }),
       ...(written.warnings === undefined ? {} : { warnings: written.warnings }),
@@ -85,7 +94,7 @@ function lowerModule(
   }
   const lowered = lowerTypeScript(program, text, lang, path);
   // Slots and `<head>` (`features/slots/`, `features/head/`), on the text the TypeScript lowering left.
-  const markup = hasJsx ? lowerMarkup(path, lowered.source) : { text: lowered.source, origin: UNEDITED };
+  const markup = hasJsx ? lowerMarkup(path, lowered.source, runtimePath) : { text: lowered.source, origin: UNEDITED };
   return {
     ...(written.stylesheet === undefined ? {} : { stylesheet: written.stylesheet }),
     ...(written.warnings === undefined ? {} : { warnings: written.warnings }),
@@ -101,8 +110,8 @@ function lowerModule(
 }
 
 /** Slots become props (`features/slots/lower.ts`), then `<head>` a value (`features/head/lower.ts`). */
-function lowerMarkup(path: string, source: string): { text: string; origin: TextOrigin } {
+function lowerMarkup(path: string, source: string, runtimePath: string | undefined): { text: string; origin: TextOrigin } {
   const slots = lowerSlotsWithOrigin(path, source);
-  const head = lowerHeadWithOrigin(path, slots.text);
+  const head = lowerHeadWithOrigin(path, slots.text, runtimePath);
   return { text: head.text, origin: composeOrigins(head.origin, slots.origin) };
 }

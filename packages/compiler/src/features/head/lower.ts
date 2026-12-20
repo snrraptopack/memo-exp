@@ -20,10 +20,10 @@ import { is } from 'yuku/utils';
 import { findAll } from '../../core/syntax';
 import { CompileError, type Explanation } from '../../core/diagnostics';
 import { applyEditsWithOrigin, UNEDITED, type Edit, type TextOrigin } from '../../core/parse/text-edits';
+import { DEFAULT_RUNTIME_PATH } from '../../options';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 
-const RUNTIME = '@auwla/runtime';
 const ALLOWED = new Set(['title', 'meta', 'link']);
 
 /** A quick look before parsing: most modules have no `<head>`. */
@@ -31,7 +31,16 @@ export function mayHaveHead(source: string): boolean {
   return /<head[\s>/]/.test(source);
 }
 
-export function lowerHeadWithOrigin(path: string, source: string): { text: string; origin: TextOrigin } {
+/**
+ * `runtimePath` is the module the compiled code takes its runtime from (`options.ts`). `headValue`
+ * comes from that same module: a build with its own runtime entry, such as a native renderer's,
+ * would otherwise load a second copy of the runtime, whose head store no block ever reaches.
+ */
+export function lowerHeadWithOrigin(
+  path: string,
+  source: string,
+  runtimePath: string = DEFAULT_RUNTIME_PATH,
+): { text: string; origin: TextOrigin } {
   if (!mayHaveHead(source)) return { text: source, origin: UNEDITED };
   const { program } = parse(source, { lang: 'tsx', sourceType: 'module' });
   const heads = findAll(program, 'JSXElement').filter(isHead);
@@ -40,7 +49,7 @@ export function lowerHeadWithOrigin(path: string, source: string): { text: strin
   const error = (explanation: Explanation, node: Node) => CompileError.at(explanation, path, source, node.start);
   const parents = parentsOf(program);
   const name = freshName(source, '$headValue');
-  const edits: Edit[] = [{ start: 0, end: 0, text: `import { headValue as ${name} } from ${JSON.stringify(RUNTIME)};\n` }];
+  const edits: Edit[] = [{ start: 0, end: 0, text: `import { headValue as ${name} } from ${JSON.stringify(runtimePath)};\n` }];
 
   for (const head of heads) {
     check(head, error);

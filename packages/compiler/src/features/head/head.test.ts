@@ -198,6 +198,19 @@ it('leaves a module with no <head> as it was', () => {
   expect(compileModules({ './App.tsx': source }, OPTIONS)['./App.tsx']).not.toContain('headValue');
 });
 
+it('takes headValue from the build\'s runtime module, like every other runtime call', () => {
+  const source = `export function App() { return <main><head><title>"Hi"</title></head></main>; }`;
+
+  // A renderer with its own runtime entry (the Lynx experiment's) must not get a second runtime.
+  const custom = compileModules({ './App.tsx': source }, { ...OPTIONS, runtimePath: './native-runtime' })['./App.tsx']!;
+  expect(custom).toContain('import { headValue as $headValue } from "./native-runtime";');
+  expect(custom).not.toContain('"@auwla/runtime"');
+
+  // With no runtime path the build uses the default runtime, as before.
+  const standard = compileModules({ './App.tsx': source }, { entries: ['./App.tsx'] })['./App.tsx']!;
+  expect(standard).toContain('import { headValue as $headValue } from "@auwla/runtime";');
+});
+
 for (const [name, markup, what, fix] of [
   ['an element that is not a head tag', '<head><div>x</div></head>', '<head> holds a <div> (./App.tsx:1:44)',
     'Fix: Move the <div> into the page\'s markup. If you meant the page\'s header, write <header>.'],

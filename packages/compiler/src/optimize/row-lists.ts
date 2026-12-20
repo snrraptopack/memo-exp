@@ -32,6 +32,7 @@ import { effectFree } from './effects';
 import { isPureComponentBody } from './row-reuse';
 import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
+import { importOf } from '../core/resolve/exports';
 import { cleanJsxText, unwrap } from '../core/plan/jsx';
 import { alwaysPrimitive } from '../core/plan/template';
 import { destructuredProps, isComponentCall, memberPropAccesses } from '../features/components/plan';
@@ -310,6 +311,8 @@ function leafComponent(
   if (general.effects.helperCleanups) return null;
   // A row is called with the row's values, which `arguments` would show.
   if (findAll(fn.body!, ['Identifier']).some((node) => node.name === 'arguments')) return null;
+  // A `<head>` block ranks by its component's depth, which a leaf, having no instance, lacks.
+  if (showsHead(module, fn)) return null;
   const param = fn.params[0];
   if (param !== undefined && !is.Identifier(param) && destructuredProps(param) === null) return null;
   // Edits of its props made by its handlers (`props.select(id)` passes `props`
@@ -345,6 +348,25 @@ function leafComponent(
   });
   if (!validNested) return null;
   return fn;
+}
+
+/**
+ * Whether `fn` shows a `<head>` block. Lowering turned each block into a call of the runtime's
+ * `headValue` (`features/head/lower.ts`). The runtime ranks a block by its component's entity
+ * depth, so a page's title replaces its layout's (`runtime/src/head.ts`). A leaf has no entity:
+ * its block would take its caller's depth and lose to a caller's `<head>` written after it.
+ *
+ * Any import named `headValue` counts. Keeping a component out of this fast path is always safe.
+ */
+function showsHead(module: Module, fn: FunctionNode): boolean {
+  return findAll(fn.body!, ['CallExpression']).some((call) => {
+    if (!is.Identifier(call.callee)) {
+      return false;
+    }
+
+    const binding = module.referenceOf(call.callee)?.binding;
+    return binding != null && importOf(binding)?.name === 'headValue';
+  });
 }
 
 /** The same member chain on the callback's first parameter (`row.id` and `row.id`). */
