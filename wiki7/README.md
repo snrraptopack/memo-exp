@@ -1,7 +1,8 @@
 # Universal components
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
-This is a design draft dated 2026-12-20. No renderer has been added.
+The first web prototype lives in `packages/universal`. The Lynx renderer
+and editor integration are pending.
 
 ## What you write
 
@@ -20,9 +21,8 @@ export function Greeting({ name }: { name: string }) {
 ```
 
 The author chooses a container and a text label. The project supplies the
-target. A web build could use a block and a span. A Lynx build could use its
-own view and text elements. Changing `name` should update the existing label
-on either platform.
+target. The web build uses `div` and `span` and updates the label when
+`name` changes. The Lynx implementation can choose its own native elements.
 
 ## Decisions
 
@@ -31,9 +31,22 @@ on either platform.
 | Chosen | Built-in universal components such as `<View>` and `<Text>`, without imports. |
 | Chosen | Keep platform behavior separate so another renderer can be added later. |
 | Chosen | Preserve existing HTML and SVG behavior. |
-| Proposed | Local and imported components take precedence over built-ins with the same name. |
+| Implemented on web | Local and imported components take precedence over built-ins with the same name. |
 | Proposed | Start with web and Lynx. Explore mobile and desktop hosts using the same Lynx renderer. |
-| Open | How a project opts in, which additional components to include, and the exact event and styling API. |
+| Prototype | A Vite project opts in with `languages: [universalWeb]`. `Pressable` exposes a provisional `onPress` callback and `disabled` prop. |
+| Open | Additional components, shared styling and editor support. |
+
+## Run the counter
+
+From the repository root, with workspace dependencies installed, run
+
+```powershell
+bun run --cwd packages/universal/tests/fixtures/counter vite
+```
+
+Open the local URL Vite prints. One counter can be removed and mounted again.
+The second counter and total presses make it easy to check that the two
+instances have independent state.
 
 ## Reading order
 
@@ -42,5 +55,4 @@ on either platform.
 3. [Prototype plan](plan.md) lists the first checks and what remains unverified.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
-[project ground rules](../wiki/rules.md). The examples illustrate the proposal.
-They do not establish support in the current editor or build.
+[project ground rules](../wiki/rules.md).

@@ -12,10 +12,36 @@ arrives through Lynx or a click arrives through the browser.
 
 ## Target selection
 
-The proposed build resolves the target once from project settings. The editor
-and build should use the same [component definitions](elements.md). A built-in `<View>` has
-the same meaning across platforms, so its spelling cannot tell the build
-which platform to choose.
+The web prototype selects its renderer in the build configuration.
+
+```ts
+import { universalWeb } from '@auwla/universal/web';
+
+auwla({
+  clientEntry: 'main.ts',
+  languages: [universalWeb],
+});
+```
+
+The editor and build should use the same component definitions once the
+editor supports the opt-in. A built-in `<View>` has the same meaning
+across platforms. The build configuration supplies the target.
+
+## Prototype files
+
+| File | Responsibility |
+| --- | --- |
+| [resolve.ts](../packages/universal/src/resolve.ts) | Find built-in tags using the existing JSX binding analysis. |
+| [language.ts](../packages/universal/src/language.ts) | Use the source-language hook to normalize `.auwla` and add the selected definitions. |
+| [edits.ts](../packages/universal/src/edits.ts) | Keep source offsets through tag replacements. |
+| [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
+
+The definitions emit into the module that uses them. This makes the
+prototype usable through the existing compiler today, with no extra
+browser package import. Definitions used in several files can be emitted
+more than once. Measure that cost before choosing how to share them.
+
+## Hosts to explore
 
 | Application | Renderer to explore | Host responsibilities |
 | --- | --- | --- |
@@ -41,6 +67,8 @@ state. Leave packaging, thread coordination, layout queries and native
 handles to the integration until a shared feature needs them.
 
 The [existing output notes](../wiki/compiler/output.md) describe today's web
-path. [Vue Lynx](https://vue.lynxjs.org/guide/introduction) and the
+path. The source-language hook only provides TSX. A native renderer still
+needs a way to turn Auwla's updates into Lynx operations.
+[Vue Lynx](https://vue.lynxjs.org/guide/introduction) and the
 [Lynxtron announcement](https://lynxjs.org/next/blog/lynxtron) are references
 for evaluating a separate renderer and desktop host.

@@ -182,6 +182,19 @@
         "@types/bun": "latest",
       },
     },
+    "packages/universal": {
+      "name": "@auwla/universal",
+      "version": "0.0.0",
+      "dependencies": {
+        "@auwla/jsx-plus": "workspace:*",
+        "yuku": "0.28.1",
+      },
+      "devDependencies": {
+        "@auwla/compiler": "workspace:*",
+        "@auwla/runtime": "workspace:*",
+        "@auwla/vite": "workspace:*",
+      },
+    },
     "packages/utils": {
       "name": "@auwla/utils",
       "version": "0.0.1",
@@ -297,6 +310,8 @@
     "@auwla/runtime": ["@auwla/runtime@workspace:packages/runtime"],
 
     "@auwla/server": ["@auwla/server@workspace:packages/server"],
+
+    "@auwla/universal": ["@auwla/universal@workspace:packages/universal"],
 
     "@auwla/utils": ["@auwla/utils@workspace:packages/utils"],
 

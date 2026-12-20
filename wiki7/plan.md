@@ -1,25 +1,25 @@
 # Prototype plan
 
-**Status on 2026-12-20** — The design is recorded. All implementation and
-platform checks below are pending.
+The web counter builds and runs in Chromium. The fixture covers independent
+instances, keyboard and mouse activation, disabled controls, and events
+delivered after teardown. Mobile and desktop verification are pending.
 
 ## 1. Check the authoring experience
 
-- [ ] Decide how a project opts in. Verify that existing projects keep their current behavior.
-- [ ] In one web fixture, use `<View>` and `<Text>` alongside SVG `<view>` and
+- [x] Opt in using the existing source-language setting. Modules without built-ins retain their normalized output.
+- [x] In one web fixture, use `<View>` and `<Text>` alongside SVG `<view>` and
   `<text>`. Verify that the SVG nodes retain their namespace and types.
-- [ ] Check the [name resolution examples](elements.md#existing-names) in the
-  editor and the build. Verify that imported and local components keep their
-  own props and that `new Text("Map")` still creates a browser text node.
-- [ ] Check that the editor and build agree on names and props. A mistaken
-  `disabled="false"` should report the expected boolean at the attribute.
+- [x] Check name resolution and the survival of `new Text("Map")` in generated source.
+- [x] Type-check the generated TSX. A mistaken `disabled="false"` reports a type error.
+- [ ] Connect the opt-in and source positions to the editor mapper. Check diagnostics and editor behavior with a local or imported component named `Text`.
 - [ ] Check that a web-only dependency is absent from the native entry and
   Lynx is absent from a plain web build.
 
 ## 2. Run the same counter on two renderers
 
-Keep the [counter](elements.md) in a self-contained fixture. Use the same
-source for both builds. Start with a browser and one Lynx host.
+Use the same [counter fixture](../packages/universal/tests/fixtures/counter/App.auwla)
+for both builds. The web build has a browser integration test. The next
+renderer should cover the same cases on one Lynx host.
 
 | Action | Expected result |
 | --- | --- |

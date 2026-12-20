@@ -1,7 +1,8 @@
 # Compiled output
 
-The [universal components draft](../../wiki7/renderers.md) explores a separate
-renderer for `<View>` and `<Text>`. The current output paths are unchanged.
+The [universal components prototype](../../wiki7/renderers.md) supplies web
+definitions for `<View>` and `<Text>` through the source-language API. The
+existing compiler emits those definitions with its ordinary component path.
 
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy

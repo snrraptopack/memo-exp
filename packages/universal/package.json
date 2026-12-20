@@ -1,0 +1,18 @@
+{
+  "name": "@auwla/universal",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./web": "./src/web.ts"
+  },
+  "dependencies": {
+    "@auwla/jsx-plus": "workspace:*",
+    "yuku": "0.28.1"
+  },
+  "devDependencies": {
+    "@auwla/compiler": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/vite": "workspace:*"
+  }
+}

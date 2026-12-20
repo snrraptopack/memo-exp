@@ -74,7 +74,7 @@ Lowercase tags keep the [current web element types](../packages/compiler/src/jsx
 For example, `<svg><text>"Map"</text></svg>` still draws an SVG label.
 Capitalization makes that distinction explicit in the source.
 
-### Proposed rules for opted-in projects
+### Rules for the web prototype
 
 | Source | Meaning |
 | --- | --- |
@@ -90,7 +90,7 @@ Local declarations and imports win even when their props are invalid.
 Report that error against the author's component. An unknown name such as
 `<Veiw />` keeps the usual missing-name diagnostic.
 
-The browser already defines `Text`. Keep the built-in meaning confined to
-markup so ordinary code, global types and other projects remain unchanged.
-How a project opts in is open. When a target lacks a component or prop,
-highlight the authored name and identify the target.
+The browser already defines `Text`. The built-in meaning applies only to
+markup, so `new Text("Map")` still uses the browser constructor. A project
+opts in at the build entry. The generated TSX carries the prop types and the
+source origin. The existing editor mapper still uses the default language.
