@@ -80,7 +80,7 @@ the head.
   | `View` | `view` | |
   | `Text` | `text`, with a raw text child the label updates in place | |
   | `Pressable` | `view` | `press` from `tap` |
-  | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm` |
+  | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does |
   | `ScrollView` | vertical `scroll-view` | |
 
 - **Logical nodes** exist only in the tree: comments, fragments and the anchors regions and slots
@@ -112,10 +112,17 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
 - `:disabled` becomes `.aw-disabled`, the class a disabled element gets;
 - `body` and `html` become `page`, Lynx's root element.
 
-Rules that select through an ancestor, such as `.row.done .title`, need Lynx's CSS invalidation:
-without it, a later class change on the row restyles the row but not its title. The build turns
-it on for every bundle (`rsbuild.config.ts`, `pluginCssInvalidation`), since the template plugin
-leaves it off and `pluginLynxConfig` does not pass it on.
+Two Lynx options, both off by default, give the CSS a browser's behavior. The build sets them on
+each bundle's template plugin (`rsbuild.config.ts`, `TEMPLATE_CSS_OPTIONS`), because the vanilla
+Lynx plugin has no option for them:
+
+- `enableCSSInheritance`: text inherits `font-family`, `color`, `font-size` and the other text
+  properties, so a font set on the page reaches every label.
+- `enableCSSInvalidation`: a class change restyles the descendants a rule selects through it, so
+  finishing a task strikes its title at once (`.row.done .title`).
+
+Lynx knows fonts by name, so a font list names the system fonts before the generic names a
+browser understands: `"Segoe UI", "Helvetica Neue", system-ui, sans-serif`.
 
 An element's Lynx classes are its scope classes, its authored `class`, then `aw-disabled` while
 it is disabled. The scope class counts for one class of specificity, where `:where` counts for

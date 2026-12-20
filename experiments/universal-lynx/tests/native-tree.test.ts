@@ -60,6 +60,7 @@ function stubLynx(): void {
     element.listeners.delete(event);
   });
   stubGlobal('__InvokeUIMethod', (_element: FakeElement, method: string, params: { value: unknown }) => {
+    calls.push(`ui ${method}`);
     if (method === 'setValue') setValues.push(params.value);
   });
 }
@@ -195,6 +196,24 @@ it('passes typed text to changetext and calls setValue only for a different valu
   expect(setValues).toEqual([]);
   input.value = '';
   expect(setValues).toEqual(['']);
+});
+
+it('keeps the focus in a text input after Enter, once the handler has cleared it', () => {
+  const { view } = pageWithView();
+  const input = NativeNode.element('textinput', 0);
+  view.appendChild(input);
+  input.value = 'Buy milk';
+
+  input.addEventListener('submit', () => {
+    // The handler clears the draft, as the todo app's `add` does.
+    calls.push('handler');
+    input.value = '';
+  });
+
+  calls = [];
+  // Lynx reports Enter as `confirm`.
+  fake(input).listeners.get('confirm')!({});
+  expect(calls).toEqual(['handler', 'ui setValue', 'flush', 'ui focus']);
 });
 
 it('stops text that is not inside a <Text>, which a native host would not show', () => {

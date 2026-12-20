@@ -463,6 +463,9 @@ export class NativeNode {
 
       // Show what the handlers changed now, before the next frame.
       flushElementTree();
+
+      // Anything the element does after its handlers: a text input keeps the focus on submit.
+      source.after?.(this.element!);
     };
 
     __AddEventListener(this.element, source.native, native, {});

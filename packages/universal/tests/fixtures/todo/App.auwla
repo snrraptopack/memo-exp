@@ -1,11 +1,15 @@
 import { TodoRow } from './TodoRow.auwla';
 
 <style global>
-  /* The page behind the app: <body> on the web, the page element on a native host. */
+  /*
+    The page behind the app: <body> on the web, the page element on a native host. Its font
+    reaches every label. A native host knows fonts by name, so the system fonts of Windows
+    and macOS come before the generic names a browser understands.
+  */
   body {
     margin: 0px;
     background-color: #f4f1ea;
-    font-family: system-ui, sans-serif;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
   }
 </style>
 

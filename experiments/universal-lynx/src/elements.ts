@@ -17,6 +17,8 @@ export interface NativeEventSource {
   readonly native: string;
   /** What the author's handler receives, read from the Lynx event. Nothing when absent. */
   argument?(element: ElementRef, event: ElementEvent): unknown;
+  /** What the element does once the handlers have run and the page has been flushed. */
+  after?(element: ElementRef): void;
 }
 
 /** An input event's `detail.value`: the text the input shows after the edit. */
@@ -90,7 +92,15 @@ const textInput: NativeKind = {
         return typed;
       },
     },
-    submit: { native: 'confirm' },
+    submit: {
+      native: 'confirm',
+      // A browser keeps the focus in a text field when Enter submits it. Lynx's input lets it go
+      // on confirm, so it takes the focus back once the app has handled the submit, after any
+      // `setValue` the handler caused.
+      after(element) {
+        __InvokeUIMethod(element, 'focus', {}, () => {});
+      },
+    },
   },
   applyAttribute(element, name, value) {
     if (name === 'placeholder') {
