@@ -5,8 +5,12 @@ platform checks below are pending.
 
 ## 1. Check the authoring experience
 
-- [ ] Decide how a project opts in. Compare a shared `.auwla` file with
-  an existing web project using SVG `<view>` and `<text>`.
+- [ ] Decide how a project opts in. Verify that existing projects keep their current behavior.
+- [ ] In one web fixture, use `<View>` and `<Text>` alongside SVG `<view>` and
+  `<text>`. Verify that the SVG nodes retain their namespace and types.
+- [ ] Check the [name resolution examples](elements.md#existing-names) in the
+  editor and the build. Verify that imported and local components keep their
+  own props and that `new Text("Map")` still creates a browser text node.
 - [ ] Check that the editor and build agree on names and props. A mistaken
   `disabled="false"` should report the expected boolean at the attribute.
 - [ ] Check that a web-only dependency is absent from the native entry and

@@ -2,9 +2,9 @@
 
 Last updated: 2026-12-20.
 
-[Universal elements](../wiki7/README.md) are a design draft on
-`prototype/universal-elements`. The first proposed check is a shared counter
-with built-in elements on web and Lynx.
+[Universal components](../wiki7/README.md) are a design draft on
+`prototype/universal-elements`. The built-ins use `<View>` and `<Text>` so
+lowercase SVG names keep their existing meaning.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

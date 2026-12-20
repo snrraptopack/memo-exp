@@ -5,7 +5,7 @@ arrives through Lynx or a click arrives through the browser.
 
 | Owner | Responsibility |
 | --- | --- |
-| Universal elements | Names, public types and observable behavior such as one activation per press. |
+| Universal components | Names, public types and observable behavior such as one activation per press. |
 | Auwla | Existing state, derived values, effects, component ownership and cleanup timing. |
 | Renderer | Create and update elements, translate events, handle focus and release listeners when the owner leaves. |
 | App host | Windows, navigation, permissions and device services. |
@@ -13,7 +13,7 @@ arrives through Lynx or a click arrives through the browser.
 ## Target selection
 
 The proposed build resolves the target once from project settings. The editor
-and build should use the same element definitions. A tag like `<view>` has
+and build should use the same [component definitions](elements.md). A built-in `<View>` has
 the same meaning across platforms, so its spelling cannot tell the build
 which platform to choose.
 

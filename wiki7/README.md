@@ -1,19 +1,20 @@
-# Universal elements
+# Universal components
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
 This is a design draft dated 2026-12-20. No renderer has been added.
 
 ## What you write
 
-**Option B** gives Auwla its own built-in elements. Write lowercase tags
-directly in a `.auwla` file. No UI imports or platform checks are needed.
+**Option B** gives Auwla built-in components with PascalCase names. Write
+`<View>` and `<Text>` directly in a `.auwla` file without UI imports or
+platform checks. Lowercase `<view>` and `<text>` keep their SVG meaning.
 
 ```tsx
 export function Greeting({ name }: { name: string }) {
   return (
-    <view>
-      <text>"Hello, {name}"</text>
-    </view>
+    <View>
+      <Text>"Hello, {name}"</Text>
+    </View>
   )
 }
 ```
@@ -27,15 +28,16 @@ on either platform.
 
 | Status | Direction |
 | --- | --- |
-| Chosen | Built-in universal elements such as `<view>` and `<text>`, without imports. |
+| Chosen | Built-in universal components such as `<View>` and `<Text>`, without imports. |
 | Chosen | Keep platform behavior separate so another renderer can be added later. |
-| Out of scope | Option C, which would reinterpret existing HTML as portable UI. Existing web applications keep their HTML and SVG behavior. |
+| Chosen | Preserve existing HTML and SVG behavior. |
+| Proposed | Local and imported components take precedence over built-ins with the same name. |
 | Proposed | Start with web and Lynx. Explore mobile and desktop hosts using the same Lynx renderer. |
-| Open | How a project opts in, which additional elements to include, and the exact event and styling API. |
+| Open | How a project opts in, which additional components to include, and the exact event and styling API. |
 
 ## Reading order
 
-1. [Elements and types](elements.md) shows a complete interaction and the proposed public surface.
+1. [Components and types](elements.md) covers a counter, proposed props and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the first checks and what remains unverified.
 

@@ -1,8 +1,8 @@
 # Further authoring features
 
-The [universal elements draft](../wiki7/elements.md) explores built-in tags
-in `.auwla` files using the existing markup grammar. Its proposed types and
-event names are separate from the current language contract.
+The [universal components draft](../wiki7/elements.md) explores built-in
+`<View>` and `<Text>` components using the existing markup grammar. Its proposed
+types and event names are separate from the current language contract.
 
 State: proposals and later slices extending the compiler. Quoted text/direct
 children are the new authoring direction in [syntax](syntax.md). Normal refs

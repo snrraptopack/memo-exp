@@ -1,7 +1,7 @@
 # Compiled output
 
-The [universal elements draft](../../wiki7/renderers.md) explores a separate
-renderer for built-in elements. The current output paths are unchanged.
+The [universal components draft](../../wiki7/renderers.md) explores a separate
+renderer for `<View>` and `<Text>`. The current output paths are unchanged.
 
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy

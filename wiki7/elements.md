@@ -1,11 +1,11 @@
-# Elements and types
+# Components and types
 
-[Universal elements](README.md) are built in. A capitalized tag such as
-`<Counter />` still refers to an ordinary component in scope.
+[Universal components](README.md) use PascalCase. The built-in names are
+`View` and `Text` in this draft. Authors can still define their own components.
 
 ## A counter
 
-This draft uses `pressable` and `onPress` to explore activation. Both names
+This draft uses `Pressable` and `onPress` to explore activation. Both names
 are provisional. The quoted children use [existing JSX+ syntax](../wiki2/syntax.md).
 
 ```tsx
@@ -18,13 +18,13 @@ export function Counter() {
   }
 
   return (
-    <view>
-      <text>"Count {count}"</text>
-      <text>"Double {double}"</text>
-      <pressable onPress={increment} disabled={count >= 3}>
-        <text>"Increment"</text>
-      </pressable>
-    </view>
+    <View>
+      <Text>"Count {count}"</Text>
+      <Text>"Double {double}"</Text>
+      <Pressable onPress={increment} disabled={count >= 3}>
+        <Text>"Increment"</Text>
+      </Pressable>
+    </View>
   )
 }
 ```
@@ -40,14 +40,14 @@ These types describe the props an editor would suggest. The names are local
 to this sketch. App authors would write only the markup above.
 
 ```ts
-interface UniversalElements<Child> {
-  view: {
+interface UniversalComponentProps<Child> {
+  View: {
     children?: Child
   }
-  text: {
+  Text: {
     children?: string | number
   }
-  pressable: {
+  Pressable: {
     children: Child
     onPress: () => void
     disabled?: boolean
@@ -60,8 +60,8 @@ include DOM nodes in `JSX.Child`. A native project should be able to check
 this interface without loading the DOM types.
 
 Start with a single string or number in a label. Rich text, multiple text
-children and formatting remain open. For this example the control takes its accessible name from
-the label. Each renderer needs to preserve the button role, disabled state,
+children and formatting remain open. In this example the label supplies
+the accessible name. Each renderer preserves the button role, disabled state,
 focus behavior and one activation per action.
 
 The callback needs no platform event object. Passing a DOM mouse event or
@@ -70,20 +70,27 @@ Decide what extra information to expose when a concrete gesture needs it.
 
 ## Existing names
 
-Auwla's [web element types](../packages/compiler/src/jsx/dom-types.ts)
-already include SVG names through `SVGElementTagNameMap`. Both `view` and
-`text` occur in SVG. A global replacement would change existing programs.
+Lowercase tags keep the [current web element types](../packages/compiler/src/jsx/dom-types.ts).
+For example, `<svg><text>"Map"</text></svg>` still draws an SVG label.
+Capitalization makes that distinction explicit in the source.
 
-### Proposed starting rules
+### Proposed rules for opted-in projects
 
-- Existing web projects keep their current types and output.
-- An opted-in project recognizes universal elements in a shared UI context.
-  Inside an SVG tree on the web, SVG keeps its meaning.
-- A component used in multiple contexts must have an unambiguous meaning.
-  Check this case before choosing how types are exposed to the editor.
-- When a target lacks an element or prop, identify the target and highlight
-  the authored tag or prop. Silently dropping a handler can leave a control
-  that looks usable but does nothing.
+| Source | Meaning |
+| --- | --- |
+| `<View />` with no local binding | Auwla's built-in container |
+| `<Text>"Map"</Text>` with no local binding | Auwla's built-in label |
+| `<Text />` after `import { Text } from './ui'` | The imported component and its own props |
+| `<View />` inside a function with a parameter named `View` | The parameter, with normal type checking |
+| `<UI.Text />` | The component on `UI` |
+| `new Text("Map")` in browser code | The DOM constructor, subject to normal JavaScript scope |
 
-The opt-in mechanism and the treatment of mixed HTML and universal markup
-remain open. Ordinary HTML such as `<div>` never opts a file into native UI.
+Only listed names in component tag position get the built-in fallback.
+Local declarations and imports win even when their props are invalid.
+Report that error against the author's component. An unknown name such as
+`<Veiw />` keeps the usual missing-name diagnostic.
+
+The browser already defines `Text`. Keep the built-in meaning confined to
+markup so ordinary code, global types and other projects remain unchanged.
+How a project opts in is open. When a target lacks a component or prop,
+highlight the authored name and identify the target.
