@@ -64,9 +64,11 @@ export const openRoom = define.function({
   websocket(context, room: string, options = { prefix: '' }) {
     const viewer = context.state.viewer;
     let serializations = 0;
+    let closes = 0;
     return {
       initial: () => ({ count: boards.get(room) ?? 0, viewer }),
       async message(delta: number) {
+        if (delta === -2) return replyToSocket({ closes });
         if (delta <= 0) return replyToSocket('DENIED_BY_ROOM');
         if (room === 'serialized-result') {
           return { toJSON(key: string) { return { key, count: ++serializations }; } };
@@ -77,7 +79,7 @@ export const openRoom = define.function({
         return room === 'slow-reader' ? { ...update, padding: 'x'.repeat(512 * 1024) } : update;
       },
       close() {
-        return { viewer, departed: true };
+        return { viewer, departed: true, closes: ++closes };
       },
     };
   },
@@ -155,10 +157,14 @@ async function assertRoomDelivery(origin: URL, peerOrigin = origin): Promise<voi
     const late = wire(origin, 'alpha', 'Dee');
     try {
       expect(await late.next()).toEqual({ type: 'ready', value: { count: 3, viewer: 'Dee' } });
+      // A discarded upgrade calls close() without broadcasting its return value.
+      // Ask the session itself before disconnecting, then check the peer's departure.
+      late.send(1, -2);
+      expect(await late.next()).toEqual({ type: 'result', id: 1, value: { closes: 0 } });
     } finally {
       late.close();
     }
-    expect(await b.next()).toEqual({ type: 'message', value: { viewer: 'Dee', departed: true } });
+    expect(await b.next()).toEqual({ type: 'message', value: { viewer: 'Dee', departed: true, closes: 1 } });
   } finally {
     a.close();
     b.close();

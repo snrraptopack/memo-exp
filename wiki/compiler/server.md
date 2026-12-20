@@ -770,8 +770,11 @@ Bun keeps one set of live sockets for application shutdown. Room membership
 lives in Bun's native topics. A room publishes its encoded frame once per
 listener, so a process can serve the same room through multiple listeners.
 The native socket keeps the session after opening and releases the upgrade
-record. Node uses Crossws and the shared runtime's peer delivery. It releases
-the temporary upgrade options when dispatch begins.
+record. Node and Vercel Node use Crossws and the shared runtime's peer delivery.
+Crossws copies the upgrade fields into the peer context. Room sessions and live
+attachments stay in one nested object so opening the peer clears the same pending
+reservation that the listener checks after the upgrade. Previously the listener
+discarded a session whose socket was already open, calling its `close()` early.
 
 Bun bounds each socket's write buffer. If a native publish reports a dropped
 frame, the adapter checks that topic's peers on the affected listener and
@@ -780,7 +783,8 @@ initial snapshot. The successful publish path walks only the room's listeners.
 
 Cloudflare generates a Durable Object class and forwards upgrades to one object
 per application. That object shares the room runtime across Worker isolates and
-uses awake sockets to preserve the handler's closures. The CLI emits its binding
+uses awake sockets to preserve the handler's closures. A failed native handshake
+releases the prepared session even when the socket never opens. The CLI emits its binding
 and migration when the application declares a WebSocket server function. Both
 Durable Objects come from one generated module, `.auwla/durable-objects.ts`, which
 the server entry re-exports; the live host is always first (below, "Live data on
@@ -788,7 +792,9 @@ several instances").
 
 `server/websocket.app.test.ts` exercises built Bun, Node and workerd servers,
 including middleware, argument transport, room isolation, private results, and
-late joins. Bun coverage includes multi-listener delivery and a stopped reader.
+late joins. On those hosts and both Vercel outputs a room reports zero closes
+after its first snapshot and one on departure. `packages/server/tests/socket-upgrade.test.ts`
+covers interrupted handshakes. Bun coverage includes multi-listener delivery and a stopped reader.
 A browser uses the generated facade and verifies reconnection. A connection that has opened
 reconnects whatever the close code, except 1000 and 1008, for as long as it is open: after
 250 ms, doubling to 30 s (`packages/data/tests/socket.test.ts`).

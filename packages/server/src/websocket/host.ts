@@ -24,7 +24,9 @@ type SocketContext =
   };
 
 function socketContext(peer: Peer): SocketContext {
-  return peer.context as unknown as SocketContext;
+  // Crossws shallow-copies upgrade fields into peer.context. Keep the mutable
+  // session nested so open() and cancelPending() see the same handoff.
+  return peer.context.auwla as SocketContext;
 }
 
 export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
@@ -51,7 +53,7 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
             pendingAttach.cancel();
           }
         });
-        return { context };
+        return { context: { auwla: context } };
       }
       const { prepared, headers } = await prepareSocket(request, incoming => dispatch(incoming, platform));
       if (openingGeneration !== generation) {
@@ -66,7 +68,7 @@ export function socketHost<Platform>(dispatch: SocketDispatch<Platform>) {
           await discardPreparedSocket(pendingPrepared);
         }
       });
-      return { context, headers };
+      return { context: { auwla: context }, headers };
     },
     open(peer) {
       const context = socketContext(peer);
