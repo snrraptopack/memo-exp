@@ -10,6 +10,9 @@ import type { NormalizedSource } from '../model';
 /** TypeScript 7.1 content-mapper protocol. All offsets use UTF-16 code units. */
 export type { CheckingSource, SpanMapping } from './protocol';
 
+export type CheckingProjection = (normalized: NormalizedSource) => NormalizedSource;
+export type { NormalizedSource } from '../model';
+
 /** The editor shows the position itself; keep the JSX+ code in the text to tell it from TS codes. */
 function authoredDiagnostic(error: JsxPlusError) {
   return {
@@ -41,23 +44,36 @@ function checkingView(normalized: NormalizedSource, filename: string): CheckingS
  * retains ordinary host narrowing and editor identity. Damaged markup can be
  * quarantined for checking while strict production normalization still rejects it.
  */
-export function projectForChecking(source: string, filename: string): CheckingSource {
+export function projectForChecking(
+  source: string,
+  filename: string,
+  project: CheckingProjection = (normalized) => normalized,
+): CheckingSource {
   try {
-    return checkingView(normalizeForChecking(source, filename), filename);
+    return checkingView(project(normalizeForChecking(source, filename)), filename);
   } catch (error) {
     if (!(error instanceof JsxPlusError)) throw error;
     const recovered = recoverMarkup(source, filename, error);
     if (recovered !== null) {
-      const view = checkingView(recovered.normalized, filename);
-      const last = recovered.normalized.mappings.at(-1);
-      if (last?.authored[1] === source.length && last.generated[1] < view.text.length) {
+      let { normalized } = recovered;
+      const last = normalized.mappings.at(-1);
+      if (last?.authored[1] === source.length && last.generated[1] < normalized.code.length) {
         // A synthetic closing tag can move a native "expected }" at EOF past
         // the last copied character. Map that diagnostic back to authored EOF
         // without moving completion/edit cursors beyond the inserted closer.
-        view.mappings.push([view.text.length, 0, source.length, 0, 0, 0]);
+        const eof = normalized.code.length;
+        normalized = {
+          ...normalized,
+          mappings: [...normalized.mappings, {
+            kind: 'verbatim',
+            generated: [eof, eof],
+            authored: [source.length, source.length],
+            diagnosticOnly: true,
+          }],
+        };
       }
       return {
-        ...view,
+        ...checkingView(project(normalized), filename),
         diagnostics: recovered.errors.map(authoredDiagnostic),
       };
     }

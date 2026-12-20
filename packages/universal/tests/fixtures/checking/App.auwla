@@ -1,0 +1,14 @@
+import { Text } from './labels';
+
+export function App() {
+  const browserText = new globalThis.Text('A browser text node');
+
+  return (
+    <View>
+      <Text label={browserText.data} />
+      <Pressable onPress={() => {}} disabled={false}>
+        <Text label="Save" />
+      </Pressable>
+    </View>
+  );
+}

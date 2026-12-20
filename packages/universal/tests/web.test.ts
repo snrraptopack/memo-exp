@@ -52,7 +52,7 @@ it('keeps SVG, browser globals, unknown names and private aliases distinct', () 
   const { code } = universalWeb.toTsx(authored, path);
   expect(code).toContain('<svg><view /><text>{"Map"}</text></svg>');
   expect(code).toContain('new Text(__AwUniversalText)');
-  expect(code).toContain('<__AwUniversalText_>{node.data}</__AwUniversalText_>');
+  expect(code).toContain('<__AwUniversal_Text>{node.data}</__AwUniversal_Text>');
   expect(code).toContain('<Veiw />');
 });
 

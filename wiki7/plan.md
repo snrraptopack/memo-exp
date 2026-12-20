@@ -11,7 +11,8 @@ delivered after teardown. Mobile and desktop verification are pending.
   `<text>`. Verify that the SVG nodes retain their namespace and types.
 - [x] Check name resolution and the survival of `new Text("Map")` in generated source.
 - [x] Type-check the generated TSX. A mistaken `disabled="false"` reports a type error.
-- [ ] Connect the opt-in and source positions to the editor mapper. Check diagnostics and editor behavior with a local or imported component named `Text`.
+- [x] Connect the opt-in mapper. Check authored prop diagnostics, attribute completion, and the props of an imported `Text`.
+- [ ] Offer completion for partially typed built-in names.
 - [ ] Check that a web-only dependency is absent from the native entry and
   Lynx is absent from a plain web build.
 

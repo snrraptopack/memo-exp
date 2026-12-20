@@ -1,4 +1,4 @@
-import { universalLanguage, type ComponentDefinitions } from './language.ts';
+import { componentInsertions, universalLanguage, type ComponentDefinitions } from './language.ts';
 
 const names = ['View', 'Text', 'Pressable'] as const;
 
@@ -39,5 +39,7 @@ function ${alias}({ children, onPress, disabled }: {
   },
 };
 
+export const insertWebComponents = componentInsertions(names, components);
+
 /** Opt in from a project's existing Auwla build configuration. */
-export const universalWeb = universalLanguage(names, components);
+export const universalWeb = universalLanguage(insertWebComponents);

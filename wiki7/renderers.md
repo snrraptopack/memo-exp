@@ -23,9 +23,9 @@ auwla({
 });
 ```
 
-The editor and build should use the same component definitions once the
-editor supports the opt-in. A built-in `<View>` has the same meaning
-across platforms. The build configuration supplies the target.
+The editor and build use the same web component definitions. A built-in
+`<View>` has the same meaning across platforms. The build configuration
+supplies the target.
 
 ## Prototype files
 
@@ -35,6 +35,8 @@ across platforms. The build configuration supplies the target.
 | [language.ts](../packages/universal/src/language.ts) | Use the source-language hook to normalize `.auwla` and add the selected definitions. |
 | [edits.ts](../packages/universal/src/edits.ts) | Keep source offsets through tag replacements. |
 | [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
+| [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
+| [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |
 
 The definitions emit into the module that uses them. This makes the
 prototype usable through the existing compiler today, with no extra

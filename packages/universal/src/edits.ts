@@ -1,66 +1,57 @@
-import type { TextOrigin } from '@auwla/compiler';
-import type { TagRange } from './resolve.ts';
-
-export interface TagEdit extends TagRange {
-  readonly alias: string;
+export interface Insertion {
+  readonly at: number;
+  readonly text: string;
 }
 
-interface ReplacedTag extends TagEdit {
-  readonly outputStart: number;
-  readonly outputEnd: number;
+interface PlacedInsertion extends Insertion {
+  readonly start: number;
+  readonly end: number;
 }
 
-export function rewriteTags(source: string, edits: TagEdit[]): { readonly code: string; readonly origin: TextOrigin } {
-  edits.sort((left, right) => left.start - right.start);
+/** Track insertions without replacing any of the author's characters. */
+export function insertText(source: string, insertions: Insertion[]) {
+  insertions.sort((left, right) => left.at - right.at);
 
   const parts: string[] = [];
-  const replaced: ReplacedTag[] = [];
-  let start = 0;
-  let length = 0;
+  const placed: PlacedInsertion[] = [];
+  let from = 0;
+  let added = 0;
 
-  for (const edit of edits) {
-    const before = source.slice(start, edit.start);
-    const outputStart = length + before.length;
-    const outputEnd = outputStart + edit.alias.length;
+  for (const insertion of insertions) {
+    const start = insertion.at + added;
+    const end = start + insertion.text.length;
+    placed.push({ ...insertion, start, end });
 
-    parts.push(before, edit.alias);
-    replaced.push({ ...edit, outputStart, outputEnd });
-    length = outputEnd;
-    start = edit.end;
+    parts.push(source.slice(from, insertion.at), insertion.text);
+    from = insertion.at;
+    added += insertion.text.length;
   }
 
-  parts.push(source.slice(start));
+  parts.push(source.slice(from));
   const code = parts.join('');
 
   return {
     code,
-    origin: {
-      original(offset) {
-        // The renderer definitions are appended after authored code.
-        offset = Math.min(offset, code.length);
-        let low = 0;
-        let high = replaced.length;
+    original(offset: number): number {
+      offset = Math.min(offset, code.length);
+      let low = 0;
+      let high = placed.length;
 
-        while (low < high) {
-          const middle = (low + high) >>> 1;
-          if (replaced[middle]!.outputStart <= offset) {
-            low = middle + 1;
-          } else {
-            high = middle;
-          }
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (placed[middle]!.start <= offset) {
+          low = middle + 1;
+        } else {
+          high = middle;
         }
+      }
 
-        const previous = replaced[low - 1];
-        if (previous === undefined) {
-          return offset;
-        }
+      const previous = placed[low - 1];
+      if (previous === undefined) {
+        return offset;
+      }
 
-        if (offset < previous.outputEnd) {
-          return Math.min(previous.end - 1, previous.start + offset - previous.outputStart);
-        }
-
-        return previous.end + offset - previous.outputEnd;
-      },
+      return previous.at + Math.max(0, offset - previous.end);
     },
   };
 }

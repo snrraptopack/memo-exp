@@ -6,6 +6,12 @@
   "exports": {
     "./web": "./src/web.ts"
   },
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "src/mapper.ts"],
+      "compilerOptions": []
+    }
+  },
   "dependencies": {
     "@auwla/jsx-plus": "workspace:*",
     "yuku": "0.28.1"

@@ -1,6 +1,9 @@
 import { projectForChecking } from '../checking/project';
 import type { CheckingSource } from '../checking/protocol';
 
+export { projectForChecking };
+export type { CheckingProjection, NormalizedSource } from '../checking/project';
+
 type Projector = typeof projectForChecking;
 
 interface CachedTransform {

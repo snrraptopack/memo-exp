@@ -76,13 +76,13 @@ it('answers initialize before loading the checker', () => {
   const server = readFileSync(resolve(packageRoot, 'src/mapper/server.ts'), 'utf8');
   const imports = new Bun.Transpiler({ loader: 'ts' }).scanImports(server);
 
-  expect(imports.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['vscode-jsonrpc/node']);
+  expect(imports.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['./transport']);
   expect(imports.filter((entry) => entry.kind === 'dynamic-import').map((entry) => entry.path)).toEqual(['./project']);
 
   // The build TypeScript starts keeps the checker in a chunk of its own.
   const built = new Bun.Transpiler({ loader: 'js' }).scanImports(readFileSync(resolve(packageRoot, 'dist/mapper.js'), 'utf8'));
-  expect(built.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['vscode-jsonrpc/node']);
-  expect(built.filter((entry) => entry.kind === 'dynamic-import').map((entry) => entry.path)).toEqual([expect.stringMatching(/^\.\/chunks\/project-.+\.js$/)]);
+  expect(built.filter((entry) => entry.kind === 'import-statement').map((entry) => entry.path)).toEqual(['./mapper-transport.js']);
+  expect(built.filter((entry) => entry.kind === 'dynamic-import').map((entry) => entry.path)).toEqual(['./checking-project.js']);
 });
 
 /**

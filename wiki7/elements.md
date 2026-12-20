@@ -93,4 +93,6 @@ Report that error against the author's component. An unknown name such as
 The browser already defines `Text`. The built-in meaning applies only to
 markup, so `new Text("Map")` still uses the browser constructor. A project
 opts in at the build entry. The generated TSX carries the prop types and the
-source origin. The existing editor mapper still uses the default language.
+source origin. The universal mapper uses the same component definitions
+for prop diagnostics and attribute completion. Configure the mapper through
+`contentMappers` in the project's TypeScript settings.

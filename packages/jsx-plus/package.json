@@ -31,6 +31,16 @@
       "default": "./dist/stylesheet.js"
     },
     "./checking": "./src/checking/project.ts",
+    "./checking-project": {
+      "bun": "./src/mapper/project.ts",
+      "types": "./src/mapper/project.ts",
+      "default": "./dist/checking-project.js"
+    },
+    "./mapper-transport": {
+      "bun": "./src/mapper/transport.ts",
+      "types": "./src/mapper/transport.ts",
+      "default": "./dist/mapper-transport.js"
+    },
     "./checking/facts": "./src/checking/facts.ts",
     "./editor": "./src/editor/registration.ts",
     "./editor/grammar": "./src/editor/grammar.ts",

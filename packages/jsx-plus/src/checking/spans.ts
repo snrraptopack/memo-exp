@@ -19,7 +19,11 @@ export function editorSpans(normalized: Pick<NormalizedSource, 'code' | 'mapping
   mappings.forEach((mapping, index) => {
     const [virtual, end] = mapping.generated;
     const [authored, authoredEnd] = mapping.authored;
-    result.push([virtual, end - virtual, authored, authoredEnd - authored, 0]);
+    const span: SpanMapping = [virtual, end - virtual, authored, authoredEnd - authored, 0];
+    if (mapping.diagnosticOnly) {
+      span.push(0);
+    }
+    result.push(span);
 
     const next = mappings[index + 1];
     const followedByGenerated = end > virtual && end < code.length && (next === undefined || next.generated[0] > end);

@@ -21,6 +21,8 @@ export default defineConfig({
     index: './src/index.ts',
     language: './src/language.ts',
     mapper: './src/mapper/server.ts',
+    'mapper-transport': './src/mapper/transport.ts',
+    'checking-project': './src/mapper/project.ts',
     // Required on first use by `src/styles/load.ts`, through the package's `./stylesheet` export:
     // an entry of its own, sharing the chunks of the others, so CSS Tree loads only with styles.
     stylesheet: './src/styles/stylesheet.ts',

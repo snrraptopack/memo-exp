@@ -1,5 +1,8 @@
 # TypeScript and editor tooling
 
+Configured projects can use the [universal components mapper](../wiki7/renderers.md).
+It shares the JSX+ transport and adds a checking projection after normalization.
+
 State: TypeScript 7.1 mapper, CLI and language server tests, and first paired flow-checking
 profile built. Broader editor/flow acceptance remains open. Owns DX-01, DX-03,
 DX-24 and tooling DX-26.

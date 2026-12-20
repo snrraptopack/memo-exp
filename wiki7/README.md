@@ -1,8 +1,8 @@
 # Universal components
 
 Branch `prototype/universal-elements` starts from `main` at `f0454a68`.
-The first web prototype lives in `packages/universal`. The Lynx renderer
-and editor integration are pending.
+The web prototype and its TypeScript content mapper live in
+`packages/universal`. Lynx rendering is pending.
 
 ## What you write
 
@@ -34,7 +34,8 @@ target. The web build uses `div` and `span` and updates the label when
 | Implemented on web | Local and imported components take precedence over built-ins with the same name. |
 | Proposed | Start with web and Lynx. Explore mobile and desktop hosts using the same Lynx renderer. |
 | Prototype | A Vite project opts in with `languages: [universalWeb]`. `Pressable` exposes a provisional `onPress` callback and `disabled` prop. |
-| Open | Additional components, shared styling and editor support. |
+| Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
+| Open | Additional components, shared styling and completion for partial built-in tag names. |
 
 ## Run the counter
 
@@ -47,6 +48,14 @@ bun run --cwd packages/universal/tests/fixtures/counter vite
 Open the local URL Vite prints. One counter can be removed and mounted again.
 The second counter and total presses make it easy to check that the two
 instances have independent state.
+
+The counter's `tsconfig.json` enables the universal TypeScript mapper. Build
+the JSX+ tooling once after a fresh checkout and run the checker with
+
+```powershell
+bun run --cwd packages/jsx-plus build
+bun run tsc -p packages/universal/tests/fixtures/counter --runExternalCode
+```
 
 ## Reading order
 
