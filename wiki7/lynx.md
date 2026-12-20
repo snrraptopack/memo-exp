@@ -35,8 +35,14 @@ The native adapter unit test checks that disposal removes the tap listener
 and that a callback already held by the caller has no effect. Physical
 pointer input, keyboard activation, accessible roles, Android and iOS are
 pending. Synthetic Element API events did not reach the listener in the
-windowless session. Lynxtron also prints engine warnings during startup
-and shutdown.
+windowless session. The smoke command prints `Lynx counter results` and exits
+with code `0` after the checks pass. Lynxtron can still log extension, timing
+and thread shutdown messages during a passing run.
+
+The original smoke test also logged `DestroyLayoutNodeBeforeRemoveFromChildren`
+when replacing the first counter. The experiment now flushes child removals
+before removing their parent and checks that the replacement returns to
+its original position. See the [layout cleanup in Lynx](https://github.com/lynx-family/lynx/blob/develop/core/renderer/ui_wrapper/layout/layout_context.cc).
 
 ## Connect the Auwla compiler
 

@@ -7,6 +7,7 @@ in Chromium on `prototype/universal-elements`. The opt-in source language
 and web definitions live in `packages/universal`. An opt-in TypeScript
 mapper checks component props and supports attribute completion.
 The [Lynx experiment](../wiki7/lynx.md) verifies native updates on Windows.
+Its smoke test also verifies the order of the counters after remount.
 Connecting the Auwla compiler to those operations is pending.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session

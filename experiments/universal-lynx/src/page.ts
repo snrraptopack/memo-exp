@@ -1,5 +1,6 @@
 import { flushElementTree, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
+import type { ElementRef } from '@lynx-js/type-element-api';
 import { createPressable, createText, createView } from './elements';
 import './page.css';
 
@@ -36,6 +37,20 @@ function createCounter(pageId: number) {
   };
 }
 
+function removeCounterTree(parent: ElementRef, element: ElementRef): void {
+  const children = __GetChildren(element);
+  for (const child of children) {
+    removeCounterTree(element, child);
+  }
+
+  if (children.length > 0) {
+    // Commit the child removals while this node still belongs to the layout tree.
+    flushElementTree();
+  }
+
+  __RemoveElement(parent, element);
+}
+
 function startPage(): void {
   const page = __CreatePage('0', 0);
   const pageId = __GetElementUniqueID(page);
@@ -65,12 +80,17 @@ function startPage(): void {
       const retired = first;
       retired.button.setDisabled(false);
       retired.button.dispose();
-      __RemoveElement(page, retired.view);
+      removeCounterTree(page, retired.view);
       retired.button.press();
 
       first = createCounter(pageId);
-      __AppendElement(page, first.view);
+      __InsertElementBefore(page, first.view, second.view);
       flushElementTree();
+
+      const mountedIds = __GetChildren(page).map((child) => __GetElementUniqueID(child));
+      const mountedInOrder = mountedIds.length === 2
+        && mountedIds[0] === __GetElementUniqueID(first.view)
+        && mountedIds[1] === __GetElementUniqueID(second.view);
 
       sendMessage('counter-probe', {
         firstTap,
@@ -79,6 +99,7 @@ function startPage(): void {
         second: second.count(),
         labels,
         remounted: first.labels(),
+        mountedInOrder,
       });
     });
 
