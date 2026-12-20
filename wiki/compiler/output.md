@@ -1,5 +1,8 @@
 # Compiled output
 
+The [universal elements draft](../../wiki7/renderers.md) explores a separate
+renderer for built-in elements. The current output paths are unchanged.
+
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy
 which the old one didnt have any issue with". Details of the emitted shape are the

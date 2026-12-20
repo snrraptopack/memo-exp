@@ -21,6 +21,9 @@ instructions. Work not yet done across the tracks is listed in `FINALIZE.md`.
 
 ## Work in progress
 
+- Universal elements (Option B) are being designed on `prototype/universal-elements`.
+  Start with `wiki7/README.md` for the built-in tags, renderer boundaries and open questions.
+
 - List reconciliation and the UIBench investigation are on `ui-bench`. Start with
   `wiki6/README.md`. Keep the compiler and JSX+ concept pages current alongside it.
 

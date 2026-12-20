@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-20.
 
+[Universal elements](../wiki7/README.md) are a design draft on
+`prototype/universal-elements`. The first proposed check is a shared counter
+with built-in elements on web and Lynx.
+
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session
 if the native handshake fails. The browser retries interrupted or silent first

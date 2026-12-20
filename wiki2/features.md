@@ -1,5 +1,9 @@
 # Further authoring features
 
+The [universal elements draft](../wiki7/elements.md) explores built-in tags
+in `.auwla` files using the existing markup grammar. Its proposed types and
+event names are separate from the current language contract.
+
 State: proposals and later slices extending the compiler. Quoted text/direct
 children are the new authoring direction in [syntax](syntax.md). Normal refs
 already exist and are preserved as mapped in [refs](refs.md).
