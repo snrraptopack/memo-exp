@@ -118,7 +118,38 @@ if (appName === 'huddle') {
   await rsbuild.build();
 }
 
-await rsbuild.preview();
+// The bundles' server. When the port is taken, say which and how to free it, rather than leave
+// Node's stack trace as the only clue.
+try {
+  await rsbuild.preview();
+} catch (error) {
+  // Node's own errors (`EADDRINUSE`, and on Windows often `EACCES`), or Rsbuild's when its
+  // check finds the port taken ("Failed to find an available port").
+  const portTaken = error?.code === 'EADDRINUSE'
+    || error?.code === 'EACCES'
+    || /available port/.test(String(error?.message));
+  if (portTaken) {
+    console.error(portTakenMessage(PORT, 'the bundles cannot be served on it'));
+    process.exit(1);
+  }
+  throw error;
+}
+
+/**
+ * What to do when `port` cannot be listened on; `consequence` says what that stops. On Windows a
+ * port another program holds answers `EACCES` as often as `EADDRINUSE`, and so does a port
+ * Windows keeps for itself (Hyper-V, WSL).
+ */
+function portTakenMessage(port, consequence) {
+  return [
+    `Port ${port} on this PC is taken, so ${consequence}.`,
+    'See what holds it (no administrator rights needed):',
+    `  Get-NetTCPConnection -LocalPort ${port} -State Listen | ForEach-Object { Get-Process -Id $_.OwningProcess }`,
+    'Stop that program (Ctrl+C in its terminal, or Stop-Process -Id <its Id>), then run this again.',
+    'If nothing holds it, Windows may keep the port for itself:',
+    '  netsh interface ipv4 show excludedportrange protocol=tcp',
+  ].join('\n');
+}
 
 /**
  * Run Huddle's server with Bun, listening on every adapter (Bun's default) at `HUDDLE_PORT`, and
@@ -139,13 +170,25 @@ function startHuddleServer() {
     process.exit(1);
   });
 
-  // Ctrl+C stops this script; the server goes with it.
-  const stop = () => {
+  // The server stopping by itself, such as when its port is taken, leaves the phone nothing to
+  // talk to, so this script stops too. `stopping` tells that apart from this script stopping it.
+  let stopping = false;
+  server.on('exit', (code) => {
+    if (!stopping) {
+      console.error(`Huddle's server stopped (exit code ${code}). If it said its port is in use:`);
+      console.error(portTakenMessage(HUDDLE_PORT, "Huddle's server cannot listen on it"));
+      process.exit(1);
+    }
+  });
+
+  // However this script ends (Ctrl+C, an error, a normal exit), the server goes with it. On
+  // Windows a child keeps running after its parent ends unless it is stopped.
+  process.on('exit', () => {
+    stopping = true;
     server.kill();
-    process.exit(0);
-  };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  });
+  process.on('SIGINT', () => process.exit(0));
+  process.on('SIGTERM', () => process.exit(0));
 }
 
 const url = (app, address = chosen) => `http://${address}:${PORT}/${app}.bundle`;
