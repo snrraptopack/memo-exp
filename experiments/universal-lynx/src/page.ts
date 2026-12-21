@@ -6,17 +6,21 @@
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
  * - The background thread can reach the desktop host's bridge, so it forwards what the main
  *   thread sends: the window title and menus, `storage`'s changes, and the smoke test's results.
- *   It also makes the main thread's network requests (`runBackground`, `network/`).
+ *   For an app with a network, it also makes the main thread's requests and sockets
+ *   (`runBackground`, `network/`).
  *
  * The host talks to the main thread through the page's data (`window.updateMetaData`): a click in
  * the window's menu bar, and the smoke test's requests.
  *
- * The main thread lacks much of the web platform that Auwla and an app's code use: `fetch`,
- * `URL`, `AbortController` and more. `renderPage` adds them before the app mounts
- * (`web-platform/`), and with them `location`: the app's server, which the host names in the
- * page's start data (`server`) or the bundle was built with (`AUWLA_SERVER`). For an app with
- * routes it also starts the router, which keeps the page's address and history in memory
- * (`router.ts`).
+ * The main thread lacks much of the web platform that Auwla and an app's code use: `URL`,
+ * `AbortController` and more. `renderPage` adds them before the app mounts (`web-platform/`),
+ * and with them `location`: the app's server, which the host names in the page's start data
+ * (`server`) or the bundle was built with (`AUWLA_SERVER`).
+ *
+ * An app with a server, or with routes, also needs the network: `fetch`, `WebSocket` and what
+ * they carry. Its entry passes the two halves of it, so an app without one bundles neither. For an
+ * app with routes `renderPage` also starts the router, which keeps the page's address and history
+ * in memory (`router.ts`).
  *
  * An entry calls each half inside its own thread's branch:
  *
@@ -25,6 +29,15 @@
  *     }
  *     if (__BACKGROUND__) {
  *       runBackground('todo');
+ *     }
+ *
+ * and an app with a server and routes:
+ *
+ *     if (__MAIN_THREAD__) {
+ *       renderPage({ name: 'huddle', App, checks, router: startRouter, network: pageNetwork });
+ *     }
+ *     if (__BACKGROUND__) {
+ *       runBackground('huddle', { network: serveNetwork });
  *     }
  *
  * The plugin replaces the two flags with `true` or `false` in each build, so the background build
@@ -39,15 +52,15 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installWebPlatform, setServer } from './web-platform';
+import { installNetworkStubs, installWebPlatform, setServer } from './web-platform';
 import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
 import { desktopBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
-import { serveNetwork } from './network/background';
-import { backgroundChannel, backgroundSockets } from './network/main-thread';
+import type { serveNetwork } from './network/background';
+import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
@@ -80,9 +93,25 @@ export interface NativeApp {
   readonly checks: Readonly<Record<string, Check>>;
   /**
    * For an app with routes: `startRouter` (`router.ts`), which the page calls before the app
-   * mounts. An app without routes leaves it out, and its bundle leaves out the router.
+   * mounts. An app without routes leaves it out, and its bundle leaves out the router. An app with
+   * routes needs `network` too: the router makes a `Request` for each page it prepares.
    */
   readonly router?: typeof startRouter;
+  /**
+   * For an app with a server or routes: `pageNetwork` (`network/main-thread.ts`), which adds
+   * `fetch`, `WebSocket` and the rest of the network to the page. Its background half is
+   * `runBackground`'s `network`. An app without it leaves the network out of its bundle.
+   */
+  readonly network?: typeof pageNetwork;
+}
+
+/** What the background thread does for an app, besides passing its messages to the host. */
+export interface BackgroundOptions {
+  /**
+   * For an app with a network: `serveNetwork` (`network/background.ts`), which makes the main
+   * thread's requests and sockets on the host's network.
+   */
+  readonly network?: typeof serveNetwork;
 }
 
 /**
@@ -107,7 +136,13 @@ interface StartData {
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
-  installWebPlatform({ network: backgroundChannel, sockets: backgroundSockets });
+  if (app.router !== undefined && app.network === undefined) {
+    throw new Error(`auwla: the ${app.name} app has routes, so its page needs the network too: pass \`network: pageNetwork\` to renderPage (the router makes a Request for each page).`);
+  }
+
+  installWebPlatform();
+  app.network?.();
+  installNetworkStubs();
   const page = __CreatePage('0', 0);
 
   // The startup data carries the app's server and the saved values the host read from its file.
@@ -168,14 +203,14 @@ export function renderPage(app: NativeApp): void {
 }
 
 /**
- * Background thread: pass the main thread's messages to the desktop host's bridge, and make the
- * main thread's network requests (`network/background.ts`).
+ * Background thread: pass the main thread's messages to the desktop host's bridge, and, for an
+ * app with a network, make the main thread's requests and sockets (`network/background.ts`).
  *
  * On a host without Lynxtron's bridge, such as Lynx Explorer on a phone, the messages are dropped,
  * so the app runs without a window title or menus and keeps its saved values only in memory. Its
  * requests go to Lynx's own network there.
  */
-export function runBackground(name: string): void {
+export function runBackground(name: string, options: BackgroundOptions = {}): void {
   const page = bindPage();
   const send = desktopBridgeSend();
 
@@ -185,5 +220,5 @@ export function runBackground(name: string): void {
     });
   }
 
-  serveNetwork(page);
+  options.network?.(page);
 }

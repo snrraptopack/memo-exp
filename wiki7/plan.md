@@ -69,7 +69,10 @@ Auwla's router and data layer are written for a browser: `fetch`, `URL`,
 
 - [x] Add the web platform to the main thread, with `fetch` over the
   background thread to the host's network, streaming each body
-  ([lynx.md](lynx.md#network)).
+  ([lynx.md](lynx.md#network)). Its own `URL` and built-ins, written from
+  their standards, and the network only in the bundles of apps with a
+  server: about 51 kB in every bundle, and about 40 kB more for the
+  network.
 - [x] Routing with a memory history, and links between pages: Auwla's own
   `<a route-to>` ([lynx.md](lynx.md#routing)).
 - [x] Server functions and live data against a real Auwla server, live data

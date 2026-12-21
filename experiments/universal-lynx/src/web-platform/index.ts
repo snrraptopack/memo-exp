@@ -1,19 +1,23 @@
 /**
  * The web platform on Lynx's main thread: what code written for the web expects to find, and
- * the main thread lacks. Auwla's router and data layer, and an app's own code, then run as they
- * do in a browser.
+ * the main thread lacks. Auwla's runtime and router, and an app's own code, then run as they do
+ * in a browser.
  *
- * - The JavaScript built-ins after ES2020, with `URL` and the rest, from core-js (`builtins.ts`).
- * - `fetch`, with `Request`, `Response` and `Headers`, over the background thread
- *   (`fetch.ts`, `network/`).
- * - `WebSocket`, with `MessageEvent` and `CloseEvent`, over the background thread too
- *   (`websocket.ts`).
+ * Every page gets (`installWebPlatform`):
+ *
+ * - The JavaScript built-ins after ES2020, with `URL`, `URLSearchParams`, `DOMException`, `atob`
+ *   and `btoa` (`builtins.ts`).
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`.
- * - `ReadableStream`, `TextEncoder` and `TextDecoder`, for bodies that arrive in parts.
- * - `Blob`, `File` and `FormData`, for bodies with files.
+ * - `TextEncoder` and `TextDecoder`.
  * - `structuredClone`, for deep copies (`structured-clone.ts`).
  * - `location`: the app's server, which relative URLs resolve against (`location.ts`).
  * - `queueMicrotask`.
+ *
+ * A page that talks to a server, or has routes (the router makes `Request`s), also gets the
+ * network: `fetch` with `Request`, `Response` and `Headers`, `WebSocket`, streams, `Blob`, `File`
+ * and `FormData` (`network.ts`). Its entry asks for it (`renderPage`'s `network`), so the bundle
+ * of an app without a server leaves all of it out. In a page without it, `fetch` and `WebSocket`
+ * fail with a message saying so (`installNetworkStubs`).
  *
  * Each is added only where the thread has none, so an engine that gains one keeps its own.
  *
@@ -22,70 +26,52 @@
  */
 import './builtins';
 import { AbortController, AbortSignal } from './abort';
-import { Blob, File } from './blob';
 import { Event, EventTarget } from './events';
-import { createFetch, type Fetch, type NetworkChannel } from './fetch';
-import { FormData } from './form-data';
-import { Headers } from './headers';
 import { Location } from './location';
-import { Request } from './request';
-import { Response } from './response';
-import { ReadableStream, ReadableStreamDefaultReader } from './streams';
 import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
-import { CloseEvent, createWebSocketClass, MessageEvent, type SocketChannel } from './websocket';
+import { defineMissing } from './define';
 
 export { setLocationHandlers, setLocationPath, type LocationHandlers } from './location';
 
-/** The globals this module adds, by the names code finds them under. */
-const CLASSES = {
+/** The globals every page gets, by the names code finds them under. */
+const GLOBALS = {
   AbortController,
   AbortSignal,
-  Blob,
-  CloseEvent,
   Event,
   EventTarget,
-  File,
-  FormData,
-  Headers,
-  MessageEvent,
-  ReadableStream,
-  ReadableStreamDefaultReader,
-  Request,
-  Response,
   TextDecoder,
   TextEncoder,
+  structuredClone,
 };
 
-/** The ways to the network: one for `fetch`'s requests, one for `WebSocket`'s sockets. */
-export interface NetworkChannels {
-  readonly network: () => NetworkChannel;
-  readonly sockets: () => SocketChannel;
-}
-
-/**
- * Add the web platform's globals the thread lacks. Each channel is made when first needed, on
- * the first `fetch` or the first socket, so a page that uses neither never listens for them.
- */
-export function installWebPlatform(channels: NetworkChannels): void {
-  for (const [name, value] of Object.entries(CLASSES)) {
+/** Add the web platform's globals the thread lacks, but for the network (`network.ts`). */
+export function installWebPlatform(): void {
+  for (const [name, value] of Object.entries(GLOBALS)) {
     defineMissing(name, value);
   }
-  defineMissing('structuredClone', structuredClone);
 
   // Promise jobs run on the main thread, but there is no `queueMicrotask` to add one; Auwla uses
   // it to recover component builds a thrown error abandoned.
   defineMissing('queueMicrotask', (run: () => void) => {
     void Promise.resolve().then(run);
   });
+}
 
-  let fetch: Fetch | null = null;
-  defineMissing('fetch', function fetchOnMainThread(...args: Parameters<Fetch>) {
-    fetch ??= createFetch(channels.network());
-    return fetch(...args);
+/**
+ * In a page bundled without the network, make `fetch` and `WebSocket` say why they cannot work,
+ * rather than leave them undefined. Called after the network would have been installed, so a
+ * page with the network keeps its own.
+ */
+export function installNetworkStubs(): void {
+  const missing = (name: string) =>
+    `auwla: ${name} is not in this page's bundle. Pass the network to renderPage ` +
+    "(`network: pageNetwork`, from './network/main-thread'), as an app with a server does.";
+
+  defineMissing('fetch', () => Promise.reject(new TypeError(missing('fetch'))));
+  defineMissing('WebSocket', function WebSocket() {
+    throw new TypeError(missing('WebSocket'));
   });
-
-  defineMissing('WebSocket', createWebSocketClass(channels.sockets));
 }
 
 /**
@@ -95,15 +81,4 @@ export function installWebPlatform(channels: NetworkChannels): void {
 export function setServer(server: string | undefined): void {
   const scope = globalThis as { location?: unknown };
   scope.location = server === undefined ? undefined : new Location(server);
-}
-
-/** Make `value` the global `name`, if the thread does not have one. */
-function defineMissing(name: string, value: unknown): void {
-  const scope = globalThis as Record<string, unknown>;
-  if (scope[name] !== undefined) {
-    return;
-  }
-
-  // Like the browser's own globals: writable and configurable, but not listed when enumerated.
-  Object.defineProperty(scope, name, { value, writable: true, configurable: true, enumerable: false });
 }

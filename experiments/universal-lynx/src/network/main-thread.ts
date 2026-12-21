@@ -3,6 +3,7 @@
  * background thread as messages, and what comes back comes the same way (`messages.ts`).
  */
 import { onMessage, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import { installNetworkPlatform } from '../web-platform/network';
 import {
   NETWORK_ABORT,
   NETWORK_REQUEST,
@@ -35,6 +36,14 @@ export function backgroundChannel(): NetworkChannel {
       return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, receive);
     },
   };
+}
+
+/**
+ * The network for a page that asks for it (`renderPage`'s `network`, `page.ts`): `fetch`,
+ * `WebSocket` and the rest of the network's web platform, over the channels below.
+ */
+export function pageNetwork(): void {
+  installNetworkPlatform({ network: backgroundChannel, sockets: backgroundSockets });
 }
 
 /** The sockets' channel to the background thread, for `WebSocket`. */

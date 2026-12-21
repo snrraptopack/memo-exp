@@ -11,11 +11,13 @@ import { runBackground, renderPage } from './page';
 import { App } from '../.auwla/huddle/src/App.auwla';
 import { startRouter } from './router';
 import { huddleChecks } from './huddle-probe';
+import { pageNetwork } from './network/main-thread';
+import { serveNetwork } from './network/background';
 
 if (__MAIN_THREAD__) {
-  renderPage({ name: 'huddle', App, checks: huddleChecks, router: startRouter });
+  renderPage({ name: 'huddle', App, checks: huddleChecks, router: startRouter, network: pageNetwork });
 }
 
 if (__BACKGROUND__) {
-  runBackground('huddle');
+  runBackground('huddle', { network: serveNetwork });
 }

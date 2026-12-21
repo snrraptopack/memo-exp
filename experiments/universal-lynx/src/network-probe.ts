@@ -37,6 +37,30 @@ const STEPS: Record<string, () => Promise<unknown>> = {
       clone: [copied.when.getTime(), [...copied.tags], copied.list],
       url: new URL('../b?x=1#top', 'http://example.com/a/c').href,
       search: new URLSearchParams({ q: 'two words' }).toString(),
+      // The rest of the language's additions, and the URL parser's harder cases, on the engine
+      // itself: the unit tests run them in Bun, whose engine has its own of each.
+      toSpliced: ([1, 2, 3] as (number | string)[]).toSpliced(1, 1, 'x'),
+      with: [1, 2, 3].with(-1, 9),
+      typed: Array.from(new Uint8Array([3, 1, 2]).toSorted().with(0, 7)),
+      grouped: Object.entries(Object.groupBy([1, 2, 3], (value) => (value % 2 ? 'odd' : 'even'))),
+      mapGrouped: [...Map.groupBy([1, 2, 3], (value) => value > 1)],
+      resolved: await (() => {
+        const { promise, resolve } = Promise.withResolvers<string>();
+        resolve('done');
+        return promise;
+      })(),
+      wellFormed: ['a\ud800'.isWellFormed(), 'a\ud800'.toWellFormed()],
+      causeOfSubclass: new (class extends Error {})('sub', { cause: 7 }).cause,
+      domException: (() => {
+        const error = new DOMException('stopped', 'AbortError');
+        return [error.name, error.code, error instanceof Error];
+      })(),
+      base64: [btoa('hi'), atob('aGk=')],
+      hosts: [
+        new URL('http://[0:0:0:0:0:0:13.1.68.3]/').host,
+        new URL('http://0x7f.1/').host,
+        new URL('https://BÜCHER.example/').host,
+      ],
     };
   },
 

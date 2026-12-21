@@ -269,16 +269,15 @@ build alone.
 
 | Bundle | Both threads holding the app | Main thread only | With the web platform |
 | --- | --- | --- | --- |
-| `counter.bundle` | 130.5 kB | 79.9 kB | 273.4 kB |
-| `todo.bundle` | 205.4 kB | 131.0 kB | 323.4 kB |
-| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 507.8 kB |
-| `huddle.bundle` | | | 487.9 kB, with the router and the data layer |
+| `counter.bundle` | 130.5 kB | 79.9 kB | 130.9 kB |
+| `todo.bundle` | 205.4 kB | 131.0 kB | 181.0 kB |
+| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 365.4 kB |
+| `huddle.bundle` | | | 375.0 kB, with the network, the router and the data layer |
 
-The last column adds the web platform ([network](#network)), about 193 kB in each bundle: 143 kB
-of core-js built-ins, of which `URL` is about 74 kB, and about 50 kB of this experiment's own
-`fetch`, `WebSocket`, streams, text codecs, forms and events, with the background thread's side of
-the network. Every app gets it, since an app's own code can
-use any of it.
+The last column adds the web platform ([network](#network)). Every page carries about 51 kB of it:
+the built-ins, `URL` (about 17 kB of that), `AbortController`, events, the text codecs and
+`structuredClone`. An app with a server also carries the network, about 40 kB with the
+background thread's side of it, which is why `huddle.bundle` is the one that has it.
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
 todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
@@ -360,22 +359,51 @@ of the web platform: no `fetch`, `URL`, `AbortController`, `TextDecoder`, `struc
 Auwla's router reads every path with `URL`, and its data layer is written for a browser's
 `fetch`. So `renderPage` adds the web platform to the main thread before the app mounts
 ([web-platform/](../experiments/universal-lynx/src/web-platform/index.ts)), each global only where
-the thread lacks it:
+the thread lacks it. Every page gets:
 
-- The JavaScript built-ins of ES2022 to ES2024, and `URL`, `URLSearchParams`, `DOMException`,
-  `atob` and `btoa`, from core-js ([builtins.ts](../experiments/universal-lynx/src/web-platform/builtins.ts)).
-  ES2025's additions (iterator helpers, the new `Set` methods) are left out to keep the bundle
-  smaller.
+- The JavaScript built-ins of ES2021 to ES2024 (`Array.prototype.at`, `findLast`, `toSorted`,
+  `toSpliced`, `with` and their typed array forms, `Object.hasOwn`, `Object.groupBy`,
+  `Map.groupBy`, `String.prototype.replaceAll`, `isWellFormed`, `toWellFormed`,
+  `Promise.withResolvers`, and `Error`'s `cause`)
+  ([language.ts](../experiments/universal-lynx/src/web-platform/language.ts)). ES2025's additions
+  (iterator helpers, the new `Set` methods) are not there.
+- `URL` and `URLSearchParams` ([url.ts](../experiments/universal-lynx/src/web-platform/url.ts)),
+  `DOMException`, `atob` and `btoa`.
+- `AbortController`, `AbortSignal` (`any`, `timeout`), `Event` and `EventTarget`;
+  `TextEncoder` and `TextDecoder` for UTF-8; `structuredClone`; `queueMicrotask`.
+- `location`: the app's server ([location.ts](../experiments/universal-lynx/src/web-platform/location.ts)).
+
+A page that talks to a server, or has routes (the router makes a `Request` for each page it
+prepares), also gets the network
+([network.ts](../experiments/universal-lynx/src/web-platform/network.ts)):
+
 - `fetch` with `Request`, `Response` and `Headers`; `ReadableStream` (the default kind, with its
-  reader, `tee` and async iteration); `TextEncoder` and `TextDecoder` for UTF-8; `Blob`, `File`
-  and `FormData` with multipart bodies; `AbortController`, `AbortSignal` (`any`, `timeout`),
-  `Event` and `EventTarget`; `structuredClone`; `queueMicrotask`. Each is written from its
-  standard, with the parts a native page has no use for left out and named in its file (byte
-  streams, `pipeTo`, `new FormData(form)`).
+  reader, `tee` and async iteration); `Blob`, `File` and `FormData` with multipart bodies.
 - `WebSocket`, with `MessageEvent` and `CloseEvent`
   ([websocket.ts](../experiments/universal-lynx/src/web-platform/websocket.ts)), its sockets on
   the background thread's network ([sockets](#sockets)).
-- `location`: the app's server ([location.ts](../experiments/universal-lynx/src/web-platform/location.ts)).
+
+Its entry asks for both halves of the network, so an app without a server bundles neither:
+
+```ts
+if (__MAIN_THREAD__) {
+  renderPage({ name: 'huddle', App, checks, router: startRouter, network: pageNetwork });
+}
+if (__BACKGROUND__) {
+  runBackground('huddle', { network: serveNetwork });
+}
+```
+
+In a page without it, `fetch` and `WebSocket` fail with a message naming what to pass; an app
+with routes and no network stops with a message too.
+
+Each part is written from its standard (the URL Standard, ECMAScript, Web IDL, Fetch, Streams,
+Encoding, WebSockets), with the parts a native page has no use for left out and named in its file
+(byte streams, `pipeTo`, `new FormData(form)`, `URL.createObjectURL`). `URL` maps a domain written
+in Unicode with a small part of Unicode's IDNA mapping (UTS #46), whose full tables would be larger
+than the whole `URL`: full-width letters, Unicode's dots, ignored and disallowed characters. Of the
+URL Standard's own 987 parsing cases (the web platform tests'), it answers 986 as a browser does;
+the one left needs mathematical letters (`𝐋𝐨𝐂𝐀𝐋𝐇𝐨𝐬𝐭`) mapped to plain ones.
 
 ### Where requests go
 
@@ -459,6 +487,15 @@ runs `WebSocket` against a Bun socket server, over a channel like the desktop ho
 phone's (`lynxSockets`) with a stand-in for Lynx's native module: text and bytes, both
 `binaryType`s, a subprotocol, closes from either side with their codes, a refused socket, a byte
 message on the phone's text-only sockets, and the URL and close checks.
+
+[url.test.ts](../experiments/universal-lynx/tests/url.test.ts) runs `URL` through the URL
+Standard's own parsing and setter cases, copied from the web platform tests into
+[tests/wpt/](../experiments/universal-lynx/tests/wpt/README.md), and `URLSearchParams` beside
+Bun's. [language.test.ts](../experiments/universal-lynx/tests/language.test.ts) runs each built-in
+beside Bun's own on the cases its specification spells out (negative and fractional indexes,
+holes, out-of-range indexes, `$` patterns, lone surrogates), `Error`'s `cause` on a stand-in
+engine that ignores it, and `DOMException`, `atob` and `btoa`. The network check's `builtins` step
+runs a sample of them on Lynx's main thread itself.
 
 The phone's network is checked only that way, and by the first try described under
 [Try a bundle on Android](#try-a-bundle-on-android).
