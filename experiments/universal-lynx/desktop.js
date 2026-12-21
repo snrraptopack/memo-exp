@@ -36,7 +36,7 @@
  *
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
  */
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -523,6 +523,12 @@ function openWindow(values, request) {
   };
 
   const bundle = fileURLToPath(new URL(`./dist/${appName}.bundle`, import.meta.url));
+  // `npm run start` only opens the window; the bundles come from `npm run build`. Say so, rather
+  // than leave Lynx's "File not found" as the only clue.
+  if (!existsSync(bundle)) {
+    fail(`The ${appName} app is not built (no dist/${appName}.bundle). Run \`npm --prefix experiments/universal-lynx run build\` first.`);
+    return window;
+  }
   if (!window.loadFile(bundle, { data })) {
     fail(`Lynx rejected the ${appName} bundle.`);
   }

@@ -63,12 +63,18 @@ npm --prefix experiments/universal-lynx start -- --app places     # the travel l
 npm --prefix experiments/universal-lynx start -- --data-dir saved # keep saved values in .\saved
 ```
 
-Huddle needs its server. Build the web app, which includes the server, start it, and open the
-desktop app on it from a second terminal:
+Huddle needs its server. Build the web app, which includes the server, and start it:
 
 ```powershell
 bun run huddle:build
 bun run huddle:start                                              # http://localhost:3000
+```
+
+Then, from a second terminal, build the bundles (if not built since the last change) and open
+the desktop app on that server:
+
+```powershell
+npm --prefix experiments/universal-lynx run build
 npm --prefix experiments/universal-lynx start -- --app huddle     # uses http://localhost:3000
 ```
 
