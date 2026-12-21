@@ -21,12 +21,21 @@ its setup script (Bun does unless the package is trusted). For a phone, install 
 `npm run android` needs a JDK (Java 17 to 24) and Google's Android tools, not Android Studio.
 `npx auwla android --setup` installs the tools once, in your own folder.
 
+## Release the Android app
+
+1. In `native.config.ts`, give the app its `id`, `version` and `icon`.
+2. `npx auwla android --create-key` makes the key your releases are signed with, once. Keep a copy
+   of it somewhere safe: every update needs the same key.
+3. `npx auwla android --release` writes `dist/auwla-app.aab` for Google Play, and an APK to try on
+   a phone first.
+
 ## Files
 
 - `src/App.auwla`: the app, written with the universal components (`View`, `Text`, `TextInput`,
   `ScrollView`, `Image`), which each target draws with its own elements. It saves its tasks with
   `storage`: in the browser's `localStorage`, and in a file on the desktop.
 - `src/main.ts`: mounts it into `<div id="root">` in `index.html`.
+- `native.config.ts`: the native app's name, id, version, icon and colors.
 - `vite.config.ts`: `universal: true` builds the native app beside the web one.
 
 To add a server, with server functions and live data on every target, start from the universal

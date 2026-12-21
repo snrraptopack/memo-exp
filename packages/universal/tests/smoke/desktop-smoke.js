@@ -1,6 +1,6 @@
 /**
- * The desktop smoke checks of the counter, the todo list, the travel list and the two universal
- * starters (`tasks`, `notes`), in Lynxtron's main process:
+ * The desktop smoke checks of the counter, the todo list, the travel list, the phone fixture (a
+ * page laid out around a phone's bars) and the two universal starters (`tasks`, `notes`), in Lynxtron's main process:
  * `lynxtron tests/smoke/desktop-smoke.js --app <name> --bundle <file> [--server <url>]`, run for
  * each app by `run.ts` (`bun run smoke`). `--server` names the app's running server, for an app
  * that has one.
@@ -244,6 +244,31 @@ const APPS = {
       },
     },
   },
+  // A page that fills a phone's screen. The host gives the sizes of the bars over it as the Android
+  // app does: a status bar of 24 pixels and a navigation bar of 16, then, for the second layout,
+  // the phone turned on its side, with a cutout at its left.
+  phone: {
+    width: 360,
+    height: 640,
+    startData: { safeArea: { top: 24, right: 0, bottom: 16, left: 0 } },
+    expected: {
+      results: {
+        title: 'Running in a native host',
+        header: [0, 0, 74],
+        titleBox: [0, 24, 20],
+        card: [0, 74, 40],
+        footer: [0, 190, 30],
+      },
+      titles: [],
+      layouts: [
+        {
+          width: 640,
+          safeArea: { top: 0, right: 0, bottom: 10, left: 32 },
+          boxes: { header: [0, 0, 50], titleBox: [0, 0, 20], card: [32, 50, 40], footer: [0, 160, 30] },
+        },
+      ],
+    },
+  },
   // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
   // the templates into a project named `tasks`.
   tasks: {
@@ -360,6 +385,7 @@ app.whenReady().then(() => {
     width: settings.width,
     height: settings.height,
     windowless: true,
+    ...(settings.startData === undefined ? {} : { startData: settings.startData }),
     fail,
   });
 
@@ -381,6 +407,9 @@ app.whenReady().then(() => {
       return new Promise((resolve) => {
         setTimeout(resolve, 500);
       });
+    },
+    setSafeArea: (safeArea) => {
+      host.send({ safeArea });
     },
     // The second start reads the file again, as a real restart would.
     reopen: () => {
@@ -481,9 +510,10 @@ function compareStart(stage, expected, { results, titles, shownTitle, file }) {
  * - `shownTitle`: the title of the window showing the app.
  * - `ask`: runs a check in the showing window, and gives its results.
  * - `resize`: gives the showing window a new width, and waits for Lynx to lay the page out again.
+ * - `setSafeArea`: tells the showing window's page what a phone draws over at each edge.
  * - `reopen`: opens the second window, and gives its `reopened` results.
  */
-async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, reopen }) {
+async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, setSafeArea, reopen }) {
   const timeout = setTimeout(() => {
     fail(`Timed out waiting for the ${appName} results.`);
   }, 30_000);
@@ -510,6 +540,9 @@ async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, r
 
   for (const layout of expected.layouts ?? []) {
     await resize(layout.width);
+    if (layout.safeArea !== undefined) {
+      setSafeArea(layout.safeArea);
+    }
     const boxes = await ask('layout');
     if (!sameLayout(boxes, layout.boxes)) {
       throw mismatch(`Unexpected ${appName} layout in a ${layout.width}-pixel window.`, JSON.stringify(boxes));

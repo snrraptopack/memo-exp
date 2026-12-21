@@ -13,5 +13,5 @@
   "contentMappers": [
     { "package": "@auwla/universal", "extensions": [".auwla"] }
   ],
-  "include": ["src", "vite.config.ts", ".auwla/**/*.d.ts"]
+  "include": ["src", "vite.config.ts", "native.config.ts", ".auwla/**/*.d.ts"]
 }

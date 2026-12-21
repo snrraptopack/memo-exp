@@ -40,7 +40,7 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 
 | Folder | What is in it |
 | --- | --- |
-| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), and `auwla android` ([android.ts](../packages/universal/src/android.ts)). |
+| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
 | [lynx/](../packages/universal/lynx) | What runs inside the Lynx bundle: the page, the native tree and its elements, the router, the saved values, and the main thread's web platform and network. |
 | [hosts/](../packages/universal/hosts) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/hosts/desktop.js) opens it, [app-host.js](../packages/universal/hosts/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/hosts/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
@@ -83,7 +83,52 @@ starts the built server the way `auwla start` does when the app has one:
 | --- | --- |
 | `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-in-lynx-explorer)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
-| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--setup` installs Google's Android tools; `--server <url>` names a deployed server; `--log-network` logs the phone's requests. |
+| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--setup` installs Google's Android tools; `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)), with the key `--create-key` made; `--log-network` logs the phone's requests. |
+
+### The app's settings
+
+`native.config.ts`, beside `vite.config.ts`, holds what a native app must be told that a web app
+need not ([config.ts](../packages/universal/src/config.ts),
+[native-config.ts](../packages/universal/src/native-config.ts)):
+
+```ts
+import { defineNative } from '@auwla/universal/config';
+
+export default defineNative({
+  name: 'My App',
+  id: 'com.yourcompany.myapp',
+  version: '1.0.0',
+  icon: './icon.png',
+  server: 'https://api.yourapp.com',
+  background: '#ffffff',
+  edgeToEdge: false,
+});
+```
+
+| Setting | What it is |
+| --- | --- |
+| `name` | The name under the icon, and the desktop window's title until a `<head>` sets one. Default: the package's name. |
+| `id` | The app's id in a store, which can never change. Default while developing: `dev.auwla.app.<name>`. |
+| `version` | Three numbers. A store orders uploads by a number made from it (1.4.0 is 1004000), or by `android.versionCode`. |
+| `icon` | A square PNG of 512 pixels or more. |
+| `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. |
+| `background` | The color behind the page: while the app opens, and behind the phone's bars. |
+| `edgeToEdge` | Whether the page also fills the space under the phone's bars ([phone's bars](#the-phones-bars-and-keyboard)). |
+
+The file and every setting are optional until a release. A misspelled or impossible setting stops
+the command with a message. What it holds ends up in the app, where anyone can read it, so it is no
+place for a secret.
+
+### Files for native hosts
+
+`share.native.ts` beside `share.ts` takes its place in the native build
+([native-files.ts](../packages/universal/src/native-files.ts)). The app imports `./share`; the web
+build reads `share.ts` and the native build `share.native.ts`, and both export the same names. It
+works for `.ts`, `.auwla` and `.css` files and for pictures, but not in the server's folder, which
+only the web build runs. TypeScript checks the app against `share.ts`.
+
+A native file runs where the rest of the app does, on Lynx's main thread. It has what the native
+page has (`fetch`, `storage`, timers), and no way yet to call the phone's own APIs.
 
 ## Run on Windows
 
@@ -457,7 +502,8 @@ the one left needs mathematical letters (`𝐋𝐨𝐂𝐀𝐋𝐇𝐨𝐬𝐭`)
 ```text
 main thread                     background thread               network
 fetch() ── network-request ──▶ serveNetwork() ──▶ desktop host: Node's fetch (host-network.js)
-        ◀─ network-response ──                  or Lynx's lynx.fetch on a phone
+        ◀─ network-response ──                  or the Android app: OkHttp (PageNetwork.java)
+                                                or Lynx's lynx.fetch in Lynx Explorer
 ```
 
 The main thread's `fetch` sends each request to the background thread as a message
@@ -467,9 +513,15 @@ host's network ([background.ts](../packages/universal/lynx/network/background.ts
 - The desktop host makes requests with Node's `fetch`, over Lynxtron's bridge
   ([host-network.js](../packages/universal/hosts/host-network.js)). It says so in the page's
   start data (`network: 'host'`). Each window serves its own page's requests.
+- The Android app makes them with OkHttp, over its own bridge, and says so the same way
+  ([PageNetwork.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageNetwork.java)). Lynx's Android network ends a stream that stays quiet
+  for 10 seconds, while Auwla's live streams are quiet for up to 15, and it never stops a request
+  the page called off.
 - Any other Lynx host, such as Lynx Explorer on a phone, uses Lynx's own `fetch` (the global one
   [Lynx documents](https://lynxjs.org/api/lynx-api/global/fetch), or `lynx.fetch` where only that
-  is present), with `enableFetchAPIStandardStreaming` on so its bodies stream. A failed request is
+  is present), with `enableFetchAPIStandardStreaming` on so its bodies stream. Lynx's older
+  `useStreaming` option must stay off: on Android it reads a body as raw chunks with their lengths,
+  and fails every ordinary JSON answer. A failed request is
   logged as `auwla network: ...` as well as failing the page's `fetch`.
 
 The response comes back in parts: the head (status and headers) as soon as it arrives, then the
@@ -541,8 +593,9 @@ holes, out-of-range indexes, `$` patterns, lone surrogates), `Error`'s `cause` o
 engine that ignores it, and `DOMException`, `atob` and `btoa`. The network check's `builtins` step
 runs a sample of them on Lynx's main thread itself.
 
-The phone's network is checked only that way, and by the first try described under
-[Try an app in Lynx Explorer](#try-an-app-in-lynx-explorer).
+The Android app's network (`PageNetwork`) has run on a PC against a test server: bodies both ways,
+redirects, cookies' headers, failures, ten live streams at once with one more request beside them,
+a stream quiet for 11 seconds, and calling requests off.
 
 ## Routing
 
@@ -621,26 +674,73 @@ auwla android --config packages/universal/tests/fixtures/huddle/vite.config.ts  
 ```
 
 The command runs `auwla build`, builds the Lynx bundle again with the server's address in it, copies
-the Android project into `.auwla/android/` with the bundle and the app's name, and builds it with
+the Android project into `.auwla/android/` with the bundle and the app's settings, and builds it with
 Gradle, which downloads itself and Lynx's libraries the first time. The APK is `dist/<name>.apk`, and
-its id is `dev.auwla.app.<name>`. An app with a server uses the one the command starts, at
+its id is the one in `native.config.ts`, or `dev.auwla.app.<name>`. An app with a server uses the one the command starts, at
 `localhost:3001` through the cable (`adb reverse`), until Ctrl+C. With `--server <url>` it uses a
 deployed one, and works without the cable.
+
+The JDK is the one `JAVA_HOME` names, or the `java` on the PATH, or one in the usual folders,
+Scoop's included: the first whose version will do ([java.ts](../packages/universal/src/java.ts)).
+The app is built for Android 16 (API 36), which Google Play asks for, and runs on Android 8.1 and
+later.
 
 The project ([android/](../packages/universal/android)) is one screen:
 
 | File | What it does |
 | --- | --- |
-| [AuwlaApplication.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AuwlaApplication.java) | Starts Lynx, with the services it leaves to the app: pictures, requests and the log. |
+| [AuwlaApplication.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AuwlaApplication.java) | Starts Lynx, with the services it leaves to the app: pictures and the log. |
 | [MainActivity.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MainActivity.java) | Shows the page, gives it its saved values, and sends it the phone's back button. Shows why when the page cannot start. |
+| [PageNetwork.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageNetwork.java) | Makes the page's requests ([where requests go](#where-requests-go)). |
+| [SystemBars.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SystemBars.java) | Keeps the page clear of the phone's bars and keyboard, or tells it their sizes. |
 | [HostBridgeModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostBridgeModule.java) | Takes the page's messages (`NativeModules.AuwlaHost`), as Lynxtron's bridge does on the desktop. |
 | [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps `storage`'s values in a file. |
 | [WebSocketModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/WebSocketModule.java) | WebSockets for live data, with the interface of the module in Lynx's devtool library, which would bring the V8 engine with it. |
 | [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers Lynx's `<input>`, the one element an Auwla app uses from Lynx's XElement libraries. |
 
-It makes debug builds: they install by cable, and are not signed for a store. Its Java compiles
-against Lynx's sources, and its sockets and saved values have run on a PC; the whole app is still to
-be built with Gradle and run on a phone.
+The tasks starter runs this way on an Android phone, back button included. The notes starter's live
+list and its writes reach its server from the phone. Android 16's bars and back button, a release
+build, and reading a write's answer through `PageNetwork` are still to be tried on one; the Java
+compiles against Android 16 and Lynx's sources.
+
+### The phone's bars and keyboard
+
+The app's window fills the whole screen, under the status and navigation bars, as Android 15 and
+later require. By default the page gets the space between the bars, with `background` behind them
+and their icons dark or light to show on it. That is what a page gets in a browser.
+
+With `edgeToEdge: true` the page gets the whole screen, as `viewport-fit=cover` gives it on the
+web, and keeps clear of the bars with the same CSS:
+
+```css
+.header {
+  padding-top: env(safe-area-inset-top);
+}
+```
+
+Lynx on Android gives these no value, so the native build writes each as a CSS variable
+([lynx-css.ts](../packages/universal/src/lynx-css.ts)), and the page sets the variables from what
+the app sends, at the start and whenever it changes
+([safe-area.ts](../packages/universal/lynx/safe-area.ts)). They are zero on the desktop and in Lynx
+Explorer. They work in `calc()` and in an element's own `style`.
+
+The keyboard takes its space from the page either way, so a field at the bottom stays in view.
+
+### Release the Android app
+
+1. Give the app its `id`, `version`, `icon` and, when it has one, `server` in `native.config.ts`.
+2. Make its key, once: `auwla android --create-key`. Android takes an update only when it is signed
+   with the same key, so keep a copy somewhere safe
+   ([android-key.ts](../packages/universal/src/android-key.ts)). It is kept in
+   `~/.auwla/keys/`, outside the project.
+3. Build it: `auwla android --release`.
+
+This writes `dist/<name>.aab`, which Google Play takes, and `dist/<name>-release.apk`, to try on a
+phone. A released app talks to its server over HTTPS only. The command stops when the app has no
+`id`, no key, or a server it cannot say the address of. Each upload needs a higher `version`.
+
+A build machine names the key in its environment instead: `AUWLA_KEYSTORE`,
+`AUWLA_KEYSTORE_PASSWORD`, `AUWLA_KEY_ALIAS` and, when it differs, `AUWLA_KEY_PASSWORD`.
 
 ## Try an app in Lynx Explorer
 
@@ -657,11 +757,6 @@ For an app with a server, the command starts it on port 3001 of the PC's address
 phone's bundle again with that address in it (`dist/native-phone/app.bundle`), and prints the
 server's address, which a browser on the PC can open to chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, and its live
 data through Lynx's own WebSocket ([sockets](#sockets)); the unit tests imitate both.
-
-The first try on an Android phone (Lynx Explorer, 2026-12-21, before the native page had a
-`WebSocket`) showed why live data goes over a socket there: the live request's head arrived
-(`200 text/event-stream`) with a body that streams, but no part of the body reached the page, so
-Huddle showed its loading state and never left it.
 
 To see what the phone's network does, build with the network log:
 
@@ -758,6 +853,10 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   deleted goes through the server and back through the live read. Its window title is
   `Loading…` until the notes arrive, as every value still loading is.
 
+- The phone fixture ([phone](../packages/universal/tests/fixtures/phone)) is a page laid out around
+  a phone's bars: the host gives it their sizes, then new ones as if the phone was turned, and the
+  check measures where Lynx puts each part. It also reads a `.native.ts` file.
+
 The [unit tests](../packages/universal/tests/lynx) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a
 menu item's `select` and the CSS translation against a fake element API, and the saved-values
@@ -770,5 +869,5 @@ gradients, shadows, the inherited font and the badge over the picture.
 A passing run still logs Lynxtron's extension, timing and thread shutdown messages, and the todo
 app logs a few `target view not found` lines while the host closes. Physical pointer and keyboard
 input, keyboard shortcuts pressed in a real window, focus, accessible roles, and Windows and macOS
-runs of these checks are pending. The todo app and Huddle run in Lynx Explorer on Android over USB; iOS is
-pending. SVG stays in a browser compatibility test.
+runs of these checks are pending. The todo app and Huddle run in Lynx Explorer on Android over USB, and
+the two starters as [Android apps](#the-android-app); iOS is pending. SVG stays in a browser compatibility test.

@@ -1,0 +1,144 @@
+/**
+ * Reading an app's `native.config.ts` (`config.ts`), for the native commands and builds: each
+ * setting checked, and with its default where the file leaves it out.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { NativeConfig } from './config.ts';
+import { appName } from './run-app.ts';
+
+/** The names the file may have, the first one found winning. */
+const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
+
+/** Every setting `native.config.ts` may have, to catch a misspelled one. */
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'android']);
+const ANDROID_SETTINGS = new Set(['versionCode']);
+
+/** The most a part of a version may be, so each has three digits of the version code to itself. */
+const LARGEST_VERSION_PART = 999;
+
+/** The highest version code Google Play takes. */
+const LARGEST_VERSION_CODE = 2_100_000_000;
+
+/** An app's native settings, checked and complete. */
+export interface NativeSettings {
+  /** The config file's name, or undefined when the app has none. */
+  readonly file: string | undefined;
+  /** The name people see. */
+  readonly name: string;
+  /** The app's own id, or undefined when it has not chosen one. */
+  readonly id: string | undefined;
+  readonly version: string;
+  readonly versionCode: number;
+  /** The icon's file, or undefined for Auwla's own. */
+  readonly icon: string | undefined;
+  /** The deployed server, without a slash at its end. */
+  readonly server: string | undefined;
+  readonly background: string;
+  readonly edgeToEdge: boolean;
+}
+
+/** Read and check the app's `native.config.ts`. An app without one gets the defaults. */
+export async function readNativeConfig(root: string): Promise<NativeSettings> {
+  const file = CONFIG_FILES.find((name) => existsSync(join(root, name)));
+  if (file === undefined) {
+    return nativeSettings(root, {}, undefined);
+  }
+
+  let loaded: { default?: unknown };
+  try {
+    // Node and Bun both run TypeScript as it is.
+    loaded = await import(pathToFileURL(resolve(root, file)).href) as { default?: unknown };
+  } catch (error) {
+    throw new Error(`auwla: ${file} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  const config = loaded.default;
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new Error(`auwla: ${file} must export its settings: \`export default defineNative({ … })\`.`);
+  }
+  return nativeSettings(root, config, file);
+}
+
+/** Check `config`'s settings, and fill in the ones it leaves out. */
+export function nativeSettings(root: string, config: NativeConfig, file: string | undefined): NativeSettings {
+  /** Stop with what is wrong with a setting. */
+  const refuse = (message: string): never => {
+    throw new Error(`auwla: ${file ?? 'native.config.ts'}: ${message}`);
+  };
+
+  for (const name of Object.keys(config)) {
+    if (!SETTINGS.has(name)) {
+      refuse(`there is no setting called "${name}". There are: ${[...SETTINGS].join(', ')}.`);
+    }
+  }
+  for (const name of Object.keys(config.android ?? {})) {
+    if (!ANDROID_SETTINGS.has(name)) {
+      refuse(`there is no setting called "android.${name}". There is: ${[...ANDROID_SETTINGS].join(', ')}.`);
+    }
+  }
+
+  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false } = config;
+  if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
+    refuse('`name` must be the name people see, such as "My App".');
+  }
+  // Two parts or more, each starting with a letter: what Android takes as an id.
+  if (id !== undefined && !/^[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+$/.test(id)) {
+    refuse('`id` must be like "com.yourcompany.myapp": two or more parts, each a letter followed by letters, digits or _.');
+  }
+  if (!/^#[0-9a-fA-F]{6}$/.test(background)) {
+    refuse('`background` must be a color as "#rrggbb", such as "#18181b".');
+  }
+  if (typeof edgeToEdge !== 'boolean') {
+    refuse('`edgeToEdge` must be true or false.');
+  }
+
+  const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
+  if (parts === undefined || parts.some((part) => part > LARGEST_VERSION_PART)) {
+    refuse(`\`version\` must be three numbers, each ${LARGEST_VERSION_PART} at most, such as "1.4.0".`);
+  }
+  const [major, minor, patch] = parts as [number, number, number];
+  const versionCode = config.android?.versionCode ?? major * 1_000_000 + minor * 1000 + patch;
+  if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > LARGEST_VERSION_CODE) {
+    refuse(`the version code must be a whole number from 1 to ${LARGEST_VERSION_CODE}. Set \`android.versionCode\`, or a \`version\` above 0.0.0.`);
+  }
+
+  return {
+    file,
+    name: name?.trim() ?? appName(root),
+    id,
+    version,
+    versionCode,
+    icon: config.icon === undefined ? undefined : iconFile(root, config.icon, refuse),
+    server: config.server === undefined ? undefined : serverAddress(config.server, refuse),
+    background: background.toLowerCase(),
+    edgeToEdge,
+  };
+}
+
+/** The server's address, checked, without the slash a person may end it with. */
+function serverAddress(server: string, refuse: (message: string) => never): string {
+  if (!URL.canParse(server) || !/^https?:$/.test(new URL(server).protocol)) {
+    return refuse('`server` must be your server\'s address, such as "https://api.yourapp.com".');
+  }
+  return server.replace(/\/+$/, '');
+}
+
+/** The icon's file, once it is a PNG a phone can show. */
+function iconFile(root: string, icon: string, refuse: (message: string) => never): string {
+  const file = resolve(root, icon);
+  if (!existsSync(file)) {
+    return refuse(`there is no icon at ${icon}.`);
+  }
+
+  // A PNG starts with its signature, then its width and height, at bytes 16 and 20.
+  const bytes = readFileSync(file);
+  if (bytes.length < 24 || bytes.toString('latin1', 1, 4) !== 'PNG') {
+    return refuse(`${icon} is not a PNG picture.`);
+  }
+  const [width, height] = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  if (width !== height || width < 512) {
+    return refuse(`${icon} is ${width} by ${height} pixels; the icon must be square, and 512 or more.`);
+  }
+  return file;
+}

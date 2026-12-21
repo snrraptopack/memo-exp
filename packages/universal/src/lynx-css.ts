@@ -23,14 +23,20 @@
  *   `.aw-current`, the class such a link gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
  *
+ * And one value: `env(safe-area-inset-top)` and the other three edges, which Lynx on Android gives
+ * no size, become variables the page sets (`lynx/safe-area.ts`).
+ *
  * Everything else is passed on as written.
  */
-import { generate, parse, walk, type CssNode, type List, type ListItem } from 'css-tree';
+import { generate, List, parse, walk, type CssNode, type ListItem } from 'css-tree';
 
 const SCOPE_ATTRIBUTE_PREFIX = 'data-aw-s-';
 const SCOPE_CLASS_PREFIX = 'aw-s-';
 const DISABLED_CLASS = 'aw-disabled';
 const CURRENT_CLASS = 'aw-current';
+/** An edge of the safe area, as `env()` names it, and the variable that holds its size here. */
+const SAFE_AREA_NAME = /^safe-area-inset-(?:top|right|bottom|left)$/;
+const SAFE_AREA_VARIABLE_PREFIX = '--auwla-';
 const DOCUMENT_ELEMENTS = new Set(['body', 'html']);
 
 export function toLynxCss(css: string): string {
@@ -42,7 +48,7 @@ export function toLynxCss(css: string): string {
         return;
       }
 
-      const replacement = nativeSelector(node);
+      const replacement = nativeSelector(node) ?? safeAreaVariable(node);
       if (replacement !== null) {
         list.replace(item, list.createItem(replacement));
       }
@@ -76,6 +82,32 @@ function nativeSelector(node: CssNode): CssNode | null {
   }
 
   return null;
+}
+
+/**
+ * `env(safe-area-inset-top)` as the variable that holds its size: `var(--auwla-safe-area-inset-top,
+ * 0px)`. A fallback of its own is dropped, as a browser never uses it for a name it knows. Null for
+ * anything else.
+ */
+function safeAreaVariable(node: CssNode): CssNode | null {
+  if (node.type !== 'Function' || node.name !== 'env') {
+    return null;
+  }
+
+  const name = node.children.first;
+  if (name?.type !== 'Identifier' || !SAFE_AREA_NAME.test(name.name)) {
+    return null;
+  }
+
+  return {
+    type: 'Function',
+    name: 'var',
+    children: new List<CssNode>().fromArray([
+      { type: 'Identifier', name: SAFE_AREA_VARIABLE_PREFIX + name.name },
+      { type: 'Operator', value: ',' },
+      { type: 'Dimension', value: '0', unit: 'px' },
+    ]),
+  };
 }
 
 /**

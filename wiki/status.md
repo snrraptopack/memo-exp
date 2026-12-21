@@ -24,8 +24,12 @@ target adds to Lynx's main thread. Live data goes over a WebSocket there, as in
 a browser. Cookies are not supported on the native page yet. An app turns the target on with `universal: true` in
 `@auwla/vite`: `auwla build` then writes its Lynx bundle beside the web build,
 and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
-`auwla android` builds it as an Android app of its own, whose first build with
-Gradle and run on a phone are pending.
+`auwla android` builds it as an Android app of its own, and `--release` signed for
+Google Play, from the name, id, icon and server in its `native.config.ts`. The
+app targets Android 16 and can fill the screen under the phone's bars
+(`env(safe-area-inset-top)`). A `share.native.ts` beside `share.ts` replaces it
+in the native build. The starters run on an Android phone; the Android 16
+changes and a release build are still to be tried on one.
 `auwla-create` starts such an app from its universal templates, with or without
 a server, and `@auwla/universal` is built and packed like the other packages.
 

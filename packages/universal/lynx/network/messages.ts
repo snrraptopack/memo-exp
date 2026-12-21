@@ -3,8 +3,8 @@
  * network that serves them.
  *
  *     main thread                background thread             network
- *     fetch() ──── network-request ───▶ serveNetwork() ──▶ the desktop host (Node's fetch),
- *             ◀─── network-response ───                     or Lynx's own fetch on a phone
+ *     fetch() ──── network-request ───▶ serveNetwork() ──▶ the host (the desktop's or Android app's),
+ *             ◀─── network-response ───                     or Lynx's own fetch
  *
  * The main thread runs the app and has no network of its own, so its `fetch`
  * (`web-platform/fetch.ts`) sends each request to the background thread, which passes it to a
@@ -12,8 +12,8 @@
  * as soon as it arrives, then the body a chunk at a time, then its end or an error. A reader on
  * the main thread sees each chunk as it comes, which is what live data needs.
  *
- * The desktop host gets the same request message through Lynxtron's bridge, and answers with the
- * same response messages (`host-network.js`), so these types describe its side too.
+ * The host gets the same request message through its bridge, and answers with the
+ * same response messages (`host-network.js`, `PageNetwork.java`), so these types describe its side too.
  *
  * Every message is plain data, the only kind the threads and the bridge pass: bodies travel as
  * text, either as written or as base64 for bytes that are not text (`web-platform/bytes.ts`).

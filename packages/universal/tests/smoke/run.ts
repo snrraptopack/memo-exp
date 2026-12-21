@@ -4,7 +4,7 @@
  * Each check runs a Lynx bundle in a windowless Lynxtron window and drives it the way a person
  * would, then compares what the page reports with what it must show:
  *
- * - the counter, the todo list and the travel list (`desktop-smoke.js`), each built from its
+ * - the counter, the todo list, the travel list and the phone fixture (`desktop-smoke.js`), each built from its
  *   fixture with its checks (`<app>-probe.ts`);
  * - the network check (`network-smoke.js`): the web platform's `fetch` against a test server;
  * - Huddle (`huddle-smoke.js`): the full-stack app against its real server, in two windows;
@@ -32,7 +32,7 @@ const REPOSITORY = join(SMOKE_FOLDER, '..', '..', '..', '..');
 const LYNXTRON = lynxtronCommandLine(import.meta.url);
 
 /** The apps checked by `desktop-smoke.js`, each a fixture with a `main.ts`. */
-const CLIENT_APPS = ['counter', 'todo', 'places'];
+const CLIENT_APPS = ['counter', 'todo', 'places', 'phone'];
 
 /** Auwla's command line (`auwla build`), from the workspace's `@auwla/vite`. */
 const AUWLA = join(REPOSITORY, 'packages', 'vite', 'dist', 'cli.js');

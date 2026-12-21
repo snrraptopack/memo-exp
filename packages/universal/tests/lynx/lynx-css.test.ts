@@ -45,3 +45,13 @@ it('leaves other selectors as written', () => {
   const css = '.a:where(.b) { color: red; } .c:not(.d) > .e { margin: 0; }';
   expect(toLynxCss(css)).toBe('.a:where(.b){color:red}.c:not(.d)>.e{margin:0}');
 });
+
+it("reads the safe area's sizes from the page's variables", () => {
+  expect(toLynxCss('.bar{padding-top:env(safe-area-inset-top)}'))
+    .toBe('.bar{padding-top:var(--auwla-safe-area-inset-top,0px)}');
+  // Inside a calculation, and with a fallback, which a browser never uses for a name it knows.
+  expect(toLynxCss('.bar{height:calc(50px + env(safe-area-inset-bottom, 20px))}'))
+    .toBe('.bar{height:calc(50px + var(--auwla-safe-area-inset-bottom,0px))}');
+  // Any other name is left as it is.
+  expect(toLynxCss('.bar{top:env(titlebar-area-height,3px)}')).toBe('.bar{top:env(titlebar-area-height,3px)}');
+});

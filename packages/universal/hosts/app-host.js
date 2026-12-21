@@ -23,7 +23,7 @@
  *
  * The host also makes the page's network requests and opens its sockets: Lynxtron's own `fetch`
  * is not implemented yet, so the page sends them here, and Node makes them (`host-network.js`).
- * The startup data says so (`network: 'host'`), and names the app's server when there is one:
+ * The startup data says so (`network: 'host'`, `sockets: 'host'`), and names the app's server when there is one:
  * relative URLs and Auwla's data layer resolve against it (`lynx/web-platform/location.ts`).
  *
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
@@ -33,7 +33,7 @@ import { join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
 import { serveNetwork } from './host-network.js';
 
-/** The title a window shows until the app's `<head>` sets one. */
+/** The title a window shows until the app's `<head>` sets one, for an app that names none. */
 export const DEFAULT_TITLE = 'Auwla';
 
 /**
@@ -42,13 +42,16 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `name`: the app's name; its saved values are `<name>.storage.json`, and its check results
  *   arrive as `<name>-probe`.
  * - `bundle`: the app's Lynx bundle (`dist/native/app.bundle`).
+ * - `title`: the title a window shows until the app's `<head>` sets one.
  * - `server`: the app's server, when it has one: `http://localhost:3000`.
  * - `dataFolder`: where its saved values are kept.
  * - `width`, `height`: the window's size.
  * - `windowless`: open windows without showing them, as the smoke checks do.
+ * - `startData`: more of the page's start data (`lynx/page.ts`, `StartData`), which the smoke checks
+ *   give to play a phone.
  * - `fail(...message)`: called with what went wrong when the bundle cannot load.
  */
-export function hostApp({ name, bundle, server, dataFolder, width, height, windowless = false, fail }) {
+export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, windowless = false, startData = {}, fail }) {
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
@@ -73,7 +76,7 @@ export function hostApp({ name, bundle, server, dataFolder, width, height, windo
   const titles = [];
   lynxBridge.on('window-title', ({ title }) => {
     titles.push(title ?? null);
-    showing?.setTitle(title ?? DEFAULT_TITLE);
+    showing?.setTitle(title ?? defaultTitle);
   });
 
   // The app's window menus, built into the menu bar. A click runs the item in the showing window.
@@ -104,7 +107,7 @@ export function hostApp({ name, bundle, server, dataFolder, width, height, windo
     const window = new LynxWindow({
       width,
       height,
-      title: DEFAULT_TITLE,
+      title: defaultTitle,
       show: false,
       windowless,
     });
@@ -127,7 +130,9 @@ export function hostApp({ name, bundle, server, dataFolder, width, height, windo
     // The page's startup data (`lynx/page.ts`, `StartData`).
     const data = {
       storage: readSavedValues(file),
+      ...startData,
       network: 'host',
+      sockets: 'host',
       ...(server === undefined ? {} : { server }),
     };
 

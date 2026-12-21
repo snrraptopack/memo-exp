@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--setup]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--create-key] [--setup]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -88,8 +88,10 @@ function readArguments() {
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
         // `auwla phone`: the PC's address the phone reaches, and logging its network.
         ip: { type: 'string' }, 'log-network': { type: 'boolean' },
-        // `auwla android`: the app's deployed server, and installing the Android tools.
-        server: { type: 'string' }, setup: { type: 'boolean' },
+        // `auwla android`: the app's deployed server, a build for a store, making the key that
+        // signs it, and installing the Android tools.
+        server: { type: 'string' }, release: { type: 'boolean' },
+        'create-key': { type: 'boolean' }, setup: { type: 'boolean' },
         // Private handoff marker, not an application runtime override.
         'runtime-child': { type: 'boolean' },
       },
@@ -148,8 +150,8 @@ async function main(): Promise<void> {
   if (values['log-network'] && command !== 'phone' && command !== 'android') {
     throw new UsageError('auwla: --log-network is only valid with `auwla phone` and `auwla android`');
   }
-  if ((values.server !== undefined || values.setup) && command !== 'android') {
-    throw new UsageError('auwla: --server and --setup are only valid with `auwla android`');
+  if ((values.server !== undefined || values.setup || values.release || values['create-key']) && command !== 'android') {
+    throw new UsageError('auwla: --server, --release, --create-key and --setup are only valid with `auwla android`');
   }
   if (values.server !== undefined && !/^https?:\/\//.test(values.server)) {
     throw new UsageError('auwla: --server must be the server\'s address, such as https://example.com');
@@ -195,6 +197,10 @@ async function main(): Promise<void> {
       process.exitCode = await nativeCommand(() => commands.setUpAndroid());
       return;
     }
+    if (values['create-key']) {
+      process.exitCode = await nativeCommand(() => commands.createAndroidKey(root));
+      return;
+    }
     const options = {
       root,
       clientEntry: api.clientEntry,
@@ -216,6 +222,7 @@ async function main(): Promise<void> {
         ...options,
         ...(values.server === undefined ? {} : { serverURL: values.server }),
         logNetwork: values['log-network'] === true,
+        release: values.release === true,
       }));
     } else {
       await nativeCommand(() => commands.runPhone({

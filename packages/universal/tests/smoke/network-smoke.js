@@ -202,7 +202,7 @@ app.whenReady().then(async () => {
   });
   // The network check's bundle (`run.ts`).
   const bundle = process.argv[process.argv.indexOf('--bundle') + 1];
-  if (!window.loadFile(bundle, { data: { network: 'host', server: origin } })) {
+  if (!window.loadFile(bundle, { data: { network: 'host', sockets: 'host', server: origin } })) {
     fail('Lynx rejected the network check\'s bundle.');
   }
 

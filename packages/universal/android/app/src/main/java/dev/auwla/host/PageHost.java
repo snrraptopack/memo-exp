@@ -9,6 +9,9 @@ interface PageHost {
     /** Keep `text` as the saved value of `key`, or forget the key when `text` is null. */
     void saveValue(String key, String text);
 
+    /** The page's requests, which it sends to be made and calls off. */
+    PageNetwork network();
+
     /** Leave the app: back was pressed, and the page has no page before this one. */
     void leave();
 }

@@ -2,30 +2,44 @@
  * `auwla android`'s own steps (`src/android.ts`): the app's Android project, and what it reads
  * from Java and `adb`. Building the project needs the Android SDK, so it is done where that is.
  */
-import { afterAll, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applicationId, connectedPhones, javaVersion, toolsURL, writeProject } from '../src/android.ts';
+import { createKey, findKey } from '../src/android-key.ts';
+import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android.ts';
+import type { NativeConfig } from '../src/config.ts';
+import { findJava, javaVersion } from '../src/java.ts';
+import { nativeSettings } from '../src/native-config.ts';
 
 const folders: string[] = [];
 afterAll(() => {
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 
-it('writes the Android project with the bundle, the name and the SDK in it', () => {
+/** A new folder, for a project whose package is called `my-notes`. */
+function projectFolder(): string {
   const root = mkdtempSync(join(tmpdir(), 'auwla-android-'));
   folders.push(root);
+  writeFileSync(join(root, 'package.json'), '{ "name": "my-notes" }');
+  return root;
+}
+
+/** An app's settings as its `native.config.ts` would give them. */
+const settingsOf = (config: NativeConfig, root = projectFolder()) => nativeSettings(root, config, undefined);
+
+it('writes the Android project with the bundle, the name and the SDK in it', () => {
+  const root = projectFolder();
   const bundle = join(root, 'app.bundle');
   writeFileSync(bundle, 'first');
-  const app = { root, name: 'my-notes', bundle, sdk: 'C:\\Users\\Ama\\Android\\Sdk' };
+  const app = { root, settings: settingsOf({}, root), bundle, sdk: 'C:\\Users\\Ama\\Android\\Sdk' };
 
   const project = writeProject(app);
   expect(readFileSync(join(project, 'app/src/main/assets/app.bundle'), 'utf8')).toBe('first');
   expect(existsSync(join(project, 'app/src/main/java/dev/auwla/host/MainActivity.java'))).toBe(true);
   expect(existsSync(join(project, 'gradle/wrapper/gradle-wrapper.jar'))).toBe(true);
   expect(readFileSync(join(project, 'auwla.properties'), 'utf8'))
-    .toBe('applicationId=dev.auwla.app.my_notes\nappName=my-notes\nversionCode=1\nversionName=1.0\n');
+    .toBe('applicationId=dev.auwla.app.my_notes\nappName=my-notes\nversionCode=1000000\nversionName=1.0.0\nbackground=#ffffff\nedgeToEdge=false\n');
   // A properties file reads `\\` as one backslash.
   expect(readFileSync(join(project, 'local.properties'), 'utf8')).toBe('sdk.dir=C:\\\\Users\\\\Ama\\\\Android\\\\Sdk\n');
 
@@ -39,6 +53,112 @@ it('writes the Android project with the bundle, the name and the SDK in it', () 
   expect(existsSync(join(project, 'app/build/kept'))).toBe(true);
   expect(existsSync(join(project, 'app/src/main/old.txt'))).toBe(false);
 });
+
+it("puts the app's own name, id, colors and icon in the project", () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const icon = Buffer.alloc(24);
+  icon.write('\x89PNG\r\n\x1a\n', 'latin1');
+  icon.writeUInt32BE(512, 16);
+  icon.writeUInt32BE(512, 20);
+  writeFileSync(join(root, 'icon.png'), icon);
+
+  const settings = settingsOf({
+    name: "Ama's Café",
+    id: 'com.ama.cafe',
+    version: '2.1.0',
+    icon: 'icon.png',
+    background: '#18181b',
+    edgeToEdge: true,
+  }, root);
+  const project = writeProject({ root, settings, bundle: join(root, 'app.bundle'), sdk: '/sdk' });
+
+  // The quote is escaped for the Android resource, then its backslash for the properties file.
+  expect(readFileSync(join(project, 'auwla.properties'), 'utf8')).toBe([
+    'applicationId=com.ama.cafe',
+    "appName=Ama\\\\'s Caf\\u00e9",
+    'versionCode=2001000',
+    'versionName=2.1.0',
+    'background=#18181b',
+    'edgeToEdge=true',
+    '',
+  ].join('\n'));
+  const resources = join(project, 'app/src/main/res');
+  expect(readFileSync(join(resources, 'drawable-nodpi/app_icon.png'))).toEqual(icon);
+  expect(readFileSync(join(resources, 'mipmap-anydpi-v26/ic_launcher.xml'), 'utf8')).toContain('@drawable/app_icon');
+});
+
+// ---- A release -------------------------------------------------------------------------------
+
+/** The variables that name a key, as they were. */
+const KEY_VARIABLES = ['AUWLA_KEYSTORE', 'AUWLA_KEYSTORE_PASSWORD', 'AUWLA_KEY_ALIAS', 'AUWLA_KEY_PASSWORD'];
+const original = Object.fromEntries(KEY_VARIABLES.map((name) => [name, process.env[name]]));
+
+/** Put `values` in the environment, and take the other key variables out of it. */
+function setKeyVariables(values: Readonly<Record<string, string | undefined>>): void {
+  for (const name of KEY_VARIABLES) {
+    if (values[name] === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = values[name];
+    }
+  }
+}
+
+beforeEach(() => setKeyVariables({}));
+afterEach(() => setKeyVariables(original));
+
+const server = { entry: 'server.ts' };
+
+it('refuses a release that lacks an id, a reachable server or a key, and says what to do', () => {
+  expect(() => checkRelease({}, settingsOf({}))).toThrow("`id: 'com.yourcompany.myapp'`");
+  expect(() => checkRelease({ server }, settingsOf({ id: 'com.ama.notes' }))).toThrow('a released app cannot reach the one on this PC');
+  expect(() => checkRelease({ server }, settingsOf({ id: 'com.ama.notes', server: 'http://notes.com' }))).toThrow('over HTTPS only');
+  expect(() => checkRelease({ server, serverURL: 'https://notes.com' }, settingsOf({ id: 'com.ama.no_such_key' })))
+    .toThrow('auwla android --create-key');
+});
+
+it("signs with the key in the environment, as a build machine's", () => {
+  const keystore = join(projectFolder(), 'key.jks');
+  writeFileSync(keystore, '');
+  process.env.AUWLA_KEYSTORE = keystore;
+  expect(() => findKey('com.ama.notes')).toThrow('AUWLA_KEYSTORE_PASSWORD and AUWLA_KEY_ALIAS must be set too');
+
+  process.env.AUWLA_KEYSTORE_PASSWORD = 'secret';
+  process.env.AUWLA_KEY_ALIAS = 'upload';
+  expect(checkRelease({}, settingsOf({ id: 'com.ama.notes' }))).toEqual({
+    id: 'com.ama.notes',
+    environment: {
+      AUWLA_KEYSTORE: keystore,
+      AUWLA_KEYSTORE_PASSWORD: 'secret',
+      AUWLA_KEY_ALIAS: 'upload',
+      AUWLA_KEY_PASSWORD: 'secret',
+    },
+  });
+});
+
+/** Whether this machine has a Java to make a key with. */
+const java = (() => {
+  try {
+    return findJava();
+  } catch {
+    return undefined;
+  }
+})();
+
+it.skipIf(java === undefined)('makes a key once, and signs with it from then on', async () => {
+  const keys = join(projectFolder(), 'keys');
+  await createKey(java!, 'com.ama.notes', 'Ama, Notes & Co', keys);
+
+  const key = findKey('com.ama.notes', keys);
+  expect(existsSync(key.keystore)).toBe(true);
+  expect(key.password.length).toBeGreaterThan(20);
+  const listed = Bun.spawnSync(['keytool', '-list', '-v', '-keystore', key.keystore, '-storepass', key.password]);
+  expect(listed.stdout.toString()).toContain('Alias name: release');
+  expect(listed.stdout.toString()).toContain('CN="Ama, Notes & Co"');
+
+  await expect(createKey(java!, 'com.ama.notes', 'Notes', keys)).rejects.toThrow('already has a key');
+}, 30_000);
 
 it("makes an app id Android takes from any app's name", () => {
   expect(applicationId('Notes')).toBe('dev.auwla.app.notes');

@@ -12,7 +12,7 @@ import com.lynx.react.bridge.ReadableMap;
 /**
  * The page's bridge to this app: `NativeModules.AuwlaHost.send(channel, message)`, which the
  * page's background thread calls (`lynx/bridge.ts`). The channels are the ones the page sends to
- * the desktop host too (`lynx/page.ts`).
+ * the desktop host too (`lynx/page.ts`, `lynx/network/messages.ts`).
  *
  * Lynx makes the module itself, for each page, and hands it the `PageHost` it was registered
  * with (`MainActivity`).
@@ -41,6 +41,14 @@ public final class HostBridgeModule extends LynxModule {
                 // `{ key, text }`, with a null text for a key the app removed.
                 String text = message.isNull("text") ? null : message.getString("text");
                 host.saveValue(message.getString("key"), text);
+                break;
+
+            case "network-request":
+                host.network().send(message);
+                break;
+
+            case "network-abort":
+                host.network().abort(message.getInt("id"));
                 break;
 
             case "leave":

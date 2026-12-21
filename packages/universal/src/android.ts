@@ -5,7 +5,11 @@
  *     auwla android                     build the APK, install it and open it; an app with a server
  *                                       is served from this PC, over the cable, until Ctrl+C
  *     auwla android --server <url>      the same, on a server that runs somewhere else
+ *     auwla android --release           build the app for a store, signed, on its deployed server
+ *     auwla android --create-key        make the key releases are signed with, once
  *     auwla android --setup             install the Android tools this needs, once
+ *
+ * The app's name, id, icon and server come from its `native.config.ts` (`config.ts`).
  *
  * The Android side is a small project in this package (`android/`): one screen that runs the app's
  * Lynx bundle. This command copies it into the app's `.auwla/android/`, puts the bundle and the
@@ -19,7 +23,10 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, r
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createKey, findKey, keyEnvironment } from './android-key.ts';
+import { findJava, javaEnvironment } from './java.ts';
 import { buildNative } from './native-build.ts';
+import { readNativeConfig, type NativeSettings } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
 /** What `auwla android` takes besides. */
@@ -28,6 +35,8 @@ export interface AndroidOptions extends NativeCommandOptions {
   readonly serverURL?: string;
   /** Log the phone's requests and sockets to its system log (`adb logcat`). */
   readonly logNetwork?: boolean;
+  /** Build the app for a store: signed, and on its deployed server. */
+  readonly release?: boolean;
 }
 
 /** The Android project this package ships. */
@@ -36,35 +45,30 @@ const ANDROID_PROJECT = fileURLToPath(new URL('../android', import.meta.url));
 /** The Android app's screen (`android/app/src/main/AndroidManifest.xml`). */
 const MAIN_ACTIVITY = 'dev.auwla.host.MainActivity';
 
-/** The Java versions the project's Gradle runs on (`gradle-wrapper.properties`). */
-const OLDEST_JAVA = 17;
-const NEWEST_JAVA = 24;
-
-/** The parts of the Android SDK a build uses: `adb`, and what `compileSdk = 34` compiles with. */
-const SDK_PACKAGES = ['platform-tools', 'platforms;android-34', 'build-tools;34.0.0'];
+/**
+ * The parts of the Android SDK a build uses: `adb`, and what the project's `compileSdk` and
+ * `buildToolsVersion` name (`android/app/build.gradle.kts`). `sdkmanager` puts each in the folder
+ * its name spells: `platforms/android-36`.
+ */
+const SDK_PACKAGES = ['platform-tools', 'platforms;android-36', 'build-tools;36.0.0'];
 
 /** Where Google lists the SDK's command line tools, for when their download moves. */
 const SDK_TOOLS_PAGE = 'https://developer.android.com/studio#command-line-tools-only';
 
-/** `auwla android`: build the app's APK, and run it on the connected phone. */
+/** `auwla android`: build the app's APK, and run it on the connected phone, or build a release. */
 export async function runAndroid(options: AndroidOptions): Promise<number> {
-  // Checked first, as the app's own build takes a while and is no use without them.
+  // Everything that could stop the build is checked first, as the app's own build takes a while.
+  const settings = await readNativeConfig(options.root);
   const java = findJava();
-  const sdk = findSdk();
-  if (sdk === undefined) {
-    throw new Error([
-      'auwla: the Android SDK is not on this PC. Install the parts this needs, without Android Studio or administrator rights:',
-      '  auwla android --setup',
-      'If you have it somewhere already, set ANDROID_HOME to its folder.',
-    ].join('\n'));
-  }
+  const sdk = requireSdk();
+  const release = options.release === true ? checkRelease(options, settings) : undefined;
 
   await buildApp(options);
 
   // Over the cable, the phone reaches this PC's port at its own `localhost` (`adb reverse`).
   const port = options.port ?? DEFAULT_SERVER_PORT;
-  const servedHere = options.server !== undefined && options.serverURL === undefined;
-  const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : undefined);
+  const servedHere = options.server !== undefined && options.serverURL === undefined && release === undefined;
+  const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : settings.server);
 
   const { bundle } = await buildNative({
     root: options.root,
@@ -75,31 +79,84 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
     outDir: join('dist', 'native-android'),
   });
 
-  const name = appName(options.root);
-  const project = writeProject({ root: options.root, name, bundle, sdk });
+  const project = writeProject({ root: options.root, settings, bundle, sdk });
   console.log('\nBuilding the Android app. The first time, this downloads Gradle and Lynx, which takes a few minutes.\n');
-  const code = await run(java, [
+  const code = await run(java.command, [
     '-classpath',
     join(project, 'gradle', 'wrapper', 'gradle-wrapper.jar'),
     'org.gradle.wrapper.GradleWrapperMain',
-    'assembleDebug',
-  ], project);
+    // A store takes a bundle (`.aab`), and makes each phone's APK from it. The APK is for trying
+    // the release on a phone, or giving to people directly.
+    ...(release === undefined ? ['assembleDebug'] : ['bundleRelease', 'assembleRelease']),
+  ], project, { env: { ...javaEnvironment(java), ...release?.environment } });
   if (code !== 0) {
     throw new Error('auwla: the Android build failed; Gradle says why above.');
   }
 
-  const apk = join(options.root, 'dist', `${name}.apk`);
-  copyFileSync(join(project, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'), apk);
+  const outputs = join(project, 'app', 'build', 'outputs');
+  const file = join(options.root, 'dist', appName(options.root));
+  if (release !== undefined) {
+    copyFileSync(join(outputs, 'bundle', 'release', 'app-release.aab'), `${file}.aab`);
+    copyFileSync(join(outputs, 'apk', 'release', 'app-release.apk'), `${file}-release.apk`);
+    console.log([
+      '',
+      `${settings.name} ${settings.version} (${settings.versionCode}), id ${release.id}${serverURL === undefined ? '' : `, on ${serverURL}`}`,
+      '',
+      `For Google Play:     ${file}.aab`,
+      `To try on a phone:   ${file}-release.apk`,
+      '',
+      'A phone that has the development app keeps it apart by its signature: uninstall that one before',
+      'installing the release.',
+    ].join('\n'));
+    return 0;
+  }
+
+  const apk = `${file}.apk`;
+  copyFileSync(join(outputs, 'apk', 'debug', 'app-debug.apk'), apk);
   console.log(`\nThe Android app: ${apk}`);
 
-  return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, name, options, port, servedHere });
+  const id = settings.id ?? applicationId(appName(options.root));
+  return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, id, options, port, servedHere });
+}
+
+/** `auwla android --create-key`: make the key the app's releases are signed with. */
+export async function createAndroidKey(root: string): Promise<number> {
+  const settings = await readNativeConfig(root);
+  await createKey(findJava(), requireId(settings), settings.name);
+  return 0;
+}
+
+/** What a release needs besides the build: the app's own id, its server, and its key. */
+export function checkRelease(
+  options: Pick<AndroidOptions, 'server' | 'serverURL'>,
+  settings: NativeSettings,
+): { readonly id: string; readonly environment: Record<string, string> } {
+  const id = requireId(settings);
+
+  const server = options.serverURL ?? settings.server;
+  if (options.server !== undefined && server === undefined) {
+    throw new Error("auwla: this app has a server, and a released app cannot reach the one on this PC. Say where it is deployed: `server: 'https://…'` in native.config.ts, or `--server <url>`.");
+  }
+  if (server !== undefined && !server.startsWith('https://')) {
+    throw new Error(`auwla: a released app talks to its server over HTTPS only, and this one is ${server}.`);
+  }
+
+  return { id, environment: keyEnvironment(findKey(id)) };
+}
+
+/** The app's own id, which it must have chosen by the time it is released. */
+function requireId(settings: NativeSettings): string {
+  if (settings.id === undefined) {
+    throw new Error("auwla: a released app needs an id of its own, which can never change afterwards. Add one to native.config.ts: `id: 'com.yourcompany.myapp'`.");
+  }
+  return settings.id;
 }
 
 /** Install the APK on the connected phone and open it, with the app's server when it runs here. */
-async function openOnPhone({ adb, apk, name, options, port, servedHere }: {
+async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   readonly adb: string;
   readonly apk: string;
-  readonly name: string;
+  readonly id: string;
   readonly options: AndroidOptions;
   readonly port: number;
   readonly servedHere: boolean;
@@ -116,7 +173,7 @@ async function openOnPhone({ adb, apk, name, options, port, servedHere }: {
       ? 'The phone has not allowed this PC yet: unlock it, accept "Allow USB debugging", and run this again.'
       : 'No phone is connected. Connect one by USB with USB debugging on, and run this again to install and open the app.');
     if (servedHere) {
-      console.log("This APK reaches the app's server through a cable to this PC. For one that works anywhere, name the deployed server: `auwla android --server <url>`.");
+      console.log("This APK reaches the app's server through a cable to this PC. For one that works anywhere, name the deployed server: `auwla android --server <url>`, or `auwla android --release` for a store.");
     }
     return 0;
   }
@@ -137,7 +194,7 @@ async function openOnPhone({ adb, apk, name, options, port, servedHere }: {
     }
     // `-r` replaces an earlier build and keeps what the app saved.
     await onPhone('install', '-r', apk);
-    await onPhone('shell', 'am', 'start', '-n', `${applicationId(name)}/${MAIN_ACTIVITY}`);
+    await onPhone('shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`);
   } catch (error) {
     server?.stop();
     throw error;
@@ -172,29 +229,58 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, name, bundle, sdk }: {
+export function writeProject({ root, settings, bundle, sdk }: {
   readonly root: string;
-  readonly name: string;
+  readonly settings: NativeSettings;
   readonly bundle: string;
   readonly sdk: string;
 }): string {
   const project = join(root, '.auwla', 'android');
+  const main = join(project, 'app', 'src', 'main');
   // The sources are written anew, so a file this package no longer has does not linger.
   rmSync(join(project, 'app', 'src'), { recursive: true, force: true });
   cpSync(ANDROID_PROJECT, project, { recursive: true });
 
-  const assets = join(project, 'app', 'src', 'main', 'assets');
-  mkdirSync(assets, { recursive: true });
-  copyFileSync(bundle, join(assets, 'app.bundle'));
+  mkdirSync(join(main, 'assets'), { recursive: true });
+  copyFileSync(bundle, join(main, 'assets', 'app.bundle'));
+  if (settings.icon !== undefined) {
+    writeIcon(join(main, 'res'), settings.icon);
+  }
 
   writeFileSync(join(project, 'auwla.properties'), properties({
-    applicationId: applicationId(name),
-    appName: name,
-    versionCode: '1',
-    versionName: '1.0',
+    applicationId: settings.id ?? applicationId(appName(root)),
+    appName: androidText(settings.name),
+    versionCode: String(settings.versionCode),
+    versionName: settings.version,
+    background: settings.background,
+    edgeToEdge: String(settings.edgeToEdge),
   }));
   writeFileSync(join(project, 'local.properties'), properties({ 'sdk.dir': sdk }));
   return project;
+}
+
+/**
+ * Put the app's own icon in place of Auwla's. Android draws an icon on a square of 108 units, of
+ * which a phone shows the middle 72 cut to its own shape. So the picture is set in by 18 on each
+ * side, a sixth, which shows all of it but its corners.
+ */
+function writeIcon(resources: string, icon: string): void {
+  mkdirSync(join(resources, 'drawable-nodpi'), { recursive: true });
+  copyFileSync(icon, join(resources, 'drawable-nodpi', 'app_icon.png'));
+  writeFileSync(join(resources, 'mipmap-anydpi-v26', 'ic_launcher.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's icon on the phone, from its native.config.ts. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/auwla_background" />
+    <foreground>
+        <inset android:drawable="@drawable/app_icon" android:inset="16.67%" />
+    </foreground>
+</adaptive-icon>
+`);
+}
+
+/** Text as an Android string resource holds it, where a quote, `@` and `?` mean something. */
+function androidText(text: string): string {
+  return text.replace(/[\\'"]/g, (character) => `\\${character}`).replace(/^[@?]/, (character) => `\\${character}`);
 }
 
 /**
@@ -206,41 +292,37 @@ export function applicationId(name: string): string {
   return `dev.auwla.app.${/^[a-z]/.test(plain) ? plain : `app_${plain}`}`;
 }
 
-/** A Java properties file. A backslash, as in a Windows path, starts an escape there. */
+/**
+ * A Java properties file. A backslash, as in a Windows path, starts an escape there, and a letter
+ * outside plain ASCII is written as one (`\u00e9`), since such a file has no other way to hold it.
+ */
 function properties(values: Readonly<Record<string, string>>): string {
+  const escaped = (value: string) => value
+    .replaceAll('\\', '\\\\')
+    .replace(/[^\x20-\x7e]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return Object.entries(values)
-    .map(([key, value]) => `${key}=${value.replaceAll('\\', '\\\\')}\n`)
+    .map(([key, value]) => `${key}=${escaped(value)}\n`)
     .join('');
 }
 
-// ---- Java and the Android SDK ----------------------------------------------------------------
+// ---- The Android SDK ----------------------------------------------------------------
 
-/** Java's command, once its version is one the build runs on. */
-function findJava(): string {
-  const home = process.env.JAVA_HOME;
-  const fromHome = home === undefined || home === '' ? undefined : join(home, 'bin', executable('java'));
-  const java = fromHome !== undefined && existsSync(fromHome) ? fromHome : 'java';
+/** The Android SDK's folder, once it has the parts a build uses. */
+function requireSdk(): string {
+  const sdk = findSdk();
+  if (sdk === undefined) {
+    throw new Error([
+      'auwla: the Android SDK is not on this PC. Install the parts this needs, without Android Studio or administrator rights:',
+      '  auwla android --setup',
+      'If you have it somewhere already, set ANDROID_HOME to its folder.',
+    ].join('\n'));
+  }
 
-  // Java prints its version on its error output.
-  const result = spawnSync(java, ['-version'], { encoding: 'utf8', windowsHide: true });
-  const version = result.error === undefined ? javaVersion(result.stderr) : undefined;
-  if (version === undefined) {
-    throw new Error(`auwla: building an Android app needs Java ${OLDEST_JAVA} to ${NEWEST_JAVA}, and \`java\` was not found. Install a JDK, such as https://adoptium.net (its .zip needs no administrator rights), and set JAVA_HOME to its folder.`);
+  const missing = SDK_PACKAGES.filter((name) => !existsSync(join(sdk, ...name.split(';'))));
+  if (missing.length > 0) {
+    throw new Error(`auwla: the Android SDK in ${sdk} lacks ${missing.join(', ')}. Install what is missing: auwla android --setup`);
   }
-  if (version < OLDEST_JAVA || version > NEWEST_JAVA) {
-    throw new Error(`auwla: building an Android app needs Java ${OLDEST_JAVA} to ${NEWEST_JAVA}, and this is Java ${version} (${java}). Set JAVA_HOME to the folder of a JDK in that range.`);
-  }
-  return java;
-}
-
-/** The main version in what `java -version` prints: 21 for `openjdk version "21.0.5"`. */
-export function javaVersion(output: string): number | undefined {
-  const match = /version "(\d+)(?:\.(\d+))?/.exec(output);
-  if (match === null) {
-    return undefined;
-  }
-  // Java 8 and older call themselves 1.8.
-  return Number(match[1] === '1' && match[2] !== undefined ? match[2] : match[1]);
+  return sdk;
 }
 
 /** The Android SDK's folder: where the environment says, or where Android's own tools put it. */
@@ -264,7 +346,7 @@ function defaultSdkFolder(): string {
  */
 export async function setUpAndroid(): Promise<number> {
   // `sdkmanager` runs on Java too.
-  findJava();
+  const java = findJava();
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultSdkFolder();
   const tools = join(sdk, 'cmdline-tools', 'latest');
   const sdkmanager = join(tools, 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
@@ -273,7 +355,7 @@ export async function setUpAndroid(): Promise<number> {
   }
 
   console.log(`\nInstalling into ${sdk}. Google asks you to accept its terms: answer y to do so.\n`);
-  const code = await runScript(sdkmanager, [`--sdk_root=${sdk}`, ...SDK_PACKAGES], sdk);
+  const code = await runScript(sdkmanager, [`--sdk_root=${sdk}`, ...SDK_PACKAGES], sdk, javaEnvironment(java));
   if (code !== 0 || !existsSync(join(sdk, 'licenses')) || !existsSync(join(sdk, 'platform-tools'))) {
     throw new Error('auwla: the Android tools were not installed. Run `auwla android --setup` again; it continues where it stopped.');
   }
@@ -334,13 +416,13 @@ function systemProgram(name: string): string {
 }
 
 /** Run a script, which on Windows is a `.bat` that only the command prompt runs. */
-function runScript(script: string, args: readonly string[], cwd: string): Promise<number> {
+function runScript(script: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<number> {
   if (process.platform !== 'win32') {
-    return run(script, args, cwd);
+    return run(script, args, cwd, { env });
   }
   // The command prompt takes one line, with the whole of it in quotes besides each part's own.
   const line = [script, ...args].map((part) => `"${part}"`).join(' ');
-  return run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], cwd, { windowsVerbatimArguments: true });
+  return run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], cwd, { windowsVerbatimArguments: true, env });
 }
 
 /** A program's file name on this system. */

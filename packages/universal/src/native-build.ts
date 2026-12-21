@@ -11,7 +11,8 @@
  * 2. **Compile.** Auwla's own application build (`createApplication`, as the Vite plugin uses),
  *    with the universal built-ins as native elements (`universalNativeLanguage`) and the native
  *    runtime module (`lynx/native-runtime.ts`). An app with a server gets its server functions'
- *    client modules, as on the web. The output goes to `.auwla/native/` in the project, with
+ *    client modules, as on the web. A file written for native hosts, `share.native.ts`, is read in
+ *    place of the one beside it, `share.ts` (`native-files.ts`). The output goes to `.auwla/native/` in the project, with
  *    three changes a Lynx bundle needs (`forLynx`): no hydration, every page loaded with the app,
  *    and imports of files the compiler does not write (pictures) pointed at the project's own.
  *    Each module's scoped CSS is rewritten for Lynx beside it (`lynx-css.ts`).
@@ -25,6 +26,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates } from '@auwla/compiler';
 import { toLynxCss } from './lynx-css.ts';
+import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 
 /** What `buildNative` builds, and how. */
@@ -100,14 +102,14 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
         ...(options.server.folder === undefined ? {} : { folder: toProjectPath(options.server.folder) }),
       },
     }),
-    host: fileSystemHost(root),
+    host: withNativeFiles(fileSystemHost(root), options.server),
     languages: [universalNativeLanguage()],
     runtimePath: RUNTIME_PATH,
   });
   const build = await application.build();
   if (!build.client.ok) {
     const { error } = build.client;
-    throw new Error(`auwla: the app did not compile for its native bundle.\n${error.path}:${error.line}:${error.column}: ${error.message}`);
+    throw new Error(`auwla: the app did not compile for its native bundle.\n${readPath(root, error.path)}:${error.line}:${error.column}: ${error.message}`);
   }
 
   rmSync(work, { recursive: true, force: true });
@@ -221,7 +223,7 @@ function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root
     if (candidates.some((candidate) => compiled.has(candidate))) {
       return whole;
     }
-    const file = join(root, posix.normalize(posix.join(posix.dirname(path), specifier)));
+    const file = nativeFile(join(root, posix.normalize(posix.join(posix.dirname(path), specifier))));
     return `${keyword}${quote}${file.replaceAll('\\', '/')}${quote}`;
   });
 }
@@ -471,6 +473,9 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<void> {
           // Lynx's own `fetch` gives a response body as a stream only with this on
           // (`lynx/network/background.ts`).
           enableFetchAPIStandardStreaming: true,
+          // An element's own `style` may read the safe area's sizes, which are CSS variables here
+          // (`lynx/safe-area.ts`).
+          enableCSSInlineVariables: true,
         }),
         pluginAuwlaLynxCss,
         pluginCompiledAuwla,

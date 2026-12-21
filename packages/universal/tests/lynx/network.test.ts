@@ -5,7 +5,7 @@
  * ones the two threads exchange.
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
-import { lynxNetwork, noNetwork, type LynxFetch } from '../../lynx/network/background';
+import { lynxNetwork, noNetwork, withLog, type LynxFetch } from '../../lynx/network/background';
 import type { NetworkChannel, NetworkRequest } from '../../lynx/network/messages';
 import { AbortController } from '../../lynx/web-platform/abort';
 import { createFetch } from '../../lynx/web-platform/fetch';
@@ -199,4 +199,36 @@ it('fails a request whose sending throws, rather than leave it waiting', async (
     throw new Error('this host cannot make requests');
   });
   await expect(createFetch(network)(url('/echo'))).rejects.toThrow('this host cannot make requests');
+});
+
+it("leaves streaming to the bundle's setting, as Lynx's older option breaks ordinary bodies", async () => {
+  const asked: object[] = [];
+  const network = lynxNetwork((address, init) => {
+    asked.push(init);
+    return bunAsLynx(address, init);
+  });
+
+  await (await createFetch(network)(url('/echo'), { method: 'POST', body: '{"id":1}' })).json();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).not.toHaveProperty('lynxExtension');
+});
+
+it("logs a host's network too, and what is called off", async () => {
+  const lines: string[] = [];
+  const network = withLog(lynxNetwork(bunAsLynx), (line) => lines.push(line.replace(server.url.href, '/')));
+  const fetchWithLog = createFetch(network);
+
+  await (await fetchWithLog(url('/echo'), { method: 'POST', body: 'four' })).text();
+  expect(lines).toEqual([
+    '#1 POST /echo: sent',
+    '#1 POST /echo: head 200 text/plain;charset=UTF-8',
+    '#1 POST /echo: chunk of 4 bytes',
+    '#1 POST /echo: end',
+  ]);
+
+  const controller = new AbortController();
+  const endless = await fetchWithLog(url('/endless'), { signal: controller.signal });
+  controller.abort();
+  await endless.text().catch(() => undefined);
+  expect(lines).toContain('#2 GET /endless: called off');
 });

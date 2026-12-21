@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      The app's window: no title bar, since the page draws its own header, and white behind the
-      page until it draws. The phone's status and navigation bars are white too, with dark icons.
+      The app's window: no title bar, since the page draws its own header, and the app's background
+      color until the page draws. The phone's bars show what is behind them (`SystemBars`, which
+      also picks dark or light icons for them).
     -->
     <style name="Theme.Auwla" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
-        <item name="android:statusBarColor">@android:color/white</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">@android:color/white</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/auwla_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

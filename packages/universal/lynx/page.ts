@@ -55,7 +55,7 @@
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
 import { installNetworkStubs, setServer } from './web-platform';
-import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import { flushElementTree, isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
@@ -66,6 +66,7 @@ import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
+import { setSafeArea, type SafeArea } from './safe-area';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
 
@@ -137,6 +138,8 @@ interface HostRequest {
    * there is one, and otherwise asks the host to leave the app.
    */
   readonly back?: boolean;
+  /** What the phone draws over at each edge has changed, as when it is turned (`safe-area.ts`). */
+  readonly safeArea?: SafeArea;
 }
 
 /** What the host puts in the page's start data (`loadFile`'s `data`, `desktop.js`). */
@@ -145,6 +148,8 @@ interface StartData {
   readonly server?: string;
   /** The page the app opens at, `/` when not given: `/notes/7`. */
   readonly path?: string;
+  /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
+  readonly safeArea?: SafeArea;
 }
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
@@ -170,6 +175,11 @@ export function renderPage(app: NativeApp): void {
       origin: server === undefined ? undefined : new URL(server).origin,
     });
 
+    // Before the app mounts, so its first layout already keeps clear of the phone's bars.
+    if (data.safeArea !== undefined) {
+      setSafeArea(page, data.safeArea);
+    }
+
     // Installed before the app mounts, so its first `storage.get` already sees them.
     setStorageBackend(
       hostStorage(savedValuesIn(data), (change) => {
@@ -194,6 +204,11 @@ export function renderPage(app: NativeApp): void {
     const stopRequests = onUpdateData<HostRequest>((request) => {
       if (request.menuSelect !== undefined) {
         mounted.selectMenuItem(request.menuSelect.id);
+      }
+
+      if (request.safeArea !== undefined) {
+        setSafeArea(page, request.safeArea);
+        flushElementTree();
       }
 
       // Back before a check, so a check that came with it reads the page it went back to.

@@ -114,13 +114,14 @@ export function appName(root: string): string {
 
 /**
  * Run a command, showing its output, and give its exit code. `windowsVerbatimArguments` passes
- * the arguments on Windows exactly as they are, for a caller that has quoted them itself.
+ * the arguments on Windows exactly as they are, for a caller that has quoted them itself; `env` is
+ * the command's environment when it is not this process's own.
  */
 export function run(
   command: string,
   args: readonly string[],
   cwd: string,
-  options: { readonly windowsVerbatimArguments?: boolean } = {},
+  options: { readonly windowsVerbatimArguments?: boolean; readonly env?: NodeJS.ProcessEnv } = {},
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: 'inherit', windowsHide: true, ...options });

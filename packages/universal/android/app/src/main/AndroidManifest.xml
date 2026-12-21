@@ -9,8 +9,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      `enableOnBackInvokedCallback`: from Android 13 the back button comes to `MainActivity` through
+      the system's dispatcher, the only way it comes at all on Android 16.
+    -->
     <application
         android:name=".AuwlaApplication"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -19,8 +24,8 @@
 
         <!--
           The app's screen. It handles turning and folding itself (`configChanges`), so the page
-          keeps its state instead of starting again; and it shrinks above the keyboard
-          (`adjustResize`), so a field being typed in stays in view.
+          keeps its state instead of starting again; and it is told the keyboard's size
+          (`adjustResize`), to keep a field being typed in above it (`SystemBars`).
         -->
         <activity
             android:name=".MainActivity"

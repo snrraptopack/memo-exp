@@ -1,10 +1,13 @@
 package dev.auwla.host;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
@@ -22,6 +25,8 @@ import java.util.Collections;
  * counterpart of the desktop host (`hosts/app-host.js`), and speaks to the page the same way:
  *
  * - The page starts with its saved values (`SavedValues`), and sends each change to be kept.
+ * - It sends each request here to be made (`PageNetwork`).
+ * - It is told what the phone's bars cover, at the start and whenever that changes (`SystemBars`).
  * - The phone's back button is sent to the page, which goes back a page, or asks to leave the app
  *   when it is on its first (`lynx/page.ts`).
  */
@@ -32,10 +37,24 @@ public final class MainActivity extends Activity implements PageHost {
     /** The bundle's name in the app's assets, where `auwla android` puts it. */
     private static final String BUNDLE = "app.bundle";
 
-    /** The page, or null once the screen has gone. */
-    private LynxView page;
+    /** What the page sits in, which keeps it clear of the keyboard and the bars. */
+    private FrameLayout frame;
+
+    /** The page, or null once the screen has gone. Read from the network's threads too. */
+    private volatile LynxView page;
 
     private SavedValues savedValues;
+
+    /** The page's requests. */
+    private final PageNetwork network = new PageNetwork((name, arguments) -> {
+        LynxView current = page;
+        if (current != null) {
+            current.sendGlobalEvent(name, arguments);
+        }
+    });
+
+    /** What the phone draws over at each of the page's edges, once the screen has said so. */
+    private SystemBars.Edges safeArea;
 
     /** Whether the page has started, so it can answer the back button. */
     private boolean pageStarted = false;
@@ -50,9 +69,18 @@ public final class MainActivity extends Activity implements PageHost {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         savedValues = SavedValues.open(new File(getFilesDir(), "storage.json"));
+
+        int background = getColor(R.color.auwla_background);
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(background);
         page = createPage();
-        setContentView(page);
-        page.renderTemplateUrl(BUNDLE, startData());
+        frame.addView(page, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+
+        SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
+        SystemBars.follow(frame, getResources().getBoolean(R.bool.auwla_edge_to_edge), this::onSafeArea);
+        followBackButton();
     }
 
     /** The view the page runs in, with what the page needs of the app around it. */
@@ -68,10 +96,17 @@ public final class MainActivity extends Activity implements PageHost {
         return view;
     }
 
-    /** The page's start data: its saved values, as `{ "storage": { key: text } }`. */
+    /**
+     * The page's start data (`lynx/page.ts`, `StartData`): its saved values, as `{ key: text }`,
+     * who makes its requests, and what the phone's bars cover.
+     */
     private String startData() {
         try {
-            return new JSONObject().put("storage", savedValues.all()).toString();
+            return new JSONObject()
+                    .put("storage", savedValues.all())
+                    .put("network", "host")
+                    .put("safeArea", inPagePixels(safeArea))
+                    .toString();
         } catch (JSONException error) {
             // `put` refuses only a null name.
             throw new IllegalStateException(error);
@@ -80,16 +115,80 @@ public final class MainActivity extends Activity implements PageHost {
 
     // ---- The phone and the page ------------------------------------------------------------
 
-    /** Back: the page's to answer, or the system's when there is no page to ask. */
-    @Override
-    public void onBackPressed() {
-        if (page == null || !pageStarted) {
-            super.onBackPressed();
+    /**
+     * What the phone draws over the page. The first time, as the screen is laid out and before it
+     * shows, the page starts with it, so its first layout is already the right one.
+     */
+    private void onSafeArea(SystemBars.Edges edges) {
+        boolean first = safeArea == null;
+        if (page == null || edges.sameAs(safeArea)) {
             return;
         }
 
-        requests++;
-        page.updateData("{\"back\":true,\"request\":" + requests + "}");
+        safeArea = edges;
+        if (first) {
+            page.renderTemplateUrl(BUNDLE, startData());
+        } else {
+            JSONObject change = new JSONObject();
+            try {
+                // `back` too, so the page never takes this for another press of the button.
+                change.put("safeArea", inPagePixels(edges)).put("back", false);
+            } catch (JSONException error) {
+                throw new IllegalStateException(error);
+            }
+            ask(change);
+        }
+    }
+
+    /** The edges' sizes as the page counts them, in CSS pixels. */
+    private JSONObject inPagePixels(SystemBars.Edges edges) throws JSONException {
+        double density = getResources().getDisplayMetrics().density;
+        return new JSONObject()
+                .put("top", edges.top / density)
+                .put("right", edges.right / density)
+                .put("bottom", edges.bottom / density)
+                .put("left", edges.left / density);
+    }
+
+    /** Hand the page's main thread `request` (`lynx/page.ts`, `HostRequest`). */
+    private void ask(JSONObject request) {
+        try {
+            request.put("request", ++requests);
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
+        }
+        page.updateData(request.toString());
+    }
+
+    /**
+     * Take the back button, and the swipe that does the same. From Android 13 the system calls
+     * back through its dispatcher; before that it calls `onBackPressed`.
+     */
+    private void followBackButton() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        goBack();
+    }
+
+    /** Back: the page's to answer, or the way out when there is no page to ask. */
+    private void goBack() {
+        if (page == null || !pageStarted) {
+            finish();
+            return;
+        }
+
+        try {
+            ask(new JSONObject().put("back", true));
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     @Override
@@ -110,11 +209,18 @@ public final class MainActivity extends Activity implements PageHost {
 
     @Override
     protected void onDestroy() {
-        if (page != null) {
-            page.destroy();
-            page = null;
-        }
+        closePage();
         super.onDestroy();
+    }
+
+    /** End the page and what it left running. */
+    private void closePage() {
+        network.close();
+        if (page != null) {
+            LynxView closing = page;
+            page = null;
+            closing.destroy();
+        }
     }
 
     // ---- What the page asks for (`PageHost`) -------------------------------------------------
@@ -122,6 +228,11 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     public void saveValue(String key, String text) {
         savedValues.change(key, text);
+    }
+
+    @Override
+    public PageNetwork network() {
+        return network;
     }
 
     @Override
@@ -157,8 +268,8 @@ public final class MainActivity extends Activity implements PageHost {
         if (page == null) {
             return;
         }
-        page.destroy();
-        page = null;
+        frame.removeAllViews();
+        closePage();
 
         int margin = (int) (24 * getResources().getDisplayMetrics().density);
         TextView text = new TextView(this);
@@ -166,6 +277,6 @@ public final class MainActivity extends Activity implements PageHost {
         text.setTextSize(16);
         text.setGravity(Gravity.CENTER);
         text.setPadding(margin, margin, margin, margin);
-        setContentView(text);
+        frame.addView(text);
     }
 }

@@ -43,6 +43,7 @@ import {
 } from '@auwla/runtime/client';
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { NativeEvent } from './native-events';
+import { withSafeAreaVariables } from './safe-area';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -517,7 +518,7 @@ export class NativeNode {
       this.applyClasses();
     }
     if (name === 'style') {
-      __SetInlineStyles(this.element, this.getAttribute('style') ?? '');
+      __SetInlineStyles(this.element, withSafeAreaVariables(this.getAttribute('style') ?? ''));
       return;
     }
     if (name !== 'class') {

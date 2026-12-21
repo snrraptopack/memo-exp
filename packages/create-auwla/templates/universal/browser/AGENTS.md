@@ -27,6 +27,9 @@ Run `npm run check` after edits to verify types (including `.auwla` files).
 - `src/App.auwla`: root component.
 - `src/main.ts`: mounts `App` into `<div id="root">` in `index.html`. The native build finds the
   app from this `mount('root', App)` call.
+- `native.config.ts`: the native app's name, id, version, icon and deployed server
+  (`defineNative`). Never a secret: it ends up inside the app.
+- A file `x.native.ts` beside `x.ts` replaces it in the desktop and phone builds; import `./x`.
 - `vite.config.ts`: Vite + `@auwla/vite` configuration; `universal: true` turns on the desktop
   and phone builds.
 

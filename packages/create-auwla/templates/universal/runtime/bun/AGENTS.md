@@ -36,6 +36,9 @@ generated `#server-functions/*` types).
 - `server/define.ts`: `createDefine()` factory for server functions, services, and middleware.
 - `server/functions/notes.ts`: server functions imported in components from `#server-functions/notes`.
 - `server/services/notes.ts`: shared service (`define.service`) exposed on `context.services`.
+- `native.config.ts`: the native app's name, id, version, icon and deployed server
+  (`defineNative`). Never a secret: it ends up inside the app.
+- A file `x.native.ts` beside `x.ts` replaces it in the desktop and phone builds; import `./x`.
 - `vite.config.ts`: Vite + `@auwla/vite` configuration; `universal: true` turns on the desktop
   and phone builds.
 

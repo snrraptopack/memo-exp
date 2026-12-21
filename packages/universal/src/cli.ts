@@ -19,9 +19,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lynxtronCommandLine } from './lynxtron.ts';
 import { buildNative } from './native-build.ts';
+import { readNativeConfig } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
-export { runAndroid, setUpAndroid, type AndroidOptions } from './android.ts';
+export { createAndroidKey, runAndroid, setUpAndroid, type AndroidOptions } from './android.ts';
 export type { NativeCommandOptions } from './run-app.ts';
 
 /** What `auwla phone` takes besides. */
@@ -40,6 +41,7 @@ const BUNDLE_PORT = 3000;
 
 /** `auwla desktop`: build the app, start its server, and open it in a desktop window. */
 export async function runDesktop(options: NativeCommandOptions): Promise<number> {
+  const settings = await readNativeConfig(options.root);
   await buildApp(options);
   const bundle = join(options.root, 'dist', 'native', 'app.bundle');
 
@@ -61,6 +63,8 @@ export async function runDesktop(options: NativeCommandOptions): Promise<number>
       bundle,
       '--name',
       appName(options.root),
+      '--title',
+      settings.name,
       ...(server === undefined ? [] : ['--server', server.url]),
     ], options.root);
   } finally {

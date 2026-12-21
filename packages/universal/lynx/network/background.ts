@@ -5,11 +5,13 @@
  *
  * Which network depends on the host:
  *
- * - The desktop host (Lynxtron) says it makes requests itself, in the page's start data
- *   (`network: 'host'`). Its network is Node's, which Lynxtron's own `fetch` lacks (it fails with
- *   "request_func is unimplemented"). Requests go to it over Lynxtron's bridge, and the parts come
- *   back as global events (`hostNetwork`, and `host-network.js` on the host's side).
- * - Any other Lynx host, such as the Android app or Lynx Explorer, makes requests with Lynx's own `fetch`
+ * - The desktop host (Lynxtron) and the Android app say they make requests themselves, in the
+ *   page's start data (`network: 'host'`). Requests go to the host over its bridge, and the parts
+ *   come back as global events (`hostNetwork`; on the host's side, `hosts/host-network.js` and
+ *   `PageNetwork.java`). Lynx's own `fetch` would not do on either: Lynxtron's fails with
+ *   "request_func is unimplemented", and Android's never stops a request the page called off, and
+ *   ends a live stream that stays quiet for 10 seconds.
+ * - Any other Lynx host, such as Lynx Explorer, makes requests with Lynx's own `fetch`
  *   (`lynxNetwork`): the global one Lynx documents, or `lynx.fetch` where only that is present.
  * - A host with neither fails each request with a message saying so (`noNetwork`).
  */
@@ -27,9 +29,12 @@ import {
   type NetworkResponsePart,
 } from './messages';
 
-/** The page's start data that says the host makes the page's requests. */
+/** The page's start data that says what the host does for the page's network. */
 export interface HostNetworkData {
+  /** The host makes the page's requests. */
   readonly network?: 'host';
+  /** The host opens the page's sockets (`background-sockets.ts`). */
+  readonly sockets?: 'host';
 }
 
 /** Serve the main thread's requests, and its sockets, with the network this host offers. */
@@ -48,11 +53,12 @@ export function serveNetwork(page: BTSPageRuntime): void {
   });
 }
 
-/** The desktop host's network when it offers one, then Lynx's own, then none. */
+/** The host's own network when it offers one, then Lynx's own, then none. */
 function chooseNetwork(page: BTSPageRuntime): NetworkChannel {
   const send = hostBridgeSend();
   if (page.getInitData<HostNetworkData>().network === 'host' && send !== undefined) {
-    return hostNetwork(send, page);
+    const network = hostNetwork(send, page);
+    return __AUWLA_NETWORK_LOG__ ? withLog(network, logNetwork) : network;
   }
 
   const lynxFetch = lynxOwnFetch();
@@ -79,8 +85,8 @@ function lynxOwnFetch(): LynxFetch | undefined {
 }
 
 /**
- * Requests made by the desktop host: each goes over Lynxtron's bridge, and the host sends the
- * parts of its response back as global events.
+ * Requests made by the host: each goes over its bridge, and the host sends the parts of its
+ * response back as global events.
  */
 export function hostNetwork(send: (channel: string, value: unknown) => void, page: BTSPageRuntime): NetworkChannel {
   return {
@@ -98,6 +104,49 @@ export function hostNetwork(send: (channel: string, value: unknown) => void, pag
   };
 }
 
+/** `network`, with a line in the log for each request, and for each part of its response. */
+export function withLog(network: NetworkChannel, log: (line: string) => void): NetworkChannel {
+  /** Each request still running, as its lines name it: `#1 GET https://…`. */
+  const names = new Map<number, string>();
+
+  return {
+    send(request) {
+      const name = `#${request.id} ${request.method} ${request.url}`;
+      names.set(request.id, name);
+      log(`${name}: sent`);
+      network.send(request);
+    },
+    abort(id) {
+      log(`${names.get(id) ?? `#${id}`}: called off`);
+      names.delete(id);
+      network.abort(id);
+    },
+    onResponse(receive) {
+      return network.onResponse((part) => {
+        log(`${names.get(part.id) ?? `#${part.id}`}: ${describe(part)}`);
+        if (part.kind === 'end' || part.kind === 'error') {
+          names.delete(part.id);
+        }
+        receive(part);
+      });
+    },
+  };
+}
+
+/** One part of a response, in the log's words. */
+function describe(part: NetworkResponsePart): string {
+  switch (part.kind) {
+    case 'head':
+      return `head ${part.status} ${part.headers.find(([name]) => name === 'content-type')?.[1] ?? ''}`;
+    case 'chunk':
+      return `chunk of ${base64ToBytes(part.base64).length} bytes`;
+    case 'end':
+      return 'end';
+    case 'error':
+      return `failed: ${part.message}`;
+  }
+}
+
 /** Lynx's `lynx.fetch`, as far as this file uses it. */
 export type LynxFetch = (url: string, init: LynxRequestInit) => Promise<LynxResponse>;
 
@@ -107,11 +156,6 @@ interface LynxRequestInit {
   readonly body?: string | ArrayBuffer;
   /** Absent where the thread has no `AbortController`. */
   readonly signal?: AbortSignal;
-  /**
-   * Ask for the body as a stream, which Lynx gives only when asked (and when the bundle is built
-   * with `enableFetchAPIStandardStreaming`, `src/native-build.ts`).
-   */
-  readonly lynxExtension: { readonly useStreaming: boolean };
 }
 
 interface LynxResponse {
@@ -125,9 +169,14 @@ interface LynxResponse {
 }
 
 /**
- * Requests made with Lynx's own `fetch`, as on a phone. The body is read as a stream when Lynx
- * gives one, so each chunk goes to the main thread as it arrives; otherwise it is read whole and
- * sent as one chunk.
+ * Requests made with Lynx's own `fetch`, as in Lynx Explorer. The body is read as a stream when
+ * Lynx gives one, so each chunk goes to the main thread as it arrives; otherwise it is read whole
+ * and sent as one chunk.
+ *
+ * Lynx streams bodies because the bundle is built to ask for it (`enableFetchAPIStandardStreaming`,
+ * `src/native-build.ts`). A request must not ask again with Lynx's older `useStreaming`: on
+ * Android that selects a reader which takes only a body with its transfer's chunk lengths still
+ * in it, and fails every ordinary one, so a JSON answer never arrives.
  */
 export function lynxNetwork(fetch: LynxFetch, log?: (line: string) => void): NetworkChannel {
   /** The requests still running, by id, each with how to call it off. */
@@ -153,7 +202,6 @@ export function lynxNetwork(fetch: LynxFetch, log?: (line: string) => void): Net
           ? request.body.text
           : base64Buffer(request.body.base64),
       ...(cancel.signal === undefined ? {} : { signal: cancel.signal }),
-      lynxExtension: { useStreaming: true },
     });
     if (cancel.cancelled) {
       return;

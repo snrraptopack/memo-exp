@@ -1,0 +1,43 @@
+// What a phone's app needs beyond a window's: a page that fills the screen and keeps clear of the
+// bars the phone draws over it, and a module written for native hosts (`host.native.ts`).
+import { host } from './host';
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    background-color: #18181b;
+  }
+
+  /* As tall as its own 50 pixels and the status bar above them. */
+  .header {
+    height: calc(env(safe-area-inset-top) + 50px);
+    padding-top: env(safe-area-inset-top);
+    background-color: #27272a;
+  }
+
+  .title {
+    height: 20px;
+    font-size: 16px;
+    color: #ffffff;
+  }
+
+  .content {
+    height: 100px;
+    padding-left: env(safe-area-inset-left, 4px);
+  }
+</style>
+
+export function App() {
+  return (
+    <View class="app">
+      <View class="header">
+        <Text class="title">"Running in {host}"</Text>
+      </View>
+      <View class="content">
+        <View class="card" style="height: 40px;" />
+      </View>
+      <View class="footer" style="height: 30px; margin-top: env(safe-area-inset-bottom);" />
+    </View>
+  );
+}

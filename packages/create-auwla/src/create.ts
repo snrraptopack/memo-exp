@@ -39,7 +39,7 @@ const TEMPLATE_NAME = 'auwla-app';
 const RENAMED: Readonly<Record<string, string>> = { _gitignore: '.gitignore' };
 
 /** Text files that name the project, where the template's name is replaced. */
-const NAMED = new Set(['AGENTS.md', 'README.md', 'index.html', 'cloudflare.config.ts', 'src/App.auwla']);
+const NAMED = new Set(['AGENTS.md', 'README.md', 'index.html', 'cloudflare.config.ts', 'native.config.ts', 'src/App.auwla']);
 
 /** The runtimes a universal full-stack app's server can run on: the desktop app starts it on the PC. */
 export const UNIVERSAL_RUNTIMES: readonly Runtime[] = ['bun', 'node'];
@@ -52,7 +52,8 @@ export function hasServer(template: Template): boolean {
 /**
  * The template folders a project is made of, first to last. A universal project is the browser
  * or full-stack one, with `universal/`'s files over it: the app written with the universal
- * components, `universal: true` in its Vite config, and its `desktop` and `phone` scripts.
+ * components, `universal: true` in its Vite config, its `native.config.ts`, and its `desktop`,
+ * `phone` and `android` scripts.
  */
 export function layersOf(template: Template, runtime: Runtime): string[] {
   switch (template) {

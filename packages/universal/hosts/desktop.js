@@ -1,7 +1,7 @@
 /**
  * `auwla desktop`'s window, in Lynxtron's main process: one app's Lynx bundle in a desktop window.
  *
- *     lynxtron hosts/desktop.js --bundle dist/native/app.bundle --name my-app
+ *     lynxtron hosts/desktop.js --bundle dist/native/app.bundle --name my-app [--title "My App"]
  *                               [--server http://localhost:3000] [--data-dir <folder>]
  *                               [--width 480] [--height 720]
  *
@@ -40,6 +40,8 @@ app.whenReady().then(() => {
   const host = hostApp({
     name: argumentAfter('--name') ?? 'app',
     bundle,
+    // Shown until the app's `<head>` sets a title of its own.
+    title: argumentAfter('--title'),
     server: argumentAfter('--server'),
     // Saved values stay with the app's own data, as a desktop app keeps them, unless given a folder.
     dataFolder: argumentAfter('--data-dir') ?? app.getPath('userData'),

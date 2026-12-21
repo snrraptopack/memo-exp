@@ -204,7 +204,7 @@ function openWindow(origin, path) {
   const ready = new Promise((resolve) => {
     window.once('ready-to-show', resolve);
   });
-  if (!window.loadFile(BUNDLE, { data: { network: 'host', server: origin, path } })) {
+  if (!window.loadFile(BUNDLE, { data: { network: 'host', sockets: 'host', server: origin, path } })) {
     fail('Lynx rejected the Huddle bundle.');
   }
 

@@ -5,7 +5,7 @@ plugins {
 }
 
 // What `auwla android` writes for the app being built (`auwla.properties` beside this project's
-// `settings.gradle.kts`): its id, its name on the phone, and its version.
+// `settings.gradle.kts`): its id, its name on the phone, its version and its look.
 val app = Properties().apply {
     val file = rootProject.file("auwla.properties")
     if (!file.exists()) {
@@ -25,21 +25,41 @@ val lynxVersion = "4.3.0"
 android {
     // The package the app's Java code is in. The app's id, below, is the app's own.
     namespace = "dev.auwla.host"
-    compileSdk = 34
+    // Android 16, which Google Play asks new apps and updates to target.
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = setting("applicationId")
         minSdk = 27
-        targetSdk = 34
+        targetSdk = 36
         versionCode = setting("versionCode").toInt()
         versionName = setting("versionName")
 
         // The app's name under its icon (`AndroidManifest.xml`).
         resValue("string", "app_name", setting("appName"))
 
+        // What is behind the page, and whether the page goes under the phone's bars (`SystemBars`).
+        resValue("color", "auwla_background", setting("background"))
+        resValue("bool", "auwla_edge_to_edge", setting("edgeToEdge"))
+
         // Lynx's native code for phones, 64 and 32-bit, and for the emulator on a PC.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+    }
+
+    // The key a release is signed with. `auwla android --release` hands it over in the build's
+    // environment, so no password is ever written into the project.
+    val keystore: String? = System.getenv("AUWLA_KEYSTORE")
+    if (keystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("AUWLA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("AUWLA_KEY_ALIAS")
+                keyPassword = System.getenv("AUWLA_KEY_PASSWORD")
+            }
         }
     }
 
@@ -53,7 +73,14 @@ android {
             // A released app's server is reached over HTTPS only.
             manifestPlaceholders["usesCleartextTraffic"] = "false"
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    lint {
+        // The project is the same for every app and checked with this package, so a release build
+        // spends no time on checking it again.
+        checkReleaseBuilds = false
     }
 
     compileOptions {
@@ -88,9 +115,7 @@ dependencies {
     implementation("com.facebook.fresco:animated-webp:2.3.0")
     implementation("com.facebook.fresco:webpsupport:2.3.0")
 
-    // `fetch` on the background thread, which the app's requests go through (`lynx/network/`),
-    // and OkHttp, which it and the app's WebSockets use (`WebSocketModule`).
-    implementation("org.lynxsdk.lynx:lynx-service-http:$lynxVersion")
+    // The page's requests and its WebSockets (`PageNetwork`, `WebSocketModule`).
     implementation("com.squareup.okhttp3:okhttp:4.9.0")
 
     // Lynx's log, where the page's `console` goes (`adb logcat`).

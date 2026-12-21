@@ -25,6 +25,12 @@
       "import": "./dist/web.js",
       "default": "./dist/web.js"
     },
+    "./config": {
+      "bun": "./src/config.ts",
+      "types": "./src/config.ts",
+      "import": "./dist/config.js",
+      "default": "./dist/config.js"
+    },
     "./native": {
       "bun": "./src/native.ts",
       "types": "./src/native.ts",

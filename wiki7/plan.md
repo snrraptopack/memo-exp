@@ -4,7 +4,8 @@ The same apps build for Chromium and Lynxtron: a counter and a todo app. Both
 targets cover independent instances, disabled controls, a conditional
 remount, text input, a keyed list that reorders, component `<style>` blocks
 and the page head. A separate browser fixture covers HTML and SVG
-compatibility. Mobile verification is pending.
+compatibility. The universal starters also run as Android apps on a phone; iOS
+is pending.
 
 ## 1. Check the authoring experience
 
@@ -80,9 +81,7 @@ Auwla's router and data layer are written for a browser: `fetch`, `URL`,
   ([lynx.md](lynx.md#data-and-server-functions)). Cookies are still missing
   on the native page, and WebSocket server functions are unchecked there.
 - [x] A full-stack example, Huddle, checked in a browser and on the desktop
-  against its server. On a phone, its first try showed Lynx holding back a
-  streamed live response; live data now goes over Lynx's WebSocket there,
-  which is still to be tried on the phone.
+  against its server. On a phone, live data goes over a `WebSocket`.
 
 ## 5. Verify host support separately
 

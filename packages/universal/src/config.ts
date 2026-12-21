@@ -1,0 +1,66 @@
+/**
+ * `native.config.ts`: what a native app needs to be told that a web app does not, such as its name
+ * on a phone, its id in a store, and where its server is.
+ *
+ *     import { defineNative } from '@auwla/universal/config';
+ *
+ *     export default defineNative({
+ *       name: 'My App',
+ *       id: 'com.yourcompany.myapp',
+ *       version: '1.0.0',
+ *       icon: './icon.png',
+ *       server: 'https://api.yourapp.com',
+ *     });
+ *
+ * It sits beside `vite.config.ts`, which keeps only `universal: true`. Every setting is optional
+ * while developing, and so is the file; a release for a store needs an `id`, and a `server` when
+ * the app has one (`auwla android --release`).
+ *
+ * Much of it ends up inside the app, where anyone can read it. It is no place for a password, an
+ * API key or a signing key.
+ */
+
+/** An app's `native.config.ts`. */
+export interface NativeConfig {
+  /** The name people see: under the app's icon, and on its window until a `<head>` sets a title. */
+  readonly name?: string;
+  /**
+   * The app's id in a store and on a phone, as a domain of yours written backwards:
+   * `com.yourcompany.myapp`. It names the app for good: a store takes another id as another app.
+   */
+  readonly id?: string;
+  /** The app's version, as three numbers: `1.4.0`. Default `1.0.0`. */
+  readonly version?: string;
+  /**
+   * The app's icon: a square PNG, 512 pixels or more, as a path from this file. A phone cuts it to
+   * its own shape, often a circle, so keep what matters away from the corners.
+   */
+  readonly icon?: string;
+  /** Where the app's server is deployed: what a released app talks to. */
+  readonly server?: string;
+  /**
+   * The color behind the page: what shows while the app opens, and behind the phone's status and
+   * navigation bars unless the app is `edgeToEdge`. The bars' icons turn dark or light to show on
+   * it. As `#rrggbb`; default `#ffffff`.
+   */
+  readonly background?: string;
+  /**
+   * Whether the page fills the whole screen, under the phone's bars too, as `viewport-fit=cover`
+   * makes a web page do. The page then keeps clear of them with `env(safe-area-inset-top)` and the
+   * other three edges. Default false: the page gets the space between the bars.
+   */
+  readonly edgeToEdge?: boolean;
+  /** What only Android asks for. */
+  readonly android?: {
+    /**
+     * The number a store orders versions by: each upload's must be higher than the last. Default,
+     * made from `version`: 1.4.0 is 1004000.
+     */
+    readonly versionCode?: number;
+  };
+}
+
+/** The app's native configuration, as written, with its settings checked as you type. */
+export function defineNative(config: NativeConfig): NativeConfig {
+  return config;
+}

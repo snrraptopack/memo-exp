@@ -163,7 +163,7 @@ describe('createProject', () => {
   it('writes a universal app: the browser app\'s files with the universal ones over them', async () => {
     const directory = await folder('Everywhere');
     const files = await createProject(templates, { directory, template: 'universal', runtime: 'node', packageManager: 'bun', versions });
-    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'package.json',
+    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'native.config.ts', 'package.json',
       'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts).toEqual({
@@ -174,6 +174,7 @@ describe('createProject', () => {
     expect(manifest.devDependencies['@lynx-js/lynxtron']).toBe('0.0.34');
     expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain('universal: true');
     expect(await readFile(join(directory, 'tsconfig.json'), 'utf8')).toContain('{ "package": "@auwla/universal", "extensions": [".auwla"] }');
+    expect(await readFile(join(directory, 'native.config.ts'), 'utf8')).toContain("name: 'everywhere'");
     const app = await readFile(join(directory, 'src/App.auwla'), 'utf8');
     expect(app).toContain('"{remaining} left · everywhere"');
     expect(app).toContain("from '@auwla/universal/storage'");
@@ -188,7 +189,7 @@ describe('createProject', () => {
   it.each(['bun', 'node'] as const)('writes a universal full-stack app whose server runs on %s', async (runtime) => {
     const directory = await folder(`everywhere-${runtime}`);
     const files = await createProject(templates, { directory, template: 'universal-fullstack', runtime, packageManager: 'npm', versions });
-    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'package.json',
+    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'native.config.ts', 'package.json',
       'server.ts', 'server/define.ts', 'server/functions/notes.ts', 'server/services/notes.ts',
       'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));

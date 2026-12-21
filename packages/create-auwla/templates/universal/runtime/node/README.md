@@ -31,6 +31,16 @@ To deploy the server, copy `dist/`, `package.json` and your lockfile (`package-l
 Node 24.11 or later, install the dependencies at the versions you tested (`npm ci --omit=dev`),
 and run `npm run start`. It serves the pages, the server functions and the browser's files.
 
+## Release the Android app
+
+1. Deploy the server, and name it in `native.config.ts`: `server: 'https://…'`. Running the app
+   from your PC still uses the server there; only a release uses this one.
+2. Give the app its `id`, `version` and `icon` there too.
+3. `npx auwla android --create-key` makes the key your releases are signed with, once. Keep a copy
+   of it somewhere safe: every update needs the same key.
+4. `npx auwla android --release` writes `dist/auwla-app.aab` for Google Play, and an APK to try on
+   a phone first.
+
 ## Files
 
 - `src/App.auwla`: the app, written with the universal components (`View`, `Text`, `TextInput`,
@@ -42,6 +52,7 @@ and run `npm run start`. It serves the pages, the server functions and the brows
 - `server/services/notes.ts`: where the notes are kept. They are in memory, so they are gone when the
   server restarts; return your database client from this service instead.
 - `server/define.ts`: creates server functions, services and middleware.
+- `native.config.ts`: the native app's name, id, version, icon, colors and deployed server.
 - `vite.config.ts`: `universal: true` builds the native app beside the web one.
 
 ## Editor

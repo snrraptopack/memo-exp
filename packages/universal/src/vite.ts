@@ -3,5 +3,16 @@
  * (`packages/vite/src/universal.ts`): the universal components for the web build, and the native
  * build, which `vite build` runs after the web build.
  */
-export { buildNative } from './native-build.ts';
+import { buildNative as buildBundle, type NativeBuild, type NativeBuildOptions } from './native-build.ts';
+import { readNativeConfig } from './native-config.ts';
+
 export { universalWeb as webLanguage } from './web.ts';
+
+/**
+ * The app's Lynx bundle, as `auwla build` makes it: with the deployed server its
+ * `native.config.ts` names built in, for a host that names none itself.
+ */
+export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
+  const { server } = await readNativeConfig(options.root);
+  return await buildBundle({ ...(server === undefined ? {} : { serverURL: server }), ...options });
+}
