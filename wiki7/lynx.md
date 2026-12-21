@@ -641,6 +641,17 @@ its second window), and makes it the active one. The app's compiled route table 
   `location.pathname` sees the page shown. `location.assign` and `location.replace` with a path on
   the app's server navigate; `location.reload()` loads the current page's data again
   (`reloadPage`).
+- **From page to page.** The router's own hook for moving between pages (`installRouteTransition`,
+  which `<Transition>` uses in a browser) goes to
+  [page-motion.ts](../packages/universal/lynx/page-motion.ts). It publishes the new page just after the
+  handler that navigated, and watches what the tree swaps (`TreeWatcher`). With `pageMotion` in the
+  start data, as the Android app gives it, the old page stays on the screen as a frozen view
+  (`NativeNode.freeze`): out of the app's tree, so its cleanups change nothing shown. It is measured,
+  taken out of the layout at its place, and both move with `__ElementAnimate`
+  ([animate.ts](../packages/universal/lynx/animate.ts)). Lists are put back where they were left by
+  the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/scroll-memory.ts)).
+- **A link to the page before** goes back to it in place of adding it again (`follow` in
+  [router.ts](../packages/universal/lynx/router.ts)).
 - **Back.** In the Android app, the phone's back button goes back a page, through `$routed`
   preparations and navigation blockers, and leaves the app on the first page. The app sends the page
   `back` in its data, and the page answers with a `leave` message when it has nowhere to go

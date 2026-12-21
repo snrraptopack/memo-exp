@@ -9,6 +9,7 @@ import {
   selectHeadMenuItem,
   setHeadTarget,
   setScheduler,
+  type ApplicationRuntime,
 } from '@auwla/runtime/client';
 import { flushPage } from './flush';
 import { windowHead, type WindowHead } from './head';
@@ -31,11 +32,14 @@ export interface MountedApp {
 
 /**
  * Mount `App` on `page`. `window` receives the title and the window menus the app's `<head>`
- * blocks set, each time they change (`head.ts`).
+ * blocks set, each time they change (`head.ts`). `beforeMount` gets the app's runtime just before
+ * the app mounts.
  */
-export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead): MountedApp {
+export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead, beforeMount?: (runtime: ApplicationRuntime) => void): MountedApp {
   const runtime = createApplicationRuntime(undefined, { document: nativeRuntimeDocument });
   attachNativePage(runtime, __GetElementUniqueID(page));
+
+  beforeMount?.(runtime);
 
   const host = NativeNode.page(page);
   const root = runWithApplicationRuntime(runtime, () => {

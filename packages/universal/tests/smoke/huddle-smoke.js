@@ -17,8 +17,9 @@
  *    reaches both windows by itself: live data.
  * 6. The back link shows the list again, with that message as the channel's preview.
  * 7. The system's back button, as the Android app sends it (`back` in the page's data), goes back
- *    a page in the first window, to the channel. The second window opened at the channel, so it
- *    has nothing to go back to: its page asks the host to leave the app instead.
+ *    a page in the first window, from the channel opened again to the list. The second window opened
+ *    at the channel, so it has nothing to go back to: its page asks the host to leave the app
+ *    instead.
  * 8. Each window's live data went over a WebSocket (`/_aw/live`), not a streamed response: the
  *    script watches what each page asks the host's network for.
  *
@@ -157,12 +158,16 @@ app.whenReady().then(async () => {
     compare('live (second window)', await second.check('live'), EXPECTED.liveSecond);
     compare('back', await first.check('back'), EXPECTED.back);
 
-    // The system's back button. The first window went list, channel, list (the back link is a
-    // link to `/`), so it goes back to the channel; the second has only its channel.
-    compare('system back (first window)', await first.check('room', { back: true }), EXPECTED.liveFirst);
+    // The back link leads to the page the channel was opened from, so it went back to it. The system's
+    // back button does the same from a channel opened again. The second window has only its channel.
+    compare('open again', await first.check('open'), EXPECTED.liveFirst);
+    compare('system back (first window)', await first.check('list', { back: true }), EXPECTED.back);
     compare('leaves asked for, so far', leaves, 0);
     compare('system back (second window)', await second.check('live', { back: true }), EXPECTED.liveSecond);
     compare('leaves asked for, after the second window', leaves, 1);
+    // Nothing is left behind the list: neither the link nor the button added a page.
+    await first.check('list', { back: true });
+    compare('leaves asked for, after the first window', leaves, 2);
 
     const overSocket = { sockets: [`ws://127.0.0.1:${port}/_aw/live`], sentOnSocket: true, streamedLive: false };
     compare('live over a socket (first window)', first.liveTraffic(), overSocket);

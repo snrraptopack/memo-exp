@@ -282,6 +282,27 @@ const APPS = {
       ],
     },
   },
+  // Pages that move into one another, as the Android app asks for, and elements that animate.
+  motion: {
+    width: 360,
+    height: 640,
+    startData: { pageMotion: true },
+    expected: {
+      results: {
+        barStays: true,
+        bothWhileMoving: true,
+        samePlace: true,
+        oldOneGone: true,
+        lynxPlayed: ['animationstart', 'animationend'],
+        title: 'Second',
+      },
+      titles: [],
+      goBack: true,
+      // The list is where it was left, and each row stays while it leaves: one with a class, one with
+      // a function.
+      read: { scrolledBack: 240, going: 'going', played: ['animationstart', 'animationend'], rows: [2, 2, 0], views: 2 },
+    },
+  },
   // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
   // the templates into a project named `tasks`.
   tasks: {
@@ -435,6 +456,9 @@ app.whenReady().then(() => {
     setDevice: (state) => {
       host.send({ device: { ...settings.startData.device, ...state } });
     },
+    goBack: () => {
+      host.send({ back: true });
+    },
     // The second start reads the file again, as a real restart would.
     reopen: () => {
       const results = host.nextResults();
@@ -536,9 +560,10 @@ function compareStart(stage, expected, { results, titles, shownTitle, file }) {
  * - `resize`: gives the showing window a new width, and waits for Lynx to lay the page out again.
  * - `setSafeArea`: tells the showing window's page what a phone draws over at each edge.
  * - `setDevice`: tells the page how the phone's network, look and place in front now are.
+ * - `goBack`: presses the phone's back button.
  * - `reopen`: opens the second window, and gives its `reopened` results.
  */
-async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, setSafeArea, setDevice, reopen }) {
+async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, setSafeArea, setDevice, goBack, reopen }) {
   const timeout = setTimeout(() => {
     fail(`Timed out waiting for the ${appName} results.`);
   }, 30_000);
@@ -563,6 +588,9 @@ async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, s
     }
   }
 
+  if (expected.goBack === true) {
+    goBack();
+  }
   if (expected.read !== undefined) {
     const read = await ask('read');
     if (!isDeepStrictEqual(read, expected.read)) {

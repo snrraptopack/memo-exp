@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.widget.FrameLayout;
@@ -143,7 +144,7 @@ public final class MainActivity extends Activity implements PageHost {
     /**
      * The page's start data (`lynx/page.ts`, `StartData`): its saved values, as `{ key: text }`,
      * who makes its requests, which of the phone's features it has, how things are with the phone,
-     * and what the bars cover.
+     * whether its pages move into one another, and what the bars cover.
      */
     private String startData() {
         try {
@@ -152,12 +153,18 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("network", "host")
                     .put("apis", new JSONArray(calls.names()))
                     .put("device", device.state())
+                    .put("pageMotion", movesPages())
                     .put("safeArea", inPagePixels(safeArea))
                     .toString();
         } catch (JSONException error) {
             // `put` refuses only a null name.
             throw new IllegalStateException(error);
         }
+    }
+
+    /** Whether pages move as they change: not for a person who turned their phone's animations off. */
+    private boolean movesPages() {
+        return Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1) > 0;
     }
 
     // ---- The phone and the page ------------------------------------------------------------

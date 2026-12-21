@@ -10,8 +10,9 @@
  *
  * It also joins the router to the rest of the page:
  *
- * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links). One that leads out of the
- *   app opens outside it (`open-link.ts`).
+ * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links). One that leads to the page
+ *   before this one goes back to it, and one that leads out of the app opens outside it
+ *   (`open-link.ts`).
  * - The page's `location` follows the page shown, and going somewhere with `location` navigates
  *   (`web-platform/location.ts`).
  * - The system's back button, on a phone, goes back a page while there is one (`back`, which the
@@ -24,8 +25,10 @@ import {
   setActiveRouteRuntime,
   type RouteRuntime,
 } from '@auwla/router';
+import type { ApplicationRuntime } from '@auwla/runtime/client';
 import { setLinkFollower } from './native-tree';
 import { openLink } from './open-link';
+import { startPageMotion } from './page-motion';
 import { setLocationHandlers, setLocationPath } from './web-platform';
 
 /** The router of a page: its runtime, and how to stop it when the page goes. */
@@ -34,10 +37,21 @@ export interface NativeRouter {
   /** Go to `href`, a path on the app's origin with any query and hash: `/notes/7?tab=1#end`. */
   go(href: string, options?: { readonly replace?: boolean }): void;
   /**
+   * Follow a link to `href`. One to the page this one was opened from, such as a "‹" at its top, goes
+   * back to it, as in a phone's apps: going there anew would leave this page behind it, and the
+   * phone's back button would return here.
+   */
+  follow(href: string): void;
+  /**
    * Go back a page, as the system's back button does. False when the page shown is the first, so
    * the host leaves the app instead.
    */
   back(): boolean;
+  /**
+   * Go from page to page in the app of this runtime: with motion between them as in a phone's apps
+   * when `moves`, and otherwise at once (`page-motion.ts`).
+   */
+  startMotion(app: ApplicationRuntime, options: { readonly moves: boolean }): void;
   dispose(): void;
 }
 
@@ -47,12 +61,12 @@ export interface NativeRouter {
  * `location` agree.
  */
 export function startRouter(options: { readonly startPath: string; readonly origin: string | undefined }): NativeRouter {
-  const runtime = createRouteRuntime({
-    routeHistory: createMemoryRouteHistory({
-      initialEntries: [options.startPath],
-      ...(options.origin === undefined ? {} : { origin: options.origin }),
-    }),
+  const routeHistory = createMemoryRouteHistory({
+    initialEntries: [options.startPath],
+    ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
+  const runtime = createRouteRuntime({ routeHistory });
+  let stopMotion: (() => void) | undefined;
   setActiveRouteRuntime(runtime);
 
   function go(href: string, settings: { readonly replace?: boolean } = {}): void {
@@ -80,9 +94,15 @@ export function startRouter(options: { readonly startPath: string; readonly orig
     setLocationPath(shown.pathname + shown.search + shown.hash);
   });
 
-  setLinkFollower((href) => {
+  function follow(href: string): void {
+    const before = routeHistory.peek(-1);
+    if (before !== undefined && new URL(href, runtime.snapshot().href).href === before.href) {
+      back();
+      return;
+    }
     go(href);
-  });
+  }
+  setLinkFollower(follow);
   setLocationHandlers({
     navigate(url, settings) {
       go(url.pathname + url.search + url.hash, settings);
@@ -96,13 +116,18 @@ export function startRouter(options: { readonly startPath: string; readonly orig
   return {
     runtime,
     go,
+    follow,
     back() {
       // The router's own back: through `$routed` preparations and navigation blockers, as a
       // browser's back button goes. It gives nothing when there is no page to go back to. A
       // blocked step back still counts: the app stays where it is, on purpose.
       return back() !== null;
     },
+    startMotion(app, motion) {
+      stopMotion = startPageMotion(app, routeHistory, motion);
+    },
     dispose() {
+      stopMotion?.();
       stopFollowing();
       setLinkFollower(null);
       setLocationHandlers(null);

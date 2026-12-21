@@ -87,6 +87,7 @@ running it to putting it on the internet and on a phone.
 - [Settings](./settings.md): the app's name, icon and server, and code for native only.
 - [Phone features](./native-apis.md): copy, share, vibrate, and links out of the app.
 - [The device](./device.md): signing in, being offline, dark mode, and the app going to the background.
+- [Motion](./motion.md): from page to page, animations, and things that leave.
 - [Screen edges](./screen-edges.md): the status bar, the navigation bar and the keyboard.
 
 ## What does not work yet

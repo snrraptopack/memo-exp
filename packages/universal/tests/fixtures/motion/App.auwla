@@ -1,0 +1,101 @@
+// What moves in a native app: from page to page, beside a bar that stays; an element its code
+// animates; and rows that leave with a class or a function.
+import { navigate } from '@auwla/router';
+
+<style global>
+  @keyframes fade {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+</style>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .bar {
+    height: 50px;
+  }
+
+  .page {
+    flex: 1;
+  }
+
+  .row {
+    height: 20px;
+  }
+
+  .list {
+    height: 200px;
+  }
+
+  .item {
+    height: 100px;
+  }
+
+  .closing {
+    animation: fade 120ms linear forwards;
+  }
+</style>
+
+function fadeOut(element: Element) {
+  return element.animate({ opacity: [1, 0] }, 120).finished;
+}
+
+function First() {
+  let rows = ['by class', 'by function', 'stays'];
+  let animated = 'no';
+
+  async function grow(event: Event) {
+    const motion = (event.currentTarget as Element).animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }], { duration: 100 });
+    animated = 'going';
+    await motion.finished;
+    animated = 'done';
+  }
+
+  return (
+    <View class="page first">
+      <Text class="title">"First"</Text>
+      <View class="grow" onClick=grow>
+        <Text class="animated">animated</Text>
+      </View>
+      <View class="empty-rows" onClick={() => { rows = ['stays']; }}>
+        <Text>"Empty"</Text>
+      </View>
+      <ScrollView class="list">
+        for (const item of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          <View key=item class="item" />
+        }
+      </ScrollView>
+      if (rows.includes('by class')) {
+        <View class="row" leave="closing"><Text>"by class"</Text></View>
+      }
+      if (rows.includes('by function')) {
+        <View class="row" leave=fadeOut><Text>"by function"</Text></View>
+      }
+    </View>
+  );
+}
+
+function Second() {
+  return (
+    <View class="page second">
+      <Text class="title">"Second"</Text>
+    </View>
+  );
+}
+
+export function App() {
+  return (
+    <View class="app">
+      <View class="bar" onClick={() => void navigate('/second')}>
+        <Text>"Bar"</Text>
+      </View>
+      <First route="/" />
+      <Second route="/second" />
+    </View>
+  );
+}

@@ -43,6 +43,7 @@ import {
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames } from './animate';
 import { flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
@@ -110,6 +111,42 @@ interface EventBinding {
   readonly options: { readonly bind_type?: number };
 }
 
+/**
+ * Told of the views that enter and leave the page, while someone watches (`page-motion.ts`): only
+ * the topmost of what enters or leaves at once.
+ */
+export interface TreeWatcher {
+  /** `node` is now in `parent`. */
+  entered(parent: NativeNode, node: NativeNode): void;
+  /**
+   * `node` is about to leave `parent`. True keeps what it shows on the screen as it is
+   * (`NativeNode.freeze`), for the watcher to take away.
+   */
+  leaves(parent: NativeNode, node: NativeNode): boolean;
+}
+
+let watcher: TreeWatcher | null = null;
+
+/** Set who watches the tree, or clear it with null. */
+export function watchTree(next: TreeWatcher | null): void {
+  watcher = next;
+}
+
+/**
+ * A view that has left the app's tree and is still on the screen, as it was. Nothing the app does
+ * with its node changes it any more.
+ */
+export interface FrozenView {
+  readonly node: NativeNode;
+  readonly parent: NativeNode;
+  readonly element: ElementRef;
+  /** Take it off the screen. It is gone after the next flush. */
+  release(): void;
+}
+
+/** The frozen views still on the screen, by their node. */
+const frozenViews = new Map<NativeNode, FrozenView>();
+
 export class NativeNode {
   readonly childNodes: NativeNode[] = [];
   readonly ownerDocument = nativeDocument;
@@ -134,6 +171,8 @@ export class NativeNode {
   /** The inline styles, made the first time the runtime asks for them. */
   private inlineStyle: NativeStyle | undefined;
   private text: string;
+  /** The styles laid over the element's own (`overlayStyle`). */
+  private styleOverlay = '';
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
   /** A scroll view's position, from its last `scroll` event. */
@@ -170,11 +209,13 @@ export class NativeNode {
 
     // A link listens for presses itself, to follow its `href` when nothing else stops it.
     if (tag === 'a') {
-      node.events.get('click') ?? node.bind('click');
+      node.bind('click');
     }
 
-    // A scroll view keeps its own height too: how much of its content shows at once.
+    // A scroll view keeps its position, whether or not the app listens for it, and its own height:
+    // how much of its content shows at once.
     if (tag === 'scrollview') {
+      node.bind('scroll');
       __AddEventListener(element, 'layoutchange', (event) => {
         const { height } = (event.detail ?? {}) as { readonly height?: unknown };
         if (typeof height === 'number') {
@@ -336,6 +377,7 @@ export class NativeNode {
 
     node.parentNode?.detach(node);
     if (node.element !== undefined) {
+      frozenViews.get(node)?.release();
       removeNow(node.element);
     }
     node.restoreNativeChildren();
@@ -351,6 +393,9 @@ export class NativeNode {
         __AppendElement(this.element!, node.element);
       } else {
         __InsertElementBefore(this.element!, node.element, next.element);
+      }
+      if (watcher !== null && this.isConnected) {
+        watcher.entered(this, node);
       }
     }
 
@@ -368,10 +413,66 @@ export class NativeNode {
     }
 
     if (!isDestroyed()) {
+      // A frozen view cannot outlive the view it is in.
+      for (const frozen of frozenViews.values()) {
+        if (ancestorsOf(frozen.parent).includes(node)) {
+          frozen.release();
+        }
+      }
+      if (node.element !== undefined && this.holdsNativeChildren && this.isConnected && watcher?.leaves(this, node) === true) {
+        node.freeze(this);
+        return node;
+      }
       node.releaseNativeChildren();
     }
     this.detach(node);
     return node;
+  }
+
+  /**
+   * Take this node out of the tree and leave its Lynx element, with all it holds, in `parent`'s.
+   * Every node in it counts as emptied, as after `releaseNativeChildren`, so the app's cleanups
+   * change nothing on the screen.
+   */
+  private freeze(parent: NativeNode): void {
+    const held: { readonly parent: ElementRef; readonly element: ElementRef }[] = [];
+    const letGo = (node: NativeNode) => {
+      if (!node.holdsNativeChildren) {
+        return;
+      }
+      for (const child of node.childNodes) {
+        letGo(child);
+        if (child.element !== undefined) {
+          held.push({ parent: node.element!, element: child.element });
+        }
+      }
+      node.nativeChildrenReleased = true;
+    };
+    letGo(this);
+
+    const element = this.element!;
+    parent.childNodes.splice(parent.childNodes.indexOf(this), 1);
+    this.parentNode = null;
+    frozenViews.set(this, {
+      node: this,
+      parent,
+      element,
+      release: () => {
+        if (!frozenViews.delete(this) || isDestroyed()) {
+          return;
+        }
+        // Innermost first, as any view leaves.
+        for (const view of held) {
+          __RemoveElement(view.parent, view.element);
+        }
+        removeOnceEmptied(parent.element!, element);
+      },
+    });
+  }
+
+  /** This node's frozen view, while it is on the screen. */
+  get frozen(): FrozenView | undefined {
+    return frozenViews.get(this);
   }
 
   remove(): void {
@@ -505,6 +606,21 @@ export class NativeNode {
    * The element's inline styles, as the runtime writes a `style={…}` value: its `cssText`, or one
    * property at a time.
    */
+  /**
+   * Styles laid over the element's own for a while, such as its place while the page moves
+   * (`page-motion.ts`). Null takes them away again.
+   */
+  overlayStyle(text: string | null): void {
+    this.styleOverlay = text ?? '';
+    this.showStyle();
+  }
+
+  /** Give Lynx the element's inline styles: its own, then any laid over them. */
+  private showStyle(): void {
+    const own = withSafeAreaVariables(this.getAttribute('style') ?? '');
+    __SetInlineStyles(this.element!, `${own} ${this.styleOverlay}`.trim());
+  }
+
   get style(): NativeStyle {
     // It starts from the `style` a template may have set, and keeps the attribute up to date, so
     // the attribute and the style object always agree.
@@ -531,6 +647,46 @@ export class NativeNode {
     }
   }
 
+  /**
+   * Whether the element takes no input, nor anything in it, as on the web. `leave` sets it on an
+   * element that is on its way out.
+   */
+  inert = false;
+
+  /** The classes one by one, as on the web: `leave` adds its own. */
+  get classList(): { add(...names: string[]): void; remove(...names: string[]): void; contains(name: string): boolean } {
+    const names = () => this.className.split(/\s+/).filter((name) => name !== '');
+    return {
+      add: (...added) => {
+        this.className = [...new Set([...names(), ...added])].join(' ');
+      },
+      remove: (...removed) => {
+        this.className = names().filter((name) => !removed.includes(name)).join(' ');
+      },
+      contains: (name) => names().includes(name),
+    };
+  }
+
+  /** Animate the element, as on the web (`animate.ts`). */
+  animate(frames: Frames, options?: number | AnimateOptions): ElementAnimation {
+    if (this.element === undefined) {
+      throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
+    }
+    return new ElementAnimation(this.element, frames, options);
+  }
+
+  /**
+   * What `leave="closing"` waits for: the animations and transitions that begin on this element from
+   * now on. Lynx cannot list them, so this gives one that has finished once none has begun soon, or
+   * once those that did have ended.
+   */
+  getAnimations(): { readonly finished: Promise<void> }[] {
+    if (this.element === undefined) {
+      return [];
+    }
+    return [{ finished: comingAnimations(this.element) }];
+  }
+
   private applyAttribute(name: string): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
@@ -540,7 +696,7 @@ export class NativeNode {
       this.applyClasses();
     }
     if (name === 'style') {
-      __SetInlineStyles(this.element, withSafeAreaVariables(this.getAttribute('style') ?? ''));
+      this.showStyle();
       return;
     }
     if (name !== 'class') {
@@ -610,7 +766,9 @@ export class NativeNode {
     }
 
     binding.listeners.delete(listener);
-    if (binding.listeners.size === 0) {
+    // A link's and a scroll view's own stays for the element itself.
+    const elementsOwn = (this.localName === 'a' && event === 'click') || (this.localName === 'scrollview' && event === 'scroll');
+    if (binding.listeners.size === 0 && !elementsOwn) {
       __RemoveEventListener(this.element!, binding.nativeName, binding.native, binding.options);
       this.events.delete(event);
     }
@@ -717,12 +875,15 @@ export class NativeNode {
     const listeners = new Set<Listener>();
     const native = (lynxEvent: ElementEvent) => {
       // Input can still be queued for a view that has left the page.
-      if (!this.isConnected || source.isEcho?.(this.element!, lynxEvent) === true) {
+      if (!this.isConnected || ancestorsOf(this).some((node) => node.inert) || source.isEcho?.(this.element!, lynxEvent) === true) {
         return;
       }
 
       if (event === 'scroll') {
         this.scrollPosition = scrollPositionOf(lynxEvent, this.scrollPosition);
+        if (listeners.size === 0) {
+          return;
+        }
       }
 
       runWithApplicationRuntime(this.runtime!, () => {

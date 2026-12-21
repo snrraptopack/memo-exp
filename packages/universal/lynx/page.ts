@@ -176,6 +176,11 @@ interface StartData {
   readonly apis?: readonly string[];
   /** How things are with the device: its network, its languages and more (`web-platform/device.ts`). */
   readonly device?: Partial<DeviceState>;
+  /**
+   * Whether pages move into one another, as they do in a phone's apps (`page-motion.ts`). A person
+   * can turn such motion off for their whole phone, and the host then leaves it out.
+   */
+  readonly pageMotion?: boolean;
 }
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
@@ -246,6 +251,8 @@ export function renderPage(app: NativeApp): void {
           sendMessage(WINDOW_MENU, { menus });
         }
       },
+    }, (runtime) => {
+      router?.startMotion(runtime, { moves: data.pageMotion === true });
     });
 
     const stopRequests = onUpdateData<HostRequest>((request) => {

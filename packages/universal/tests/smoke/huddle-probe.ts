@@ -97,6 +97,11 @@ export const huddleChecks: Readonly<Record<string, Check>> = {
     return channelWith(root, 4);
   },
 
+  /** The channel list as it shows once the system's back button has been pressed. */
+  async list(root) {
+    return waitFor('the channel list', () => channelList(root));
+  },
+
   /** Tap the back link: the list shows again, with the newest message as the channel's preview. */
   async back(root) {
     oneWithClass(root, 'back').dispatchNative('click', {});

@@ -61,6 +61,27 @@ it('does not go back past a page that replaced the one before it', async () => {
   expect(router.back()).toBe(false);
 });
 
+it('follows a link to the page before this one by going back to it', async () => {
+  router = startRouter({ startPath: '/', origin: 'https://banter.dev' });
+  router.follow('/r/one');
+  await settle();
+
+  router.follow('/');
+  await settle();
+  expect(shown()).toBe('/');
+  // Nothing is left behind it: the phone's back button leaves the app.
+  expect(router.back()).toBe(false);
+
+  // Any other link opens its page after this one.
+  router.follow('/r/two');
+  await settle();
+  router.follow('/r/one');
+  await settle();
+  expect(router.back()).toBe(true);
+  await settle();
+  expect(shown()).toBe('/r/two');
+});
+
 it('opens a link that leads out of the app outside it, and stays where it is', async () => {
   const opened: string[] = [];
   setLinkOpener((url) => opened.push(url));
