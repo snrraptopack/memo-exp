@@ -48,7 +48,7 @@ export function Channels() {
       </View>
 
       <View class="identity">
-        <View class="badge" style={`background-color: ${badgeColor(name)};`}>
+        <View class="badge" style="background-color: {badgeColor(name)}">
           <Text class="badge-letters">initials(name)</Text>
         </View>
         <View class="identity-body">

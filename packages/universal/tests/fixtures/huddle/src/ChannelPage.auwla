@@ -7,7 +7,7 @@ import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
 function MessageRow({ author, text, sentAt, mine }: { author: string; text: string; sentAt: number; mine: boolean }) {
   return (
     <View class={mine ? "message mine" : "message"}>
-      <View class="avatar" style={`background-color: ${badgeColor(author)};`}>
+      <View class="avatar" style="background-color: {badgeColor(author)}">
         <Text class="avatar-letters">initials(author)</Text>
       </View>
       <View class="bubble">
@@ -97,7 +97,7 @@ export function ChannelPage() {
         <TextInput
           class="input"
           value=draft
-          placeholder={`Message #${id}`}
+          placeholder="Message #{id}"
           onChangeText={(text) => {
             draft = text;
           }}

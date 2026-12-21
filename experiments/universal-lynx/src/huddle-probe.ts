@@ -111,8 +111,13 @@ export const huddleChecks: Readonly<Record<string, Check>> = {
     input.dispatchNative('changetext', { detail: { value: 'Hello from the desktop' } });
     input.dispatchNative('submit');
 
-    const page = await channelWith(root, before + 1);
-    // What the field shows now: the page cleared it once the message was sent.
+    // The message can show before the send finishes: the server's live update reaches the page
+    // over its socket before the reply to `sendMessage` does, and the page empties the field only
+    // on that reply. So this waits for both.
+    const page = await waitFor('the sent message, and the field emptied', () => {
+      const shown = channelPage(root);
+      return shown !== undefined && shown.messages.length === before + 1 && inputText(input.element!) === '' ? shown : undefined;
+    });
     return { ...page, draft: inputText(input.element!) };
   },
 

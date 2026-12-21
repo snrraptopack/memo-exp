@@ -302,7 +302,7 @@ export function App() {
         <Text class="heading">"Places to see"</Text>
         <Text class="summary">summary</Text>
         <View class="track">
-          <View class="progress" style={`width: ${percent}%;`} />
+          <View class="progress" style="width: {percent}%" />
         </View>
       </View>
 
