@@ -9,8 +9,8 @@
  *   every path and request; `DOMException` (`dom-exception.ts`); `atob` and `btoa`
  *   (`base64-text.ts`).
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`; `TextEncoder` and
- *   `TextDecoder`; `structuredClone`; `queueMicrotask`; and a `navigator`, for what the host can do
- *   (`apis/`).
+ *   `TextDecoder`; `structuredClone`; and `queueMicrotask`.
+ * - `navigator`, `matchMedia`, and the window's `online` and `offline` events (`device.ts`).
  *
  * Lynx has timers, but stricter than the web's; the web's stand in for them (`timers.ts`).
  *
@@ -24,6 +24,7 @@
 import { AbortController, AbortSignal } from './abort';
 import { atob, btoa } from './base64-text';
 import { defineMissing } from './define';
+import { installDevice } from './device';
 import { DOMException } from './dom-exception';
 import { Event, EventTarget } from './events';
 import { installLanguage } from './language';
@@ -43,8 +44,6 @@ const GLOBALS: Readonly<Record<string, unknown>> = {
   DOMException,
   Event,
   EventTarget,
-  // What the host can do is added to it as the page starts (`page.ts`).
-  navigator: { userAgent: 'Auwla' },
   structuredClone,
   TextDecoder,
   TextEncoder,
@@ -55,6 +54,7 @@ const GLOBALS: Readonly<Record<string, unknown>> = {
 for (const [name, value] of Object.entries(GLOBALS)) {
   defineMissing(name, value);
 }
+installDevice();
 
 // In place of Lynx's own, which this wraps.
 Object.assign(globalThis, webTimers(globalThis as unknown as LynxTimers));

@@ -24,13 +24,23 @@ export function retryField(line: string): number | undefined {
 }
 
 /**
+ * What says whether the page is in front: the browser's document or, in a native app, which has no
+ * document, the stand-in its host keeps (`universal/lynx/web-platform/device.ts`).
+ */
+function shownPage(): Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> | undefined {
+  return typeof document === 'undefined'
+    ? (globalThis as { __auwlaDocument?: Document }).__auwlaDocument
+    : document;
+}
+
+/**
  * Waits, but stops waiting when the browser is back online or the tab is shown again: a laptop that
  * wakes reconnects at once, not after its last 30 s wait. Rejects when `signal` aborts.
  */
 export function waitToReconnect(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const target = globalThis as Partial<Pick<Window, 'addEventListener' | 'removeEventListener'>>;
-    const page = typeof document === 'undefined' ? undefined : document;
+    const page = shownPage();
     const finish = (): void => {
       clearTimeout(timer);
       target.removeEventListener?.('online', finish);
@@ -67,7 +77,7 @@ export class LiveConnectionSilent extends Error {}
 export function watchHeartbeatSilence(heartbeat: number, controller: AbortController): { heard(): void; stop(): void } {
   if (!Number.isSafeInteger(heartbeat) || heartbeat < 1) return { heard() {}, stop() {} };
   const limit = heartbeat * 3;
-  const page = typeof document === 'undefined' ? undefined : document;
+  const page = shownPage();
   let last = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const silent = (): void => {

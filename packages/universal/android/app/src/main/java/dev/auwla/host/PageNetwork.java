@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.CookieJar;
 import okhttp3.Dispatcher;
 import okhttp3.Headers;
 import okhttp3.MediaType;
@@ -72,11 +73,15 @@ final class PageNetwork {
 
     private final Events events;
 
+    /** The app's cookies, which go with its requests. */
+    private final Cookies cookies;
+
     /** The requests still running, by number. */
     private final Map<Integer, Call> running = new ConcurrentHashMap<>();
 
-    PageNetwork(Events events) {
+    PageNetwork(Events events, Cookies cookies) {
         this.events = events;
+        this.cookies = cookies;
     }
 
     /**
@@ -92,7 +97,7 @@ final class PageNetwork {
 
     // ---- What the page asks for ----------------------------------------------------------------
 
-    /** Make a request: `{ id, url, method, headers, body, redirect }`. */
+    /** Make a request: `{ id, url, method, headers, body, redirect, cookies }`. */
     void send(ReadableMap message) {
         int id = message.getInt("id");
         String redirect = message.getString("redirect");
@@ -106,7 +111,9 @@ final class PageNetwork {
         }
 
         OkHttpClient client = redirect == null || redirect.equals("follow") ? CLIENT : NOT_FOLLOWING;
-        Call call = client.newCall(request);
+        CookieJar jar = cookiesFor(message.getString("cookies"), request);
+        // A client made from another shares its connections, so one for each request costs little.
+        Call call = client.newBuilder().cookieJar(jar).build().newCall(request);
         running.put(id, call);
         call.enqueue(new Callback() {
             @Override
@@ -129,6 +136,14 @@ final class PageNetwork {
                 running.remove(id, call);
             }
         });
+    }
+
+    /** The cookies a request may use, by its `cookies` (`lynx/network/messages.ts`). */
+    private CookieJar cookiesFor(String which, Request request) {
+        if ("include".equals(which)) {
+            return cookies;
+        }
+        return "same-origin".equals(which) ? cookies.onlyFor(request.url()) : CookieJar.NO_COOKIES;
     }
 
     /** Stop request `id`, which the page no longer wants. Nothing more is sent for it. */

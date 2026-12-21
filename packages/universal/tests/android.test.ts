@@ -89,6 +89,21 @@ it("puts the app's own name, id, colors and icon in the project", () => {
   expect(readFileSync(join(resources, 'mipmap-anydpi-v26/ic_launcher.xml'), 'utf8')).toContain('@drawable/app_icon');
 });
 
+it('gives the phone another background for the dark look, when the app has one', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const dark = 'app/src/main/res/values-night/colors.xml';
+  const write = (background: NativeConfig['background']) => writeProject({
+    root, settings: settingsOf({ background }, root), bundle: join(root, 'app.bundle'), sdk: '/sdk',
+  });
+
+  const project = write({ light: '#FFFFFF', dark: '#0D1512' });
+  expect(readFileSync(join(project, 'auwla.properties'), 'utf8')).toContain('background=#ffffff');
+  expect(readFileSync(join(project, dark), 'utf8')).toContain('<color name="auwla_background">#0d1512</color>');
+  write('#ffffff');
+  expect(existsSync(join(project, dark))).toBe(false);
+});
+
 it('puts in only the native APIs the app uses, with their permissions', () => {
   const root = projectFolder();
   writeFileSync(join(root, 'app.bundle'), '');

@@ -42,6 +42,7 @@ it('gives an app without the file its defaults', async () => {
     icon: undefined,
     server: undefined,
     background: '#ffffff',
+    darkBackground: '#ffffff',
     edgeToEdge: false,
     leaveOut: [],
   });
@@ -66,6 +67,7 @@ it('reads the settings from the file', async () => {
     // Without the slash at its end, which would double the one a request's path starts with.
     server: 'https://api.notes.com',
     background: '#18181b',
+    darkBackground: '#18181b',
     edgeToEdge: true,
     leaveOut: [],
   });
@@ -94,6 +96,7 @@ it.each([
   [{ version: '1.0.1000' }, '`version` must be three numbers'],
   [{ server: 'api.notes.com' }, "`server` must be your server's address"],
   [{ background: 'white' }, '`background` must be a color'],
+  [{ background: { light: '#ffffff' } }, '`background` must be a color'],
   [{ edgeToEdge: 'yes' }, '`edgeToEdge` must be true or false'],
   [{ leaveOut: ['camera'] }, '`leaveOut` names "camera", which is no native API'],
   [{ icon: './none.png' }, 'there is no icon at ./none.png'],

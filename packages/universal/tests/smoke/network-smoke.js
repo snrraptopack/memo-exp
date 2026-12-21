@@ -9,9 +9,13 @@
  * The requests travel as in any app: main thread → background thread → this host's Node `fetch`
  * (`hosts/host-network.js`) → the test server, and back in parts.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
+import { openCookies } from '../../hosts/cookies.js';
 import { serveNetwork } from '../../hosts/host-network.js';
 
 /** Whether the server saw the endless response's request end, as an abort should make it. */
@@ -75,6 +79,15 @@ const ROUTES = {
   'GET /redirect': (request, response) => {
     response.writeHead(302, { location: '/text' });
     response.end();
+  },
+  // Signing in, as many servers do it: the cookie comes on the redirect to the next page.
+  'POST /sign-in': (request, response) => {
+    response.writeHead(302, { location: '/me', 'set-cookie': 'user=ama; Path=/; Max-Age=3600; Secure' });
+    response.end();
+  },
+  'GET /me': (request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end(request.headers.cookie ?? 'nobody');
   },
   'POST /form': async (request, response) => {
     // Node's own Request reads the multipart body, as a server framework would.
@@ -166,6 +179,13 @@ function expectedReport(origin) {
       followed: [200, true, '/text', 'hello ✓'],
       manual: [302, '/text'],
     },
+    signIn: {
+      // The two earlier cookies are the `headers` step's.
+      signedIn: [200, true, '/me', 'session=abc; theme=dark, light; user=ama'],
+      later: 'session=abc; theme=dark, light; user=ama',
+      without: 'nobody',
+      otherServer: 'nobody',
+    },
     formData: [
       ['title', 'Trip notes'],
       ['lines', 'one\r\ntwo'],
@@ -196,7 +216,8 @@ app.whenReady().then(async () => {
   window.once('--lynx-error', (...details) => {
     fail('Lynx failed to load the network check.', ...details);
   });
-  serveNetwork(window);
+  const folder = mkdtempSync(join(tmpdir(), 'auwla-network-'));
+  serveNetwork(window, openCookies(join(folder, 'cookies.json')));
 
   const report = new Promise((resolve) => {
     lynxBridge.once('network-probe', resolve);
@@ -224,6 +245,7 @@ app.whenReady().then(async () => {
 
   console.log(`Network check passed: ${Object.keys(expected).length} steps.`);
   server.close();
+  rmSync(folder, { recursive: true, force: true });
   app.quit();
 });
 

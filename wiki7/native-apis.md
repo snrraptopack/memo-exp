@@ -29,6 +29,11 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Share, on a phone | `navigator.share({ title, text, url })` |
 | Vibration, on a phone | `navigator.vibrate(10)` |
 | Links out of the app | `<a href="https://…">`, `tel:`, `mailto:`, `location.assign()` |
+| Sign-in cookies | nothing: `Set-Cookie` works |
+| Online or not | `navigator.onLine`, `online`, `offline` |
+| The app in front or behind | `document.visibilityState`, `visibilitychange` |
+| Dark mode, on a phone | `@media (prefers-color-scheme: dark)`, `matchMedia` |
+| Language | `navigator.language`, `navigator.languages` |
 
 ## How it works
 
@@ -54,16 +59,34 @@ one that a library mentions and the app does not want.
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.
 
+## The device's state and cookies
+
+These need no call to the host, so every app has them.
+
+- **The state** is `{ online, visible, dark, languages }`. The host puts it in the page's start data, and
+  sends all of it again when any part changes. [device.ts](../packages/universal/lynx/web-platform/device.ts)
+  makes the web's names of it, and sends the web's events for what changed. On Android it comes from
+  [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java), on the
+  desktop from [device.js](../packages/universal/hosts/device.js).
+- **`window` and `document` stay undefined**, since libraries and Auwla itself look for them to tell that
+  there is a DOM. The build rewrites only the members named in `withPageMembers`
+  ([native-build.ts](../packages/universal/src/native-build.ts)). `@auwla/data`'s live connections find
+  the page's stand-in as `__auwlaDocument`, so they reconnect as the app comes back.
+- **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
+  engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
+  always light, and its `matchMedia` says so too.
+- **Cookies** are the host's: [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java)
+  for OkHttp, and [cookies.js](../packages/universal/hosts/cookies.js), which also follows redirects one
+  at a time, as Node's `fetch` hides the cookies set on them. Each request says which it may use
+  (`cookies` in its message, from `credentials`). Only cookies with a lifetime are written to a file, on
+  Android one that the phone's backups leave out.
+
 ## First: what almost every app needs
 
 | What | What the app writes | On Android | On the desktop |
 | --- | --- | --- | --- |
 | Links that open the app | the router: `https://yourapp.com/r/…` opens `/r/…` | app links | a protocol of its own |
-| Online or not | `navigator.onLine`, `online`, `offline` | `ConnectivityManager` | Node |
-| The app in front or behind | `document.visibilityState`, `visibilitychange` | the activity's life cycle | the window's focus |
-| Dark mode | `@media (prefers-color-scheme: dark)`, `matchMedia` | the system's setting | the system's setting |
-| Language | `navigator.language`, `Intl` | the system's locale | the system's locale |
-| Sign-in cookies | nothing: `Set-Cookie` works | a cookie jar | a cookie jar |
+| Dates and numbers in the person's language | `Intl` | the system's | the system's |
 
 ## Next: what makes an app feel native
 
@@ -104,8 +127,7 @@ them.
 
 ## Order
 
-1. Cookies, online and offline, visibility, dark mode, language.
-2. Links that open the app.
-3. Photos and files, with permissions.
-4. Local notifications, then push.
-5. Plugins for other people to write.
+1. Links that open the app.
+2. Photos and files, with permissions.
+3. Local notifications, then push.
+4. Plugins for other people to write.

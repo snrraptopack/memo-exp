@@ -37,6 +37,8 @@ export interface NativeSettings {
   /** The deployed server, without a slash at its end. */
   readonly server: string | undefined;
   readonly background: string;
+  /** The background while the phone is set to dark: the same one unless the app gives another. */
+  readonly darkBackground: string;
   readonly edgeToEdge: boolean;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
@@ -89,8 +91,9 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   if (id !== undefined && !/^[a-zA-Z]\w*(?:\.[a-zA-Z]\w*)+$/.test(id)) {
     refuse('`id` must be like "com.yourcompany.myapp": two or more parts, each a letter followed by letters, digits or _.');
   }
-  if (!/^#[0-9a-fA-F]{6}$/.test(background)) {
-    refuse('`background` must be a color as "#rrggbb", such as "#18181b".');
+  const { light, dark } = typeof background === 'string' ? { light: background, dark: background } : background;
+  if (![light, dark].every((color) => /^#[0-9a-fA-F]{6}$/.test(color))) {
+    refuse('`background` must be a color as "#rrggbb", such as "#18181b", or two: { light: "#ffffff", dark: "#18181b" }.');
   }
   if (typeof edgeToEdge !== 'boolean') {
     refuse('`edgeToEdge` must be true or false.');
@@ -121,7 +124,8 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     versionCode,
     icon: config.icon === undefined ? undefined : iconFile(root, config.icon, refuse),
     server: config.server === undefined ? undefined : serverAddress(config.server, refuse),
-    background: background.toLowerCase(),
+    background: light.toLowerCase(),
+    darkBackground: dark.toLowerCase(),
     edgeToEdge,
     leaveOut,
   };

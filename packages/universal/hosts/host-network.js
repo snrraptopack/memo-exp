@@ -24,9 +24,18 @@ const SOCKET_SEND = 'socket-send';
 const SOCKET_CLOSE = 'socket-close';
 const SOCKET_EVENT = 'socket-event';
 
-/** Make the requests, and open the sockets, the page in `window` asks for, until the window closes. */
-export function serveNetwork(window) {
-  serveSockets(window);
+/** The most redirects a request follows, as in a browser. */
+const MOST_REDIRECTS = 20;
+
+/** The answers that send a request elsewhere. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Make the requests, and open the sockets, the page in `window` asks for, until the window closes.
+ * `cookies` is the app's jar (`cookies.js`).
+ */
+export function serveNetwork(window, cookies) {
+  serveSockets(window, cookies);
 
   // The requests still in progress, by their number, with the controller that stops each.
   const inProgress = new Map();
@@ -45,7 +54,7 @@ export function serveNetwork(window) {
       const controller = new AbortController();
       inProgress.set(message.id, controller);
 
-      makeRequest(message, controller.signal, reply)
+      makeRequest(message, cookies, controller.signal, reply)
         .catch((error) => {
           // A request called off sends nothing more: the page has stopped waiting for it.
           if (!controller.signal.aborted) {
@@ -72,15 +81,8 @@ export function serveNetwork(window) {
 }
 
 /** Make `request`, sending each part of its response to `send` as it arrives. */
-async function makeRequest(request, signal, send) {
-  const response = await fetch(request.url, {
-    method: request.method,
-    headers: request.headers,
-    // The bridge delivers a null as undefined: a request without a body.
-    body: bodyOf(request.body),
-    redirect: request.redirect ?? 'follow',
-    signal,
-  });
+async function makeRequest(request, cookies, signal, send) {
+  const { response, redirected } = await fetchWithCookies(request, cookies, signal);
 
   send({
     id: request.id,
@@ -89,7 +91,7 @@ async function makeRequest(request, signal, send) {
     statusText: response.statusText,
     headers: headerPairs(response.headers),
     url: response.url,
-    redirected: response.redirected,
+    redirected,
   });
 
   if (response.body !== null) {
@@ -99,6 +101,72 @@ async function makeRequest(request, signal, send) {
   }
 
   send({ id: request.id, kind: 'end' });
+}
+
+/**
+ * Node's `fetch`, with the app's cookies. It follows redirects here, one at a time: a server that
+ * signs a person in often sets the cookie on the redirect itself, which Node would follow without
+ * showing it, and the next request needs it.
+ */
+async function fetchWithCookies(request, cookies, signal) {
+  const origin = new URL(request.url).origin;
+  const redirect = request.redirect ?? 'follow';
+  const headers = new Headers(request.headers);
+  let url = request.url;
+  let method = request.method;
+  // The bridge delivers a null as undefined: a request without a body.
+  let body = bodyOf(request.body);
+
+  for (let redirects = 0; ; redirects++) {
+    // A request for its own origin's cookies has none where it is redirected to another.
+    const useCookies = request.cookies === 'include'
+      || (request.cookies === 'same-origin' && new URL(url).origin === origin);
+    const cookie = useCookies ? cookies.headerFor(url) : undefined;
+    if (cookie === undefined) {
+      headers.delete('cookie');
+    } else {
+      headers.set('cookie', cookie);
+    }
+
+    const response = await fetch(url, { method, headers, body, redirect: 'manual', signal });
+    if (useCookies) {
+      cookies.keep(url, response.headers.getSetCookie());
+    }
+
+    const location = REDIRECTS.has(response.status) ? response.headers.get('location') : null;
+    if (location === null || redirect === 'manual') {
+      return { response, redirected: redirects > 0 };
+    }
+
+    // Its body is not wanted, and would hold the connection.
+    await response.body?.cancel();
+    if (redirect === 'error') {
+      throw new Error('the server answered with a redirect, which this request does not allow.');
+    }
+    if (redirects === MOST_REDIRECTS) {
+      throw new Error('too many redirects.');
+    }
+
+    const next = new URL(location, url);
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      throw new Error(`a redirect to ${next.protocol}, which is no web address.`);
+    }
+    // What a browser does: a form that was posted is followed by a page that is read.
+    const reads = (response.status === 303 && method !== 'HEAD')
+      || ((response.status === 301 || response.status === 302) && method === 'POST');
+    if (reads) {
+      method = 'GET';
+      body = undefined;
+      for (const name of ['content-type', 'content-length', 'content-encoding', 'content-language', 'content-location']) {
+        headers.delete(name);
+      }
+    }
+    // Another server must not get what was meant for this one.
+    if (next.origin !== new URL(url).origin) {
+      headers.delete('authorization');
+    }
+    url = next.href;
+  }
 }
 
 /** A request body from its message: text as it is, base64 as the bytes it stands for. */
@@ -140,9 +208,10 @@ function messageOf(error) {
 
 /**
  * Open the sockets the page in `window` asks for with Node's `WebSocket`, pass on what it sends,
- * and send back what happens to each socket, until the window closes.
+ * and send back what happens to each socket, until the window closes. A socket carries the cookies
+ * of the server it goes to, as in a browser, so a live connection is signed in too.
  */
-function serveSockets(window) {
+function serveSockets(window, cookies) {
   // The page's sockets still open or opening, by their number.
   const sockets = new Map();
   let closed = false;
@@ -156,7 +225,7 @@ function serveSockets(window) {
 
   window.on('-lynx-message', (channel, message) => {
     if (channel === SOCKET_OPEN) {
-      openSocket(message, sockets, reply);
+      openSocket(message, cookies, sockets, reply);
     } else if (channel === SOCKET_SEND) {
       const socket = sockets.get(message.id);
       if (socket?.readyState === WebSocket.OPEN) {
@@ -179,11 +248,16 @@ function serveSockets(window) {
 }
 
 /** Open socket `request.id`, telling the page through `reply` what happens to it. */
-function openSocket(request, sockets, reply) {
+function openSocket(request, cookies, sockets, reply) {
   const { id } = request;
   let socket;
   try {
-    socket = new WebSocket(request.url, request.protocols);
+    const cookie = cookies.headerFor(request.url);
+    // Node's own addition to `WebSocket`: headers for the request that opens it.
+    socket = new WebSocket(request.url, {
+      protocols: request.protocols,
+      headers: cookie === undefined ? {} : { cookie },
+    });
   } catch (error) {
     const message = messageOf(error);
     reply({ id, kind: 'error', message });

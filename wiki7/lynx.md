@@ -541,7 +541,8 @@ stream that fills as the chunks come, so a reader sees each chunk as it arrives:
 data and streaming server functions read their responses that way. Bodies travel as text when
 they are UTF-8 and as base64 otherwise. Aborting a request's signal stops the request at the
 host, as does canceling its body. A response's `Set-Cookie` headers arrive one by one
-(`headers.getSetCookie()`).
+(`headers.getSetCookie()`), and the host keeps them for later requests
+([the device's state and cookies](native-apis.md#the-devices-state-and-cookies)).
 
 ### Sockets
 
@@ -702,6 +703,8 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [HostCalls.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostCalls.java) | Answers the page's calls to the phone's own features, of which the app has the ones it uses ([native APIs](native-apis.md)). |
 | [SystemBars.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SystemBars.java) | Keeps the page clear of the phone's bars and keyboard, or tells it their sizes. |
 | [HostBridgeModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostBridgeModule.java) | Takes the page's messages (`NativeModules.AuwlaHost`), as Lynxtron's bridge does on the desktop. |
+| [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java) | Keeps the app's cookies, for its requests and its sockets. |
+| [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java) | Tells the page of the phone's network, its dark look, its languages, and the app going behind and coming back. |
 | [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps `storage`'s values in a file. |
 | [WebSocketModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/WebSocketModule.java) | WebSockets for live data, with the interface of the module in Lynx's devtool library, which would bring the V8 engine with it. |
 | [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers Lynx's `<input>`, the one element an Auwla app uses from Lynx's XElement libraries. |

@@ -43,6 +43,11 @@ export interface NetworkRequest {
   readonly body: EncodedBody | null;
   /** What to do with a redirect: follow it, return it, or fail (`RequestInit.redirect`). */
   readonly redirect: 'follow' | 'manual' | 'error';
+  /**
+   * Which cookies go with the request, and are kept from its response (`RequestInit.credentials`):
+   * every server's, only those of the request's own origin should it be redirected, or none.
+   */
+  readonly cookies: 'include' | 'same-origin' | 'omit';
 }
 
 /** The main thread no longer wants request `id`'s response. */

@@ -41,9 +41,25 @@ export function RoomPage({ me, onEnter, onRead }: {
   let canShare = false;
   /** The message whose reactions are open to pick from. */
   let picking: number | null = null;
+  /** Whether the device has no network, so nothing new arrives. */
+  let offline = false;
   let list: HTMLDivElement | undefined;
   /** Whether the end of the conversation is on the screen, so it follows new messages. */
   let atEnd = true;
+
+  // The same in a browser and on a phone. Coming back, the live room catches up by itself.
+  $effect(() => {
+    const readNetwork = () => {
+      offline = !navigator.onLine;
+    };
+    readNetwork();
+    window.addEventListener('online', readNetwork);
+    window.addEventListener('offline', readNetwork);
+    return () => {
+      window.removeEventListener('online', readNetwork);
+      window.removeEventListener('offline', readNetwork);
+    };
+  });
 
   // Opening a room, also from an invitation, puts it in the person's list.
   $effect(() => {
@@ -191,7 +207,9 @@ export function RoomPage({ me, onEnter, onRead }: {
           <Text class="emoji">room.emoji</Text>
           <View class="about">
             <Text class="name">room.name</Text>
-            if (writing !== '') {
+            if (offline) {
+              <Text class="status">"No connection"</Text>
+            } else if (writing !== '') {
               <Text class="status writing">writing</Text>
             } else {
               <Text class="status">crowd</Text>

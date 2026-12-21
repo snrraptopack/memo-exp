@@ -16,13 +16,15 @@
  * - `<name>-probe`: the results of the smoke checks.
  *
  * The host reaches the page's main thread through the page's data (`window.updateMetaData`): a
- * menu click as `menuSelect`, and a check to run as `check`.
+ * menu click as `menuSelect`, a check to run as `check`, and the network or the window coming and
+ * going as `device` (`device.js`).
  *
  * The host reads the app's file before it loads the page and passes the saved values in the
  * page's startup data, so the page reads them without waiting (`lynx/host-storage.ts`).
  *
  * The host also makes the page's network requests and opens its sockets: Lynxtron's own `fetch`
  * is not implemented yet, so the page sends them here, and Node makes them (`host-network.js`).
+ * It keeps the app's cookies too, in `<name>.cookies.json` (`cookies.js`).
  * The startup data says so (`network: 'host'`, `sockets: 'host'`), and names the app's server when there is one:
  * relative URLs and Auwla's data layer resolve against it (`lynx/web-platform/location.ts`).
  *
@@ -31,6 +33,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
+import { openCookies } from './cookies.js';
+import { followDevice } from './device.js';
 import { HOST_APIS, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
 
@@ -56,6 +60,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
+  const cookies = openCookies(join(dataFolder, `${name}.cookies.json`));
 
   // Each change the page saves, written at once. The bridge delivers a null as undefined, so a
   // removal arrives without text.
@@ -126,12 +131,24 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       }
     });
 
-    serveNetwork(window);
+    serveNetwork(window, cookies);
     serveHostCalls(window);
+
+    // The network's and the window's comings and goings, for the window the app shows in.
+    let started = false;
+    window.once('ready-to-show', () => {
+      started = true;
+    });
+    const device = followDevice(window, (state) => {
+      if (started && showing === window) {
+        send({ device: state });
+      }
+    });
 
     // The page's startup data (`lynx/page.ts`, `StartData`).
     const data = {
       storage: readSavedValues(file),
+      device: device.now(),
       ...startData,
       network: 'host',
       sockets: 'host',

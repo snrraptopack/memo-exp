@@ -88,6 +88,32 @@ const RUNTIME_PATH = 'auwla-native-runtime';
  */
 const HYDRATION_IMPORT = "import '@auwla/runtime/hydrate';\n";
 
+/** The members of `window` and `document` a native page has, as code names them. */
+const PAGE_MEMBERS = /(?<![\w$.])(window|document)(\??\.)(addEventListener|removeEventListener|matchMedia|navigator|visibilityState|hidden)\b/g;
+
+/** Which of them each has, and where it is there. */
+const PAGE_OBJECTS = {
+  window: { global: 'globalThis', members: ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator'] },
+  document: { global: 'globalThis.__auwlaDocument', members: ['addEventListener', 'removeEventListener', 'visibilityState', 'hidden'] },
+};
+
+/**
+ * `code` with those members read from where a native page has them:
+ *
+ *     document.visibilityState      →   globalThis.__auwlaDocument.visibilityState
+ *     window.addEventListener(…)    →   globalThis.addEventListener(…)
+ *
+ * `window` and `document` themselves are left undefined, which is how code tells that there is no
+ * DOM (`lynx/web-platform/device.ts`). A module with a variable of its own by either name keeps it.
+ */
+export function withPageMembers(code: string): string {
+  return code.replace(PAGE_MEMBERS, (whole, name: keyof typeof PAGE_OBJECTS, dot: string, member: string) => {
+    const { global, members } = PAGE_OBJECTS[name];
+    const ownVariable = new RegExp(`\\b(?:const|let|var|function|class)\\s+${name}\\b|[(,]\\s*${name}\\s*(?:[,):]|=(?!=))`);
+    return members.includes(member) && !ownVariable.test(code) ? `${global}${dot}${member}` : whole;
+  });
+}
+
 /** Build the app's Lynx bundle. */
 export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
   const root = resolve(options.root);
@@ -456,6 +482,14 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<string> 
     },
   };
 
+  /** Give the app, and its libraries, the page's own `window` and `document` members. */
+  const pluginPageMembers: RsbuildPlugin = {
+    name: 'auwla:page-members',
+    setup(api) {
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/ }, ({ code }) => withPageMembers(code));
+    },
+  };
+
   /** Keep the page's JavaScript once it is finished, before Lynx's plugin turns it into bytecode. */
   const scripts: string[] = [];
   const pluginKeepScripts: RsbuildPlugin = {
@@ -520,9 +554,13 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<string> 
           // An element's own `style` may read the safe area's sizes, which are CSS variables here
           // (`lynx/safe-area.ts`).
           enableCSSInlineVariables: true,
+          // `@media` in the style sheets, which Lynx leaves out without this: above all
+          // `(prefers-color-scheme: dark)`, and sizes such as `(min-width: 600px)`.
+          enableCSSRule: true,
         }),
         pluginAuwlaLynxCss,
         pluginCompiledAuwla,
+        pluginPageMembers,
         pluginKeepScripts,
       ],
     },

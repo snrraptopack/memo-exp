@@ -3,6 +3,7 @@ package dev.auwla.host;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,6 +14,7 @@ import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
 import com.lynx.react.bridge.JavaOnlyArray;
+import com.lynx.tasm.LynxColorScheme;
 import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
 import com.lynx.tasm.LynxViewBuilder;
@@ -36,6 +38,8 @@ import java.util.Locale;
  * - It sends each request here to be made (`PageNetwork`), and each call to one of the phone's own
  *   features (`HostCalls`).
  * - It is told what the phone's bars cover, at the start and whenever that changes (`SystemBars`).
+ * - It is told of the phone's network, of the look the person prefers, and of being left and come
+ *   back to (`Device`).
  * - The phone's back button is sent to the page, which goes back a page, or asks to leave the app
  *   when it is on its first (`lynx/page.ts`).
  */
@@ -62,7 +66,16 @@ public final class MainActivity extends Activity implements PageHost {
     private SavedValues savedValues;
 
     /** The page's requests. */
-    private final PageNetwork network = new PageNetwork(this::sendToPage);
+    private PageNetwork network;
+
+    /** The app's cookies, for its requests and its sockets. */
+    private Cookies cookies;
+
+    /** The phone's network, its look, and whether the app is in front. */
+    private Device device;
+
+    /** The look the page's style sheets are drawn for. */
+    private LynxColorScheme shownScheme;
 
     /** The page's calls to the phone's own features. */
     private HostCalls calls;
@@ -84,19 +97,31 @@ public final class MainActivity extends Activity implements PageHost {
         super.onCreate(savedInstanceState);
         savedValues = SavedValues.open(new File(getFilesDir(), "storage.json"));
 
+        // Whoever has a sign-in cookie is signed in, so these stay out of the phone's backups.
+        cookies = Cookies.open(new File(getNoBackupFilesDir(), "cookies.txt"));
+        network = new PageNetwork(this::sendToPage, cookies);
         calls = new HostCalls(this, this::sendToPage);
+        device = new Device(this, this::onDeviceChange);
 
-        int background = getColor(R.color.auwla_background);
         frame = new FrameLayout(this);
-        frame.setBackgroundColor(background);
         page = createPage();
         frame.addView(page, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(frame);
 
-        SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
+        showBackground();
         SystemBars.follow(frame, getResources().getBoolean(R.bool.auwla_edge_to_edge), this::onSafeArea);
         followBackButton();
+    }
+
+    /**
+     * The app's background, behind the page and the phone's bars. An app may have another for the
+     * dark look (`background` in `native.config.ts`), which the phone picks by itself.
+     */
+    private void showBackground() {
+        int background = getColor(R.color.auwla_background);
+        frame.setBackgroundColor(background);
+        SystemBars.drawBehind(this, SystemBars.needsDarkIcons(background));
     }
 
     /** The view the page runs in, with what the page needs of the app around it. */
@@ -105,7 +130,10 @@ public final class MainActivity extends Activity implements PageHost {
         builder.setTemplateProvider(new BundleProvider(this));
         builder.addBehaviors(Collections.singletonList(new TextFieldBehavior()));
         builder.registerModule(HostBridgeModule.NAME, HostBridgeModule.class, this);
-        builder.registerModule(WebSocketModule.NAME, WebSocketModule.class);
+        builder.registerModule(WebSocketModule.NAME, WebSocketModule.class, cookies);
+        // For `@media (prefers-color-scheme: dark)`, which the engine answers itself.
+        shownScheme = colorScheme();
+        builder.setColorScheme(shownScheme);
 
         LynxView view = builder.build(this);
         view.addLynxViewClient(new PageClient());
@@ -114,7 +142,8 @@ public final class MainActivity extends Activity implements PageHost {
 
     /**
      * The page's start data (`lynx/page.ts`, `StartData`): its saved values, as `{ key: text }`,
-     * who makes its requests, which of the phone's features it has, and what the bars cover.
+     * who makes its requests, which of the phone's features it has, how things are with the phone,
+     * and what the bars cover.
      */
     private String startData() {
         try {
@@ -122,6 +151,7 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("storage", savedValues.all())
                     .put("network", "host")
                     .put("apis", new JSONArray(calls.names()))
+                    .put("device", device.state())
                     .put("safeArea", inPagePixels(safeArea))
                     .toString();
         } catch (JSONException error) {
@@ -155,6 +185,37 @@ public final class MainActivity extends Activity implements PageHost {
             }
             ask(change);
         }
+    }
+
+    /** The phone's network or look has changed, or the app was left or come back to. */
+    private void onDeviceChange() {
+        // Before the page has started there is no one to tell: its start data will say.
+        if (page == null || safeArea == null) {
+            return;
+        }
+
+        // The style sheets first, so an app that hears of it sees them already changed.
+        if (colorScheme() != shownScheme) {
+            shownScheme = colorScheme();
+            page.updateColorScheme(shownScheme);
+        }
+        try {
+            ask(new JSONObject().put("device", device.state()).put("back", false));
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private LynxColorScheme colorScheme() {
+        return device.isDark() ? LynxColorScheme.DARK : LynxColorScheme.LIGHT;
+    }
+
+    /** The phone was turned, or its look changed: the screen stays, and takes it from here. */
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        showBackground();
+        device.onConfiguration(configuration);
     }
 
     /** The edges' sizes as the page counts them, in CSS pixels. */
@@ -217,6 +278,18 @@ public final class MainActivity extends Activity implements PageHost {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        device.setVisible(true);
+    }
+
+    @Override
+    protected void onStop() {
+        device.setVisible(false);
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (page != null) {
@@ -235,6 +308,7 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     protected void onDestroy() {
         closePage();
+        device.close();
         super.onDestroy();
     }
 

@@ -37,5 +37,10 @@ async function copyPhone(root: NativeNode) {
   return { pasted: labelOf(pasted), shareButtons: withClass(root, 'share').length };
 }
 
+/** What the app shows of the phone's state, and how high its style sheet's `@media` makes a line. */
+async function readDevice(root: NativeNode) {
+  return { shown: labelOf(oneWithClass(root, 'device')), look: (await boxOf(oneWithClass(root, 'look'))).height };
+}
+
 /** The checks the desktop smoke test asks the phone fixture's page to run (`desktop-smoke.js`). */
-export const checks = { exercise: exercisePhone, layout: layoutPhone, read: copyPhone };
+export const checks = { exercise: exercisePhone, layout: layoutPhone, read: copyPhone, device: readDevice };

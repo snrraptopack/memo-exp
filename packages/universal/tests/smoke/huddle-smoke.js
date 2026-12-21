@@ -28,9 +28,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
+import { openCookies } from '../../hosts/cookies.js';
 import { serveNetwork } from '../../hosts/host-network.js';
 
 const SERVER_FILE = fileURLToPath(new URL('../fixtures/huddle/dist/server.js', import.meta.url));
@@ -187,7 +190,8 @@ function openWindow(origin, path) {
   window.once('--lynx-error', (...details) => {
     fail('Lynx failed to load Huddle.', ...details);
   });
-  serveNetwork(window);
+  // A folder that is not there: these cookies are never written, as the server sets none.
+  serveNetwork(window, openCookies(join(tmpdir(), 'auwla-huddle-no-cookies', 'cookies.json')));
 
   // What the page asks the host's network for, to tell which way its live data went.
   const traffic = { sockets: [], sentOnSocket: false, streamedLive: false };

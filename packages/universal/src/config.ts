@@ -42,8 +42,11 @@ export interface NativeConfig {
    * The color behind the page: what shows while the app opens, and behind the phone's status and
    * navigation bars unless the app is `edgeToEdge`. The bars' icons turn dark or light to show on
    * it. As `#rrggbb`; default `#ffffff`.
+   *
+   * An app whose styles have a dark look (`@media (prefers-color-scheme: dark)`) gives one for each:
+   * `{ light: '#ffffff', dark: '#18181b' }`.
    */
-  readonly background?: string;
+  readonly background?: string | { readonly light: string; readonly dark: string };
   /**
    * Whether the page fills the whole screen, under the phone's bars too, as `viewport-fit=cover`
    * makes a web page do. The page then keeps clear of them with `env(safe-area-inset-top)` and the

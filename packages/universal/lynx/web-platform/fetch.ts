@@ -19,6 +19,7 @@ import type {
   NetworkResponseHead,
 } from '../network/messages';
 import { base64ToBytes, bytesToBase64 } from './bytes';
+import { currentLocation } from './location';
 import { Request, type RequestInfo, type RequestInit } from './request';
 import { networkResponse, type Response } from './response';
 import { ReadableStream, type ReadableStreamController } from './streams';
@@ -127,6 +128,7 @@ export function createFetch(channel: NetworkChannel): Fetch {
       headers: [...request.headers],
       body,
       redirect: request.redirect,
+      cookies: cookiesFor(request),
     };
 
     return new Promise<Response>((resolve, reject) => {
@@ -168,6 +170,17 @@ export function createFetch(channel: NetworkChannel): Fetch {
       channel.send(message);
     });
   };
+}
+
+/**
+ * Which cookies go with `request`. As in a browser, unless it says otherwise, only one to the app's
+ * own server has any: that is the page's origin here (`location.ts`).
+ */
+function cookiesFor(request: Request): NetworkRequest['cookies'] {
+  if (request.credentials === 'same-origin' && new URL(request.url).origin !== currentLocation()?.origin) {
+    return 'omit';
+  }
+  return request.credentials;
 }
 
 /** A body's bytes for the request message: as text when they are UTF-8, as base64 otherwise. */

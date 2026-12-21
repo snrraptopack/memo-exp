@@ -250,7 +250,10 @@ const APPS = {
   phone: {
     width: 360,
     height: 640,
-    startData: { safeArea: { top: 24, right: 0, bottom: 16, left: 0 } },
+    startData: {
+      safeArea: { top: 24, right: 0, bottom: 16, left: 0 },
+      device: { online: true, visible: true, dark: false, languages: ['tw-GH', 'en'] },
+    },
     expected: {
       results: {
         title: 'Running in a native host',
@@ -262,6 +265,14 @@ const APPS = {
       titles: [],
       // Copying and pasting go to the host and back.
       read: { pasted: 'Copied in a native host', shareButtons: 0 },
+      // The phone's network goes and comes back, the app is left and returned to, and the person picks
+      // the dark look. Only the page is told of the look: the desktop's engine stays light.
+      device: [
+        { state: {}, read: { shown: 'online, light, back 0 times, reads tw-GH', look: 2 } },
+        { state: { online: false }, read: { shown: 'offline, light, back 0 times, reads tw-GH', look: 2 } },
+        { state: { visible: false }, read: { shown: 'online, light, back 0 times, reads tw-GH', look: 2 } },
+        { state: { dark: true }, read: { shown: 'online, dark, back 1 times, reads tw-GH', look: 2 } },
+      ],
       layouts: [
         {
           width: 640,
@@ -421,6 +432,9 @@ app.whenReady().then(() => {
     setSafeArea: (safeArea) => {
       host.send({ safeArea });
     },
+    setDevice: (state) => {
+      host.send({ device: { ...settings.startData.device, ...state } });
+    },
     // The second start reads the file again, as a real restart would.
     reopen: () => {
       const results = host.nextResults();
@@ -521,9 +535,10 @@ function compareStart(stage, expected, { results, titles, shownTitle, file }) {
  * - `ask`: runs a check in the showing window, and gives its results.
  * - `resize`: gives the showing window a new width, and waits for Lynx to lay the page out again.
  * - `setSafeArea`: tells the showing window's page what a phone draws over at each edge.
+ * - `setDevice`: tells the page how the phone's network, look and place in front now are.
  * - `reopen`: opens the second window, and gives its `reopened` results.
  */
-async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, setSafeArea, reopen }) {
+async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, setSafeArea, setDevice, reopen }) {
   const timeout = setTimeout(() => {
     fail(`Timed out waiting for the ${appName} results.`);
   }, 30_000);
@@ -552,6 +567,14 @@ async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, s
     const read = await ask('read');
     if (!isDeepStrictEqual(read, expected.read)) {
       throw mismatch(`Unexpected ${appName} app.`, JSON.stringify(read, null, 2));
+    }
+  }
+
+  for (const step of expected.device ?? []) {
+    setDevice(step.state);
+    const read = await ask('device');
+    if (!isDeepStrictEqual(read, step.read)) {
+      throw mismatch(`Unexpected ${appName} app when ${JSON.stringify(step.state)}.`, JSON.stringify(read));
     }
   }
 

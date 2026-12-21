@@ -56,6 +56,15 @@ Without them, the hint is the grey browsers use, and the cursor on Android is gr
 page, give the hint a lighter color, as you would in a browser. A placeholder takes `color`,
 `font-size`, `font-weight`, `font-style` and `font-family`; a phone ignores anything else on it.
 
+### Media queries
+
+`@media` works, so an app can change with the window's size or the person's choice of a dark look:
+
+```css
+@media (min-width: 600px) { … }
+@media (prefers-color-scheme: dark) { … }
+```
+
 ## Run it
 
 | I want to | Command |
@@ -77,12 +86,13 @@ running it to putting it on the internet and on a phone.
 - [Android](./android.md): set up your PC once, run on your phone, publish to Google Play.
 - [Settings](./settings.md): the app's name, icon and server, and code for native only.
 - [Phone features](./native-apis.md): copy, share, vibrate, and links out of the app.
+- [The device](./device.md): signing in, being offline, dark mode, and the app going to the background.
 - [Screen edges](./screen-edges.md): the status bar, the navigation bar and the keyboard.
 
 ## What does not work yet
 
 - **Several lines of typing.** `TextInput` is one line.
-- **Cookies.** A sign-in that relies on cookies works in the browser, not in the native apps.
+- **Dark mode on the desktop.** It works in the browser and on Android; the desktop window stays light.
 - **The phone's own features**, beyond [these](./native-apis.md): the camera, notifications,
   location.
 - **iPhone.**

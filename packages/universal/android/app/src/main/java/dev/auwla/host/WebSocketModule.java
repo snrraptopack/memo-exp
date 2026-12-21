@@ -59,8 +59,12 @@ public final class WebSocketModule extends LynxContextModule {
     /** The page's sockets by number, from when each starts to connect until it ends. */
     private final Map<Integer, WebSocket> sockets = new ConcurrentHashMap<>();
 
-    public WebSocketModule(LynxContext context) {
-        super(context);
+    /** `CLIENT`, with the app's cookies: a socket is signed in as the app's requests are. */
+    private final OkHttpClient client;
+
+    public WebSocketModule(LynxContext context, Object cookies) {
+        super(context, cookies);
+        this.client = CLIENT.newBuilder().cookieJar((Cookies) cookies).build();
     }
 
     /** Open socket `number` to `url` (`ws:` or `wss:`), offering the server `protocols`. */
@@ -82,7 +86,7 @@ public final class WebSocketModule extends LynxContextModule {
 
         // Together, so a socket that fails at once is known by the time it says so (`ended`).
         synchronized (sockets) {
-            sockets.put(id, CLIENT.newWebSocket(request, new Listener(id)));
+            sockets.put(id, client.newWebSocket(request, new Listener(id)));
         }
     }
 

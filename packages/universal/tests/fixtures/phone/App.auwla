@@ -1,6 +1,7 @@
 // What a phone's app needs beyond a window's: a page that fills the screen and keeps clear of the
 // bars the phone draws over it, a module written for native hosts (`host.native.ts`), and the
-// phone's own features: its clipboard, sharing, and links that lead out of the app.
+// phone's own features: its clipboard, sharing, and links that lead out of the app. It also shows how
+// things are with the phone: its network, its look, and whether the app is in front.
 import { host } from './host';
 
 <style>
@@ -23,6 +24,23 @@ import { host } from './host';
     color: #ffffff;
   }
 
+  /* A size stands for a color here, as the check can measure it: which look the engine applies. */
+  .look {
+    height: 1px;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .look {
+      height: 2px;
+    }
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .look {
+      height: 3px;
+    }
+  }
+
   .content {
     height: 100px;
     padding-left: env(safe-area-inset-left, 4px);
@@ -31,6 +49,36 @@ import { host } from './host';
 
 export function App() {
   let pasted = 'Nothing yet';
+  let network = '';
+  let look = '';
+  let comings = 0;
+
+  // As an app written for the browser does it.
+  $effect(() => {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    const readNetwork = () => {
+      network = navigator.onLine ? 'online' : 'offline';
+    };
+    const readLook = () => {
+      look = dark.matches ? 'dark' : 'light';
+    };
+    const countComings = () => {
+      if (document.visibilityState === 'visible') comings += 1;
+    };
+
+    readNetwork();
+    readLook();
+    window.addEventListener('online', readNetwork);
+    window.addEventListener('offline', readNetwork);
+    dark.addEventListener('change', readLook);
+    document.addEventListener('visibilitychange', countComings);
+    return () => {
+      window.removeEventListener('online', readNetwork);
+      window.removeEventListener('offline', readNetwork);
+      dark.removeEventListener('change', readLook);
+      document.removeEventListener('visibilitychange', countComings);
+    };
+  });
 
   /** Copy the title, then show what the clipboard gives back. */
   async function copyAndPaste() {
@@ -47,6 +95,8 @@ export function App() {
       <View class="content">
         <View class="card" style="height: 40px;" onClick=copyAndPaste>
           <Text class="pasted">pasted</Text>
+          <Text class="device">"{network}, {look}, back {comings} times, reads {navigator.language}"</Text>
+          <View class="look" />
           if ('share' in navigator) {
             <Text class="share">"Share"</Text>
           }

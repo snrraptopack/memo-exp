@@ -309,6 +309,9 @@ export function writeProject({ root, settings, bundle, sdk, apis = [] }: {
     writeIcon(join(main, 'res'), settings.icon);
   }
   writeApis(main, apis);
+  if (settings.darkBackground !== settings.background) {
+    writeDarkBackground(join(main, 'res'), settings.darkBackground);
+  }
 
   writeFileSync(join(project, 'auwla.properties'), properties({
     applicationId: settings.id ?? applicationId(appName(root)),
@@ -320,6 +323,17 @@ export function writeProject({ root, settings, bundle, sdk, apis = [] }: {
   }));
   writeFileSync(join(project, 'local.properties'), properties({ 'sdk.dir': sdk }));
   return project;
+}
+
+/** The app's background while the phone is set to dark, which Android then takes from `values-night`. */
+function writeDarkBackground(resources: string, color: string): void {
+  mkdirSync(join(resources, 'values-night'), { recursive: true });
+  writeFileSync(join(resources, 'values-night', 'colors.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app has another of while the phone is set to dark, from its native.config.ts. -->
+<resources>
+    <color name="auwla_background">${color}</color>
+</resources>
+`);
 }
 
 /** Put the native APIs the app uses in its project: their classes, and the permissions they need. */

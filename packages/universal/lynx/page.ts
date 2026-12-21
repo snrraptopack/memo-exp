@@ -54,7 +54,7 @@
  */
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
-import { installNetworkStubs, setServer } from './web-platform';
+import { installNetworkStubs, setServer, startDevice, updateDevice, type DeviceState } from './web-platform';
 import { flushElementTree, isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -159,6 +159,8 @@ interface HostRequest {
   readonly back?: boolean;
   /** What the phone draws over at each edge has changed, as when it is turned (`safe-area.ts`). */
   readonly safeArea?: SafeArea;
+  /** The network, the look the person prefers, or the app's place in front, has changed. */
+  readonly device?: DeviceState;
 }
 
 /** What the host puts in the page's start data (`loadFile`'s `data`, `desktop.js`). */
@@ -171,6 +173,8 @@ interface StartData {
   readonly safeArea?: SafeArea;
   /** The names of the APIs the host has (`apis/`). */
   readonly apis?: readonly string[];
+  /** How things are with the device: its network, its languages and more (`web-platform/device.ts`). */
+  readonly device?: Partial<DeviceState>;
 }
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
@@ -188,6 +192,7 @@ export function renderPage(app: NativeApp): void {
     // The host's server wins over the one the bundle was built with; with neither, there is none.
     const server = data.server ?? (__AUWLA_SERVER__ === '' ? undefined : __AUWLA_SERVER__);
     setServer(server);
+    startDevice(data.device ?? {});
 
     // The router keeps the page's address and history in memory, and is the active one before
     // the app's routes are matched (`router.ts`).
@@ -250,6 +255,11 @@ export function renderPage(app: NativeApp): void {
       if (request.safeArea !== undefined) {
         setSafeArea(page, request.safeArea);
         flushElementTree();
+      }
+
+      // Sent whole each time, and with later requests too: only what differs sends an event.
+      if (request.device !== undefined) {
+        updateDevice(request.device);
       }
 
       // Back before a check, so a check that came with it reads the page it went back to.

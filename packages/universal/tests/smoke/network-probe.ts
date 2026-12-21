@@ -213,6 +213,21 @@ const STEPS: Record<string, () => Promise<unknown>> = {
     };
   },
 
+  /**
+   * Signing in, where the cookie comes on a redirect; then who the server takes later requests to be
+   * from: one like any other, one told to go without, and one to another server (by name).
+   */
+  async signIn() {
+    const who = async (url: string, init?: RequestInit) => (await fetch(url, init)).text();
+    const signedIn = await fetch('/sign-in', { method: 'POST', body: 'name=ama' });
+    return {
+      signedIn: [signedIn.status, signedIn.redirected, new URL(signedIn.url).pathname, await signedIn.text()],
+      later: await who('/me'),
+      without: await who('/me', { credentials: 'omit' }),
+      otherServer: await who(new URL('/me', location.href).href.replace('127.0.0.1', 'localhost')),
+    };
+  },
+
   /** A form with a file, sent as multipart; the server reports the fields it read. */
   async formData() {
     const form = new FormData();

@@ -1,0 +1,96 @@
+/**
+ * What a native page can ask about its device (`lynx/web-platform/device.ts`): the answers follow
+ * what the host says, and each change sends the event a browser would.
+ */
+import { afterAll, beforeEach, expect, it } from 'bun:test';
+import { waitToReconnect } from '../../../data/src/live-reconnect';
+import { installDevice, startDevice, updateDevice } from '../../lynx/web-platform/device';
+
+const NAMES = ['navigator', 'matchMedia', '__auwlaDocument', 'addEventListener', 'removeEventListener', 'dispatchEvent'];
+
+// Lynx's main thread has none of these, and Bun has some: they step aside for this file.
+const scope = globalThis as unknown as Record<string, unknown>;
+const own = NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(scope, name)] as const);
+for (const name of NAMES) {
+  Object.defineProperty(scope, name, { value: undefined, writable: true, configurable: true });
+}
+installDevice();
+const pageDocument = scope.__auwlaDocument as Document;
+
+afterAll(() => {
+  for (const [name, descriptor] of own) {
+    delete scope[name];
+    if (descriptor !== undefined) Object.defineProperty(scope, name, descriptor);
+  }
+});
+
+const USUAL = { online: true, visible: true, dark: false, languages: ['en-GH', 'ak'] };
+beforeEach(() => {
+  startDevice(USUAL);
+});
+
+it('answers with what the host said at the start', () => {
+  expect(navigator.onLine).toBe(true);
+  expect(navigator.language).toBe('en-GH');
+  expect(navigator.languages).toEqual(['en-GH', 'ak']);
+  expect(pageDocument.visibilityState).toBe('visible');
+  expect(pageDocument.hidden).toBe(false);
+});
+
+it('sends an event for what changed, and none for what did not', () => {
+  const seen: string[] = [];
+  const listen = (target: Pick<EventTarget, 'addEventListener'>, type: string) => {
+    target.addEventListener(type, () => seen.push(type));
+  };
+  listen(globalThis, 'online');
+  listen(globalThis, 'offline');
+  listen(globalThis, 'languagechange');
+  listen(pageDocument, 'visibilitychange');
+
+  updateDevice(USUAL);
+  expect(seen).toEqual([]);
+  updateDevice({ ...USUAL, online: false });
+  updateDevice({ ...USUAL, online: false });
+  expect(navigator.onLine).toBe(false);
+  updateDevice(USUAL);
+  updateDevice({ ...USUAL, visible: false });
+  expect(pageDocument.visibilityState).toBe('hidden');
+  updateDevice({ ...USUAL, languages: ['fr'] });
+  expect(seen).toEqual(['offline', 'online', 'visibilitychange', 'languagechange', 'visibilitychange']);
+});
+
+it('answers whether the person prefers a dark look, and says when that turns', () => {
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const light = matchMedia('( prefers-color-scheme:LIGHT )');
+  expect([dark.matches, light.matches, light.media]).toEqual([false, true, '(prefers-color-scheme: light)']);
+  expect(matchMedia('(prefers-color-scheme: dark)')).toBe(dark);
+
+  const turns: boolean[] = [];
+  const onChange = (event: MediaQueryListEvent) => turns.push(event.matches);
+  dark.addEventListener('change', onChange);
+  light.addListener(onChange);
+  updateDevice({ ...USUAL, dark: true });
+  dark.removeEventListener('change', onChange);
+  light.removeListener(onChange);
+  updateDevice(USUAL);
+  expect(turns).toEqual([true, false]);
+});
+
+it('says of any other query that it does not know it', () => {
+  const width = matchMedia('(min-width: 600px)');
+  expect([width.matches, width.media]).toEqual([false, 'not all']);
+});
+
+it("ends the live data's wait to reconnect when the network or the person comes back", async () => {
+  const wait = () => waitToReconnect(60_000, new AbortController().signal);
+
+  updateDevice({ ...USUAL, online: false });
+  const network = wait();
+  updateDevice(USUAL);
+  await network;
+
+  updateDevice({ ...USUAL, visible: false });
+  const person = wait();
+  updateDevice(USUAL);
+  await person;
+});

@@ -5,6 +5,8 @@ Things a phone can do besides showing your page: copying, sharing, buzzing.
 **You use the web's own APIs.** There is nothing to import and nothing to install. The same line works
 in the browser and in the native app.
 
+Signing in, being offline and dark mode are on [their own page](./device.md).
+
 ## What you can use
 
 | I want to | Write | Browser | Desktop | Android |
@@ -81,5 +83,5 @@ leaveOut: ['vibrate'],
 
 ## What is coming
 
-Photos, the camera, notifications, location, and staying signed in with cookies. The full list, and the
-order, is in the [plan](../wiki7/native-apis.md).
+Links that open the app, photos, the camera, notifications and location. The full list, and the order,
+is in the [plan](../wiki7/native-apis.md).
