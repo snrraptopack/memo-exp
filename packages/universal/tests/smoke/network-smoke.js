@@ -133,6 +133,7 @@ function expectedReport(origin) {
       causeOfSubclass: 7,
       domException: ['AbortError', 20, true],
       base64: ['aGk=', 'hi'],
+      timers: ['one', 'two'],
       hosts: ['[::d01:4403]', '127.0.0.1', 'xn--bcher-kva.example'],
     },
     location: { origin, pathname: '/', request: '/notes?page=2' },

@@ -33,7 +33,9 @@ native view on the desktop and the phone.
 | `ScrollView` | a scrolling `<div>` | long content |
 | `Image` | `<img>` | pictures |
 
-`onClick`, `class`, `style` and `<style>` blocks work as they do on the web.
+`onClick`, `class`, `style` and `<style>` blocks work as they do on the web. One difference: a native
+view counts its padding and border inside its `width` and `height`. For the same size in a browser,
+give a class with both `box-sizing: border-box`.
 
 ## Run it
 
@@ -46,6 +48,11 @@ native view on the desktop and the phone.
 
 If the app has a server, these start it on your PC for you.
 
+## See a whole app
+
+[Banter](../examples/banter/README.md) is a chat app with its server on Cloudflare. Its README goes from
+running it to putting it on the internet and on a phone.
+
 ## Read next
 
 - [Android](./android.md): set up your PC once, run on your phone, publish to Google Play.
@@ -54,6 +61,8 @@ If the app has a server, these start it on your PC for you.
 
 ## What does not work yet
 
+- **Several lines of typing.** `TextInput` is one line.
 - **Cookies.** A sign-in that relies on cookies works in the browser, not in the native apps.
-- **The phone's own features**, such as the camera, location and notifications.
+- **The phone's own features**, such as sharing, the camera and notifications. The
+  [plan](../wiki7/native-apis.md) says what is coming.
 - **iPhone.**

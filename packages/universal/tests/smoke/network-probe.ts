@@ -56,6 +56,14 @@ const STEPS: Record<string, () => Promise<unknown>> = {
         return [error.name, error.code, error instanceof Error];
       })(),
       base64: [btoa('hi'), atob('aGk=')],
+      // Clearing no timer does nothing, and a timer passes its values on.
+      timers: await new Promise((resolve) => {
+        clearTimeout(undefined);
+        clearInterval(undefined);
+        const cancelled = setTimeout(() => resolve('not cancelled'));
+        clearTimeout(cancelled);
+        setTimeout((first: string, second: string) => resolve([first, second]), 5, 'one', 'two');
+      }),
       hosts: [
         new URL('http://[0:0:0:0:0:0:13.1.68.3]/').host,
         new URL('http://0x7f.1/').host,

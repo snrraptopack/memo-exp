@@ -2,7 +2,8 @@
  * The key a released Android app is signed with. Android takes an update only when it is signed
  * with the same key as the app it replaces, so the key is made once and kept.
  *
- * `auwla android --create-key` makes it with Java's own `keytool`, into the person's home folder:
+ * An app's first `auwla android --release` makes it with Java's own `keytool`, into the person's
+ * home folder:
  *
  *     ~/.auwla/keys/com.yourcompany.myapp.jks          the key
  *     ~/.auwla/keys/com.yourcompany.myapp.password     its password, made at random
@@ -34,7 +35,9 @@ export interface SigningKey {
 }
 
 /** Where this PC keeps its keys. */
-const KEYS_FOLDER = join(homedir(), '.auwla', 'keys');
+export function keysFolder(): string {
+  return join(homedir(), '.auwla', 'keys');
+}
 
 /** The key of the app called `id` in `folder`, and its password. */
 function keyFiles(id: string, folder: string): { readonly keystore: string; readonly password: string } {
@@ -42,7 +45,7 @@ function keyFiles(id: string, folder: string): { readonly keystore: string; read
 }
 
 /** The app's key: the environment's when it names one, or this PC's own, in `folder`. */
-export function findKey(id: string, folder = KEYS_FOLDER): SigningKey {
+export function findKey(id: string, folder = keysFolder()): SigningKey | undefined {
   const { AUWLA_KEYSTORE, AUWLA_KEYSTORE_PASSWORD, AUWLA_KEY_ALIAS, AUWLA_KEY_PASSWORD } = process.env;
   if (AUWLA_KEYSTORE) {
     if (!AUWLA_KEYSTORE_PASSWORD || !AUWLA_KEY_ALIAS) {
@@ -61,18 +64,14 @@ export function findKey(id: string, folder = KEYS_FOLDER): SigningKey {
 
   const files = keyFiles(id, folder);
   if (!existsSync(files.keystore) || !existsSync(files.password)) {
-    throw new Error([
-      `auwla: there is no key on this PC to sign ${id} with.`,
-      'For a first release, make one: auwla android --create-key',
-      `If the app was released before, use the same key: copy its two files into ${folder}.`,
-    ].join('\n'));
+    return undefined;
   }
   const password = readFileSync(files.password, 'utf8').trim();
   return { keystore: files.keystore, password, alias: ALIAS, keyPassword: password };
 }
 
-/** `auwla android --create-key`: make the app's key. One that exists already is never replaced. */
-export async function createKey(java: Java, id: string, name: string, folder = KEYS_FOLDER): Promise<void> {
+/** Make the app's key. One that exists already is never replaced. */
+export async function createKey(java: Java, id: string, name: string, folder = keysFolder()): Promise<SigningKey> {
   const files = keyFiles(id, folder);
   if (existsSync(files.keystore)) {
     throw new Error(`auwla: ${id} already has a key: ${files.keystore}. An app keeps one key for good, so this leaves it alone.`);
@@ -111,7 +110,9 @@ export async function createKey(java: Java, id: string, name: string, folder = K
     '',
     'Copy both files somewhere safe now, such as a password manager. Every update of the app needs',
     'this key. Never commit them or send them to anyone.',
+    '',
   ].join('\n'));
+  return { keystore: files.keystore, password, alias: ALIAS, keyPassword: password };
 }
 
 /** A name with what means something in a certificate's name escaped. */

@@ -11,6 +11,8 @@
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`; `TextEncoder` and
  *   `TextDecoder`; `structuredClone`; `queueMicrotask`.
  *
+ * Lynx has timers, but stricter than the web's; the web's stand in for them (`timers.ts`).
+ *
  * Each is this folder's own, written from its standard, and added only where the engine has none.
  * They are written here rather than taken from core-js, whose versions of these came to about
  * 130 kB in each bundle; these come to about a sixth of that.
@@ -26,6 +28,7 @@ import { Event, EventTarget } from './events';
 import { installLanguage } from './language';
 import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
+import { webTimers, type LynxTimers } from './timers';
 import { URL, URLSearchParams } from './url';
 
 installLanguage();
@@ -49,6 +52,9 @@ const GLOBALS: Readonly<Record<string, unknown>> = {
 for (const [name, value] of Object.entries(GLOBALS)) {
   defineMissing(name, value);
 }
+
+// In place of Lynx's own, which this wraps.
+Object.assign(globalThis, webTimers(globalThis as unknown as LynxTimers));
 
 // Promise jobs run on the main thread, but there is no `queueMicrotask` to add one; Auwla uses it
 // to start the updates of shared state and to recover component builds a thrown error abandoned.

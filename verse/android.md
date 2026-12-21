@@ -1,26 +1,18 @@
 # Android
 
-There are three things to do, and you do the first only once per PC.
+Two commands do everything:
 
-1. [Set up your PC](#1-set-up-your-pc)
-2. [Run the app on your phone](#2-run-the-app-on-your-phone)
-3. [Publish it](#3-publish-it), when it is ready for other people
+| Command | What it does |
+| --- | --- |
+| `npx auwla android` | Puts the app on your phone, to try while you work. |
+| `npx auwla android --release` | Builds the app to publish. |
 
-## 1. Set up your PC
+If something is missing the first time, they tell you and offer to get it.
 
-You need a JDK, version 17 to 24, and Google's Android tools. You don't need Android Studio or
-administrator rights.
+## Run the app on your phone
 
-```bash
-npx auwla android --setup
-```
-
-This downloads Google's tools. Google asks you to accept its terms: type `y`.
-
-If you have several Java versions, Auwla picks one that works. On Windows, `scoop install
-temurin21-jdk` (from Scoop's `java` bucket) gives you a suitable one.
-
-## 2. Run the app on your phone
+You need a JDK, version 17 to 24. If you have several Java versions, Auwla picks one that works. On
+Windows, `scoop install temurin21-jdk` (from Scoop's `java` bucket) gives you a suitable one.
 
 1. On the phone, turn on **Developer options**, then **USB debugging**.
 2. Connect it by USB, and accept the question it shows.
@@ -30,14 +22,17 @@ temurin21-jdk` (from Scoop's `java` bucket) gives you a suitable one.
 npx auwla android
 ```
 
-The app is built, installed and opened. The first build takes a few minutes, as it downloads the
-build tools.
+The first time, it asks to install Google's Android tools: press Enter, then type `y` to accept
+Google's terms. You don't need Android Studio or administrator rights. The first build takes a few
+minutes, as it downloads more.
+
+Then the app is built, installed and opened.
 
 If the app has a server, it runs on your PC and the phone reaches it through the cable. So keep the
 cable in, and press Ctrl+C when you are done. Away from the cable, this copy of the app has no
 server to talk to.
 
-## 3. Publish it
+## Publish it
 
 The copy you run while developing is only for you. The one other people install is called a
 **release**. It differs in two ways: it talks to your real server on the internet, and it is signed.
@@ -67,20 +62,14 @@ export default defineNative({
 });
 ```
 
-**2. Make the key.** Once, ever:
-
-```bash
-npx auwla android --create-key
-```
-
-It prints where it put two files: the key and its password. Copy both somewhere safe, such as a
-password manager. Never put them in Git.
-
-**3. Build the release:**
+**2. Build the release:**
 
 ```bash
 npx auwla android --release
 ```
+
+The first time, it asks to make the app's key. Say yes, and it prints where it put two files: the
+key and its password. Copy both somewhere safe, such as a password manager. Never put them in Git.
 
 You get two files in `dist/`:
 
@@ -89,7 +78,7 @@ You get two files in `dist/`:
 | `<name>.aab` | Upload this one to Google Play. |
 | `<name>-release.apk` | Try this one on your own phone first. Uninstall the development copy before installing it. |
 
-**For each update**, raise `version` and run step 3 again.
+**For each update**, raise `version` and run step 2 again.
 
 ## The 16 KB rule
 
@@ -106,8 +95,6 @@ PC emulators don't, so a release leaves those out.
 
 | Option | What it does |
 | --- | --- |
-| `--setup` | Installs Google's Android tools. Once per PC. |
-| `--create-key` | Makes the key releases are signed with. Once per app. |
 | `--release` | Builds the app to publish. |
 | `--server <url>` | Uses this server, whatever the settings say. |
 | `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
@@ -118,8 +105,8 @@ PC emulators don't, so a release leaves those out.
 | What you see | What to do |
 | --- | --- |
 | `needs a JDK, version 17 to 24` | Install one, or set `JAVA_HOME` to its folder. |
-| `the Android SDK … lacks …` | Run `npx auwla android --setup` again. |
+| `the Android tools were not all installed` | Run the command again. It continues where it stopped. |
 | `No phone is connected` | Check the cable, and that USB debugging is on. |
 | `The phone has not allowed this PC yet` | Unlock the phone and accept the question. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The phone has a copy signed with another key. Uninstall it first. This also deletes what that copy saved. |
-| `there is no key on this PC` | Run `--create-key` for a new app. For one you already published, copy your two key files to the folder the message names. |
+| It asks whether this is the first release, and it isn't | Answer no. Copy the app's two key files from your other PC, or your backup, to the folder it names. |

@@ -28,7 +28,8 @@ and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
 Google Play, from the name, id, icon and server in its `native.config.ts`. The
 app targets Android 16 and can fill the screen under the phone's bars
 (`env(safe-area-inset-top)`). A `share.native.ts` beside `share.ts` replaces it
-in the native build. The starters run on an Android phone; the Android 16
+in the native build. Banter (`examples/banter`) is a chat app on Cloudflare, for a
+browser, the desktop and Android. The starters run on an Android phone; the Android 16
 changes and a release build are still to be tried on one.
 `auwla-create` starts such an app from its universal templates, with or without
 a server, and `@auwla/universal` is built and packed like the other packages.

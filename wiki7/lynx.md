@@ -83,7 +83,7 @@ starts the built server the way `auwla start` does when the app has one:
 | --- | --- |
 | `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-in-lynx-explorer)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
-| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--setup` installs Google's Android tools; `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)), with the key `--create-key` made; `--log-network` logs the phone's requests. |
+| `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)); `--log-network` logs the phone's requests. |
 
 ### The app's settings
 
@@ -287,6 +287,12 @@ from the element Lynx names as the target up through its ancestors, until one ca
 `stopPropagation()`. A disabled element on the way stops the event: a press on a disabled control
 reaches nothing around it. A scroll view's `scroll` stays at the scroll view, and its position is
 `event.currentTarget.scrollTop`, as on the web.
+
+### Scrolling and focus
+
+A `ref` on a `ScrollView` or a `TextInput` gives its element, as on the web. A scroll view has
+`scrollTop`, to read and to set, and `scrollTo({ top, behavior })`; a distance past the end stops at
+the end. A text input has `focus()` and `blur()`, which open and close the phone's keyboard.
 
 ## Styles
 
@@ -657,16 +663,12 @@ One part of the web's network is still missing on the native page:
 
 `auwla android` ([android.ts](../packages/universal/src/android.ts)) makes the app an Android app of
 its own, with its own icon, which runs without Lynx Explorer. It needs a JDK (Java 17 to 24) and the
-Android SDK, and not Android Studio. Install the SDK's parts once; nothing needs administrator
-rights:
-
-```powershell
-auwla android --setup
-```
+Android SDK, and not Android Studio. On a PC without the SDK's parts, the command offers to install
+them; nothing needs administrator rights.
 
 This downloads Google's command line tools into the folder Android Studio also uses
 (`%LOCALAPPDATA%\Android\Sdk`, or `ANDROID_HOME`), and Google's `sdkmanager` asks you to accept its
-terms. Then connect a phone by USB, with USB debugging on:
+terms. Connect a phone by USB, with USB debugging on:
 
 ```powershell
 auwla android --config packages/universal/tests/fixtures/todo/vite.config.ts     # the todo app
@@ -729,11 +731,11 @@ The keyboard takes its space from the page either way, so a field at the bottom 
 ### Release the Android app
 
 1. Give the app its `id`, `version`, `icon` and, when it has one, `server` in `native.config.ts`.
-2. Make its key, once: `auwla android --create-key`. Android takes an update only when it is signed
+2. Build it: `auwla android --release`.
+3. The first time, it offers to make the app's key. Android takes an update only when it is signed
    with the same key, so keep a copy somewhere safe
    ([android-key.ts](../packages/universal/src/android-key.ts)). It is kept in
    `~/.auwla/keys/`, outside the project.
-3. Build it: `auwla android --release`.
 
 A release holds the libraries for phones only. The emulator's (`x86_64`) are in debug builds:
 Fresco 2.3.0's do not load with the 16 KB memory pages Google Play asks 64-bit libraries to

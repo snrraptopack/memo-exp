@@ -6,8 +6,9 @@
  *                                       is served from this PC, over the cable, until Ctrl+C
  *     auwla android --server <url>      the same, on a server that runs somewhere else
  *     auwla android --release           build the app for a store, signed, on its deployed server
- *     auwla android --create-key        make the key releases are signed with, once
- *     auwla android --setup             install the Android tools this needs, once
+ *
+ * What either one lacks, it offers to get: the Android tools the first time on a PC, and the key
+ * an app is signed with on its first release.
  *
  * The app's name, id, icon and server come from its `native.config.ts` (`config.ts`).
  *
@@ -23,8 +24,9 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, r
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createKey, findKey, keyEnvironment } from './android-key.ts';
-import { findJava, javaEnvironment } from './java.ts';
+import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from './android-key.ts';
+import { ask, canAsk } from './ask.ts';
+import { findJava, javaEnvironment, type Java } from './java.ts';
 import { buildNative } from './native-build.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
@@ -59,9 +61,13 @@ const SDK_TOOLS_PAGE = 'https://developer.android.com/studio#command-line-tools-
 export async function runAndroid(options: AndroidOptions): Promise<number> {
   // Everything that could stop the build is checked first, as the app's own build takes a while.
   const settings = await readNativeConfig(options.root);
+  const releaseId = options.release === true ? checkRelease(options, settings) : undefined;
   const java = findJava();
-  const sdk = requireSdk();
-  const release = options.release === true ? checkRelease(options, settings) : undefined;
+  const sdk = await sdkOrInstall(java);
+  const release = releaseId === undefined ? undefined : {
+    id: releaseId,
+    environment: keyEnvironment(await keyOrCreate(java, releaseId, settings.name)),
+  };
 
   await buildApp(options);
 
@@ -119,19 +125,11 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
   return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, id, options, port, servedHere });
 }
 
-/** `auwla android --create-key`: make the key the app's releases are signed with. */
-export async function createAndroidKey(root: string): Promise<number> {
-  const settings = await readNativeConfig(root);
-  await createKey(findJava(), requireId(settings), settings.name);
-  return 0;
-}
-
-/** What a release needs besides the build: the app's own id, its server, and its key. */
-export function checkRelease(
-  options: Pick<AndroidOptions, 'server' | 'serverURL'>,
-  settings: NativeSettings,
-): { readonly id: string; readonly environment: Record<string, string> } {
-  const id = requireId(settings);
+/** What a release needs of the app itself: an id of its own, and a server people can reach. */
+export function checkRelease(options: Pick<AndroidOptions, 'server' | 'serverURL'>, settings: NativeSettings): string {
+  if (settings.id === undefined) {
+    throw new Error("auwla: a released app needs an id of its own, which can never change afterwards. Add one to native.config.ts: `id: 'com.yourcompany.myapp'`.");
+  }
 
   const server = options.serverURL ?? settings.server;
   if (options.server !== undefined && server === undefined) {
@@ -140,16 +138,34 @@ export function checkRelease(
   if (server !== undefined && !server.startsWith('https://')) {
     throw new Error(`auwla: a released app talks to its server over HTTPS only, and this one is ${server}.`);
   }
-
-  return { id, environment: keyEnvironment(findKey(id)) };
+  return settings.id;
 }
 
-/** The app's own id, which it must have chosen by the time it is released. */
-function requireId(settings: NativeSettings): string {
-  if (settings.id === undefined) {
-    throw new Error("auwla: a released app needs an id of its own, which can never change afterwards. Add one to native.config.ts: `id: 'com.yourcompany.myapp'`.");
+/**
+ * The key the app called `id` is signed with. An app with none on this PC is being released for the
+ * first time, or was released from another one; only the person knows which, so it asks.
+ */
+async function keyOrCreate(java: Java, id: string, name: string): Promise<SigningKey> {
+  const key = findKey(id);
+  if (key !== undefined) {
+    return key;
   }
-  return settings.id;
+
+  const elsewhere = `If ${id} was released before, it must keep its key: copy the key's two files into ${keysFolder()}.`;
+  if (!canAsk()) {
+    throw new Error(`auwla: there is no key on this PC to sign ${id} with. Run this in a terminal to make one, or name one in the environment (AUWLA_KEYSTORE).\n${elsewhere}`);
+  }
+
+  console.log([
+    '',
+    `Android apps are signed with a key, and there is none for ${id} on this PC.`,
+    elsewhere,
+    '',
+  ].join('\n'));
+  if (!await ask('Is this its first release? A new key is made for it.', false)) {
+    throw new Error(`auwla: nothing was built. ${elsewhere}`);
+  }
+  return await createKey(java, id, name);
 }
 
 /** Install the APK on the connected phone and open it, with the app's server when it runs here. */
@@ -162,7 +178,7 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   readonly servedHere: boolean;
 }): Promise<number> {
   if (!existsSync(adb)) {
-    throw new Error('auwla: the Android SDK has no adb, which installs the app on a phone. Run `auwla android --setup`.');
+    throw new Error('auwla: the Android SDK has no adb, which installs the app on a phone.');
   }
 
   const listed = spawnSync(adb, ['devices'], { encoding: 'utf8', windowsHide: true });
@@ -307,22 +323,40 @@ function properties(values: Readonly<Record<string, string>>): string {
 
 // ---- The Android SDK ----------------------------------------------------------------
 
-/** The Android SDK's folder, once it has the parts a build uses. */
-function requireSdk(): string {
-  const sdk = findSdk();
-  if (sdk === undefined) {
-    throw new Error([
-      'auwla: the Android SDK is not on this PC. Install the parts this needs, without Android Studio or administrator rights:',
-      '  auwla android --setup',
-      'If you have it somewhere already, set ANDROID_HOME to its folder.',
-    ].join('\n'));
+/** The Android SDK's folder, once it has the parts a build uses, which this offers to install. */
+async function sdkOrInstall(java: Java): Promise<string> {
+  const found = findSdk();
+  const missing = found === undefined ? SDK_PACKAGES : missingPackages(found);
+  if (found !== undefined && missing.length === 0) {
+    return found;
   }
 
-  const missing = SDK_PACKAGES.filter((name) => !existsSync(join(sdk, ...name.split(';'))));
-  if (missing.length > 0) {
-    throw new Error(`auwla: the Android SDK in ${sdk} lacks ${missing.join(', ')}. Install what is missing: auwla android --setup`);
+  const sdk = found ?? newSdkFolder();
+  if (!canAsk()) {
+    throw new Error(`auwla: building an Android app needs ${missing.join(', ')} of the Android SDK, in ${sdk}. Run this in a terminal to install them, or set ANDROID_HOME to an SDK that has them.`);
   }
+
+  console.log([
+    '',
+    `Building an Android app needs Google's Android tools, which this PC ${found === undefined ? 'does not have' : 'has only some of'}.`,
+    `They go into ${sdk}. No Android Studio or administrator rights are needed.`,
+    '',
+  ].join('\n'));
+  if (!await ask('Install them now?', true)) {
+    throw new Error('auwla: the Android tools are needed to build the app. If you have them somewhere already, set ANDROID_HOME to their folder.');
+  }
+  await installSdk(java, sdk);
   return sdk;
+}
+
+/** The parts of the SDK a build uses that `sdk` lacks. */
+function missingPackages(sdk: string): string[] {
+  return SDK_PACKAGES.filter((name) => !existsSync(join(sdk, ...name.split(';'))));
+}
+
+/** Where to put an SDK on a PC that has none. */
+function newSdkFolder(): string {
+  return process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultSdkFolder();
 }
 
 /** The Android SDK's folder: where the environment says, or where Android's own tools put it. */
@@ -341,26 +375,22 @@ function defaultSdkFolder(): string {
 }
 
 /**
- * `auwla android --setup`: install the parts of the Android SDK a build needs, in the user's own
- * folder. Google's `sdkmanager` does it, and asks the person to read and accept its terms.
+ * Install the parts of the Android SDK a build needs, in the user's own folder. Google's
+ * `sdkmanager` does it, and asks the person to read and accept its terms.
  */
-export async function setUpAndroid(): Promise<number> {
-  // `sdkmanager` runs on Java too.
-  const java = findJava();
-  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || defaultSdkFolder();
+async function installSdk(java: Java, sdk: string): Promise<void> {
   const tools = join(sdk, 'cmdline-tools', 'latest');
   const sdkmanager = join(tools, 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
   if (!existsSync(sdkmanager)) {
     await downloadTools(sdk, tools);
   }
 
-  console.log(`\nInstalling into ${sdk}. Google asks you to accept its terms: answer y to do so.\n`);
+  console.log('\nGoogle asks you to accept its terms: answer y to do so.\n');
   const code = await runScript(sdkmanager, [`--sdk_root=${sdk}`, ...SDK_PACKAGES], sdk, javaEnvironment(java));
-  if (code !== 0 || !existsSync(join(sdk, 'licenses')) || !existsSync(join(sdk, 'platform-tools'))) {
-    throw new Error('auwla: the Android tools were not installed. Run `auwla android --setup` again; it continues where it stopped.');
+  if (code !== 0 || !existsSync(join(sdk, 'licenses')) || missingPackages(sdk).length > 0) {
+    throw new Error('auwla: the Android tools were not all installed. Run this again; it continues where it stopped.');
   }
-  console.log('\nThe Android tools are ready. Connect a phone by USB and run `auwla android`.');
-  return 0;
+  console.log('\nThe Android tools are ready.\n');
 }
 
 /** Download the SDK's command line tools, and unpack them into `tools`. */

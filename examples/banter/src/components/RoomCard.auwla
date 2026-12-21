@@ -1,0 +1,162 @@
+import { getRoomSummary } from '#server-functions/rooms';
+import type { Me } from '../device';
+import { shortTime } from '../looks';
+
+/**
+ * One of the person's rooms in the list. It is live: a message sent there moves up here at once,
+ * with a dot until it has been read.
+ */
+export function RoomCard({ code, me, readUpTo, onLeave }: {
+  code: string;
+  me: Me;
+  readUpTo: number;
+  onLeave: (code: string) => void;
+}) {
+  const room = getRoomSummary(code);
+  const latest = room?.latest ?? null;
+  const unread = latest !== null && latest.id > readUpTo && latest.author.id !== me.id;
+  const speaker = latest === null ? '' : latest.author.id === me.id ? 'You' : latest.author.name;
+
+  return (
+    <View>
+      if (room === null) {
+        <View class="card">
+          <View class="tile">
+            <Text class="tile-emoji">"👻"</Text>
+          </View>
+          <View class="body">
+            <Text class="name">"This room is gone"</Text>
+            <Text class="preview">code</Text>
+          </View>
+          <View class="remove" onClick={() => onLeave(code)}>
+            <Text class="remove-label">"Remove"</Text>
+          </View>
+        </View>
+      } else {
+        <a class="card" route-to={{ path: '/r/:code', params: { code } }}>
+          <View class="tile">
+            <Text class="tile-emoji">room.emoji</Text>
+          </View>
+          <View class="body">
+            <View class="top">
+              <Text class="name">room.name</Text>
+              if (latest !== null) {
+                <Text class={unread ? "time fresh" : "time"}>shortTime(latest.sentAt)</Text>
+              }
+            </View>
+            <View class="bottom">
+              if (latest === null) {
+                <Text class="preview">"No messages yet. Say hello."</Text>
+              } else {
+                <Text class={unread ? "preview fresh" : "preview"}>"{speaker}: {latest.text}"</Text>
+              }
+              if (unread) {
+                <View class="dot" />
+              }
+            </View>
+          </View>
+        </a>
+      }
+    </View>
+  );
+}
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 22px;
+    background-color: #16211c;
+    text-decoration: none;
+  }
+
+  .tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 18px;
+    background-color: #26362f;
+  }
+
+  .tile-emoji {
+    font-size: 26px;
+  }
+
+  /* `min-width: 0px` lets a long message be cut short instead of widening the card. */
+  .body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0px;
+    margin-left: 14px;
+    margin-right: 4px;
+  }
+
+  .top,
+  .bottom {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .name,
+  .preview {
+    flex: 1;
+    min-width: 0px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .name {
+    font-size: 17px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .time {
+    margin-left: 10px;
+    font-size: 12px;
+    color: #6f857a;
+  }
+
+  .time.fresh {
+    color: #ffc247;
+  }
+
+  .preview {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #8fa59a;
+  }
+
+  .preview.fresh {
+    color: #eef5f0;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    margin-left: 10px;
+    border-radius: 5px;
+    background-color: #ffc247;
+  }
+
+  .remove {
+    display: flex;
+    padding: 9px 14px;
+    border-radius: 16px;
+    background-color: #26362f;
+  }
+
+  .remove-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+</style>

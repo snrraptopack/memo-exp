@@ -1,0 +1,188 @@
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
+import { remembered, rememberMe, rememberRead, rememberRooms, type Me, type ReadMarks } from './device';
+import { HomePage } from './pages/HomePage.auwla';
+import { RoomPage } from './pages/RoomPage.auwla';
+import { WelcomePage } from './pages/WelcomePage.auwla';
+
+/** What shows while a page's data is on its way. */
+function Loading() {
+  return (
+    <View class="center">
+      <Text class="loading">"💬"</Text>
+    </View>
+  );
+}
+
+/** What shows when a page's data could not be loaded, with a way on. */
+function Failed({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <View class="center">
+      <Text class="failed-face">"🙈"</Text>
+      <Text class="failed-message">error.message</Text>
+      <View class="failed-actions">
+        <View class="again" onClick=retry>
+          <Text class="again-label">"Try again"</Text>
+        </View>
+        <a class="home" route-to="/">
+          <Text class="home-label">"My rooms"</Text>
+        </a>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Banter: rooms you join with a code, live on every screen. One app for a browser, a desktop
+ * window and a phone, on one server.
+ */
+export function App() {
+  // The device's memory is there only once the page runs, never in the server's render. Until it
+  // has been read, nobody knows whether to welcome a new person or show their rooms.
+  let ready = false;
+  let me: Me | null = null;
+  let rooms: string[] = [];
+  let read: ReadMarks = {};
+
+  $effect(() => {
+    const memory = remembered();
+    me = memory.me;
+    rooms = memory.rooms;
+    read = memory.read;
+    ready = true;
+  });
+
+  function welcome(person: Me) {
+    me = person;
+    rememberMe(person);
+  }
+
+  /** Put a room at the top of the list, as when it is made, joined or opened. */
+  function enter(code: string) {
+    if (rooms[0] === code) {
+      return;
+    }
+    rooms = [code, ...rooms.filter((other) => other !== code)];
+    rememberRooms(rooms);
+  }
+
+  function leave(code: string) {
+    rooms = rooms.filter((other) => other !== code);
+    rememberRooms(rooms);
+  }
+
+  /** Remember that everything up to `message` has been read in a room. */
+  function markRead(code: string, message: number) {
+    if ((read[code] ?? 0) >= message) {
+      return;
+    }
+    read = { ...read, [code]: message };
+    rememberRead(read);
+  }
+
+  return (
+    <View class="app">
+      <head>
+        <title>"Banter"</title>
+      </head>
+      if (!ready) {
+        <Loading />
+      } else if (me === null) {
+        <WelcomePage onJoin=welcome />
+      } else {
+        <Group pending=Loading error=Failed>
+          <HomePage route="/" me={me} rooms={rooms} read={read} onEnter=enter onLeave=leave />
+          <RoomPage route="/r/:code" me={me} onEnter=enter onRead=markRead />
+        </Group>
+      }
+    </View>
+  );
+}
+
+<style global>
+  /*
+    The page behind the app: <body> in a browser, the page element on a native host. A native host
+    knows fonts by name, so the systems' own come before the names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #0d1512;
+    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+  }
+
+  /* The browser's build renders the app into this element. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+<style>
+  /* A column as tall as the screen, which keeps a readable width in a wide window. */
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 620px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    background-color: #0d1512;
+  }
+
+  .center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0px 32px;
+  }
+
+  .loading,
+  .failed-face {
+    font-size: 40px;
+  }
+
+  .failed-message {
+    margin-top: 14px;
+    font-size: 16px;
+    line-height: 23px;
+    text-align: center;
+    color: #c8d6ce;
+  }
+
+  .failed-actions {
+    display: flex;
+    flex-direction: row;
+    margin-top: 22px;
+  }
+
+  .again,
+  .home {
+    display: flex;
+    margin: 0px 6px;
+    padding: 12px 20px;
+    border-radius: 22px;
+    text-decoration: none;
+  }
+
+  .again {
+    background-color: #ffc247;
+  }
+
+  .home {
+    background-color: #1f2d27;
+  }
+
+  .again-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #1d1604;
+  }
+
+  .home-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+</style>

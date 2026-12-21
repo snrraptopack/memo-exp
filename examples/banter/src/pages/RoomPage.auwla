@@ -1,0 +1,426 @@
+import { route } from '@auwla/router';
+import { getRoom, reactTo, sendMessage } from '#server-functions/rooms';
+import { joinTyping } from '#server-functions/typing';
+import { Bubble } from '../components/Bubble.auwla';
+import { Stripes } from '../components/Stripes.auwla';
+import type { Me } from '../device';
+import { conversation } from '../looks';
+
+/** Further down than any conversation goes: a list scrolled here stops at its end. */
+const THE_END = 10_000_000;
+
+/** How close to the end, in pixels, still counts as reading the newest message. */
+const NEAR_END = 160;
+
+/** How often to say that this person is writing, and how long the others show it. */
+const TYPING_EVERY = 2000;
+const TYPING_SHOWN = 3500;
+
+/** One room, at `/r/:code`, which is also the address to invite someone with. */
+export function RoomPage({ me, onEnter, onRead }: {
+  me: Me;
+  onEnter: (code: string) => void;
+  onRead: (code: string, message: number) => void;
+}) {
+  const code = route.params.code;
+  const room = getRoom(code);
+  const lines = conversation(room.messages);
+  const newest = room.messages.at(-1)?.id ?? 0;
+
+  const crowd = room.people === 0 ? 'New room' : room.people === 1 ? '1 person' : `${room.people} people`;
+
+  let draft = '';
+  let failure = '';
+  let inviting = false;
+  /** The room's address in a browser: on the app's server, whichever app shows it. */
+  let address = '';
+  /** The message whose reactions are open to pick from. */
+  let picking: number | null = null;
+  let list: HTMLDivElement | undefined;
+  /** Whether the end of the conversation is on the screen, so it follows new messages. */
+  let atEnd = true;
+
+  // Opening a room, also from an invitation, puts it in the person's list.
+  $effect(() => {
+    onEnter(code);
+  });
+
+  // A new message has been read, and is scrolled to unless the person is reading further up.
+  $effect(() => {
+    onRead(code, newest);
+    if (atEnd && newest > 0) {
+      list?.scrollTo({ top: THE_END });
+    }
+  });
+
+  function invite() {
+    inviting = !inviting;
+    address = `${location.host}/r/${code}`;
+  }
+
+  function scrolled(event: Event) {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget as HTMLElement;
+    atEnd = scrollHeight - scrollTop - clientHeight < NEAR_END;
+  }
+
+  // ---- Who is writing ------------------------------------------------------------------------
+
+  const typing = joinTyping(code);
+  /** The people writing now, by id. */
+  let writers: { id: string; name: string }[] = [];
+  const writing = writers.length === 0
+    ? ''
+    : writers.length === 1 ? `${writers[0]!.name} is writing…` : `${writers.length} people are writing…`;
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let lastSaid = 0;
+
+  function stopped(id: string) {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    writers = writers.filter((writer) => writer.id !== id);
+  }
+
+  $effect(() => {
+    const off = typing.onMessage((signal) => {
+      if (signal === null || signal.id === me.id) {
+        return;
+      }
+      stopped(signal.id);
+      writers = [...writers, signal];
+      timers.set(signal.id, setTimeout(() => stopped(signal.id), TYPING_SHOWN));
+    });
+    return () => off();
+  });
+
+  // Someone whose message has arrived has stopped writing it.
+  $effect(() => {
+    const author = room.messages.at(-1)?.author.id;
+    if (author !== undefined) {
+      stopped(author);
+    }
+  });
+
+  $cleanup(() => {
+    typing.close();
+    for (const timer of timers.values()) {
+      clearTimeout(timer);
+    }
+  });
+
+  function write(text: string) {
+    draft = text;
+    if (text !== '' && Date.now() - lastSaid > TYPING_EVERY) {
+      lastSaid = Date.now();
+      // Nobody misses it when it does not arrive.
+      typing.send({ id: me.id, name: me.name }).catch(() => undefined);
+    }
+  }
+
+  // ---- Writing and reacting ------------------------------------------------------------------
+
+  async function send() {
+    const text = draft.trim();
+    if (text === '') {
+      return;
+    }
+
+    // The field empties at once, for the next message; a message that fails comes back to it.
+    draft = '';
+    failure = '';
+    atEnd = true;
+    lastSaid = 0;
+    try {
+      await sendMessage(code, me.secret, me.name, me.face, text);
+    } catch (error) {
+      draft = draft === '' ? text : draft;
+      failure = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  async function react(message: number, emoji: string) {
+    picking = null;
+    try {
+      await reactTo(code, me.secret, message, emoji);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  return (
+    <View class="room">
+      <head>
+        <title>"{room.emoji} {room.name} · Banter"</title>
+      </head>
+
+      <View class="top">
+        <a class="back" route-to="/">
+          <Text class="back-label">"‹"</Text>
+        </a>
+        <Text class="emoji">room.emoji</Text>
+        <View class="about">
+          <Text class="name">room.name</Text>
+          if (writing !== '') {
+            <Text class="status writing">writing</Text>
+          } else {
+            <Text class="status">crowd</Text>
+          }
+        </View>
+        <View class={inviting ? "invite open" : "invite"} onClick=invite>
+          <Text class="invite-label">inviting ? "Done" : "Invite"</Text>
+        </View>
+      </View>
+      <Stripes />
+
+      if (inviting) {
+        <View class="invitation">
+          <Text class="invitation-label">"ROOM CODE"</Text>
+          <Text class="invitation-code">code</Text>
+          <Text class="invitation-text">"Type it under Join with a code, or open {address}"</Text>
+        </View>
+      }
+
+      <ScrollView class="messages" ref=list onScroll=scrolled>
+        for (const line of lines) {
+          <Bubble
+            key={line.message.id}
+            line={line}
+            myId={me.id}
+            open={picking === line.message.id}
+            onPress={() => {
+              picking = picking === line.message.id ? null : line.message.id;
+            }}
+            onReact={(emoji) => void react(line.message.id, emoji)}
+          />
+        }
+        if (lines.length === 0) {
+          <View class="empty">
+            <Text class="empty-emoji">"👋"</Text>
+            <Text class="empty-title">"You're the first one here"</Text>
+            <Text class="empty-text">"Press Invite for the code to send your friends."</Text>
+          </View>
+        }
+      </ScrollView>
+
+      if (failure !== '') {
+        <Text class="failure">failure</Text>
+      }
+      <View class="composer">
+        <View class="field">
+          <TextInput class="input" value=draft placeholder="Say something" onChangeText=write onSubmit=send />
+        </View>
+        <View class="send" onClick=send disabled={draft.trim() === ''}>
+          <Text class="send-label">"↑"</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .room {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* The header's color goes up behind the phone's status bar; its words start below the bar. */
+  .top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: calc(env(safe-area-inset-top) + 10px) 14px 12px 6px;
+    background-color: #16211c;
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 44px;
+    text-decoration: none;
+  }
+
+  .back-label {
+    font-size: 34px;
+    line-height: 38px;
+    color: #ffc247;
+  }
+
+  .emoji {
+    font-size: 28px;
+  }
+
+  .about {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0px;
+    margin: 0px 12px;
+  }
+
+  .name {
+    overflow: hidden;
+    font-size: 18px;
+    font-weight: bold;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #eef5f0;
+  }
+
+  .status {
+    margin-top: 1px;
+    font-size: 13px;
+    color: #8fa59a;
+  }
+
+  .status.writing {
+    color: #58d6a0;
+  }
+
+  .invite {
+    display: flex;
+    align-items: center;
+    height: 36px;
+    padding: 0px 15px;
+    border-radius: 18px;
+    background-color: #2a3a33;
+  }
+
+  .invite.open {
+    background-color: #ffc247;
+  }
+
+  .invite-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .invite.open .invite-label {
+    color: #1d1604;
+  }
+
+  .invitation {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 24px 20px 24px;
+    background-color: #1f2d27;
+  }
+
+  .invitation-label {
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    color: #8fa59a;
+  }
+
+  .invitation-code {
+    margin-top: 6px;
+    font-size: 26px;
+    font-weight: bold;
+    color: #ffc247;
+  }
+
+  .invitation-text {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 19px;
+    text-align: center;
+    color: #c8d6ce;
+  }
+
+  .messages {
+    flex: 1;
+    min-height: 0px;
+    padding: 4px 14px 10px 14px;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 80px 30px;
+  }
+
+  .empty-emoji {
+    font-size: 48px;
+  }
+
+  .empty-title {
+    margin-top: 12px;
+    font-size: 19px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .empty-text {
+    margin-top: 6px;
+    font-size: 15px;
+    text-align: center;
+    color: #8fa59a;
+  }
+
+  .failure {
+    padding: 6px 20px;
+    font-size: 14px;
+    text-align: center;
+    color: #ff9c83;
+  }
+
+  /* Clear of the phone's navigation bar. The keyboard lifts it by itself. */
+  .composer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px) 12px;
+    background-color: #0d1512;
+  }
+
+  .field {
+    display: flex;
+    flex: 1;
+    min-width: 0px;
+    padding: 0px 18px;
+    border-radius: 24px;
+    background-color: #1f2d27;
+  }
+
+  .input {
+    flex: 1;
+    min-width: 0px;
+    height: 48px;
+    padding: 0px;
+    border-width: 0px;
+    outline: none;
+    font-size: 16px;
+    color: #eef5f0;
+    background-color: #1f2d27;
+  }
+
+  .send {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin-left: 8px;
+    border-radius: 24px;
+    background-color: #ffc247;
+  }
+
+  .send[aria-disabled="true"] {
+    background-color: #1f2d27;
+  }
+
+  .send-label {
+    font-size: 22px;
+    font-weight: bold;
+    color: #1d1604;
+  }
+
+  .send[aria-disabled="true"] .send-label {
+    color: #6f857a;
+  }
+</style>

@@ -1,0 +1,50 @@
+/** A grid of emojis to pick one from. */
+export function EmojiPicker({ emojis, picked, onPick }: {
+  emojis: readonly string[];
+  picked: string;
+  onPick: (emoji: string) => void;
+}) {
+  return (
+    <View class="grid">
+      for (const emoji of emojis) {
+        <View key={emoji} class={emoji === picked ? "choice picked" : "choice"} onClick={() => onPick(emoji)}>
+          <Text class="emoji">emoji</Text>
+        </View>
+      }
+    </View>
+  );
+}
+
+<style>
+  .grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  /* `border-box` counts the border in the size, as a native host always does. */
+  .choice {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    margin: 4px;
+    border-width: 2px;
+    border-style: solid;
+    border-color: #1f2d27;
+    border-radius: 16px;
+    background-color: #1f2d27;
+  }
+
+  .choice.picked {
+    border-color: #ffc247;
+    background-color: #3a3218;
+  }
+
+  .emoji {
+    font-size: 23px;
+  }
+</style>

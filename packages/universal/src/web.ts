@@ -98,7 +98,8 @@ function ${alias}({
   TextInput(alias, scopes) {
     // One line of text. The author keeps the text in their own state: `value` shows it and
     // `onChangeText` receives each edit. Enter calls `onSubmit`. Auwla clears the ref when the
-    // input's owner unmounts, so an event that reaches a retired input is ignored.
+    // input's owner unmounts, so an event that reaches a retired input is ignored. The author's own
+    // `ref` gets the element too, to give it the focus or take it away.
     const scope = scopeProps(scopes);
     return `
 function ${alias}({
@@ -106,12 +107,14 @@ function ${alias}({
   placeholder,
   onChangeText,
   onSubmit,
+  ref,
   class: className,${scope.params}
 }: {
   value?: string;
   placeholder?: string;
   onChangeText?: (text: string) => void;
   onSubmit?: () => void;
+  ref?: JSX.IntrinsicElements['input']['ref'];
   class?: string;${scope.types}
 }) {
   let input: HTMLInputElement | undefined;
@@ -128,25 +131,28 @@ function ${alias}({
     }
   }
 
-  return <input ref={input} type="text" class={className} value={value ?? ''} placeholder={placeholder} onInput={changed} onKeyDown={keyDown}${scope.attributes} />;
+  return <input ref={[input, ref]} type="text" class={className} value={value ?? ''} placeholder={placeholder} onInput={changed} onKeyDown={keyDown}${scope.attributes} />;
 }`;
   },
 
   ScrollView(alias, scopes) {
     // Its content scrolls once it is taller than the view, so give it a height (or flex: 1 in a
     // column) in its class, as a native scroll view needs too. `onScroll` reports each move; the
-    // handler reads the position from `event.currentTarget.scrollTop`.
+    // handler reads the position from `event.currentTarget.scrollTop`. A `ref` gives the element, to
+    // scroll it: `list.scrollTo({ top: 0, behavior: 'smooth' })`.
     const scope = scopeProps(scopes);
     const events = eventProps([...POINTER_EVENTS, ['onScroll', 'Event']]);
     return `
 function ${alias}({
-  children,${events.params}
+  children,
+  ref,${events.params}
   class: className,${scope.params}
 }: {
-  children?: JSX.Child;${events.types}
+  children?: JSX.Child;
+  ref?: JSX.IntrinsicElements['div']['ref'];${events.types}
   class?: string;${scope.types}
 }) {
-  return <div class={className} style="overflow-y: auto;"${events.attributes}${scope.attributes}>{children}</div>;
+  return <div ref={ref} class={className} style="overflow-y: auto;"${events.attributes}${scope.attributes}>{children}</div>;
 }`;
   },
 

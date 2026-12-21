@@ -1,0 +1,216 @@
+import { REACTIONS } from '../../shared/chat';
+import { clock, type Line } from '../looks';
+import { Face } from './Face.auwla';
+
+/**
+ * One message in the conversation, with its author's face at the end of their turn and its
+ * reactions below. A press opens the reactions to pick from.
+ */
+export function Bubble({ line, myId, open, onPress, onReact }: {
+  line: Line;
+  myId: string;
+  open: boolean;
+  onPress: () => void;
+  onReact: (emoji: string) => void;
+}) {
+  const message = line.message;
+  const mine = message.author.id === myId;
+
+  return (
+    <View class="line">
+      if (line.day !== null) {
+        <View class="day">
+          <Text class="day-label">line.day</Text>
+        </View>
+      }
+
+      <View class={mine ? "row mine" : "row"}>
+        if (!mine) {
+          <View class="side">
+            if (line.last) {
+              <Face id={message.author.id} face={message.author.face} small />
+            }
+          </View>
+        }
+        <View class={mine ? "stack mine" : "stack"}>
+          if (line.first && !mine) {
+            <Text class="author">message.author.name</Text>
+          }
+          <View class={`bubble${mine ? ' mine' : ''}${line.last ? ' last' : ''}`} onClick=onPress>
+            <Text class="text">message.text</Text>
+          </View>
+
+          if (open) {
+            <View class="picker">
+              for (const emoji of REACTIONS) {
+                <View key={emoji} class="pick" onClick={() => onReact(emoji)}>
+                  <Text class="pick-emoji">emoji</Text>
+                </View>
+              }
+            </View>
+          }
+          if (message.reactions.length > 0) {
+            <View class="reactions">
+              for (const reaction of message.reactions) {
+                <View
+                  key={reaction.emoji}
+                  class={reaction.people.includes(myId) ? "reaction given" : "reaction"}
+                  onClick={() => onReact(reaction.emoji)}
+                >
+                  <Text class="reaction-label">"{reaction.emoji} {reaction.people.length}"</Text>
+                </View>
+              }
+            </View>
+          }
+          if (line.last) {
+            <Text class="time">clock(message.sentAt)</Text>
+          }
+        </View>
+      </View>
+    </View>
+  );
+}
+
+<style>
+  .line {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .day {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 18px 0px 8px 0px;
+  }
+
+  .day-label {
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #8fa59a;
+    background-color: #16211c;
+  }
+
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    margin-top: 3px;
+  }
+
+  .row.mine {
+    justify-content: flex-end;
+  }
+
+  /* Room for the face, kept beside every message of a turn so the bubbles line up. */
+  .side {
+    display: flex;
+    width: 30px;
+    margin-right: 8px;
+    padding-bottom: 20px;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: 78%;
+  }
+
+  .stack.mine {
+    align-items: flex-end;
+  }
+
+  .author {
+    margin: 8px 0px 4px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #8fa59a;
+  }
+
+  .bubble {
+    display: flex;
+    padding: 10px 14px;
+    border-radius: 20px;
+    background-color: #1f2d27;
+  }
+
+  /* The last bubble of a turn points at who said it. */
+  .bubble.last {
+    border-bottom-left-radius: 6px;
+  }
+
+  .bubble.mine {
+    background-color: #ffc247;
+  }
+
+  .bubble.mine.last {
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 6px;
+  }
+
+  .text {
+    font-size: 16px;
+    line-height: 22px;
+    color: #eef5f0;
+    word-break: break-word;
+  }
+
+  .bubble.mine .text {
+    color: #1d1604;
+  }
+
+  .picker,
+  .reactions {
+    display: flex;
+    flex-direction: row;
+    margin-top: 5px;
+  }
+
+  .picker {
+    padding: 3px 5px;
+    border-radius: 22px;
+    background-color: #2a3a33;
+  }
+
+  .pick {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 38px;
+  }
+
+  .pick-emoji {
+    font-size: 21px;
+  }
+
+  .reaction {
+    display: flex;
+    margin-right: 5px;
+    padding: 4px 9px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #2a3a33;
+    border-radius: 13px;
+    background-color: #16211c;
+  }
+
+  .reaction.given {
+    border-color: #ffc247;
+    background-color: #3a3218;
+  }
+
+  .reaction-label {
+    font-size: 13px;
+    color: #eef5f0;
+  }
+
+  .time {
+    margin: 4px 6px 6px 6px;
+    font-size: 11px;
+    color: #6f857a;
+  }
+</style>

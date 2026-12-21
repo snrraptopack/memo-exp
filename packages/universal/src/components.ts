@@ -16,6 +16,9 @@
  * a `View` (or a `Text`) with `onClick`; `disabled` stops its events and marks it
  * `aria-disabled`, which a style selects as `[aria-disabled="true"]`.
  *
+ * A `ref` on a `TextInput` or a `ScrollView` gives its element, as on the web: `focus()` and
+ * `blur()` for the first, `scrollTop` and `scrollTo()` for the second.
+ *
  * A link to one of the app's pages is Auwla's own `<a route-to="/notes">`, as on the web: every
  * renderer has an `a` element, which follows its `href` when pressed.
  */

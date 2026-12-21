@@ -63,6 +63,7 @@
     "examples/fieldnotes",
     "examples/server-pages",
     "examples/conduit",
-    "examples/common-ground"
+    "examples/common-ground",
+    "examples/banter"
   ]
 }

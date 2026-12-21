@@ -23,7 +23,7 @@ its setup script (Bun does unless the package is trusted). For a phone, install 
 (https://lynxjs.org/guide/start/quick-start.html).
 
 `npm run android` needs a JDK (Java 17 to 24) and Google's Android tools, not Android Studio.
-`npx auwla android --setup` installs the tools once, in your own folder.
+The first run offers to install the tools, in your own folder.
 `npx auwla android --server <url>` builds the app for a server you have deployed, so it works
 without the cable.
 
@@ -36,9 +36,9 @@ and run `npm run start`. It serves the pages, the server functions and the brows
 1. Deploy the server, and name it in `native.config.ts`: `server: 'https://…'`. Running the app
    from your PC still uses the server there; only a release uses this one.
 2. Give the app its `id`, `version` and `icon` there too.
-3. `npx auwla android --create-key` makes the key your releases are signed with, once. Keep a copy
-   of it somewhere safe: every update needs the same key.
-4. `npx auwla android --release` writes `dist/auwla-app.aab` for Google Play, and an APK to try on
+3. `npx auwla android --release` offers to make the key your releases are signed with, the first
+   time. Keep a copy of it somewhere safe: every update needs the same key.
+4. It writes `dist/auwla-app.aab` for Google Play, and an APK to try on
    a phone first.
 
 ## Files

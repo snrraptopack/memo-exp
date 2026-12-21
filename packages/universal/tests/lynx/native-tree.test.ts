@@ -20,6 +20,8 @@ let nextId = 1;
 let calls: string[] = [];
 /** What `setValue` received. */
 let setValues: unknown[] = [];
+/** Every other method called on an element: its tag, the method and what it was given. */
+let invoked: unknown[] = [];
 
 function fakeElement(tag: string): FakeElement {
   return { id: nextId++, tag, children: [], attributes: new Map(), listeners: new Map(), classes: '' };
@@ -65,9 +67,10 @@ function stubLynx(): void {
   stubGlobal('__RemoveEventListener', (element: FakeElement, event: string) => {
     element.listeners.delete(event);
   });
-  stubGlobal('__InvokeUIMethod', (_element: FakeElement, method: string, params: { value: unknown }) => {
+  stubGlobal('__InvokeUIMethod', (element: FakeElement, method: string, params: { value: unknown }) => {
     calls.push(`ui ${method}`);
     if (method === 'setValue') setValues.push(params.value);
+    else invoked.push([element.tag, method, params]);
   });
 }
 
@@ -86,6 +89,7 @@ beforeEach(() => {
   nextId = 1;
   calls = [];
   setValues = [];
+  invoked = [];
   stubLynx();
 });
 
@@ -260,6 +264,32 @@ it('keeps a scroll view\'s position for its handlers to read', () => {
   fake(list).listeners.get('scroll')!({ detail: { scrollTop: 120, scrollHeight: 900 } });
   expect(positions).toEqual([120]);
   expect([list.scrollTop, list.scrollHeight]).toEqual([120, 900]);
+});
+
+it('scrolls a list, and gives a field the focus, once the page shows the current changes', async () => {
+  const { view } = pageWithView();
+  const list = NativeNode.element('scrollview', 0);
+  const field = NativeNode.element('textinput', 0);
+  view.appendChild(list);
+  view.appendChild(field);
+
+  // Its own height comes with its layout, as `clientHeight` does on the web.
+  fake(list).listeners.get('layoutchange')!({ detail: { height: 480 } });
+  expect(list.clientHeight).toBe(480);
+
+  list.scrollTop = 200;
+  list.scrollTo({ top: 5000, behavior: 'smooth' });
+  field.focus();
+  field.blur();
+  expect(invoked).toEqual([]);
+
+  await Bun.sleep(1);
+  expect(invoked).toEqual([
+    ['scroll-view', 'scrollTo', { offset: 200, smooth: false }],
+    ['scroll-view', 'scrollTo', { offset: 5000, smooth: true }],
+    ['input', 'focus', {}],
+    ['input', 'blur', {}],
+  ]);
 });
 
 it('passes typed text to changetext and calls setValue only for a different value', () => {

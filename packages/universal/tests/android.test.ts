@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeEach, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createKey, findKey } from '../src/android-key.ts';
+import { createKey, findKey, keyEnvironment } from '../src/android-key.ts';
 import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/java.ts';
@@ -110,12 +110,11 @@ afterEach(() => setKeyVariables(original));
 
 const server = { entry: 'server.ts' };
 
-it('refuses a release that lacks an id, a reachable server or a key, and says what to do', () => {
+it('refuses a release that lacks an id or a reachable server, and says what to do', () => {
   expect(() => checkRelease({}, settingsOf({}))).toThrow("`id: 'com.yourcompany.myapp'`");
   expect(() => checkRelease({ server }, settingsOf({ id: 'com.ama.notes' }))).toThrow('a released app cannot reach the one on this PC');
   expect(() => checkRelease({ server }, settingsOf({ id: 'com.ama.notes', server: 'http://notes.com' }))).toThrow('over HTTPS only');
-  expect(() => checkRelease({ server, serverURL: 'https://notes.com' }, settingsOf({ id: 'com.ama.no_such_key' })))
-    .toThrow('auwla android --create-key');
+  expect(checkRelease({ server, serverURL: 'https://notes.com' }, settingsOf({ id: 'com.ama.notes' }))).toBe('com.ama.notes');
 });
 
 it("signs with the key in the environment, as a build machine's", () => {
@@ -126,14 +125,11 @@ it("signs with the key in the environment, as a build machine's", () => {
 
   process.env.AUWLA_KEYSTORE_PASSWORD = 'secret';
   process.env.AUWLA_KEY_ALIAS = 'upload';
-  expect(checkRelease({}, settingsOf({ id: 'com.ama.notes' }))).toEqual({
-    id: 'com.ama.notes',
-    environment: {
-      AUWLA_KEYSTORE: keystore,
-      AUWLA_KEYSTORE_PASSWORD: 'secret',
-      AUWLA_KEY_ALIAS: 'upload',
-      AUWLA_KEY_PASSWORD: 'secret',
-    },
+  expect(keyEnvironment(findKey('com.ama.notes')!)).toEqual({
+    AUWLA_KEYSTORE: keystore,
+    AUWLA_KEYSTORE_PASSWORD: 'secret',
+    AUWLA_KEY_ALIAS: 'upload',
+    AUWLA_KEY_PASSWORD: 'secret',
   });
 });
 
@@ -148,9 +144,10 @@ const java = (() => {
 
 it.skipIf(java === undefined)('makes a key once, and signs with it from then on', async () => {
   const keys = join(projectFolder(), 'keys');
-  await createKey(java!, 'com.ama.notes', 'Ama, Notes & Co', keys);
+  expect(findKey('com.ama.notes', keys)).toBeUndefined();
 
-  const key = findKey('com.ama.notes', keys);
+  const key = await createKey(java!, 'com.ama.notes', 'Ama, Notes & Co', keys);
+  expect(findKey('com.ama.notes', keys)).toEqual(key);
   expect(existsSync(key.keystore)).toBe(true);
   expect(key.password.length).toBeGreaterThan(20);
   const listed = Bun.spawnSync(['keytool', '-list', '-v', '-keystore', key.keystore, '-storepass', key.password]);

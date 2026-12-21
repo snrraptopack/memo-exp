@@ -1,0 +1,26 @@
+/** Banter's mark: a strip of woven color, as on a length of kente. */
+export function Stripes() {
+  const threads = ['#ffc247', '#ff7a59', '#0d1512', '#58d6a0', '#ffc247', '#0d1512', '#6cb8ff', '#ff7a59'];
+
+  return (
+    <View class="stripes">
+      for (const [index, thread] of threads.entries()) {
+        <View key=index class="thread" style="background-color: {thread};" />
+      }
+    </View>
+  );
+}
+
+<style>
+  .stripes {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    height: 6px;
+  }
+
+  .thread {
+    flex: 1;
+    height: 6px;
+  }
+</style>

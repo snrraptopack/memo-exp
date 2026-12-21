@@ -1,0 +1,35 @@
+import { colorOf } from '../looks';
+
+/** A person's face on the color that is theirs. `id` picks the color, `face` is the emoji. */
+export function Face({ id, face, small }: { id: string; face: string; small?: boolean }) {
+  return (
+    <View class={small ? "face small" : "face"} style="background-color: {colorOf(id)};">
+      <Text class="emoji">face</Text>
+    </View>
+  );
+}
+
+<style>
+  .face {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+  }
+
+  .emoji {
+    font-size: 23px;
+  }
+
+  .face.small {
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+  }
+
+  .face.small .emoji {
+    font-size: 16px;
+  }
+</style>

@@ -1,0 +1,16 @@
+{
+  "name": "banter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "auwla types && tsc --runExternalCode",
+    "start": "auwla start",
+    "desktop": "auwla desktop",
+    "android": "auwla android",
+    "release": "auwla android --release",
+    "deploy": "auwla build && wrangler deploy --config dist/ssr/wrangler.json",
+    "cf-typegen": "wrangler types"
+  }
+}

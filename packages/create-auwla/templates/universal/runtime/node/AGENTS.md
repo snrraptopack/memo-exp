@@ -23,7 +23,7 @@ generated `#server-functions/*` types).
 | `npm run start` | Runs `dist/server.js` on Node with production dependencies. |
 | `npm run desktop` | Builds the app, starts its server and opens the app in a desktop window. |
 | `npm run phone` | Builds the app, starts its server and serves the app to Lynx Explorer on a phone, with a QR code. |
-| `npm run android` | Builds the app as an APK and opens it on the phone connected by USB (needs Java and `npx auwla android --setup`). |
+| `npm run android` | Builds the app as an APK and opens it on the phone connected by USB (needs Java; the first run offers to install Google's Android tools). |
 
 ## Project layout
 

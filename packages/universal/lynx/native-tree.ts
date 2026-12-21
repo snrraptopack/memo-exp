@@ -136,6 +136,9 @@ export class NativeNode {
   /** A scroll view's position, from its last `scroll` event. */
   private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
 
+  /** A scroll view's own height, from its last layout. */
+  private shownHeight = 0;
+
   constructor(
     readonly nodeType: NodeType,
     /** The Lynx element, for a native element or a text inside `<Text>`. */
@@ -165,6 +168,16 @@ export class NativeNode {
     // A link listens for presses itself, to follow its `href` when nothing else stops it.
     if (tag === 'a') {
       node.events.get('click') ?? node.bind('click');
+    }
+
+    // A scroll view keeps its own height too: how much of its content shows at once.
+    if (tag === 'scrollview') {
+      __AddEventListener(element, 'layoutchange', (event) => {
+        const { height } = (event.detail ?? {}) as { readonly height?: unknown };
+        if (typeof height === 'number') {
+          node.shownHeight = height;
+        }
+      }, {});
     }
     return node;
   }
@@ -620,6 +633,47 @@ export class NativeNode {
     return this.scrollPosition.scrollTop;
   }
 
+  /** Scroll a `<ScrollView>` to this far down. Past its end, it stops at the end. */
+  set scrollTop(top: number) {
+    this.scrollTo({ top });
+  }
+
+  /**
+   * Scroll a `<ScrollView>`, as on the web: `list.scrollTo({ top: 0, behavior: 'smooth' })`. Lynx
+   * keeps a distance past the end within the content, so a large one goes to the last line.
+   */
+  scrollTo(options: { readonly top?: number; readonly behavior?: 'auto' | 'instant' | 'smooth' }): void {
+    const top = options.top;
+    if (top === undefined) {
+      return;
+    }
+
+    this.invoke('scrollTo', { offset: Math.max(0, top), smooth: options.behavior === 'smooth' });
+  }
+
+  /** Give a `<TextInput>` the focus, which opens the phone's keyboard. */
+  focus(): void {
+    this.invoke('focus');
+  }
+
+  /** Take the focus from a `<TextInput>`, which closes the phone's keyboard. */
+  blur(): void {
+    this.invoke('blur');
+  }
+
+  /**
+   * Call one of the Lynx element's own methods, once what the current work changes is on the
+   * screen: a list scrolled to its new last row must have laid the row out first.
+   */
+  private invoke(method: string, parameters: Record<string, unknown> = {}): void {
+    setTimeout(() => {
+      if (this.element !== undefined && this.isConnected && !isDestroyed()) {
+        flushElementTree();
+        __InvokeUIMethod(this.element, method, parameters, () => {});
+      }
+    }, 0);
+  }
+
   /** How far a `<ScrollView>` has scrolled sideways. */
   get scrollLeft(): number {
     return this.scrollPosition.scrollLeft;
@@ -628,6 +682,11 @@ export class NativeNode {
   /** The height of a `<ScrollView>`'s content, as its last `scroll` event said. */
   get scrollHeight(): number {
     return this.scrollPosition.scrollHeight;
+  }
+
+  /** The height a `<ScrollView>` shows of its content at once, as its last layout gave it. */
+  get clientHeight(): number {
+    return this.shownHeight;
   }
 
   get scrollWidth(): number {

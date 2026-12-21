@@ -1,0 +1,16 @@
+// The Worker Banter runs as on Cloudflare. After changing a binding, run `bun run cf-typegen`, so
+// `env` has its type (worker-configuration.d.ts).
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "banter",
+  "main": "server.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Each room is a Durable Object with a small database of its own (server/storage/Room.ts).
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [
+    { "tag": "banter-v1", "new_sqlite_classes": ["Room"] }
+  ]
+}

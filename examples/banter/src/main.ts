@@ -1,0 +1,5 @@
+// The browser's entry: the server has rendered the app into #root, and the browser takes it over.
+import { mount } from '@auwla/runtime';
+import { App } from './App.auwla';
+
+mount('root', App);
