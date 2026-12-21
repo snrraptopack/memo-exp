@@ -1,20 +1,27 @@
 /**
- * Lynxtron's bridge from the background thread to the desktop host: `NativeModules.bridge.send`.
+ * The bridge from the background thread to the app's host, which takes the page's messages: the
+ * window title and menus, `storage`'s changes, and a request to leave the app (`page.ts`).
  *
- * Another Lynx host, such as Lynx Explorer on a phone or Lynx's web renderer, has no such bridge,
- * or a `bridge` module of its own without `send`; there this gives `undefined`.
+ * - The Android app (`android/`) registers its own module, `NativeModules.AuwlaHost.send`.
+ * - Lynxtron's desktop host has `NativeModules.bridge.send`.
+ *
+ * Another Lynx host, such as Lynx Explorer on a phone or Lynx's web renderer, has neither, or a
+ * `bridge` module of its own without `send`; there this gives `undefined`.
  */
-export function desktopBridgeSend(): ((channel: string, value: unknown) => void) | undefined {
+export function hostBridgeSend(): ((channel: string, value: unknown) => void) | undefined {
   if (typeof NativeModules === 'undefined') {
     return undefined;
   }
 
-  const bridge: { send?: unknown } | undefined = NativeModules.bridge;
-  if (typeof bridge?.send !== 'function') {
-    return undefined;
+  for (const name of ['AuwlaHost', 'bridge']) {
+    const module = NativeModules[name] as { send?: unknown } | undefined;
+    if (typeof module?.send === 'function') {
+      const send = module.send as (channel: string, value: unknown) => void;
+      return (channel, value) => {
+        send(channel, value);
+      };
+    }
   }
 
-  return (channel, value) => {
-    (bridge.send as (channel: string, value: unknown) => void)(channel, value);
-  };
+  return undefined;
 }

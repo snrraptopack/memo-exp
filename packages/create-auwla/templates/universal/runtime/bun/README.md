@@ -12,6 +12,7 @@ in a browser, in a desktop window and on a phone, and its server runs on Bun.
 | `npm run start` | Runs `dist/server.js` on Bun with production dependencies. |
 | `npm run desktop` | Builds the app, starts its server and opens the app in a desktop window. |
 | `npm run phone` | Builds the app, starts its server and shows a QR code; scan it with Lynx Explorer on a phone on the same Wi-Fi. |
+| `npm run android` | Builds the app as an Android app of its own (an APK), and opens it on the phone connected by USB; the app uses the server this starts on your PC, through the cable. |
 
 While `npm run desktop` or `npm run phone` runs, the server they started answers a browser too, at
 the address they print: a note added on one screen shows on every other.
@@ -20,6 +21,11 @@ The desktop window is Lynxtron's (`@lynx-js/lynxtron`, a development dependency)
 desktop runtime when it is installed, or on the first `npm run desktop` when the install skipped
 its setup script (Bun does unless the package is trusted). For a phone, install Lynx Explorer
 (https://lynxjs.org/guide/start/quick-start.html).
+
+`npm run android` needs a JDK (Java 17 to 24) and Google's Android tools, not Android Studio.
+`npx auwla android --setup` installs the tools once, in your own folder.
+`npx auwla android --server <url>` builds the app for a server you have deployed, so it works
+without the cable.
 
 To deploy the server, copy `dist/`, `package.json` and your lockfile (`bun.lock`) to a machine with
 Bun, install the dependencies at the versions you tested (`bun install --production --frozen-lockfile`),

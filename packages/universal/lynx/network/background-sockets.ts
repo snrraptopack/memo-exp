@@ -8,12 +8,12 @@
  * - The desktop host's (Node's `WebSocket`), over Lynxtron's bridge, when the page's start data
  *   says the host makes the page's requests (`network: 'host'`, `host-network.js`).
  * - Lynx's own on a phone: the native `LynxWebSocketModule`, which Lynx has from 2.16 and which
- *   Lynx Explorer uses for its own hot reload (`lynxSockets`).
+ *   Lynx Explorer uses for its own hot reload; the Android app registers it too (`lynxSockets`).
  * - Otherwise none: each socket fails as it opens, and Auwla's data layer falls back to a streamed
  *   response for its live queries.
  */
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
-import { desktopBridgeSend } from '../bridge';
+import { hostBridgeSend } from '../bridge';
 import type { HostNetworkData } from './background';
 import {
   SOCKET_CLOSE,
@@ -50,7 +50,7 @@ export function serveSockets(page: BTSPageRuntime, log?: (line: string) => void)
 
 /** The desktop host's sockets when it offers them, then Lynx's own, then none. */
 function chooseSockets(page: BTSPageRuntime, log?: (line: string) => void): SocketChannel {
-  const send = desktopBridgeSend();
+  const send = hostBridgeSend();
   if (page.getInitData<HostNetworkData>().network === 'host' && send !== undefined) {
     return hostSockets(send, page);
   }

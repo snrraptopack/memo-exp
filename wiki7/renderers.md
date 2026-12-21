@@ -43,6 +43,8 @@ meaning across platforms. The build configuration supplies the target.
 | [native-build.ts](../packages/universal/src/native-build.ts) | Build the app's Lynx bundle from its client entry. |
 | [lynx-css.ts](../packages/universal/src/lynx-css.ts) | Rewrite a module's scoped CSS for Lynx. |
 | [cli.ts](../packages/universal/src/cli.ts) | `auwla desktop` and `auwla phone`, which Auwla's command line hands to this package. |
+| [android.ts](../packages/universal/src/android.ts) | `auwla android`: build the app as an Android app, and open it on a phone. |
+| [run-app.ts](../packages/universal/src/run-app.ts) | What those commands share: build the app and start its server. |
 | [lynxtron.ts](../packages/universal/src/lynxtron.ts) | Find Lynxtron's command line in the project. |
 | [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
 | [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |

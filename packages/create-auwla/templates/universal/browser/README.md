@@ -11,11 +11,15 @@ browser, in a desktop window and on a phone.
 | `npm run preview` | Serves the built `dist/` locally. |
 | `npm run desktop` | Builds the app and opens it in a desktop window. |
 | `npm run phone` | Builds the app and shows a QR code; scan it with Lynx Explorer on a phone on the same Wi-Fi. |
+| `npm run android` | Builds the app as an Android app of its own (an APK), and opens it on the phone connected by USB. |
 
 The desktop window is Lynxtron's (`@lynx-js/lynxtron`, a development dependency). It sets up its
 desktop runtime when it is installed, or on the first `npm run desktop` when the install skipped
 its setup script (Bun does unless the package is trusted). For a phone, install Lynx Explorer
 (https://lynxjs.org/guide/start/quick-start.html).
+
+`npm run android` needs a JDK (Java 17 to 24) and Google's Android tools, not Android Studio.
+`npx auwla android --setup` installs the tools once, in your own folder.
 
 ## Files
 

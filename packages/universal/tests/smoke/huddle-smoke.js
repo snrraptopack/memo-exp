@@ -16,7 +16,10 @@
  * 5. A message sent by someone else (this script, posting to the server as a browser would)
  *    reaches both windows by itself: live data.
  * 6. The back link shows the list again, with that message as the channel's preview.
- * 7. Each window's live data went over a WebSocket (`/_aw/live`), not a streamed response: the
+ * 7. The system's back button, as the Android app sends it (`back` in the page's data), goes back
+ *    a page in the first window, to the channel. The second window opened at the channel, so it
+ *    has nothing to go back to: its page asks the host to leave the app instead.
+ * 8. Each window's live data went over a WebSocket (`/_aw/live`), not a streamed response: the
  *    script watches what each page asks the host's network for.
  *
  * Each window's main thread reports what it saw (`huddle-probe.ts`); this script compares the
@@ -114,6 +117,13 @@ app.whenReady().then(async () => {
   const origin = `http://127.0.0.1:${port}`;
   const server = await startServer(port, origin);
 
+  // How many times a page asked the host to leave the app: the system's back button on its first
+  // page. The Android app closes; this host only counts.
+  let leaves = 0;
+  lynxBridge.on('leave', () => {
+    leaves++;
+  });
+
   const failures = [];
   const compare = (step, got, expected) => {
     if (!isDeepStrictEqual(got, expected)) {
@@ -143,6 +153,13 @@ app.whenReady().then(async () => {
     compare('live (first window)', await first.check('live'), EXPECTED.liveFirst);
     compare('live (second window)', await second.check('live'), EXPECTED.liveSecond);
     compare('back', await first.check('back'), EXPECTED.back);
+
+    // The system's back button. The first window went list, channel, list (the back link is a
+    // link to `/`), so it goes back to the channel; the second has only its channel.
+    compare('system back (first window)', await first.check('room', { back: true }), EXPECTED.liveFirst);
+    compare('leaves asked for, so far', leaves, 0);
+    compare('system back (second window)', await second.check('live', { back: true }), EXPECTED.liveSecond);
+    compare('leaves asked for, after the second window', leaves, 1);
 
     const overSocket = { sockets: [`ws://127.0.0.1:${port}/_aw/live`], sentOnSocket: true, streamedLive: false };
     compare('live over a socket (first window)', first.liveTraffic(), overSocket);
@@ -197,8 +214,11 @@ function openWindow(origin, path) {
     liveTraffic() {
       return { ...traffic, sockets: [...new Set(traffic.sockets)] };
     },
-    /** Run the check `name` on the page, and wait for what it reports. */
-    check(name) {
+    /**
+     * Run the check `name` on the page, and wait for what it reports. `request` adds to the
+     * request, such as `{ back: true }`: the system's back button, which the page handles first.
+     */
+    check(name, request = {}) {
       const report = new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           reject(new Error(`The "${name}" check sent no report within 15 seconds.`));
@@ -208,7 +228,7 @@ function openWindow(origin, path) {
           resolve(value);
         });
       });
-      window.updateMetaData({ updateData: { check: name, request: ++requests } });
+      window.updateMetaData({ updateData: { ...request, check: name, request: ++requests } });
       return report;
     },
   }));

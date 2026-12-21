@@ -13,8 +13,11 @@
  * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links).
  * - The page's `location` follows the page shown, and going somewhere with `location` navigates
  *   (`web-platform/location.ts`).
+ * - The system's back button, on a phone, goes back a page while there is one (`back`, which the
+ *   page calls when the host asks, `page.ts`).
  */
 import {
+  back,
   createMemoryRouteHistory,
   createRouteRuntime,
   setActiveRouteRuntime,
@@ -28,6 +31,11 @@ export interface NativeRouter {
   readonly runtime: RouteRuntime;
   /** Go to `href`, a path on the app's origin with any query and hash: `/notes/7?tab=1#end`. */
   go(href: string, options?: { readonly replace?: boolean }): void;
+  /**
+   * Go back a page, as the system's back button does. False when the page shown is the first, so
+   * the host leaves the app instead.
+   */
+  back(): boolean;
   dispose(): void;
 }
 
@@ -79,6 +87,12 @@ export function startRouter(options: { readonly startPath: string; readonly orig
   return {
     runtime,
     go,
+    back() {
+      // The router's own back: through `$routed` preparations and navigation blockers, as a
+      // browser's back button goes. It gives nothing when there is no page to go back to. A
+      // blocked step back still counts: the app stays where it is, on purpose.
+      return back() !== null;
+    },
     dispose() {
       stopFollowing();
       setLinkFollower(null);

@@ -2,9 +2,15 @@
 declare const __MAIN_THREAD__: boolean;
 declare const __BACKGROUND__: boolean;
 
-/** The desktop smoke test sends its result through Lynxtron's built-in bridge. */
+/**
+ * The background thread's native modules: the host's bridge for the page's messages
+ * (`bridge.ts`), Lynxtron's on the desktop and the Android app's own, and others a host may have.
+ */
 declare const NativeModules: {
+  readonly [name: string]: unknown;
   readonly bridge?: { send(channel: string, value: unknown): void };
+  /** The Android app's bridge (`android/`, `HostBridgeModule.java`). */
+  readonly AuwlaHost?: { send(channel: string, value: unknown): void };
   /** Lynx's WebSocket on a phone (`network/background-sockets.ts`). */
   readonly LynxWebSocketModule?: unknown;
 };

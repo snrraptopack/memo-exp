@@ -86,7 +86,7 @@ read them in an `$effect` there.
 | Chosen | Window menus live in `<head>`, beside the title: `<Menu>` and `<MenuItem>` ([window menus](elements.md#window-menus)). A browser leaves them out. |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
 | Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app, the travel list and Huddle from the same files. |
-| Prototype | A Vite project opts in with `universal: true`, which also builds its Lynx bundle; `auwla desktop` and `auwla phone` run it ([native target](lynx.md#use-it-in-an-app)). `onChangeText` and `onSubmit` are provisional names. |
+| Prototype | A Vite project opts in with `universal: true`, which also builds its Lynx bundle; `auwla desktop`, `auwla phone` and `auwla android` run it ([native target](lynx.md#use-it-in-an-app)). `onChangeText` and `onSubmit` are provisional names. |
 | Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
 | Open | Further components (lists that virtualize, a picker), `onLoad` for `Image`, focus and keyboard shortcuts in a real window, accessibility on native hosts, and completion for partial built-in tag names. |
 

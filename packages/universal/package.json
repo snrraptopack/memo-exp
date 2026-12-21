@@ -12,6 +12,7 @@
     "src",
     "lynx",
     "hosts",
+    "android",
     "README.md"
   ],
   "publishConfig": {

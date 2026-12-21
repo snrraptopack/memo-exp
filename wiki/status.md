@@ -15,16 +15,17 @@ head target ([head](compiler/head.md)). `storage` saves values with one
 synchronous API: in `localStorage` in a browser, and in a file the desktop
 host reads before the page starts. An opt-in TypeScript mapper checks
 component props and supports attribute completion. The SVG compatibility
-check runs in a separate web fixture. The todo bundle also runs in Lynx
-Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla
+check runs in a separate web fixture. The todo app and Huddle also run in
+Lynx Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla
 server, runs in Chromium and on the desktop from the same files: Auwla's router
 with `<a route-to>` links, server functions and live queries all run on the
 native page, over a web platform (`fetch`, `WebSocket`, `URL`, streams) the
 target adds to Lynx's main thread. Live data goes over a WebSocket there, as in
-a browser. Cookies are not supported on the native page yet, and Huddle is
-still to run on a phone. An app turns the target on with `universal: true` in
+a browser. Cookies are not supported on the native page yet. An app turns the target on with `universal: true` in
 `@auwla/vite`: `auwla build` then writes its Lynx bundle beside the web build,
 and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
+`auwla android` builds it as an Android app of its own, whose first build with
+Gradle and run on a phone are pending.
 `auwla-create` starts such an app from its universal templates, with or without
 a server, and `@auwla/universal` is built and packed like the other packages.
 

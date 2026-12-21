@@ -24,7 +24,7 @@ export interface UniversalIntegration {
   }): Promise<{ readonly bundle: string }>;
 }
 
-/** Where the app is for `auwla desktop` and `auwla phone`, and how to run this command line on it. */
+/** Where the app is for the native commands, and how to run this command line on it. */
 export interface NativeCommandOptions {
   readonly root: string;
   readonly clientEntry: string;
@@ -34,10 +34,12 @@ export interface NativeCommandOptions {
   readonly port?: number;
 }
 
-/** What `@auwla/universal/cli` gives the command line: `auwla desktop` and `auwla phone`. */
+/** What `@auwla/universal/cli` gives the command line: `auwla desktop`, `phone` and `android`. */
 export interface UniversalCommands {
   runDesktop(options: NativeCommandOptions): Promise<number>;
   runPhone(options: NativeCommandOptions & { readonly ip?: string; readonly logNetwork?: boolean }): Promise<void>;
+  runAndroid(options: NativeCommandOptions & { readonly serverURL?: string; readonly logNetwork?: boolean }): Promise<number>;
+  setUpAndroid(): Promise<number>;
 }
 
 /** Load the project's `@auwla/universal`, or say how to install it. */
@@ -45,7 +47,7 @@ export function loadUniversal(root: string): Promise<UniversalIntegration> {
   return loadFromUniversal<UniversalIntegration>(root, 'vite');
 }
 
-/** Load `@auwla/universal`'s commands, for `auwla desktop` and `auwla phone`. */
+/** Load `@auwla/universal`'s commands, for `auwla desktop`, `auwla phone` and `auwla android`. */
 export function loadUniversalCommands(root: string): Promise<UniversalCommands> {
   return loadFromUniversal<UniversalCommands>(root, 'cli');
 }

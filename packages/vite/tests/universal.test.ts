@@ -34,4 +34,6 @@ it('loads the web language and the native build, and the native commands', async
   const commands = await loadUniversalCommands(project);
   expect(typeof commands.runDesktop).toBe('function');
   expect(typeof commands.runPhone).toBe('function');
+  expect(typeof commands.runAndroid).toBe('function');
+  expect(typeof commands.setUpAndroid).toBe('function');
 });

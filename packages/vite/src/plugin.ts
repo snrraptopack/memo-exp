@@ -343,9 +343,14 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       nativeNames = native.names;
       writeLinkedTypes(native.linkedImports);
       return {
-        ...(linkedDirectories.length === 0 ? {} : {
-          server: { fs: { allow: [searchForWorkspaceRoot(root), ...linkedDirectories] } },
-        }),
+        server: {
+          ...(linkedDirectories.length === 0 ? {} : {
+            fs: { allow: [searchForWorkspaceRoot(root), ...linkedDirectories] },
+          }),
+          // `auwla android` builds in `.auwla/android/`: thousands of Gradle's files, none of
+          // which the app reads, so the dev server does not watch them.
+          ...(options.universal === true ? { watch: { ignored: ['**/.auwla/android/**'] } } : {}),
+        },
         ...(nativeNames.length === 0 ? {} : { ssr: { noExternal: [...nativeNames] } }),
         ...(serverEntry === undefined ? {} : { appType: 'custom' as const }),
         ...(!fullstack ? {} : {

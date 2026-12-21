@@ -1,7 +1,8 @@
 {
   "scripts": {
     "desktop": "auwla desktop",
-    "phone": "auwla phone"
+    "phone": "auwla phone",
+    "android": "auwla android"
   },
   "dependencies": {
     "@auwla/universal": "*"

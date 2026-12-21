@@ -24,9 +24,9 @@ repository.
 
 Every full-stack starter is a small notes app: the page is rendered on the server, a form adds a
 note, and every open tab shows it through a live read. The universal starters are written with the
-universal components (`View`, `Text`, `TextInput`, `ScrollView`), and add `desktop` and `phone`
-scripts: `auwla desktop` opens the app in a desktop window, and `auwla phone` serves it to Lynx
-Explorer on a phone with a QR code.
+universal components (`View`, `Text`, `TextInput`, `ScrollView`), and add `desktop`, `phone`
+and `android` scripts: `auwla desktop` opens the app in a desktop window, `auwla phone` serves it to
+Lynx Explorer on a phone with a QR code, and `auwla android` builds it as an Android app of its own.
 
 ## Without questions
 

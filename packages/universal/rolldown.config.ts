@@ -4,12 +4,13 @@
  * (`package.json`), so the tests and the workspace's own tools need no build.
  *
  * Each source module becomes its own file at the same place under `dist/` (`preserveModules`).
- * Two modules find the package's other folders from where they are: the native build reads
- * `../lynx` (`native-build.ts`) and `auwla desktop` runs `../hosts/desktop.js` (`cli.ts`). Both
- * paths hold from `src/` and from `dist/` alike.
+ * Three modules find the package's other folders from where they are: the native build reads
+ * `../lynx` (`native-build.ts`), `auwla desktop` runs `../hosts/desktop.js` (`cli.ts`), and
+ * `auwla android` copies `../android` (`android.ts`). The paths hold from `src/` and from `dist/`
+ * alike.
  *
- * `lynx/` and `hosts/` are not built here. The native build bundles `lynx/` into each app's Lynx
- * bundle with Rsbuild, and Lynxtron runs `hosts/` as they are.
+ * `lynx/`, `hosts/` and `android/` are not built here. The native build bundles `lynx/` into each
+ * app's Lynx bundle with Rsbuild, Lynxtron runs `hosts/` as they are, and Gradle builds `android/`.
  */
 import { isAbsolute } from 'node:path';
 import { defineConfig } from 'rolldown';
@@ -22,7 +23,7 @@ export default defineConfig({
     // `storage`, which apps import.
     storage: './src/storage.ts',
     resolve: './src/resolve.ts',
-    // What `@auwla/vite` loads for `universal: true`, and for `auwla desktop` and `auwla phone`.
+    // What `@auwla/vite` loads for `universal: true`, and for its native commands.
     vite: './src/vite.ts',
     cli: './src/cli.ts',
     // The content mapper TypeScript starts for `.auwla` files (`package.json`,

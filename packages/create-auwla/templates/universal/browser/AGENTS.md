@@ -20,6 +20,7 @@ Run `npm run check` after edits to verify types (including `.auwla` files).
 | `npm run preview` | Serves the built `dist/` locally. |
 | `npm run desktop` | Builds the app and opens it in a desktop window. |
 | `npm run phone` | Builds the app and serves it to Lynx Explorer on a phone, with a QR code. |
+| `npm run android` | Builds the app as an APK and opens it on the phone connected by USB (needs Java and `npx auwla android --setup`). |
 
 ## Project layout
 

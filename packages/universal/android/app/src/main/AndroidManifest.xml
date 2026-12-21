@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Android app that runs an Auwla app's Lynx bundle: one screen, `MainActivity`, showing the
+  bundle in a LynxView. Its name and id come from `auwla.properties` (`app/build.gradle.kts`).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The app's requests: its server's data, and pictures from the web. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".AuwlaApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Auwla"
+        android:usesCleartextTraffic="${usesCleartextTraffic}">
+
+        <!--
+          The app's screen. It handles turning and folding itself (`configChanges`), so the page
+          keeps its state instead of starting again; and it shrinks above the keyboard
+          (`adjustResize`), so a field being typed in stays in view.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

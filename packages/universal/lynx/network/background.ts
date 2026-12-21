@@ -9,12 +9,12 @@
  *   (`network: 'host'`). Its network is Node's, which Lynxtron's own `fetch` lacks (it fails with
  *   "request_func is unimplemented"). Requests go to it over Lynxtron's bridge, and the parts come
  *   back as global events (`hostNetwork`, and `host-network.js` on the host's side).
- * - Any other Lynx host, such as Lynx Explorer on a phone, makes requests with Lynx's own `fetch`
+ * - Any other Lynx host, such as the Android app or Lynx Explorer, makes requests with Lynx's own `fetch`
  *   (`lynxNetwork`): the global one Lynx documents, or `lynx.fetch` where only that is present.
  * - A host with neither fails each request with a message saying so (`noNetwork`).
  */
 import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
-import { desktopBridgeSend } from '../bridge';
+import { hostBridgeSend } from '../bridge';
 import { base64ToBytes, bytesToBase64 } from '../web-platform/bytes';
 import { serveSockets } from './background-sockets';
 import {
@@ -50,7 +50,7 @@ export function serveNetwork(page: BTSPageRuntime): void {
 
 /** The desktop host's network when it offers one, then Lynx's own, then none. */
 function chooseNetwork(page: BTSPageRuntime): NetworkChannel {
-  const send = desktopBridgeSend();
+  const send = hostBridgeSend();
   if (page.getInitData<HostNetworkData>().network === 'host' && send !== undefined) {
     return hostNetwork(send, page);
   }

@@ -168,7 +168,7 @@ describe('createProject', () => {
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     expect(manifest.scripts).toEqual({
       dev: 'auwla dev', build: 'auwla build', check: 'tsc --runExternalCode', preview: 'vite preview',
-      desktop: 'auwla desktop', phone: 'auwla phone',
+      desktop: 'auwla desktop', phone: 'auwla phone', android: 'auwla android',
     });
     expect(manifest.dependencies).toEqual({ '@auwla/runtime': '^0.0.9', '@auwla/universal': '^0.0.2' });
     expect(manifest.devDependencies['@lynx-js/lynxtron']).toBe('0.0.34');
@@ -195,6 +195,7 @@ describe('createProject', () => {
     expect(manifest.scripts.start).toBe(`${runtime} dist/server.js`);
     expect(manifest.scripts.desktop).toBe('auwla desktop');
     expect(manifest.scripts.phone).toBe('auwla phone');
+    expect(manifest.scripts.android).toBe('auwla android');
     expect(manifest.dependencies).toEqual({
       '@auwla/data': '^0.0.5', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3', '@auwla/universal': '^0.0.2',
     });

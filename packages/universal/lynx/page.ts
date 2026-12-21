@@ -5,13 +5,14 @@
  * Lynx runs a page's script on two threads, and builds each entry once for each of them:
  *
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
- * - The background thread can reach the desktop host's bridge, so it forwards what the main
- *   thread sends: the window title and menus, `storage`'s changes, and the smoke test's results.
- *   For an app with a network, it also makes the main thread's requests and sockets
- *   (`runBackground`, `network/`).
+ * - The background thread can reach the host's bridge (`bridge.ts`), so it forwards what the main
+ *   thread sends: the window title and menus, `storage`'s changes, a request to leave the app, and
+ *   the smoke test's results. For an app with a network, it also makes the main thread's requests
+ *   and sockets (`runBackground`, `network/`).
  *
- * The host talks to the main thread through the page's data (`window.updateMetaData`): a click in
- * the window's menu bar, and the smoke test's requests.
+ * The host talks to the main thread through the page's data (`window.updateMetaData` on the
+ * desktop, `LynxView.updateData` in the Android app): a click in the window's menu bar, the
+ * system's back button, and the smoke test's requests.
  *
  * The main thread lacks much of the web platform that Auwla and an app's code use: `URL`,
  * `AbortController` and more. Importing this module installs them (`web-platform/builtins.ts`),
@@ -58,7 +59,7 @@ import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from 
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
-import { desktopBridgeSend } from './bridge';
+import { hostBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
@@ -76,6 +77,12 @@ const STORAGE_CHANGE = 'storage-change';
 
 /** The message carrying the window menus to the host, which builds the menu bar from them. */
 const WINDOW_MENU = 'window-menu';
+
+/**
+ * The message asking the host to leave the app: the system's back button was pressed on the first
+ * page, where there is nothing to go back to (`HostRequest.back`).
+ */
+const LEAVE = 'leave';
 
 /**
  * One of the smoke test's checks: it reads the app, or drives it, and returns what it saw. A check
@@ -125,6 +132,11 @@ interface HostRequest {
   readonly check?: string;
   /** A click in the menu bar on the item with this id (`HeadMenuItem.id`). */
   readonly menuSelect?: { readonly id: number };
+  /**
+   * The system's back button was pressed (the Android app). The page goes back a page while
+   * there is one, and otherwise asks the host to leave the app.
+   */
+  readonly back?: boolean;
 }
 
 /** What the host puts in the page's start data (`loadFile`'s `data`, `desktop.js`). */
@@ -184,6 +196,14 @@ export function renderPage(app: NativeApp): void {
         mounted.selectMenuItem(request.menuSelect.id);
       }
 
+      // Back before a check, so a check that came with it reads the page it went back to.
+      if (request.back === true) {
+        const wentBack = router?.back() ?? false;
+        if (!wentBack) {
+          sendMessage(LEAVE, {});
+        }
+      }
+
       const check = request.check === undefined ? undefined : app.checks[request.check];
       if (check !== undefined) {
         void Promise.resolve(check(mounted.root)).then((results) => {
@@ -203,18 +223,18 @@ export function renderPage(app: NativeApp): void {
 }
 
 /**
- * Background thread: pass the main thread's messages to the desktop host's bridge, and, for an
- * app with a network, make the main thread's requests and sockets (`network/background.ts`).
+ * Background thread: pass the main thread's messages to the host's bridge (`bridge.ts`), and, for
+ * an app with a network, make the main thread's requests and sockets (`network/background.ts`).
  *
- * On a host without Lynxtron's bridge, such as Lynx Explorer on a phone, the messages are dropped,
- * so the app runs without a window title or menus and keeps its saved values only in memory. Its
- * requests go to Lynx's own network there.
+ * On a host without a bridge, such as Lynx Explorer on a phone, the messages are dropped, so the
+ * app runs without a window title or menus and keeps its saved values only in memory. Its requests
+ * go to Lynx's own network there, as they do in the Android app.
  */
 export function runBackground(name: string, options: BackgroundOptions = {}): void {
   const page = bindPage();
-  const send = desktopBridgeSend();
+  const send = hostBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, LEAVE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
       send?.(channel, message);
     });
