@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -68,6 +68,8 @@ function readArguments() {
       options: {
         config: { type: 'string' }, root: { type: 'string' }, port: { type: 'string' },
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
+        // `auwla phone`: the PC's address the phone reaches, and logging its network.
+        ip: { type: 'string' }, 'log-network': { type: 'boolean' },
         // Private handoff marker, not an application runtime override.
         'runtime-child': { type: 'boolean' },
       },
@@ -111,7 +113,7 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'deploy', 'types', 'package'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
   if (values.target !== undefined && command !== 'deploy') {
@@ -119,6 +121,9 @@ async function main(): Promise<void> {
   }
   if ((values.prod || values['skip-build']) && command !== 'deploy') {
     throw new UsageError('auwla: --prod and --skip-build are only valid with `auwla deploy`');
+  }
+  if ((values.ip !== undefined || values['log-network']) && command !== 'phone') {
+    throw new UsageError('auwla: --ip and --log-network are only valid with `auwla phone`');
   }
   if (values.port !== undefined && (!Number.isInteger(Number(values.port)) || Number(values.port) < 0 || Number(values.port) > 65535)) {
     throw new UsageError('auwla: --port must be an integer between 0 and 65535');
@@ -146,6 +151,42 @@ async function main(): Promise<void> {
     return;
   }
   const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');
+  if (command === 'desktop' || command === 'phone') {
+    // An app built with `universal: true`, opened on the desktop or a phone: `@auwla/universal`
+    // builds it, starts its server and opens it (`universal.ts`).
+    const settings = await loadConfigFromFile({ command: 'build', mode: 'production' }, values.config, values.root);
+    const api = await applicationPlugin(settings?.config.plugins ?? []);
+    const root = canonical(values.root ?? settings?.config.root ?? process.cwd());
+    if (api === undefined || !api.universal) {
+      throw new UsageError(`auwla: \`auwla ${command}\` opens an app built for native hosts. Add \`universal: true\` to auwla() in its vite.config.ts.`);
+    }
+    const { loadUniversalCommands } = await import('./universal');
+    const commands = await loadUniversalCommands(root);
+    const options = {
+      root,
+      clientEntry: api.clientEntry,
+      ...(api.serverEntry === undefined ? {} : {
+        server: { entry: api.serverEntry, ...(api.serverFolder === undefined ? {} : { folder: api.serverFolder }) },
+      }),
+      // This command line, run again for the app's build and its server (`auwla build`, `auwla start`).
+      commandLine: script!,
+      configArguments: [
+        ...(values.config === undefined ? [] : ['--config', values.config]),
+        ...(values.root === undefined ? [] : ['--root', values.root]),
+      ],
+      ...(values.port === undefined ? {} : { port: Number(values.port) }),
+    };
+    if (command === 'desktop') {
+      process.exitCode = await commands.runDesktop(options);
+    } else {
+      await commands.runPhone({
+        ...options,
+        ...(values.ip === undefined ? {} : { ip: values.ip }),
+        logNetwork: values['log-network'] === true,
+      });
+    }
+    return;
+  }
   if (command === 'build') {
     await (await createBuilder(config)).buildApp();
     return;

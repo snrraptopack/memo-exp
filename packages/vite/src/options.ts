@@ -23,6 +23,13 @@ export interface AuwlaViteOptions {
    * hot-updated and mapped like `.tsx` files.
    */
   languages?: readonly SourceLanguage[];
+  /**
+   * Build the app for native hosts too: the desktop (`auwla desktop`) and phones (`auwla phone`).
+   * The app's `.auwla` files use the universal components (`View`, `Text`, `TextInput` …), which
+   * this sets up for the web as well, and `vite build` writes the app's Lynx bundle to
+   * `dist/native/app.bundle` beside the web build. Needs `@auwla/universal` installed.
+   */
+  universal?: boolean;
   /** Where compiled modules import the runtime from. Default `@auwla/runtime`. */
   runtimePath?: string;
   /**

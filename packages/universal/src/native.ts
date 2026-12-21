@@ -7,8 +7,8 @@ import { lowercaseTags } from './lowercase.ts';
 const LOWERCASED: readonly string[] = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES];
 
 /**
- * The universal built-ins for a native renderer, such as the Lynx experiment
- * (`experiments/universal-lynx`).
+ * The universal built-ins for a native renderer, such as this package's Lynx target
+ * (`lynx/`, built by `native-build.ts`).
  *
  * Each bare built-in tag becomes its lowercase name: `View` becomes `view`, `TextInput` becomes
  * `textinput`, and a `<head>`'s `Menu` and `MenuItem` become the `menu` and `menuitem` its window

@@ -22,9 +22,10 @@
  */
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { loadUniversal, type UniversalIntegration } from './universal';
 import { normalizePath, searchForWorkspaceRoot } from 'vite';
 import { sendNodeResponse, toWebRequest } from '@auwla/adapters/node';
-import type { DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteDevServer } from 'vite';
+import type { BuildEnvironment, DevEnvironment, EnvironmentModuleNode, Plugin, ResolvedConfig, ViteBuilder, ViteDevServer } from 'vite';
 import {
   BUILD_REPORT_FILE, buildReport, checkBudget, clearBuiltServer, createApplication, declarationFiles, deliveryModule, formatReport, formatWarning, hasWranglerConfig, hostEntryModule, importCandidates,
   initialPage, isSourcePath, isVercelRuntime, languageExtensions, nativePackages, normalizeProjectPath, pageFiles, projectPath, requireClientEntry,
@@ -62,10 +63,17 @@ const VITE_CONFIG_FILE = 'vite.config.ts';
 
 export function auwla(options: AuwlaViteOptions): Plugin {
   const clientEntry = requireClientEntry(options, 'vite');
-  const { serverEntry, server: serverFolder, runtime = 'bun', languages } = options;
+  const { serverEntry, server: serverFolder, runtime = 'bun' } = options;
   const vercel = isVercelRuntime(runtime);
+  /**
+   * The authoring syntaxes beyond `.auwla`: the options' own, and with `universal: true` the
+   * universal components' (`@auwla/universal`), which `config` loads from the project.
+   */
+  let languages = options.languages;
   // Files a source language owns (`.auwla`) are compiled, resolved and hot-updated like `.tsx` ones.
-  const extensions = languageExtensions(languages);
+  let extensions = languageExtensions(languages);
+  /** `@auwla/universal`'s part of the build, with `universal: true` (`universal.ts`). */
+  let universal: UniversalIntegration | undefined;
 
   let config: ResolvedConfig | undefined;
   let devServer: ViteDevServer | undefined;
@@ -87,9 +95,13 @@ export function auwla(options: AuwlaViteOptions): Plugin {
   let nativeNames: readonly string[] = [];
 
   const api: FullstackPluginApi = {
+    clientEntry,
+    universal: options.universal === true,
     runtime,
     serverFolder,
-    languages,
+    get languages() {
+      return languages;
+    },
     get serverEntry() {
       return serverEntry === undefined || config === undefined ? serverEntry : resolve(config.root, serverEntry);
     },
@@ -252,18 +264,80 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     return serverFolder !== undefined && path.startsWith(`${normalizeProjectPath(serverFolder)}/`);
   }
 
+  /**
+   * The web build: the client, then the server with the built client's delivery, and the host's
+   * output (Vercel's, Cloudflare's static files, or the built server's).
+   */
+  async function buildWeb(builder: ViteBuilder, client: BuildEnvironment): Promise<void> {
+    await clearBuiltServer(client.config.root);
+    await builder.build(client);
+    const clientDirectory = resolve(client.config.root, client.config.build.outDir);
+    if (serverEntry === undefined) {
+      if (vercel) {
+        const output = await writeVercelStaticOutput({
+          root: client.config.root,
+          clientDirectory,
+          base: client.config.base,
+        });
+        client.config.logger.info(`auwla: wrote ${output}`);
+      } else if (runtime === 'cloudflare' && !hasWranglerConfig(client.config.root)) {
+        const output = await writeCloudflareStaticOutput({
+          root: client.config.root,
+          clientDirectory,
+        });
+        client.config.logger.info(`auwla: wrote ${output}`);
+      }
+      return;
+    }
+    const ssr = builder.environments.ssr;
+    if (ssr === undefined) throw new Error('auwla: missing server build environment');
+    const serverDirectory = resolve(ssr.config.root, ssr.config.build.outDir);
+    clientFolder = relative(serverDirectory, clientDirectory).replaceAll('\\', '/');
+    productionDelivery = {
+      runtime,
+      document: await readFile(join(clientDirectory, 'index.html'), 'utf8'),
+      files: await filesUnder(clientDirectory),
+      base: client.config.base,
+      assetsDir: client.config.build.assetsDir,
+      // Where each server chunk lands is known only when it renders (`renderChunk`).
+      clientRoot: clientRootPlaceholder,
+      ...(api.cloudflareAssetsBinding === undefined ? {} : { assetsBinding: api.cloudflareAssetsBinding }),
+      ...(clientRouteStyles === undefined ? {} : { routeStyles: clientRouteStyles }),
+    };
+    await builder.build(ssr);
+    if (vercel) {
+      const output = await writeVercelOutput({
+        root: ssr.config.root,
+        runtime,
+        clientDirectory,
+        serverDirectory,
+        base: client.config.base,
+      });
+      ssr.config.logger.info(`auwla: wrote ${output}`);
+    } else if (runtime !== 'cloudflare') {
+      await writeBuiltServer(ssr.config.root, runtime, join(serverDirectory, 'server.js'));
+    }
+  }
+
   const plugin: Plugin = {
     name: 'auwla',
     enforce: 'pre',
     api,
 
-    config(userConfig, { command }) {
+    async config(userConfig, { command }) {
       const fullstack = serverEntry !== undefined && userConfig.build?.ssr === undefined;
       // The project compiles native packages as its own source (the compiler, `packages/native.ts`).
       // Prebundling one would give the app a second copy of its state, and a server external would
       // run its uncompiled source; a linked one may live outside the root, which the dev server
       // must be allowed to serve. TypeScript finds a linked one's imports through files written here.
       const root = resolve(userConfig.root ?? process.cwd());
+      // `universal: true`: the universal components join the app's languages, from the project's
+      // own `@auwla/universal`.
+      if (options.universal === true && universal === undefined) {
+        universal = await loadUniversal(root);
+        languages = [...(options.languages ?? []), universal.webLanguage];
+        extensions = languageExtensions(languages);
+      }
       const native = nativePackages(root);
       const linkedDirectories = [...native.linkedDirectories];
       nativeNames = native.names;
@@ -319,6 +393,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
       config = resolved;
       application = createApplication({
         ...compileOptions(options),
+        ...(languages === undefined ? {} : { languages }),
         // Vite's `base`, when it is a path: the router reads routes below it and links carry it.
         // A full URL (a CDN) or `./` only places assets.
         ...(resolved.base.startsWith('/') && resolved.base !== '/' ? { base: resolved.base } : {}),
@@ -364,53 +439,19 @@ export function auwla(options: AuwlaViteOptions): Plugin {
     async buildApp(builder) {
       const client = builder.environments.client;
       if (client === undefined) throw new Error('auwla: missing client build environment');
-      await clearBuiltServer(client.config.root);
-      await builder.build(client);
-      const clientDirectory = resolve(client.config.root, client.config.build.outDir);
-      if (serverEntry === undefined) {
-        if (vercel) {
-          const output = await writeVercelStaticOutput({
-            root: client.config.root,
-            clientDirectory,
-            base: client.config.base,
-          });
-          client.config.logger.info(`auwla: wrote ${output}`);
-        } else if (runtime === 'cloudflare' && !hasWranglerConfig(client.config.root)) {
-          const output = await writeCloudflareStaticOutput({
-            root: client.config.root,
-            clientDirectory,
-          });
-          client.config.logger.info(`auwla: wrote ${output}`);
-        }
-        return;
-      }
-      const ssr = builder.environments.ssr;
-      if (ssr === undefined) throw new Error('auwla: missing server build environment');
-      const serverDirectory = resolve(ssr.config.root, ssr.config.build.outDir);
-      clientFolder = relative(serverDirectory, clientDirectory).replaceAll('\\', '/');
-      productionDelivery = {
-        runtime,
-        document: await readFile(join(clientDirectory, 'index.html'), 'utf8'),
-        files: await filesUnder(clientDirectory),
-        base: client.config.base,
-        assetsDir: client.config.build.assetsDir,
-        // Where each server chunk lands is known only when it renders (`renderChunk`).
-        clientRoot: clientRootPlaceholder,
-        ...(api.cloudflareAssetsBinding === undefined ? {} : { assetsBinding: api.cloudflareAssetsBinding }),
-        ...(clientRouteStyles === undefined ? {} : { routeStyles: clientRouteStyles }),
-      };
-      await builder.build(ssr);
-      if (vercel) {
-        const output = await writeVercelOutput({
-          root: ssr.config.root,
-          runtime,
-          clientDirectory,
-          serverDirectory,
-          base: client.config.base,
+      await buildWeb(builder, client);
+      // With `universal: true`, the app's Lynx bundle comes after the web build, from the same
+      // files (`@auwla/universal`, `native-build.ts`).
+      if (universal !== undefined) {
+        const native = await universal.buildNative({
+          root: client.config.root,
+          clientEntry,
+          ...(serverEntry === undefined ? {} : {
+            server: { entry: serverEntry, ...(serverFolder === undefined ? {} : { folder: serverFolder }) },
+          }),
+          outDir: 'dist/native',
         });
-        ssr.config.logger.info(`auwla: wrote ${output}`);
-      } else if (runtime !== 'cloudflare') {
-        await writeBuiltServer(ssr.config.root, runtime, join(serverDirectory, 'server.js'));
+        client.config.logger.info(`auwla: wrote ${relative(client.config.root, native.bundle).replaceAll('\\', '/')}`);
       }
     },
 

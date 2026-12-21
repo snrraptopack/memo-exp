@@ -85,8 +85,8 @@ read them in an `$effect` there.
 | Chosen | `storage` saves values with one synchronous API on every target ([saved values](#saving-values)). |
 | Chosen | Window menus live in `<head>`, beside the title: `<Menu>` and `<MenuItem>` ([window menus](elements.md#window-menus)). A browser leaves them out. |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
-| Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app and the travel list from the same files. |
-| Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onChangeText` and `onSubmit` are provisional names. |
+| Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app, the travel list and Huddle from the same files. |
+| Prototype | A Vite project opts in with `universal: true`, which also builds its Lynx bundle; `auwla desktop` and `auwla phone` run it ([native target](lynx.md#use-it-in-an-app)). `onChangeText` and `onSubmit` are provisional names. |
 | Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
 | Open | Further components (lists that virtualize, a picker), `onLoad` for `Image`, focus and keyboard shortcuts in a real window, accessibility on native hosts, and completion for partial built-in tag names. |
 
@@ -136,7 +136,7 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 1. [Components and types](elements.md) covers the built-ins, their props, window menus, styling and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
-4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
+4. [Native target](lynx.md) covers the package, `universal: true`, the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).

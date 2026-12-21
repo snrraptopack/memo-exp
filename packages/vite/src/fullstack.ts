@@ -20,6 +20,10 @@ const documentEndpoint = '/__aw/document';
 export const clientRootPlaceholder = '__AUWLA_CLIENT_ROOT__';
 
 export interface FullstackPluginApi {
+  /** The browser's entry, as the options name it. */
+  readonly clientEntry: string;
+  /** Whether the app is built for native hosts too (`universal: true`). */
+  readonly universal: boolean;
   readonly serverEntry?: string;
   readonly serverFolder?: string;
   readonly languages?: readonly SourceLanguage[];

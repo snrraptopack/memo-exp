@@ -1,7 +1,8 @@
-# Lynx renderer experiment
+# Native target (Lynx)
 
-The [Lynx experiment](../experiments/universal-lynx/package.json) runs the shared apps in a
-Lynxtron desktop window. It compiles the same `.auwla` files as the web build:
+`@auwla/universal` builds an Auwla app for Lynx as well as for the browser, and runs it in a
+Lynxtron desktop window or on a phone. The native page compiles the same `.auwla` files as the web
+build:
 
 | App | Files |
 | --- | --- |
@@ -29,85 +30,113 @@ queries, and sending a message is a server function that updates them, so every 
 browser on a channel sees a new message without reloading ([data](#data-and-server-functions)).
 The name a person posts as is saved with `storage`.
 
-The experiment keeps its Lynx dependencies outside the Auwla workspace. It uses
+The native page uses
 [Lynx's Element API](https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime) for
 elements, events and classes, and follows the
 [vanilla Lynx example](https://www.npmjs.com/package/%40lynx-example/vanilla) for its toolchain.
+The browser build uses none of it: there the app runs on Auwla's own runtime, as any web app does.
+
+## The package
+
+| Folder | What is in it |
+| --- | --- |
+| [src/](../packages/universal/src) | What runs on the PC: the universal languages ([web.ts](../packages/universal/src/web.ts), [native.ts](../packages/universal/src/native.ts)), `storage`, the native build ([native-build.ts](../packages/universal/src/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/lynx-css.ts)), and `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)). |
+| [lynx/](../packages/universal/lynx) | What runs inside the Lynx bundle: the page, the native tree and its elements, the router, the saved values, and the main thread's web platform and network. |
+| [hosts/](../packages/universal/hosts) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/hosts/desktop.js) opens it, [app-host.js](../packages/universal/hosts/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/hosts/host-network.js) makes its requests and sockets. |
+| [tests/lynx/](../packages/universal/tests/lynx) | The native target's unit tests, run in Bun. |
+| [tests/smoke/](../packages/universal/tests/smoke) | The smoke checks, run in Lynxtron ([checks](#checks-in-lynxtron)). |
+
+## Use it in an app
+
+Turn the target on in the app's Vite config, and install `@auwla/universal` beside
+`@auwla/vite`:
+
+```ts
+import { defineConfig } from 'vite';
+import auwla from '@auwla/vite';
+
+export default defineConfig({
+  plugins: [auwla({ universal: true })],
+});
+```
+
+`universal: true` gives the app the universal built-ins (`View`, `Text`, `TextInput`, `ScrollView`,
+`Image`) in the browser, and adds the Lynx bundle to `auwla build`: after the web build (and the
+server's, for a full-stack app) it writes `dist/native/app.bundle`. An app without it needs none of
+this, and `@auwla/vite` does not depend on the package.
+
+Two commands of Auwla's command line run the app natively. Each runs `auwla build` first, and
+starts the built server the way `auwla start` does when the app has one:
+
+| Command | What it does |
+| --- | --- |
+| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, which downloads its runtime the first time it runs. |
+| `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-on-android)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
 
 ## Run on Windows
 
-Use Bun and Node 24 for this experiment. The pinned Lynx script runtime declares support through
-Node 24. On a fresh checkout, install the workspace and build the packages the build reads.
+Use Bun and Node 24. Node runs the package's TypeScript directly, and the pinned Lynx script
+runtime declares support through Node 24. On a fresh checkout, install the workspace and build the
+packages the build reads.
 
 ```powershell
 bun install --frozen-lockfile
 bun run --cwd packages/runtime build
 bun run --cwd packages/compiler build
 bun run --cwd packages/jsx-plus build
+bun run --cwd packages/vite build
 ```
 
-Build the apps and run their checks from the repository root.
+The example apps live in the package's test fixtures. In this repository, Auwla's command line is
+`packages/vite/dist/cli.js`; a PowerShell function gives it its usual name for the session:
 
 ```powershell
-npm --prefix experiments/universal-lynx ci
-npm --prefix experiments/universal-lynx run build
-npm --prefix experiments/universal-lynx run smoke
+function auwla { node packages/vite/dist/cli.js @args }
+
+auwla desktop --config packages/universal/tests/fixtures/todo/vite.config.ts     # the todo app
+auwla desktop --config packages/universal/tests/fixtures/counter/vite.config.ts  # the counter
+auwla desktop --config packages/universal/tests/fixtures/places/vite.config.ts   # the travel list
+auwla desktop --config packages/universal/tests/fixtures/huddle/vite.config.ts   # the chat app, with its server
 ```
 
-Open an app in a desktop window:
-
-```powershell
-npm --prefix experiments/universal-lynx start                     # the todo app
-npm --prefix experiments/universal-lynx start -- --app counter    # the counter
-npm --prefix experiments/universal-lynx start -- --app places     # the travel list
-npm --prefix experiments/universal-lynx start -- --data-dir saved # keep saved values in .\saved
-```
-
-Huddle needs its server. Build the web app, which includes the server, and start it:
-
-```powershell
-bun run huddle:build
-bun run huddle:start                                              # http://localhost:3000
-```
-
-Then, from a second terminal, build the bundles (if not built since the last change) and open
-the desktop app on that server:
-
-```powershell
-npm --prefix experiments/universal-lynx run build
-npm --prefix experiments/universal-lynx start -- --app huddle     # uses http://localhost:3000
-```
-
-Open `http://localhost:3000` in a browser too: a message sent in either shows in both.
-`-- --server <url>` points the desktop app at a server elsewhere.
+Open `http://localhost:3001` in a browser while Huddle's window is open: a message sent in either
+shows in both.
 
 Each app keeps what it saves in `<app>.storage.json`, in Lynxtron's data folder for the app
-(`app.getPath('userData')`) unless `--data-dir` names another. Delete the file to start over.
+(`app.getPath('userData')`). The app's name is the `name` in its `package.json`, or its folder's
+name. Delete the file to start over.
 
-The smoke test opens each app in Lynxtron's windowless mode and checks the results the engine
-returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js/lynxtron/interface.lynxwindowconstructoroptions).
+Run the unit tests and the smoke checks from the package's folder:
+
+```powershell
+cd packages/universal
+bun run test
+bun run smoke
+```
 
 ## How an app reaches Lynx
 
-| Step | File | What it does |
-| --- | --- | --- |
-| Compile | [build/build-apps.ts](../experiments/universal-lynx/build/build-apps.ts) | Compiles each app with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the experiment's runtime module, into `.auwla/<app>/`, and copies the files its modules import as they are (`places.ts`, `images/`). A full-stack app goes through Auwla's own application build instead ([below](#full-stack-apps)). |
-| Translate CSS | [build/lynx-css.ts](../experiments/universal-lynx/build/lynx-css.ts) | Rewrites each module's scoped CSS for Lynx and writes it beside the module, which imports it. |
-| Bundle | [rsbuild.config.ts](../experiments/universal-lynx/rsbuild.config.ts) | One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`, `dist/huddle.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
-| Run | [desktop.js](../experiments/universal-lynx/desktop.js) | Opens the window with the app's saved values, sets its title and menu bar from the app, writes what the app saves, and checks the results in `--probe` mode. |
+[native-build.ts](../packages/universal/src/native-build.ts) (`buildNative`) makes the bundle in
+five steps, in a work folder of its own (`.auwla/native/` in the project):
+
+| Step | What it does |
+| --- | --- |
+| Find the app | Reads the browser's entry (`client.entry`) for its `mount('root', App)` call and the import `App` comes from. That component is the native page's root. |
+| Compile | Compiles the app as Auwla's Vite plugin does (`createApplication` from `@auwla/compiler`, with the app's server when it has one), with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the native runtime module. Files the compiler does not compile, such as `places.ts` and the pictures, are imported from where they are in the project. |
+| Translate CSS | Rewrites each module's scoped CSS for Lynx ([lynx-css.ts](../packages/universal/src/lynx-css.ts)) and writes it beside the module, which imports it ([styles](#styles)). |
+| Write the page | Generates the page's entry, which calls [page.ts](../packages/universal/lynx/page.ts) in each thread's branch ([one copy of the app](#one-copy-of-the-app-per-bundle)). An app with routes gets the router, and an app with a server or routes gets the network. |
+| Bundle | Bundles the page with Rsbuild and the Lynx plugin into `app.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
 
 The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
 `<TextInput>` as `textinput`, and a `<head>`'s `<Menu>` as `menu`. The compiler treats it as an element, so the output is Auwla's
 ordinary client output: templates, text writes, `className` and `value` writes, attribute writes,
 event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
-### Full-stack apps
+### What the build changes
 
-Huddle is compiled the way Auwla's Vite plugin compiles a full-stack app: `createApplication`
-from `@auwla/compiler`, with the app's client and server folders. That build generates the
-client side of each server function (`#server-functions/chat`, a module that calls the server),
-and route modules the router loads. The native build keeps that output and changes three things
-a Lynx bundle cannot hold:
+For a full-stack app, the compile step generates the client side of each server function
+(`#server-functions/chat`, a module that calls the server), and route modules the router loads.
+The native build keeps that output and changes three things a Lynx bundle cannot hold:
 
 - **The hydration import.** The client entry gets `import '@auwla/runtime/hydrate'` for a page a
   server rendered. A native page starts empty, so the build removes the import.
@@ -117,21 +146,21 @@ a Lynx bundle cannot hold:
   page is imported with the app, and registered with the router at once
   (`loadPagesWithTheApp`). The build stops with a message if an `import()` is left.
 - **Newer syntax.** Compiled `.auwla` files can hold `??=`, which Lynx's main-thread engine
-  cannot parse; the bundle config runs them through the same SWC lowering as the experiment's own
-  TypeScript (`pluginCompiledAuwla`).
+  cannot parse; the bundle runs them through the same SWC lowering as the package's own
+  TypeScript (`bundleLynxPage`).
 
 ## The runtime on Lynx
 
-[native-runtime.ts](../experiments/universal-lynx/src/native-runtime.ts) is the compiled code's
+[native-runtime.ts](../packages/universal/lynx/native-runtime.ts) is the compiled code's
 runtime module. It re-exports Auwla's client runtime and replaces only template cloning, so
 compiled templates become native nodes.
 
-[native-tree.ts](../experiments/universal-lynx/src/native-tree.ts) gives the runtime the part of
+[native-tree.ts](../packages/universal/lynx/native-tree.ts) gives the runtime the part of
 the DOM it uses, on top of Lynx's element tree. The runtime's own code then runs unchanged on
 desktop: state, listeners and their batches, attribute writes, lists, conditions, cleanup and
 the head.
 
-- **Native elements** own a Lynx element. [elements.ts](../experiments/universal-lynx/src/elements.ts)
+- **Native elements** own a Lynx element. [elements.ts](../packages/universal/lynx/elements.ts)
   gives each built-in its element and events:
 
   | Built-in | Lynx element | Events |
@@ -188,7 +217,7 @@ mouse, arrives as touches, and a press as a `tap`. The tree sends each as the we
 | `onScroll` (ScrollView) | `scroll` |
 | `onLoad`, `onError` (Image) | `load`, `error` |
 
-The handler receives a web-shaped event ([native-events.ts](../experiments/universal-lynx/src/native-events.ts)):
+The handler receives a web-shaped event ([native-events.ts](../packages/universal/lynx/native-events.ts)):
 `type`, `target`, `currentTarget`, `eventPhase`, `timeStamp`, the pointer's `clientX`,
 `clientY`, `pageX` and `pageY` (from Lynx's `touches`, or a tap's `detail`), `pointerId`,
 `pointerType` (`touch`: Lynx reports the mouse as a finger), `button` and `buttons`,
@@ -217,7 +246,7 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
 - `body` and `html` become `page`, Lynx's root element.
 
 Two Lynx options, both off by default, give the CSS a browser's behavior. The build sets them on
-each bundle's template plugin (`rsbuild.config.ts`, `TEMPLATE_CSS_OPTIONS`), because the vanilla
+each bundle's template plugin (`native-build.ts`, `TEMPLATE_CSS_OPTIONS`), because the vanilla
 Lynx plugin has no option for them:
 
 - `enableCSSInheritance`, with `customCSSInheritanceList` naming the properties CSS itself
@@ -230,7 +259,7 @@ Lynx plugin has no option for them:
 When a rule stops matching, a browser falls back to the property's initial value; Lynx keeps the
 value the rule gave until another rule sets it. A reopened task kept its strike, since nothing but
 `.row.done .title` sets `text-decoration`. The page loads
-[initial-values.css](../experiments/universal-lynx/src/initial-values.css) first: it gives the
+[initial-values.css](../packages/universal/lynx/initial-values.css) first: it gives the
 elements the built-ins make the initial `text-decoration`, `opacity` and `background-color`.
 A type selector weighs less than any class, so authored rules always win over it.
 
@@ -246,13 +275,15 @@ order and weight stay as written.
 
 Lynx builds each entry twice, once for each thread, and puts both builds in the bundle. Only the
 main thread runs the app; the background thread forwards messages to the host and makes the
-network requests ([network](#network)). Each entry
-([todo-page.ts](../experiments/universal-lynx/src/todo-page.ts)) names the app only inside the
-main thread's branch:
+network requests ([network](#network)). The page's entry the build writes names the app only
+inside the main thread's branch; for the todo app it is:
 
 ```ts
+import { renderPage, runBackground } from '<the package>/lynx/page.ts';
+import { App } from '<the project>/App.auwla';
+
 if (__MAIN_THREAD__) {
-  renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos, reopened: reopenedTodos } });
+  renderPage({ name: 'todo', App, checks: {} });
 }
 
 if (__BACKGROUND__) {
@@ -260,31 +291,31 @@ if (__BACKGROUND__) {
 }
 ```
 
-The Lynx plugin replaces the two flags with `true` or `false` in each build. The experiment's
-`package.json` declares its modules free of side effects apart from CSS (`"sideEffects":
-["*.css"]`), so the background build leaves out the app, the native tree, Auwla's runtime and the
-main thread's web platform instead of keeping modules it never runs. The one module listed beside
-the CSS, `web-platform/builtins.ts`, is imported only for its effect; it is in the main thread's
-build alone.
+The Lynx plugin replaces the two flags with `true` or `false` in each build. The package's
+`package.json`, and the work folder's, declare their modules free of side effects apart from CSS
+(`"sideEffects": ["*.css", ...]`), so the background build leaves out the app, the native tree,
+Auwla's runtime and the main thread's web platform instead of keeping modules it never runs. The
+one module listed beside the CSS, `web-platform/builtins.ts`, is imported only for its effect; it
+is in the main thread's build alone.
 
 | Bundle | Both threads holding the app | Main thread only | With the web platform |
 | --- | --- | --- | --- |
-| `counter.bundle` | 130.5 kB | 79.9 kB | 130.9 kB |
-| `todo.bundle` | 205.4 kB | 131.0 kB | 181.0 kB |
-| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 365.4 kB |
-| `huddle.bundle` | | | 375.0 kB, with the network, the router and the data layer |
+| Counter | 130.5 kB | 79.9 kB | 128.8 kB |
+| Todo | 205.4 kB | 131.0 kB | 178.3 kB |
+| Travel list | | 315.6 kB, of which the seven pictures are about 173 kB | 364.9 kB |
+| Huddle | | | 372.7 kB, with the network, the router and the data layer |
 
 The last column adds the web platform ([network](#network)). Every page carries about 51 kB of it:
 the built-ins, `URL` (about 17 kB of that), `AbortController`, events, the text codecs and
 `structuredClone`. An app with a server also carries the network, about 40 kB with the
-background thread's side of it, which is why `huddle.bundle` is the one that has it.
+background thread's side of it, which is why Huddle's bundle is the one that has it.
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
 todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
 gzipped).
 
 A desktop app also ships its host. Lynxtron 0.0.34's Linux x64 runtime, the devtools build the
-experiment installs, is 84 MB on disk and 32 MB compressed. Electron 45.8.2's Linux x64 release
+package installs, is 84 MB on disk and 32 MB compressed. Electron 45.8.2's Linux x64 release
 is 275 MB on disk and a 124 MB download (158.6 MB for Windows x64). These are runtime sizes
 before an installer; measured on 2026-12-21.
 
@@ -300,12 +331,12 @@ host reads the app's file before it loads the page and passes the saved values w
 startup data (`window.loadFile(bundle, { data: { storage } })`):
 
 1. On the main thread, `renderPage` installs a backend over those values
-   ([host-storage.ts](../experiments/universal-lynx/src/host-storage.ts)) before the app mounts,
+   ([host-storage.ts](../packages/universal/lynx/host-storage.ts)) before the app mounts,
    so the app's first `storage.get` already sees them.
 2. Reads come from that memory copy. Each write changes it at once and sends a `storage-change`
    message, which the background thread forwards to the host. A write that changes nothing sends
    nothing.
-3. The host ([desktop.js](../experiments/universal-lynx/desktop.js)) applies the change and
+3. The host ([app-host.js](../packages/universal/hosts/app-host.js)) applies the change and
    writes the whole file, first to `<app>.storage.json.tmp` and then over the old file, so a crash
    mid-write leaves the previous file whole.
 
@@ -319,14 +350,14 @@ A `<head>`'s `<Menu>` and `<MenuItem>` become the window's menu bar
 page's head target the menus as data (`showMenus`, `HeadMenu` in `wiki/compiler/head.md`), with
 menus of the same label combined and each item's label, shortcut, disabled state and id:
 
-1. The target ([head.ts](../experiments/universal-lynx/src/head.ts)) sends them as a
+1. The target ([head.ts](../packages/universal/lynx/head.ts)) sends them as a
    `window-menu` message when they change, which the background thread forwards to the host.
 2. The host builds the menu bar with Lynxtron's `Menu.buildFromTemplate` and
    `Menu.setApplicationMenu`: a shortcut becomes the item's accelerator, a disabled item is
    greyed out. With no menus left, the host's own menu bar shows again.
 3. A click sends the item's id to the page's main thread through the page's data
    (`window.updateMetaData`, `menuSelect`). The page runs it with `selectHeadMenuItem` inside the
-   app's runtime ([mount-app.ts](../experiments/universal-lynx/src/mount-app.ts)), which fires
+   app's runtime ([mount-app.ts](../packages/universal/lynx/mount-app.ts)), which fires
    `select` on the item and runs its `onSelect`, then flushes the element tree.
 
 The menu bar is the application's: on Windows and Linux each window shows it, and on macOS it is
@@ -335,10 +366,10 @@ the bar at the top of the screen, whose first menu macOS names after the app.
 ## The window title
 
 The app's `<head>` sets the window's title. Lynx has no document head, so the page gives the
-application runtime a head target ([head.ts](../experiments/universal-lynx/src/head.ts),
+application runtime a head target ([head.ts](../packages/universal/lynx/head.ts),
 `setHeadTarget` in `wiki/compiler/head.md`). The runtime works out the winning tags as it does in
 a browser, and the target sends the title through the background thread
-([page.ts](../experiments/universal-lynx/src/page.ts)) to the host, which calls
+([page.ts](../packages/universal/lynx/page.ts)) to the host, which calls
 `window.setTitle`. With no `<head>`, the window keeps its default title, `Auwla`.
 
 ## Network
@@ -357,30 +388,30 @@ of the web platform: no `fetch`, `URL`, `AbortController`, `TextDecoder`, `struc
 | Built-ins after ES2020 | none | some |
 
 Auwla's router reads every path with `URL`, and its data layer is written for a browser's
-`fetch`. So `renderPage` adds the web platform to the main thread before the app mounts
-([web-platform/](../experiments/universal-lynx/src/web-platform/index.ts)), each global only where
-the thread lacks it. Every page gets:
+`fetch`. So the page adds the web platform to the main thread as its first import, before any of the
+app's modules run ([web-platform/](../packages/universal/lynx/web-platform/index.ts)), each global
+only where the thread lacks it. Every page gets:
 
 - The JavaScript built-ins of ES2021 to ES2024 (`Array.prototype.at`, `findLast`, `toSorted`,
   `toSpliced`, `with` and their typed array forms, `Object.hasOwn`, `Object.groupBy`,
   `Map.groupBy`, `String.prototype.replaceAll`, `isWellFormed`, `toWellFormed`,
   `Promise.withResolvers`, and `Error`'s `cause`)
-  ([language.ts](../experiments/universal-lynx/src/web-platform/language.ts)). ES2025's additions
+  ([language.ts](../packages/universal/lynx/web-platform/language.ts)). ES2025's additions
   (iterator helpers, the new `Set` methods) are not there.
-- `URL` and `URLSearchParams` ([url.ts](../experiments/universal-lynx/src/web-platform/url.ts)),
+- `URL` and `URLSearchParams` ([url.ts](../packages/universal/lynx/web-platform/url.ts)),
   `DOMException`, `atob` and `btoa`.
 - `AbortController`, `AbortSignal` (`any`, `timeout`), `Event` and `EventTarget`;
   `TextEncoder` and `TextDecoder` for UTF-8; `structuredClone`; `queueMicrotask`.
-- `location`: the app's server ([location.ts](../experiments/universal-lynx/src/web-platform/location.ts)).
+- `location`: the app's server ([location.ts](../packages/universal/lynx/web-platform/location.ts)).
 
 A page that talks to a server, or has routes (the router makes a `Request` for each page it
 prepares), also gets the network
-([network.ts](../experiments/universal-lynx/src/web-platform/network.ts)):
+([network.ts](../packages/universal/lynx/web-platform/network.ts)):
 
 - `fetch` with `Request`, `Response` and `Headers`; `ReadableStream` (the default kind, with its
   reader, `tee` and async iteration); `Blob`, `File` and `FormData` with multipart bodies.
 - `WebSocket`, with `MessageEvent` and `CloseEvent`
-  ([websocket.ts](../experiments/universal-lynx/src/web-platform/websocket.ts)), its sockets on
+  ([websocket.ts](../packages/universal/lynx/web-platform/websocket.ts)), its sockets on
   the background thread's network ([sockets](#sockets)).
 
 Its entry asks for both halves of the network, so an app without a server bundles neither:
@@ -414,11 +445,11 @@ fetch() ── network-request ──▶ serveNetwork() ──▶ desktop host: 
 ```
 
 The main thread's `fetch` sends each request to the background thread as a message
-([messages.ts](../experiments/universal-lynx/src/network/messages.ts)), which passes it to the
-host's network ([background.ts](../experiments/universal-lynx/src/network/background.ts)):
+([messages.ts](../packages/universal/lynx/network/messages.ts)), which passes it to the
+host's network ([background.ts](../packages/universal/lynx/network/background.ts)):
 
 - The desktop host makes requests with Node's `fetch`, over Lynxtron's bridge
-  ([host-network.js](../experiments/universal-lynx/host-network.js)). It says so in the page's
+  ([host-network.js](../packages/universal/hosts/host-network.js)). It says so in the page's
   start data (`network: 'host'`). Each window serves its own page's requests.
 - Any other Lynx host, such as Lynx Explorer on a phone, uses Lynx's own `fetch` (the global one
   [Lynx documents](https://lynxjs.org/api/lynx-api/global/fetch), or `lynx.fetch` where only that
@@ -437,11 +468,11 @@ host, as does canceling its body. A response's `Set-Cookie` headers arrive one b
 
 A `WebSocket` travels the same way as a request: the main thread asks the background thread to
 open, send on and close a socket, and the background thread sends back what happens to it (its
-opening, each message, an error, its close) ([messages.ts](../experiments/universal-lynx/src/network/messages.ts),
-[background-sockets.ts](../experiments/universal-lynx/src/network/background-sockets.ts)).
+opening, each message, an error, its close) ([messages.ts](../packages/universal/lynx/network/messages.ts),
+[background-sockets.ts](../packages/universal/lynx/network/background-sockets.ts)).
 
 - The desktop host opens each socket with Node's `WebSocket`
-  ([host-network.js](../experiments/universal-lynx/host-network.js)).
+  ([host-network.js](../packages/universal/hosts/host-network.js)).
 - A phone uses Lynx's native WebSocket module (`LynxWebSocketModule`, from Lynx 2.16), the one
   `@lynx-js/websocket` uses and Lynx Explorer's hot reload runs on. It sends text messages only;
   a byte message fails its socket with a message saying so.
@@ -457,57 +488,55 @@ A browser page comes from its server, so relative URLs and Auwla's data layer fi
 through the page's `location`. A native page comes from its bundle, so the server is a setting,
 and `location` is made from it: the server's origin, at the root path.
 
-```powershell
-npm --prefix experiments/universal-lynx start -- --app todo --server http://localhost:3000
-$env:AUWLA_SERVER = 'http://localhost:3000'; npm --prefix experiments/universal-lynx run phone
-```
-
-The desktop host's `--server` goes in the page's start data; for a phone, the bundle is built with
-`AUWLA_SERVER`, which a host's own setting overrides. With neither, there is no `location`, and
+`auwla desktop` gives the window the server it started, in the page's start data. `auwla phone`
+builds the phone's bundle with the server's address in it (`serverURL`, which the page reads as
+`AUWLA_SERVER`), since Lynx Explorer cannot pass a page start data; a host's own setting
+overrides the built one. With neither, there is no `location`, and
 only absolute URLs can be fetched; a relative one fails with a message saying how to give the app
 its server. A native app cannot leave for another site: `location.assign` to another origin is an
 error.
 
 ### Checks
 
-`npm run smoke` ends with the network check
-([network-smoke.js](../experiments/universal-lynx/network-smoke.js)): a windowless window runs
-[network-probe.ts](../experiments/universal-lynx/src/network-probe.ts) against a test server and
+`bun run smoke` includes the network check
+([network-smoke.js](../packages/universal/tests/smoke/network-smoke.js)): a windowless window runs
+[network-probe.ts](../packages/universal/tests/smoke/network-probe.ts) against a test server and
 compares each step with what a browser's `fetch` gives. It covers the built-ins, `location`, GET
 and POST with JSON and with bytes, a body arriving in three parts 400 ms apart (read as they come,
 and with `for await`), aborting during the body (the server sees the request end), a timeout
 before the response, a refused connection (a `TypeError`), two `Set-Cookie` headers, redirects
 followed and returned (`redirect: 'manual'`), a multipart form with a file read by the server, a
 multipart response read with `formData()`, `clone()` of a response still arriving, and a 1 MB
-body. The unit tests ([web-platform.test.ts](../experiments/universal-lynx/tests/web-platform.test.ts),
-[network.test.ts](../experiments/universal-lynx/tests/network.test.ts)) compare the codecs,
+body. The unit tests ([web-platform.test.ts](../packages/universal/tests/lynx/web-platform.test.ts),
+[network.test.ts](../packages/universal/tests/lynx/network.test.ts)) compare the codecs,
 base64 and multipart encoding with Bun's, and run `fetch` over the phone's network with Bun's
-`fetch` playing Lynx's. [websocket.test.ts](../experiments/universal-lynx/tests/websocket.test.ts)
+`fetch` playing Lynx's. [websocket.test.ts](../packages/universal/tests/lynx/websocket.test.ts)
 runs `WebSocket` against a Bun socket server, over a channel like the desktop host's and over the
 phone's (`lynxSockets`) with a stand-in for Lynx's native module: text and bytes, both
 `binaryType`s, a subprotocol, closes from either side with their codes, a refused socket, a byte
 message on the phone's text-only sockets, and the URL and close checks.
 
-[url.test.ts](../experiments/universal-lynx/tests/url.test.ts) runs `URL` through the URL
+[url.test.ts](../packages/universal/tests/lynx/url.test.ts) runs `URL` through the URL
 Standard's own parsing and setter cases, copied from the web platform tests into
-[tests/wpt/](../experiments/universal-lynx/tests/wpt/README.md), and `URLSearchParams` beside
-Bun's. [language.test.ts](../experiments/universal-lynx/tests/language.test.ts) runs each built-in
+[tests/wpt/](../packages/universal/tests/lynx/wpt/README.md), and `URLSearchParams` beside
+Bun's. [language.test.ts](../packages/universal/tests/lynx/language.test.ts) runs each built-in
 beside Bun's own on the cases its specification spells out (negative and fractional indexes,
 holes, out-of-range indexes, `$` patterns, lone surrogates), `Error`'s `cause` on a stand-in
 engine that ignores it, and `DOMException`, `atob` and `btoa`. The network check's `builtins` step
 runs a sample of them on Lynx's main thread itself.
 
 The phone's network is checked only that way, and by the first try described under
-[Try a bundle on Android](#try-a-bundle-on-android).
+[Try an app on Android](#try-an-app-on-android).
 
 ## Routing
 
 Auwla's router runs on the native page as it does in a browser, with a memory history in place
-of the browser's address bar ([router.ts](../experiments/universal-lynx/src/router.ts)). An app
-opts in by passing the router to `renderPage`, so apps with one page do not carry it:
+of the browser's address bar ([router.ts](../packages/universal/lynx/router.ts)). The build
+passes the router to `renderPage` only for an app whose compiled code uses `@auwla/router`, so
+apps with one page do not carry it:
 
 ```ts
-renderPage({ name: 'huddle', App, checks: huddleChecks, router: startRouter });
+renderPage({ name: 'huddle', App, checks: {}, router: startRouter, network: pageNetwork });
 ```
 
 `startRouter` makes the route runtime with `createMemoryRouteHistory`, starting at the page's
@@ -518,7 +547,7 @@ its second window), and makes it the active one. The app's compiled route table 
 - **Links.** `<a route-to>` gets its `href` and `aria-current` from the router, as in a browser.
   On Lynx it is a view; a press on it, or on anything inside it, that no handler prevented, goes
   to the router as a navigation to its `href` (`setLinkFollower` in
-  [native-tree.ts](../experiments/universal-lynx/src/native-tree.ts)). A disabled element between
+  [native-tree.ts](../packages/universal/lynx/native-tree.ts)). A disabled element between
   the press and the link stops it.
 - **`location`.** The page's `location` follows the current route, so code that reads
   `location.pathname` sees the page shown. `location.assign` and `location.replace` with a path on
@@ -551,23 +580,20 @@ One part of the web's network is still missing on the native page:
   (`headers.getSetCookie()`), but later requests do not send it back, so cookie sessions do not
   work yet.
 
-## Try a bundle on Android
+## Try an app on Android
 
 Install Lynx Explorer using the [official Android quick start](https://lynxjs.org/guide/start/quick-start.html),
 and put the phone on the same Wi-Fi as the PC. Then build, serve and show a QR code with one
-command:
+command (with the `auwla` function from [Run on Windows](#run-on-windows)):
 
 ```powershell
-npm --prefix experiments/universal-lynx run phone                      # the todo app
-npm --prefix experiments/universal-lynx run phone -- --app counter     # the counter
-npm --prefix experiments/universal-lynx run phone -- --app places      # the travel list
-npm --prefix experiments/universal-lynx run phone -- --app huddle      # the chat app, with its server
+auwla phone --config packages/universal/tests/fixtures/todo/vite.config.ts     # the todo app
+auwla phone --config packages/universal/tests/fixtures/huddle/vite.config.ts   # the chat app, with its server
 ```
 
-For Huddle, build its server first (`bun run huddle:build` at the repository root). The script
-then starts the server on port 3001 of every adapter, builds the bundles again with that address
-in them (`AUWLA_SERVER`), and prints the server's address, which a browser on the PC can open to
-chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, and its live
+For an app with a server, the command starts it on port 3001 of the PC's address, builds the
+phone's bundle again with that address in it (`dist/native-phone/app.bundle`), and prints the
+server's address, which a browser on the PC can open to chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, and its live
 data through Lynx's own WebSocket ([sockets](#sockets)); the unit tests imitate both.
 
 The first try on an Android phone (Lynx Explorer, 2026-12-21, before the native page had a
@@ -578,7 +604,7 @@ Huddle showed its loading state and never left it.
 To see what the phone's network does, build with the network log:
 
 ```powershell
-npm --prefix experiments/universal-lynx run phone -- --app huddle --ip localhost --log-network
+auwla phone --config packages/universal/tests/fixtures/huddle/vite.config.ts --ip localhost --log-network
 ```
 
 Each request then logs when it is sent, its status, whether its body arrives as a stream, each
@@ -591,32 +617,38 @@ adb logcat -d | Select-String "auwla network" > network-log.txt
 ```
 
 Scan the code with Lynx Explorer, or type the URL printed under it into **Enter Card URL**.
-[phone.js](../experiments/universal-lynx/phone.js) serves `dist/` on port 3000 on every network
-adapter and puts the PC's likeliest Wi-Fi address in the code. A PC with virtual adapters (WSL,
-Hyper-V, VirtualBox) has other addresses too; the script lists them, and `-- --ip <address>`
-uses one of them. Windows asks once whether Node.js may accept connections; allow it on private
-networks. In the standard Android Studio emulator, use `http://10.0.2.2:3000/todo.bundle`.
+`auwla phone` serves the bundle as `/app.bundle` on port 3000 of every network adapter and puts
+the PC's likeliest Wi-Fi address in the code. A PC with virtual adapters (WSL, Hyper-V,
+VirtualBox) has other addresses too; the command lists them, and `--ip <address>` uses one of
+them. Windows asks once whether Node.js may accept connections; allow it on private networks. In
+the standard Android Studio emulator, use `http://10.0.2.2:3000/app.bundle`.
 
 If the PC's firewall blocks the phone (Windows treats a public network that way), connect the
 phone by USB with USB debugging on, run `adb reverse tcp:3000 tcp:3000` from Android's
-platform-tools, and open `http://localhost:3000/todo.bundle` in Explorer instead.
+platform-tools (and `adb reverse tcp:3001 tcp:3001` for the app's server), and use
+`--ip localhost`, which opens `http://localhost:3000/app.bundle` in Explorer.
 
 Lynx Explorer is a test shell, not the desktop host: it has no window title or menu bar, and
 nothing it saves outlasts the app. `storage` keeps an app's changes in memory until Explorer
 closes. The page sends its messages only through Lynxtron's `bridge.send`, and drops them on a
 host whose `bridge` has none.
 
-## What the experiment verifies
+## Checks in Lynxtron
 
-The smoke test passes on Linux x64 with Lynxtron 0.0.34, in windowless mode. A windowless host
+`bun run smoke` ([run.ts](../packages/universal/tests/smoke/run.ts)) builds each example with
+`buildNative`, adding its checks to the page, and opens it in Lynxtron's windowless mode
+([desktop-smoke.js](../packages/universal/tests/smoke/desktop-smoke.js)), which reads the results
+the engine returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js/lynxtron/interface.lynxwindowconstructoroptions).
+
+The smoke checks pass on Linux x64 with Lynxtron 0.0.34, in windowless mode. A windowless host
 delivers no input, so each check delivers a tap, keystroke or Enter to its element the way Lynx
 does (`NativeNode.dispatchNative`, with the same event data). From there everything is the app's
 real path, and the checks read what Lynx holds: raw text, element ids, child order and classes.
 
-- **Counter** ([counter-probe.ts](../experiments/universal-lynx/src/counter-probe.ts)): two
+- **Counter** ([counter-probe.ts](../packages/universal/tests/smoke/counter-probe.ts)): two
   independent counters, labels updated in their existing raw text, a disabled button that ignores
   presses and has `aw-disabled`, and the first counter toggled off and back at zero in its place.
-- **Todo** ([todo-probe.ts](../experiments/universal-lynx/src/todo-probe.ts)): typing enables
+- **Todo** ([todo-probe.ts](../packages/universal/tests/smoke/todo-probe.ts)): typing enables
   Add, Enter adds the task and clears the input through `setValue`, finishing a task moves its row
   below the open tasks as the same Lynx view, the filters show their tasks with the chosen one
   marked, clearing the finished tasks while Done shows both empties the list at once and shows the
@@ -628,7 +660,7 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   file holds the one task left, `Buy milk` with id 4. The host then opens a second window with the
   values read from the file again. It shows `Buy milk` and `1 left`, and a task added there gets
   id 5. The folder is deleted when every check passes and kept when one fails.
-- **Travel list** ([places-probe.ts](../experiments/universal-lynx/src/places-probe.ts)): every
+- **Travel list** ([places-probe.ts](../packages/universal/tests/smoke/places-probe.ts)): every
   card's picture is inlined as a JPEG data URL with `fit="cover"`; a place typed with its country
   joins the top; visiting one gives its card the visited classes, badge and label; the progress
   bar's inline width follows the visited share (33%, 29%, 43%); the filters show their places;
@@ -644,8 +676,8 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   (`setSize`), where the app is a 560-pixel column centered at 420. The browser lays the web build
   out the same way.
 
-- **Huddle** ([huddle-smoke.js](../experiments/universal-lynx/huddle-smoke.js),
-  [huddle-probe.ts](../experiments/universal-lynx/src/huddle-probe.ts)): `npm run smoke:huddle`
+- **Huddle** ([huddle-smoke.js](../packages/universal/tests/smoke/huddle-smoke.js),
+  [huddle-probe.ts](../packages/universal/tests/smoke/huddle-probe.ts)): the smoke run
   builds the web app with its server, starts the server with Bun and opens two windowless windows
   on it. The first shows the three channels from the server and takes a name; a tap on a channel
   follows its `<a route-to>` to `/channels/general`, which loads two messages; a message sent from
@@ -656,7 +688,7 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   watches what each page asks the host's network for: each window's live data went over a socket
   to `/_aw/live`, and neither asked for a streamed live response.
 
-The [unit tests](../experiments/universal-lynx/tests) check the tree's classes, moves, subtree
+The [unit tests](../packages/universal/tests/lynx) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a
 menu item's `select` and the CSS translation against a fake element API, and the saved-values
 backend's reads, reported changes and startup data.

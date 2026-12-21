@@ -1,0 +1,65 @@
+/**
+ * The native build's own steps (`src/native-build.ts`): finding the app's root component from the
+ * browser's entry, and loading every page with the app. Building whole bundles is the smoke
+ * checks' part (`tests/smoke/run.ts`), and `vite build` with `universal: true` the browser
+ * test's (`browser.test.ts`, Huddle).
+ */
+import { afterAll, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { findRootComponent, loadPagesWithTheApp } from '../src/native-build.ts';
+
+const folders: string[] = [];
+afterAll(() => {
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
+
+/** A project folder holding `entry` at `path`. */
+function projectWith(path: string, entry: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'auwla-native-build-'));
+  folders.push(root);
+  mkdirSync(join(root, path, '..'), { recursive: true });
+  writeFileSync(join(root, path), entry);
+  return root;
+}
+
+it('finds the component the entry mounts, and the module it imports it from', () => {
+  const root = projectWith('src/main.ts', "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\n\nmount('root', App);\n");
+  expect(findRootComponent(root, 'src/main.ts')).toEqual({ module: './src/App.auwla', exportName: 'App' });
+});
+
+it('follows a renamed import', () => {
+  const root = projectWith('main.ts', "import { mount } from '@auwla/runtime';\nimport { Shell as Root } from './ui/Shell.auwla';\nmount(\"app\", Root);\n");
+  expect(findRootComponent(root, 'main.ts')).toEqual({ module: './ui/Shell.auwla', exportName: 'Shell' });
+});
+
+it('says what it needs when the entry mounts nothing, or a component of its own', () => {
+  const nothing = projectWith('main.ts', "console.log('no app');\n");
+  expect(() => findRootComponent(nothing, 'main.ts')).toThrow("mount('root', App)");
+
+  const own = projectWith('main.ts', "import { mount } from '@auwla/runtime';\nfunction App() {}\nmount('root', App);\n");
+  expect(() => findRootComponent(own, 'main.ts')).toThrow('its own module');
+
+  expect(() => findRootComponent(nothing, 'missing.ts')).toThrow('does not exist');
+});
+
+it('loads every page with the app, registering each with the router', () => {
+  const compiled = [
+    "import { installRouteTable as $installRouteTable, prepareInitialRouteModules as $prepareInitialRouteModules } from '@auwla/router/internal';",
+    '$installRouteTable([{ componentKey: "./Home.auwla#Home", moduleLoader: () => import("./Home.auwla").then((m) => [m["Home"]]) }]);',
+    'await $prepareInitialRouteModules();',
+    'export {};',
+    '',
+  ].join('\n');
+
+  const loaded = loadPagesWithTheApp(compiled);
+  expect(loaded).toContain('import * as __awPage0 from "./Home.auwla";');
+  expect(loaded).toContain('__awRegisterRoute("./Home.auwla#Home", __awPage0["Home"]);');
+  expect(loaded).toContain('moduleLoader: () => Promise.resolve([__awPage0["Home"]])');
+  expect(loaded).not.toContain('import(');
+  expect(loaded).not.toContain('await');
+
+  // A module with no pages is left as it was.
+  expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
+});

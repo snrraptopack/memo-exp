@@ -1,0 +1,57 @@
+/**
+ * The built-ins Lynx's main thread is missing, added before any other code runs there: compiled
+ * modules can use them as they load, as a module of shared state starts its updates with
+ * `queueMicrotask`.
+ *
+ * - The JavaScript built-ins of ES2021 to ES2024: `Array.prototype.at`, `Object.hasOwn`,
+ *   `String.prototype.replaceAll`, `Error`'s `cause` and the rest (`language.ts`).
+ * - The web's `URL` and `URLSearchParams` (`url.ts`), which Auwla's router and data layer use for
+ *   every path and request; `DOMException` (`dom-exception.ts`); `atob` and `btoa`
+ *   (`base64-text.ts`).
+ * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`; `TextEncoder` and
+ *   `TextDecoder`; `structuredClone`; `queueMicrotask`.
+ *
+ * Each is this folder's own, written from its standard, and added only where the engine has none.
+ * They are written here rather than taken from core-js, whose versions of these came to about
+ * 130 kB in each bundle; these come to about a sixth of that.
+ *
+ * The page imports this module for the main thread only (`web-platform/index.ts`); the background
+ * thread has its own engine and needs none of it.
+ */
+import { AbortController, AbortSignal } from './abort';
+import { atob, btoa } from './base64-text';
+import { defineMissing } from './define';
+import { DOMException } from './dom-exception';
+import { Event, EventTarget } from './events';
+import { installLanguage } from './language';
+import { structuredClone } from './structured-clone';
+import { TextDecoder, TextEncoder } from './text';
+import { URL, URLSearchParams } from './url';
+
+installLanguage();
+
+/** The web's globals this module adds, by the names code finds them under. */
+const GLOBALS: Readonly<Record<string, unknown>> = {
+  AbortController,
+  AbortSignal,
+  atob,
+  btoa,
+  DOMException,
+  Event,
+  EventTarget,
+  structuredClone,
+  TextDecoder,
+  TextEncoder,
+  URL,
+  URLSearchParams,
+};
+
+for (const [name, value] of Object.entries(GLOBALS)) {
+  defineMissing(name, value);
+}
+
+// Promise jobs run on the main thread, but there is no `queueMicrotask` to add one; Auwla uses it
+// to start the updates of shared state and to recover component builds a thrown error abandoned.
+defineMissing('queueMicrotask', (run: () => void) => {
+  void Promise.resolve().then(run);
+});

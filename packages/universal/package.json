@@ -3,11 +3,22 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
+  "sideEffects": [
+    "*.css",
+    "./lynx/web-platform/builtins.ts"
+  ],
   "exports": {
     "./web": "./src/web.ts",
     "./native": "./src/native.ts",
     "./storage": "./src/storage.ts",
-    "./resolve": "./src/resolve.ts"
+    "./resolve": "./src/resolve.ts",
+    "./vite": "./src/vite.ts",
+    "./cli": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test ./tests",
+    "smoke": "node tests/smoke/run.ts",
+    "typecheck": "tsc -p lynx/tsconfig.json && tsc -p tests/lynx/tsconfig.json"
   },
   "typescript": {
     "contentMapper": {
@@ -17,11 +28,26 @@
   },
   "dependencies": {
     "@auwla/jsx-plus": "workspace:*",
+    "@lynx-js/config-rsbuild-plugin": "0.2.3",
+    "@lynx-js/lynx-runtime": "0.0.1",
+    "@lynx-js/rsbuild-plugin": "0.2.0",
+    "@rsbuild/core": "2.1.6",
+    "qrcode-terminal": "0.12.0",
     "yuku": "0.28.1"
   },
   "devDependencies": {
     "@auwla/compiler": "workspace:*",
     "@auwla/runtime": "workspace:*",
-    "@auwla/vite": "workspace:*"
+    "@auwla/vite": "workspace:*",
+    "@lynx-js/lynxtron": "0.0.34",
+    "@lynx-js/type-element-api": "0.0.10"
+  },
+  "peerDependencies": {
+    "@lynx-js/lynxtron": "0.0.34"
+  },
+  "peerDependenciesMeta": {
+    "@lynx-js/lynxtron": {
+      "optional": true
+    }
   }
 }

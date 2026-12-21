@@ -1,4 +1,3 @@
-import { universalWeb } from '@auwla/universal/web';
 import auwla from '@auwla/vite';
 import { defineConfig } from 'vite';
 
@@ -12,6 +11,6 @@ export default defineConfig({
     serverEntry: 'server.ts',
     server: 'server',
     runtime: 'bun',
-    languages: [universalWeb],
+    universal: true,
   })],
 });

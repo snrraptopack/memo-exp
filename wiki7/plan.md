@@ -42,7 +42,7 @@ A separate check delivers a late tap to a removed Lynx view, which ignores it.
 Both builds use the same [todo app](../packages/universal/tests/fixtures/todo/App.auwla).
 The web test types, clicks and reads computed styles in Chromium. The Lynx
 smoke test delivers each keystroke, Enter and tap the way Lynx does, and
-reads Lynx's own elements ([lynx.md](lynx.md#what-the-experiment-verifies)).
+reads Lynx's own elements ([lynx.md](lynx.md#checks-in-lynxtron)).
 
 | Action | Expected result |
 | --- | --- |
@@ -60,7 +60,7 @@ pictures and window menus. The web test checks that its pictures load and fill
 their boxes, that the menus stay out of the page's head, and that a reload
 keeps the places. The Lynx smoke test checks the inlined pictures and the
 progress bar's inline width, then clicks items in the native menu bar and
-reads the app after each ([lynx.md](lynx.md#what-the-experiment-verifies)).
+reads the app after each ([lynx.md](lynx.md#checks-in-lynxtron)).
 
 ## 4. Give the native target the web's platform
 

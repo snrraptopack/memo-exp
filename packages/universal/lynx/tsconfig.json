@@ -1,0 +1,18 @@
+{
+  // The code that runs inside Lynx: no DOM, as Lynx's threads have none. Its tests have a tsconfig
+  // of their own (`tests/lynx/tsconfig.json`); the repository's own tsconfig checks `src/`, which
+  // runs in Node and the browser.
+  "compilerOptions": {
+    "types": ["@rsbuild/core/types", "bun", "node"],
+    "lib": ["ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true
+  },
+  "include": ["."]
+}

@@ -1,6 +1,6 @@
 import { afterAll, expect, it } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -398,6 +398,8 @@ async function runFullStackDemo(
   const cli = join(import.meta.dir, '../../vite/dist/cli.js');
   const built = spawnSync('node', [cli, 'build', '--config', join(root, 'vite.config.ts')], { encoding: 'utf8' });
   expect(built.status, built.stderr).toBe(0);
+  // `universal: true`: the build also made the app's Lynx bundle, from the same files.
+  expect(existsSync(join(root, 'dist', 'native', 'app.bundle'))).toBe(true);
 
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;

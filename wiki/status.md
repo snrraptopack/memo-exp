@@ -5,7 +5,7 @@ Last updated: 2026-12-21.
 The [universal components prototype](../wiki7/README.md) on
 `prototype/universal-elements` runs a counter, a todo app and a designed
 travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop window
-([Lynx experiment](../wiki7/lynx.md)). The built-ins are `View`, `Text`,
+([native target](../wiki7/lynx.md)). The built-ins are `View`, `Text`,
 `TextInput`, `ScrollView` and `Image`, styled by component
 `<style>` blocks and `class` on both targets. A `<head>` can hold window
 menus (`Menu`, `MenuItem`), which the desktop window shows in its menu bar
@@ -22,7 +22,9 @@ with `<a route-to>` links, server functions and live queries all run on the
 native page, over a web platform (`fetch`, `WebSocket`, `URL`, streams) the
 target adds to Lynx's main thread. Live data goes over a WebSocket there, as in
 a browser. Cookies are not supported on the native page yet, and Huddle is
-still to run on a phone.
+still to run on a phone. An app turns the target on with `universal: true` in
+`@auwla/vite`: `auwla build` then writes its Lynx bundle beside the web build,
+and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

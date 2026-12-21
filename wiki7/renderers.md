@@ -12,20 +12,20 @@ arrives through Lynx or a click arrives through the browser.
 
 ## Target selection
 
-The web prototype selects its renderer in the build configuration.
+An app opts in to the universal components in its build configuration.
 
 ```ts
-import { universalWeb } from '@auwla/universal/web';
-
 auwla({
   clientEntry: 'main.ts',
-  languages: [universalWeb],
+  universal: true,
 });
 ```
 
-The editor and build use the same web component definitions. A built-in
-`<View>` has the same meaning across platforms. The build configuration
-supplies the target.
+`universal: true` loads `@auwla/universal` from the project. The browser build
+gets the web component definitions, and `auwla build` also writes the app's
+Lynx bundle ([native target](lynx.md#use-it-in-an-app)). The editor and build
+use the same web component definitions. A built-in `<View>` has the same
+meaning across platforms. The build configuration supplies the target.
 
 ## Prototype files
 
@@ -39,6 +39,11 @@ supplies the target.
 | [native.ts](../packages/universal/src/native.ts) | Lowercase the built-in tags for a native renderer, which creates their elements itself. |
 | [lowercase.ts](../packages/universal/src/lowercase.ts) | Lowercase bare, unbound tags of given names, keeping every offset: the native built-ins, and a `<head>`'s `Menu` and `MenuItem` in every build. |
 | [storage.ts](../packages/universal/src/storage.ts) | `storage`, over `localStorage` in a browser or a backend the renderer installs (`setStorageBackend`). |
+| [vite.ts](../packages/universal/src/vite.ts) | What `@auwla/vite` loads for `universal: true`: the web language and the native build. |
+| [native-build.ts](../packages/universal/src/native-build.ts) | Build the app's Lynx bundle from its client entry. |
+| [lynx-css.ts](../packages/universal/src/lynx-css.ts) | Rewrite a module's scoped CSS for Lynx. |
+| [cli.ts](../packages/universal/src/cli.ts) | `auwla desktop` and `auwla phone`, which Auwla's command line hands to this package. |
+| [lynxtron.ts](../packages/universal/src/lynxtron.ts) | Find Lynxtron's command line in the project. |
 | [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
 | [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |
 
@@ -80,7 +85,7 @@ state. Leave packaging, thread coordination, layout queries and native
 handles to the integration until a shared feature needs them.
 
 The [existing output notes](../wiki/compiler/output.md) describe the web
-path. The [Lynx experiment](lynx.md) consumes the compiled template,
+path. The [native target](lynx.md) consumes the compiled template,
 text writes and event sites through a small native adapter.
 [Vue Lynx](https://vue.lynxjs.org/guide/introduction) and the
 [Lynxtron announcement](https://lynxjs.org/next/blog/lynxtron) are references

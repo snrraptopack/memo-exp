@@ -1,0 +1,442 @@
+/**
+ * The desktop smoke checks of the counter, the todo list and the travel list, in Lynxtron's main
+ * process: `lynxtron tests/smoke/desktop-smoke.js --app <name> --bundle <file>`, run for each app
+ * by `run.ts` (`bun run smoke`).
+ *
+ * Each app's bundle is built with its checks (`<app>-probe.ts`), which its page runs when this
+ * asks (`lynx/page.ts`). The app runs in a windowless window of the desktop host
+ * (`hosts/app-host.js`), from an empty data folder of its own, so the checks never see, or change,
+ * what a real run saved.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { app, Menu } from '@lynx-js/lynxtron';
+import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../hosts/app-host.js';
+
+const appName = argumentAfter('--app');
+const bundle = argumentAfter('--bundle');
+
+/** Each app's window, and what its checks must report. */
+const APPS = {
+  counter: {
+    width: 420,
+    height: 460,
+    expected: {
+      results: {
+        initial: [['Count 0', 'Double 0'], ['Count 0', 'Double 0']],
+        afterFirst: ['Count 1', 'Double 2'],
+        disabled: ['Count 3', 'Double 6'],
+        disabledClasses: true,
+        textRetained: true,
+        firstRemoved: true,
+        freshView: true,
+        remounted: ['Count 0', 'Double 0'],
+        afterRemountPress: ['Count 1', 'Double 2'],
+        second: ['Count 1', 'Double 2'],
+        mountedInOrder: true,
+      },
+      // The counter has no <head>: the window keeps its default title.
+      titles: [],
+    },
+  },
+  todo: {
+    width: 460,
+    height: 600,
+    expected: {
+      results: {
+        initial: {
+          titles: ['Style the todo app', 'Try it on Android', 'Render Auwla on the desktop'],
+          count: '2 left',
+          addDisabled: true,
+          clear: 'Clear finished (1)',
+        },
+        typed: { addDisabled: false },
+        added: {
+          titles: ['Style the todo app', 'Try it on Android', 'Buy milk', 'Render Auwla on the desktop'],
+          count: '3 left',
+          inputText: '',
+          nativeOrder: true,
+        },
+        finished: {
+          titles: ['Try it on Android', 'Buy milk', 'Render Auwla on the desktop', 'Style the todo app'],
+          count: '2 left',
+          clear: 'Clear finished (2)',
+          sameView: true,
+          classes: ['row', 'done'],
+          scoped: true,
+          nativeOrder: true,
+        },
+        doneOnly: { titles: ['Render Auwla on the desktop', 'Style the todo app'], selected: true },
+        activeOnly: { titles: ['Try it on Android', 'Buy milk'], nativeOrder: true },
+        cleared: { titles: [], message: ['Nothing here.'], count: '2 left', clearDisabled: true },
+        allAgain: { titles: ['Try it on Android', 'Buy milk'], message: [], nativeOrder: true },
+        deleted: { titles: ['Buy milk'], count: '1 left', nativeOrder: true },
+      },
+      // The title follows the open tasks: 2, then 3 after adding, 2 after finishing one,
+      // 1 after deleting an open one. Clearing finished tasks leaves it as it is.
+      titles: ['2 left · Todos', '3 left · Todos', '2 left · Todos', '1 left · Todos'],
+      // What the app's file holds after the checks: the one task left, with its id.
+      saved: { todos: [{ id: 4, title: 'Buy milk', done: false }] },
+      // A second start, in a new window, reads the file again.
+      reopened: {
+        results: {
+          // The saved task, not the first-start ones.
+          shown: { titles: ['Buy milk'], count: '1 left' },
+          added: { titles: ['Buy milk', 'Walk the dog'], count: '2 left' },
+        },
+        titles: ['1 left · Todos', '2 left · Todos'],
+        // The new task's id follows the saved one's.
+        saved: {
+          todos: [
+            { id: 4, title: 'Buy milk', done: false },
+            { id: 5, title: 'Walk the dog', done: false },
+          ],
+        },
+      },
+    },
+  },
+  places: {
+    width: 440,
+    height: 760,
+    expected: {
+      results: {
+        // The first start: six places, two of them visited. The bar is 2 of 6, 33%.
+        initial: {
+          names: ['Kyoto', 'Santorini', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          summary: '4 to go · 2 visited',
+          progress: 'width: 33%;',
+          counts: ['6', '4', '2'],
+          selected: ['All'],
+          pictures: true,
+        },
+        // Lisbon joins the top with its country; 2 of 7 visited is 29%.
+        added: {
+          names: ['Lisbon', 'Kyoto', 'Santorini', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          country: 'Portugal',
+          summary: '5 to go · 2 visited',
+          progress: 'width: 29%;',
+          counts: ['7', '5', '2'],
+          pictures: true,
+        },
+        visited: {
+          classes: ['card', 'visited'],
+          badge: ['✓ Been there'],
+          button: 'Visited',
+          summary: '4 to go · 3 visited',
+          progress: 'width: 43%;',
+        },
+        visitedOnly: { names: ['Kyoto', 'Santorini', 'Reykjavík'], selected: ['Visited'] },
+        removed: {
+          names: ['Kyoto', 'Reykjavík'],
+          summary: '4 to go · 2 visited',
+          progress: 'width: 33%;',
+          counts: ['6', '4', '2'],
+        },
+        allAgain: {
+          names: ['Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          selected: ['All'],
+        },
+      },
+      // 4 to go, 5 after adding Lisbon, 4 after visiting Kyoto. Removing a visited place leaves it.
+      titles: ['4 to go · Wanderlist', '5 to go · Wanderlist', '4 to go · Wanderlist'],
+      // The menu bar the host built from the app's <head>: each item's label, shortcut and
+      // whether it is enabled.
+      menus: [
+        {
+          label: 'View',
+          items: [
+            ['All places', 'CmdOrCtrl+1', true],
+            ['To visit', 'CmdOrCtrl+2', true],
+            ['Visited', 'CmdOrCtrl+3', true],
+          ],
+        },
+        {
+          label: 'Places',
+          items: [
+            ['Mark all visited', null, true],
+            ['Remove visited', null, true],
+            ['Start over', null, true],
+          ],
+        },
+      ],
+      saved: {
+        places: [
+          { id: 7, name: 'Lisbon', country: 'Portugal', picture: 'horizon', visited: false },
+          { id: 1, name: 'Kyoto', country: 'Japan', picture: 'kyoto', visited: true },
+          { id: 3, name: 'Banff', country: 'Canada', picture: 'banff', visited: false },
+          { id: 4, name: 'Marrakech', country: 'Morocco', picture: 'marrakech', visited: false },
+          { id: 5, name: 'Reykjavík', country: 'Iceland', picture: 'reykjavik', visited: true },
+          { id: 6, name: 'Patagonia', country: 'Argentina', picture: 'patagonia', visited: false },
+        ],
+      },
+      // Then the host clicks items in the menu bar, as a person would, and reads the app after
+      // each click (`read` in `src/places-probe.ts`).
+      menuClicks: [
+        {
+          click: ['View', 'Visited'],
+          read: { names: ['Kyoto', 'Reykjavík'], selected: ['Visited'], summary: '4 to go · 2 visited', empty: [] },
+        },
+        {
+          // Nothing is visited afterwards, so the item greys out in the menu bar.
+          click: ['Places', 'Remove visited'],
+          read: { names: [], selected: ['Visited'], summary: '4 to go · 0 visited', empty: ['Nowhere visited yet'] },
+          enabled: { 'Places/Remove visited': false, 'Places/Mark all visited': true },
+        },
+        {
+          click: ['View', 'All places'],
+          read: {
+            names: ['Lisbon', 'Banff', 'Marrakech', 'Patagonia'],
+            selected: ['All'],
+            summary: '4 to go · 0 visited',
+            empty: [],
+          },
+        },
+      ],
+      // Where Lynx lays the app out, `[left, width]` (`layout` in `src/places-probe.ts`), with the
+      // window at its own width and then widened, as when it is maximized: the app fills the
+      // narrow window, and stays a 560-pixel column in the middle of the wide one. Each figure
+      // may be a pixel off, where a host rounds to its screen's pixels (`sameLayout`).
+      layouts: [
+        {
+          width: 440,
+          boxes: {
+            app: [0, 440],
+            track: [22, 396],
+            segments: [[24, 130.5], [154.5, 131], [285.5, 130.5]],
+            card: [20, 400],
+            picture: [20, 400],
+            composer: [0, 440],
+          },
+        },
+        {
+          width: 1400,
+          boxes: {
+            app: [420, 560],
+            track: [442, 516],
+            segments: [[444, 170.5], [614.5, 171], [785.5, 170.5]],
+            card: [440, 520],
+            picture: [440, 520],
+            composer: [420, 560],
+          },
+        },
+      ],
+      reopened: {
+        results: {
+          shown: { names: ['Lisbon', 'Banff', 'Marrakech', 'Patagonia'], summary: '4 to go · 0 visited', counts: ['4', '4', '0'] },
+          // A place with no country says so; its id follows the saved ones (the file below).
+          added: { names: ['Oslo', 'Lisbon', 'Banff', 'Marrakech', 'Patagonia'], country: 'Somewhere new', summary: '5 to go · 0 visited' },
+        },
+        titles: ['4 to go · Wanderlist', '5 to go · Wanderlist'],
+        saved: {
+          places: [
+            { id: 8, name: 'Oslo', country: '', picture: 'horizon', visited: false },
+            { id: 7, name: 'Lisbon', country: 'Portugal', picture: 'horizon', visited: false },
+            { id: 3, name: 'Banff', country: 'Canada', picture: 'banff', visited: false },
+            { id: 4, name: 'Marrakech', country: 'Morocco', picture: 'marrakech', visited: false },
+            { id: 6, name: 'Patagonia', country: 'Argentina', picture: 'patagonia', visited: false },
+          ],
+        },
+      },
+    },
+  },
+};
+
+
+function argumentAfter(flag) {
+  const index = process.argv.indexOf(flag);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+function fail(...message) {
+  console.error(...message);
+  app.exit(1);
+}
+
+const settings = APPS[appName];
+if (settings === undefined || bundle === undefined) {
+  console.error(`Usage: lynxtron desktop-smoke.js --app <${Object.keys(APPS).join('|')}> --bundle <file>`);
+  process.exit(1);
+}
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
+
+app.whenReady().then(() => {
+  const folder = mkdtempSync(join(tmpdir(), 'auwla-lynx-'));
+  const host = hostApp({
+    name: appName,
+    bundle,
+    dataFolder: folder,
+    width: settings.width,
+    height: settings.height,
+    windowless: true,
+    fail,
+  });
+
+  host.open({ check: 'exercise' });
+
+  runChecks({
+    file: host.file,
+    titles: host.titles,
+    shownTitle: () => host.showing().getTitle(),
+    nextResults: host.nextResults,
+    ask: (check) => {
+      const results = host.nextResults();
+      host.send({ check });
+      return results;
+    },
+    resize: (width) => {
+      host.showing().setSize(width, settings.height);
+      // A resize sends no event to wait for. Lynx lays the page out within a frame or two.
+      return new Promise((resolve) => {
+        setTimeout(resolve, 500);
+      });
+    },
+    // The second start reads the file again, as a real restart would.
+    reopen: () => {
+      const results = host.nextResults();
+      host.open({ check: 'reopened' });
+      return results;
+    },
+  }).then(() => {
+    // Passing checks leave nothing behind. A failing run keeps the file to look at.
+    rmSync(folder, { recursive: true, force: true });
+    app.quit();
+  }, (error) => {
+    fail(error.message, ...(error.details ?? []));
+  });
+});
+
+/** The saved values with each key's JSON text parsed, for the checks to compare. */
+function parsedValues(values) {
+  return Object.fromEntries(Object.entries(values).map(([key, text]) => [key, JSON.parse(text)]));
+}
+
+/** A failed check: `details` are printed after the message, to see what was there instead. */
+function mismatch(message, ...details) {
+  return Object.assign(new Error(message), { details });
+}
+
+/** The menu bar's item at `path`, menu labels then the item's: `['View', 'Visited']`. */
+function menuItemAt(path) {
+  let items = Menu.getApplicationMenu()?.items ?? [];
+  let found;
+  for (const label of path) {
+    found = items.find((entry) => entry.label === label);
+    if (found === undefined) {
+      throw mismatch(`The ${appName} menu bar has no "${path.join(' > ')}".`, menuBarNow());
+    }
+    items = found.submenu?.items ?? [];
+  }
+  return found;
+}
+
+/**
+ * Whether the boxes Lynx laid out match the expected ones to within a pixel. Lynx lays out in
+ * fractions of a pixel, and a host may round them to its screen's pixels: on Windows a 130.5-pixel
+ * segment comes back as 131. A box off by more than that is a different layout.
+ */
+function sameLayout(actual, expected) {
+  if (typeof expected === 'number') {
+    return typeof actual === 'number' && Math.abs(actual - expected) <= 1;
+  }
+  if (Array.isArray(expected)) {
+    return Array.isArray(actual)
+      && actual.length === expected.length
+      && expected.every((item, index) => sameLayout(actual[index], item));
+  }
+  if (expected !== null && typeof expected === 'object') {
+    const keys = Object.keys(expected);
+    return actual !== null
+      && typeof actual === 'object'
+      && Object.keys(actual).length === keys.length
+      && keys.every((key) => sameLayout(actual[key], expected[key]));
+  }
+  return actual === expected;
+}
+
+/**
+ * Compare one start's results, window titles, menu bar and saved values with what they must be.
+ * `stage` names the start in a failure's message.
+ */
+function compareStart(stage, expected, { results, titles, shownTitle, file }) {
+  const lastTitle = expected.titles.at(-1) ?? DEFAULT_TITLE;
+  const values = readSavedValues(file);
+
+  if (!isDeepStrictEqual(results, expected.results)) {
+    throw mismatch(`Unexpected ${appName} results${stage}.`, JSON.stringify(results, null, 2));
+  }
+  if (!isDeepStrictEqual(titles, expected.titles) || shownTitle !== lastTitle) {
+    throw mismatch(`Unexpected ${appName} window titles${stage}.`, { titles, shownTitle });
+  }
+  if (expected.menus !== undefined && !isDeepStrictEqual(menuBarNow(), expected.menus)) {
+    throw mismatch(`Unexpected ${appName} menu bar${stage}.`, JSON.stringify(menuBarNow(), null, 2));
+  }
+  if (expected.saved !== undefined && !isDeepStrictEqual(parsedValues(values), expected.saved)) {
+    throw mismatch(`Unexpected ${appName} saved values${stage}.`, JSON.stringify(parsedValues(values), null, 2), `(in ${file})`);
+  }
+}
+
+/**
+ * The app's checks, in order. Each step waits for the page's results, then compares them.
+ *
+ * 1. The first start's `exercise` check: results, titles, menu bar and saved values.
+ * 2. For an app with menus, clicks on items in the menu bar, each followed by the `read` check,
+ *    and the items' states afterwards.
+ * 3. For an app with layouts to check, the window at each width, and the `layout` check.
+ * 4. For an app that saves values, a second start in a new window, from the saved file.
+ *
+ * - `titles`: every title the app has set, which this empties for the second start.
+ * - `nextResults`: gives the next results the page sends.
+ * - `shownTitle`: the title of the window showing the app.
+ * - `ask`: runs a check in the showing window, and gives its results.
+ * - `resize`: gives the showing window a new width, and waits for Lynx to lay the page out again.
+ * - `reopen`: opens the second window, and gives its `reopened` results.
+ */
+async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, reopen }) {
+  const timeout = setTimeout(() => {
+    fail(`Timed out waiting for the ${appName} results.`);
+  }, 30_000);
+
+  const { expected } = settings;
+
+  const results = await nextResults();
+  compareStart('', expected, { results, titles: [...titles], shownTitle: shownTitle(), file });
+  const firstTitles = [...titles];
+
+  for (const step of expected.menuClicks ?? []) {
+    const label = step.click.join(' > ');
+    menuItemAt(step.click).click();
+    const read = await ask('read');
+    if (!isDeepStrictEqual(read, step.read)) {
+      throw mismatch(`Unexpected ${appName} app after clicking ${label}.`, JSON.stringify(read, null, 2));
+    }
+    for (const [path, enabled] of Object.entries(step.enabled ?? {})) {
+      if (menuItemAt(path.split('/')).enabled !== enabled) {
+        throw mismatch(`After clicking ${label}, ${path} should be ${enabled ? 'enabled' : 'disabled'}.`, menuBarNow());
+      }
+    }
+  }
+
+  for (const layout of expected.layouts ?? []) {
+    await resize(layout.width);
+    const boxes = await ask('layout');
+    if (!sameLayout(boxes, layout.boxes)) {
+      throw mismatch(`Unexpected ${appName} layout in a ${layout.width}-pixel window.`, JSON.stringify(boxes));
+    }
+  }
+
+  if (expected.reopened !== undefined) {
+    // The second start's titles are its own.
+    titles.length = 0;
+    const reopened = await reopen();
+
+    compareStart(' after reopening', expected.reopened, { results: reopened, titles: [...titles], shownTitle: shownTitle(), file });
+  }
+
+  clearTimeout(timeout);
+  console.log(`The ${appName} checks passed.`, { titles: firstTitles });
+}

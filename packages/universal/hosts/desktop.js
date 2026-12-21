@@ -1,0 +1,51 @@
+/**
+ * `auwla desktop`'s window, in Lynxtron's main process: one app's Lynx bundle in a desktop window.
+ *
+ *     lynxtron hosts/desktop.js --bundle dist/native/app.bundle --name my-app
+ *                               [--server http://localhost:3000] [--data-dir <folder>]
+ *                               [--width 480] [--height 720]
+ *
+ * The command line (`src/cli.ts`) builds the app and starts its server first, then runs this with
+ * Lynxtron. The host's work, the window's title and menus, saved values and the network, is
+ * `app-host.js`'s.
+ */
+import { app } from '@lynx-js/lynxtron';
+import { hostApp } from './app-host.js';
+
+/** The window's size when the command line gives none. */
+const DEFAULT_WIDTH = 480;
+const DEFAULT_HEIGHT = 720;
+
+function argumentAfter(flag) {
+  const index = process.argv.indexOf(flag);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+function fail(...message) {
+  console.error(...message);
+  app.exit(1);
+}
+
+const bundle = argumentAfter('--bundle');
+if (bundle === undefined) {
+  console.error('Usage: lynxtron hosts/desktop.js --bundle <file> [--name <name>] [--server <url>] [--data-dir <folder>]');
+  process.exit(1);
+}
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
+
+app.whenReady().then(() => {
+  const host = hostApp({
+    name: argumentAfter('--name') ?? 'app',
+    bundle,
+    server: argumentAfter('--server'),
+    // Saved values stay with the app's own data, as a desktop app keeps them, unless given a folder.
+    dataFolder: argumentAfter('--data-dir') ?? app.getPath('userData'),
+    width: Number(argumentAfter('--width') ?? DEFAULT_WIDTH),
+    height: Number(argumentAfter('--height') ?? DEFAULT_HEIGHT),
+    fail,
+  });
+  host.open();
+});
