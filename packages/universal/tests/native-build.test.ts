@@ -60,6 +60,10 @@ it('loads every page with the app, registering each with the router', () => {
   expect(loaded).not.toContain('import(');
   expect(loaded).not.toContain('await');
 
+  // With a `$routed`, the module waits for the first page's data, which the native page does itself.
+  const waits = "import { prepareInitialRoute as $prepareInitialRoute } from '@auwla/router/internal';\nresume(await flush($prepareInitialRoute()));\nexport {};\n";
+  expect(loadPagesWithTheApp(waits)).not.toContain('await');
+
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
 });

@@ -649,6 +649,13 @@ its second window), and makes it the active one. The app's compiled route table 
   to the router as a navigation to its `href` (`setLinkFollower` in
   [native-tree.ts](../packages/universal/lynx/native-tree.ts)). A disabled element between
   the press and the link stops it.
+- **Data before a page (`$routed`).** It runs as in a browser: on the device, or on the server through
+  the router's own request. For the page an app opens at, compiled code waits with an `await` at the top
+  of its module, which Lynx's main thread cannot run. The build takes that line out
+  (`loadPagesWithTheApp`), and `renderPage` waits for
+  [first-page.ts](../packages/universal/lynx/first-page.ts) before it mounts the app. If the data can't
+  be had, it tries again: when the network or the person comes back, and after 2 seconds, then 4, up to
+  30. An app without a `$routed` mounts at once.
 - **`location`.** The page's `location` follows the current route, so code that reads
   `location.pathname` sees the page shown. `location.assign` and `location.replace` with a path on
   the app's server navigate; `location.reload()` loads the current page's data again

@@ -168,6 +168,7 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     component: join(work, component.module),
     exportName: component.exportName,
     router,
+    preparesPages: WAIT_FOR_FIRST_DATA.test(code),
     network,
     apis,
     ...(options.checks === undefined ? {} : { checks: resolve(root, options.checks) }),
@@ -268,6 +269,12 @@ function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root
   });
 }
 
+/** The line of a compiled module that waits for the first pages, or for their data as well. */
+const WAIT_FOR_FIRST_PAGES = /^.*\bawait\b.*\$prepareInitialRoute(?:Modules)?\(\).*\n/m;
+
+/** The same for their data alone, which only an app with a `$routed` waits for. */
+const WAIT_FOR_FIRST_DATA = /\bawait\b.*\$prepareInitialRoute\(\)/;
+
 /**
  * The route table loads each page's module with `import()` when the page is first shown, so a
  * browser downloads only the pages a visitor opens (the compiler's lazy route chunks,
@@ -276,6 +283,9 @@ function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root
  * thread, which holds every page already, and Lynx's main thread can load no chunk and runs no
  * module that waits at its top level.
  *
+ * An app with a `$routed` waits there for the first page's data too (`prepareInitialRoute`). Its
+ * native page does that before it mounts the app (`lynx/first-page.ts`).
+ *
  * So here every page loads with the app. Each `import("./Page.auwla")` becomes a static import of
  * the same module; its component is registered with the router at once, under the key the route
  * table names it by (`registerRouteComponent`), so any first address finds its page ready; and
@@ -283,7 +293,6 @@ function forLynx(code: string, path: string, compiled: ReadonlySet<string>, root
  */
 export function loadPagesWithTheApp(code: string): string {
   const LOADER = /componentKey: ("[^"]+"), moduleLoader: \(\) => import\(("[^"]+")\)\.then\(\(m\) => \[m\[("[^"]+")\]\]\)/g;
-  const WAIT_FOR_FIRST_PAGES = /^.*\bawait\b.*\$prepareInitialRouteModules\(\).*\n/m;
 
   const imports: string[] = [];
   const registrations: string[] = [];
@@ -298,7 +307,7 @@ export function loadPagesWithTheApp(code: string): string {
     throw new Error('auwla: a compiled module loads a module with import() in a way the native build does not know.');
   }
   if (imports.length === 0) {
-    return code;
+    return code.replace(WAIT_FOR_FIRST_PAGES, '');
   }
 
   // Where the module waited for the first pages, it now registers every page. A module that loads
@@ -322,6 +331,8 @@ interface PageEntry {
   readonly component: string;
   readonly exportName: string;
   readonly router: boolean;
+  /** Whether a page of the app loads its data with `$routed`. */
+  readonly preparesPages: boolean;
   readonly network: boolean;
   /** The native APIs the app uses. */
   readonly apis: readonly NativeApi[];
@@ -345,6 +356,9 @@ function pageEntry(entry: PageEntry): string {
   if (entry.router) {
     lines.push(`import { startRouter } from ${lynx('router.ts')};`);
   }
+  if (entry.preparesPages) {
+    lines.push(`import { prepareFirstPage } from ${lynx('first-page.ts')};`);
+  }
   if (entry.network) {
     lines.push(`import { pageNetwork } from ${lynx('network/main-thread.ts')};`);
     lines.push(`import { serveNetwork } from ${lynx('network/background.ts')};`);
@@ -365,6 +379,7 @@ function pageEntry(entry: PageEntry): string {
     'App',
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
+    ...(entry.preparesPages ? ['prepareFirstPage'] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
   ];

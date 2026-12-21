@@ -1,0 +1,32 @@
+// Pages whose data is there before they are (`$routed`), the one the app opens at included.
+import { redirectRoute } from '@auwla/router';
+
+/** Data that takes a moment, as a server's does. */
+function later<T>(value: T): Promise<T> {
+  return new Promise((resolve) => { setTimeout(resolve, 50, value); });
+}
+
+/** Leads elsewhere before it shows, as a page for signed-in people does. */
+function Old() {
+  const nothing = $routed(() => redirectRoute('/things/one'));
+  return <Text class="page">"Old {nothing}"</Text>;
+}
+
+function Thing() {
+  const thing = $routed(async ({ params, query }) => {
+    return await later({ name: params.name, color: query.get('color') ?? 'none' });
+  });
+  return <Text class="page">"{thing.name}, {thing.color}"</Text>;
+}
+
+export function App() {
+  return (
+    <View class="app">
+      <a class="next" route-to={{ path: '/things/:name', params: { name: 'two' }, query: { color: 'red' } }}>
+        <Text>"Next"</Text>
+      </a>
+      <Old route="/old" />
+      <Thing route="/things/:name" />
+    </View>
+  );
+}

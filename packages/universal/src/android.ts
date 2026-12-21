@@ -187,8 +187,18 @@ async function offerRelease({ adb, apk, id, cwd }: {
   readonly id: string;
   readonly cwd: string;
 }): Promise<number> {
-  const phone = canAsk() && existsSync(adb) ? phonesAt(adb).find(({ state }) => state === 'device') : undefined;
-  if (phone === undefined || !await ask('Install it on the connected phone?', true)) {
+  // Without someone to ask, as in a build on a server, or without adb, there is nothing to offer.
+  if (!canAsk() || !existsSync(adb)) {
+    return 0;
+  }
+
+  const phones = phonesAt(adb);
+  const phone = phones.find(({ state }) => state === 'device');
+  if (phone === undefined) {
+    console.log(`It was not installed. ${noPhoneMessage(phones)}`);
+    return 0;
+  }
+  if (!await ask('Install it on the connected phone?', true)) {
     return 0;
   }
 
@@ -213,6 +223,13 @@ function phonesAt(adb: string): { serial: string; state: string }[] {
   return connectedPhones(listed.stdout ?? '');
 }
 
+/** Why none of `phones` can take the app, and what to do about it. */
+export function noPhoneMessage(phones: readonly { readonly state: string }[]): string {
+  return phones.some(({ state }) => state === 'unauthorized')
+    ? 'The phone has not allowed this PC yet: unlock it, accept "Allow USB debugging", and run this again.'
+    : 'No phone is connected. Connect one by USB with USB debugging on, and run this again to install and open the app.';
+}
+
 /** Install the APK on the connected phone and open it, with the app's server when it runs here. */
 async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   readonly adb: string;
@@ -229,9 +246,7 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   const phones = phonesAt(adb);
   const phone = phones.find(({ state }) => state === 'device');
   if (phone === undefined) {
-    console.log(phones.some(({ state }) => state === 'unauthorized')
-      ? 'The phone has not allowed this PC yet: unlock it, accept "Allow USB debugging", and run this again.'
-      : 'No phone is connected. Connect one by USB with USB debugging on, and run this again to install and open the app.');
+    console.log(noPhoneMessage(phones));
     if (servedHere) {
       console.log("This APK reaches the app's server through a cable to this PC. For one that works anywhere, name the deployed server: `auwla android --server <url>`, or `auwla android --release` for a store.");
     }

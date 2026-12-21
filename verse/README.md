@@ -89,6 +89,16 @@ Without them, the hint is the grey browsers use, and the cursor on Android is gr
 page, give the hint a lighter color, as you would in a browser. A placeholder takes `color`,
 `font-size`, `font-weight`, `font-style` and `font-family`; a phone ignores anything else on it.
 
+### Data before a page shows
+
+`$routed` works as on the web, also when it runs on your server or redirects to a sign-in page. While a
+page's data loads, the page before it stays on the screen.
+
+**Take care with the page your app opens at.** There is no page before it, so people see an empty screen
+until the data arrives, and with no network they see it until they are back online. Load that page's data
+with a server function inside a `Group` instead, which shows a loading sign and an error with a way to
+try again. Keep `$routed` there for what must be decided first, such as whether someone is signed in.
+
 ### Media queries
 
 `@media` works, so an app can change with the window's size or the person's choice of a dark look:

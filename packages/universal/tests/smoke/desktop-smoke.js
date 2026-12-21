@@ -323,6 +323,16 @@ const APPS = {
       layouts: [{ width: 640, boxes: { card: 80 } }],
     },
   },
+  // Pages that load their data before they show, from the one the app opens at.
+  routed: {
+    width: 360,
+    height: 640,
+    startData: { path: '/old' },
+    expected: {
+      results: { opened: 'one, none', meanwhile: 'one, none', next: 'two, red' },
+      titles: [],
+    },
+  },
   // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
   // the templates into a project named `tasks`.
   tasks: {

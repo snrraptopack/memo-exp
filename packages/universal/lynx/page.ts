@@ -66,8 +66,9 @@ import type { connectHostCalls, HostAnswer } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
+import type { prepareFirstPage } from './first-page';
 import { flushPage } from './flush';
-import { mountApp, type CompiledApp } from './mount-app';
+import { mountApp, type CompiledApp, type MountedApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
 import { setSafeArea, type SafeArea } from './safe-area';
@@ -117,6 +118,11 @@ export interface NativeApp {
    * routes needs `network` too: the router makes a `Request` for each page it prepares.
    */
   readonly router?: typeof startRouter;
+  /**
+   * For an app with a `$routed`: `prepareFirstPage` (`first-page.ts`), which the page waits for
+   * before the app mounts. Every other app mounts at once.
+   */
+  readonly prepareFirstPage?: typeof prepareFirstPage;
   /**
    * For an app with a server or routes: `pageNetwork` (`network/main-thread.ts`), which adds
    * `fetch`, `WebSocket` and the rest of the network to the page. Its background half is
@@ -239,7 +245,7 @@ export function renderPage(app: NativeApp): void {
       }),
     );
 
-    const mounted = mountApp(page, app.App, {
+    const mount = () => mountApp(page, app.App, {
       onTitle(title) {
         // Unmounting while the host closes takes the <head> away too; there is no window to tell.
         if (!isDestroyed()) {
@@ -255,6 +261,18 @@ export function renderPage(app: NativeApp): void {
       router?.startMotion(runtime, { moves: data.pageMotion === true });
     });
 
+    // The app, once it is on the page. With a first page to prepare, that is a little later.
+    let mounted: MountedApp | undefined;
+    const mounting = app.prepareFirstPage?.().then((prepared) => {
+      if (prepared) {
+        mounted = mount();
+        flushPage();
+      }
+    });
+    if (mounting === undefined) {
+      mounted = mount();
+    }
+
     // A turned phone, a window made wider: the size the app asks for, and its `@media` styles.
     let shownWidth = 0;
     __AddEventListener(page, 'layoutchange', (event) => {
@@ -264,7 +282,7 @@ export function renderPage(app: NativeApp): void {
       }
       setPageSize(width, height);
       if (shownWidth !== 0 && width !== shownWidth) {
-        mounted.root.restyle();
+        mounted?.root.restyle();
         flushPage();
       }
       shownWidth = width;
@@ -272,7 +290,7 @@ export function renderPage(app: NativeApp): void {
 
     const stopRequests = onUpdateData<HostRequest>((request) => {
       if (request.menuSelect !== undefined) {
-        mounted.selectMenuItem(request.menuSelect.id);
+        mounted?.selectMenuItem(request.menuSelect.id);
       }
 
       if (request.safeArea !== undefined) {
@@ -295,7 +313,7 @@ export function renderPage(app: NativeApp): void {
 
       const check = request.check === undefined ? undefined : app.checks[request.check];
       if (check !== undefined) {
-        void Promise.resolve(check(mounted.root)).then((results) => {
+        void Promise.resolve(mounting).then(() => check(mounted!.root)).then((results) => {
           sendMessage(`${app.name}-probe`, results);
         });
       }
@@ -303,7 +321,7 @@ export function renderPage(app: NativeApp): void {
 
     onDestroy(() => {
       stopRequests();
-      mounted.dispose();
+      mounted?.dispose();
       router?.dispose();
       setLinkOpener(null);
       // The host has gone; a later save would have nowhere to go.
