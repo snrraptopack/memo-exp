@@ -93,3 +93,23 @@ export function exerciseTodos(root: NativeNode) {
 
   return { initial, typed, added, finished, doneOnly, activeOnly, cleared, allAgain, deleted };
 }
+
+/**
+ * Checks for the todo app's second start, in a new window after `exerciseTodos`. That run left
+ * one saved task, "Buy milk"; this start must show it instead of the first-start tasks, and a task
+ * added now must get an id of its own (the host's file shows the ids).
+ */
+export function reopenedTodos(root: NativeNode) {
+  const input = oneWithClass(root, 'input');
+  const list = oneWithClass(root, 'list');
+  const count = oneWithClass(root, 'count');
+  const titles = () => withClass(list, 'row').map((row) => labelOf(oneWithClass(row, 'title')));
+
+  const shown = { titles: titles(), count: labelOf(count) };
+
+  input.dispatchNative('changetext', { detail: { value: 'Walk the dog' } });
+  input.dispatchNative('submit');
+  const added = { titles: titles(), count: labelOf(count) };
+
+  return { shown, added };
+}

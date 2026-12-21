@@ -1,3 +1,4 @@
+import { storage } from '@auwla/universal/storage';
 import { TodoRow } from './TodoRow.auwla';
 
 <style global>
@@ -145,13 +146,31 @@ const FILTERS: { readonly value: Filter; readonly label: string }[] = [
   { value: 'done', label: 'Done' },
 ];
 
+/** The storage key the tasks are saved under. */
+const SAVED_TODOS = 'todos';
+
+/** The tasks shown on the very first start, before any are saved. */
+const FIRST_TODOS: Todo[] = [
+  { id: 1, title: 'Render Auwla on the desktop', done: true },
+  { id: 2, title: 'Style the todo app', done: false },
+  { id: 3, title: 'Try it on Android', done: false },
+];
+
+/** One past the largest id in `todos`, so a new task's id never repeats a saved one. */
+function nextIdAfter(todos: readonly Todo[]): number {
+  let largest = 0;
+  for (const todo of todos) {
+    largest = Math.max(largest, todo.id);
+  }
+
+  return largest + 1;
+}
+
 export function App() {
-  let todos: Todo[] = [
-    { id: 1, title: 'Render Auwla on the desktop', done: true },
-    { id: 2, title: 'Style the todo app', done: false },
-    { id: 3, title: 'Try it on Android', done: false },
-  ];
-  let nextId = 4;
+  // The tasks saved last time, or the first-start ones. The $effect below saves every change:
+  // in a browser's localStorage on the web, in a file the host keeps on the desktop.
+  let todos: Todo[] = storage.get(SAVED_TODOS, FIRST_TODOS);
+  let nextId = nextIdAfter(todos);
   let draft = '';
   let filter: Filter = 'all';
 
@@ -185,6 +204,11 @@ export function App() {
   function clearFinished() {
     todos = todos.filter((todo) => !todo.done);
   }
+
+  // Save the tasks whenever they change. The effect reads `todos`, so each new list runs it again.
+  $effect(() => {
+    storage.set(SAVED_TODOS, todos);
+  });
 
   return (
     <View class="app">

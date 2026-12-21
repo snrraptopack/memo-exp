@@ -8,7 +8,7 @@ compile the same two apps:
 | App | Files | What it shows |
 | --- | --- | --- |
 | Counter | [App.auwla](../packages/universal/tests/fixtures/counter/App.auwla), [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla) | Two independent counters and a toggle that remounts the first. |
-| Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) | Add, finish, filter, delete and clear tasks, with the open count in the title. |
+| Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) | Add, finish, filter, delete and clear tasks, with the open count in the title. The tasks are saved between runs. |
 
 ## What you write
 
@@ -40,6 +40,37 @@ target. The web build uses `div` and `span`, updates the label when `name`
 changes and sets the page title. The Lynx build uses native views and text,
 and sets the window title.
 
+### Saving values
+
+`storage` saves small values between runs, with the same code on every
+target. Reads are synchronous, so saved values are there at the first render.
+
+```tsx
+import { storage } from '@auwla/universal/storage';
+
+export function App() {
+  // The saved tasks, or an empty list on the first start.
+  let todos = storage.get<Todo[]>('todos', []);
+
+  // Save every change.
+  $effect(() => {
+    storage.set('todos', todos);
+  });
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `storage.get(key, fallback)` | The saved value, or `fallback` when nothing is saved. |
+| `storage.set(key, value)` | Saves a JSON value. Throws for one JSON would change, such as a `Date`, a `Map` or `NaN`. |
+| `storage.remove(key)` | Forgets the key. |
+| `storage.has(key)` | Whether something is saved under the key. |
+
+The web keeps the values in `localStorage`, under keys starting with
+`auwla:`. The desktop host keeps them in a file of its own
+([saved values](lynx.md#saved-values)). A server render has no saved values;
+read them in an `$effect` there.
+
 ## Decisions
 
 | Status | Direction |
@@ -49,6 +80,7 @@ and sets the window title.
 | Chosen | Preserve existing HTML and SVG behavior. |
 | Chosen | Style built-ins with Auwla's own `<style>` blocks and `class` ([styling](elements.md#styling)). |
 | Chosen | On the desktop, a component's `<head>` title is the window's title. |
+| Chosen | `storage` saves values with one synchronous API on every target ([saved values](#saving-values)). |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
 | Implemented | Web and Lynx desktop (Lynxtron) run the counter and the todo app from the same files. |
 | Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onPress`, `onChangeText` and `onSubmit` are provisional names. |
@@ -66,7 +98,7 @@ bun run --cwd packages/universal/tests/fixtures/counter vite
 
 Open the local URL Vite prints. In the todo app, type a task and press Enter,
 tick it off, and switch between All, Active and Done; the tab's title follows
-the number of open tasks. In the counter, press **Increment** until the count
+the number of open tasks. Reload the page and the tasks are as you left them. In the counter, press **Increment** until the count
 stops at 3, and press **Toggle first counter** twice to remount the first
 counter at zero while the second keeps its count.
 
@@ -87,7 +119,7 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 1. [Components and types](elements.md) covers the built-ins, their props, styling and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
-4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, the window title and the smoke tests.
+4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, bundle sizes, saved values, the window title and the smoke tests.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).

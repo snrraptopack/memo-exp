@@ -55,6 +55,7 @@ reads Lynx's own elements ([lynx.md](lynx.md#what-the-experiment-verifies)).
 | Choose Done, then Active | Each shows only its tasks; the chosen filter is filled. |
 | Delete a task, then clear finished ones | Their rows leave; Clear finished becomes disabled. |
 | Choose Done with nothing finished | The empty message shows. |
+| Start the app again | The saved tasks show, and a new task's id follows the saved ones. The web test reloads the page; the desktop test opens a second window from the host's file. |
 
 ## 4. Verify host support separately
 

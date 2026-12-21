@@ -8,9 +8,9 @@ Lynxtron desktop window. It compiles the same `.auwla` files as the web build:
 | Counter | [App.auwla](../packages/universal/tests/fixtures/counter/App.auwla), [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla) |
 | Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) |
 
-The todo app adds, finishes, filters, deletes and clears tasks. It uses every built-in, a keyed
-list that reorders, a condition, component `<style>` blocks and a `<head>` whose title follows the
-number of open tasks.
+The todo app adds, finishes, filters, deletes and clears tasks, and saves them with `storage`
+([saved values](#saved-values)). It uses every built-in, a keyed list that reorders, a condition,
+component `<style>` blocks and a `<head>` whose title follows the number of open tasks.
 
 The experiment keeps its Lynx dependencies outside the Auwla workspace. It uses
 [Lynx's Element API](https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime) for
@@ -42,7 +42,11 @@ Open an app in a desktop window:
 ```powershell
 npm --prefix experiments/universal-lynx start                     # the todo app
 npm --prefix experiments/universal-lynx start -- --app counter    # the counter
+npm --prefix experiments/universal-lynx start -- --data-dir saved # keep saved values in .\saved
 ```
+
+The todo app keeps its tasks in `todo.storage.json`, in Lynxtron's data folder for the app
+(`app.getPath('userData')`) unless `--data-dir` names another. Delete the file to start over.
 
 The smoke test opens each app in Lynxtron's windowless mode and checks the results the engine
 returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js/lynxtron/interface.lynxwindowconstructoroptions).
@@ -54,7 +58,7 @@ returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js
 | Compile | [build/build-apps.ts](../experiments/universal-lynx/build/build-apps.ts) | Compiles each app with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the experiment's runtime module, into `.auwla/<app>/`. |
 | Translate CSS | [build/lynx-css.ts](../experiments/universal-lynx/build/lynx-css.ts) | Rewrites each module's scoped CSS for Lynx and writes it beside the module, which imports it. |
 | Bundle | [rsbuild.config.ts](../experiments/universal-lynx/rsbuild.config.ts) | One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`. |
-| Run | [desktop.js](../experiments/universal-lynx/desktop.js) | Opens the window, sets its title from the app and checks the results in `--probe` mode. |
+| Run | [desktop.js](../experiments/universal-lynx/desktop.js) | Opens the window with the app's saved values, sets its title from the app, writes what the app saves, and checks the results in `--probe` mode. |
 
 The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
 `<TextInput>` as `textinput`. The compiler treats it as an element, so the output is Auwla's
@@ -139,6 +143,66 @@ it is disabled. The scope class counts for one class of specificity, where `:whe
 none, so a scoped rule weighs slightly more on Lynx than in a browser. Between two scoped rules,
 order and weight stay as written.
 
+## One copy of the app per bundle
+
+Lynx builds each entry twice, once for each thread, and puts both builds in the bundle. Only the
+main thread runs the app; the background thread forwards messages to the host. Each entry
+([todo-page.ts](../experiments/universal-lynx/src/todo-page.ts)) names the app only inside the
+main thread's branch:
+
+```ts
+if (__MAIN_THREAD__) {
+  renderPage({ name: 'todo', App, probe: exerciseTodos, reopened: reopenedTodos });
+}
+
+if (__BACKGROUND__) {
+  forwardMessages('todo');
+}
+```
+
+The Lynx plugin replaces the two flags with `true` or `false` in each build. The experiment's
+`package.json` declares its modules free of side effects apart from CSS (`"sideEffects":
+["*.css"]`), so the background build leaves out the app, the native tree and Auwla's runtime
+instead of keeping modules it never runs.
+
+| Bundle | Both threads holding the app | Main thread only |
+| --- | --- | --- |
+| `counter.bundle` | 130.5 kB | 76.2 kB |
+| `todo.bundle` | 205.4 kB | 127.3 kB |
+
+The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
+todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
+gzipped).
+
+A desktop app also ships its host. Lynxtron 0.0.34's Linux x64 runtime, the devtools build the
+experiment installs, is 84 MB on disk and 32 MB compressed. Electron 45.8.2's Linux x64 release
+is 275 MB on disk and a 124 MB download (158.6 MB for Windows x64). These are runtime sizes
+before an installer; measured on 2026-12-21.
+
+## Saved values
+
+`storage` ([storage.ts](../packages/universal/src/storage.ts)) gives every renderer the same
+synchronous API: `get(key, fallback)`, `set(key, value)`, `remove(key)` and `has(key)`. Values are
+saved as JSON text, and `set` refuses a value JSON would change, such as a `Date`. In a browser
+the text lives in `localStorage`, under keys starting with `auwla:`.
+
+A Lynx page can't read a file, and a question to the host would only be answered later. So the
+host reads the app's file before it loads the page and passes the saved values with the page's
+startup data (`window.loadFile(bundle, { data: { storage } })`):
+
+1. On the main thread, `renderPage` installs a backend over those values
+   ([host-storage.ts](../experiments/universal-lynx/src/host-storage.ts)) before the app mounts,
+   so the app's first `storage.get` already sees them.
+2. Reads come from that memory copy. Each write changes it at once and sends a `storage-change`
+   message, which the background thread forwards to the host. A write that changes nothing sends
+   nothing.
+3. The host ([desktop.js](../experiments/universal-lynx/desktop.js)) applies the change and
+   writes the whole file, first to `<app>.storage.json.tmp` and then over the old file, so a crash
+   mid-write leaves the previous file whole.
+
+A change made just before the window closes can be lost if its message hasn't reached the host.
+The whole store is loaded at every start, so it suits settings and small lists.
+
 ## The window title
 
 The app's `<head>` sets the window's title. Lynx has no document head, so the page gives the
@@ -179,10 +243,14 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
 - **Window title**: the host records each title the app sends. The todo app sends
   `2 left · Todos`, `3 left`, `2 left`, `1 left`, and the window shows the last one. The counter
   sends none.
+- **Saved values**: the checks start from an empty temporary folder. After the todo checks the
+  file holds the one task left, `Buy milk` with id 4. The host then opens a second window with the
+  values read from the file again. It shows `Buy milk` and `1 left`, and a task added there gets
+  id 5. The folder is deleted when every check passes and kept when one fails.
 
 The [unit tests](../experiments/universal-lynx/tests) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule and the CSS translation against a fake
-element API.
+element API, and the saved-values backend's reads, reported changes and startup data.
 
 A passing run still logs Lynxtron's extension, timing and thread shutdown messages, and the todo
 app logs a few `target view not found` lines while the host closes. Physical pointer and keyboard

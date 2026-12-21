@@ -1,6 +1,17 @@
-/** The counter app's page: the shared counter fixture, compiled for Lynx. */
+/**
+ * The counter app's page: the shared counter fixture, compiled for Lynx.
+ *
+ * Each thread's build keeps only its own branch (`page.ts`), so only the main thread's build
+ * contains the app.
+ */
 import { App } from '../.auwla/counter/App.auwla';
 import { exerciseCounters } from './counter-probe';
-import { startPage } from './page';
+import { forwardMessages, renderPage } from './page';
 
-startPage({ name: 'counter', App, probe: exerciseCounters });
+if (__MAIN_THREAD__) {
+  renderPage({ name: 'counter', App, probe: exerciseCounters });
+}
+
+if (__BACKGROUND__) {
+  forwardMessages('counter');
+}

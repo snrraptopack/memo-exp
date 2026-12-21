@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-21.
 
 The [universal components prototype](../wiki7/README.md) on
 `prototype/universal-elements` runs a counter and a todo app from the same
@@ -9,7 +9,9 @@ The [universal components prototype](../wiki7/README.md) on
 `Pressable`, `TextInput` and `ScrollView`, styled by component `<style>`
 blocks and `class` on both targets. A component's `<head>` sets the page
 title in a browser and the window title on the desktop, through the runtime's
-head target ([head](compiler/head.md)). An opt-in TypeScript mapper checks
+head target ([head](compiler/head.md)). `storage` saves values with one
+synchronous API: in `localStorage` in a browser, and in a file the desktop
+host reads before the page starts. An opt-in TypeScript mapper checks
 component props and supports attribute completion. The SVG compatibility
 check runs in a separate web fixture. Android execution is pending.
 

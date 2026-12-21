@@ -6,6 +6,7 @@
   "exports": {
     "./web": "./src/web.ts",
     "./native": "./src/native.ts",
+    "./storage": "./src/storage.ts",
     "./resolve": "./src/resolve.ts"
   },
   "typescript": {

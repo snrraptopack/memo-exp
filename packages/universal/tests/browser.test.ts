@@ -266,4 +266,27 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   await (await tryRow.$('.remove'))!.click();
   await waitForTitles(['Buy milk']);
   expect(await page.title()).toBe('1 left · Todos');
+
+  /** The tasks `storage` saved, read straight from the browser's localStorage. */
+  function savedTodos() {
+    return page.evaluate(() => JSON.parse(localStorage.getItem('auwla:todos') ?? 'null'));
+  }
+
+  // Every change was saved, so the list that is left is in localStorage.
+  expect(await savedTodos()).toEqual([{ id: 4, title: 'Buy milk', done: false }]);
+
+  // A reload shows the saved task, not the first-start ones.
+  await page.reload();
+  await page.waitForSelector('.row');
+  expect(await titles()).toEqual(['Buy milk']);
+  expect(await page.title()).toBe('1 left · Todos');
+
+  // A task added after the reload gets an id of its own, past the saved one.
+  await page.type('.input', 'Walk the dog');
+  await page.keyboard.press('Enter');
+  await waitForTitles(['Buy milk', 'Walk the dog']);
+  expect(await savedTodos()).toEqual([
+    { id: 4, title: 'Buy milk', done: false },
+    { id: 5, title: 'Walk the dog', done: false },
+  ]);
 }

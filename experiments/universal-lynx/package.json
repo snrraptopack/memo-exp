@@ -2,6 +2,9 @@
   "name": "auwla-universal-lynx-probe",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
     "build": "bun run build/build-apps.ts && rsbuild build",
     "preview": "rsbuild preview",
