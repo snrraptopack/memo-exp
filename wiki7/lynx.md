@@ -388,8 +388,10 @@ host's network ([background.ts](../experiments/universal-lynx/src/network/backgr
 - The desktop host makes requests with Node's `fetch`, over Lynxtron's bridge
   ([host-network.js](../experiments/universal-lynx/host-network.js)). It says so in the page's
   start data (`network: 'host'`). Each window serves its own page's requests.
-- Any other Lynx host, such as Lynx Explorer on a phone, uses Lynx's own `lynx.fetch`, with
-  `enableFetchAPIStandardStreaming` on so its bodies stream.
+- Any other Lynx host, such as Lynx Explorer on a phone, uses Lynx's own `fetch` (the global one
+  [Lynx documents](https://lynxjs.org/api/lynx-api/global/fetch), or `lynx.fetch` where only that
+  is present), with `enableFetchAPIStandardStreaming` on so its bodies stream. A failed request is
+  logged as `auwla network: ...` as well as failing the page's `fetch`.
 
 The response comes back in parts: the head (status and headers) as soon as it arrives, then the
 body a chunk at a time, then its end or an error. `fetch` resolves at the head, with the body as a
@@ -498,8 +500,24 @@ npm --prefix experiments/universal-lynx run phone -- --app huddle      # the cha
 For Huddle, build its server first (`bun run huddle:build` at the repository root). The script
 then starts the server on port 3001 of every adapter, builds the bundles again with that address
 in them (`AUWLA_SERVER`), and prints the server's address, which a browser on the PC can open to
-chat with the phone. Huddle on a phone has not been tried yet: its requests go through Lynx's own
-`lynx.fetch` there, which the unit tests imitate but no phone has run.
+chat with the phone. On a phone Huddle's requests go through Lynx's own `fetch`, which the unit
+tests imitate. Its live queries need that `fetch` to hand over each part of a response as it
+arrives; a phone whose Lynx waits for the whole response shows Huddle loading forever, since a live
+response does not end.
+
+To see what the phone's network does, build with the network log:
+
+```powershell
+npm --prefix experiments/universal-lynx run phone -- --app huddle --ip localhost --log-network
+```
+
+Each request then logs when it is sent, its status, whether its body arrives as a stream, each
+part, and its end. The lines go to the phone's system log; with the phone on USB:
+
+```powershell
+adb logcat -c                                        # empty the log, then open the app
+adb logcat -d | Select-String "auwla network" > network-log.txt
+```
 
 Scan the code with Lynx Explorer, or type the URL printed under it into **Enter Card URL**.
 [phone.js](../experiments/universal-lynx/phone.js) serves `dist/` on port 3000 on every network

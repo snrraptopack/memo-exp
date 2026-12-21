@@ -6,6 +6,8 @@
  *     npm run phone -- --app counter         the counter's QR code instead
  *     npm run phone -- --app places          the travel list's
  *     npm run phone -- --app huddle          the chat app, with its server running on this PC
+ *     npm run phone -- --log-network         log each request and response part to the phone's
+ *                                            system log (adb logcat), to see what its network does
  *     npm run phone -- --ip 192.168.1.23     use this address of the PC, when the one picked
  *                                            isn't the Wi-Fi one
  *
@@ -95,10 +97,15 @@ if (chosen === undefined) {
 }
 
 // For Huddle, start its server on this PC, and name it to the bundles. The config reads
-// `AUWLA_SERVER` when it loads, so this comes before `loadConfig`.
+// `AUWLA_SERVER` and `AUWLA_NETWORK_LOG` when it loads, so this comes before `loadConfig`.
 if (appName === 'huddle') {
   startHuddleServer();
   process.env.AUWLA_SERVER = `http://${chosen}:${HUDDLE_PORT}`;
+}
+
+const logNetwork = process.argv.includes('--log-network');
+if (logNetwork) {
+  process.env.AUWLA_NETWORK_LOG = '1';
 }
 
 // Serve `dist/` with the experiment's own Rsbuild config, listening on every adapter. Rsbuild's
@@ -113,8 +120,9 @@ const rsbuild = await createRsbuild({
   },
 });
 
-// `npm run phone` built the bundles without a server; Huddle's are built again with it.
-if (appName === 'huddle') {
+// `npm run phone` built the bundles without a server or the network log; they are built again
+// with them.
+if (appName === 'huddle' || logNetwork) {
   await rsbuild.build();
 }
 

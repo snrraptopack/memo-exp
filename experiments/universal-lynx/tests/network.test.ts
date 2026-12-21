@@ -157,3 +157,46 @@ it('rejects with a TypeError when the network fails', async () => {
   await expect(mainThreadFetch()('http://127.0.0.1:9/')).rejects.toThrow(TypeError);
   await expect(createFetch(noNetwork())(url('/echo'))).rejects.toThrow('no network');
 });
+
+it('logs each request and each part of its response when asked', async () => {
+  const lines: string[] = [];
+  const fetchWithLog = createFetch(lynxNetwork(bunAsLynx, (line) => lines.push(line)));
+
+  const response = await fetchWithLog(url('/echo'));
+  await response.text();
+
+  const name = `#1 GET ${url('/echo')}`;
+  expect(lines[0]).toBe(`${name}: sent`);
+  expect(lines[1]).toStartWith(`${name}: head 200`);
+  expect(lines[2]).toBe(`${name}: body read as a stream`);
+  expect(lines.slice(3, -1).every((line) => /: chunk of \d+ bytes$/.test(line))).toBe(true);
+  expect(lines.at(-1)).toBe(`${name}: end`);
+});
+
+it('makes requests where the thread has no AbortController, and still stops them', async () => {
+  // Some Lynx threads may lack AbortController: requests then go without a signal, and a request
+  // called off sends nothing more.
+  const real = globalThis.AbortController;
+  const signals: unknown[] = [];
+  const network = lynxNetwork((address, init) => {
+    signals.push(init.signal);
+    return bunAsLynx(address, init);
+  });
+  try {
+    // @ts-expect-error: removed for this test only.
+    globalThis.AbortController = undefined;
+    const echoed = await createFetch(network)(url('/echo'));
+    expect(echoed.status).toBe(200);
+    await echoed.text();
+  } finally {
+    globalThis.AbortController = real;
+  }
+  expect(signals).toEqual([undefined]);
+});
+
+it('fails a request whose sending throws, rather than leave it waiting', async () => {
+  const network = lynxNetwork(() => {
+    throw new Error('this host cannot make requests');
+  });
+  await expect(createFetch(network)(url('/echo'))).rejects.toThrow('this host cannot make requests');
+});

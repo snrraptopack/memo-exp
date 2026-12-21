@@ -103,6 +103,10 @@ export default defineConfig({
       // The app's server, for a host that does not name one in the page's start data, such as Lynx
       // Explorer on a phone: `AUWLA_SERVER=http://localhost:3000 npm run phone` (`page.ts`).
       __AUWLA_SERVER__: JSON.stringify(process.env.AUWLA_SERVER ?? ''),
+      // Log each request Lynx's own network makes, and each part of its response, for finding out
+      // what a phone does: `AUWLA_NETWORK_LOG=1`, or `npm run phone -- --log-network`
+      // (`network/background.ts`).
+      __AUWLA_NETWORK_LOG__: JSON.stringify(process.env.AUWLA_NETWORK_LOG === '1'),
     },
   },
   output: {

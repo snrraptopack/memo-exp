@@ -14,6 +14,12 @@ declare const NativeModules: {
 declare const __AUWLA_SERVER__: string;
 
 /**
+ * Whether the bundle logs the requests Lynx's own network makes (`AUWLA_NETWORK_LOG=1`,
+ * `rsbuild.config.ts`, `network/background.ts`).
+ */
+declare const __AUWLA_NETWORK_LOG__: boolean;
+
+/**
  * Lynx's `lynx` object, which each thread's code is given. The background thread's has Lynx's
  * own `fetch` (`network/background.ts`); its other members are not used here.
  */
