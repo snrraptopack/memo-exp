@@ -46,7 +46,10 @@ const STORAGE_CHANGE = 'storage-change';
 /** The message carrying the window menus to the host, which builds the menu bar from them. */
 const WINDOW_MENU = 'window-menu';
 
-/** One of the smoke test's checks: it reads the app, or drives it, and returns what it saw. */
+/**
+ * One of the smoke test's checks: it reads the app, or drives it, and returns what it saw. A check
+ * that must wait for Lynx, such as one measuring the layout, returns a promise of it.
+ */
 export type Check = (root: NativeNode) => unknown;
 
 export interface NativeApp {
@@ -107,7 +110,9 @@ export function renderPage(app: NativeApp): void {
 
       const check = request.check === undefined ? undefined : app.checks[request.check];
       if (check !== undefined) {
-        sendMessage(`${app.name}-probe`, check(mounted.root));
+        void Promise.resolve(check(mounted.root)).then((results) => {
+          sendMessage(`${app.name}-probe`, results);
+        });
       }
     });
 

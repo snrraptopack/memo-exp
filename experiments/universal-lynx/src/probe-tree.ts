@@ -52,3 +52,33 @@ export function nativeChildIds(node: NativeNode): number[] {
 export function nativeClasses(node: NativeNode): string[] {
   return __GetClasses(node.element!);
 }
+
+/** Where Lynx laid an element out, in the page's coordinates. */
+export interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Ask Lynx where it laid `node` out (the `boundingClientRect` UI method). Lynx answers once the
+ * layout is done, so this waits for it.
+ */
+export function boxOf(node: NativeNode): Promise<Box> {
+  const element = node.element;
+  if (element === undefined) {
+    return Promise.reject(new Error(`<${node.localName}> has no native element to measure.`));
+  }
+
+  return new Promise((resolve, reject) => {
+    __InvokeUIMethod(element, 'boundingClientRect', {}, (result) => {
+      if (result.code !== 0) {
+        reject(new Error(`Lynx could not measure <${node.localName}>: code ${result.code}.`));
+        return;
+      }
+      const data = result.data as Box;
+      resolve({ left: data.left, top: data.top, width: data.width, height: data.height });
+    });
+  });
+}

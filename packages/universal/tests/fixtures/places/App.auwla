@@ -24,11 +24,19 @@ import {
 </style>
 
 <style>
-  /* The app is a column as tall as the window: the list takes the room the rest leaves. */
+  /*
+    The app is a column as tall as the window: the list takes the room the rest leaves. In a wide
+    window, such as a maximized one, it stays a readable column in the middle rather than
+    stretching every card across the screen.
+  */
   .app {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 560px;
     height: 100%;
+    margin-left: auto;
+    margin-right: auto;
   }
 
   .header {

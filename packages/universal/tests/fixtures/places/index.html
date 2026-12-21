@@ -6,14 +6,12 @@
     <title>Wanderlist</title>
     <style>
       /*
-        The browser's own framing, which a native window doesn't need: the app is a phone-wide
-        column in the middle of a wide window, and buttons and inputs use the page's font, as
-        native labels do.
+        The browser's own framing, which a native window doesn't need: the app's mount point is as
+        tall as the page, and buttons and inputs use the page's font, as native labels do. The app
+        keeps itself a column in the middle of a wide window (App.auwla, .app).
       */
       #app {
         height: 100%;
-        max-width: 520px;
-        margin: 0 auto;
       }
 
       button,

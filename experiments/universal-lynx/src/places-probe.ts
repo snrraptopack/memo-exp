@@ -6,7 +6,7 @@
  * clicks the window's menu items itself, between checks, and reads the app back with `read`.
  */
 import type { NativeNode } from './native-tree';
-import { labelOf, nativeClasses, oneWithClass, withClass } from './probe-tree';
+import { boxOf, labelOf, nativeClasses, oneWithClass, withClass } from './probe-tree';
 
 /** The pieces of the app the checks read, found by their authored classes. */
 function parts(root: NativeNode) {
@@ -133,4 +133,26 @@ export function reopenedPlaces(root: NativeNode) {
   };
 
   return { shown, added };
+}
+
+/**
+ * Where Lynx lays the app out, as `[left, width]` of each part, in the page's coordinates. The
+ * host asks at more than one window width: the app fills a narrow window, and stays a column in
+ * the middle of a wide one, with its segments side by side and its cards as wide as the column.
+ */
+export async function layoutPlaces(root: NativeNode) {
+  const app = parts(root);
+  const span = async (node: NativeNode) => {
+    const box = await boxOf(node);
+    return [box.left, box.width];
+  };
+
+  return {
+    app: await span(root),
+    track: await span(oneWithClass(root, 'track')),
+    segments: await Promise.all(app.segments.map(span)),
+    card: await span(app.card('Lisbon')),
+    picture: await span(oneWithClass(app.card('Lisbon'), 'picture')),
+    composer: await span(oneWithClass(root, 'composer')),
+  };
 }

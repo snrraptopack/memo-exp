@@ -213,6 +213,33 @@ const APPS = {
           },
         },
       ],
+      // Where Lynx lays the app out, `[left, width]` (`layout` in `src/places-probe.ts`), with the
+      // window at its own width and then widened, as when it is maximized: the app fills the
+      // narrow window, and stays a 560-pixel column in the middle of the wide one.
+      layouts: [
+        {
+          width: 440,
+          boxes: {
+            app: [0, 440],
+            track: [22, 396],
+            segments: [[24, 130.5], [154.5, 131], [285.5, 130.5]],
+            card: [20, 400],
+            picture: [20, 400],
+            composer: [0, 440],
+          },
+        },
+        {
+          width: 1400,
+          boxes: {
+            app: [420, 560],
+            track: [442, 516],
+            segments: [[444, 170.5], [614.5, 171], [785.5, 170.5]],
+            card: [440, 520],
+            picture: [440, 520],
+            composer: [420, 560],
+          },
+        },
+      ],
       reopened: {
         results: {
           shown: { names: ['Lisbon', 'Banff', 'Marrakech', 'Patagonia'], summary: '4 to go · 0 visited', counts: ['4', '4', '0'] },
@@ -360,6 +387,13 @@ app.whenReady().then(() => {
         const results = nextResults();
         send(showing, { check });
         return results;
+      },
+      resize: (width) => {
+        showing.setSize(width, settings.height);
+        // A resize sends no event to wait for. Lynx lays the page out within a frame or two.
+        return new Promise((resolve) => {
+          setTimeout(resolve, 500);
+        });
       },
       // The second start reads the file again, as a real restart would, rather than reusing the
       // values this host holds.
@@ -520,14 +554,16 @@ function compareStart(stage, expected, { results, titles, shownTitle, file }) {
  * 1. The first start's `exercise` check: results, titles, menu bar and saved values.
  * 2. For an app with menus, clicks on items in the menu bar, each followed by the `read` check,
  *    and the items' states afterwards.
- * 3. For an app that saves values, a second start in a new window, from the saved file.
+ * 3. For an app with layouts to check, the window at each width, and the `layout` check.
+ * 4. For an app that saves values, a second start in a new window, from the saved file.
  *
  * - `titles`: every title the app has set, which this empties for the second start.
  * - `shownTitle`: the title of the window showing the app.
  * - `ask`: runs a check in the showing window, and gives its results.
+ * - `resize`: gives the showing window a new width, and waits for Lynx to lay the page out again.
  * - `reopen`: opens the second window, and gives its `reopened` results.
  */
-async function runChecks({ file, titles, shownTitle, ask, reopen }) {
+async function runChecks({ file, titles, shownTitle, ask, resize, reopen }) {
   const timeout = setTimeout(() => {
     fail(`Timed out waiting for the ${appName} results.`);
   }, 30_000);
@@ -552,10 +588,19 @@ async function runChecks({ file, titles, shownTitle, ask, reopen }) {
     }
   }
 
+  for (const layout of expected.layouts ?? []) {
+    await resize(layout.width);
+    const boxes = await ask('layout');
+    if (!isDeepStrictEqual(boxes, layout.boxes)) {
+      throw mismatch(`Unexpected ${appName} layout in a ${layout.width}-pixel window.`, JSON.stringify(boxes));
+    }
+  }
+
   if (expected.reopened !== undefined) {
     // The second start's titles are its own.
     titles.length = 0;
     const reopened = await reopen();
+
     compareStart(' after reopening', expected.reopened, { results: reopened, titles: [...titles], shownTitle: shownTitle(), file });
   }
 

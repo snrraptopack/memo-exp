@@ -15,7 +15,9 @@ The todo app adds, finishes, filters, deletes and clears tasks, and saves them w
 
 The travel list, Wanderlist, is the designed one: illustrated place cards (`Image`), a progress
 bar (`View`'s `style`), a segmented filter, a field pinned to the bottom, and the window's
-**View** and **Places** menus ([window menus](#window-menus)). It saves its places with
+**View** and **Places** menus ([window menus](#window-menus)). It fills a narrow window, and in a
+wide one, such as a maximized window, it stays a 560-pixel column in the middle (`max-width` and
+auto margins on `.app`), the same on the web. It saves its places with
 `storage`. Its pictures are original illustrations in `images/`.
 
 The experiment keeps its Lynx dependencies outside the Auwla workspace. It uses
@@ -306,6 +308,11 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   message shows, and the item is greyed out once nothing is visited. A second window from the
   saved file shows what was left, and a place added there without a country says
   `Somewhere new` and gets the next id.
+- **Layout**: the `layout` check asks Lynx where it laid the app out (the `boundingClientRect` UI
+  method, which answers once layout is done; a check may return a promise). The host measures with
+  the window at its own 440 pixels, where the app fills it, and again after widening it to 1400
+  (`setSize`), where the app is a 560-pixel column centered at 420. The browser lays the web build
+  out the same way.
 
 The [unit tests](../experiments/universal-lynx/tests) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a

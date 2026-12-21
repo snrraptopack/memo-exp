@@ -5,14 +5,14 @@
  * contains the app.
  */
 import { App } from '../.auwla/places/App.auwla';
-import { exercisePlaces, readPlaces, reopenedPlaces } from './places-probe';
+import { exercisePlaces, layoutPlaces, readPlaces, reopenedPlaces } from './places-probe';
 import { forwardMessages, renderPage } from './page';
 
 if (__MAIN_THREAD__) {
   renderPage({
     name: 'places',
     App,
-    checks: { exercise: exercisePlaces, read: readPlaces, reopened: reopenedPlaces },
+    checks: { exercise: exercisePlaces, layout: layoutPlaces, read: readPlaces, reopened: reopenedPlaces },
   });
 }
 
