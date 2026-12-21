@@ -27,6 +27,8 @@ export function RoomPage({ me, onEnter, onRead }: {
   const lines = conversation(room.messages);
   const newest = room.messages.at(-1)?.id ?? 0;
 
+  // The window's title does not wait for the room: until it is here, the app's name will do.
+  const title = $track(room).status === 'success' ? `${room.emoji} ${room.name} · Banter` : 'Banter';
   const crowd = room.people === 0 ? 'New room' : room.people === 1 ? '1 person' : `${room.people} people`;
 
   let draft = '';
@@ -34,6 +36,9 @@ export function RoomPage({ me, onEnter, onRead }: {
   let inviting = false;
   /** The room's address in a browser: on the app's server, whichever app shows it. */
   let address = '';
+  let copied = false;
+  /** Whether this device can hand a text to another app. A phone can; most PCs can't. */
+  let canShare = false;
   /** The message whose reactions are open to pick from. */
   let picking: number | null = null;
   let list: HTMLDivElement | undefined;
@@ -56,6 +61,29 @@ export function RoomPage({ me, onEnter, onRead }: {
   function invite() {
     inviting = !inviting;
     address = `${location.host}/r/${code}`;
+    canShare = 'share' in navigator;
+    copied = false;
+  }
+
+  async function copyInvitation() {
+    try {
+      await navigator.clipboard.writeText(`https://${address}`);
+      copied = true;
+    } catch {
+      failure = 'It could not be copied. The code above works too.';
+    }
+  }
+
+  async function shareInvitation() {
+    try {
+      await navigator.share({
+        title: 'Banter',
+        text: `Join me in ${room.name} on Banter. The code is ${code}`,
+        url: `https://${address}`,
+      });
+    } catch {
+      // Closing the choice of apps without picking one lands here too, and is fine.
+    }
   }
 
   function scrolled(event: Event) {
@@ -139,6 +167,8 @@ export function RoomPage({ me, onEnter, onRead }: {
 
   async function react(message: number, emoji: string) {
     picking = null;
+    // A phone answers with a light tap. A device that can't has no `vibrate`, or ignores it.
+    navigator.vibrate?.(12);
     try {
       await reactTo(code, me.secret, message, emoji);
     } catch (error) {
@@ -146,73 +176,86 @@ export function RoomPage({ me, onEnter, onRead }: {
     }
   }
 
+  // `suspend`: the page appears whole once the room has arrived. Without it, each value still on its
+  // way would show the loading face in its own place: the name, the people, the messages.
   return (
-    <View class="room">
+    <>
       <head>
-        <title>"{room.emoji} {room.name} · Banter"</title>
+        <title>title</title>
       </head>
-
-      <View class="top">
-        <a class="back" route-to="/">
-          <Text class="back-label">"‹"</Text>
-        </a>
-        <Text class="emoji">room.emoji</Text>
-        <View class="about">
-          <Text class="name">room.name</Text>
-          if (writing !== '') {
-            <Text class="status writing">writing</Text>
-          } else {
-            <Text class="status">crowd</Text>
-          }
+      <View class="room" suspend>
+        <View class="top">
+          <a class="back" route-to="/">
+            <Text class="back-label">"‹"</Text>
+          </a>
+          <Text class="emoji">room.emoji</Text>
+          <View class="about">
+            <Text class="name">room.name</Text>
+            if (writing !== '') {
+              <Text class="status writing">writing</Text>
+            } else {
+              <Text class="status">crowd</Text>
+            }
+          </View>
+          <View class={inviting ? "invite open" : "invite"} onClick=invite>
+            <Text class="invite-label">inviting ? "Done" : "Invite"</Text>
+          </View>
         </View>
-        <View class={inviting ? "invite open" : "invite"} onClick=invite>
-          <Text class="invite-label">inviting ? "Done" : "Invite"</Text>
-        </View>
-      </View>
-      <Stripes />
+        <Stripes />
 
-      if (inviting) {
-        <View class="invitation">
-          <Text class="invitation-label">"ROOM CODE"</Text>
-          <Text class="invitation-code">code</Text>
-          <Text class="invitation-text">"Type it under Join with a code, or open {address}"</Text>
-        </View>
-      }
-
-      <ScrollView class="messages" ref=list onScroll=scrolled>
-        for (const line of lines) {
-          <Bubble
-            key={line.message.id}
-            line={line}
-            myId={me.id}
-            open={picking === line.message.id}
-            onPress={() => {
-              picking = picking === line.message.id ? null : line.message.id;
-            }}
-            onReact={(emoji) => void react(line.message.id, emoji)}
-          />
-        }
-        if (lines.length === 0) {
-          <View class="empty">
-            <Text class="empty-emoji">"👋"</Text>
-            <Text class="empty-title">"You're the first one here"</Text>
-            <Text class="empty-text">"Press Invite for the code to send your friends."</Text>
+        if (inviting) {
+          <View class="invitation">
+            <Text class="invitation-label">"ROOM CODE"</Text>
+            <Text class="invitation-code">code</Text>
+            <Text class="invitation-text">"Type it under Join with a code, or open {address}"</Text>
+            <View class="invitation-actions">
+              <View class="invitation-action" onClick=copyInvitation>
+                <Text class="invitation-action-label">copied ? "Copied ✓" : "Copy link"</Text>
+              </View>
+              if (canShare) {
+                <View class="invitation-action main" onClick=shareInvitation>
+                  <Text class="invitation-action-label main">"Share"</Text>
+                </View>
+              }
+            </View>
           </View>
         }
-      </ScrollView>
 
-      if (failure !== '') {
-        <Text class="failure">failure</Text>
-      }
-      <View class="composer">
-        <View class="field">
-          <TextInput class="input" value=draft placeholder="Say something" onChangeText=write onSubmit=send />
-        </View>
-        <View class="send" onClick=send disabled={draft.trim() === ''}>
-          <Text class="send-label">"↑"</Text>
+        <ScrollView class="messages" ref=list onScroll=scrolled>
+          for (const line of lines) {
+            <Bubble
+              key={line.message.id}
+              line={line}
+              myId={me.id}
+              open={picking === line.message.id}
+              onPress={() => {
+                picking = picking === line.message.id ? null : line.message.id;
+              }}
+              onReact={(emoji) => void react(line.message.id, emoji)}
+            />
+          }
+          if (lines.length === 0) {
+            <View class="empty">
+              <Text class="empty-emoji">"👋"</Text>
+              <Text class="empty-title">"You're the first one here"</Text>
+              <Text class="empty-text">"Press Invite for the code to send your friends."</Text>
+            </View>
+          }
+        </ScrollView>
+
+        if (failure !== '') {
+          <Text class="failure">failure</Text>
+        }
+        <View class="composer">
+          <View class="field">
+            <TextInput class="input" value=draft placeholder="Say something" onChangeText=write onSubmit=send />
+          </View>
+          <View class="send" onClick=send disabled={draft.trim() === ''}>
+            <Text class="send-label">"↑"</Text>
+          </View>
         </View>
       </View>
-    </View>
+    </>
   );
 }
 
@@ -331,6 +374,37 @@ export function RoomPage({ me, onEnter, onRead }: {
     color: #c8d6ce;
   }
 
+  .invitation-actions {
+    display: flex;
+    flex-direction: row;
+    margin-top: 14px;
+  }
+
+  .invitation-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    margin: 0px 5px;
+    padding: 0px 20px;
+    border-radius: 14px;
+    background-color: #2f423a;
+  }
+
+  .invitation-action.main {
+    background-color: #ffc247;
+  }
+
+  .invitation-action-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .invitation-action-label.main {
+    color: #1d1604;
+  }
+
   .messages {
     flex: 1;
     min-height: 0px;
@@ -396,7 +470,7 @@ export function RoomPage({ me, onEnter, onRead }: {
     outline: none;
     font-size: 16px;
     color: #eef5f0;
-    background-color: #1f2d27;
+    background-color: transparent;
   }
 
   .send {

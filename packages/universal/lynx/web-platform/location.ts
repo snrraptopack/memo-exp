@@ -13,11 +13,13 @@
  * names the page shown, as in a browser (`setLocationPath`).
  *
  * Going somewhere with `location` (`assign`, `replace`, setting `href`, `reload`) asks the app:
- * a navigation within the server's origin is the router's (`setLocationHandlers`). A native app
- * cannot leave for another site, so a URL elsewhere is an error.
+ * a navigation within the server's origin is the router's (`setLocationHandlers`). A URL elsewhere
+ * opens outside the app, which stays as it is (`open-link.ts`).
  *
  * https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
  */
+
+import { openLink } from '../open-link';
 
 /** What the app does when code goes somewhere with `location`. */
 export interface LocationHandlers {
@@ -118,7 +120,8 @@ export class Location {
   private go(target: string | URL, replace: boolean): void {
     const url = new URL(String(target), this.url);
     if (url.origin !== this.url.origin) {
-      throw new Error(`auwla: a native app cannot leave for another site (${url.href}); it stays on ${this.url.origin}.`);
+      openLink(url.href);
+      return;
     }
     if (handlers === null) {
       throw new Error(`auwla: this native app has no router to go to ${url.pathname}.`);

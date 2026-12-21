@@ -6,13 +6,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NativeConfig } from './config.ts';
+import { NATIVE_APIS } from './native-apis.ts';
 import { appName } from './run-app.ts';
 
 /** The names the file may have, the first one found winning. */
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'android']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'leaveOut', 'android']);
 const ANDROID_SETTINGS = new Set(['versionCode']);
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
@@ -37,6 +38,8 @@ export interface NativeSettings {
   readonly server: string | undefined;
   readonly background: string;
   readonly edgeToEdge: boolean;
+  /** The native APIs the app does not want. */
+  readonly leaveOut: readonly string[];
 }
 
 /** Read and check the app's `native.config.ts`. An app without one gets the defaults. */
@@ -78,7 +81,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
-  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false } = config;
+  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, leaveOut = [] } = config;
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     refuse('`name` must be the name people see, such as "My App".');
   }
@@ -91,6 +94,13 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   }
   if (typeof edgeToEdge !== 'boolean') {
     refuse('`edgeToEdge` must be true or false.');
+  }
+
+  const apis = NATIVE_APIS.map((api) => api.name);
+  for (const name of leaveOut) {
+    if (!apis.includes(name)) {
+      refuse(`\`leaveOut\` names "${name}", which is no native API. There are: ${apis.join(', ')}.`);
+    }
   }
 
   const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
@@ -113,6 +123,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     server: config.server === undefined ? undefined : serverAddress(config.server, refuse),
     background: background.toLowerCase(),
     edgeToEdge,
+    leaveOut,
   };
 }
 

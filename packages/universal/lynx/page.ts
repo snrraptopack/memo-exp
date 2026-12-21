@@ -6,8 +6,8 @@
  *
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
  * - The background thread can reach the host's bridge (`bridge.ts`), so it forwards what the main
- *   thread sends: the window title and menus, `storage`'s changes, a request to leave the app, and
- *   the smoke test's results. For an app with a network, it also makes the main thread's requests
+ *   thread sends: the window title and menus, `storage`'s changes, a link to open, a request to
+ *   leave the app, and the smoke test's results. For an app with a network, it also makes the main thread's requests
  *   and sockets (`runBackground`, `network/`).
  *
  * The host talks to the main thread through the page's data (`window.updateMetaData` on the
@@ -55,17 +55,20 @@
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
 import { installNetworkStubs, setServer } from './web-platform';
-import { flushElementTree, isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import { flushElementTree, isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
 import { hostBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
+import type { serveHostCalls } from './apis/background';
+import type { connectHostCalls, HostAnswer } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
+import { setLinkOpener } from './open-link';
 import { setSafeArea, type SafeArea } from './safe-area';
 // The initial values a browser falls back to when a rule stops matching.
 import './initial-values.css';
@@ -84,6 +87,13 @@ const WINDOW_MENU = 'window-menu';
  * page, where there is nothing to go back to (`HostRequest.back`).
  */
 const LEAVE = 'leave';
+
+/** The channels of the app's calls to the host, and of their answers (`apis/background.ts`). */
+const HOST_CALL = 'host-call';
+const HOST_ANSWER = 'host-answer';
+
+/** The message asking the host to open a link outside the app (`open-link.ts`). */
+const OPEN_LINK = 'open-link';
 
 /**
  * One of the smoke test's checks: it reads the app, or drives it, and returns what it saw. A check
@@ -112,6 +122,13 @@ export interface NativeApp {
    * `runBackground`'s `network`. An app without it leaves the network out of its bundle.
    */
   readonly network?: typeof pageNetwork;
+  /**
+   * The web's APIs the app uses that need the host, by name, each with what adds it to `navigator`
+   * (`apis/`). The build finds which those are (`src/native-apis.ts`), so a bundle has no others.
+   */
+  readonly apis?: Readonly<Record<string, (navigator: Record<string, unknown>) => void>>;
+  /** For an app with any of them: `connectHostCalls` (`apis/host-calls.ts`), their way to the host. */
+  readonly hostCalls?: typeof connectHostCalls;
 }
 
 /** What the background thread does for an app, besides passing its messages to the host. */
@@ -121,6 +138,8 @@ export interface BackgroundOptions {
    * thread's requests and sockets on the host's network.
    */
   readonly network?: typeof serveNetwork;
+  /** For an app that uses the host's APIs: `serveHostCalls` (`apis/background.ts`). */
+  readonly apis?: typeof serveHostCalls;
 }
 
 /**
@@ -150,6 +169,8 @@ interface StartData {
   readonly path?: string;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
+  /** The names of the APIs the host has (`apis/`). */
+  readonly apis?: readonly string[];
 }
 
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
@@ -173,6 +194,26 @@ export function renderPage(app: NativeApp): void {
     const router: NativeRouter | undefined = app.router?.({
       startPath: data.path ?? '/',
       origin: server === undefined ? undefined : new URL(server).origin,
+    });
+
+    // Only what this host can do is on `navigator`, so an app asks as it does in a browser:
+    // `'share' in navigator`.
+    const navigator = (globalThis as unknown as { navigator: Record<string, unknown> }).navigator;
+    app.hostCalls?.({
+      send(call) {
+        sendMessage(HOST_CALL, call);
+      },
+      onAnswer(receive) {
+        onMessage<HostAnswer>(HOST_ANSWER, receive);
+      },
+    });
+    for (const [name, install] of Object.entries(app.apis ?? {})) {
+      if (data.apis?.includes(name) === true) {
+        install(navigator);
+      }
+    }
+    setLinkOpener((url) => {
+      sendMessage(OPEN_LINK, { url });
     });
 
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
@@ -231,6 +272,7 @@ export function renderPage(app: NativeApp): void {
       stopRequests();
       mounted.dispose();
       router?.dispose();
+      setLinkOpener(null);
       // The host has gone; a later save would have nowhere to go.
       setStorageBackend(null);
     });
@@ -249,11 +291,12 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
   const page = bindPage();
   const send = hostBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, LEAVE, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, OPEN_LINK, LEAVE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
       send?.(channel, message);
     });
   }
 
   options.network?.(page);
+  options.apis?.(page);
 }

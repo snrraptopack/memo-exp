@@ -57,12 +57,13 @@ running it to putting it on the internet and on a phone.
 
 - [Android](./android.md): set up your PC once, run on your phone, publish to Google Play.
 - [Settings](./settings.md): the app's name, icon and server, and code for native only.
+- [Phone features](./native-apis.md): copy, share, vibrate, and links out of the app.
 - [Screen edges](./screen-edges.md): the status bar, the navigation bar and the keyboard.
 
 ## What does not work yet
 
 - **Several lines of typing.** `TextInput` is one line.
 - **Cookies.** A sign-in that relies on cookies works in the browser, not in the native apps.
-- **The phone's own features**, such as sharing, the camera and notifications. The
-  [plan](../wiki7/native-apis.md) says what is coming.
+- **The phone's own features**, beyond [these](./native-apis.md): the camera, notifications,
+  location.
 - **iPhone.**

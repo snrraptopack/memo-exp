@@ -12,6 +12,12 @@ interface PageHost {
     /** The page's requests, which it sends to be made and calls off. */
     PageNetwork network();
 
+    /** The page's calls to the phone's own features, such as its clipboard. */
+    HostCalls calls();
+
+    /** Open `url` outside the app: in the browser, the mail, or the phone. */
+    void openLink(String url);
+
     /** Leave the app: back was pressed, and the page has no page before this one. */
     void leave();
 }

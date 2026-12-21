@@ -51,6 +51,14 @@ public final class HostBridgeModule extends LynxModule {
                 host.network().abort(message.getInt("id"));
                 break;
 
+            case "host-call":
+                host.calls().call(message);
+                break;
+
+            case "open-link":
+                host.openLink(message.getString("url"));
+                break;
+
             case "leave":
                 host.leave();
                 break;

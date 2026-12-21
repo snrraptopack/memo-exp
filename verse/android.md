@@ -75,8 +75,12 @@ You get two files in `dist/`:
 
 | File | What it is for |
 | --- | --- |
-| `<name>.aab` | Upload this one to Google Play. |
-| `<name>-release.apk` | Try this one on your own phone first. Uninstall the development copy before installing it. |
+| `<name>-release.apk` | The app. Send it to any phone, by mail or chat, and open it there to install it. |
+| `<name>.aab` | Only for uploading to Google Play. A phone can't install it. |
+
+With your phone connected, it offers to install the app for you. The copy you develop with is signed
+with another key, so Android asks for that one to be removed first. The command does it when you say
+yes; what that copy saved goes with it.
 
 **For each update**, raise `version` and run step 2 again.
 
@@ -108,5 +112,5 @@ PC emulators don't, so a release leaves those out.
 | `the Android tools were not all installed` | Run the command again. It continues where it stopped. |
 | `No phone is connected` | Check the cable, and that USB debugging is on. |
 | `The phone has not allowed this PC yet` | Unlock the phone and accept the question. |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The phone has a copy signed with another key. Uninstall it first. This also deletes what that copy saved. |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The phone has a copy signed with another key. Remove that copy from the phone, then install again. This also deletes what it saved. |
 | It asks whether this is the first release, and it isn't | Answer no. Copy the app's two key files from your other PC, or your backup, to the folder it names. |

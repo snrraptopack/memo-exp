@@ -1,6 +1,9 @@
 package dev.auwla.host;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -9,23 +12,29 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
+import com.lynx.react.bridge.JavaOnlyArray;
 import com.lynx.tasm.LynxError;
 import com.lynx.tasm.LynxView;
 import com.lynx.tasm.LynxViewBuilder;
 import com.lynx.tasm.LynxViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * The app's one screen: the Auwla app's page, in a LynxView that fills it. This is the phone's
  * counterpart of the desktop host (`hosts/app-host.js`), and speaks to the page the same way:
  *
  * - The page starts with its saved values (`SavedValues`), and sends each change to be kept.
- * - It sends each request here to be made (`PageNetwork`).
+ * - It sends each request here to be made (`PageNetwork`), and each call to one of the phone's own
+ *   features (`HostCalls`).
  * - It is told what the phone's bars cover, at the start and whenever that changes (`SystemBars`).
  * - The phone's back button is sent to the page, which goes back a page, or asks to leave the app
  *   when it is on its first (`lynx/page.ts`).
@@ -37,6 +46,13 @@ public final class MainActivity extends Activity implements PageHost {
     /** The bundle's name in the app's assets, where `auwla android` puts it. */
     private static final String BUNDLE = "app.bundle";
 
+    /**
+     * What a link may open outside the app. Any other, such as `intent:`, could reach into other
+     * apps in ways the person did not ask for.
+     */
+    private static final List<String> LINK_SCHEMES =
+            Arrays.asList("http", "https", "mailto", "tel", "sms", "geo");
+
     /** What the page sits in, which keeps it clear of the keyboard and the bars. */
     private FrameLayout frame;
 
@@ -46,12 +62,10 @@ public final class MainActivity extends Activity implements PageHost {
     private SavedValues savedValues;
 
     /** The page's requests. */
-    private final PageNetwork network = new PageNetwork((name, arguments) -> {
-        LynxView current = page;
-        if (current != null) {
-            current.sendGlobalEvent(name, arguments);
-        }
-    });
+    private final PageNetwork network = new PageNetwork(this::sendToPage);
+
+    /** The page's calls to the phone's own features. */
+    private HostCalls calls;
 
     /** What the phone draws over at each of the page's edges, once the screen has said so. */
     private SystemBars.Edges safeArea;
@@ -69,6 +83,8 @@ public final class MainActivity extends Activity implements PageHost {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         savedValues = SavedValues.open(new File(getFilesDir(), "storage.json"));
+
+        calls = new HostCalls(this, this::sendToPage);
 
         int background = getColor(R.color.auwla_background);
         frame = new FrameLayout(this);
@@ -98,13 +114,14 @@ public final class MainActivity extends Activity implements PageHost {
 
     /**
      * The page's start data (`lynx/page.ts`, `StartData`): its saved values, as `{ key: text }`,
-     * who makes its requests, and what the phone's bars cover.
+     * who makes its requests, which of the phone's features it has, and what the bars cover.
      */
     private String startData() {
         try {
             return new JSONObject()
                     .put("storage", savedValues.all())
                     .put("network", "host")
+                    .put("apis", new JSONArray(calls.names()))
                     .put("safeArea", inPagePixels(safeArea))
                     .toString();
         } catch (JSONException error) {
@@ -148,6 +165,14 @@ public final class MainActivity extends Activity implements PageHost {
                 .put("right", edges.right / density)
                 .put("bottom", edges.bottom / density)
                 .put("left", edges.left / density);
+    }
+
+    /** Send the page a global event. Called on any thread. */
+    private void sendToPage(String name, JavaOnlyArray arguments) {
+        LynxView current = page;
+        if (current != null) {
+            current.sendGlobalEvent(name, arguments);
+        }
     }
 
     /** Hand the page's main thread `request` (`lynx/page.ts`, `HostRequest`). */
@@ -233,6 +258,29 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     public PageNetwork network() {
         return network;
+    }
+
+    @Override
+    public HostCalls calls() {
+        return calls;
+    }
+
+    @Override
+    public void openLink(String url) {
+        Uri address = Uri.parse(url);
+        String scheme = address.getScheme();
+        if (scheme == null || !LINK_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT))) {
+            Log.w(TAG, "A link to " + url + " was not opened: it is no web, mail or phone address.");
+            return;
+        }
+
+        runOnUiThread(() -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, address));
+            } catch (ActivityNotFoundException error) {
+                Log.w(TAG, "No app on this phone opens " + url);
+            }
+        });
     }
 
     @Override

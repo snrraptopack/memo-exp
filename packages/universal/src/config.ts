@@ -50,6 +50,11 @@ export interface NativeConfig {
    * other three edges. Default false: the page gets the space between the bars.
    */
   readonly edgeToEdge?: boolean;
+  /**
+   * Native APIs to leave out of the app, although its code, or a library's, mentions them:
+   * `clipboard`, `share`, `vibrate`. `auwla android` says which an app has.
+   */
+  readonly leaveOut?: readonly string[];
   /** What only Android asks for. */
   readonly android?: {
     /**

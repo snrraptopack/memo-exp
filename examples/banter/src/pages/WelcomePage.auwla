@@ -131,7 +131,7 @@ export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
     outline: none;
     font-size: 18px;
     color: #eef5f0;
-    background-color: #1f2d27;
+    background-color: transparent;
   }
 
   .failure {

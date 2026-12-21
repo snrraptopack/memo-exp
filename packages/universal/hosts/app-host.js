@@ -31,6 +31,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
+import { HOST_APIS, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
 
 /** The title a window shows until the app's `<head>` sets one, for an app that names none. */
@@ -126,6 +127,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     });
 
     serveNetwork(window);
+    serveHostCalls(window);
 
     // The page's startup data (`lynx/page.ts`, `StartData`).
     const data = {
@@ -133,6 +135,7 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       ...startData,
       network: 'host',
       sockets: 'host',
+      apis: HOST_APIS,
       ...(server === undefined ? {} : { server }),
     };
 

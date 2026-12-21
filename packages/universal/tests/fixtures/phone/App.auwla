@@ -1,5 +1,6 @@
 // What a phone's app needs beyond a window's: a page that fills the screen and keeps clear of the
-// bars the phone draws over it, and a module written for native hosts (`host.native.ts`).
+// bars the phone draws over it, a module written for native hosts (`host.native.ts`), and the
+// phone's own features: its clipboard, sharing, and links that lead out of the app.
 import { host } from './host';
 
 <style>
@@ -29,13 +30,27 @@ import { host } from './host';
 </style>
 
 export function App() {
+  let pasted = 'Nothing yet';
+
+  /** Copy the title, then show what the clipboard gives back. */
+  async function copyAndPaste() {
+    await navigator.clipboard.writeText(`Copied in ${host}`);
+    pasted = await navigator.clipboard.readText();
+    navigator.vibrate?.(12);
+  }
+
   return (
     <View class="app">
       <View class="header">
         <Text class="title">"Running in {host}"</Text>
       </View>
       <View class="content">
-        <View class="card" style="height: 40px;" />
+        <View class="card" style="height: 40px;" onClick=copyAndPaste>
+          <Text class="pasted">pasted</Text>
+          if ('share' in navigator) {
+            <Text class="share">"Share"</Text>
+          }
+        </View>
       </View>
       <View class="footer" style="height: 30px; margin-top: env(safe-area-inset-bottom);" />
     </View>

@@ -10,7 +10,8 @@
  *
  * It also joins the router to the rest of the page:
  *
- * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links).
+ * - A pressed link (`<a route-to>`) navigates (`native-tree.ts`, links). One that leads out of the
+ *   app opens outside it (`open-link.ts`).
  * - The page's `location` follows the page shown, and going somewhere with `location` navigates
  *   (`web-platform/location.ts`).
  * - The system's back button, on a phone, goes back a page while there is one (`back`, which the
@@ -24,6 +25,7 @@ import {
   type RouteRuntime,
 } from '@auwla/router';
 import { setLinkFollower } from './native-tree';
+import { openLink } from './open-link';
 import { setLocationHandlers, setLocationPath } from './web-platform';
 
 /** The router of a page: its runtime, and how to stop it when the page goes. */
@@ -55,7 +57,14 @@ export function startRouter(options: { readonly startPath: string; readonly orig
 
   function go(href: string, settings: { readonly replace?: boolean } = {}): void {
     // Relative to the page shown, as a link's `href` is in a browser.
-    const url = new URL(href, runtime.snapshot().href);
+    const shown = new URL(runtime.snapshot().href);
+    const url = new URL(href, shown);
+    // Another site, an email address, a phone number: not a page of this app.
+    if (url.origin !== shown.origin) {
+      openLink(url.href);
+      return;
+    }
+
     // The router builds its destination from a path, a query and a hash, and refuses a path
     // that holds either of the others.
     runtime.navigate(decodeURIComponent(url.pathname), {

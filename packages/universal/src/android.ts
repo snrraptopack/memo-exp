@@ -20,7 +20,7 @@
  * It needs Java and the Android SDK, and not Android Studio. Neither needs administrator rights.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from 
 import { ask, canAsk } from './ask.ts';
 import { findJava, javaEnvironment, type Java } from './java.ts';
 import { buildNative } from './native-build.ts';
+import type { NativeApi } from './native-apis.ts';
 import { readNativeConfig, type NativeSettings } from './native-config.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, run, startServer, type NativeCommandOptions } from './run-app.ts';
 
@@ -43,6 +44,9 @@ export interface AndroidOptions extends NativeCommandOptions {
 
 /** The Android project this package ships. */
 const ANDROID_PROJECT = fileURLToPath(new URL('../android', import.meta.url));
+
+/** Each native API's Java, in a folder of its name (`native-apis.ts`). */
+const ANDROID_APIS = fileURLToPath(new URL('../android-apis', import.meta.url));
 
 /** The Android app's screen (`android/app/src/main/AndroidManifest.xml`). */
 const MAIN_ACTIVITY = 'dev.auwla.host.MainActivity';
@@ -76,16 +80,20 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
   const servedHere = options.server !== undefined && options.serverURL === undefined && release === undefined;
   const serverURL = options.serverURL ?? (servedHere ? `http://localhost:${port}` : settings.server);
 
-  const { bundle } = await buildNative({
+  const { bundle, apis } = await buildNative({
     root: options.root,
     clientEntry: options.clientEntry,
     ...(options.server === undefined ? {} : { server: options.server }),
     ...(serverURL === undefined ? {} : { serverURL }),
     networkLog: options.logNetwork === true,
+    leaveOut: settings.leaveOut,
     outDir: join('dist', 'native-android'),
   });
 
-  const project = writeProject({ root: options.root, settings, bundle, sdk });
+  const project = writeProject({ root: options.root, settings, bundle, sdk, apis });
+  if (apis.length > 0) {
+    console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
+  }
   console.log('\nBuilding the Android app. The first time, this downloads Gradle and Lynx, which takes a few minutes.\n');
   const code = await run(java.command, [
     '-classpath',
@@ -106,15 +114,19 @@ export async function runAndroid(options: AndroidOptions): Promise<number> {
     copyFileSync(join(outputs, 'apk', 'release', 'app-release.apk'), `${file}-release.apk`);
     console.log([
       '',
-      `${settings.name} ${settings.version} (${settings.versionCode}), id ${release.id}${serverURL === undefined ? '' : `, on ${serverURL}`}`,
+      `${settings.name} ${settings.version} is ready to publish.`,
       '',
-      `For Google Play:     ${file}.aab`,
-      `To try on a phone:   ${file}-release.apk`,
+      `  Its id:            ${release.id}`,
+      `  Its number:        ${settings.versionCode} (a store takes only a higher one next time)`,
+      ...(serverURL === undefined ? [] : [`  Its server:        ${serverURL}`]),
       '',
-      'A phone that has the development app keeps it apart by its signature: uninstall that one before',
-      'installing the release.',
+      `  The app itself:    ${file}-release.apk`,
+      '                     Send it to a phone and open it there.',
+      `  For Google Play:   ${file}.aab`,
+      '                     Only for uploading. A phone cannot install it.',
+      '',
     ].join('\n'));
-    return 0;
+    return await offerRelease({ adb: join(sdk, 'platform-tools', executable('adb')), apk: `${file}-release.apk`, id: release.id, cwd: options.root });
   }
 
   const apk = `${file}.apk`;
@@ -168,6 +180,39 @@ async function keyOrCreate(java: Java, id: string, name: string): Promise<Signin
   return await createKey(java, id, name);
 }
 
+/** Offer to put a finished release on the connected phone, when there is one, and someone to ask. */
+async function offerRelease({ adb, apk, id, cwd }: {
+  readonly adb: string;
+  readonly apk: string;
+  readonly id: string;
+  readonly cwd: string;
+}): Promise<number> {
+  const phone = canAsk() && existsSync(adb) ? phonesAt(adb).find(({ state }) => state === 'device') : undefined;
+  if (phone === undefined || !await ask('Install it on the connected phone?', true)) {
+    return 0;
+  }
+
+  const onPhone = (...args: string[]) => run(adb, ['-s', phone.serial, ...args], cwd);
+  if (await onPhone('install', '-r', apk) !== 0) {
+    // The usual reason: the copy `auwla android` put there is signed with another key.
+    console.log('\nAndroid refused it. If the phone has the copy you develop with, that one must go first, as it is\nsigned with another key. What that copy saved on the phone goes with it.\n');
+    if (!await ask('Remove the copy on the phone, and install this one?', false)) {
+      return 0;
+    }
+    await onPhone('uninstall', id);
+    if (await onPhone('install', apk) !== 0) {
+      throw new Error('auwla: the app was built, but not installed; adb says why above.');
+    }
+  }
+  return await onPhone('shell', 'am', 'start', '-n', `${id}/${MAIN_ACTIVITY}`);
+}
+
+/** The phones connected to this PC. */
+function phonesAt(adb: string): { serial: string; state: string }[] {
+  const listed = spawnSync(adb, ['devices'], { encoding: 'utf8', windowsHide: true });
+  return connectedPhones(listed.stdout ?? '');
+}
+
 /** Install the APK on the connected phone and open it, with the app's server when it runs here. */
 async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
   readonly adb: string;
@@ -181,8 +226,7 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
     throw new Error('auwla: the Android SDK has no adb, which installs the app on a phone.');
   }
 
-  const listed = spawnSync(adb, ['devices'], { encoding: 'utf8', windowsHide: true });
-  const phones = connectedPhones(listed.stdout ?? '');
+  const phones = phonesAt(adb);
   const phone = phones.find(({ state }) => state === 'device');
   if (phone === undefined) {
     console.log(phones.some(({ state }) => state === 'unauthorized')
@@ -245,11 +289,13 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, settings, bundle, sdk }: {
+export function writeProject({ root, settings, bundle, sdk, apis = [] }: {
   readonly root: string;
   readonly settings: NativeSettings;
   readonly bundle: string;
   readonly sdk: string;
+  /** The native APIs the app uses, which are the only ones to go in. */
+  readonly apis?: readonly NativeApi[];
 }): string {
   const project = join(root, '.auwla', 'android');
   const main = join(project, 'app', 'src', 'main');
@@ -262,6 +308,7 @@ export function writeProject({ root, settings, bundle, sdk }: {
   if (settings.icon !== undefined) {
     writeIcon(join(main, 'res'), settings.icon);
   }
+  writeApis(main, apis);
 
   writeFileSync(join(project, 'auwla.properties'), properties({
     applicationId: settings.id ?? applicationId(appName(root)),
@@ -273,6 +320,43 @@ export function writeProject({ root, settings, bundle, sdk }: {
   }));
   writeFileSync(join(project, 'local.properties'), properties({ 'sdk.dir': sdk }));
   return project;
+}
+
+/** Put the native APIs the app uses in its project: their classes, and the permissions they need. */
+function writeApis(main: string, apis: readonly NativeApi[]): void {
+  const java = join(main, 'java', 'dev', 'auwla', 'host');
+  for (const { name } of apis) {
+    cpSync(join(ANDROID_APIS, name), java, { recursive: true });
+  }
+
+  writeFileSync(join(java, 'NativeApis.java'), [
+    'package dev.auwla.host;',
+    '',
+    'import android.app.Activity;',
+    '',
+    'import java.util.HashMap;',
+    'import java.util.Map;',
+    '',
+    '/** The native APIs this app uses, written by `auwla android`. */',
+    'final class NativeApis {',
+    '',
+    '    private NativeApis() {}',
+    '',
+    '    static Map<String, NativeApi> of(Activity activity) {',
+    '        Map<String, NativeApi> apis = new HashMap<>();',
+    ...apis.map(({ name, javaClass }) => `        apis.put("${name}", new ${javaClass}(activity));`),
+    '        return apis;',
+    '    }',
+    '}',
+    '',
+  ].join('\n'));
+
+  const manifest = join(main, 'AndroidManifest.xml');
+  const permissions = [...new Set(apis.flatMap((api) => api.permissions))];
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(
+    / *<!-- auwla:permissions.*?-->\r?\n/,
+    permissions.map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join(''),
+  ));
 }
 
 /**

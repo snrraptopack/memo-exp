@@ -1,7 +1,7 @@
 # Native APIs
 
 What a phone or a PC can do besides drawing the page, and what an Auwla app will write to use it.
-This is a proposal: apart from what the first table lists, none of it is built.
+The first table is built; the rest is a plan.
 
 ## The rule
 
@@ -25,16 +25,40 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Screen edges | `env(safe-area-inset-top)` |
 | Scrolling and focus | a `ref`: `scrollTo()`, `focus()`, `blur()` |
 | The desktop's title and menus | `<head>` |
+| Copy and paste | `navigator.clipboard.writeText()`, `readText()` |
+| Share, on a phone | `navigator.share({ title, text, url })` |
+| Vibration, on a phone | `navigator.vibrate(10)` |
+| Links out of the app | `<a href="https://…">`, `tel:`, `mailto:`, `location.assign()` |
+
+## How it works
+
+```text
+main thread            background thread         host
+navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCalls.java, or hosts/host-calls.js
+                  ◀─ host-answer ─
+```
+
+- **The page's side** of each is in [lynx/apis/](../packages/universal/lynx/apis), which makes the
+  web's API of numbered calls ([host-calls.ts](../packages/universal/lynx/apis/host-calls.ts)).
+- **Android's side** is a class in [android-apis/](../packages/universal/android-apis), and the
+  desktop's a few lines in [host-calls.js](../packages/universal/hosts/host-calls.js).
+- **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
+  So `'share' in navigator` is true on a phone and false on the desktop.
+
+**An app has only what it uses.** The build bundles the app, then looks in the finished code, its
+libraries' included, for each API ([native-apis.ts](../packages/universal/src/native-apis.ts)). If it
+finds any, it bundles once more with those. `auwla android` then copies only their Java into the app's
+project, and writes only their permissions into its manifest. `leaveOut` in `native.config.ts` drops
+one that a library mentions and the app does not want.
+
+Links out of the app are not looked for: an address often comes from data, and opening one takes a few
+lines and no permission.
 
 ## First: what almost every app needs
 
 | What | What the app writes | On Android | On the desktop |
 | --- | --- | --- | --- |
-| Copy and paste | `navigator.clipboard.writeText()`, `readText()` | `ClipboardManager` | Lynxtron's clipboard |
-| Share | `navigator.share({ title, text, url })` | the share sheet | not there |
-| Open a link, a call or a mail | `<a href="https://…">`, `tel:`, `mailto:` | an intent | the default browser |
 | Links that open the app | the router: `https://yourapp.com/r/…` opens `/r/…` | app links | a protocol of its own |
-| Vibration | `navigator.vibrate(10)` | `Vibrator` | not there |
 | Online or not | `navigator.onLine`, `online`, `offline` | `ConnectivityManager` | Node |
 | The app in front or behind | `document.visibilityState`, `visibilitychange` | the activity's life cycle | the window's focus |
 | Dark mode | `@media (prefers-color-scheme: dark)`, `matchMedia` | the system's setting | the system's setting |
@@ -70,22 +94,18 @@ write one first:
 A package, or a folder of the app, holds the Android and desktop code with its TypeScript side, and
 `native.config.ts` turns it on. It needs:
 
-1. A call from the page's main thread to the app and an answer back. Today messages go one way
-   (`hostBridgeSend`), and each new one is written into the app's own code.
+1. The calls and answers above, open to names of its own.
 2. A place for a plugin's Java, its Android libraries and its permissions in the project
    `auwla android` builds.
 3. Asking the person for a permission, once, when it is first needed.
 
-The first table should be built on the same three, so that they are tried before anyone else depends
-on them. The permissions an app asks for then come from what it uses, and need no list in
-`native.config.ts`.
+The app's own APIs are built on the same three, so that they are tried before anyone else depends on
+them.
 
 ## Order
 
-1. The call with an answer, then the clipboard, sharing, opening links and vibration, which are small
-   and prove it.
-2. Cookies, online and offline, visibility, dark mode, language.
-3. Links that open the app.
-4. Photos and files, with permissions.
-5. Local notifications, then push.
-6. Plugins for other people to write.
+1. Cookies, online and offline, visibility, dark mode, language.
+2. Links that open the app.
+3. Photos and files, with permissions.
+4. Local notifications, then push.
+5. Plugins for other people to write.

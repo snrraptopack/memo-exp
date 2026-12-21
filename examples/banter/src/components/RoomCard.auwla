@@ -18,7 +18,7 @@ export function RoomCard({ code, me, readUpTo, onLeave }: {
   const speaker = latest === null ? '' : latest.author.id === me.id ? 'You' : latest.author.name;
 
   return (
-    <View>
+    <View suspend>
       if (room === null) {
         <View class="card">
           <View class="tile">

@@ -1,0 +1,43 @@
+/** Which native APIs an app uses (`src/native-apis.ts`), found in its bundled code. */
+import { expect, it } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { NATIVE_APIS, usedNativeApis } from '../src/native-apis.ts';
+
+const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
+
+it.each([
+  ['navigator.clipboard.writeText("x")', ['clipboard']],
+  ['globalThis.navigator?.share({url})', ['share']],
+  ['navigator.vibrate?.(10)', ['vibrate']],
+  ['window.navigator["share"](data)', ['share']],
+  ['if("canShare"in navigator)show()', ['share']],
+  // `?.`, as the bundler rewrites it.
+  ['null===(e=(t=navigator).vibrate)||void 0===e||e.call(t,12)', ['vibrate']],
+  ['null===(e=navigator)||void 0===e?void 0:e.share({url:u})', ['share']],
+  ['const{clipboard:c,share}=navigator;', ['clipboard', 'share']],
+])('finds what %s uses', (code, expected) => {
+  expect(used(code)).toEqual(expected);
+});
+
+it.each([
+  // The same words, about something else.
+  'post.share(); const share = 1; el.className = "share clipboard"',
+  'navigator.sharepoint(); navigator.onLine; myNavigator.share()',
+  'const { share } = post; use(navigator)',
+  '(t=navigator).onLine;t=post;t.share()',
+])('finds nothing in %s', (code) => {
+  expect(used(code)).toEqual([]);
+});
+
+it('leaves out what the app says it does not want', () => {
+  expect(used('navigator.share(); navigator.vibrate(1)', ['vibrate'])).toEqual(['share']);
+});
+
+it('has the page side and the Java of each', () => {
+  const root = join(import.meta.dir, '..');
+  for (const { name, install, javaClass } of NATIVE_APIS) {
+    expect(readFileSync(join(root, 'lynx/apis', `${name}.ts`), 'utf8')).toContain(`export function ${install}(`);
+    expect(existsSync(join(root, 'android-apis', name, `${javaClass}.java`))).toBe(true);
+  }
+});

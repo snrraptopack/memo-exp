@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findRootComponent, loadPagesWithTheApp } from '../src/native-build.ts';
+import { buildNative, findRootComponent, loadPagesWithTheApp } from '../src/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -63,3 +63,23 @@ it('loads every page with the app, registering each with the router', () => {
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
 });
+
+it('gives an app the native APIs it uses, and no others', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'auwla-apis-'));
+  try {
+    const build = (name: string, leaveOut: readonly string[] = []) => buildNative({
+      root: join(import.meta.dir, 'fixtures', name),
+      clientEntry: 'main.ts',
+      outDir,
+      leaveOut,
+    });
+    const names = async (built: ReturnType<typeof build>) => (await built).apis.map((api) => api.name);
+
+    // Through the real bundler, which rewrites the app's code: `navigator.vibrate?.(12)` too.
+    expect(await names(build('phone'))).toEqual(['clipboard', 'share', 'vibrate']);
+    expect(await names(build('phone', ['share']))).toEqual(['clipboard', 'vibrate']);
+    expect(await names(build('counter'))).toEqual([]);
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -43,6 +43,7 @@ import {
 } from '@auwla/runtime/client';
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
 import { NativeEvent } from './native-events';
+import { openLink } from './open-link';
 import { withSafeAreaVariables } from './safe-area';
 
 const ELEMENT = 1;
@@ -797,7 +798,13 @@ export class NativeNode {
     if (type === 'click' && !nativeEvent.defaultPrevented) {
       const link = path.find((node) => node.localName === 'a' && node.getAttribute('href') !== null);
       if (link !== undefined && !path.slice(0, path.indexOf(link) + 1).some((node) => node.disabled)) {
-        followLink?.(link.getAttribute('href')!);
+        const href = link.getAttribute('href')!;
+        if (followLink !== null) {
+          followLink(href);
+        } else {
+          // An app without routes has no pages of its own, so every link leads out of it.
+          openLink(href);
+        }
       }
     }
   }

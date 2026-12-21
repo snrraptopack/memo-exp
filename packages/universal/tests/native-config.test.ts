@@ -43,6 +43,7 @@ it('gives an app without the file its defaults', async () => {
     server: undefined,
     background: '#ffffff',
     edgeToEdge: false,
+    leaveOut: [],
   });
 });
 
@@ -66,6 +67,7 @@ it('reads the settings from the file', async () => {
     server: 'https://api.notes.com',
     background: '#18181b',
     edgeToEdge: true,
+    leaveOut: [],
   });
 });
 
@@ -93,6 +95,7 @@ it.each([
   [{ server: 'api.notes.com' }, "`server` must be your server's address"],
   [{ background: 'white' }, '`background` must be a color'],
   [{ edgeToEdge: 'yes' }, '`edgeToEdge` must be true or false'],
+  [{ leaveOut: ['camera'] }, '`leaveOut` names "camera", which is no native API'],
   [{ icon: './none.png' }, 'there is no icon at ./none.png'],
 ])('refuses %j', (config, message) => {
   expect(() => check(config as NativeConfig)).toThrow(`auwla: native.config.ts: ${message}`);

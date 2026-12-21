@@ -58,14 +58,8 @@ If the name `banter` is taken in your account, change `name` in `wrangler.jsonc`
 The first time, it offers to make the key the app is signed with: answer `y`, and keep a copy of the
 two files it names.
 
-`dist/banter-release.apk` is the app. Send it to a phone and open it there, or install it over USB:
-
-```powershell
-adb install dist\banter-release.apk
-```
-
-A phone that has the development version refuses it, as that one is signed differently. Uninstall it
-first.
+`dist/banter-release.apk` is the app. With a phone connected, the command offers to install it.
+Otherwise send the file to a phone and open it there. It needs no cable from then on.
 
 ## How it is made
 

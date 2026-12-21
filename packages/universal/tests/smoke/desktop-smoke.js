@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { app, Menu } from '@lynx-js/lynxtron';
+import { app, clipboard, Menu } from '@lynx-js/lynxtron';
 import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../hosts/app-host.js';
 
 const appName = argumentAfter('--app');
@@ -260,6 +260,8 @@ const APPS = {
         footer: [0, 190, 30],
       },
       titles: [],
+      // Copying and pasting go to the host and back.
+      read: { pasted: 'Copied in a native host', shareButtons: 0 },
       layouts: [
         {
           width: 640,
@@ -350,6 +352,14 @@ const APPS = {
   },
 };
 
+
+// A clipboard of the checks' own: they neither need a screen, as the PC's does on Linux, nor write
+// over what the person has copied.
+let copied = '';
+clipboard.writeText = (text) => {
+  copied = text;
+};
+clipboard.readText = () => copied;
 
 function argumentAfter(flag) {
   const index = process.argv.indexOf(flag);
@@ -535,6 +545,13 @@ async function runChecks({ file, titles, shownTitle, nextResults, ask, resize, s
       if (menuItemAt(path.split('/')).enabled !== enabled) {
         throw mismatch(`After clicking ${label}, ${path} should be ${enabled ? 'enabled' : 'disabled'}.`, menuBarNow());
       }
+    }
+  }
+
+  if (expected.read !== undefined) {
+    const read = await ask('read');
+    if (!isDeepStrictEqual(read, expected.read)) {
+      throw mismatch(`Unexpected ${appName} app.`, JSON.stringify(read, null, 2));
     }
   }
 

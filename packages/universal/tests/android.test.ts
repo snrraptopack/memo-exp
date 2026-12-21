@@ -3,13 +3,14 @@
  * from Java and `adb`. Building the project needs the Android SDK, so it is done where that is.
  */
 import { afterAll, afterEach, beforeEach, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createKey, findKey, keyEnvironment } from '../src/android-key.ts';
 import { applicationId, checkRelease, connectedPhones, toolsURL, writeProject } from '../src/android.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/java.ts';
+import { NATIVE_APIS } from '../src/native-apis.ts';
 import { nativeSettings } from '../src/native-config.ts';
 
 const folders: string[] = [];
@@ -86,6 +87,32 @@ it("puts the app's own name, id, colors and icon in the project", () => {
   const resources = join(project, 'app/src/main/res');
   expect(readFileSync(join(resources, 'drawable-nodpi/app_icon.png'))).toEqual(icon);
   expect(readFileSync(join(resources, 'mipmap-anydpi-v26/ic_launcher.xml'), 'utf8')).toContain('@drawable/app_icon');
+});
+
+it('puts in only the native APIs the app uses, with their permissions', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const write = (names: readonly string[]) => {
+    const apis = NATIVE_APIS.filter(({ name }) => names.includes(name));
+    const project = writeProject({ root, settings: settingsOf({}, root), bundle: join(root, 'app.bundle'), sdk: '/sdk', apis });
+    const main = join(project, 'app/src/main');
+    return {
+      java: readdirSync(join(main, 'java/dev/auwla/host')).filter((file) => file.endsWith('Api.java') && file !== 'NativeApi.java').sort(),
+      registry: readFileSync(join(main, 'java/dev/auwla/host/NativeApis.java'), 'utf8'),
+      permissions: [...readFileSync(join(main, 'AndroidManifest.xml'), 'utf8').matchAll(/android\.permission\.(\w+)/g)].map((match) => match[1]),
+    };
+  };
+
+  const some = write(['clipboard', 'vibrate']);
+  expect(some.java).toEqual(['ClipboardApi.java', 'VibrateApi.java']);
+  expect(some.registry).toContain('apis.put("clipboard", new ClipboardApi(activity));');
+  expect(some.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'VIBRATE']);
+
+  // One the app stopped using goes again, with its permission.
+  const none = write([]);
+  expect(none.java).toEqual([]);
+  expect(none.registry).not.toContain('apis.put');
+  expect(none.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE']);
 });
 
 // ---- A release -------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
  * back button reaches through the page (`page.ts`).
  */
 import { afterEach, expect, it } from 'bun:test';
+import { setLinkOpener } from '../../lynx/open-link';
 import { startRouter, type NativeRouter } from '../../lynx/router';
 
 let router: NativeRouter | undefined;
@@ -11,6 +12,7 @@ let router: NativeRouter | undefined;
 afterEach(() => {
   router?.dispose();
   router = undefined;
+  setLinkOpener(null);
 });
 
 /** The path the router shows, with its query and hash. */
@@ -57,4 +59,23 @@ it('does not go back past a page that replaced the one before it', async () => {
   await settle();
   expect(shown()).toBe('/');
   expect(router.back()).toBe(false);
+});
+
+it('opens a link that leads out of the app outside it, and stays where it is', async () => {
+  const opened: string[] = [];
+  setLinkOpener((url) => opened.push(url));
+  router = startRouter({ startPath: '/r/one', origin: 'https://banter.dev' });
+
+  for (const href of ['https://lynxjs.org/api', 'mailto:ama@example.com', 'tel:+233201234567']) {
+    router.go(href);
+  }
+  await settle();
+  expect(opened).toEqual(['https://lynxjs.org/api', 'mailto:ama@example.com', 'tel:+233201234567']);
+  expect(shown()).toBe('/r/one');
+
+  // The app's own address in full is one of its pages.
+  router.go('https://banter.dev/r/two');
+  await settle();
+  expect(opened).toHaveLength(3);
+  expect(shown()).toBe('/r/two');
 });

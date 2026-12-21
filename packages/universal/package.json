@@ -13,6 +13,7 @@
     "lynx",
     "hosts",
     "android",
+    "android-apis",
     "README.md"
   ],
   "publishConfig": {

@@ -266,7 +266,7 @@ export function HomePage({ me, rooms, read, onEnter, onLeave }: {
     outline: none;
     font-size: 16px;
     color: #eef5f0;
-    background-color: #1f2d27;
+    background-color: transparent;
   }
 
   .go {

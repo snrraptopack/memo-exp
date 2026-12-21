@@ -567,8 +567,8 @@ builds the phone's bundle with the server's address in it (`serverURL`, which th
 `AUWLA_SERVER`), since Lynx Explorer cannot pass a page start data, and so does `auwla android`; a host's own setting
 overrides the built one. With neither, there is no `location`, and
 only absolute URLs can be fetched; a relative one fails with a message saying how to give the app
-its server. A native app cannot leave for another site: `location.assign` to another origin is an
-error.
+its server. A link or a `location.assign` to another origin opens outside the app, in the person's
+browser, mail or phone, and the app stays as it is ([open-link.ts](../packages/universal/lynx/open-link.ts)).
 
 ### Checks
 
@@ -694,6 +694,7 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [AuwlaApplication.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AuwlaApplication.java) | Starts Lynx, with the services it leaves to the app: pictures and the log. |
 | [MainActivity.java](../packages/universal/android/app/src/main/java/dev/auwla/host/MainActivity.java) | Shows the page, gives it its saved values, and sends it the phone's back button. Shows why when the page cannot start. |
 | [PageNetwork.java](../packages/universal/android/app/src/main/java/dev/auwla/host/PageNetwork.java) | Makes the page's requests ([where requests go](#where-requests-go)). |
+| [HostCalls.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostCalls.java) | Answers the page's calls to the phone's own features, of which the app has the ones it uses ([native APIs](native-apis.md)). |
 | [SystemBars.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SystemBars.java) | Keeps the page clear of the phone's bars and keyboard, or tells it their sizes. |
 | [HostBridgeModule.java](../packages/universal/android/app/src/main/java/dev/auwla/host/HostBridgeModule.java) | Takes the page's messages (`NativeModules.AuwlaHost`), as Lynxtron's bridge does on the desktop. |
 | [SavedValues.java](../packages/universal/android/app/src/main/java/dev/auwla/host/SavedValues.java) | Keeps `storage`'s values in a file. |
@@ -701,9 +702,10 @@ The project ([android/](../packages/universal/android)) is one screen:
 | [TextFieldBehavior.java](../packages/universal/android/app/src/main/java/dev/auwla/host/TextFieldBehavior.java) | Registers Lynx's `<input>`, the one element an Auwla app uses from Lynx's XElement libraries. |
 
 The tasks starter runs this way on an Android phone, back button included. The notes starter's live
-list and its writes reach its server from the phone. Android 16's bars and back button, a release
-build, and reading a write's answer through `PageNetwork` are still to be tried on one; the Java
-compiles against Android 16 and Lynx's sources.
+list and its writes reach its server from the phone. Gradle builds Banter's release for Android 16. How it runs on a
+phone is still to be tried: Android 16's bars and back button, requests through `PageNetwork`, and
+the native APIs. The Java compiles against Android 16 and Lynx's sources. The desktop's clipboard
+has run only with a stand-in: Lynxtron's gives nothing back on the Linux machine the checks run on.
 
 ### The phone's bars and keyboard
 

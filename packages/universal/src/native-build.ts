@@ -17,7 +17,8 @@
  *    and imports of files the compiler does not write (pictures) pointed at the project's own.
  *    Each module's scoped CSS is rewritten for Lynx beside it (`lynx-css.ts`).
  * 3. **The page.** A generated entry hands the root component to the page code (`lynx/page.ts`),
- *    with the router when the app has routes and the network when it has a server or routes.
+ *    with the router when the app has routes, the network when it has a server or routes, and the
+ *    native APIs it uses (`native-apis.ts`).
  * 4. **Bundle.** Rsbuild with Lynx's plugins makes `<outDir>/<name>.bundle`: both of Lynx's
  *    threads' code, the CSS and the pictures, in one file.
  */
@@ -26,6 +27,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates } from '@auwla/compiler';
 import { toLynxCss } from './lynx-css.ts';
+import { usedNativeApis, type NativeApi } from './native-apis.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { universalNativeLanguage } from './native.ts';
 
@@ -48,6 +50,8 @@ export interface NativeBuildOptions {
   readonly serverURL?: string;
   /** Log each request and socket the phone's network makes, to the phone's system log. */
   readonly networkLog?: boolean;
+  /** Native APIs to leave out, although the app's code mentions them (`native-apis.ts`). */
+  readonly leaveOut?: readonly string[];
   /**
    * A module exporting `checks`, for the smoke tests: the page runs one when the desktop host
    * asks (`tests/smoke/`). Apps leave it out.
@@ -63,6 +67,8 @@ export interface NativeBuild {
   readonly router: boolean;
   /** Whether the page has the network: `fetch`, `WebSocket` and the rest. */
   readonly network: boolean;
+  /** The native APIs the app uses, which the page has and no others. */
+  readonly apis: readonly NativeApi[];
 }
 
 /** This package's folder, which holds the code that runs in Lynx (`lynx/`). */
@@ -131,17 +137,16 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
   const router = code.includes('@auwla/router');
   const network = options.server !== undefined || router;
   const entry = join(work, 'page.js');
-  writeFile(entry, pageEntry({
+  const writeEntry = (apis: readonly NativeApi[]) => writeFile(entry, pageEntry({
     name,
     component: join(work, component.module),
     exportName: component.exportName,
     router,
     network,
+    apis,
     ...(options.checks === undefined ? {} : { checks: resolve(root, options.checks) }),
   }));
-
-  // 4. Bundle.
-  await bundleLynxPage({
+  const bundle = () => bundleLynxPage({
     work,
     entry,
     name,
@@ -150,7 +155,16 @@ export async function buildNative(options: NativeBuildOptions): Promise<NativeBu
     networkLog: options.networkLog === true,
   });
 
-  return { bundle: join(outDir, `${name}.bundle`), router, network };
+  // 4. Bundle. What is left in the bundle says which native APIs the app uses; an app that uses
+  //    any is bundled once more, with those in it.
+  writeEntry([]);
+  const apis = usedNativeApis(await bundle(), options.leaveOut);
+  if (apis.length > 0) {
+    writeEntry(apis);
+    await bundle();
+  }
+
+  return { bundle: join(outDir, `${name}.bundle`), router, network, apis };
 }
 
 /** The module that exports the root component, as a project path, and the name it exports it by. */
@@ -283,6 +297,8 @@ interface PageEntry {
   readonly exportName: string;
   readonly router: boolean;
   readonly network: boolean;
+  /** The native APIs the app uses. */
+  readonly apis: readonly NativeApi[];
   /** The smoke tests' checks module, as a file. */
   readonly checks?: string;
 }
@@ -307,6 +323,13 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { pageNetwork } from ${lynx('network/main-thread.ts')};`);
     lines.push(`import { serveNetwork } from ${lynx('network/background.ts')};`);
   }
+  for (const { name, install } of entry.apis) {
+    lines.push(`import { ${install} } from ${lynx(`apis/${name}.ts`)};`);
+  }
+  if (entry.apis.length > 0) {
+    lines.push(`import { connectHostCalls } from ${lynx('apis/host-calls.ts')};`);
+    lines.push(`import { serveHostCalls } from ${lynx('apis/background.ts')};`);
+  }
   if (entry.checks !== undefined) {
     lines.push(`import { checks } from ${JSON.stringify(entry.checks.replaceAll('\\', '/'))};`);
   }
@@ -317,6 +340,11 @@ function pageEntry(entry: PageEntry): string {
     `checks: ${entry.checks === undefined ? '{}' : 'checks'}`,
     ...(entry.router ? ['router: startRouter'] : []),
     ...(entry.network ? ['network: pageNetwork'] : []),
+    ...(entry.apis.length > 0 ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
+  ];
+  const background = [
+    ...(entry.network ? ['network: serveNetwork'] : []),
+    ...(entry.apis.length > 0 ? ['apis: serveHostCalls'] : []),
   ];
   lines.push(
     '',
@@ -325,7 +353,7 @@ function pageEntry(entry: PageEntry): string {
     '}',
     '',
     'if (__BACKGROUND__) {',
-    `  runBackground(${JSON.stringify(entry.name)}${entry.network ? ', { network: serveNetwork }' : ''});`,
+    `  runBackground(${JSON.stringify(entry.name)}${background.length === 0 ? '' : `, { ${background.join(', ')} }`});`,
     '}',
     '',
   );
@@ -380,9 +408,10 @@ const TEMPLATE_CSS_OPTIONS = {
 
 /**
  * Bundle a Lynx page with Rsbuild and Lynx's plugins, into `<outDir>/<name>.bundle`. `buildNative`
- * bundles an app's page with it; the smoke checks bundle their network check's page.
+ * bundles an app's page with it; the smoke checks bundle their network check's page. Gives the
+ * JavaScript the bundle holds, with everything the app never runs already left out.
  */
-export async function bundleLynxPage(options: LynxPageOptions): Promise<void> {
+export async function bundleLynxPage(options: LynxPageOptions): Promise<string> {
   // Imported here, not at the top: a project without `universal: true` never loads them.
   const { createRsbuild } = await import('@rsbuild/core');
   const { pluginLynx } = await import('@lynx-js/rsbuild-plugin');
@@ -423,6 +452,21 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<void> {
     setup(api) {
       api.modifyBundlerChain((chain) => {
         chain.module.rule('js').test(/\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/);
+      });
+    },
+  };
+
+  /** Keep the page's JavaScript once it is finished, before Lynx's plugin turns it into bytecode. */
+  const scripts: string[] = [];
+  const pluginKeepScripts: RsbuildPlugin = {
+    name: 'auwla:keep-scripts',
+    setup(api) {
+      api.processAssets({ stage: 'optimize-size' }, ({ assets }) => {
+        for (const [file, source] of Object.entries(assets)) {
+          if (file.endsWith('.js')) {
+            scripts.push(source.source().toString());
+          }
+        }
       });
     },
   };
@@ -479,12 +523,14 @@ export async function bundleLynxPage(options: LynxPageOptions): Promise<void> {
         }),
         pluginAuwlaLynxCss,
         pluginCompiledAuwla,
+        pluginKeepScripts,
       ],
     },
   });
 
   const result = await rsbuild.build();
   await result.close?.();
+  return scripts.join('\n');
 }
 
 /** Write `text` to `file`, making its folder. */

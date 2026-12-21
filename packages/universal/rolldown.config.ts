@@ -6,10 +6,10 @@
  * Each source module becomes its own file at the same place under `dist/` (`preserveModules`).
  * Three modules find the package's other folders from where they are: the native build reads
  * `../lynx` (`native-build.ts`), `auwla desktop` runs `../hosts/desktop.js` (`cli.ts`), and
- * `auwla android` copies `../android` (`android.ts`). The paths hold from `src/` and from `dist/`
+ * `auwla android` copies `../android` and `../android-apis` (`android.ts`). The paths hold from `src/` and from `dist/`
  * alike.
  *
- * `lynx/`, `hosts/` and `android/` are not built here. The native build bundles `lynx/` into each
+ * `lynx/`, `hosts/`, `android/` and `android-apis/` are not built here. The native build bundles `lynx/` into each
  * app's Lynx bundle with Rsbuild, Lynxtron runs `hosts/` as they are, and Gradle builds `android/`.
  */
 import { isAbsolute } from 'node:path';

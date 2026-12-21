@@ -9,7 +9,8 @@
  *   every path and request; `DOMException` (`dom-exception.ts`); `atob` and `btoa`
  *   (`base64-text.ts`).
  * - `AbortController` and `AbortSignal`, with `Event` and `EventTarget`; `TextEncoder` and
- *   `TextDecoder`; `structuredClone`; `queueMicrotask`.
+ *   `TextDecoder`; `structuredClone`; `queueMicrotask`; and a `navigator`, for what the host can do
+ *   (`apis/`).
  *
  * Lynx has timers, but stricter than the web's; the web's stand in for them (`timers.ts`).
  *
@@ -42,6 +43,8 @@ const GLOBALS: Readonly<Record<string, unknown>> = {
   DOMException,
   Event,
   EventTarget,
+  // What the host can do is added to it as the page starts (`page.ts`).
+  navigator: { userAgent: 'Auwla' },
   structuredClone,
   TextDecoder,
   TextEncoder,
