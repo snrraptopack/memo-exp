@@ -1,0 +1,59 @@
+# Auwla on desktop and phone
+
+One Auwla app can run in a browser, in a desktop window and on an Android phone. You write it once,
+with the same `.auwla` files, state, routing and server functions as any Auwla app.
+
+These pages cover only what is different from a web app. For everything else, read the
+[Auwla docs](../docs-next/README.md).
+
+## Start
+
+```bash
+npx auwla-create@latest --template universal            # no server
+npx auwla-create@latest --template universal-fullstack  # with a server
+```
+
+To turn on an app you already have, install `@auwla/universal` and add one line to
+`vite.config.ts`:
+
+```ts
+auwla({ universal: true })
+```
+
+## Write the app
+
+Use these components in place of HTML tags. Each becomes a normal element in the browser and a real
+native view on the desktop and the phone.
+
+| Component | In a browser it is | Use it for |
+| --- | --- | --- |
+| `View` | `<div>` | boxes and layout |
+| `Text` | `<span>` | text |
+| `TextInput` | `<input>` | typing |
+| `ScrollView` | a scrolling `<div>` | long content |
+| `Image` | `<img>` | pictures |
+
+`onClick`, `class`, `style` and `<style>` blocks work as they do on the web.
+
+## Run it
+
+| I want to | Command |
+| --- | --- |
+| work on it in the browser | `npx auwla dev` |
+| open it in a desktop window | `npx auwla desktop` |
+| install it on my Android phone | `npx auwla android` |
+| try it on a phone without installing it | `npx auwla phone`, then scan the code with Lynx Explorer |
+
+If the app has a server, these start it on your PC for you.
+
+## Read next
+
+- [Android](./android.md): set up your PC once, run on your phone, publish to Google Play.
+- [Settings](./settings.md): the app's name, icon and server, and code for native only.
+- [Screen edges](./screen-edges.md): the status bar, the navigation bar and the keyboard.
+
+## What does not work yet
+
+- **Cookies.** A sign-in that relies on cookies works in the browser, not in the native apps.
+- **The phone's own features**, such as the camera, location and notifications.
+- **iPhone.**

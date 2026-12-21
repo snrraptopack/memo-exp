@@ -136,7 +136,7 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 1. [Components and types](elements.md) covers the built-ins, their props, window menus, styling and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
-4. [Native target](lynx.md) covers the package, `universal: true`, the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
+4. The guide for people building native apps is in [verse/](../verse/README.md), apart from `docs-next`. [Native target](lynx.md) covers the package, `universal: true`, the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).

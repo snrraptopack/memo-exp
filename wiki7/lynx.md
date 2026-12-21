@@ -735,6 +735,10 @@ The keyboard takes its space from the page either way, so a field at the bottom 
    `~/.auwla/keys/`, outside the project.
 3. Build it: `auwla android --release`.
 
+A release holds the libraries for phones only. The emulator's (`x86_64`) are in debug builds:
+Fresco 2.3.0's do not load with the 16 KB memory pages Google Play asks 64-bit libraries to
+support, while its phone libraries (`arm64-v8a`) and all of Lynx's do.
+
 This writes `dist/<name>.aab`, which Google Play takes, and `dist/<name>-release.apk`, to try on a
 phone. A released app talks to its server over HTTPS only. The command stops when the app has no
 `id`, no key, or a server it cannot say the address of. Each upload needs a higher `version`.

@@ -43,9 +43,9 @@ android {
         resValue("color", "auwla_background", setting("background"))
         resValue("bool", "auwla_edge_to_edge", setting("edgeToEdge"))
 
-        // Lynx's native code for phones, 64 and 32-bit, and for the emulator on a PC.
+        // Native code for phones, 64 and 32-bit. A debug build adds the PC emulator's, below.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -68,6 +68,13 @@ android {
             // The bundle in a debug build may reach a server on the PC over plain HTTP
             // (`http://localhost:3001`, with `adb reverse`).
             manifestPlaceholders["usesCleartextTraffic"] = "true"
+
+            // For the emulator on a PC. A release leaves this out: Fresco's libraries for it load
+            // only with 4 KB memory pages, and Google Play asks for 16 KB in all 64-bit ones.
+            // Its libraries for phones have both.
+            ndk {
+                abiFilters += "x86_64"
+            }
         }
         release {
             // A released app's server is reached over HTTPS only.
