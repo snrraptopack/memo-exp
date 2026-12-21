@@ -98,13 +98,19 @@ export function renderPage(app: NativeApp): void {
   });
 }
 
-/** Background thread: pass the main thread's messages to the desktop host's bridge. */
+/**
+ * Background thread: pass the main thread's messages to the desktop host's bridge.
+ *
+ * Another Lynx host, such as Lynx Explorer on a phone, has no such bridge: the messages are then
+ * dropped, so the app runs without a window title and keeps its saved values only in memory.
+ */
 export function forwardMessages(name: string): void {
   const page = bindPage();
+  const bridge = typeof NativeModules === 'undefined' ? undefined : NativeModules.bridge;
 
   for (const channel of [WINDOW_TITLE, STORAGE_CHANGE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
-      NativeModules.bridge?.send(channel, message);
+      bridge?.send(channel, message);
     });
   }
 }

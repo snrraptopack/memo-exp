@@ -214,16 +214,24 @@ a browser, and the target sends the title through the background thread
 
 ## Try a bundle on Android
 
-After building, serve the bundles on a network both devices can reach.
+Install Lynx Explorer using the [official Android quick start](https://lynxjs.org/guide/start/quick-start.html),
+and put the phone on the same Wi-Fi as the PC. Then build, serve and show a QR code with one
+command:
 
 ```powershell
-npm --prefix experiments/universal-lynx run preview -- --host 0.0.0.0 --port 3000 --strict-port
+npm --prefix experiments/universal-lynx run phone                      # the todo app
+npm --prefix experiments/universal-lynx run phone -- --app counter     # the counter
 ```
 
-Install Lynx Explorer using the [official Android quick start](https://lynxjs.org/guide/start/quick-start.html).
-In **Enter Card URL**, use `http://<your-PC-LAN-IP>:3000/todo.bundle` or `.../counter.bundle`.
-In the standard Android Studio emulator, use `10.0.2.2` for the host. The window title has no
-counterpart in Lynx Explorer. Running the bundles in an Android host is pending.
+Scan the code with Lynx Explorer, or type the URL printed under it into **Enter Card URL**.
+[phone.js](../experiments/universal-lynx/phone.js) serves `dist/` on port 3000 on every network
+adapter and puts the PC's likeliest Wi-Fi address in the code. A PC with virtual adapters (WSL,
+Hyper-V, VirtualBox) has other addresses too; the script lists them, and `-- --ip <address>`
+uses one of them. Windows asks once whether Node.js may accept connections; allow it on private
+networks. In the standard Android Studio emulator, use `http://10.0.2.2:3000/todo.bundle`.
+
+Lynx Explorer is a test shell, not the desktop host: it has no window title, and nothing it
+saves outlasts the app. `storage` keeps the todo app's changes in memory until Explorer closes.
 
 ## What the experiment verifies
 

@@ -8,6 +8,7 @@
   "scripts": {
     "build": "bun run build/build-apps.ts && rsbuild build",
     "preview": "rsbuild preview",
+    "phone": "npm run build && node phone.js",
     "start": "lynxtron ./desktop.js",
     "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo"
   },
@@ -19,6 +20,7 @@
     "@lynx-js/lynxtron": "0.0.34",
     "@lynx-js/rsbuild-plugin": "0.2.0",
     "@lynx-js/type-element-api": "0.0.10",
-    "@rsbuild/core": "2.1.6"
+    "@rsbuild/core": "2.1.6",
+    "qrcode-terminal": "0.12.0"
   }
 }
