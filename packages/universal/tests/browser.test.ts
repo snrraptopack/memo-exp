@@ -440,7 +440,24 @@ async function waitForServer(url: string): Promise<void> {
 
 async function exerciseHuddle(browser: Browser, origin: string): Promise<void> {
   const page = await browser.newPage();
-  await page.goto(`${origin}/`);
+
+  // Hold the app's scripts back until a name is typed into the server's page, as someone quick
+  // would type before hydration: the name must survive it.
+  let typedName!: () => void;
+  const nameTyped = new Promise<void>((resolve) => {
+    typedName = resolve;
+  });
+  await page.setRequestInterception(true);
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('.js')) {
+      void nameTyped.then(() => request.continue());
+    } else {
+      void request.continue();
+    }
+  });
+  // The page cannot finish loading while its scripts wait, so this waits for its HTML instead.
+  const loading = page.goto(`${origin}/`);
+  await page.waitForSelector('.identity-input');
 
   /** Each message on a channel page, as "author: text". */
   function messages(on: typeof page) {
@@ -460,9 +477,13 @@ async function exerciseHuddle(browser: Browser, origin: string): Promise<void> {
   expect(await page.$$eval('.channel .channel-name', (nodes) => nodes.map((node) => node.textContent)))
     .toEqual(['general', 'design', 'launch']);
 
-  // Pick a name, then open #general: a link, which the router follows without loading a page.
+  // Pick a name before the scripts run, then let them run: the page hydrates with the name kept.
+  // Then open #general: a link, which the router follows without loading a page.
   await page.type('.identity-input', 'Web');
+  typedName();
+  await loading;
   await page.waitForFunction(() => document.querySelector('.badge-letters')?.textContent === 'W');
+  expect(await page.$eval('.identity-input', (input) => (input as HTMLInputElement).value)).toBe('Web');
   await page.click('.channel');
   await page.waitForSelector('.room');
   expect(new URL(page.url()).pathname).toBe('/channels/general');

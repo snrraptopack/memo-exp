@@ -166,14 +166,24 @@ it('works out its URL as a browser does, and refuses the ones a browser refuses'
     close() {},
     onEvent: () => () => {},
   }));
-  const scope = globalThis as { location?: { href: string } };
-  const before = scope.location;
-  scope.location = { href: 'https://chat.example/channels/general' };
+  // The page's location, put in place as the web platform puts it (a property of the global
+  // object) and taken out again after: plain assignment does nothing where the runtime already
+  // has a `location` it will not let go of.
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', {
+    value: { href: 'https://chat.example/channels/general' },
+    configurable: true,
+    writable: true,
+  });
   try {
     new WebSocket('/_aw/live');
     new WebSocket('http://localhost:3001/socket');
   } finally {
-    scope.location = before;
+    if (before === undefined) {
+      delete (globalThis as { location?: unknown }).location;
+    } else {
+      Object.defineProperty(globalThis, 'location', before);
+    }
   }
   expect(opened).toEqual(['wss://chat.example/_aw/live', 'ws://localhost:3001/socket']);
 

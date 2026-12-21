@@ -11,13 +11,20 @@ export function Channels() {
   const channels = getChannels();
   let name = '';
   let nameLoaded = false;
+  // Whether the person has typed a name: in a browser they can type into the server's page
+  // before its script runs, and that typing wins over the saved name.
+  let typed = false;
 
   const messageCount = channels.reduce((total, channel) => total + channel.count, 0);
 
   // The saved name, read once the page runs in a browser or the native app: a server render has
-  // no saved values (`storage`).
+  // no saved values (`storage`). Auwla hands what was typed before the script ran to
+  // `onChangeText` before this runs, so a name typed by then is kept.
   $effect(() => {
-    name = storage.get(NAME_KEY, '');
+    const saved = storage.get(NAME_KEY, '');
+    if (!typed) {
+      name = saved;
+    }
     nameLoaded = true;
   });
 
@@ -51,6 +58,7 @@ export function Channels() {
             value=name
             placeholder="Your name"
             onChangeText={(text) => {
+              typed = true;
               name = text;
             }}
           />

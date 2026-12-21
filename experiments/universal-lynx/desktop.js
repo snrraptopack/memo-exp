@@ -240,7 +240,8 @@ const APPS = {
       ],
       // Where Lynx lays the app out, `[left, width]` (`layout` in `src/places-probe.ts`), with the
       // window at its own width and then widened, as when it is maximized: the app fills the
-      // narrow window, and stays a 560-pixel column in the middle of the wide one.
+      // narrow window, and stays a 560-pixel column in the middle of the wide one. Each figure
+      // may be a pixel off, where a host rounds to its screen's pixels (`sameLayout`).
       layouts: [
         {
           width: 440,
@@ -574,6 +575,30 @@ function menuItemAt(path) {
  * Compare one start's results, window titles, menu bar and saved values with what they must be.
  * `stage` names the start in a failure's message.
  */
+/**
+ * Whether the boxes Lynx laid out match the expected ones to within a pixel. Lynx lays out in
+ * fractions of a pixel, and a host may round them to its screen's pixels: on Windows a 130.5-pixel
+ * segment comes back as 131. A box off by more than that is a different layout.
+ */
+function sameLayout(actual, expected) {
+  if (typeof expected === 'number') {
+    return typeof actual === 'number' && Math.abs(actual - expected) <= 1;
+  }
+  if (Array.isArray(expected)) {
+    return Array.isArray(actual)
+      && actual.length === expected.length
+      && expected.every((item, index) => sameLayout(actual[index], item));
+  }
+  if (expected !== null && typeof expected === 'object') {
+    const keys = Object.keys(expected);
+    return actual !== null
+      && typeof actual === 'object'
+      && Object.keys(actual).length === keys.length
+      && keys.every((key) => sameLayout(actual[key], expected[key]));
+  }
+  return actual === expected;
+}
+
 function compareStart(stage, expected, { results, titles, shownTitle, file }) {
   const lastTitle = expected.titles.at(-1) ?? DEFAULT_TITLE;
   const values = readSavedValues(file);
@@ -635,7 +660,7 @@ async function runChecks({ file, titles, shownTitle, ask, resize, reopen }) {
   for (const layout of expected.layouts ?? []) {
     await resize(layout.width);
     const boxes = await ask('layout');
-    if (!isDeepStrictEqual(boxes, layout.boxes)) {
+    if (!sameLayout(boxes, layout.boxes)) {
       throw mismatch(`Unexpected ${appName} layout in a ${layout.width}-pixel window.`, JSON.stringify(boxes));
     }
   }
