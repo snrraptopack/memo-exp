@@ -15,6 +15,7 @@
 import { parse } from 'yuku';
 import { firstError, isMarkupOpening, parseModule } from './host';
 import { maskMarkup } from './masks';
+import type { MarkupOptions } from '@auwla/compiler/analysis';
 import type { NormalizedSource } from './model';
 import { assemble, generated, nearestAuthoredOffset, replaceRange } from './source';
 import { hostSyntax, JsxPlusError } from './diagnostics';
@@ -55,11 +56,11 @@ function normalizeFile(
   filename: string,
   validateHost: boolean,
   deferStyles = false,
-  hostComponents: readonly string[] = [],
+  markup: MarkupOptions = {},
 ): NormalizedSource {
   const context = new MarkupContext(source, filename, !validateHost);
   try {
-    const result = normalizeIn(context, validateHost, deferStyles, hostComponents);
+    const result = normalizeIn(context, validateHost, deferStyles, markup);
     if (!validateHost && context.joinedSiblings.length > 0) {
       // The editor leaves host errors to TypeScript, except one a missing `;` explains.
       const problem = firstError(parseModule(result.code).diagnostics);
@@ -107,14 +108,15 @@ function reportJoinedSibling(context: MarkupContext, failedAt: number): void {
 }
 
 /**
- * `hostComponents`: component names a renderer turns into its own elements (`language.ts`,
- * `AuwlaSourceOptions`). Local styles mark them as they mark native elements.
+ * `markup`: a renderer's component names (`language.ts`, `AuwlaSourceOptions`). Local styles mark
+ * its host components as they mark native elements, and the compiler's checks read its element
+ * components as their elements.
  */
 function normalizeIn(
   context: MarkupContext,
   validateHost: boolean,
   deferStyles = false,
-  hostComponents: readonly string[] = [],
+  markup: MarkupOptions = {},
 ): NormalizedSource {
   const { source, filename } = context;
   const styles = readStyleBlocks(source, filename, !validateHost);
@@ -144,7 +146,7 @@ function normalizeIn(
   } else if (styles.blocks.length > 0) {
     // Only a file with styles loads the CSS parser (`styles/load.ts`).
     const report = (explanation: Parameters<typeof context.error>[0], offset: number) => context.error(explanation, offset);
-    const marked = markStyles(pieces, styles.blocks, filename, report, hostComponents);
+    const marked = markStyles(pieces, styles.blocks, filename, report, markup);
     output = assemble(marked.pieces);
     const recipe = stylesheetRecipe(source, filename, styles.blocks, marked.attributes);
     if (deferStyles && recipe.dependencies.length > 0) {
@@ -173,12 +175,15 @@ export function normalizeForChecking(source: string, filename: string): Normaliz
 
 /**
  * Production language entry: sources outside this file are linked by the compiler.
- * `hostComponents` are a renderer's built-in components (`language.ts`, `AuwlaSourceOptions`).
+ * `options` are a renderer's built-in component names (`language.ts`, `AuwlaSourceOptions`).
  */
 export function normalizeForLanguage(
   source: string,
   filename: string,
-  options: { readonly hostComponents?: readonly string[] } = {},
+  options: MarkupOptions = {},
 ): NormalizedSource {
-  return normalizeFile(source, filename, true, true, options.hostComponents);
+  return normalizeFile(source, filename, true, true, {
+    ...(options.hostComponents === undefined ? {} : { hostComponents: options.hostComponents }),
+    ...(options.elementComponents === undefined ? {} : { elementComponents: options.elementComponents }),
+  });
 }

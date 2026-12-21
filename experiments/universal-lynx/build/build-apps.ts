@@ -11,16 +11,25 @@
  * - `App.auwla`, ...: the compiled modules, still importing each other by these names.
  * - `App.auwla.css`, ...: each module's scoped CSS, rewritten for Lynx (`lynx-css.ts`). The
  *   compiled module imports it, so Rsbuild bundles it with the page.
+ * - The app's other files, copied as they are: modules the `.auwla` files import, and pictures.
  */
-import { rmSync } from 'node:fs';
+import { cpSync, rmSync } from 'node:fs';
 import { compileModulesDetailed } from '@auwla/compiler';
 import { universalNativeLanguage } from '@auwla/universal/native';
 import { toLynxCss } from './lynx-css';
 
-/** Each app's source files. `App.auwla` is the entry and exports the `App` component. */
-const APPS: Readonly<Record<string, readonly string[]>> = {
-  counter: ['App.auwla', 'Counter.auwla'],
-  todo: ['App.auwla', 'TodoRow.auwla'],
+/** One app's files, in its fixture folder. */
+interface AppFiles {
+  /** The `.auwla` modules to compile. `App.auwla` is the entry and exports the `App` component. */
+  readonly modules: readonly string[];
+  /** Files and folders the modules import as they are: TypeScript modules, pictures. */
+  readonly copied?: readonly string[];
+}
+
+const APPS: Readonly<Record<string, AppFiles>> = {
+  counter: { modules: ['App.auwla', 'Counter.auwla'] },
+  todo: { modules: ['App.auwla', 'TodoRow.auwla'] },
+  places: { modules: ['App.auwla', 'PlaceCard.auwla'], copied: ['places.ts', 'images'] },
 };
 
 const fixtures = new URL('../../../packages/universal/tests/fixtures/', import.meta.url);
@@ -34,7 +43,7 @@ for (const [app, files] of Object.entries(APPS)) {
   const target = new URL(`${app}/`, output);
 
   const modules: Record<string, string> = {};
-  for (const file of files) {
+  for (const file of files.modules) {
     modules[`./${file}`] = await Bun.file(new URL(file, source)).text();
   }
 
@@ -53,6 +62,10 @@ for (const [app, files] of Object.entries(APPS)) {
 
   for (const [path, css] of Object.entries(compiled.css ?? {})) {
     await Bun.write(new URL(path, target), toLynxCss(css));
+  }
+
+  for (const file of files.copied ?? []) {
+    cpSync(new URL(file, source), new URL(file, target), { recursive: true });
   }
 
   console.log(`Compiled ${app}: ${Object.keys(compiled.output).join(', ')}`);

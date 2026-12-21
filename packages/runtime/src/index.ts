@@ -90,8 +90,11 @@ export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
 export {
   headValue,
+  selectHeadMenuItem,
   serverPageHead,
   setHeadTarget,
+  type HeadMenu,
+  type HeadMenuItem,
   type HeadTag,
   type HeadTarget,
   type ServerHeadTag,

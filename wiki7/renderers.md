@@ -37,6 +37,7 @@ supplies the target.
 | [edits.ts](../packages/universal/src/edits.ts) | Keep source offsets through tag replacements. |
 | [web.ts](../packages/universal/src/web.ts) | Define the browser components as ordinary TSX and opt in to them. |
 | [native.ts](../packages/universal/src/native.ts) | Lowercase the built-in tags for a native renderer, which creates their elements itself. |
+| [lowercase.ts](../packages/universal/src/lowercase.ts) | Lowercase bare, unbound tags of given names, keeping every offset: the native built-ins, and a `<head>`'s `Menu` and `MenuItem` in every build. |
 | [storage.ts](../packages/universal/src/storage.ts) | `storage`, over `localStorage` in a browser or a backend the renderer installs (`setStorageBackend`). |
 | [checking.ts](../packages/universal/src/checking.ts) | Insert the same definitions into the TypeScript view and preserve authored spans. |
 | [mapper.ts](../packages/universal/src/mapper.ts) | Connect the universal checking projection to JSX+'s mapper transport. |
@@ -63,7 +64,8 @@ The page head is shared the same way. A component's `<head>` works out its
 winning tags in the runtime on every target. A browser copies them into
 `document.head`; a renderer with no document head receives them through a
 head target (`setHeadTarget`, `wiki/compiler/head.md`) and shows what its host
-supports. The Lynx desktop host shows the title as the window's title.
+supports. The Lynx desktop host shows the title as the window's title, and
+the head's window menus (`showMenus`) as its menu bar.
 
 ## How to test the separation
 

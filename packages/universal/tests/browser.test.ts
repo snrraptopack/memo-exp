@@ -26,6 +26,10 @@ it.skipIf(executablePath === null)('builds the shared todo app in Chromium, styl
   await runDemo('todo', exerciseTodos);
 }, 60_000);
 
+it.skipIf(executablePath === null)('builds the travel list in Chromium, with pictures, menus kept out of the head, and saved places', async () => {
+  await runDemo('places', exercisePlaces);
+}, 60_000);
+
 type Browser = Awaited<ReturnType<typeof puppeteer.launch>>;
 
 /** Build a copy of `fixtures/<name>` with Vite, preview it, and run `exercise` in Chromium. */
@@ -289,4 +293,95 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
     { id: 4, title: 'Buy milk', done: false },
     { id: 5, title: 'Walk the dog', done: false },
   ]);
+}
+
+async function exercisePlaces(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage();
+  await page.goto(url);
+  await page.waitForSelector('.card');
+
+  /** The places on screen, top to bottom. */
+  function names() {
+    return page.$$eval('.list .card .name', (nodes) => nodes.map((node) => node.textContent));
+  }
+
+  async function waitForNames(expected: string[]) {
+    await page.waitForFunction((wanted) => {
+      const shown = Array.from(document.querySelectorAll('.list .card .name'), (node) => node.textContent);
+      return JSON.stringify(shown) === JSON.stringify(wanted);
+    }, {}, expected);
+  }
+
+  /** A style property of the first element matching `selector`, as the browser computed it. */
+  function style(selector: string, property: string) {
+    return page.$eval(selector, (node, name) => getComputedStyle(node).getPropertyValue(name), property);
+  }
+
+  /** The card showing `name`, to act on its buttons. */
+  async function card(name: string) {
+    const cards = await page.$$('.list .card');
+    for (const each of cards) {
+      if (await each.$eval('.name', (node) => node.textContent) === name) return each;
+    }
+    throw new Error(`No card shows "${name}".`);
+  }
+
+  const first = ['Kyoto', 'Santorini', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'];
+  expect(await names()).toEqual(first);
+  expect(await page.title()).toBe('4 to go · Wanderlist');
+  expect(await page.$eval('.summary', (node) => node.textContent)).toBe('4 to go · 2 visited');
+  // The bar's width is the visited share, 2 of 6.
+  expect(await page.$eval('.progress', (node) => (node as HTMLElement).style.width)).toBe('33%');
+
+  // The pictures load, and fill their boxes.
+  await page.waitForFunction(() => {
+    const picture = document.querySelector<HTMLImageElement>('.card .picture');
+    return picture !== null && picture.complete && picture.naturalWidth > 0;
+  });
+  expect(await style('.card .picture', 'object-fit')).toBe('cover');
+  expect(await page.$eval('.card .picture', (node) => node.getAttribute('alt'))).toBe('Kyoto');
+
+  // The <style> blocks reach the built-ins: a rounded card, a gradient on the add button.
+  expect(await style('.card', 'border-top-left-radius')).toBe('22px');
+  expect(await style('.add', 'background-image')).toContain('linear-gradient');
+
+  // The window menus are for a native window: a browser's head never gets them.
+  expect(await page.$$eval('head menu, head menuitem', (nodes) => nodes.length)).toBe(0);
+
+  // Add a place with its country: it joins the top, and the input empties.
+  await page.type('.input', 'Lisbon, Portugal');
+  await page.keyboard.press('Enter');
+  await waitForNames(['Lisbon', ...first]);
+  expect(await (await card('Lisbon')).$eval('.country', (node) => node.textContent)).toBe('Portugal');
+  expect(await page.$eval('.input', (node) => (node as HTMLInputElement).value)).toBe('');
+  expect(await page.title()).toBe('5 to go · Wanderlist');
+
+  // Mark Kyoto visited: its card gets the badge and the pale button.
+  await (await (await card('Kyoto')).$('.visit'))!.click();
+  await page.waitForFunction(() => document.querySelectorAll('.card.visited').length === 3);
+  const kyoto = await card('Kyoto');
+  expect(await kyoto.$eval('.badge-label', (node) => node.textContent)).toBe('✓ Been there');
+  expect(await kyoto.$eval('.visit-label', (node) => node.textContent)).toBe('Visited');
+  expect(await page.title()).toBe('4 to go · Wanderlist');
+
+  // Show the visited places, then remove Santorini from there.
+  const [all, , visited] = await page.$$('.segment');
+  await visited!.click();
+  await waitForNames(['Kyoto', 'Santorini', 'Reykjavík']);
+  expect(await style('.segment.selected', 'background-color')).toBe('rgb(255, 255, 255)');
+  await (await (await card('Santorini')).$('.remove'))!.click();
+  await waitForNames(['Kyoto', 'Reykjavík']);
+  await all!.click();
+  await waitForNames(['Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia']);
+
+  // A reload shows the saved places, and a place added then gets an id of its own.
+  await page.reload();
+  await page.waitForSelector('.card');
+  expect(await names()).toEqual(['Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia']);
+  await page.type('.input', 'Oslo');
+  await page.keyboard.press('Enter');
+  await waitForNames(['Oslo', 'Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia']);
+  expect(await (await card('Oslo')).$eval('.country', (node) => node.textContent)).toBe('Somewhere new');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('auwla:places') ?? 'null'));
+  expect(saved.map((place: { id: number }) => place.id)).toEqual([8, 7, 1, 3, 4, 5, 6]);
 }

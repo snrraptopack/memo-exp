@@ -4,6 +4,7 @@
  *
  *     npm run phone                          build, serve, and show the todo app's QR code
  *     npm run phone -- --app counter         the counter's QR code instead
+ *     npm run phone -- --app places          the travel list's
  *     npm run phone -- --ip 192.168.1.23     use this address of the PC, when the one picked
  *                                            isn't the Wi-Fi one
  *
@@ -21,7 +22,7 @@ import qrcode from 'qrcode-terminal';
 /** The port the phone connects to. A fixed one, so a QR code scanned before still works. */
 const PORT = 3000;
 
-const APPS = ['todo', 'counter'];
+const APPS = ['todo', 'counter', 'places'];
 
 const appName = argumentAfter('--app') ?? 'todo';
 if (!APPS.includes(appName)) {

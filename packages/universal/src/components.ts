@@ -9,12 +9,28 @@
  * | `Pressable`  | Something to press: `onPress`, `disabled`.            |
  * | `TextInput`  | One line of text: `value`, `onChangeText`, `onSubmit`. |
  * | `ScrollView` | A container whose content scrolls.                    |
+ * | `Image`      | A picture: `src`, `alt`, `fit`.                       |
  *
  * Each also takes `class`, which a component's `<style>` selects as it selects any element's.
  */
-export const BUILT_IN_NAMES = ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView'] as const;
+export const BUILT_IN_NAMES = ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'Image'] as const;
 
 export type BuiltInName = typeof BUILT_IN_NAMES[number];
+
+/**
+ * The built-ins written inside a `<head>`: a window menu and its items.
+ *
+ *     <head>
+ *       <Menu label="File">
+ *         <MenuItem label="New task" shortcut="CmdOrCtrl+N" onSelect={add} />
+ *       </Menu>
+ *     </head>
+ *
+ * Every build lowercases them to the `<menu>` and `<menuitem>` a `<head>` holds as window menus
+ * (`wiki/compiler/head.md`). They are not shown in the page, so a `<style>` never marks them.
+ * A browser leaves them out; a native window shows them in its menu bar.
+ */
+export const HEAD_BUILT_IN_NAMES = ['Menu', 'MenuItem'] as const;
 
 /**
  * The scope attributes a component's `<style>` puts on its markup start with this prefix

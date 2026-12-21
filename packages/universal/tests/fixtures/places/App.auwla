@@ -1,0 +1,350 @@
+import { storage } from '@auwla/universal/storage';
+import { PlaceCard } from './PlaceCard.auwla';
+import {
+  FIRST_PLACES,
+  nextIdAfter,
+  PICTURES,
+  placeFrom,
+  type Filter,
+  type Place,
+} from './places';
+
+<style global>
+  /*
+    The page behind the app: <body> on the web, the page element on a native host. It fills the
+    window, and its font reaches every label. A native host knows fonts by name, so the system
+    fonts of Windows and macOS come before the generic names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #f6f1ea;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  }
+</style>
+
+<style>
+  /* The app is a column as tall as the window: the list takes the room the rest leaves. */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .header {
+    display: flex;
+    flex-direction: column;
+    padding: 28px 22px 6px 22px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2.4px;
+    color: #c2643f;
+  }
+
+  .heading {
+    margin-top: 6px;
+    font-size: 30px;
+    font-weight: bold;
+    color: #1d2b2f;
+  }
+
+  .summary {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #6b7a80;
+  }
+
+  /* How much of the list is visited: a warm bar filling a pale track. */
+  .track {
+    height: 6px;
+    margin-top: 16px;
+    border-radius: 3px;
+    background-color: #e9e1d6;
+    overflow: hidden;
+  }
+
+  .progress {
+    height: 6px;
+    border-radius: 3px;
+    background-image: linear-gradient(90deg, #e8735a, #f2a65a);
+  }
+
+  /* All, To visit and Visited, as one segmented control. The chosen one is a raised white pill. */
+  .segments {
+    display: flex;
+    flex-direction: row;
+    margin: 18px 20px 16px 20px;
+    padding: 4px;
+    border-radius: 16px;
+    background-color: #ece5da;
+  }
+
+  .segment {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 0px;
+    border-width: 0px;
+    border-radius: 12px;
+    background-color: #ece5da;
+  }
+
+  .segment.selected {
+    background-color: #ffffff;
+    box-shadow: 0px 2px 8px rgba(54, 40, 26, 0.12);
+  }
+
+  .segment-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #8a7f74;
+  }
+
+  .segment-count {
+    margin-left: 6px;
+    font-size: 12px;
+    color: #a99f94;
+  }
+
+  .segment.selected .segment-label {
+    color: #1d2b2f;
+  }
+
+  .segment.selected .segment-count {
+    color: #c2643f;
+  }
+
+  /* The cards scroll in the room between the filters and the composer. */
+  .list {
+    flex: 1;
+    min-height: 0px;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 32px;
+  }
+
+  .empty-title {
+    font-size: 17px;
+    font-weight: bold;
+    color: #1d2b2f;
+  }
+
+  .empty-hint {
+    margin-top: 6px;
+    font-size: 14px;
+    color: #7a8790;
+  }
+
+  /* A new place: a rounded field and a round button, pinned to the bottom. */
+  .composer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 12px 16px 18px 16px;
+    border-top-width: 1px;
+    border-top-style: solid;
+    border-top-color: #ebe3d7;
+    background-color: #fbf8f3;
+  }
+
+  .input {
+    flex: 1;
+    height: 46px;
+    padding: 0px 18px;
+    margin-right: 10px;
+    font-size: 15px;
+    color: #1d2b2f;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e2d9cc;
+    border-radius: 23px;
+    background-color: #ffffff;
+  }
+
+  .add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    padding: 0px;
+    border-width: 0px;
+    border-radius: 23px;
+    background-image: linear-gradient(135deg, #e8735a, #f2a65a);
+    box-shadow: 0px 6px 14px rgba(232, 115, 90, 0.35);
+  }
+
+  .add:disabled {
+    background-image: linear-gradient(135deg, #d9d0c4, #d9d0c4);
+    box-shadow: 0px 0px 0px rgba(0, 0, 0, 0);
+  }
+
+  .add-label {
+    font-size: 24px;
+    color: #ffffff;
+  }
+</style>
+
+/** The storage key the places are saved under. */
+const SAVED_PLACES = 'places';
+
+const FILTERS: readonly { readonly value: Filter; readonly label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'toVisit', label: 'To visit' },
+  { value: 'visited', label: 'Visited' },
+];
+
+/** What the list says when a filter shows nothing. */
+const EMPTY: Readonly<Record<Filter, { readonly title: string; readonly hint: string }>> = {
+  all: { title: 'Your list is empty', hint: 'Add a place below, like "Lisbon, Portugal".' },
+  toVisit: { title: 'Everywhere visited', hint: 'Add somewhere new to dream about.' },
+  visited: { title: 'Nowhere visited yet', hint: 'Mark a place once you have been.' },
+};
+
+export function App() {
+  // The places saved last time, or the first-start ones. The $effect below saves every change:
+  // in a browser's localStorage on the web, in a file the host keeps on the desktop.
+  let places: Place[] = storage.get(SAVED_PLACES, [...FIRST_PLACES]);
+  let nextId = nextIdAfter(places);
+  let draft = '';
+  let filter: Filter = 'all';
+
+  const visited = places.filter((place) => place.visited).length;
+  const toVisit = places.length - visited;
+  // How full the progress bar is, as a whole percent.
+  const percent = places.length === 0 ? 0 : Math.round((visited / places.length) * 100);
+  const summary = places.length === 0 ? 'Nothing planned yet' : `${toVisit} to go · ${visited} visited`;
+
+  const counts: Readonly<Record<Filter, number>> = { all: places.length, toVisit, visited };
+
+  // The chosen filter's places, newest first.
+  const shown = places.filter((place) => {
+    return filter === 'all' || (filter === 'visited') === place.visited;
+  });
+
+  const empty = EMPTY[filter];
+
+  function add() {
+    const place = placeFrom(draft, nextId);
+    if (place === null) {
+      return;
+    }
+
+    places = [place, ...places];
+    nextId++;
+    draft = '';
+  }
+
+  function toggle(id: number) {
+    places = places.map((place) => (place.id === id ? { ...place, visited: !place.visited } : place));
+  }
+
+  function remove(id: number) {
+    places = places.filter((place) => place.id !== id);
+  }
+
+  function markAllVisited() {
+    places = places.map((place) => ({ ...place, visited: true }));
+  }
+
+  function removeVisited() {
+    places = places.filter((place) => !place.visited);
+  }
+
+  function startOver() {
+    places = [...FIRST_PLACES];
+    nextId = nextIdAfter(places);
+    filter = 'all';
+  }
+
+  // Save the places whenever they change. The effect reads `places`, so each new list runs it.
+  $effect(() => {
+    storage.set(SAVED_PLACES, places);
+  });
+
+  return (
+    <View class="app">
+      <head>
+        <title>"{toVisit} to go · Wanderlist"</title>
+
+        <Menu label="View">
+          <MenuItem label="All places" shortcut="CmdOrCtrl+1" onSelect={() => { filter = 'all'; }} />
+          <MenuItem label="To visit" shortcut="CmdOrCtrl+2" onSelect={() => { filter = 'toVisit'; }} />
+          <MenuItem label="Visited" shortcut="CmdOrCtrl+3" onSelect={() => { filter = 'visited'; }} />
+        </Menu>
+
+        <Menu label="Places">
+          <MenuItem label="Mark all visited" disabled={toVisit === 0} onSelect={markAllVisited} />
+          <MenuItem label="Remove visited" disabled={visited === 0} onSelect={removeVisited} />
+          <MenuItem label="Start over" onSelect={startOver} />
+        </Menu>
+      </head>
+
+      <View class="header">
+        <Text class="eyebrow">"WANDERLIST"</Text>
+        <Text class="heading">"Places to see"</Text>
+        <Text class="summary">summary</Text>
+        <View class="track">
+          <View class="progress" style={`width: ${percent}%;`} />
+        </View>
+      </View>
+
+      <View class="segments">
+        for (const option of FILTERS) {
+          <Pressable
+            key={option.value}
+            class={filter === option.value ? "segment selected" : "segment"}
+            onPress={() => {
+              filter = option.value;
+            }}
+          >
+            <Text class="segment-label">option.label</Text>
+            <Text class="segment-count">counts[option.value]</Text>
+          </Pressable>
+        }
+      </View>
+
+      <ScrollView class="list">
+        for (const place of shown) {
+          <PlaceCard
+            key={place.id}
+            place={place}
+            picture={PICTURES[place.picture]}
+            onToggle={toggle}
+            onRemove={remove}
+          />
+        }
+        if (shown.length === 0) {
+          <View class="empty">
+            <Text class="empty-title">empty.title</Text>
+            <Text class="empty-hint">empty.hint</Text>
+          </View>
+        }
+      </ScrollView>
+
+      <View class="composer">
+        <TextInput
+          class="input"
+          value={draft}
+          placeholder="Add a place, like Lisbon, Portugal"
+          onChangeText={(text) => {
+            draft = text;
+          }}
+          onSubmit={add}
+        />
+        <Pressable class="add" onPress={add} disabled={draft.trim() === ''}>
+          <Text class="add-label">"+"</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}

@@ -43,3 +43,29 @@ it('reports a host component like an element only where nothing in scope has its
   // Without the option no component is an element.
   expect(inspectMarkup(source).elements).toEqual([]);
 });
+
+it('reads element components as the elements a renderer lowercases them to', () => {
+  const source = `
+  import { Menu as Mine } from './ui';
+  export function App() {
+    return (
+      <main>
+        <head>
+          <Menu label="File"><MenuItem label="Save" onSelect={() => {}} /></Menu>
+        </head>
+        <Mine />
+      </main>
+    );
+  }`;
+
+  // Without the option, a <Menu> in a <head> is a component there, which the head check stops.
+  expect(() => inspectMarkup(source)).toThrow('<head> holds a <Menu>');
+
+  // As element components they are the <menu> and <menuitem> a <head> holds. The imported
+  // component keeps its name.
+  const result = inspectMarkup(source, { elementComponents: ['Menu', 'MenuItem'] });
+  expect(result.elements.map((element) => element.tag)).toEqual(['main', 'menu', 'menuitem']);
+  // The reported ranges still fit the source as written.
+  expect(result.elements.map((element) => source.slice(element.range[0], element.attributesAt)))
+    .toEqual(['<main', '<Menu label="File"', '<MenuItem label="Save" onSelect={() => {}} ']);
+});

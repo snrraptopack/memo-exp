@@ -3,17 +3,20 @@
 Last updated: 2026-12-21.
 
 The [universal components prototype](../wiki7/README.md) on
-`prototype/universal-elements` runs a counter and a todo app from the same
-`.auwla` files in Chromium and in a Lynxtron desktop window
+`prototype/universal-elements` runs a counter, a todo app and a designed
+travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop window
 ([Lynx experiment](../wiki7/lynx.md)). The built-ins are `View`, `Text`,
-`Pressable`, `TextInput` and `ScrollView`, styled by component `<style>`
-blocks and `class` on both targets. A component's `<head>` sets the page
+`Pressable`, `TextInput`, `ScrollView` and `Image`, styled by component
+`<style>` blocks and `class` on both targets. A `<head>` can hold window
+menus (`Menu`, `MenuItem`), which the desktop window shows in its menu bar
+and a browser leaves out. A component's `<head>` sets the page
 title in a browser and the window title on the desktop, through the runtime's
 head target ([head](compiler/head.md)). `storage` saves values with one
 synchronous API: in `localStorage` in a browser, and in a file the desktop
 host reads before the page starts. An opt-in TypeScript mapper checks
 component props and supports attribute completion. The SVG compatibility
-check runs in a separate web fixture. Android execution is pending.
+check runs in a separate web fixture. The todo bundle also runs in Lynx
+Explorer on an Android phone; iOS is pending.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

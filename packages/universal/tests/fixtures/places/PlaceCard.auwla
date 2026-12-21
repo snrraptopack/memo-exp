@@ -1,0 +1,150 @@
+import type { Place } from './places';
+
+<style>
+  /* One place: its picture on top, then its name, country and actions. */
+  .card {
+    display: flex;
+    flex-direction: column;
+    margin: 0px 20px 18px 20px;
+    border-radius: 22px;
+    background-color: #ffffff;
+    box-shadow: 0px 10px 28px rgba(54, 40, 26, 0.10);
+    overflow: hidden;
+  }
+
+  /* The picture's box. The badge sits over its top right corner. */
+  .frame {
+    position: relative;
+    height: 172px;
+  }
+
+  .picture {
+    width: 100%;
+    height: 172px;
+  }
+
+  .badge {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    padding: 6px 12px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.92);
+  }
+
+  .badge-label {
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.4px;
+    color: #1f6f5c;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 14px 16px 16px 18px;
+  }
+
+  .words {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+
+  .name {
+    font-size: 19px;
+    font-weight: bold;
+    color: #1d2b2f;
+  }
+
+  .country {
+    margin-top: 3px;
+    font-size: 13px;
+    color: #7a8790;
+  }
+
+  /* Mark visited: a filled pill. Once visited, a pale one with the green label. */
+  .visit {
+    padding: 9px 16px;
+    margin-right: 8px;
+    border-width: 0px;
+    border-radius: 18px;
+    background-color: #1f5f5b;
+  }
+
+  .visit-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .card.visited .visit {
+    background-color: #e3f1ec;
+  }
+
+  .card.visited .visit-label {
+    color: #1f6f5c;
+  }
+
+  /* Remove: a small round button. */
+  .remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0px;
+    border-width: 0px;
+    border-radius: 17px;
+    background-color: #f4efe8;
+  }
+
+  .remove-label {
+    font-size: 14px;
+    color: #8a7f74;
+  }
+</style>
+
+export function PlaceCard({
+  place,
+  picture,
+  onToggle,
+  onRemove,
+}: {
+  place: Place;
+  /** The picture's URL, as the bundler gives it. */
+  picture: string;
+  onToggle: (id: number) => void;
+  onRemove: (id: number) => void;
+}) {
+  // A place added without a country still gets a line under its name.
+  const country = place.country === '' ? 'Somewhere new' : place.country;
+  const visitLabel = place.visited ? 'Visited' : 'Mark visited';
+
+  return (
+    <View class={place.visited ? "card visited" : "card"}>
+      <View class="frame">
+        <Image class="picture" src={picture} alt={place.name} fit="cover" />
+        if (place.visited) {
+          <View class="badge">
+            <Text class="badge-label">"✓ Been there"</Text>
+          </View>
+        }
+      </View>
+
+      <View class="body">
+        <View class="words">
+          <Text class="name">place.name</Text>
+          <Text class="country">country</Text>
+        </View>
+        <Pressable class="visit" onPress={() => onToggle(place.id)}>
+          <Text class="visit-label">visitLabel</Text>
+        </Pressable>
+        <Pressable class="remove" onPress={() => onRemove(place.id)}>
+          <Text class="remove-label">"✕"</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}

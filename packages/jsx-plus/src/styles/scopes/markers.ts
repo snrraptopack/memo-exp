@@ -1,4 +1,10 @@
-import { CompileError, inspectMarkup, type Explanation, type MarkupOwnership } from '@auwla/compiler/analysis';
+import {
+  CompileError,
+  inspectMarkup,
+  type Explanation,
+  type MarkupOptions,
+  type MarkupOwnership,
+} from '@auwla/compiler/analysis';
 import type { StyleBlock } from '../blocks';
 import { assemble, insertGenerated, nearestAuthoredOffset, type Piece } from '../../source';
 
@@ -20,14 +26,15 @@ function attributeFor(filename: string, owner: string): string {
 /**
  * Share the compiler's native-element and component-boundary facts, never its emitter.
  *
- * `hostComponents` are component names a renderer turns into its own elements, such as the
- * universal `View` (`language.ts`, `AuwlaSourceOptions`). The compiler reports their unbound tags
- * with the native elements, so they get the same scope attributes.
+ * `markup` names a renderer's components (`language.ts`, `AuwlaSourceOptions`). Its host
+ * components, such as the universal `View`, are reported with the native elements, so they get
+ * the same scope attributes. Its element components, such as the universal `Menu`, are read as
+ * the elements the renderer lowercases them to.
  */
 export function markStyles(
   pieces: readonly Piece[], blocks: readonly StyleBlock[], filename: string,
   report: (explanation: Explanation, authoredOffset: number) => never,
-  hostComponents: readonly string[] = [],
+  markup: MarkupOptions = {},
 ) {
   const local = blocks.filter((block) => !block.global && block.id === undefined);
   const attributes = new Map<StyleBlock, string>();
@@ -38,7 +45,7 @@ export function markStyles(
   const output = assemble(pieces);
   let ownership: MarkupOwnership;
   try {
-    ownership = inspectMarkup(output.code, { hostComponents });
+    ownership = inspectMarkup(output.code, markup);
   } catch (error) {
     if (!(error instanceof CompileError) || error.line === undefined || error.column === undefined) {
       throw error;

@@ -5,13 +5,16 @@
  *
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
  * - The background thread can reach the desktop host's bridge, so it forwards what the main
- *   thread sends: the window title, `storage`'s changes, and the smoke test's results
+ *   thread sends: the window title and menus, `storage`'s changes, and the smoke test's results
  *   (`forwardMessages`).
+ *
+ * The host talks to the main thread through the page's data (`window.updateMetaData`): a click in
+ * the window's menu bar, and the smoke test's requests.
  *
  * An entry calls each half inside its own thread's branch:
  *
  *     if (__MAIN_THREAD__) {
- *       renderPage({ name: 'todo', App, probe: exerciseTodos });
+ *       renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos } });
  *     }
  *     if (__BACKGROUND__) {
  *       forwardMessages('todo');
@@ -25,6 +28,7 @@
  * https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
 import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
 import { hostStorage, savedValuesIn } from './host-storage';
@@ -39,28 +43,36 @@ const WINDOW_TITLE = 'window-title';
 /** The message carrying one of `storage`'s changes to the host, which writes its file. */
 const STORAGE_CHANGE = 'storage-change';
 
+/** The message carrying the window menus to the host, which builds the menu bar from them. */
+const WINDOW_MENU = 'window-menu';
+
+/** One of the smoke test's checks: it reads the app, or drives it, and returns what it saw. */
+export type Check = (root: NativeNode) => unknown;
+
 export interface NativeApp {
   /** The app's name. The smoke test's results go to the host as `<name>-probe`. */
   readonly name: string;
   readonly App: CompiledApp;
-  /** The smoke test's checks, run on the main thread when the host asks (`desktop.js --probe`). */
-  readonly probe: (root: NativeNode) => unknown;
   /**
-   * Checks for a second start of the app, after `probe` changed what it saved. The host asks for
-   * them in a new window, which gets the saved values from its file again.
+   * The smoke test's checks by name, run on the main thread when the host asks for one
+   * (`desktop.js --probe`). Each app has `exercise`, which drives the app the way a person would.
    */
-  readonly reopened?: (root: NativeNode) => unknown;
+  readonly checks: Readonly<Record<string, Check>>;
 }
 
-/** What the host's smoke test asks the page to do, through the page's data. */
-interface ProbeRequest {
-  /** Run `probe`. */
-  readonly exercise?: boolean;
-  /** Run `reopened`. */
-  readonly reopened?: boolean;
+/**
+ * What the host asks the main thread to do, through the page's data. Each request carries a new
+ * `request` number, so two alike, such as two clicks on one item, are two changes of the data.
+ */
+interface HostRequest {
+  readonly request?: number;
+  /** Run the check of this name, and send its results. */
+  readonly check?: string;
+  /** A click in the menu bar on the item with this id (`HeadMenuItem.id`). */
+  readonly menuSelect?: { readonly id: number };
 }
 
-/** Main thread: mount the app, send its title, and run the checks when asked. */
+/** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
   provideQueueMicrotask();
   const page = __CreatePage('0', 0);
@@ -74,23 +86,33 @@ export function renderPage(app: NativeApp): void {
       }),
     );
 
-    const mounted = mountApp(page, app.App, (title) => {
-      // Unmounting while the host closes takes the <head> away too; there is no window to tell.
-      if (!isDestroyed()) {
-        sendMessage(WINDOW_TITLE, { title });
-      }
+    const mounted = mountApp(page, app.App, {
+      onTitle(title) {
+        // Unmounting while the host closes takes the <head> away too; there is no window to tell.
+        if (!isDestroyed()) {
+          sendMessage(WINDOW_TITLE, { title });
+        }
+      },
+      onMenus(menus: readonly HeadMenu[]) {
+        if (!isDestroyed()) {
+          sendMessage(WINDOW_MENU, { menus });
+        }
+      },
     });
 
-    const stopProbe = onUpdateData<ProbeRequest>((request) => {
-      if (request.exercise === true) {
-        sendMessage(`${app.name}-probe`, app.probe(mounted.root));
-      } else if (request.reopened === true && app.reopened !== undefined) {
-        sendMessage(`${app.name}-probe`, app.reopened(mounted.root));
+    const stopRequests = onUpdateData<HostRequest>((request) => {
+      if (request.menuSelect !== undefined) {
+        mounted.selectMenuItem(request.menuSelect.id);
+      }
+
+      const check = request.check === undefined ? undefined : app.checks[request.check];
+      if (check !== undefined) {
+        sendMessage(`${app.name}-probe`, check(mounted.root));
       }
     });
 
     onDestroy(() => {
-      stopProbe();
+      stopRequests();
       mounted.dispose();
       // The host has gone; a later save would have nowhere to go.
       setStorageBackend(null);
@@ -101,18 +123,35 @@ export function renderPage(app: NativeApp): void {
 /**
  * Background thread: pass the main thread's messages to the desktop host's bridge.
  *
- * Another Lynx host, such as Lynx Explorer on a phone, has no such bridge: the messages are then
- * dropped, so the app runs without a window title and keeps its saved values only in memory.
+ * Another Lynx host, such as Lynx Explorer on a phone or Lynx's web renderer, has no such bridge,
+ * or a `bridge` module of its own without `send`: the messages are then dropped, so the app runs
+ * without a window title or menus and keeps its saved values only in memory.
  */
 export function forwardMessages(name: string): void {
   const page = bindPage();
-  const bridge = typeof NativeModules === 'undefined' ? undefined : NativeModules.bridge;
+  const send = desktopBridgeSend();
 
-  for (const channel of [WINDOW_TITLE, STORAGE_CHANGE, `${name}-probe`]) {
+  for (const channel of [WINDOW_TITLE, WINDOW_MENU, STORAGE_CHANGE, `${name}-probe`]) {
     page.onMessage(channel, (message) => {
-      bridge?.send(channel, message);
+      send?.(channel, message);
     });
   }
+}
+
+/** Lynxtron's `bridge.send`, or `undefined` on a host without it. */
+function desktopBridgeSend(): ((channel: string, value: unknown) => void) | undefined {
+  if (typeof NativeModules === 'undefined') {
+    return undefined;
+  }
+
+  const bridge: { send?: unknown } | undefined = NativeModules.bridge;
+  if (typeof bridge?.send !== 'function') {
+    return undefined;
+  }
+
+  return (channel, value) => {
+    (bridge.send as (channel: string, value: unknown) => void)(channel, value);
+  };
 }
 
 /**

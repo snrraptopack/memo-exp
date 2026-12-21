@@ -83,10 +83,65 @@ export function Card({ done }: { done: boolean }) {
   // The tags carry the scope as a prop, and each definition puts it on its element.
   expect(code).toContain(`<__AwUniversalView class={done ? "card done" : "card"} ${scope}="">`);
   expect(code).toContain(`'${scope}': scope0,`);
-  expect(code).toContain(`<div class={className} ${scope}={scope0}>{children}</div>`);
+  expect(code).toContain(`<div class={className} style={style} ${scope}={scope0}>{children}</div>`);
   expect(code).toContain(`<span class={className} ${scope}={scope0}>{children}</span>`);
   expect(code).toContain('placeholder={placeholder} onInput={changed} onKeyDown={keyDown}');
   // Only the built-ins the module uses are defined.
   expect(code).not.toContain('function __AwUniversalPressable');
   expect(code).not.toContain('function __AwUniversalScrollView');
+});
+
+it('defines Image as an <img> that fits its picture, and lowercases a <head>\'s Menu and MenuItem', () => {
+  const authored = `
+export function App() {
+  return (
+    <View>
+      <head>
+        <Menu label="File"><MenuItem label="Save" onSelect={() => {}} /></Menu>
+      </head>
+      <Image src="/kyoto.png" alt="Kyoto at dusk" fit="cover" />
+    </View>
+  );
+}`;
+  const { code } = universalWeb.toTsx(authored, path);
+
+  expect(code).toContain('<__AwUniversalImage src="/kyoto.png" alt="Kyoto at dusk" fit="cover" />');
+  expect(code).toContain('function __AwUniversalImage');
+  expect(code).toContain("style={`object-fit: ${fit ?? 'fill'};`}");
+
+  // The window menu is the head's own elements: no component is defined for it.
+  expect(code).toContain('<menu label="File"><menuitem label="Save" onSelect={() => {}} /></menu>');
+  expect(code).not.toContain('function __AwUniversalMenu');
+});
+
+it('leaves a component the author named Menu alone', () => {
+  const authored = `
+import { Menu } from './ui';
+export function App() {
+  return <View><Menu label="Mine" /></View>;
+}`;
+  const { code } = universalWeb.toTsx(authored, path);
+
+  expect(code).toContain('<Menu label="Mine" />');
+});
+
+it('accepts a <head>\'s Menu in a module whose <style> asks the compiler where its elements are', () => {
+  // A local <style> has the compiler's checks read the module while Menu is still a component
+  // name; they must read it as the <menu> the build compiles.
+  const authored = `
+<style>
+  .app { padding: 8px; }
+</style>
+export function App() {
+  return (
+    <View class="app">
+      <head>
+        <Menu label="File"><MenuItem label="Save" onSelect={() => {}} /></Menu>
+      </head>
+    </View>
+  );
+}`;
+  const { code } = universalWeb.toTsx(authored, path);
+
+  expect(code).toMatch(/<menu label="File"[^>]*><menuitem label="Save"/);
 });

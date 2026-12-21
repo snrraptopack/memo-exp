@@ -12,9 +12,14 @@
  *   kind (`elements.ts`) says what their attributes and events mean.
  * - **Logical nodes** exist only here: comments, fragments and the anchor text nodes that regions
  *   and slots mark their places with. Lynx's layout never sees them.
- * - **Head elements** (`title`, `meta`, `link`) are logical too. The runtime's head store reads
- *   their tag, attributes and text (`runtime/src/head.ts`), and the page shows the title as the
- *   window's title (`head.ts`).
+ * - **Head elements** (`title`, `meta`, `link`, and the window menu's `menu` and `menuitem`) are
+ *   logical too. The runtime's head store reads their tag, attributes and text
+ *   (`runtime/src/head.ts`), and the page shows the title as the window's title and the menus in
+ *   its menu bar (`head.ts`). A menu item's `onSelect` listens for `select`, which the head store
+ *   fires on the node itself (`dispatchEvent`) when the host reports a click.
+ *
+ * Styles: `style`, written as an attribute or through the runtime's `element.style`, becomes the
+ * Lynx element's inline styles (`NativeStyle`).
  *
  * Classes: an element's Lynx classes are its scope classes, then its authored `class`, then
  * `aw-disabled` while it is disabled. A `<style>` scope attribute (`data-aw-s-…`) becomes the
@@ -68,6 +73,10 @@ export class NativeNode {
   /** The application runtime the node was made in: its events run inside it. */
   private readonly runtime: ApplicationRuntime | undefined;
   private readonly events = new Map<string, EventBinding>();
+  /** A logical element's listeners (a menu item's `select`): no Lynx event is behind them. */
+  private readonly logicalEvents = new Map<string, Set<Listener>>();
+  /** The inline styles, made the first time the runtime asks for them. */
+  private inlineStyle: NativeStyle | undefined;
   private text: string;
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
@@ -371,6 +380,19 @@ export class NativeNode {
     }
   }
 
+  /**
+   * The element's inline styles, as the runtime writes a `style={…}` value: its `cssText`, or one
+   * property at a time.
+   */
+  get style(): NativeStyle {
+    // It starts from the `style` a template may have set, and keeps the attribute up to date, so
+    // the attribute and the style object always agree.
+    this.inlineStyle ??= new NativeStyle(this.getAttribute('style') ?? '', (text) => {
+      this.setAttribute('style', text);
+    });
+    return this.inlineStyle;
+  }
+
   /** Whether `disabled` is set: a disabled element sends no events. */
   get disabled(): boolean {
     return this.attributes.has('disabled');
@@ -383,6 +405,10 @@ export class NativeNode {
 
     if (name === 'class' || name === 'disabled' || name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
       this.applyClasses();
+    }
+    if (name === 'style') {
+      __SetInlineStyles(this.element, this.getAttribute('style') ?? '');
+      return;
     }
     if (name !== 'class') {
       this.kind.applyAttribute?.(this.element, name, this.getAttribute(name));
@@ -420,11 +446,23 @@ export class NativeNode {
    * with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM element.
    */
   addEventListener(event: string, listener: Listener): void {
+    if (this.isLogicalElement) {
+      const listeners = this.logicalEvents.get(event) ?? new Set();
+      listeners.add(listener);
+      this.logicalEvents.set(event, listeners);
+      return;
+    }
+
     const binding = this.events.get(event) ?? this.bind(event);
     binding.listeners.add(listener);
   }
 
   removeEventListener(event: string, listener: Listener): void {
+    if (this.isLogicalElement) {
+      this.logicalEvents.get(event)?.delete(listener);
+      return;
+    }
+
     const binding = this.events.get(event);
     if (binding === undefined) {
       return;
@@ -443,6 +481,24 @@ export class NativeNode {
    */
   dispatchNative(event: string, lynxEvent: ElementEvent = {}): void {
     this.events.get(event)?.native(lynxEvent);
+  }
+
+  /**
+   * Run a logical element's listeners for `event`, as the head store does for a chosen menu item
+   * (`selectHeadMenuItem`). It runs inside the application runtime that is active, which the
+   * caller enters; the page flushes the element tree afterwards.
+   */
+  dispatchEvent(event: { readonly type: string }): boolean {
+    for (const listener of [...(this.logicalEvents.get(event.type) ?? [])]) {
+      listener.call(this, event);
+    }
+
+    return true;
+  }
+
+  /** An element with no Lynx element behind it: one of the head's (`HEAD_TAGS`). */
+  private get isLogicalElement(): boolean {
+    return this.nodeType === ELEMENT && this.element === undefined && !this.isPage;
   }
 
   /** Register the Lynx listener behind one of this element's events. */
@@ -477,6 +533,62 @@ export class NativeNode {
     const binding = { listeners, native, nativeName: source.native };
     this.events.set(event, binding);
     return binding;
+  }
+}
+
+/**
+ * An element's inline styles, the part of `CSSStyleDeclaration` the runtime writes
+ * (`runtime/src/dom-values.ts`, `setStyleValue`): the whole text, or one property at a time.
+ * Each change gives `apply` the whole text again, which Lynx sets with `__SetInlineStyles`.
+ */
+export class NativeStyle {
+  private readonly properties = new Map<string, string>();
+
+  constructor(initial: string, private readonly apply: (text: string) => void) {
+    this.read(initial);
+  }
+
+  get cssText(): string {
+    return [...this.properties].map(([name, value]) => `${name}: ${value};`).join(' ');
+  }
+
+  /** Replace every property with the ones `text` declares: `width: 40%; opacity: 0.5`. */
+  set cssText(text: string) {
+    this.read(text);
+    this.apply(this.cssText);
+  }
+
+  /** Read the properties `text` declares, replacing the ones held. */
+  private read(text: string): void {
+    this.properties.clear();
+    for (const declaration of text.split(';')) {
+      const colon = declaration.indexOf(':');
+      if (colon === -1) {
+        continue;
+      }
+
+      const name = declaration.slice(0, colon).trim();
+      const value = declaration.slice(colon + 1).trim();
+      if (name !== '' && value !== '') {
+        this.properties.set(name, value);
+      }
+    }
+  }
+
+  setProperty(name: string, value: string): void {
+    this.properties.set(name, value);
+    this.apply(this.cssText);
+  }
+
+  removeProperty(name: string): string {
+    const previous = this.properties.get(name) ?? '';
+    this.properties.delete(name);
+    this.apply(this.cssText);
+    return previous;
+  }
+
+  getPropertyValue(name: string): string {
+    return this.properties.get(name) ?? '';
   }
 }
 

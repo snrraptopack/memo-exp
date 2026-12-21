@@ -90,6 +90,13 @@ declared or a parameter, and a member tag such as `<UI.View>`, is the author's
 own component and receives none. The ordinary `.auwla` language names no host
 components.
 
+A renderer can also name element components: components every build of it
+lowercases into the element of that name, such as the universal `Menu` and
+`MenuItem`, which a `<head>` holds as `<menu>` and `<menuitem>`.
+`createAuwlaSource` takes them as `elementComponents`, and `inspectMarkup`
+reads a bare, unbound tag with such a name as that element, so the compiler's
+checks, such as `<head>`'s, see what the build compiles.
+
 ## Static CSS transformation
 
 Each eligible native element receives a deterministic static attribute. A local

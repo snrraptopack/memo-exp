@@ -1,7 +1,8 @@
 import type { SourceLanguage } from '@auwla/compiler';
 import { createAuwlaSource } from '@auwla/jsx-plus/language';
-import { SCOPE_ATTRIBUTE_PREFIX } from './components.ts';
+import { HEAD_BUILT_IN_NAMES, SCOPE_ATTRIBUTE_PREFIX } from './components.ts';
 import { insertText, type Insertion } from './edits.ts';
+import { lowercaseTags } from './lowercase.ts';
 import { resolveBuiltIns, type TagRange } from './resolve.ts';
 
 /**
@@ -95,12 +96,19 @@ export function componentInsertions<Name extends string>(
 }
 
 /**
- * The `.auwla` language with a renderer's built-ins. The module is normalized with the built-in
- * names as host components (`createAuwlaSource`), so a local `<style>` marks a `<View>` as it
- * marks a `<div>`. Then the renderer's definitions are added.
+ * The `.auwla` language with a renderer's built-ins. The module is normalized with the shown
+ * built-ins' names as host components (`createAuwlaSource`), so a local `<style>` marks a `<View>`
+ * as it marks a `<div>`. A `<head>`'s `Menu` and `MenuItem` are lowercased to the `menu` and
+ * `menuitem` its window menus are (`components.ts`, `HEAD_BUILT_IN_NAMES`). Then the renderer's
+ * definitions are added for the rest.
+ *
+ * The definitions for `Menu` and `MenuItem` are only ever added for type checking
+ * (`checking.ts`): here no such tag is left by then.
  */
 export function universalLanguage(components: ComponentSet): SourceLanguage {
-  const source = createAuwlaSource({ hostComponents: components.names });
+  const headNames: readonly string[] = HEAD_BUILT_IN_NAMES;
+  const shown = components.names.filter((name) => !headNames.includes(name));
+  const source = createAuwlaSource({ hostComponents: shown, elementComponents: headNames });
 
   // Import collection and compilation ask for the same module. Keep one
   // result per normalized module without retaining old versions.
@@ -114,13 +122,16 @@ export function universalLanguage(components: ComponentSet): SourceLanguage {
         return cached;
       }
 
-      const insertions = components.insert(normalized.code);
+      // Same width, so every offset stays where it was.
+      const lowered = lowercaseTags(normalized.code, headNames);
+      const insertions = components.insert(lowered);
       if (insertions.length === 0) {
-        cache.set(normalized, normalized);
-        return normalized;
+        const output = lowered === normalized.code ? normalized : { ...normalized, code: lowered };
+        cache.set(normalized, output);
+        return output;
       }
 
-      const rewritten = insertText(normalized.code, insertions);
+      const rewritten = insertText(lowered, insertions);
       const output = {
         ...normalized,
         code: rewritten.code,

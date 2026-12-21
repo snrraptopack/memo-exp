@@ -9,7 +9,7 @@ import { exerciseTodos, reopenedTodos } from './todo-probe';
 import { forwardMessages, renderPage } from './page';
 
 if (__MAIN_THREAD__) {
-  renderPage({ name: 'todo', App, probe: exerciseTodos, reopened: reopenedTodos });
+  renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos, reopened: reopenedTodos } });
 }
 
 if (__BACKGROUND__) {

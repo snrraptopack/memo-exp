@@ -3,17 +3,24 @@
  *
  *     npm run start                        the todo app
  *     npm run start -- --app counter       the counter
+ *     npm run start -- --app places        the travel list
  *     npm run start -- --data-dir <folder> keep saved values in <folder>
  *     npm run smoke                        both apps' checks, in windowless windows
  *
- * The page's main thread runs the app. Its background thread forwards three kinds of message here
+ * The page's main thread runs the app. Its background thread forwards four kinds of message here
  * through Lynxtron's bridge (`src/page.ts`):
  *
  * - `window-title`: the title the app's `<head>` sets. The window shows it, or its default title
  *   when no `<head>` sets one.
+ * - `window-menu`: the window menus the app's `<head>` blocks declare (`<Menu>`, `<MenuItem>`).
+ *   The host builds the menu bar from them; a click goes back to the page, which runs the item's
+ *   `onSelect`. With no menus, the menu bar is the host's default again.
  * - `storage-change`: a value the app saved or removed with `storage`. The host writes it to the
  *   app's file, `<app>.storage.json` in the app's data folder.
  * - `<app>-probe`: the results of the app's checks, in `--probe` mode.
+ *
+ * The host reaches the page's main thread through the page's data (`window.updateMetaData`): a
+ * menu click as `menuSelect`, and a check to run as `check`.
  *
  * The host reads the app's file before it loads the page and passes the saved values in the
  * page's startup data, so the page reads them without waiting (`src/host-storage.ts`).
@@ -25,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { app, lynxBridge, LynxWindow } from '@lynx-js/lynxtron';
+import { app, lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
 
 const probe = process.argv.includes('--probe');
 const appName = argumentAfter('--app') ?? 'todo';
@@ -104,6 +111,122 @@ const APPS = {
           todos: [
             { id: 4, title: 'Buy milk', done: false },
             { id: 5, title: 'Walk the dog', done: false },
+          ],
+        },
+      },
+    },
+  },
+  places: {
+    width: 440,
+    height: 760,
+    expected: {
+      results: {
+        // The first start: six places, two of them visited. The bar is 2 of 6, 33%.
+        initial: {
+          names: ['Kyoto', 'Santorini', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          summary: '4 to go · 2 visited',
+          progress: 'width: 33%;',
+          counts: ['6', '4', '2'],
+          selected: ['All'],
+          pictures: true,
+        },
+        // Lisbon joins the top with its country; 2 of 7 visited is 29%.
+        added: {
+          names: ['Lisbon', 'Kyoto', 'Santorini', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          country: 'Portugal',
+          summary: '5 to go · 2 visited',
+          progress: 'width: 29%;',
+          counts: ['7', '5', '2'],
+          pictures: true,
+        },
+        visited: {
+          classes: ['card', 'visited'],
+          badge: ['✓ Been there'],
+          button: 'Visited',
+          summary: '4 to go · 3 visited',
+          progress: 'width: 43%;',
+        },
+        visitedOnly: { names: ['Kyoto', 'Santorini', 'Reykjavík'], selected: ['Visited'] },
+        removed: {
+          names: ['Kyoto', 'Reykjavík'],
+          summary: '4 to go · 2 visited',
+          progress: 'width: 33%;',
+          counts: ['6', '4', '2'],
+        },
+        allAgain: {
+          names: ['Lisbon', 'Kyoto', 'Banff', 'Marrakech', 'Reykjavík', 'Patagonia'],
+          selected: ['All'],
+        },
+      },
+      // 4 to go, 5 after adding Lisbon, 4 after visiting Kyoto. Removing a visited place leaves it.
+      titles: ['4 to go · Wanderlist', '5 to go · Wanderlist', '4 to go · Wanderlist'],
+      // The menu bar the host built from the app's <head>: each item's label, shortcut and
+      // whether it is enabled.
+      menus: [
+        {
+          label: 'View',
+          items: [
+            ['All places', 'CmdOrCtrl+1', true],
+            ['To visit', 'CmdOrCtrl+2', true],
+            ['Visited', 'CmdOrCtrl+3', true],
+          ],
+        },
+        {
+          label: 'Places',
+          items: [
+            ['Mark all visited', null, true],
+            ['Remove visited', null, true],
+            ['Start over', null, true],
+          ],
+        },
+      ],
+      saved: {
+        places: [
+          { id: 7, name: 'Lisbon', country: 'Portugal', picture: 'horizon', visited: false },
+          { id: 1, name: 'Kyoto', country: 'Japan', picture: 'kyoto', visited: true },
+          { id: 3, name: 'Banff', country: 'Canada', picture: 'banff', visited: false },
+          { id: 4, name: 'Marrakech', country: 'Morocco', picture: 'marrakech', visited: false },
+          { id: 5, name: 'Reykjavík', country: 'Iceland', picture: 'reykjavik', visited: true },
+          { id: 6, name: 'Patagonia', country: 'Argentina', picture: 'patagonia', visited: false },
+        ],
+      },
+      // Then the host clicks items in the menu bar, as a person would, and reads the app after
+      // each click (`read` in `src/places-probe.ts`).
+      menuClicks: [
+        {
+          click: ['View', 'Visited'],
+          read: { names: ['Kyoto', 'Reykjavík'], selected: ['Visited'], summary: '4 to go · 2 visited', empty: [] },
+        },
+        {
+          // Nothing is visited afterwards, so the item greys out in the menu bar.
+          click: ['Places', 'Remove visited'],
+          read: { names: [], selected: ['Visited'], summary: '4 to go · 0 visited', empty: ['Nowhere visited yet'] },
+          enabled: { 'Places/Remove visited': false, 'Places/Mark all visited': true },
+        },
+        {
+          click: ['View', 'All places'],
+          read: {
+            names: ['Lisbon', 'Banff', 'Marrakech', 'Patagonia'],
+            selected: ['All'],
+            summary: '4 to go · 0 visited',
+            empty: [],
+          },
+        },
+      ],
+      reopened: {
+        results: {
+          shown: { names: ['Lisbon', 'Banff', 'Marrakech', 'Patagonia'], summary: '4 to go · 0 visited', counts: ['4', '4', '0'] },
+          // A place with no country says so; its id follows the saved ones (the file below).
+          added: { names: ['Oslo', 'Lisbon', 'Banff', 'Marrakech', 'Patagonia'], country: 'Somewhere new', summary: '5 to go · 0 visited' },
+        },
+        titles: ['4 to go · Wanderlist', '5 to go · Wanderlist'],
+        saved: {
+          places: [
+            { id: 8, name: 'Oslo', country: '', picture: 'horizon', visited: false },
+            { id: 7, name: 'Lisbon', country: 'Portugal', picture: 'horizon', visited: false },
+            { id: 3, name: 'Banff', country: 'Canada', picture: 'banff', visited: false },
+            { id: 4, name: 'Marrakech', country: 'Morocco', picture: 'marrakech', visited: false },
+            { id: 6, name: 'Patagonia', country: 'Argentina', picture: 'patagonia', visited: false },
           ],
         },
       },
@@ -206,7 +329,8 @@ app.whenReady().then(() => {
     writeSavedValues(file, values);
   });
 
-  // The window showing the app. The checks open a second one; the titles go to whichever shows.
+  // The window showing the app. The checks open a second one; titles and menu clicks go to
+  // whichever shows.
   let showing;
 
   // Every title the app sets, in order, for the checks. The bridge delivers a null title as
@@ -217,32 +341,93 @@ app.whenReady().then(() => {
     showing.setTitle(title ?? DEFAULT_TITLE);
   });
 
-  showing = openWindow(values, probe ? { exercise: true } : undefined);
+  // The app's window menus, built into the menu bar. A click runs the item in the showing window.
+  const menuBar = createMenuBar((id) => {
+    send(showing, { menuSelect: { id } });
+  });
+  lynxBridge.on('window-menu', ({ menus }) => {
+    menuBar.show(menus ?? []);
+  });
+
+  showing = openWindow(values, probe ? { check: 'exercise' } : undefined);
 
   if (probe) {
-    watchProbe({
+    runChecks({
       file,
-      // Passing checks leave nothing behind. A failing run keeps the file to look at.
-      passed: () => {
-        if (temporary) {
-          rmSync(folder, { recursive: true, force: true });
-        }
-        app.quit();
-      },
       titles,
       shownTitle: () => showing.getTitle(),
-      // The second start reads the file again, as a real restart would, rather than reusing
-      // the values this host holds.
-      reopen: () => {
-        showing = openWindow(readSavedValues(file), { reopened: true });
+      ask: (check) => {
+        const results = nextResults();
+        send(showing, { check });
+        return results;
       },
+      // The second start reads the file again, as a real restart would, rather than reusing the
+      // values this host holds.
+      reopen: () => {
+        showing = openWindow(readSavedValues(file), { check: 'reopened' });
+        return nextResults();
+      },
+    }).then(() => {
+      // Passing checks leave nothing behind. A failing run keeps the file to look at.
+      if (temporary) {
+        rmSync(folder, { recursive: true, force: true });
+      }
+      app.quit();
+    }, (error) => {
+      fail(error.message, ...(error.details ?? []));
     });
   }
 });
 
 /**
+ * Hand the page's main thread `data` (`src/page.ts`, `HostRequest`). Each request carries a new
+ * number, so two alike, such as two clicks on one item, are still two changes of the page's data.
+ */
+let requests = 0;
+function send(window, data) {
+  if (!window.updateMetaData({ updateData: { ...data, request: ++requests } })) {
+    fail(`Lynx rejected a request to the ${appName} app.`, data);
+  }
+}
+
+/**
+ * The menu bar, built from the app's window menus (`HeadMenu`, `runtime/src/head.ts`): each menu
+ * and submenu by its label, each item with its shortcut as its accelerator and greyed out while
+ * disabled. `select` receives the id of a clicked item. With no menus the host's own menu bar,
+ * the one it started with, shows again.
+ */
+function createMenuBar(select) {
+  const original = Menu.getApplicationMenu();
+
+  function submenu(menu) {
+    return {
+      label: menu.label,
+      submenu: menu.entries.map((entry) => (entry.kind === 'menu' ? submenu(entry) : item(entry))),
+    };
+  }
+
+  function item(entry) {
+    return {
+      label: entry.label,
+      // The bridge delivers a null as undefined: an item with no shortcut.
+      accelerator: entry.shortcut ?? undefined,
+      enabled: !entry.disabled,
+      click: () => {
+        select(entry.id);
+      },
+    };
+  }
+
+  return {
+    show(menus) {
+      Menu.setApplicationMenu(menus.length === 0 ? original : Menu.buildFromTemplate(menus.map(submenu)));
+    },
+  };
+}
+
+/**
  * Open a window on the app, with `values` as its saved values. In `--probe` mode `request` names
- * the checks the page runs once it shows.
+ * the check the page runs once it shows.
  */
 function openWindow(values, request) {
   const window = new LynxWindow({
@@ -260,8 +445,8 @@ function openWindow(values, request) {
   window.once('ready-to-show', () => {
     if (request === undefined) {
       window.show();
-    } else if (!window.updateMetaData({ updateData: request })) {
-      fail(`Lynx rejected the ${appName} checks.`);
+    } else {
+      send(window, request);
     }
   });
 
@@ -273,80 +458,107 @@ function openWindow(values, request) {
   return window;
 }
 
-/**
- * Compare one start's check results, window titles and saved values with what they must be.
- * Returns whether they match; on a mismatch the host has already failed.
- */
-function matches(stage, expected, { results, titles, shownTitle, values, file }) {
-  const lastTitle = expected.titles.at(-1) ?? DEFAULT_TITLE;
+/** The next results the page sends (`<app>-probe`). */
+function nextResults() {
+  return new Promise((resolve) => {
+    lynxBridge.once(`${appName}-probe`, resolve);
+  });
+}
 
-  if (!isDeepStrictEqual(results, expected.results)) {
-    fail(`Unexpected ${appName} results${stage}.`, JSON.stringify(results, null, 2));
-    return false;
-  }
-  if (!isDeepStrictEqual(titles, expected.titles) || shownTitle !== lastTitle) {
-    fail(`Unexpected ${appName} window titles${stage}.`, { titles, shownTitle });
-    return false;
-  }
-  if (expected.saved !== undefined && !isDeepStrictEqual(parsedValues(values), expected.saved)) {
-    fail(`Unexpected ${appName} saved values${stage}.`, JSON.stringify(parsedValues(values), null, 2), `(in ${file})`);
-    return false;
-  }
+/** A failed check: `details` are printed after the message, to see what was there instead. */
+function mismatch(message, ...details) {
+  return Object.assign(new Error(message), { details });
+}
 
-  return true;
+/** The menu bar as the checks compare it: each menu's label, and each item's label, shortcut and state. */
+function menuBarNow() {
+  return (Menu.getApplicationMenu()?.items ?? []).map((menu) => ({
+    label: menu.label,
+    items: (menu.submenu?.items ?? []).map((entry) => [entry.label, entry.accelerator ?? null, entry.enabled]),
+  }));
+}
+
+/** The menu bar's item at `path`, menu labels then the item's: `['View', 'Visited']`. */
+function menuItemAt(path) {
+  let items = Menu.getApplicationMenu()?.items ?? [];
+  let found;
+  for (const label of path) {
+    found = items.find((entry) => entry.label === label);
+    if (found === undefined) {
+      throw mismatch(`The ${appName} menu bar has no "${path.join(' > ')}".`, menuBarNow());
+    }
+    items = found.submenu?.items ?? [];
+  }
+  return found;
 }
 
 /**
- * Check the app's results, then, for an app that saves values, start it again in a new window and
- * check that second start too.
+ * Compare one start's results, window titles, menu bar and saved values with what they must be.
+ * `stage` names the start in a failure's message.
+ */
+function compareStart(stage, expected, { results, titles, shownTitle, file }) {
+  const lastTitle = expected.titles.at(-1) ?? DEFAULT_TITLE;
+  const values = readSavedValues(file);
+
+  if (!isDeepStrictEqual(results, expected.results)) {
+    throw mismatch(`Unexpected ${appName} results${stage}.`, JSON.stringify(results, null, 2));
+  }
+  if (!isDeepStrictEqual(titles, expected.titles) || shownTitle !== lastTitle) {
+    throw mismatch(`Unexpected ${appName} window titles${stage}.`, { titles, shownTitle });
+  }
+  if (expected.menus !== undefined && !isDeepStrictEqual(menuBarNow(), expected.menus)) {
+    throw mismatch(`Unexpected ${appName} menu bar${stage}.`, JSON.stringify(menuBarNow(), null, 2));
+  }
+  if (expected.saved !== undefined && !isDeepStrictEqual(parsedValues(values), expected.saved)) {
+    throw mismatch(`Unexpected ${appName} saved values${stage}.`, JSON.stringify(parsedValues(values), null, 2), `(in ${file})`);
+  }
+}
+
+/**
+ * The app's checks, in order. Each step waits for the page's results, then compares them.
  *
- * - `passed`: called once every check has passed.
+ * 1. The first start's `exercise` check: results, titles, menu bar and saved values.
+ * 2. For an app with menus, clicks on items in the menu bar, each followed by the `read` check,
+ *    and the items' states afterwards.
+ * 3. For an app that saves values, a second start in a new window, from the saved file.
+ *
  * - `titles`: every title the app has set, which this empties for the second start.
  * - `shownTitle`: the title of the window showing the app.
- * - `reopen`: opens the second window.
+ * - `ask`: runs a check in the showing window, and gives its results.
+ * - `reopen`: opens the second window, and gives its `reopened` results.
  */
-function watchProbe({ file, passed, titles, shownTitle, reopen }) {
+async function runChecks({ file, titles, shownTitle, ask, reopen }) {
   const timeout = setTimeout(() => {
     fail(`Timed out waiting for the ${appName} results.`);
-  }, 20_000);
+  }, 30_000);
 
   const { expected } = settings;
 
-  lynxBridge.once(`${appName}-probe`, (results) => {
-    const first = { results, titles: [...titles], shownTitle: shownTitle(), values: readSavedValues(file), file };
-    if (!matches('', expected, first)) {
-      return;
-    }
+  const results = await nextResults();
+  compareStart('', expected, { results, titles: [...titles], shownTitle: shownTitle(), file });
+  const firstTitles = [...titles];
 
-    if (expected.reopened === undefined) {
-      clearTimeout(timeout);
-      console.log(`The ${appName} checks passed.`, { titles: first.titles, shownTitle: first.shownTitle });
-      passed();
-      return;
+  for (const step of expected.menuClicks ?? []) {
+    const label = step.click.join(' > ');
+    menuItemAt(step.click).click();
+    const read = await ask('read');
+    if (!isDeepStrictEqual(read, step.read)) {
+      throw mismatch(`Unexpected ${appName} app after clicking ${label}.`, JSON.stringify(read, null, 2));
     }
+    for (const [path, enabled] of Object.entries(step.enabled ?? {})) {
+      if (menuItemAt(path.split('/')).enabled !== enabled) {
+        throw mismatch(`After clicking ${label}, ${path} should be ${enabled ? 'enabled' : 'disabled'}.`, menuBarNow());
+      }
+    }
+  }
 
+  if (expected.reopened !== undefined) {
     // The second start's titles are its own.
     titles.length = 0;
-    lynxBridge.once(`${appName}-probe`, (reopenedResults) => {
-      clearTimeout(timeout);
-      const second = {
-        results: reopenedResults,
-        titles: [...titles],
-        shownTitle: shownTitle(),
-        values: readSavedValues(file),
-        file,
-      };
-      if (!matches(' after reopening', expected.reopened, second)) {
-        return;
-      }
+    const reopened = await reopen();
+    compareStart(' after reopening', expected.reopened, { results: reopened, titles: [...titles], shownTitle: shownTitle(), file });
+  }
 
-      console.log(`The ${appName} checks passed, before and after reopening.`, {
-        titles: first.titles,
-        reopenedTitles: second.titles,
-      });
-      passed();
-    });
-
-    reopen();
-  });
+  clearTimeout(timeout);
+  console.log(`The ${appName} checks passed.`, { titles: firstTitles });
 }

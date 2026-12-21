@@ -7,10 +7,16 @@ Lynxtron desktop window. It compiles the same `.auwla` files as the web build:
 | --- | --- |
 | Counter | [App.auwla](../packages/universal/tests/fixtures/counter/App.auwla), [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla) |
 | Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) |
+| Travel list | [App.auwla](../packages/universal/tests/fixtures/places/App.auwla), [PlaceCard.auwla](../packages/universal/tests/fixtures/places/PlaceCard.auwla), [places.ts](../packages/universal/tests/fixtures/places/places.ts) |
 
 The todo app adds, finishes, filters, deletes and clears tasks, and saves them with `storage`
-([saved values](#saved-values)). It uses every built-in, a keyed list that reorders, a condition,
-component `<style>` blocks and a `<head>` whose title follows the number of open tasks.
+([saved values](#saved-values)). It uses a keyed list that reorders, a condition, component
+`<style>` blocks and a `<head>` whose title follows the number of open tasks.
+
+The travel list, Wanderlist, is the designed one: illustrated place cards (`Image`), a progress
+bar (`View`'s `style`), a segmented filter, a field pinned to the bottom, and the window's
+**View** and **Places** menus ([window menus](#window-menus)). It saves its places with
+`storage`. Its pictures are original illustrations in `images/`.
 
 The experiment keeps its Lynx dependencies outside the Auwla workspace. It uses
 [Lynx's Element API](https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime) for
@@ -29,7 +35,7 @@ bun run --cwd packages/compiler build
 bun run --cwd packages/jsx-plus build
 ```
 
-Build both apps and run their checks from the repository root.
+Build the apps and run their checks from the repository root.
 
 ```powershell
 npm --prefix experiments/universal-lynx ci
@@ -42,10 +48,11 @@ Open an app in a desktop window:
 ```powershell
 npm --prefix experiments/universal-lynx start                     # the todo app
 npm --prefix experiments/universal-lynx start -- --app counter    # the counter
+npm --prefix experiments/universal-lynx start -- --app places     # the travel list
 npm --prefix experiments/universal-lynx start -- --data-dir saved # keep saved values in .\saved
 ```
 
-The todo app keeps its tasks in `todo.storage.json`, in Lynxtron's data folder for the app
+Each app keeps what it saves in `<app>.storage.json`, in Lynxtron's data folder for the app
 (`app.getPath('userData')`) unless `--data-dir` names another. Delete the file to start over.
 
 The smoke test opens each app in Lynxtron's windowless mode and checks the results the engine
@@ -55,13 +62,13 @@ returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js
 
 | Step | File | What it does |
 | --- | --- | --- |
-| Compile | [build/build-apps.ts](../experiments/universal-lynx/build/build-apps.ts) | Compiles each app with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the experiment's runtime module, into `.auwla/<app>/`. |
+| Compile | [build/build-apps.ts](../experiments/universal-lynx/build/build-apps.ts) | Compiles each app with [`universalNativeLanguage`](../packages/universal/src/native.ts) and the experiment's runtime module, into `.auwla/<app>/`, and copies the files its modules import as they are (`places.ts`, `images/`). |
 | Translate CSS | [build/lynx-css.ts](../experiments/universal-lynx/build/lynx-css.ts) | Rewrites each module's scoped CSS for Lynx and writes it beside the module, which imports it. |
-| Bundle | [rsbuild.config.ts](../experiments/universal-lynx/rsbuild.config.ts) | One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`. |
-| Run | [desktop.js](../experiments/universal-lynx/desktop.js) | Opens the window with the app's saved values, sets its title from the app, writes what the app saves, and checks the results in `--probe` mode. |
+| Bundle | [rsbuild.config.ts](../experiments/universal-lynx/rsbuild.config.ts) | One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`. Pictures go inside the bundle as data URLs: a bundle is one file the host loads or a phone downloads, with no server beside it for pictures. |
+| Run | [desktop.js](../experiments/universal-lynx/desktop.js) | Opens the window with the app's saved values, sets its title and menu bar from the app, writes what the app saves, and checks the results in `--probe` mode. |
 
 The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
-`<TextInput>` as `textinput`. The compiler treats it as an element, so the output is Auwla's
+`<TextInput>` as `textinput`, and a `<head>`'s `<Menu>` as `menu`. The compiler treats it as an element, so the output is Auwla's
 ordinary client output: templates, text writes, `className` and `value` writes, attribute writes,
 event sites (`onPress` becomes `press`), keyed lists, conditions and the head.
 
@@ -86,11 +93,17 @@ the head.
   | `Pressable` | `view` | `press` from `tap` |
   | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does |
   | `ScrollView` | vertical `scroll-view` | |
+  | `Image` | `image`: `src`, `fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | `load` and `error`, which the checks may read |
 
 - **Logical nodes** exist only in the tree: comments, fragments and the anchors regions and slots
   mark their places with. Lynx's layout never sees them. A native element inserted among them goes
   before the next native sibling.
-- **Head elements** (`title`, `meta`, `link`) are logical too. The runtime's head store reads them.
+- **Head elements** (`title`, `meta`, `link`, and the window menu's `menu` and `menuitem`) are
+  logical too. The runtime's head store reads them. A menu item's `select` listeners run when the
+  head store fires `select` on it (`dispatchEvent`).
+- **Inline styles.** `style`, written as an attribute or through the runtime's `element.style`
+  (its `cssText`, `setProperty` and `removeProperty`), becomes the Lynx element's inline styles
+  (`__SetInlineStyles`).
 - **Moves.** A view that moves keeps its Lynx element and everything in it. A removed view's
   native children leave their Lynx parents innermost first, before the view leaves its own, so
   Lynx never destroys a view that still holds children. The node keeps its children in the tree
@@ -152,7 +165,7 @@ main thread's branch:
 
 ```ts
 if (__MAIN_THREAD__) {
-  renderPage({ name: 'todo', App, probe: exerciseTodos, reopened: reopenedTodos });
+  renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos, reopened: reopenedTodos } });
 }
 
 if (__BACKGROUND__) {
@@ -167,8 +180,9 @@ instead of keeping modules it never runs.
 
 | Bundle | Both threads holding the app | Main thread only |
 | --- | --- | --- |
-| `counter.bundle` | 130.5 kB | 76.2 kB |
-| `todo.bundle` | 205.4 kB | 127.3 kB |
+| `counter.bundle` | 130.5 kB | 79.9 kB |
+| `todo.bundle` | 205.4 kB | 131.0 kB |
+| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB |
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
 todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
@@ -203,6 +217,26 @@ startup data (`window.loadFile(bundle, { data: { storage } })`):
 A change made just before the window closes can be lost if its message hasn't reached the host.
 The whole store is loaded at every start, so it suits settings and small lists.
 
+## Window menus
+
+A `<head>`'s `<Menu>` and `<MenuItem>` become the window's menu bar
+([elements](elements.md#window-menus)). Lynx has no document head, so the runtime gives the
+page's head target the menus as data (`showMenus`, `HeadMenu` in `wiki/compiler/head.md`), with
+menus of the same label combined and each item's label, shortcut, disabled state and id:
+
+1. The target ([head.ts](../experiments/universal-lynx/src/head.ts)) sends them as a
+   `window-menu` message when they change, which the background thread forwards to the host.
+2. The host builds the menu bar with Lynxtron's `Menu.buildFromTemplate` and
+   `Menu.setApplicationMenu`: a shortcut becomes the item's accelerator, a disabled item is
+   greyed out. With no menus left, the host's own menu bar shows again.
+3. A click sends the item's id to the page's main thread through the page's data
+   (`window.updateMetaData`, `menuSelect`). The page runs it with `selectHeadMenuItem` inside the
+   app's runtime ([mount-app.ts](../experiments/universal-lynx/src/mount-app.ts)), which fires
+   `select` on the item and runs its `onSelect`, then flushes the element tree.
+
+The menu bar is the application's: on Windows and Linux each window shows it, and on macOS it is
+the bar at the top of the screen, whose first menu macOS names after the app.
+
 ## The window title
 
 The app's `<head>` sets the window's title. Lynx has no document head, so the page gives the
@@ -221,6 +255,7 @@ command:
 ```powershell
 npm --prefix experiments/universal-lynx run phone                      # the todo app
 npm --prefix experiments/universal-lynx run phone -- --app counter     # the counter
+npm --prefix experiments/universal-lynx run phone -- --app places      # the travel list
 ```
 
 Scan the code with Lynx Explorer, or type the URL printed under it into **Enter Card URL**.
@@ -230,8 +265,14 @@ Hyper-V, VirtualBox) has other addresses too; the script lists them, and `-- --i
 uses one of them. Windows asks once whether Node.js may accept connections; allow it on private
 networks. In the standard Android Studio emulator, use `http://10.0.2.2:3000/todo.bundle`.
 
-Lynx Explorer is a test shell, not the desktop host: it has no window title, and nothing it
-saves outlasts the app. `storage` keeps the todo app's changes in memory until Explorer closes.
+If the PC's firewall blocks the phone (Windows treats a public network that way), connect the
+phone by USB with USB debugging on, run `adb reverse tcp:3000 tcp:3000` from Android's
+platform-tools, and open `http://localhost:3000/todo.bundle` in Explorer instead.
+
+Lynx Explorer is a test shell, not the desktop host: it has no window title or menu bar, and
+nothing it saves outlasts the app. `storage` keeps an app's changes in memory until Explorer
+closes. The page sends its messages only through Lynxtron's `bridge.send`, and drops them on a
+host whose `bridge` has none.
 
 ## What the experiment verifies
 
@@ -255,12 +296,28 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   file holds the one task left, `Buy milk` with id 4. The host then opens a second window with the
   values read from the file again. It shows `Buy milk` and `1 left`, and a task added there gets
   id 5. The folder is deleted when every check passes and kept when one fails.
+- **Travel list** ([places-probe.ts](../experiments/universal-lynx/src/places-probe.ts)): every
+  card's picture is inlined as a JPEG data URL with `fit="cover"`; a place typed with its country
+  joins the top; visiting one gives its card the visited classes, badge and label; the progress
+  bar's inline width follows the visited share (33%, 29%, 43%); the filters show their places;
+  removing one updates the counts. The host compares the menu bar it built (labels, shortcuts,
+  enabled states) and then clicks **View > Visited**, **Places > Remove visited** and
+  **View > All places** in it, reading the app after each: Remove visited runs, the empty
+  message shows, and the item is greyed out once nothing is visited. A second window from the
+  saved file shows what was left, and a place added there without a country says
+  `Somewhere new` and gets the next id.
 
 The [unit tests](../experiments/universal-lynx/tests) check the tree's classes, moves, subtree
-removal and reinsertion, events, `setValue`, the text rule and the CSS translation against a fake
-element API, and the saved-values backend's reads, reported changes and startup data.
+removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a
+menu item's `select` and the CSS translation against a fake element API, and the saved-values
+backend's reads, reported changes and startup data.
+
+Lynx's web renderer (`@lynx-js/web-core`, with the plugin's `web` environment) draws the same
+bundles in a browser. The travel list drawn that way matched the browser build: pictures,
+gradients, shadows, the inherited font and the badge over the picture.
 
 A passing run still logs Lynxtron's extension, timing and thread shutdown messages, and the todo
 app logs a few `target view not found` lines while the host closes. Physical pointer and keyboard
-input, focus, accessible roles, Windows and macOS runs of these checks, Android and iOS are
+input, keyboard shortcuts pressed in a real window, focus, accessible roles, and Windows and macOS
+runs of these checks are pending. The todo app runs in Lynx Explorer on Android over USB; iOS is
 pending. SVG stays in a browser compatibility test.

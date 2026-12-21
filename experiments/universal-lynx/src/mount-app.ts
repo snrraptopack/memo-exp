@@ -2,13 +2,15 @@
  * Mount a compiled app on a Lynx page, in an application runtime of its own.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import {
   createApplicationRuntime,
   runWithApplicationRuntime,
+  selectHeadMenuItem,
   setHeadTarget,
   setScheduler,
 } from '@auwla/runtime/client';
-import { windowTitle } from './head';
+import { windowHead, type WindowHead } from './head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './native-tree';
 
@@ -18,14 +20,19 @@ export type CompiledApp = (id: string, parent: string | null) => NativeNode;
 export interface MountedApp {
   /** The app's root node, on the page. */
   readonly root: NativeNode;
+  /**
+   * Run the `onSelect` of the window menu item the host was given `id` for, as a click in the
+   * menu bar does. Returns whether an item ran (a disabled or outdated one runs nothing).
+   */
+  selectMenuItem(id: number): boolean;
   dispose(): void;
 }
 
 /**
- * Mount `App` on `page`. `onTitle` receives the window title the app's `<head>` sets, and `null`
- * once none does.
+ * Mount `App` on `page`. `window` receives the title and the window menus the app's `<head>`
+ * blocks set, each time they change (`head.ts`).
  */
-export function mountApp(page: ElementRef, App: CompiledApp, onTitle: (title: string | null) => void): MountedApp {
+export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead): MountedApp {
   const runtime = createApplicationRuntime(undefined, { document: nativeRuntimeDocument });
   attachNativePage(runtime, __GetElementUniqueID(page));
 
@@ -36,7 +43,7 @@ export function mountApp(page: ElementRef, App: CompiledApp, onTitle: (title: st
     setScheduler((run) => {
       run();
     });
-    setHeadTarget(windowTitle(onTitle));
+    setHeadTarget(windowHead(window));
 
     return App('app', null);
   });
@@ -44,6 +51,13 @@ export function mountApp(page: ElementRef, App: CompiledApp, onTitle: (title: st
 
   return {
     root,
+    selectMenuItem(id: number): boolean {
+      const ran = runWithApplicationRuntime(runtime, () => selectHeadMenuItem(id));
+
+      // Show what the item's handler changed now, as an event handler's changes are.
+      flushElementTree();
+      return ran;
+    },
     dispose(): void {
       runtime.dispose();
       root.remove();

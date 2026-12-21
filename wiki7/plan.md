@@ -57,6 +57,13 @@ reads Lynx's own elements ([lynx.md](lynx.md#what-the-experiment-verifies)).
 | Choose Done with nothing finished | The empty message shows. |
 | Start the app again | The saved tasks show, and a new task's id follows the saved ones. The web test reloads the page; the desktop test opens a second window from the host's file. |
 
+The [travel list](../packages/universal/tests/fixtures/places/App.auwla) adds
+pictures and window menus. The web test checks that its pictures load and fill
+their boxes, that the menus stay out of the page's head, and that a reload
+keeps the places. The Lynx smoke test checks the inlined pictures and the
+progress bar's inline width, then clicks items in the native menu bar and
+reads the app after each ([lynx.md](lynx.md#what-the-experiment-verifies)).
+
 ## 4. Verify host support separately
 
 Record the OS, host version and observed results for each run. A successful

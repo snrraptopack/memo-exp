@@ -12,8 +12,10 @@
  * follow what they read with no special case in the rest of the compiler. Only the tags are
  * rewritten; the content stays where it was written, so its errors are reported there.
  *
- * Checked here: `<head>` takes no attributes and holds only `title`, `meta` and `link` (which also
- * catches `<head>` written for `<header>`), with one `<title>` at most.
+ * Checked here: `<head>` takes no attributes and holds only `title`, `meta`, `link` and window
+ * menus (which also catches `<head>` written for `<header>`), with one `<title>` at most. A window
+ * menu is `<menu label>` holding `<menuitem label>` items and nested menus; a native window shows
+ * it, and a browser's head leaves it out (`runtime/src/head.ts`, `HeadMenu`).
  */
 import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
@@ -24,7 +26,10 @@ import { DEFAULT_RUNTIME_PATH } from '../../options';
 
 type JsxElement = Extract<Node, { type: 'JSXElement' }>;
 
-const ALLOWED = new Set(['title', 'meta', 'link']);
+const ALLOWED = new Set(['title', 'meta', 'link', 'menu']);
+
+/** What a window menu holds: items, and submenus. */
+const MENU_ENTRIES = new Set(['menuitem', 'menu']);
 
 /** A quick look before parsing: most modules have no `<head>`. */
 export function mayHaveHead(source: string): boolean {
@@ -101,15 +106,18 @@ function check(head: JsxElement, error: (explanation: Explanation, node: Node) =
     const tag = is.JSXIdentifier(name) ? name.name : '';
     if (!ALLOWED.has(tag)) {
       throw error({
-        what: tag === '' ? '<head> holds an element other than <title>, <meta> or <link>' : `<head> holds a <${tag}>`,
-        why: 'A component\'s <head> adds tags to the document\'s head, which only <title>, <meta> and <link> belong in; '
-          + 'anything else there isn\'t shown.',
+        what: tag === '' ? '<head> holds an element other than <title>, <meta>, <link> or <menu>' : `<head> holds a <${tag}>`,
+        why: 'A component\'s <head> adds tags to the document\'s head, which only <title>, <meta> and <link> belong in, '
+          + 'and window menus to a native window; anything else there isn\'t shown.',
         fix: tag === ''
           ? 'Move the element into the page\'s markup.'
           : `Move the <${tag}> into the page's markup. If you meant the page's header, write <header>.`,
         example: { before: '<head><nav>…</nav></head>', after: '<header><nav>…</nav></header>' },
         code: 'AW-H002',
       }, child);
+    }
+    if (tag === 'menu') {
+      checkMenu(child, error);
     }
     if (tag === 'title' && ++titles > 1) {
       throw error({
@@ -121,6 +129,79 @@ function check(head: JsxElement, error: (explanation: Explanation, node: Node) =
       }, child);
     }
   }
+}
+
+/**
+ * A window menu: a `label`, and only `<menuitem label>` items and nested `<menu label>` submenus
+ * inside, around which expressions (an `if`, a `for`) may choose. An item's words are its label,
+ * so it holds nothing.
+ */
+function checkMenu(menu: JsxElement, error: (explanation: Explanation, node: Node) => CompileError): void {
+  requireLabel(menu, 'menu', error);
+
+  for (const child of menu.children) {
+    if (is.JSXText(child)) {
+      if (child.value.trim() !== '') {
+        throw error({
+          what: `<menu> holds the text "${child.value.trim().slice(0, 40)}"`,
+          why: 'A window menu shows its items\' labels, so text between them has nowhere to go.',
+          fix: 'Give the words to a <menuitem> as its label.',
+          example: { before: '<menu label="File">New</menu>', after: '<menu label="File"><menuitem label="New" /></menu>' },
+          code: 'AW-H005',
+        }, child);
+      }
+      continue;
+    }
+    if (!is.JSXElement(child)) continue;
+
+    const name = child.openingElement.name;
+    const tag = is.JSXIdentifier(name) ? name.name : '';
+    if (!MENU_ENTRIES.has(tag)) {
+      throw error({
+        what: tag === '' ? '<menu> holds an element other than <menuitem> or <menu>' : `<menu> holds a <${tag}>`,
+        why: 'A window menu shows items and submenus only.',
+        fix: 'Use <menuitem label="…"> for an item and <menu label="…"> for a submenu.',
+        example: { before: '<menu label="File"><button>New</button></menu>', after: '<menu label="File"><menuitem label="New" /></menu>' },
+        code: 'AW-H005',
+      }, child);
+    }
+
+    if (tag === 'menu') {
+      checkMenu(child, error);
+      continue;
+    }
+
+    requireLabel(child, 'menuitem', error);
+    const content = child.children.find((part) => !is.JSXText(part) || part.value.trim() !== '');
+    if (content !== undefined) {
+      throw error({
+        what: '<menuitem> has content',
+        why: 'A menu item shows its label, so anything inside it would never be seen.',
+        fix: 'Put the words in its label, and close the tag: <menuitem label="…" />.',
+        example: { before: '<menuitem>New</menuitem>', after: '<menuitem label="New" />' },
+        code: 'AW-H005',
+      }, content);
+    }
+  }
+}
+
+/** A window menu or item needs a `label`: it is what the menu shows. */
+function requireLabel(
+  element: JsxElement,
+  tag: 'menu' | 'menuitem',
+  error: (explanation: Explanation, node: Node) => CompileError,
+): void {
+  const labelled = element.openingElement.attributes.some((attribute) => {
+    return is.JSXAttribute(attribute) && is.JSXIdentifier(attribute.name) && attribute.name.name === 'label';
+  });
+  if (labelled) return;
+
+  throw error({
+    what: `<${tag}> has no label`,
+    why: tag === 'menu' ? 'The label is the menu\'s name in the window\'s menu bar.' : 'The label is the words the menu shows for the item.',
+    fix: `Add a label: <${tag} label="…">.`,
+    code: 'AW-H004',
+  }, element);
 }
 
 /** `base`, or `base` with a number, that the module's text does not already use. */

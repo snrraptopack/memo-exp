@@ -1,14 +1,18 @@
 import type { SourceLanguage } from '@auwla/compiler';
 import { createAuwlaSource } from '@auwla/jsx-plus/language';
-import { BUILT_IN_NAMES } from './components.ts';
-import { resolveBuiltIns } from './resolve.ts';
+import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './components.ts';
+import { lowercaseTags } from './lowercase.ts';
+
+/** Every built-in a native build lowercases: the shown ones, and the window menu's. */
+const LOWERCASED: readonly string[] = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES];
 
 /**
  * The universal built-ins for a native renderer, such as the Lynx experiment
  * (`experiments/universal-lynx`).
  *
  * Each bare built-in tag becomes its lowercase name: `View` becomes `view`, `TextInput` becomes
- * `textinput`. The compiler then treats it as an element, and the renderer's runtime creates the
+ * `textinput`, and a `<head>`'s `Menu` and `MenuItem` become the `menu` and `menuitem` its window
+ * menus are. The compiler then treats it as an element, and the renderer's runtime creates the
  * native element for that name. Lowercasing keeps every name's width, so the JSX+ source map
  * still points at what the author wrote.
  *
@@ -20,7 +24,7 @@ import { resolveBuiltIns } from './resolve.ts';
  * Nothing here depends on a native platform: the renderer owns that.
  */
 export function universalNativeLanguage(): SourceLanguage {
-  const source = createAuwlaSource({ hostComponents: BUILT_IN_NAMES });
+  const source = createAuwlaSource({ hostComponents: BUILT_IN_NAMES, elementComponents: HEAD_BUILT_IN_NAMES });
 
   // Import collection and compilation ask for the same module: keep one result per input.
   const cache = new WeakMap<ReturnType<SourceLanguage['toTsx']>, ReturnType<SourceLanguage['toTsx']>>();
@@ -34,34 +38,9 @@ export function universalNativeLanguage(): SourceLanguage {
         return cached;
       }
 
-      const output = { ...normalized, code: lowercaseBuiltIns(normalized.code) };
+      const output = { ...normalized, code: lowercaseTags(normalized.code, LOWERCASED) };
       cache.set(normalized, output);
       return output;
     },
   };
-}
-
-/** Replace each bare built-in tag's name with its lowercase form, keeping every offset. */
-function lowercaseBuiltIns(code: string): string {
-  const { tags } = resolveBuiltIns(code, BUILT_IN_NAMES);
-  const names: { readonly start: number; readonly end: number }[] = [];
-
-  for (const tag of tags) {
-    names.push(tag.opening);
-    if (tag.closing !== undefined) {
-      names.push(tag.closing);
-    }
-  }
-
-  names.sort((left, right) => left.start - right.start);
-
-  const parts: string[] = [];
-  let cursor = 0;
-  for (const name of names) {
-    parts.push(code.slice(cursor, name.start), code.slice(name.start, name.end).toLowerCase());
-    cursor = name.end;
-  }
-  parts.push(code.slice(cursor));
-
-  return parts.join('');
 }

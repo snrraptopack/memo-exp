@@ -61,3 +61,32 @@ export function App() {
   // The scoped CSS selects the scope attribute; a native renderer translates it for its host.
   expect(result.css!['./App.auwla.css']).toContain(`.row:where([${scope}])`);
 });
+
+it('lowercases Image, and a <head>\'s Menu and MenuItem into the window menu the compiler accepts', () => {
+  const authored = `
+export function App() {
+  let saved = 0;
+  return (
+    <View>
+      <head>
+        <Menu label="File">
+          <MenuItem label="Save" shortcut="CmdOrCtrl+S" onSelect={() => { saved++; }} />
+        </Menu>
+      </head>
+      <Image src="./kyoto.png" alt="Kyoto at dusk" fit="cover" />
+    </View>
+  );
+}`;
+  const result = compileModulesDetailed({ './App.auwla': authored }, {
+    entries: ['./App.auwla'],
+    languages: [universalNativeLanguage()],
+    runtimePath: './native-runtime',
+  });
+  const code = result.output['./App.auwla']!;
+
+  // The picture is an element the renderer creates, its props attributes of the template.
+  expect(code).toContain('["image", ["src", "./kyoto.png", "alt", "Kyoto at dusk", "fit", "cover"]]');
+  // The menu is the head's window menu, and the item's onSelect a `select` event site.
+  expect(code).toContain('["menu", ["label", "File"], ["menuitem", ["label", "Save", "shortcut", "CmdOrCtrl+S"]]]');
+  expect(code).toContain('"select"');
+});

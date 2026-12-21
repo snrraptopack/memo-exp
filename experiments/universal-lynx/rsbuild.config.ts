@@ -2,10 +2,11 @@ import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 import { defineConfig, type RsbuildPlugin } from '@rsbuild/core';
 
-/** One Lynx bundle per app: `dist/counter.bundle` and `dist/todo.bundle`. */
+/** One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`. */
 const ENTRIES = {
   counter: './src/counter-page.ts',
   todo: './src/todo-page.ts',
+  places: './src/places-page.ts',
 };
 
 /**
@@ -71,6 +72,11 @@ export default defineConfig({
   source: {
     entry: ENTRIES,
     include: [/[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/],
+  },
+  output: {
+    // Pictures go inside the bundle as data URLs. A bundle is one file the host loads from disk
+    // or a phone downloads, so there is no server to fetch a picture from beside it.
+    dataUriLimit: { image: Number.MAX_SAFE_INTEGER },
   },
   performance: {
     chunkSplit: { strategy: 'all-in-one' },

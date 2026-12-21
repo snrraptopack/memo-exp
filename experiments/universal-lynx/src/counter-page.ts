@@ -9,7 +9,7 @@ import { exerciseCounters } from './counter-probe';
 import { forwardMessages, renderPage } from './page';
 
 if (__MAIN_THREAD__) {
-  renderPage({ name: 'counter', App, probe: exerciseCounters });
+  renderPage({ name: 'counter', App, checks: { exercise: exerciseCounters } });
 }
 
 if (__BACKGROUND__) {

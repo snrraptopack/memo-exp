@@ -57,10 +57,31 @@ function AnalysisPage() {
 ## Rules
 
 - `<head>` takes no attributes.
-- It holds `title`, `meta` and `link` elements, and expressions (an `if` around a tag). Another
-  element stops the build with a message that also catches `<head>` written for `<header>`.
-  Text other than whitespace stops it too.
+- It holds `title`, `meta` and `link` elements, window menus, and expressions (an `if` around a
+  tag). Another element stops the build with a message that also catches `<head>` written for
+  `<header>`. Text other than whitespace stops it too.
 - One `<title>` per `<head>`.
+- A window menu is `<menu label>` holding `<menuitem label>` items and nested `<menu label>`
+  submenus. An item takes `shortcut` (an accelerator such as `CmdOrCtrl+N`), `disabled` and
+  `onSelect`, and holds nothing: its label is its words. A missing label (AW-H004), another
+  element in a menu, or content in an item (AW-H005) stops the build.
+
+## Window menus
+
+A window menu is not a head tag. The runtime leaves it out of the tags it works out, so a
+browser's `document.head` and a server's page never get it. A head target receives the menus
+through `showMenus` (`HeadMenu`: kind, label, entries; `HeadMenuItem`: kind, id, label,
+shortcut, disabled) at the same times as the tags, and an empty list once none is left.
+
+- Menus of the same label combine, in the order blocks are worked out (shallowest first, then
+  the earlier one), so a layout's File menu and a page's File items show as one menu. Submenus
+  combine the same way inside it.
+- Each item element keeps one id while it lives. The renderer reports a chosen item with
+  `selectHeadMenuItem(id)`, inside the application's runtime: it fires `select` on the item's
+  element, which runs the compiled `onSelect`. A disabled item, or an id no menu shows any
+  longer, runs nothing and returns false.
+- The universal built-ins `Menu` and `MenuItem` compile to these elements (`wiki7/elements.md`).
+  The Lynx desktop host shows them in the window's menu bar (`wiki7/lynx.md`).
 
 ## Limits
 
@@ -74,8 +95,9 @@ function AnalysisPage() {
   component wins and what it covered comes back; the head is read afresh after every block is
   gone; a module with no `<head>` is unchanged; `headValue` comes from the build's runtime
   module; a server render reads a stateless page's tags and its static layout's; a document with
-  no head gives the winners, their updates and finally an empty list to the head target; the four
-  compile errors.
+  no head gives the winners, their updates and finally an empty list to the head target; a head
+  target gets the window menus combined by label, a reactive `disabled`, and a chosen item runs
+  its `onSelect`; a browser's head and a server's page leave menus out; the compile errors.
 - `server/tests/page-head.test.ts`: the template's overridden tags are kept, others left alone,
   meta matched by whole value.
 - `vite/tests/next-plugin.test.ts`: a dev server sends the page's title in its HTML.

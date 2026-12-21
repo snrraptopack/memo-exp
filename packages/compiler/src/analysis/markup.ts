@@ -1,5 +1,5 @@
 /** Lexical markup ownership using the production frontend's component identities. */
-import type { Node } from 'yuku';
+import { parse, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../core/syntax';
 import { parseModule } from '../core/parse';
@@ -36,6 +36,49 @@ export interface MarkupOptions {
    * author's own component, and a member tag (`<UI.View>`) never matches.
    */
   readonly hostComponents?: readonly string[];
+  /**
+   * Component names every build of the renderer lowercases into the element of that name before
+   * compiling, such as the universal `Menu` and `MenuItem`, which a `<head>` holds as its window
+   * menu's `<menu>` and `<menuitem>` (`packages/universal`). A bare tag with one of these names and
+   * no binding in scope is read as that element, so the compiler's checks (such as `<head>`'s)
+   * see what the build compiles. As with `hostComponents`, the author's own component of the same
+   * name is left alone.
+   */
+  readonly elementComponents?: readonly string[];
+}
+
+/**
+ * `source` with each bare, unbound tag of one of `names` lowercased: `<Menu>` becomes `<menu>`
+ * (`MarkupOptions.elementComponents`). Every name keeps its width.
+ */
+function lowercaseElementComponents(source: string, names: ReadonlySet<string>): string {
+  if (names.size === 0) {
+    return source;
+  }
+
+  const module = parse(source, { lang: 'tsx', sourceType: 'module', analyze: true });
+  const ranges: { readonly start: number; readonly end: number }[] = [];
+
+  for (const element of findAll(module.program as Node, 'JSXElement')) {
+    const name = element.openingElement.name;
+    if (!is.JSXIdentifier(name) || !names.has(name.name)) continue;
+    // Imported, declared or a parameter: the author's own component.
+    if (module.referenceOf(name)?.binding != null) continue;
+
+    ranges.push(name);
+    const closing = element.closingElement?.name;
+    if (closing !== undefined) ranges.push(closing);
+  }
+
+  if (ranges.length === 0) {
+    return source;
+  }
+
+  let lowered = source;
+  for (const { start, end } of ranges) {
+    lowered = lowered.slice(0, start) + lowered.slice(start, end).toLowerCase() + lowered.slice(end);
+  }
+  return lowered;
 }
 
 /**
@@ -47,7 +90,9 @@ export function inspectMarkup(source: string, options: MarkupOptions = {}): Mark
   const hostComponents = new Set(options.hostComponents);
   // Input is TSX, regardless of the caller's authoring extension. Errors and
   // ranges name this input; the authoring frontend maps them back to its file.
-  const parsed = parseModule('./Markup.tsx', source);
+  // Lowercasing keeps every offset, so the ranges reported still fit `source`.
+  const lowered = lowercaseElementComponents(source, new Set(options.elementComponents));
+  const parsed = parseModule('./Markup.tsx', lowered);
   const resolved = resolve([parsed], {});
   const components = programComponents(resolved);
   const entry = resolved.modules[0]!;

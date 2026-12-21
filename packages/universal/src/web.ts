@@ -1,4 +1,4 @@
-import { BUILT_IN_NAMES } from './components.ts';
+import { BUILT_IN_NAMES, HEAD_BUILT_IN_NAMES } from './components.ts';
 import { componentInsertions, universalLanguage, type ComponentDefinitions } from './language.ts';
 
 /**
@@ -23,18 +23,24 @@ function scopeProps(scopes: readonly string[]) {
   };
 }
 
-const components: ComponentDefinitions<typeof BUILT_IN_NAMES[number]> = {
+/** Every name the web defines: the shown built-ins, and the window menu's for type checking. */
+const NAMES = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES] as const;
+
+const components: ComponentDefinitions<typeof NAMES[number]> = {
   View(alias, scopes) {
+    // `style` sets inline styles, for what changes too often for a class: a progress bar's width.
     const scope = scopeProps(scopes);
     return `
 function ${alias}({
   children,
+  style,
   class: className,${scope.params}
 }: {
   children?: JSX.Child;
+  style?: string;
   class?: string;${scope.types}
 }) {
-  return <div class={className}${scope.attributes}>{children}</div>;
+  return <div class={className} style={style}${scope.attributes}>{children}</div>;
 }`;
   },
 
@@ -132,9 +138,54 @@ function ${alias}({
   return <div class={className} style="overflow-y: auto;"${scope.attributes}>{children}</div>;
 }`;
   },
+
+  Image(alias, scopes) {
+    // `alt` is required: it is what a screen reader says, and "" marks a picture as decoration.
+    // `fit` is how the picture fills the box its class sizes: `fill` stretches it (the browser's
+    // default), `contain` shows all of it, `cover` fills the box and crops the rest.
+    const scope = scopeProps(scopes);
+    return `
+function ${alias}({
+  src,
+  alt,
+  fit,
+  class: className,${scope.params}
+}: {
+  src: string;
+  alt: string;
+  fit?: 'fill' | 'contain' | 'cover';
+  class?: string;${scope.types}
+}) {
+  return <img src={src} alt={alt} class={className} style={\`object-fit: \${fit ?? 'fill'};\`}${scope.attributes} />;
+}`;
+  },
+
+  // A <head>'s window menu. Every build compiles these tags to the <menu> and <menuitem> the head
+  // holds (`language.ts`), so these definitions only give the checker each prop's type.
+  Menu(alias) {
+    return `
+function ${alias}(_props: {
+  label: string;
+  children?: JSX.Child;
+}) {
+  return <></>;
+}`;
+  },
+
+  MenuItem(alias) {
+    return `
+function ${alias}(_props: {
+  label: string;
+  shortcut?: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  return <></>;
+}`;
+  },
 };
 
-export const webComponents = componentInsertions(BUILT_IN_NAMES, components);
+export const webComponents = componentInsertions(NAMES, components);
 
 /** Opt in from a project's existing Auwla build configuration. */
 export const universalWeb = universalLanguage(webComponents);

@@ -45,6 +45,7 @@ to this sketch. App authors would write only the markup above.
 interface UniversalComponentProps<Child> {
   View: {
     children?: Child
+    style?: string
     class?: string
   }
   Text: {
@@ -68,6 +69,26 @@ interface UniversalComponentProps<Child> {
     children?: Child
     class?: string
   }
+  Image: {
+    src: string
+    alt: string
+    fit?: 'fill' | 'contain' | 'cover'
+    class?: string
+  }
+}
+
+// Written only inside a <head>: the window's menus.
+interface UniversalHeadProps<Child> {
+  Menu: {
+    label: string
+    children?: Child
+  }
+  MenuItem: {
+    label: string
+    shortcut?: string
+    disabled?: boolean
+    onSelect: () => void
+  }
 }
 ```
 
@@ -76,7 +97,45 @@ interface UniversalComponentProps<Child> {
 `value={draft} onChangeText={(text) => { draft = text; }}` keeps them in step,
 and setting `draft = ''` clears the input. Enter calls `onSubmit`. A
 `ScrollView`'s content scrolls once it is taller than the view, so give it a
-height in its class.
+height in its class. `View`'s `style` sets inline styles for what changes too
+often for a class, such as a progress bar's `width: 40%`.
+
+`Image` shows a picture. Import the file (`import kyoto from './kyoto.jpg'`)
+and pass what the bundler gives as `src`: a URL the web build serves, or the
+picture inlined into a Lynx bundle. `alt` is required: it is what a screen
+reader says, and `""` marks a decoration. `fit` is how the picture fills the
+box its class sizes: `fill` stretches it (the default on both hosts), `contain`
+shows all of it and `cover` fills the box, cropping the rest. Give it a size in
+its class; a native image has none until its picture loads.
+
+## Window menus
+
+A `<head>` can hold the window's menus. Like the title, they belong to the
+component that declares them, follow what they read, and go when it goes.
+
+```tsx
+<head>
+  <title>"{left} left · Todos"</title>
+  <Menu label="Places">
+    <MenuItem label="Remove visited" disabled={visited === 0} onSelect={removeVisited} />
+    <MenuItem label="Start over" shortcut="CmdOrCtrl+R" onSelect={startOver} />
+  </Menu>
+</head>
+```
+
+- Every build compiles `Menu` and `MenuItem` to the `<menu>` and `<menuitem>`
+  a `<head>` holds as window menus ([head](../wiki/compiler/head.md#window-menus)).
+  Menus of the same label combine, so a layout's and a page's File items show
+  in one File menu. A nested `Menu` is a submenu.
+- `shortcut` is an accelerator: `CmdOrCtrl+N` is Ctrl+N on Windows and Linux
+  and Cmd+N on macOS.
+- A browser has no window menu, so the web leaves them out. The Lynx desktop
+  host builds the window's menu bar from them, and a click runs `onSelect`
+  ([Lynx](lynx.md#window-menus)). Lynx Explorer shows none.
+- Each language passes the two names to JSX+ as element components
+  (`createAuwlaSource`'s `elementComponents`), so the compiler's checks read
+  them as the elements the build compiles. Only the type checker sees them as
+  components, with each prop typed.
 
 `Child` is supplied by the target. The [current browser types](../packages/compiler/src/jsx-types.ts)
 include DOM nodes in `JSX.Child`. A native project should be able to check
@@ -124,8 +183,11 @@ for its host ([Lynx](lynx.md#styles)). An imported or local component with a
 built-in's name is the author's own component and gets no scope attribute.
 
 Use properties both hosts support, such as flex layout, padding, margin,
-borders, colors and font size. `:disabled` selects a disabled `Pressable` or
-`TextInput` on both. A global `body` rule styles the page behind the app.
+borders, colors, font size, border radius, shadows (`box-shadow`), linear
+gradients (`background-image`) and absolute positioning inside a relative
+view. `:disabled` selects a disabled `Pressable` or `TextInput` on both. A
+global `body` rule styles the page behind the app; write `html, body` with
+`height: 100%` for an app as tall as the window.
 
 ## Existing names
 

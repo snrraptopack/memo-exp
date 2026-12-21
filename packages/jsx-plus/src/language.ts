@@ -31,6 +31,13 @@ export interface AuwlaSourceOptions {
    * whose name is imported, declared or a parameter is the author's component, and gets none.
    */
   readonly hostComponents?: readonly string[];
+  /**
+   * Component names the renderer lowercases into the element of that name, such as the universal
+   * `Menu` and `MenuItem`, which a `<head>` holds as its window menu's `<menu>` and `<menuitem>`.
+   * The compiler's checks read them as those elements while a local `<style>` is placed
+   * (`MarkupOptions.elementComponents`); the renderer's language lowercases them itself.
+   */
+  readonly elementComponents?: readonly string[];
 }
 
 /**

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wanderlist</title>
+    <style>
+      /*
+        The browser's own framing, which a native window doesn't need: the app is a phone-wide
+        column in the middle of a wide window, and buttons and inputs use the page's font, as
+        native labels do.
+      */
+      #app {
+        height: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

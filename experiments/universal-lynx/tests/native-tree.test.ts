@@ -35,6 +35,10 @@ function stubLynx(): void {
   });
   stubGlobal('__CreateElement', (tag: string) => fakeElement(tag));
   stubGlobal('__CreateScrollView', () => fakeElement('scroll-view'));
+  stubGlobal('__CreateImage', () => fakeElement('image'));
+  stubGlobal('__SetInlineStyles', (element: FakeElement, text: string) => {
+    element.attributes.set('inline-styles', text);
+  });
   stubGlobal('__AppendElement', (parent: FakeElement, child: FakeElement) => {
     calls.push(`append ${child.id} to ${parent.id}`);
     parent.children.push(child);
@@ -225,4 +229,60 @@ it('stops text that is not inside a <Text>, which a native host would not show',
     anchor.data = 'Hello';
   }).toThrow('the text "Hello" is not inside a <Text>');
   expect(() => NativeNode.element('div', 0)).toThrow('<div> has no native element');
+});
+
+it('gives an element the inline styles its style attribute or style object sets', () => {
+  const bar = NativeNode.element('view', 0);
+
+  // A template's static style, then the runtime's writes: the whole text, or one property.
+  bar.setAttribute('style', 'width: 10%; height: 6px');
+  expect(fake(bar).attributes.get('inline-styles')).toBe('width: 10%; height: 6px');
+
+  bar.style.setProperty('width', '40%');
+  expect(fake(bar).attributes.get('inline-styles')).toBe('width: 40%; height: 6px;');
+
+  bar.style.cssText = 'width: 75%;';
+  expect(fake(bar).attributes.get('inline-styles')).toBe('width: 75%;');
+  expect(bar.getAttribute('style')).toBe('width: 75%;');
+
+  bar.style.removeProperty('width');
+  expect(fake(bar).attributes.get('inline-styles')).toBe('');
+});
+
+it('makes an Image a Lynx image, with its fit as the mode and its alt as the accessible label', () => {
+  const picture = NativeNode.element('image', 0);
+  expect(fake(picture).tag).toBe('image');
+
+  picture.setAttribute('src', 'data:image/jpeg;base64,AAAA');
+  picture.setAttribute('fit', 'cover');
+  picture.setAttribute('alt', 'Kyoto at dusk');
+  expect(fake(picture).attributes.get('src')).toBe('data:image/jpeg;base64,AAAA');
+  expect(fake(picture).attributes.get('mode')).toBe('aspectFill');
+  expect(fake(picture).attributes.get('accessibility-element')).toBe(true);
+  expect(fake(picture).attributes.get('accessibility-label')).toBe('Kyoto at dusk');
+
+  picture.setAttribute('fit', 'contain');
+  expect(fake(picture).attributes.get('mode')).toBe('aspectFit');
+
+  // An empty alt marks a decoration, which a screen reader skips.
+  picture.setAttribute('alt', '');
+  expect(fake(picture).attributes.get('accessibility-element')).toBe(false);
+});
+
+it('keeps a window menu item logical, and runs its select listeners when the head store fires one', () => {
+  const item = NativeNode.element('menuitem', 0);
+  expect(item.element).toBeUndefined();
+
+  const selected: string[] = [];
+  const listener = (event?: unknown) => {
+    selected.push((event as { type: string }).type);
+  };
+  item.addEventListener('select', listener);
+  item.dispatchEvent({ type: 'select' });
+  expect(selected).toEqual(['select']);
+
+  // No Lynx listener stands behind it, and once removed nothing runs.
+  item.removeEventListener('select', listener);
+  item.dispatchEvent({ type: 'select' });
+  expect(selected).toEqual(['select']);
 });

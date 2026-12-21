@@ -9,12 +9,14 @@ compile the same two apps:
 | --- | --- | --- |
 | Counter | [App.auwla](../packages/universal/tests/fixtures/counter/App.auwla), [Counter.auwla](../packages/universal/tests/fixtures/counter/Counter.auwla) | Two independent counters and a toggle that remounts the first. |
 | Todo | [App.auwla](../packages/universal/tests/fixtures/todo/App.auwla), [TodoRow.auwla](../packages/universal/tests/fixtures/todo/TodoRow.auwla) | Add, finish, filter, delete and clear tasks, with the open count in the title. The tasks are saved between runs. |
+| Travel list | [App.auwla](../packages/universal/tests/fixtures/places/App.auwla), [PlaceCard.auwla](../packages/universal/tests/fixtures/places/PlaceCard.auwla) | Wanderlist: illustrated place cards, a progress bar, a segmented filter, and View and Places window menus. The places are saved between runs. |
 
 ## What you write
 
 **Option B** gives Auwla built-in components with PascalCase names. Write
-`<View>`, `<Text>`, `<Pressable>`, `<TextInput>` and `<ScrollView>` directly
-in a `.auwla` file without UI imports or platform checks. Lowercase `<view>`
+`<View>`, `<Text>`, `<Pressable>`, `<TextInput>`, `<ScrollView>` and `<Image>`
+directly in a `.auwla` file without UI imports or platform checks, and
+`<Menu>` and `<MenuItem>` inside a `<head>` for the window's menus. Lowercase `<view>`
 and `<text>` keep their SVG meaning. Style them with a component's `<style>`
 block and `class`, as any Auwla markup.
 
@@ -81,11 +83,12 @@ read them in an `$effect` there.
 | Chosen | Style built-ins with Auwla's own `<style>` blocks and `class` ([styling](elements.md#styling)). |
 | Chosen | On the desktop, a component's `<head>` title is the window's title. |
 | Chosen | `storage` saves values with one synchronous API on every target ([saved values](#saving-values)). |
+| Chosen | Window menus live in `<head>`, beside the title: `<Menu>` and `<MenuItem>` ([window menus](elements.md#window-menus)). A browser leaves them out. |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
-| Implemented | Web and Lynx desktop (Lynxtron) run the counter and the todo app from the same files. |
+| Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app and the travel list from the same files. |
 | Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onPress`, `onChangeText` and `onSubmit` are provisional names. |
 | Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
-| Open | Further components (images, lists that virtualize), focus and accessibility on native hosts, and completion for partial built-in tag names. |
+| Open | Further components (lists that virtualize, a picker), `onLoad` for `Image`, focus and keyboard shortcuts in a real window, accessibility on native hosts, and completion for partial built-in tag names. |
 
 ## Run the apps on the web
 
@@ -94,13 +97,16 @@ From the repository root, with workspace dependencies installed, run
 ```powershell
 bun run --cwd packages/universal/tests/fixtures/todo vite
 bun run --cwd packages/universal/tests/fixtures/counter vite
+bun run --cwd packages/universal/tests/fixtures/places vite
 ```
 
 Open the local URL Vite prints. In the todo app, type a task and press Enter,
 tick it off, and switch between All, Active and Done; the tab's title follows
 the number of open tasks. Reload the page and the tasks are as you left them. In the counter, press **Increment** until the count
 stops at 3, and press **Toggle first counter** twice to remount the first
-counter at zero while the second keeps its count.
+counter at zero while the second keeps its count. In the travel list, add
+`Lisbon, Portugal`, mark places visited and watch the bar fill, and switch
+between All, To visit and Visited.
 
 [Run them on the desktop](lynx.md#run-on-windows) with Lynxtron. The SVG
 compatibility case lives in a separate
@@ -116,10 +122,10 @@ bun run tsc -p packages/universal/tests/fixtures/todo --runExternalCode
 
 ## Reading order
 
-1. [Components and types](elements.md) covers the built-ins, their props, styling and name conflicts.
+1. [Components and types](elements.md) covers the built-ins, their props, window menus, styling and name conflicts.
 2. [Renderer boundaries](renderers.md) explains which decisions belong to the target and how to keep host APIs separate.
 3. [Prototype plan](plan.md) lists the checks and what remains unverified.
-4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, bundle sizes, saved values, the window title and the smoke tests.
+4. [Lynx experiment](lynx.md) covers the desktop build, the native tree, styles, bundle sizes, saved values, the window title and menus, phones and the smoke tests.
 
 Use the existing [Auwla authoring rules](../wiki2/syntax.md) and
 [project ground rules](../wiki/rules.md).

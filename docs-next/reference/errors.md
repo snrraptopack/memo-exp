@@ -184,10 +184,10 @@ owns. Remove the attribute and put attributes on the tags inside.
 
 ### AW-H002
 
-**A component's `<head>` holds something other than `<title>`, `<meta>` or `<link>`.**
+**A component's `<head>` holds something other than `<title>`, `<meta>`, `<link>` or `<menu>`.**
 
 The document's head isn't shown, so text and other elements there never reach
-the page.
+the page. A `<menu>` there is a window menu, which a native window shows.
 
 ```tsx
 // Not like this
@@ -211,6 +211,37 @@ in one.
 
 // Like this
 <title>{page.title} · Desk</title>
+```
+
+### AW-H004
+
+**A window `<menu>` or `<menuitem>` in a `<head>` has no `label`.**
+
+A menu's label is its name in the window's menu bar, and an item's label is the
+words the menu shows for it.
+
+```tsx
+// Not like this
+<menu><menuitem onSelect={save} /></menu>
+
+// Like this
+<menu label="File"><menuitem label="Save" onSelect={save} /></menu>
+```
+
+### AW-H005
+
+**A window `<menu>` holds something other than items and submenus, or a `<menuitem>` has content.**
+
+A window menu shows `<menuitem>` items and nested `<menu>` submenus only, and an
+item shows its label, so anything inside it would never be seen.
+
+```tsx
+// Not like this
+<menu label="File"><button>New</button></menu>
+<menuitem>New</menuitem>
+
+// Like this
+<menu label="File"><menuitem label="New" onSelect={add} /></menu>
 ```
 
 ## Slots

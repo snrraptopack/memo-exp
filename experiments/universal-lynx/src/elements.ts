@@ -129,19 +129,72 @@ const scrollView: NativeKind = {
   events: {},
 };
 
+/** How `<Image fit>` fills its box, as Lynx's image `mode`. */
+const FIT_MODES: Readonly<Record<string, string>> = {
+  // Stretched to the box, the default on both the web and Lynx.
+  fill: 'scaleToFill',
+  // All of the picture, letterboxed.
+  contain: 'aspectFit',
+  // The box filled, the rest cropped.
+  cover: 'aspectFill',
+};
+
+/**
+ * `<Image>`: Lynx's `<image>`. `src` is its picture, `fit` its `mode`, and `alt` what a screen
+ * reader says (an empty `alt` marks a decoration, which a screen reader skips). Give it a size in
+ * its class: an image has none of its own until the picture loads.
+ *
+ * Lynx reports a decoded picture as `load` (its width and height) and a failed one as `error`.
+ * The smoke checks listen for them; the author's API has no handler for them yet.
+ *
+ * https://lynxjs.org/api/elements/built-in/image
+ */
+const image: NativeKind = {
+  create(pageId) {
+    return __CreateImage(pageId);
+  },
+  events: {
+    load: {
+      native: 'load',
+      argument(_element, event) {
+        return event.detail;
+      },
+    },
+    error: {
+      native: 'error',
+      argument(_element, event) {
+        return event.detail;
+      },
+    },
+  },
+  applyAttribute(element, name, value) {
+    if (name === 'src') {
+      __SetAttribute(element, 'src', value ?? '');
+    } else if (name === 'fit') {
+      __SetAttribute(element, 'mode', FIT_MODES[value ?? 'fill'] ?? 'scaleToFill');
+    } else if (name === 'alt') {
+      const label = value ?? '';
+      __SetAttribute(element, 'accessibility-element', label !== '');
+      __SetAttribute(element, 'accessibility-label', label);
+    }
+  },
+};
+
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
   pressable,
   textinput: textInput,
   scrollview: scrollView,
+  image,
 };
 
 /**
  * Tags that are never shown: a `<head>` block's tags. The runtime's head store reads them from
- * the tree, and the page shows the title as the window's title (`head.ts`).
+ * the tree, and the page shows the title as the window's title and the menus in its menu bar
+ * (`head.ts`).
  */
-export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link']);
+export const HEAD_TAGS: ReadonlySet<string> = new Set(['title', 'meta', 'link', 'menu', 'menuitem']);
 
 /** The kind for `tag`. Shared markup only has built-ins, so anything else is a mistake. */
 export function nativeKind(tag: string): NativeKind {
