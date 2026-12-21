@@ -55,7 +55,7 @@
 // First of all: the web platform's built-ins must be in place before any module below runs, and
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
 import { installNetworkStubs, setServer, startDevice, updateDevice, type DeviceState } from './web-platform';
-import { flushElementTree, isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
@@ -66,6 +66,7 @@ import type { connectHostCalls, HostAnswer } from './apis/host-calls';
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import type { NativeRouter, startRouter } from './router';
+import { flushPage } from './flush';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 import { setLinkOpener } from './open-link';
@@ -254,7 +255,7 @@ export function renderPage(app: NativeApp): void {
 
       if (request.safeArea !== undefined) {
         setSafeArea(page, request.safeArea);
-        flushElementTree();
+        flushPage();
       }
 
       // Sent whole each time, and with later requests too: only what differs sends an event.

@@ -253,10 +253,17 @@ the head.
   it with `cloneNode`, and sets `disabled` as a property. The tree's document creates native nodes
   for the built-ins, and a node copies itself, its attributes and, when asked, its children.
 
-The Lynx page uses one Auwla runtime per app, with a synchronous scheduler, so a handler's writes
-are in the tree before the flush. A write outside a handler, such as a response arriving or a
-timer firing, schedules one flush for when the current work is done (`mount-app.ts`). The compiler
-and runtime packages have no Lynx dependencies.
+The Lynx page uses one Auwla runtime per app. Writes settle together, as in a browser: a handler's
+as it ends, just before the flush that shows them, and any other, such as a response arriving or a
+timer firing, once the current work is done, with one flush after them (`mount-app.ts`). The
+compiler and runtime packages have no Lynx dependencies.
+
+**Nothing may flush, or call an element's own method, inside an update.** Lynx runs waiting promise
+callbacks during a flush, and may answer `setValue` with an `input` event before the call returns.
+Either starts a second update inside the first, which once left the screen empty. So every flush goes
+through [flush.ts](../packages/universal/lynx/flush.ts), from outside an update, and what must come
+after it waits there: an emptied view's own removal (`removeOnceEmptied`), and calls such as
+`setValue` (`afterFlush`).
 
 ## Events
 

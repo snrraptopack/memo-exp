@@ -2,14 +2,15 @@
  * Mount a compiled app on a Lynx page, in an application runtime of its own.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import {
+  commit,
   createApplicationRuntime,
   runWithApplicationRuntime,
   selectHeadMenuItem,
   setHeadTarget,
   setScheduler,
 } from '@auwla/runtime/client';
+import { flushPage } from './flush';
 import { windowHead, type WindowHead } from './head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './native-tree';
@@ -38,13 +39,17 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead)
 
   const host = NativeNode.page(page);
   const root = runWithApplicationRuntime(runtime, () => {
-    // Settle compiled writes at once, so a handler's changes are in the tree before the page
-    // flushes it to the native layout (`native-tree.ts`, event listeners). A write outside a
-    // handler, such as a response arriving or a timer firing, has no flush after it: one is
-    // scheduled for when the current work is done.
+    // Writes settle together once the code that made them is done, as in a browser, and are then
+    // shown. Settling each at once would let one update start inside another. A handler does not
+    // wait for this: its writes settle as it ends (`native-tree.ts`, event listeners).
     setScheduler((run) => {
-      run();
-      scheduleFlush();
+      queueMicrotask(() => {
+        try {
+          run();
+        } finally {
+          scheduleFlush();
+        }
+      });
     });
     setHeadTarget(windowHead(window));
 
@@ -55,10 +60,14 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead)
   return {
     root,
     selectMenuItem(id: number): boolean {
-      const ran = runWithApplicationRuntime(runtime, () => selectHeadMenuItem(id));
+      const ran = runWithApplicationRuntime(runtime, () => {
+        const found = selectHeadMenuItem(id);
+        commit();
+        return found;
+      });
 
       // Show what the item's handler changed now, as an event handler's changes are.
-      flushElementTree();
+      flushPage();
       return ran;
     },
     dispose(): void {
@@ -83,6 +92,6 @@ function scheduleFlush(): void {
   flushScheduled = true;
   queueMicrotask(() => {
     flushScheduled = false;
-    flushElementTree();
+    flushPage();
   });
 }

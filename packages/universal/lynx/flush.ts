@@ -1,0 +1,84 @@
+/**
+ * Putting what the app changed on the screen.
+ *
+ * Auwla changes the element tree as it runs, and Lynx shows the changes when the page flushes them.
+ * **A flush must never come in the middle of an update**: Lynx also runs the promise callbacks that
+ * are waiting, and one of them may start another update inside the unfinished one. A request that
+ * failed while a page was being swapped did just that, and left the screen empty. So the page
+ * flushes only from the outside: after an event's handlers, after a batch of writes, before one of
+ * an element's own methods. All of them come here (`flushPage`).
+ *
+ * **Nor may one of an element's own methods be called there**, such as a text field's `setValue`:
+ * Lynx may answer with an event before the call returns, whose handlers would run inside the
+ * update. Those calls wait for the flush too (`afterFlush`).
+ *
+ * One thing needs two flushes. A view that leaves must have its children's removal shown first, or
+ * Lynx destroys it with children it still knows. So an emptied view stays, unseen, until the flush
+ * that takes its children, and leaves right after it (`removeOnceEmptied`). Nothing is drawn in
+ * between.
+ */
+import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import type { ElementRef } from '@lynx-js/type-element-api';
+
+/** A view whose children have left, and which leaves its own parent next. */
+interface EmptiedView {
+  readonly parent: ElementRef;
+  readonly element: ElementRef;
+}
+
+/** The emptied views, in the order they were removed: one inside another comes first. */
+let emptied: EmptiedView[] = [];
+
+/** Take `element` out of `parent` once a flush has shown that its children are gone. */
+export function removeOnceEmptied(parent: ElementRef, element: ElementRef): void {
+  emptied.push({ parent, element });
+}
+
+/**
+ * Take `element` out now if it was waiting, as the app is putting it back somewhere. Its children
+ * go back with it, so there is nothing to wait for.
+ */
+export function removeNow(element: ElementRef): void {
+  const waiting = emptied.find((view) => view.element === element);
+  if (waiting !== undefined) {
+    emptied = emptied.filter((view) => view !== waiting);
+    __RemoveElement(waiting.parent, waiting.element);
+  }
+}
+
+/** Whether a view waiting to leave is still inside `element`. */
+export function holdsEmptiedView(element: ElementRef): boolean {
+  return emptied.some((view) => view.parent === element);
+}
+
+/** The calls waiting for the next flush, in order. */
+let waitingCalls: (() => void)[] = [];
+
+/** Run `call` once the changes being made now are on the screen, outside the update making them. */
+export function afterFlush(call: () => void): void {
+  waitingCalls.push(call);
+}
+
+/** Show every change so far. Only from outside an update (above). */
+export function flushPage(): void {
+  flushElementTree();
+
+  while (emptied.length > 0 && !isDestroyed()) {
+    // One that holds another waits for the next round, when that one's removal has been shown.
+    const leaving = emptied.filter((view) => !holdsEmptiedView(view.element));
+    emptied = emptied.filter((view) => !leaving.includes(view));
+    for (const { parent, element } of leaving) {
+      __RemoveElement(parent, element);
+    }
+    flushElementTree();
+  }
+
+  // Taken off the list first: a call may lead to another flush, which must not repeat them.
+  const calls = waitingCalls;
+  waitingCalls = [];
+  for (const call of calls) {
+    if (!isDestroyed()) {
+      call();
+    }
+  }
+}

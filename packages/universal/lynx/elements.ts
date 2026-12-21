@@ -10,6 +10,7 @@
  * Lynx element API: https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
+import { afterFlush } from './flush';
 
 /** One of Auwla's events (the compiler's name, `click`) and the Lynx event behind it. */
 export interface NativeEventSource {
@@ -26,6 +27,8 @@ export interface NativeEventSource {
    * (`native-events.ts`).
    */
   argument?(element: ElementRef, event: ElementEvent): unknown;
+  /** Whether `event` is only Lynx's echo of something the app did, which no handler should hear of. */
+  isEcho?(element: ElementRef, event: ElementEvent): boolean;
   /** What the element does once the handlers have run and the page has been flushed. */
   after?(element: ElementRef): void;
 }
@@ -97,7 +100,9 @@ const link: NativeKind = {
  *
  * The text the input shows is remembered per element, so writing back the value the user just
  * typed (the usual `value={draft}` with `onChangeText={(text) => draft = text}`) calls nothing,
- * and only a different value, such as clearing it after a submit, calls `setValue`.
+ * and only a different value, such as clearing it after a submit, calls `setValue`. Lynx reports
+ * that as an `input` too, which a browser does not: one that brings the text already known is no
+ * edit, and reaches no handler.
  *
  * https://lynxjs.org/next/api/elements/built-in/input
  */
@@ -112,6 +117,7 @@ const textInput: NativeKind = {
   events: {
     changetext: {
       native: 'input',
+      isEcho: (element, event) => typedValue(event) === shownText.get(element),
       argument(element, event) {
         const typed = typedValue(event);
         shownText.set(element, typed);
@@ -141,7 +147,10 @@ const textInput: NativeKind = {
     }
 
     shownText.set(element, value);
-    __InvokeUIMethod(element, 'setValue', { value }, () => {});
+    // Lynx answers with an `input` event, perhaps before the call returns (`flush.ts`).
+    afterFlush(() => {
+      __InvokeUIMethod(element, 'setValue', { value }, () => {});
+    });
   },
 };
 

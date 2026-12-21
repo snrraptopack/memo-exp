@@ -33,15 +33,17 @@
  * class `aw-s-…`, because Lynx CSS has no attribute selectors; the build rewrites the scoped CSS
  * to match (`src/lynx-css.ts`).
  */
-import { flushElementTree, isDestroyed } from '@lynx-js/lynx-runtime/mts';
+import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import {
+  commit,
   getActiveApplicationRuntime,
   runWithApplicationRuntime,
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
 import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { flushPage, holdsEmptiedView, removeNow, removeOnceEmptied } from './flush';
 import { NativeEvent } from './native-events';
 import { openLink } from './open-link';
 import { withSafeAreaVariables } from './safe-area';
@@ -333,6 +335,9 @@ export class NativeNode {
     }
 
     node.parentNode?.detach(node);
+    if (node.element !== undefined) {
+      removeNow(node.element);
+    }
     node.restoreNativeChildren();
 
     const index = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
@@ -389,14 +394,17 @@ export class NativeNode {
    * Take `node` out of this node's children, and its Lynx element out of this one's. While the
    * host is closing, Lynx tears the layout down itself and rejects changes, so only the tree
    * here changes then.
+   *
+   * A view whose own children were just taken out leaves with the next flush (`flush.ts`).
    */
   private detach(node: NativeNode): void {
     if (this.holdsNativeChildren && node.element !== undefined && !isDestroyed()) {
-      if (node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined)) {
-        // Commit the children's removals before the view that held them leaves its parent.
-        flushElementTree();
+      const justEmptied = node.nativeChildrenReleased && node.childNodes.some((child) => child.element !== undefined);
+      if (justEmptied || holdsEmptiedView(node.element)) {
+        removeOnceEmptied(this.element!, node.element);
+      } else {
+        __RemoveElement(this.element!, node.element);
       }
-      __RemoveElement(this.element!, node.element);
     }
 
     this.childNodes.splice(this.childNodes.indexOf(node), 1);
@@ -669,7 +677,7 @@ export class NativeNode {
   private invoke(method: string, parameters: Record<string, unknown> = {}): void {
     setTimeout(() => {
       if (this.element !== undefined && this.isConnected && !isDestroyed()) {
-        flushElementTree();
+        flushPage();
         __InvokeUIMethod(this.element, method, parameters, () => {});
       }
     }, 0);
@@ -709,7 +717,7 @@ export class NativeNode {
     const listeners = new Set<Listener>();
     const native = (lynxEvent: ElementEvent) => {
       // Input can still be queued for a view that has left the page.
-      if (!this.isConnected) {
+      if (!this.isConnected || source.isEcho?.(this.element!, lynxEvent) === true) {
         return;
       }
 
@@ -723,10 +731,12 @@ export class NativeNode {
         } else {
           this.deliver(event, source, lynxEvent);
         }
+        // What the handlers wrote settles now, not a moment later, so the flush shows it.
+        commit();
       });
 
       // Show what the handlers changed now, before the next frame.
-      flushElementTree();
+      flushPage();
 
       // Anything the element does after its handlers: a text input keeps the focus on submit.
       source.after?.(this.element!);

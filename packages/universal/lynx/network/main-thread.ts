@@ -2,7 +2,7 @@
  * The main thread's end of the network: `fetch`'s requests, and `WebSocket`'s sockets, go to the
  * background thread as messages, and what comes back comes the same way (`messages.ts`).
  */
-import { onMessage, sendMessage } from '@lynx-js/lynx-runtime/mts';
+import { isDestroyed, onMessage, sendMessage as sendToBackground } from '@lynx-js/lynx-runtime/mts';
 import { installNetworkPlatform } from '../web-platform/network';
 import {
   NETWORK_ABORT,
@@ -22,6 +22,16 @@ import {
   type SocketOpen,
   type SocketSend,
 } from './messages';
+
+/**
+ * Send the background thread `message`, unless the page is closing. An app's cleanups run then too,
+ * and may close a socket or call off a request, which the closing page does by itself.
+ */
+function sendMessage<T>(channel: string, message: T): void {
+  if (!isDestroyed()) {
+    sendToBackground<T>(channel, message);
+  }
+}
 
 /** The channel to the background thread, for `createFetch`. */
 export function backgroundChannel(): NetworkChannel {

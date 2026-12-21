@@ -82,6 +82,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
+const { flushPage } = await import('../../lynx/flush');
 const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/native-tree');
 const { inputText } = await import('../../lynx/elements');
 
@@ -149,13 +150,12 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   calls = [];
   view.removeChild(row);
   const [rawId, labelId, rowId, viewId] = [fake(label.firstChild!).id, fake(label).id, fake(row).id, fake(view).id];
-  // The raw text leaves its label, the label leaves the row, then the row leaves the view.
-  expect(calls).toEqual([
-    `remove ${rawId} from ${labelId}`,
-    `remove ${labelId} from ${rowId}`,
-    'flush',
-    `remove ${rowId} from ${viewId}`,
-  ]);
+  // The raw text leaves its label, then the label leaves the row. Nothing is flushed in the middle
+  // of the app's update: Lynx would run waiting callbacks there, and start another inside it.
+  expect(calls).toEqual([`remove ${rawId} from ${labelId}`, `remove ${labelId} from ${rowId}`]);
+  // The row itself leaves once a flush has shown that.
+  flushPage();
+  expect(calls.slice(2)).toEqual(['flush', `remove ${rowId} from ${viewId}`, 'flush']);
   // The row still holds its label here, ready to be inserted again.
   expect(row.firstChild).toBe(label);
 
@@ -163,6 +163,39 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   expect(fake(row).children).toEqual([fake(label)]);
   expect(fake(label).children).toEqual([fake(label.firstChild!)]);
   expect(fake(view).children).toEqual([fake(row)]);
+});
+
+it('puts an emptied view back when it is inserted again before the flush', () => {
+  const { view } = pageWithView();
+  const row = NativeNode.element('view', 0);
+  row.appendChild(NativeNode.element('view', 0));
+  view.appendChild(row);
+  view.appendChild(NativeNode.element('view', 0));
+
+  view.removeChild(row);
+  view.appendChild(row);
+  expect(fake(view).children.at(-1)).toBe(fake(row));
+  expect(fake(view).children).toHaveLength(2);
+  expect(fake(row).children).toHaveLength(1);
+  // It is not waiting to leave any more.
+  flushPage();
+  expect(fake(view).children.at(-1)).toBe(fake(row));
+});
+
+it('takes emptied views out one inside another first, each after the flush that emptied it', () => {
+  const { view } = pageWithView();
+  const outer = NativeNode.element('view', 0);
+  const inner = NativeNode.element('view', 0);
+  inner.appendChild(NativeNode.element('view', 0));
+  outer.appendChild(inner);
+  view.appendChild(outer);
+
+  outer.removeChild(inner);
+  view.removeChild(outer);
+  calls = [];
+  flushPage();
+  const [innerId, outerId, viewId] = [fake(inner).id, fake(outer).id, fake(view).id];
+  expect(calls).toEqual(['flush', `remove ${innerId} from ${outerId}`, 'flush', `remove ${outerId} from ${viewId}`, 'flush']);
 });
 
 it('runs click listeners only while the view is on the page and enabled', () => {
@@ -309,7 +342,16 @@ it('passes typed text to changetext and calls setValue only for a different valu
   input.value = 'Buy';
   expect(setValues).toEqual([]);
   input.value = '';
+  // Not in the middle of the app's update, where Lynx could answer with an event.
+  expect(setValues).toEqual([]);
+  flushPage();
   expect(setValues).toEqual(['']);
+
+  // Lynx reports that change as an input of its own, which is not the user's.
+  fake(input).listeners.get('input')!({ detail: { value: '' } });
+  expect(texts).toEqual(['Buy']);
+  fake(input).listeners.get('input')!({ detail: { value: 'E' } });
+  expect(texts).toEqual(['Buy', 'E']);
 });
 
 it('keeps the focus in a text input after Enter, once the handler has cleared it', () => {
@@ -317,6 +359,7 @@ it('keeps the focus in a text input after Enter, once the handler has cleared it
   const input = NativeNode.element('textinput', 0);
   view.appendChild(input);
   input.value = 'Buy milk';
+  flushPage();
 
   input.addEventListener('submit', () => {
     // The handler clears the draft, as the todo app's `add` does.
@@ -327,7 +370,7 @@ it('keeps the focus in a text input after Enter, once the handler has cleared it
   calls = [];
   // Lynx reports Enter as `confirm`.
   fake(input).listeners.get('confirm')!({});
-  expect(calls).toEqual(['handler', 'ui setValue', 'flush', 'ui focus']);
+  expect(calls).toEqual(['handler', 'flush', 'ui setValue', 'ui focus']);
 });
 
 it('reads an element\'s text as the DOM does, without the comments the runtime marks places with', () => {
