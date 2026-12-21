@@ -14,7 +14,7 @@ compile the same two apps:
 ## What you write
 
 **Option B** gives Auwla built-in components with PascalCase names. Write
-`<View>`, `<Text>`, `<Pressable>`, `<TextInput>`, `<ScrollView>` and `<Image>`
+`<View>`, `<Text>`, `<TextInput>`, `<ScrollView>` and `<Image>`
 directly in a `.auwla` file without UI imports or platform checks, and
 `<Menu>` and `<MenuItem>` inside a `<head>` for the window's menus. Lowercase `<view>`
 and `<text>` keep their SVG meaning. Style them with a component's `<style>`
@@ -86,7 +86,7 @@ read them in an `$effect` there.
 | Chosen | Window menus live in `<head>`, beside the title: `<Menu>` and `<MenuItem>` ([window menus](elements.md#window-menus)). A browser leaves them out. |
 | Implemented | Local and imported components take precedence over built-ins with the same name. |
 | Implemented | Web and Lynx desktop (Lynxtron) run the counter, the todo app and the travel list from the same files. |
-| Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onPress`, `onChangeText` and `onSubmit` are provisional names. |
+| Prototype | A Vite project opts in with `languages: [universalWeb]`; a native build uses `universalNativeLanguage()`. `onChangeText` and `onSubmit` are provisional names. |
 | Prototype | The TypeScript mapper checks built-in props and offers attribute completion in configured projects. |
 | Open | Further components (lists that virtualize, a picker), `onLoad` for `Image`, focus and keyboard shortcuts in a real window, accessibility on native hosts, and completion for partial built-in tag names. |
 

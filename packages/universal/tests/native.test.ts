@@ -11,7 +11,7 @@ import { Text } from './ui';
 export function App() {
   return (
     <View>
-      <Pressable onPress={() => {}}><Text>"Imported"</Text></Pressable>
+      <View onClick={() => {}}><Text>"Imported"</Text></View>
       <TextInput value="a" onChangeText={(text) => {}} />
       <ScrollView></ScrollView>
     </View>
@@ -21,7 +21,7 @@ export function App() {
 
   expect(output.code).toContain('<view>');
   expect(output.code).toContain('</view>');
-  expect(output.code).toContain('<pressable onPress=');
+  expect(output.code).toContain('<view onClick=');
   expect(output.code).toContain('<textinput value="a" onChangeText=');
   expect(output.code).toContain('<scrollview></scrollview>');
   // The imported Text is the author's component.
@@ -42,7 +42,7 @@ export function App() {
   let done = false;
   return (
     <View class={done ? "row done" : "row"}>
-      <Pressable onPress={() => { done = !done; }}><Text>"Toggle"</Text></Pressable>
+      <View onClick={() => { done = !done; }}><Text>"Toggle"</Text></View>
     </View>
   );
 }`;
@@ -55,9 +55,9 @@ export function App() {
   const scope = /data-aw-s-[\w-]+/.exec(code)![0];
 
   // Every element carries the module's scope; the class is a property the renderer receives.
-  expect(code).toContain(`["view", ["${scope}", ""], ["pressable", ["${scope}", ""], ["text", ["${scope}", ""], "Toggle"]]]`);
+  expect(code).toContain(`["view", ["${scope}", ""], ["view", ["${scope}", ""], ["text", ["${scope}", ""], "Toggle"]]]`);
   expect(code).toContain('.className = ');
-  expect(code).toContain('_MD.setFixedListener(_pressable, "press", ');
+  expect(code).toMatch(/_MD\.setFixedListener\(_view\d*, "click", /);
   // The scoped CSS selects the scope attribute; a native renderer translates it for its host.
   expect(result.css!['./App.auwla.css']).toContain(`.row:where([${scope}])`);
 });

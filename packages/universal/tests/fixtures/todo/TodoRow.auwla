@@ -77,15 +77,15 @@ export function TodoRow({
 }) {
   return (
     <View class={todo.done ? "row done" : "row"}>
-      <Pressable class="check" onPress={() => onToggle(todo.id)}>
+      <View class="check" onClick={() => onToggle(todo.id)}>
         <Text class="check-mark">todo.done ? "✓" : ""</Text>
-      </Pressable>
+      </View>
 
       <Text class="title">todo.title</Text>
 
-      <Pressable class="remove" onPress={() => onRemove(todo.id)}>
+      <View class="remove" onClick={() => onRemove(todo.id)}>
         <Text class="remove-label">"Delete"</Text>
-      </Pressable>
+      </View>
     </View>
   );
 }

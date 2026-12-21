@@ -1,6 +1,140 @@
 import { storage } from '@auwla/universal/storage';
 import { TodoRow } from './TodoRow.auwla';
 
+
+
+type Todo = { id: number; title: string; done: boolean };
+type Filter = 'all' | 'active' | 'done';
+
+const FILTERS: { readonly value: Filter; readonly label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'done', label: 'Done' },
+];
+
+/** The storage key the tasks are saved under. */
+const SAVED_TODOS = 'todos';
+
+/** The tasks shown on the very first start, before any are saved. */
+const FIRST_TODOS: Todo[] = [
+  { id: 1, title: 'Render Auwla on the desktop', done: true },
+  { id: 2, title: 'Style the todo app', done: false },
+  { id: 3, title: 'Try it on Android', done: false },
+];
+
+/** One past the largest id in `todos`, so a new task's id never repeats a saved one. */
+function nextIdAfter(todos: readonly Todo[]): number {
+  let largest = 0;
+  for (const todo of todos) {
+    largest = Math.max(largest, todo.id);
+  }
+
+  return largest + 1;
+}
+
+export function App() {
+  // The tasks saved last time, or the first-start ones. The $effect below saves every change:
+  // in a browser's localStorage on the web, in a file the host keeps on the desktop.
+  let todos: Todo[] = storage.get(SAVED_TODOS, FIRST_TODOS);
+  let nextId = nextIdAfter(todos);
+  let draft = '';
+  let filter: Filter = 'all';
+
+  const left = todos.filter((todo) => !todo.done).length;
+  const finished = todos.length - left;
+
+  // The chosen filter's tasks: open ones first, then finished ones, each in the order added.
+  const visible = todos
+    .filter((todo) => filter === 'all' || (filter === 'done') === todo.done)
+    .sort((first, second) => Number(first.done) - Number(second.done) || first.id - second.id);
+
+  function add() {
+    const title = draft.trim();
+    if (title === '') {
+      return;
+    }
+
+    todos = [...todos, { id: nextId, title, done: false }];
+    nextId++;
+    draft = '';
+  }
+
+  function toggle(id: number) {
+    todos = todos.map((todo) => (todo.id === id ? { ...todo, done: !todo.done } : todo));
+  }
+
+  function remove(id: number) {
+    todos = todos.filter((todo) => todo.id !== id);
+  }
+
+  function clearFinished() {
+    todos = todos.filter((todo) => !todo.done);
+  }
+
+  // Save the tasks whenever they change. The effect reads `todos`, so each new list runs it again.
+  $effect(() => {
+    storage.set(SAVED_TODOS, todos);
+  });
+
+  return (
+    <View class="app">
+      <head>
+        <title>"{left} left · Todos"</title>
+      </head>
+
+      <View class="header">
+        <Text class="heading">"Todos"</Text>
+        <Text class="count">"{left} left"</Text>
+      </View>
+
+      <View class="composer">
+        <TextInput
+          class="input"
+          value={draft}
+          placeholder="What needs doing?"
+          onChangeText={(text) => {
+            draft = text;
+          }}
+          onSubmit={add}
+        />
+        <View class="add" onClick={add} disabled={draft.trim() === ''}>
+          <Text class="add-label">"Add"</Text>
+        </View>
+      </View>
+
+      <View class="filters">
+        for (const option of FILTERS) {
+          <View
+            key={option.value}
+            class={filter === option.value ? "filter selected" : "filter"}
+            onClick={() => {
+              filter = option.value;
+            }}
+          >
+            <Text class="filter-label">option.label</Text>
+          </View>
+        }
+      </View>
+
+      <ScrollView class="list">
+        for (const todo of visible) {
+          <TodoRow key={todo.id} todo={todo} onToggle={toggle} onRemove={remove} />
+        }
+        if (visible.length === 0) {
+          <Text class="empty">"Nothing here."</Text>
+        }
+      </ScrollView>
+
+      <View class="footer">
+        <View class="clear" onClick={clearFinished} disabled={finished === 0}>
+          <Text class="clear-label">"Clear finished ({finished})"</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+
 <style global>
   /*
     The page behind the app: <body> on the web, the page element on a native host. Its font
@@ -136,134 +270,3 @@ import { TodoRow } from './TodoRow.auwla';
     color: #3d4a43;
   }
 </style>
-
-type Todo = { id: number; title: string; done: boolean };
-type Filter = 'all' | 'active' | 'done';
-
-const FILTERS: { readonly value: Filter; readonly label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'active', label: 'Active' },
-  { value: 'done', label: 'Done' },
-];
-
-/** The storage key the tasks are saved under. */
-const SAVED_TODOS = 'todos';
-
-/** The tasks shown on the very first start, before any are saved. */
-const FIRST_TODOS: Todo[] = [
-  { id: 1, title: 'Render Auwla on the desktop', done: true },
-  { id: 2, title: 'Style the todo app', done: false },
-  { id: 3, title: 'Try it on Android', done: false },
-];
-
-/** One past the largest id in `todos`, so a new task's id never repeats a saved one. */
-function nextIdAfter(todos: readonly Todo[]): number {
-  let largest = 0;
-  for (const todo of todos) {
-    largest = Math.max(largest, todo.id);
-  }
-
-  return largest + 1;
-}
-
-export function App() {
-  // The tasks saved last time, or the first-start ones. The $effect below saves every change:
-  // in a browser's localStorage on the web, in a file the host keeps on the desktop.
-  let todos: Todo[] = storage.get(SAVED_TODOS, FIRST_TODOS);
-  let nextId = nextIdAfter(todos);
-  let draft = '';
-  let filter: Filter = 'all';
-
-  const left = todos.filter((todo) => !todo.done).length;
-  const finished = todos.length - left;
-
-  // The chosen filter's tasks: open ones first, then finished ones, each in the order added.
-  const visible = todos
-    .filter((todo) => filter === 'all' || (filter === 'done') === todo.done)
-    .sort((first, second) => Number(first.done) - Number(second.done) || first.id - second.id);
-
-  function add() {
-    const title = draft.trim();
-    if (title === '') {
-      return;
-    }
-
-    todos = [...todos, { id: nextId, title, done: false }];
-    nextId++;
-    draft = '';
-  }
-
-  function toggle(id: number) {
-    todos = todos.map((todo) => (todo.id === id ? { ...todo, done: !todo.done } : todo));
-  }
-
-  function remove(id: number) {
-    todos = todos.filter((todo) => todo.id !== id);
-  }
-
-  function clearFinished() {
-    todos = todos.filter((todo) => !todo.done);
-  }
-
-  // Save the tasks whenever they change. The effect reads `todos`, so each new list runs it again.
-  $effect(() => {
-    storage.set(SAVED_TODOS, todos);
-  });
-
-  return (
-    <View class="app">
-      <head>
-        <title>"{left} left · Todos"</title>
-      </head>
-
-      <View class="header">
-        <Text class="heading">"Todos"</Text>
-        <Text class="count">"{left} left"</Text>
-      </View>
-
-      <View class="composer">
-        <TextInput
-          class="input"
-          value={draft}
-          placeholder="What needs doing?"
-          onChangeText={(text) => {
-            draft = text;
-          }}
-          onSubmit={add}
-        />
-        <Pressable class="add" onPress={add} disabled={draft.trim() === ''}>
-          <Text class="add-label">"Add"</Text>
-        </Pressable>
-      </View>
-
-      <View class="filters">
-        for (const option of FILTERS) {
-          <Pressable
-            key={option.value}
-            class={filter === option.value ? "filter selected" : "filter"}
-            onPress={() => {
-              filter = option.value;
-            }}
-          >
-            <Text class="filter-label">option.label</Text>
-          </Pressable>
-        }
-      </View>
-
-      <ScrollView class="list">
-        for (const todo of visible) {
-          <TodoRow key={todo.id} todo={todo} onToggle={toggle} onRemove={remove} />
-        }
-        if (visible.length === 0) {
-          <Text class="empty">"Nothing here."</Text>
-        }
-      </ScrollView>
-
-      <View class="footer">
-        <Pressable class="clear" onPress={clearFinished} disabled={finished === 0}>
-          <Text class="clear-label">"Clear finished ({finished})"</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}

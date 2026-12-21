@@ -27,6 +27,20 @@ it('gives :disabled and the document elements their native counterparts', () => 
   );
 });
 
+it('gives a disabled View\'s [aria-disabled="true"] the native disabled class', () => {
+  const css = `
+    .add:where([data-aw-s-ab-cd])[aria-disabled="true"] { opacity: 0.5; }
+    .other[aria-disabled=true] { opacity: 0.4; }
+    .kept[aria-disabled="false"] { opacity: 1; }
+  `;
+
+  expect(toLynxCss(css)).toBe(
+    '.add.aw-s-ab-cd.aw-disabled{opacity:0.5}'
+      + '.other.aw-disabled{opacity:0.4}'
+      + '.kept[aria-disabled="false"]{opacity:1}',
+  );
+});
+
 it('leaves other selectors as written', () => {
   const css = '.a:where(.b) { color: red; } .c:not(.d) > .e { margin: 0; }';
   expect(toLynxCss(css)).toBe('.a:where(.b){color:red}.c:not(.d)>.e{margin:0}');

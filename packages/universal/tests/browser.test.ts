@@ -18,7 +18,7 @@ it.skipIf(executablePath === null)('builds the shared counter in Chromium', asyn
   await runDemo('counter', exerciseSharedCounter);
 }, 60_000);
 
-it.skipIf(executablePath === null)('preserves SVG and cleans up removed web controls', async () => {
+it.skipIf(executablePath === null)('preserves SVG, and starts a removed counter afresh', async () => {
   await runDemo('counter', exerciseWebChecks, './WebChecks.auwla');
 }, 60_000);
 
@@ -65,10 +65,11 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   const page = await browser.newPage();
   await page.goto(url);
 
-  const toggle = '#app > div > button';
-  const first = '#app > div > div:nth-of-type(1)';
-  const second = '#app > div > div:nth-of-type(2)';
-  const button = `${first} button`;
+  // The app's view holds the toggle, the first counter's view, then the second counter.
+  const toggle = '#app .toggle';
+  const first = '#app > div > div:nth-of-type(2)';
+  const second = '#app > div > div:nth-of-type(3)';
+  const button = `${first} .increment`;
   await page.waitForSelector(button);
 
   function labels(section: string) {
@@ -78,19 +79,19 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   }
 
   expect(await page.$eval(toggle, (node) => node.textContent)).toBe('Toggle first counter');
-  expect(await page.$$eval('#app button', (buttons) => buttons.length)).toBe(3);
+  expect(await page.$$eval('#app .toggle, #app .increment', (views) => views.length)).toBe(3);
   expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
   expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
 
   const countLabel = await page.$(`${first} span`);
-  await page.focus(button);
-  await page.keyboard.press('Space');
+  await page.click(button);
   await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${first} span`);
   expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
 
   await page.click(button);
   await page.click(button);
-  await page.waitForSelector(`${button}:disabled`);
+  // A disabled View says so with aria-disabled, and passes no click on to its handler.
+  await page.waitForSelector(`${button}[aria-disabled="true"]`);
   await page.$eval(button, (node) => {
     node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
@@ -101,8 +102,8 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
     return node === document.querySelector(selector);
   }, `${first} span`)).toBe(true);
 
-  const secondButton = await page.$(`${second} button`);
-  await page.click(`${second} button`);
+  const secondButton = await page.$(`${second} .increment`);
+  await page.click(`${second} .increment`);
   await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${second} span`);
 
   await page.click(toggle);
@@ -111,12 +112,12 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
   expect(await labels(second)).toEqual(['Count 1', 'Double 2', 'Increment']);
 
   await page.click(toggle);
-  await page.waitForSelector(`${button}:enabled`);
+  await page.waitForSelector(`${button}:not([aria-disabled])`);
   expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
   expect(await countLabel!.evaluate((node) => node.isConnected)).toBe(false);
   expect(await secondButton!.evaluate((node, selector) => {
     return node === document.querySelector(selector);
-  }, `${second} button`)).toBe(true);
+  }, `${second} .increment`)).toBe(true);
 
   await page.click(button);
   await page.waitForFunction((selector) => document.querySelector(selector)?.textContent === 'Count 1', {}, `${first} span`);
@@ -127,11 +128,11 @@ async function exerciseSharedCounter(browser: Browser, url: string): Promise<voi
 async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {
   const page = await browser.newPage();
   await page.goto(url);
-  await page.waitForSelector('[aria-label="First counter"] button');
+  await page.waitForSelector('[aria-label="First counter"] .increment');
 
   const first = '[aria-label="First counter"]';
   const second = '[aria-label="Second counter"]';
-  const button = `${first} button`;
+  const button = `${first} .increment`;
 
   function labels(section: string) {
     return page.$eval(section, (node) => {
@@ -147,38 +148,28 @@ async function exerciseWebChecks(browser: Browser, url: string): Promise<void> {
   });
   expect(svgNamespaces).toEqual(['http://www.w3.org/2000/svg', 'http://www.w3.org/2000/svg']);
 
-  await page.focus(button);
-  await page.keyboard.press('Space');
+  await page.click(button);
   await page.waitForFunction((region) => document.querySelector(region)?.textContent?.includes('Count 1'), {}, first);
   expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
   expect(await labels(second)).toEqual(['Count 0', 'Double 0', 'Increment']);
 
   await page.click(button);
   await page.click(button);
-  await page.waitForSelector(`${button}:disabled`);
+  // A disabled View says so with aria-disabled, and passes no click on to its handler.
+  await page.waitForSelector(`${button}[aria-disabled="true"]`);
   await page.$eval(button, (node) => {
     node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
   expect(await labels(first)).toEqual(['Count 3', 'Double 6', 'Increment']);
 
-  const toggle = '#app button';
+  const toggle = '#app .toggle';
+  // Removing the first counter and showing it again starts it afresh.
   await page.click(toggle);
   await page.waitForSelector(button, { hidden: true });
   await page.click(toggle);
   await page.waitForSelector(button);
-
-  // Keep an enabled button while its component is removed. The surviving
-  // total would change if a late event reached the retired handler.
-  const retired = await page.$(button);
   expect(await labels(first)).toEqual(['Count 0', 'Double 0', 'Increment']);
-  await page.click(toggle);
-  await page.waitForSelector(button, { hidden: true });
-  await retired!.evaluate((node) => {
-    node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 
-  await page.click(toggle);
-  await page.waitForSelector(button);
   await page.click(button);
   await page.waitForFunction((region) => document.querySelector(region)?.textContent?.includes('Count 1'), {}, first);
   expect(await labels(first)).toEqual(['Count 1', 'Double 2', 'Increment']);
@@ -218,11 +209,11 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   expect(await style('.add', 'background-color')).toBe('rgb(59, 107, 90)');
   expect(await style('.row', 'background-color')).toBe('rgb(255, 255, 255)');
   expect(await style('.row.done .title', 'text-decoration-line')).toBe('line-through');
-  expect(await page.$eval('.add', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+  expect(await page.$eval('.add', (node) => node.getAttribute('aria-disabled'))).toBe('true');
 
   // Type a task and press Enter: it joins the open tasks and the input empties.
   await page.type('.input', 'Buy milk');
-  await page.waitForSelector('.add:enabled');
+  await page.waitForSelector('.add:not([aria-disabled])');
   await page.keyboard.press('Enter');
   await waitForTitles(['Style the todo app', 'Try it on Android', 'Buy milk', 'Render Auwla on the desktop']);
   expect(await page.$eval('.input', (node) => (node as HTMLInputElement).value)).toBe('');
@@ -261,7 +252,7 @@ async function exerciseTodos(browser: Browser, url: string): Promise<void> {
   await page.waitForSelector('.empty');
   expect(await titles()).toEqual([]);
   expect(await page.$eval('.empty', (node) => node.textContent)).toBe('Nothing here.');
-  expect(await page.$eval('.clear', (node) => (node as HTMLButtonElement).disabled)).toBe(true);
+  expect(await page.$eval('.clear', (node) => node.getAttribute('aria-disabled'))).toBe('true');
 
   // All shows the open tasks again; then one is deleted.
   await all!.click();

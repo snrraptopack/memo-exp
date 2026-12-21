@@ -39,9 +39,12 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead)
   const host = NativeNode.page(page);
   const root = runWithApplicationRuntime(runtime, () => {
     // Settle compiled writes at once, so a handler's changes are in the tree before the page
-    // flushes it to the native layout (`native-tree.ts`, event listeners).
+    // flushes it to the native layout (`native-tree.ts`, event listeners). A write outside a
+    // handler, such as a response arriving or a timer firing, has no flush after it: one is
+    // scheduled for when the current work is done.
     setScheduler((run) => {
       run();
+      scheduleFlush();
     });
     setHeadTarget(windowHead(window));
 
@@ -63,4 +66,23 @@ export function mountApp(page: ElementRef, App: CompiledApp, window: WindowHead)
       root.remove();
     },
   };
+}
+
+/** Whether a flush is already scheduled, so a burst of writes flushes once. */
+let flushScheduled = false;
+
+/**
+ * Flush the element tree once the current work is done: after the promise callbacks already
+ * queued, so a response's whole effect on the app is shown together.
+ */
+function scheduleFlush(): void {
+  if (flushScheduled) {
+    return;
+  }
+
+  flushScheduled = true;
+  queueMicrotask(() => {
+    flushScheduled = false;
+    flushElementTree();
+  });
 }

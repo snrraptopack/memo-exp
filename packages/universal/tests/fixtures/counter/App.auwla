@@ -42,9 +42,9 @@ export function App() {
 
   return (
     <View class="app">
-      <Pressable class="toggle" onPress={toggleFirst}>
+      <View class="toggle" onClick={toggleFirst}>
         <Text class="toggle-label">"Toggle first counter"</Text>
-      </Pressable>
+      </View>
       <View>
         if (firstVisible) {
           <Counter />

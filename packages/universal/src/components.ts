@@ -2,18 +2,21 @@
  * Auwla's built-in universal components. Every renderer implements all of them, so an app that
  * uses them builds for the web and for a native host without changes (`wiki7/elements.md`).
  *
- * | Name         | What the author gets                                  |
- * | ------------ | ----------------------------------------------------- |
- * | `View`       | A container.                                          |
- * | `Text`       | A label holding one string or number.                 |
- * | `Pressable`  | Something to press: `onPress`, `disabled`.            |
- * | `TextInput`  | One line of text: `value`, `onChangeText`, `onSubmit`. |
- * | `ScrollView` | A container whose content scrolls.                    |
- * | `Image`      | A picture: `src`, `alt`, `fit`.                       |
+ * | Name         | What the author gets                                    |
+ * | ------------ | ------------------------------------------------------- |
+ * | `View`       | A container.                                            |
+ * | `Text`       | A label holding one string or number.                   |
+ * | `TextInput`  | One line of text: `value`, `onChangeText`, `onSubmit`.  |
+ * | `ScrollView` | A container whose content scrolls: `onScroll`.          |
+ * | `Image`      | A picture: `src`, `alt`, `fit`, `onLoad`, `onError`.    |
  *
  * Each also takes `class`, which a component's `<style>` selects as it selects any element's.
+ * `View`, `Text`, `ScrollView` and `Image` take the web's pointer events: `onClick`,
+ * `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Something to press is
+ * a `View` (or a `Text`) with `onClick`; `disabled` stops its events and marks it
+ * `aria-disabled`, which a style selects as `[aria-disabled="true"]`.
  */
-export const BUILT_IN_NAMES = ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'Image'] as const;
+export const BUILT_IN_NAMES = ['View', 'Text', 'TextInput', 'ScrollView', 'Image'] as const;
 
 export type BuiltInName = typeof BUILT_IN_NAMES[number];
 

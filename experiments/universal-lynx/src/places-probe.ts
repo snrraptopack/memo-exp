@@ -75,7 +75,7 @@ export function exercisePlaces(root: NativeNode) {
   };
 
   // Mark Kyoto visited: its card gets the visited style, the badge and the pale button.
-  oneWithClass(app.card('Kyoto'), 'visit').dispatchNative('press');
+  oneWithClass(app.card('Kyoto'), 'visit').dispatchNative('click');
   const kyoto = app.card('Kyoto');
   const visited = {
     classes: nativeClasses(kyoto).filter((name) => !name.startsWith('aw-s-')),
@@ -87,9 +87,9 @@ export function exercisePlaces(root: NativeNode) {
 
   // Show the visited places, then remove Santorini from there.
   const [, , visitedFilter] = app.segments;
-  visitedFilter!.dispatchNative('press');
+  visitedFilter!.dispatchNative('click');
   const visitedOnly = { names: app.names(), selected: app.selected() };
-  oneWithClass(app.card('Santorini'), 'remove').dispatchNative('press');
+  oneWithClass(app.card('Santorini'), 'remove').dispatchNative('click');
   const removed = {
     names: app.names(),
     summary: app.summary(),
@@ -98,7 +98,7 @@ export function exercisePlaces(root: NativeNode) {
   };
 
   // Back to every place.
-  app.segments[0]!.dispatchNative('press');
+  app.segments[0]!.dispatchNative('click');
   const allAgain = { names: app.names(), selected: app.selected() };
 
   return { initial, added, visited, visitedOnly, removed, allAgain };

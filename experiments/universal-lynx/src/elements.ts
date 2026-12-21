@@ -11,15 +11,38 @@
  */
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 
-/** One of Auwla's events (the compiler's name, `press`) and the Lynx event behind it. */
+/** One of Auwla's events (the compiler's name, `click`) and the Lynx event behind it. */
 export interface NativeEventSource {
-  /** The Lynx event: `tap`, `input`, `confirm`. */
+  /** The Lynx event: `tap`, `touchstart`, `input`, `confirm`. */
   readonly native: string;
-  /** What the author's handler receives, read from the Lynx event. Nothing when absent. */
+  /**
+   * Whether the event goes on to the element's ancestors after its own handlers, as the web's
+   * pointer events do. A handler can stop it with `stopPropagation()`.
+   */
+  readonly bubbles?: boolean;
+  /**
+   * What the author's handler receives in place of an event, read from the Lynx event: the text
+   * a `TextInput` reports. Without it, the handler receives a web-shaped event
+   * (`native-events.ts`).
+   */
   argument?(element: ElementRef, event: ElementEvent): unknown;
   /** What the element does once the handlers have run and the page has been flushed. */
   after?(element: ElementRef): void;
 }
+
+/**
+ * The web's pointer events, by the Lynx events behind them. Lynx reports a finger (and on the
+ * desktop, the mouse) as touches, and a press as a `tap`, which is the web's `click`.
+ *
+ * https://lynxjs.org/api/elements/built-in/view (Events)
+ */
+const POINTER_EVENTS: Readonly<Record<string, NativeEventSource>> = {
+  click: { native: 'tap', bubbles: true },
+  pointerdown: { native: 'touchstart', bubbles: true },
+  pointermove: { native: 'touchmove', bubbles: true },
+  pointerup: { native: 'touchend', bubbles: true },
+  pointercancel: { native: 'touchcancel', bubbles: true },
+};
 
 /** An input event's `detail.value`: the text the input shows after the edit. */
 function typedValue(event: ElementEvent): string {
@@ -38,12 +61,12 @@ export interface NativeKind {
   applyValue?(element: ElementRef, value: string): void;
 }
 
-/** `<View>`: a container. */
+/** `<View>`: a container, and with `onClick`, something to press. */
 const view: NativeKind = {
   create(pageId) {
     return __CreateView(pageId);
   },
-  events: {},
+  events: POINTER_EVENTS,
 };
 
 /** `<Text>`: a label. Its text is a raw text child (`native-tree.ts`), which updates in place. */
@@ -51,17 +74,7 @@ const text: NativeKind = {
   create(pageId) {
     return __CreateText(pageId);
   },
-  events: {},
-};
-
-/** `<Pressable onPress>`: a view that reports a tap as `press`. */
-const pressable: NativeKind = {
-  create(pageId) {
-    return __CreateView(pageId);
-  },
-  events: {
-    press: { native: 'tap' },
-  },
+  events: POINTER_EVENTS,
 };
 
 /**
@@ -119,14 +132,23 @@ const textInput: NativeKind = {
   },
 };
 
-/** `<ScrollView>`: Lynx's vertical `<scroll-view>`. Give it a height in its class. */
+/**
+ * `<ScrollView>`: Lynx's vertical `<scroll-view>`. Give it a height in its class.
+ *
+ * Each move arrives as Lynx's `scroll`, whose `detail` holds the position. The native tree keeps
+ * it on the node before the handlers run (`NativeNode.scrollTop`), so `onScroll` reads it from
+ * `event.currentTarget.scrollTop`, as on the web. Like the web's, the event does not bubble.
+ */
 const scrollView: NativeKind = {
   create(pageId) {
     const element = __CreateScrollView(pageId);
     __SetAttribute(element, 'scroll-orientation', 'vertical');
     return element;
   },
-  events: {},
+  events: {
+    ...POINTER_EVENTS,
+    scroll: { native: 'scroll' },
+  },
 };
 
 /** How `<Image fit>` fills its box, as Lynx's image `mode`. */
@@ -144,8 +166,9 @@ const FIT_MODES: Readonly<Record<string, string>> = {
  * reader says (an empty `alt` marks a decoration, which a screen reader skips). Give it a size in
  * its class: an image has none of its own until the picture loads.
  *
- * Lynx reports a decoded picture as `load` (its width and height) and a failed one as `error`.
- * The smoke checks listen for them; the author's API has no handler for them yet.
+ * Lynx reports a decoded picture as `load` and a failed one as `error`, which reach `onLoad` and
+ * `onError`. Neither bubbles, as on the web. Lynx's own event, with the picture's width and
+ * height in its `detail`, is the handler's `event.nativeEvent`.
  *
  * https://lynxjs.org/api/elements/built-in/image
  */
@@ -154,18 +177,9 @@ const image: NativeKind = {
     return __CreateImage(pageId);
   },
   events: {
-    load: {
-      native: 'load',
-      argument(_element, event) {
-        return event.detail;
-      },
-    },
-    error: {
-      native: 'error',
-      argument(_element, event) {
-        return event.detail;
-      },
-    },
+    ...POINTER_EVENTS,
+    load: { native: 'load' },
+    error: { native: 'error' },
   },
   applyAttribute(element, name, value) {
     if (name === 'src') {
@@ -183,7 +197,6 @@ const image: NativeKind = {
 const KINDS: Readonly<Record<string, NativeKind>> = {
   view,
   text,
-  pressable,
   textinput: textInput,
   scrollview: scrollView,
   image,
@@ -202,7 +215,7 @@ export function nativeKind(tag: string): NativeKind {
   if (kind === undefined) {
     throw new Error(
       `auwla: <${tag}> has no native element. Shared markup uses the built-in components `
-        + '(View, Text, Pressable, TextInput, ScrollView); keep web-only elements out of it.',
+        + '(View, Text, TextInput, ScrollView, Image); keep web-only elements out of it.',
     );
   }
 

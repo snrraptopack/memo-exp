@@ -2,13 +2,13 @@
 
 [Universal components](README.md) use PascalCase. The built-in names are
 listed in [components.ts](../packages/universal/src/components.ts): `View`,
-`Text`, `Pressable`, `TextInput` and `ScrollView`. Authors can still define
+`Text`, `TextInput`, `ScrollView` and `Image`. Authors can still define
 their own components.
 
 ## A counter
 
-This draft uses `Pressable` and `onPress` to explore activation. Both names
-are provisional. The quoted children use [existing JSX+ syntax](../wiki2/syntax.md).
+Something to press is a `View` (or a `Text`) with `onClick`, as a `<div>` with
+`onClick` is on the web. The quoted children use [existing JSX+ syntax](../wiki2/syntax.md).
 
 ```tsx
 export function Counter() {
@@ -23,18 +23,17 @@ export function Counter() {
     <View>
       <Text>"Count {count}"</Text>
       <Text>"Double {double}"</Text>
-      <Pressable onPress={increment} disabled={count >= 3}>
+      <View class="increment" onClick={increment} disabled={count >= 3}>
         <Text>"Increment"</Text>
-      </Pressable>
+      </View>
     </View>
   )
 }
 ```
 
-One activation changes both labels. The third activation leaves the labels
-at 3 and 6 and disables the control. A fourth activation has no effect.
-This should hold for a tap, a mouse click or keyboard activation on a host
-that supports it.
+One click changes both labels. The third leaves the labels at 3 and 6 and
+disables the control. A fourth has no effect. A tap on a native host is the
+same click.
 
 ## Proposed types
 
@@ -42,20 +41,25 @@ These types describe the props an editor would suggest. The names are local
 to this sketch. App authors would write only the markup above.
 
 ```ts
+// The events View, Text, ScrollView and Image take, with what the handler receives on the web.
+interface PointerEvents {
+  onClick?: (event: MouseEvent) => void
+  onPointerDown?: (event: PointerEvent) => void
+  onPointerMove?: (event: PointerEvent) => void
+  onPointerUp?: (event: PointerEvent) => void
+  onPointerCancel?: (event: PointerEvent) => void
+  // Stops the events, and marks the element aria-disabled.
+  disabled?: boolean
+}
+
 interface UniversalComponentProps<Child> {
-  View: {
+  View: PointerEvents & {
     children?: Child
     style?: string
     class?: string
   }
-  Text: {
+  Text: PointerEvents & {
     children?: string | number
-    class?: string
-  }
-  Pressable: {
-    children: Child
-    onPress: () => void
-    disabled?: boolean
     class?: string
   }
   TextInput: {
@@ -65,14 +69,17 @@ interface UniversalComponentProps<Child> {
     onSubmit?: () => void
     class?: string
   }
-  ScrollView: {
+  ScrollView: PointerEvents & {
     children?: Child
+    onScroll?: (event: Event) => void
     class?: string
   }
-  Image: {
+  Image: PointerEvents & {
     src: string
     alt: string
     fit?: 'fill' | 'contain' | 'cover'
+    onLoad?: (event: Event) => void
+    onError?: (event: Event) => void
     class?: string
   }
 }
@@ -108,6 +115,45 @@ box its class sizes: `fill` stretches it (the default on both hosts), `contain`
 shows all of it and `cover` fills the box, cropping the rest. Give it a size in
 its class; a native image has none until its picture loads.
 
+## Events
+
+`View`, `Text`, `ScrollView` and `Image` take the web's pointer events:
+`onClick`, `onPointerDown`, `onPointerMove`, `onPointerUp` and
+`onPointerCancel`. A `ScrollView` also takes `onScroll`, and an `Image`
+`onLoad` and `onError`. A handler is written as for a `<div>`, and receives an
+event shaped like the web's on every host:
+
+```tsx
+<View class="card" onClick={open}>
+  <Text>place.name</Text>
+  <View class="remove" onClick={(event) => {
+    // The card's onClick does not run for this press.
+    event.stopPropagation();
+    remove(place.id);
+  }}>
+    <Text>"✕"</Text>
+  </View>
+</View>
+```
+
+- On the web, each built-in hands the handler to its element: the browser's
+  own `MouseEvent` or `PointerEvent` arrives.
+- On a native host, the renderer turns the host's event into the same shape
+  ([Lynx](lynx.md#events)): `type`, `target`, `currentTarget`, the pointer's
+  `clientX`/`clientY`/`pageX`/`pageY`, `pointerId`, `pointerType`,
+  `timeStamp`, `preventDefault()` and `stopPropagation()`. The host's own event
+  is `event.nativeEvent`.
+- Pointer events bubble, as on the web: a press on a `Text` inside a `View`
+  reaches the text's handler, then the view's, until one calls
+  `stopPropagation()`. `scroll`, `load` and `error` stay at their element.
+- `disabled` stops a built-in's events, and those of the elements around it
+  for a press that began on it. On the web the element is marked
+  `aria-disabled="true"`, which a screen reader announces and a style selects.
+
+A `<div>` with `onClick` is not a `<button>` on the web: it takes no keyboard
+focus and has no button role. Give a press that needs them its own
+component, or a real `<button>` in web-only markup.
+
 ## Window menus
 
 A `<head>` can hold the window's menus. Like the title, they belong to the
@@ -137,18 +183,19 @@ component that declares them, follow what they read, and go when it goes.
   them as the elements the build compiles. Only the type checker sees them as
   components, with each prop typed.
 
+The compiler stops a window menu it can't show:
+
+| Code | When | Fix |
+| --- | --- | --- |
+| AW-H004 | A `Menu` or `MenuItem` has no `label`. | Add the label: the menu's name in the menu bar, or the item's words. |
+| AW-H005 | A `Menu` holds something other than `MenuItem`s and `Menu`s, or a `MenuItem` has content. | Use `<MenuItem label="…" />` for an item and a nested `<Menu label="…">` for a submenu. |
+
 `Child` is supplied by the target. The [current browser types](../packages/compiler/src/jsx-types.ts)
 include DOM nodes in `JSX.Child`. A native project should be able to check
 this interface without loading the DOM types.
 
 Start with a single string or number in a label. Rich text, multiple text
-children and formatting remain open. In this example the label supplies
-the accessible name. Each renderer preserves the button role, disabled state,
-focus behavior and one activation per action.
-
-The callback needs no platform event object. Passing a DOM mouse event or
-a Lynx touch event into shared code would bind the author to that host.
-Decide what extra information to expose when a concrete gesture needs it.
+children and formatting remain open.
 
 ## Styling
 
@@ -163,7 +210,7 @@ export function Row({ done }: { done: boolean }) {
   <style>
     .row { padding: 10px; }
     .row.done .title { text-decoration: line-through; }
-    .remove:disabled { opacity: 0.5; }
+    .remove[aria-disabled="true"] { opacity: 0.5; }
   </style>
 
   return (
@@ -185,7 +232,8 @@ built-in's name is the author's own component and gets no scope attribute.
 Use properties both hosts support, such as flex layout, padding, margin,
 borders, colors, font size, border radius, shadows (`box-shadow`), linear
 gradients (`background-image`) and absolute positioning inside a relative
-view. `:disabled` selects a disabled `Pressable` or `TextInput` on both. A
+view. `[aria-disabled="true"]` selects a disabled `View` or `Text`, and
+`:disabled` a disabled `TextInput`, on both. A
 global `body` rule styles the page behind the app; write `html, body` with
 `height: 100%` for an app as tall as the window.
 

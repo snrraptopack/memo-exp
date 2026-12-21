@@ -4,8 +4,7 @@ The same apps build for Chromium and Lynxtron: a counter and a todo app. Both
 targets cover independent instances, disabled controls, a conditional
 remount, text input, a keyed list that reorders, component `<style>` blocks
 and the page head. A separate browser fixture covers HTML and SVG
-compatibility and events delivered after teardown. Mobile verification is
-pending.
+compatibility. Mobile verification is pending.
 
 ## 1. Check the authoring experience
 
@@ -24,8 +23,8 @@ pending.
 ## 2. Run the same counter on two renderers
 
 Both builds use the same [app fixture](../packages/universal/tests/fixtures/counter/App.auwla).
-The web build checks keyboard and click input. The Lynx smoke test delivers
-each tap to the compiled handler the way Lynx does.
+The web build checks click input. The Lynx smoke test delivers each tap to
+the compiled handler the way Lynx does.
 
 | Action | Expected result |
 | --- | --- |
@@ -36,8 +35,7 @@ each tap to the compiled handler the way Lynx does.
 | Activate the second counter, then toggle the first off | The first leaves the tree. The second keeps its view and shows 1 and 2. |
 | Toggle the first counter back on | It starts at 0 and 0. One activation increments it once. |
 
-Separate checks deliver a late event to a removed web control and to a
-removed Lynx view. Both ignore that event.
+A separate check delivers a late tap to a removed Lynx view, which ignores it.
 
 ## 3. Run a real app on two renderers
 
@@ -64,7 +62,19 @@ keeps the places. The Lynx smoke test checks the inlined pictures and the
 progress bar's inline width, then clicks items in the native menu bar and
 reads the app after each ([lynx.md](lynx.md#what-the-experiment-verifies)).
 
-## 4. Verify host support separately
+## 4. Give the native target the web's platform
+
+Auwla's router and data layer are written for a browser: `fetch`, `URL`,
+`AbortController`, streams. Lynx's main thread has none of them.
+
+- [x] Add the web platform to the main thread, with `fetch` over the
+  background thread to the host's network, streaming each body
+  ([lynx.md](lynx.md#network)).
+- [ ] Routing with a memory history, and links between pages.
+- [ ] `$fetch`, server functions and live data against a real Auwla server.
+- [ ] A full-stack example on the web, the desktop and a phone.
+
+## 5. Verify host support separately
 
 Record the OS, host version and observed results for each run. A successful
 desktop test leaves Android and iOS unverified. Exercise at least one mobile

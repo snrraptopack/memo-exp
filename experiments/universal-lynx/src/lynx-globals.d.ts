@@ -6,3 +6,15 @@ declare const __BACKGROUND__: boolean;
 declare const NativeModules: {
   readonly bridge?: { send(channel: string, value: unknown): void };
 };
+
+/**
+ * The app's server the bundle was built with (`AUWLA_SERVER`), or an empty string. The rsbuild
+ * config defines it (`rsbuild.config.ts`); the host's own setting wins over it (`page.ts`).
+ */
+declare const __AUWLA_SERVER__: string;
+
+/**
+ * Lynx's `lynx` object, which each thread's code is given. The background thread's has Lynx's
+ * own `fetch` (`network/background.ts`); its other members are not used here.
+ */
+declare const lynx: { readonly fetch?: unknown };

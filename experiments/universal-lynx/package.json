@@ -3,17 +3,19 @@
   "private": true,
   "type": "module",
   "sideEffects": [
-    "*.css"
+    "*.css",
+    "./src/web-platform/builtins.ts"
   ],
   "scripts": {
     "build": "bun run build/build-apps.ts && rsbuild build",
     "preview": "rsbuild preview",
     "phone": "npm run build && node phone.js",
     "start": "lynxtron ./desktop.js",
-    "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo && lynxtron ./desktop.js --probe --app places"
+    "smoke": "lynxtron ./desktop.js --probe --app counter && lynxtron ./desktop.js --probe --app todo && lynxtron ./desktop.js --probe --app places && lynxtron ./network-smoke.js"
   },
   "dependencies": {
-    "@lynx-js/lynx-runtime": "0.0.1"
+    "@lynx-js/lynx-runtime": "0.0.1",
+    "core-js": "3.52.0"
   },
   "devDependencies": {
     "@lynx-js/config-rsbuild-plugin": "0.2.3",

@@ -57,8 +57,10 @@ function stubLynx(): void {
   stubGlobal('__SetClasses', (element: FakeElement, classes: string) => {
     element.classes = classes;
   });
-  stubGlobal('__AddEventListener', (element: FakeElement, event: string, listener: (event: unknown) => void) => {
+  stubGlobal('__GetElementUniqueID', (element: FakeElement) => element.id);
+  stubGlobal('__AddEventListener', (element: FakeElement, event: string, listener: (event: unknown) => void, options: unknown) => {
     element.listeners.set(event, listener);
+    element.attributes.set(`listener:${event}`, options);
   });
   stubGlobal('__RemoveEventListener', (element: FakeElement, event: string) => {
     element.listeners.delete(event);
@@ -102,7 +104,7 @@ function fake(node: { element?: unknown }): FakeElement {
 }
 
 it('gives an element its scope classes, its authored class and the disabled class', () => {
-  const button = NativeNode.element('pressable', 0);
+  const button = NativeNode.element('view', 0);
   button.setAttribute('data-aw-s-ab-cd', '');
   button.className = 'add primary';
   expect(fake(button).classes).toBe('aw-s-ab-cd add primary');
@@ -159,18 +161,19 @@ it('takes a removed subtree apart innermost first, and puts it back when inserte
   expect(fake(view).children).toEqual([fake(row)]);
 });
 
-it('runs press listeners only while the view is on the page and enabled', () => {
+it('runs click listeners only while the view is on the page and enabled', () => {
   const { view } = pageWithView();
-  const button = NativeNode.element('pressable', 0);
+  const button = NativeNode.element('view', 0);
   view.appendChild(button);
 
-  const pressed: unknown[] = [];
-  button.addEventListener('press', () => {
-    pressed.push('press');
+  const clicked: unknown[] = [];
+  button.addEventListener('click', (event) => {
+    clicked.push((event as { type: string }).type);
   });
-  // Lynx reports a tap.
+  // Lynx reports a tap, caught at the element so Lynx does not bubble it on.
+  expect(fake(button).attributes.get('listener:tap')).toEqual({ bind_type: 4 });
   fake(button).listeners.get('tap')!({});
-  expect(pressed).toEqual(['press']);
+  expect(clicked).toEqual(['click']);
 
   button.setAttribute('disabled', '');
   fake(button).listeners.get('tap')!({});
@@ -179,7 +182,84 @@ it('runs press listeners only while the view is on the page and enabled', () => 
   // A tap still queued for a view that has left the page does nothing.
   view.removeChild(button);
   fake(button).listeners.get('tap')!({});
-  expect(pressed).toEqual(['press']);
+  expect(clicked).toEqual(['click']);
+});
+
+it('gives handlers a web-shaped event that bubbles up from the element Lynx names', () => {
+  const { view } = pageWithView();
+  const card = NativeNode.element('view', 0);
+  const label = NativeNode.element('text', 0);
+  card.appendChild(label);
+  view.appendChild(card);
+
+  const seen: string[] = [];
+  let event: Record<string, unknown> | undefined;
+  card.addEventListener('pointerdown', function (this: unknown, received) {
+    event = received as Record<string, unknown>;
+    seen.push(`card, target ${(received as { target: unknown }).target === label ? 'label' : 'other'}`);
+  });
+  view.addEventListener('pointerdown', () => {
+    seen.push('view');
+  });
+
+  // The finger lands on the label, which does not listen: Lynx delivers it to the card.
+  fake(card).listeners.get('touchstart')!({
+    target: { uid: fake(label).id },
+    timestamp: 42,
+    touches: [{ identifier: 3, clientX: 10, clientY: 20, pageX: 11, pageY: 21 }],
+  });
+  expect(seen).toEqual(['card, target label', 'view']);
+  expect(event).toMatchObject({
+    type: 'pointerdown',
+    clientX: 10,
+    clientY: 20,
+    pageX: 11,
+    pageY: 21,
+    pointerId: 3,
+    pointerType: 'touch',
+    buttons: 1,
+    timeStamp: 42,
+    currentTarget: null,
+  });
+});
+
+it('stops bubbling at stopPropagation, and at a disabled element', () => {
+  const { view } = pageWithView();
+  const inner = NativeNode.element('view', 0);
+  view.appendChild(inner);
+
+  const seen: string[] = [];
+  inner.addEventListener('click', (event) => {
+    seen.push('inner');
+    (event as { stopPropagation(): void }).stopPropagation();
+  });
+  view.addEventListener('click', () => {
+    seen.push('outer');
+  });
+  fake(inner).listeners.get('tap')!({});
+  expect(seen).toEqual(['inner']);
+
+  // A press on a disabled control reaches nothing above it either.
+  const disabled = NativeNode.element('view', 0);
+  view.appendChild(disabled);
+  disabled.setAttribute('disabled', '');
+  seen.length = 0;
+  fake(view).listeners.get('tap')!({ target: { uid: fake(disabled).id } });
+  expect(seen).toEqual([]);
+});
+
+it('keeps a scroll view\'s position for its handlers to read', () => {
+  const { view } = pageWithView();
+  const list = NativeNode.element('scrollview', 0);
+  view.appendChild(list);
+
+  const positions: number[] = [];
+  list.addEventListener('scroll', (event) => {
+    positions.push((event as { currentTarget: { scrollTop: number } }).currentTarget.scrollTop);
+  });
+  fake(list).listeners.get('scroll')!({ detail: { scrollTop: 120, scrollHeight: 900 } });
+  expect(positions).toEqual([120]);
+  expect([list.scrollTop, list.scrollHeight]).toEqual([120, 900]);
 });
 
 it('passes typed text to changetext and calls setValue only for a different value', () => {

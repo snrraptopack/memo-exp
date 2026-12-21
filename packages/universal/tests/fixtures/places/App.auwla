@@ -191,7 +191,7 @@ import {
     box-shadow: 0px 6px 14px rgba(232, 115, 90, 0.35);
   }
 
-  .add:disabled {
+  .add[aria-disabled="true"] {
     background-image: linear-gradient(135deg, #d9d0c4, #d9d0c4);
     box-shadow: 0px 0px 0px rgba(0, 0, 0, 0);
   }
@@ -308,16 +308,16 @@ export function App() {
 
       <View class="segments">
         for (const option of FILTERS) {
-          <Pressable
+          <View
             key={option.value}
             class={filter === option.value ? "segment selected" : "segment"}
-            onPress={() => {
+            onClick={() => {
               filter = option.value;
             }}
           >
             <Text class="segment-label">option.label</Text>
             <Text class="segment-count">counts[option.value]</Text>
-          </Pressable>
+          </View>
         }
       </View>
 
@@ -349,9 +349,9 @@ export function App() {
           }}
           onSubmit={add}
         />
-        <Pressable class="add" onPress={add} disabled={draft.trim() === ''}>
+        <View class="add" onClick={add} disabled={draft.trim() === ''}>
           <Text class="add-label">"+"</Text>
-        </Pressable>
+        </View>
       </View>
     </View>
   );

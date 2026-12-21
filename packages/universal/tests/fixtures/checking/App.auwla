@@ -6,9 +6,9 @@ export function App() {
   return (
     <View>
       <Text label={browserText.data} />
-      <Pressable onPress={() => {}} disabled={false}>
+      <View onClick={() => {}} disabled={false}>
         <Text label="Save" />
-      </Pressable>
+      </View>
     </View>
   );
 }

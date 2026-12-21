@@ -5,6 +5,7 @@
  *     npm run start -- --app counter       the counter
  *     npm run start -- --app places        the travel list
  *     npm run start -- --data-dir <folder> keep saved values in <folder>
+ *     npm run start -- --server <url>      the app's server, for its requests and data
  *     npm run smoke                        both apps' checks, in windowless windows
  *
  * The page's main thread runs the app. Its background thread forwards four kinds of message here
@@ -25,6 +26,11 @@
  * The host reads the app's file before it loads the page and passes the saved values in the
  * page's startup data, so the page reads them without waiting (`src/host-storage.ts`).
  *
+ * The host also makes the page's network requests: Lynxtron's own `fetch` is not implemented
+ * yet, so the page sends them here, and Node makes them (`host-network.js`). The startup data says
+ * so (`network: 'host'`), and names the app's server when `--server` gives one: relative URLs and
+ * Auwla's data layer resolve against it (`src/web-platform/location.ts`).
+ *
  * https://lynxjs.org/lynxtron/learn/communication-between-node-and-lynx
  */
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,9 +39,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { app, lynxBridge, LynxWindow, Menu } from '@lynx-js/lynxtron';
+import { serveNetwork } from './host-network.js';
 
 const probe = process.argv.includes('--probe');
 const appName = argumentAfter('--app') ?? 'todo';
+/** The app's server (`--server`), or undefined when the app has none. */
+const server = argumentAfter('--server');
 
 /** Each app's window, and what its checks must report. */
 const APPS = {
@@ -484,8 +493,17 @@ function openWindow(values, request) {
     }
   });
 
+  serveNetwork(window);
+
+  // The page's startup data (`src/page.ts`, `StartData`).
+  const data = {
+    storage: values,
+    network: 'host',
+    ...(server === undefined ? {} : { server }),
+  };
+
   const bundle = fileURLToPath(new URL(`./dist/${appName}.bundle`, import.meta.url));
-  if (!window.loadFile(bundle, { data: { storage: values } })) {
+  if (!window.loadFile(bundle, { data })) {
     fail(`Lynx rejected the ${appName} bundle.`);
   }
 

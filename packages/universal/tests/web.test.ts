@@ -13,7 +13,7 @@ it('adds only the used components and maps back to the authored source', () => {
   expect(output.code).toContain('<__AwUniversalView><__AwUniversalText>');
   expect(output.code).toContain('</__AwUniversalText></__AwUniversalView>');
   expect(output.code).toContain('function __AwUniversalText');
-  expect(output.code).not.toContain('function __AwUniversalPressable');
+  expect(output.code).not.toContain('function __AwUniversalImage');
   expect(output.origin.original(open)).toBe(authored.indexOf('View'));
   expect(output.origin.original(close)).toBe(authored.lastIndexOf('View'));
   expect(output.origin.original(output.code.indexOf('Hello'))).toBe(authored.indexOf('Hello'));
@@ -28,16 +28,16 @@ it('retains all bindings in scope and recognizes built-ins only as bare tags', (
       return <View><Text kind="local" /><UI.View /></View>;
     }
     export function App() {
-      const Pressable = UI.Pressable;
-      return <View><Pressable /></View>;
+      const Image = UI.Image;
+      return <View><Image /></View>;
     }
   `;
 
   const { code } = universalWeb.toTsx(authored, path);
   expect(code).toContain('<View><Text kind="local" /><UI.View /></View>');
-  expect(code).toContain('<__AwUniversalView><Pressable /></__AwUniversalView>');
+  expect(code).toContain('<__AwUniversalView><Image /></__AwUniversalView>');
   expect(code).not.toContain('function __AwUniversalText');
-  expect(code).not.toContain('function __AwUniversalPressable');
+  expect(code).not.toContain('function __AwUniversalImage');
 });
 
 it('keeps SVG, browser globals, unknown names and private aliases distinct', () => {
@@ -83,12 +83,32 @@ export function Card({ done }: { done: boolean }) {
   // The tags carry the scope as a prop, and each definition puts it on its element.
   expect(code).toContain(`<__AwUniversalView class={done ? "card done" : "card"} ${scope}="">`);
   expect(code).toContain(`'${scope}': scope0,`);
-  expect(code).toContain(`<div class={className} style={style} ${scope}={scope0}>{children}</div>`);
-  expect(code).toContain(`<span class={className} ${scope}={scope0}>{children}</span>`);
+  expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</div>`);
+  expect(code).toContain(`aria-disabled={disabled ? 'true' : undefined} ${scope}={scope0}>{children}</span>`);
   expect(code).toContain('placeholder={placeholder} onInput={changed} onKeyDown={keyDown}');
   // Only the built-ins the module uses are defined.
-  expect(code).not.toContain('function __AwUniversalPressable');
+  expect(code).not.toContain('function __AwUniversalImage');
   expect(code).not.toContain('function __AwUniversalScrollView');
+});
+
+it('gives View and Text the web\'s pointer events, which disabled stops', () => {
+  const authored = `
+export function App() {
+  let count = 0;
+  return (
+    <View onClick={() => count++} disabled={count >= 3}>
+      <Text onPointerDown={(event) => console.log(event.clientX)}>"Press"</Text>
+    </View>
+  );
+}`;
+  const { code } = universalWeb.toTsx(authored, path);
+
+  // Each event is a typed prop the element receives, unless the built-in is disabled.
+  expect(code).toContain('onClick?: (event: MouseEvent) => void;');
+  expect(code).toContain('onPointerDown?: (event: PointerEvent) => void;');
+  expect(code).toContain('disabled?: boolean;');
+  expect(code).toContain('onClick={disabled ? undefined : onClick}');
+  expect(code).toContain("aria-disabled={disabled ? 'true' : undefined}");
 });
 
 it('defines Image as an <img> that fits its picture, and lowercases a <head>\'s Menu and MenuItem', () => {

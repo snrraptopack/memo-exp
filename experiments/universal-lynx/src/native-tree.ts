@@ -18,6 +18,13 @@
  *   its menu bar (`head.ts`). A menu item's `onSelect` listens for `select`, which the head store
  *   fires on the node itself (`dispatchEvent`) when the host reports a click.
  *
+ * Events: the compiler's event sites (`click`, `pointerdown`, `changetext`) listen through
+ * `addEventListener`, as on a DOM element. The element's kind names the Lynx event behind each
+ * (`elements.ts`). A pointer event reaches the handlers as a web-shaped event
+ * (`native-events.ts`) and bubbles: from the element Lynx reports, up through its ancestors,
+ * until a handler calls `stopPropagation()`. Lynx's own bubbling is caught at the first element
+ * listening, so each handler runs once, in the web's order.
+ *
  * Styles: `style`, written as an attribute or through the runtime's `element.style`, becomes the
  * Lynx element's inline styles (`NativeStyle`).
  *
@@ -34,7 +41,8 @@ import {
   type ApplicationRuntime,
   type DocumentLike,
 } from '@auwla/runtime/client';
-import { HEAD_TAGS, nativeKind, type NativeKind } from './elements';
+import { HEAD_TAGS, nativeKind, type NativeEventSource, type NativeKind } from './elements';
+import { NativeEvent } from './native-events';
 
 const ELEMENT = 1;
 const TEXT = 3;
@@ -49,11 +57,40 @@ const DISABLED_CLASS = 'aw-disabled';
 
 type Listener = (this: NativeNode, argument?: unknown) => void;
 
+/**
+ * Lynx's binding that handles an event at the element and stops it there (`ElementEventBindType`
+ * in `@lynx-js/type-element-api`, whose enum is only declared). The native tree passes a pointer
+ * event on to the ancestors itself.
+ */
+const BUBBLE_CATCH = 4;
+
+/**
+ * Every native element by its Lynx unique id, so an event can name the element it happened on
+ * (`event.target`). Held weakly where the engine has `WeakRef`, so a node the app dropped can go.
+ * Where it has none, an event's target is the nearest element listening for it.
+ */
+const nodesById = typeof WeakRef === 'function' ? new Map<number, WeakRef<NativeNode>>() : null;
+
+/** The node with Lynx unique id `id`, if it is still known. */
+function nodeWithId(id: unknown): NativeNode | undefined {
+  return typeof id === 'number' ? nodesById?.get(id)?.deref() : undefined;
+}
+
+/** How far a `<ScrollView>` has scrolled, as its last `scroll` event said. */
+interface ScrollPosition {
+  readonly scrollTop: number;
+  readonly scrollLeft: number;
+  readonly scrollHeight: number;
+  readonly scrollWidth: number;
+}
+
 /** A native element's listeners for one of Auwla's events, and the Lynx listener behind them. */
 interface EventBinding {
   readonly listeners: Set<Listener>;
   readonly native: (event: ElementEvent) => void;
   readonly nativeName: string;
+  /** The options the Lynx listener was added with, which removing it must repeat. */
+  readonly options: { readonly bind_type?: number };
 }
 
 export class NativeNode {
@@ -80,6 +117,8 @@ export class NativeNode {
   private text: string;
   /** Set while a removed node's native children are out of its Lynx element. */
   private nativeChildrenReleased = false;
+  /** A scroll view's position, from its last `scroll` event. */
+  private scrollPosition: ScrollPosition = { scrollTop: 0, scrollLeft: 0, scrollHeight: 0, scrollWidth: 0 };
 
   constructor(
     readonly nodeType: NodeType,
@@ -102,7 +141,10 @@ export class NativeNode {
     }
 
     const kind = nativeKind(tag);
-    return new NativeNode(ELEMENT, kind.create(pageId), tag, '', kind);
+    const element = kind.create(pageId);
+    const node = new NativeNode(ELEMENT, element, tag, '', kind);
+    nodesById?.set(__GetElementUniqueID(element), new WeakRef(node));
+    return node;
   }
 
   /** The page's root, which everything shown descends from. */
@@ -442,8 +484,9 @@ export class NativeNode {
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * Listen for one of Auwla's events: `press`, `changetext`, `submit`. The runtime calls this
-   * with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM element.
+   * Listen for one of Auwla's events: `click`, `pointerdown`, `changetext`, `submit`. The runtime
+   * calls this with its own batched listener (`runtime/src/setters.ts`), as it would on a DOM
+   * element.
    */
   addEventListener(event: string, listener: Listener): void {
     if (this.isLogicalElement) {
@@ -470,7 +513,7 @@ export class NativeNode {
 
     binding.listeners.delete(listener);
     if (binding.listeners.size === 0) {
-      __RemoveEventListener(this.element!, binding.nativeName, binding.native, {});
+      __RemoveEventListener(this.element!, binding.nativeName, binding.native, binding.options);
       this.events.delete(event);
     }
   }
@@ -496,6 +539,25 @@ export class NativeNode {
     return true;
   }
 
+  /** How far a `<ScrollView>` has scrolled down, as on the web. */
+  get scrollTop(): number {
+    return this.scrollPosition.scrollTop;
+  }
+
+  /** How far a `<ScrollView>` has scrolled sideways. */
+  get scrollLeft(): number {
+    return this.scrollPosition.scrollLeft;
+  }
+
+  /** The height of a `<ScrollView>`'s content, as its last `scroll` event said. */
+  get scrollHeight(): number {
+    return this.scrollPosition.scrollHeight;
+  }
+
+  get scrollWidth(): number {
+    return this.scrollPosition.scrollWidth;
+  }
+
   /** An element with no Lynx element behind it: one of the head's (`HEAD_TAGS`). */
   private get isLogicalElement(): boolean {
     return this.nodeType === ELEMENT && this.element === undefined && !this.isPage;
@@ -510,15 +572,20 @@ export class NativeNode {
 
     const listeners = new Set<Listener>();
     const native = (lynxEvent: ElementEvent) => {
-      // Input can still be queued for a view that has left the page, or is disabled.
-      if (!this.isConnected || this.disabled) {
+      // Input can still be queued for a view that has left the page.
+      if (!this.isConnected) {
         return;
       }
 
-      const argument = source.argument?.(this.element!, lynxEvent);
+      if (event === 'scroll') {
+        this.scrollPosition = scrollPositionOf(lynxEvent, this.scrollPosition);
+      }
+
       runWithApplicationRuntime(this.runtime!, () => {
-        for (const listener of [...listeners]) {
-          listener.call(this, argument);
+        if (source.argument !== undefined) {
+          this.runOwnListeners(event, source.argument(this.element!, lynxEvent));
+        } else {
+          this.deliver(event, source, lynxEvent);
         }
       });
 
@@ -529,11 +596,89 @@ export class NativeNode {
       source.after?.(this.element!);
     };
 
-    __AddEventListener(this.element, source.native, native, {});
-    const binding = { listeners, native, nativeName: source.native };
+    // A bubbling event is caught here, so Lynx does not deliver it to an ancestor too: the
+    // ancestors' handlers run from `deliver`, in order.
+    const options = source.bubbles === true ? { bind_type: BUBBLE_CATCH } : {};
+    __AddEventListener(this.element, source.native, native, options);
+    const binding = { listeners, native, nativeName: source.native, options };
     this.events.set(event, binding);
     return binding;
   }
+
+  /** Run this element's own listeners for `event` with `argument`, unless it is disabled. */
+  private runOwnListeners(event: string, argument: unknown): void {
+    if (this.disabled) {
+      return;
+    }
+
+    for (const listener of [...(this.events.get(event)?.listeners ?? [])]) {
+      listener.call(this, argument);
+    }
+  }
+
+  /**
+   * Hand `lynxEvent` to the handlers as a web-shaped event: this element's, then, for a bubbling
+   * event, each ancestor's that listens, until a handler stops it. A disabled element's handlers
+   * do not run, and neither do its ancestors': a press on a disabled control is no press at all.
+   */
+  private deliver(type: string, source: NativeEventSource, lynxEvent: ElementEvent): void {
+    // The element the event happened on, which may be a child that does not listen itself.
+    // An element Lynx names that is not inside this one (or not known) leaves this as the target.
+    const named = nodeWithId((lynxEvent.target as { uid?: unknown } | undefined)?.uid);
+    const target = named !== undefined && ancestorsOf(named).includes(this) ? named : this;
+    const nativeEvent = new NativeEvent(type, lynxEvent, target, { bubbles: source.bubbles === true });
+
+    // From the target up. The elements below this one do not listen (Lynx would have stopped the
+    // event at them), but a disabled one among them still stops it.
+    const path = ancestorsOf(target);
+    nativeEvent.path = path;
+    const route = source.bubbles === true ? path : [this];
+
+    for (const node of route) {
+      if (node.disabled) {
+        break;
+      }
+
+      const listeners = node.events.get(type)?.listeners;
+      if (listeners !== undefined) {
+        nativeEvent.reach(node);
+        for (const listener of [...listeners]) {
+          listener.call(node, nativeEvent);
+          if (nativeEvent.immediatePropagationStopped) {
+            break;
+          }
+        }
+      }
+
+      if (nativeEvent.propagationStopped) {
+        break;
+      }
+    }
+
+    nativeEvent.finish();
+  }
+}
+
+/** `node`, then its parent, and so on up to the page. */
+function ancestorsOf(node: NativeNode): NativeNode[] {
+  const path: NativeNode[] = [];
+  for (let current: NativeNode | null = node; current !== null; current = current.parentNode) {
+    path.push(current);
+  }
+  return path;
+}
+
+/** A scroll view's position from its `scroll` event's `detail`, keeping what it does not say. */
+function scrollPositionOf(event: ElementEvent, previous: ScrollPosition): ScrollPosition {
+  const detail = (event.detail ?? {}) as Partial<Record<keyof ScrollPosition, unknown>>;
+  const number = (value: unknown, fallback: number) => (typeof value === 'number' ? value : fallback);
+
+  return {
+    scrollTop: number(detail.scrollTop, previous.scrollTop),
+    scrollLeft: number(detail.scrollLeft, previous.scrollLeft),
+    scrollHeight: number(detail.scrollHeight, previous.scrollHeight),
+    scrollWidth: number(detail.scrollWidth, previous.scrollWidth),
+  };
 }
 
 /**

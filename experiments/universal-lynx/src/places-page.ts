@@ -4,9 +4,10 @@
  * Each thread's build keeps only its own branch (`page.ts`), so only the main thread's build
  * contains the app.
  */
+// The page first: it brings the web platform the app's modules expect (`page.ts`).
+import { runBackground, renderPage } from './page';
 import { App } from '../.auwla/places/App.auwla';
 import { exercisePlaces, layoutPlaces, readPlaces, reopenedPlaces } from './places-probe';
-import { forwardMessages, renderPage } from './page';
 
 if (__MAIN_THREAD__) {
   renderPage({
@@ -17,5 +18,5 @@ if (__MAIN_THREAD__) {
 }
 
 if (__BACKGROUND__) {
-  forwardMessages('places');
+  runBackground('places');
 }

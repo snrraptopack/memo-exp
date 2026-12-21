@@ -56,7 +56,7 @@ export function exerciseTodos(root: NativeNode) {
   // Finish "Style the todo app": it moves below the open tasks, keeping its native view.
   const styleRow = rowWithTitle('Style the todo app');
   const styleId = elementId(styleRow);
-  oneWithClass(styleRow, 'check').dispatchNative('press');
+  oneWithClass(styleRow, 'check').dispatchNative('click');
   const finishedRow = rowWithTitle('Style the todo app');
   const finished = {
     titles: titles(),
@@ -69,15 +69,15 @@ export function exerciseTodos(root: NativeNode) {
   };
 
   // The filters show the finished tasks, then the open ones.
-  done.dispatchNative('press');
+  done.dispatchNative('click');
   const doneOnly = { titles: titles(), selected: nativeClasses(done).includes('selected') };
-  active.dispatchNative('press');
+  active.dispatchNative('click');
   const activeOnly = { titles: titles(), nativeOrder: nativeOrder() };
 
   // Clear the finished tasks while the Done filter shows both: the list empties all at once and
   // shows its empty message.
-  done.dispatchNative('press');
-  clear.dispatchNative('press');
+  done.dispatchNative('click');
+  clear.dispatchNative('click');
   const cleared = {
     titles: titles(),
     message: withClass(list, 'empty').map(labelOf),
@@ -86,9 +86,9 @@ export function exerciseTodos(root: NativeNode) {
   };
 
   // All shows the open tasks again, then "Try it on Android" is deleted.
-  all.dispatchNative('press');
+  all.dispatchNative('click');
   const allAgain = { titles: titles(), message: withClass(list, 'empty').map(labelOf), nativeOrder: nativeOrder() };
-  oneWithClass(rowWithTitle('Try it on Android'), 'remove').dispatchNative('press');
+  oneWithClass(rowWithTitle('Try it on Android'), 'remove').dispatchNative('click');
   const deleted = { titles: titles(), count: labelOf(count), nativeOrder: nativeOrder() };
 
   return { initial, typed, added, finished, doneOnly, activeOnly, cleared, allAgain, deleted };

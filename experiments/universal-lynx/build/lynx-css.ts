@@ -16,7 +16,9 @@
  *
  * Two more selectors have a native counterpart:
  *
- * - `:disabled` becomes `.aw-disabled`, the class a disabled element gets on a native host.
+ * - `[aria-disabled="true"]`, which selects a disabled `View` or `Text` on the web, and
+ *   `:disabled`, which selects a disabled `TextInput` there, become `.aw-disabled`: the class any
+ *   disabled element gets on a native host.
  * - `body` and `html` become `page`, Lynx's root element, so a global page background applies.
  *
  * Everything else is passed on as written.
@@ -58,6 +60,10 @@ function nativeSelector(node: CssNode): CssNode | null {
     return { type: 'ClassSelector', name: DISABLED_CLASS };
   }
 
+  if (isAriaDisabled(node)) {
+    return { type: 'ClassSelector', name: DISABLED_CLASS };
+  }
+
   if (node.type === 'TypeSelector' && DOCUMENT_ELEMENTS.has(node.name)) {
     return { type: 'TypeSelector', name: 'page' };
   }
@@ -87,4 +93,20 @@ function scopeAttribute(where: CssNode & { type: 'PseudoClassSelector' }): strin
 
   const name = attribute.name.name;
   return name.startsWith(SCOPE_ATTRIBUTE_PREFIX) ? name.slice(SCOPE_ATTRIBUTE_PREFIX.length) : null;
+}
+
+/**
+ * Whether `node` is `[aria-disabled="true"]` (or `[aria-disabled=true]`): how a style selects a
+ * disabled `View` or `Text`, which a browser shows as a `<div>` or `<span>` with that attribute.
+ */
+function isAriaDisabled(node: CssNode): boolean {
+  if (node.type !== 'AttributeSelector' || node.name.name !== 'aria-disabled' || node.matcher !== '=') {
+    return false;
+  }
+
+  const value = node.value;
+  if (value?.type === 'String') {
+    return value.value === 'true';
+  }
+  return value?.type === 'Identifier' && value.name === 'true';
 }

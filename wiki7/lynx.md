@@ -72,7 +72,7 @@ returns. See the [LynxWindow options](https://lynxjs.org/lynxtron/api/%40lynx-js
 The native language lowercases each bare built-in tag: `<View>` reaches the compiler as `view`,
 `<TextInput>` as `textinput`, and a `<head>`'s `<Menu>` as `menu`. The compiler treats it as an element, so the output is Auwla's
 ordinary client output: templates, text writes, `className` and `value` writes, attribute writes,
-event sites (`onPress` becomes `press`), keyed lists, conditions and the head.
+event sites (`onClick` becomes `click`), keyed lists, conditions and the head.
 
 ## The runtime on Lynx
 
@@ -90,12 +90,11 @@ the head.
 
   | Built-in | Lynx element | Events |
   | --- | --- | --- |
-  | `View` | `view` | |
-  | `Text` | `text`, with a raw text child the label updates in place | |
-  | `Pressable` | `view` | `press` from `tap` |
+  | `View` | `view` | the pointer events ([events](#events)) |
+  | `Text` | `text`, with a raw text child the label updates in place | the pointer events |
   | `TextInput` | `input`, its text set with `setValue` | `changetext` from `input` (`detail.value`), `submit` from `confirm`, after which the input takes the focus back, as a browser's does |
-  | `ScrollView` | vertical `scroll-view` | |
-  | `Image` | `image`: `src`, `fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | `load` and `error`, which the checks may read |
+  | `ScrollView` | vertical `scroll-view` | the pointer events, and `scroll` from `scroll` |
+  | `Image` | `image`: `src`, `fit` as its `mode` (`fill` is `scaleToFill`, `contain` is `aspectFit`, `cover` is `aspectFill`), `alt` as its accessibility label | the pointer events, and `load` and `error` |
 
 - **Logical nodes** exist only in the tree: comments, fragments and the anchors regions and slots
   mark their places with. Lynx's layout never sees them. A native element inserted among them goes
@@ -113,13 +112,44 @@ the head.
   its anchor's `parentElement` and replaces the parent's children in one call.
 - **Events.** The runtime adds its batched listener with `addEventListener`, as on a DOM element.
   The tree registers the Lynx listener behind it, runs the listeners inside the app's runtime and
-  flushes the element tree. An event that reaches a view off the page, or a disabled one, does
-  nothing.
+  flushes the element tree ([events](#events)). An event that reaches a view off the page, or a
+  disabled one, does nothing.
 - **Text** shows only inside `<Text>`. Text written anywhere else stops with a message saying so.
 
 The Lynx page uses one Auwla runtime per app, with a synchronous scheduler, so a handler's writes
-are in the tree before the flush. PrimJS uses a local `queueMicrotask` fallback for Auwla's
-recovery hooks. The compiler and runtime packages have no Lynx dependencies.
+are in the tree before the flush. A write outside a handler, such as a response arriving or a
+timer firing, schedules one flush for when the current work is done (`mount-app.ts`). The compiler
+and runtime packages have no Lynx dependencies.
+
+## Events
+
+The universal built-ins take the web's pointer events (`elements.md`, Events). Lynx has its own
+([view events](https://lynxjs.org/api/elements/built-in/view)): a finger, and on the desktop the
+mouse, arrives as touches, and a press as a `tap`. The tree sends each as the web's event:
+
+| Author's prop | Lynx event |
+| --- | --- |
+| `onClick` | `tap` |
+| `onPointerDown` | `touchstart` |
+| `onPointerMove` | `touchmove` |
+| `onPointerUp` | `touchend` |
+| `onPointerCancel` | `touchcancel` |
+| `onScroll` (ScrollView) | `scroll` |
+| `onLoad`, `onError` (Image) | `load`, `error` |
+
+The handler receives a web-shaped event ([native-events.ts](../experiments/universal-lynx/src/native-events.ts)):
+`type`, `target`, `currentTarget`, `eventPhase`, `timeStamp`, the pointer's `clientX`,
+`clientY`, `pageX` and `pageY` (from Lynx's `touches`, or a tap's `detail`), `pointerId`,
+`pointerType` (`touch`: Lynx reports the mouse as a finger), `button` and `buttons`,
+`preventDefault()`, `stopPropagation()` and `composedPath()`. Lynx's own event is
+`event.nativeEvent`. The modifier keys read false: Lynx does not report them.
+
+Pointer events bubble as the web's do. The first element listening catches the Lynx event (Lynx's
+catch binding, so Lynx does not deliver it again to an ancestor); the tree then runs the handlers
+from the element Lynx names as the target up through its ancestors, until one calls
+`stopPropagation()`. A disabled element on the way stops the event: a press on a disabled control
+reaches nothing around it. A scroll view's `scroll` stays at the scroll view, and its position is
+`event.currentTarget.scrollTop`, as on the web.
 
 ## Styles
 
@@ -129,7 +159,8 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
 
 - each scope attribute `data-aw-s-<hash>` becomes the class `aw-s-<hash>`, and the build rewrites
   each scoped selector `:where([data-aw-s-<hash>])` to `.aw-s-<hash>`;
-- `:disabled` becomes `.aw-disabled`, the class a disabled element gets;
+- `[aria-disabled="true"]` (a disabled `View` or `Text` on the web) and `:disabled` (a disabled
+  `TextInput`) become `.aw-disabled`, the class a disabled element gets;
 - `body` and `html` become `page`, Lynx's root element.
 
 Two Lynx options, both off by default, give the CSS a browser's behavior. The build sets them on
@@ -161,7 +192,8 @@ order and weight stay as written.
 ## One copy of the app per bundle
 
 Lynx builds each entry twice, once for each thread, and puts both builds in the bundle. Only the
-main thread runs the app; the background thread forwards messages to the host. Each entry
+main thread runs the app; the background thread forwards messages to the host and makes the
+network requests ([network](#network)). Each entry
 ([todo-page.ts](../experiments/universal-lynx/src/todo-page.ts)) names the app only inside the
 main thread's branch:
 
@@ -171,20 +203,27 @@ if (__MAIN_THREAD__) {
 }
 
 if (__BACKGROUND__) {
-  forwardMessages('todo');
+  runBackground('todo');
 }
 ```
 
 The Lynx plugin replaces the two flags with `true` or `false` in each build. The experiment's
 `package.json` declares its modules free of side effects apart from CSS (`"sideEffects":
-["*.css"]`), so the background build leaves out the app, the native tree and Auwla's runtime
-instead of keeping modules it never runs.
+["*.css"]`), so the background build leaves out the app, the native tree, Auwla's runtime and the
+main thread's web platform instead of keeping modules it never runs. The one module listed beside
+the CSS, `web-platform/builtins.ts`, is imported only for its effect; it is in the main thread's
+build alone.
 
-| Bundle | Both threads holding the app | Main thread only |
-| --- | --- | --- |
-| `counter.bundle` | 130.5 kB | 79.9 kB |
-| `todo.bundle` | 205.4 kB | 131.0 kB |
-| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB |
+| Bundle | Both threads holding the app | Main thread only | With the web platform |
+| --- | --- | --- | --- |
+| `counter.bundle` | 130.5 kB | 79.9 kB | 264.0 kB |
+| `todo.bundle` | 205.4 kB | 131.0 kB | 315.0 kB |
+| `places.bundle` | | 315.6 kB, of which the seven pictures are about 173 kB | 500.3 kB |
+
+The last column adds the main thread's web platform ([network](#network)), about 184 kB in each
+bundle: 143 kB of core-js built-ins, of which `URL` is about 74 kB, and 41 kB of this experiment's
+own `fetch`, streams, text codecs, forms and events. Every app gets it, since an app's own code can
+use any of it.
 
 The todo figure includes saving its tasks: `storage` and the runtime's `$effect` code. The same
 todo app built for the web is 83.2 kB of JavaScript and 2.9 kB of CSS (26.3 kB and 0.7 kB
@@ -247,6 +286,99 @@ application runtime a head target ([head.ts](../experiments/universal-lynx/src/h
 a browser, and the target sends the title through the background thread
 ([page.ts](../experiments/universal-lynx/src/page.ts)) to the host, which calls
 `window.setTitle`. With no `<head>`, the window keeps its default title, `Auwla`.
+
+## Network
+
+Lynx runs a page's script on two threads, and the main thread, where Auwla runs, has very little
+of the web platform: no `fetch`, `URL`, `AbortController`, `TextDecoder`, `structuredClone` or
+`queueMicrotask`, and none of the JavaScript built-ins after about ES2020 (`Array.prototype.at`,
+`Object.hasOwn`, `String.prototype.replaceAll`, `Error`'s `cause`). Probed on Lynxtron 0.0.34:
+
+| | Main thread | Background thread |
+| --- | --- | --- |
+| `fetch`, `Headers`, `Request`, `Response` | none | `lynx.fetch`; unimplemented in Lynxtron ("request_func is unimplemented") |
+| `URL`, `URLSearchParams`, `AbortController` | none | present |
+| `TextEncoder`, `TextDecoder`, `atob`, `btoa` | none | none |
+| `setTimeout` | present | `lynx.setTimeout` |
+| Built-ins after ES2020 | none | some |
+
+Auwla's router reads every path with `URL`, and its data layer is written for a browser's
+`fetch`. So `renderPage` adds the web platform to the main thread before the app mounts
+([web-platform/](../experiments/universal-lynx/src/web-platform/index.ts)), each global only where
+the thread lacks it:
+
+- The JavaScript built-ins of ES2022 to ES2024, and `URL`, `URLSearchParams`, `DOMException`,
+  `atob` and `btoa`, from core-js ([builtins.ts](../experiments/universal-lynx/src/web-platform/builtins.ts)).
+  ES2025's additions (iterator helpers, the new `Set` methods) are left out to keep the bundle
+  smaller.
+- `fetch` with `Request`, `Response` and `Headers`; `ReadableStream` (the default kind, with its
+  reader, `tee` and async iteration); `TextEncoder` and `TextDecoder` for UTF-8; `Blob`, `File`
+  and `FormData` with multipart bodies; `AbortController`, `AbortSignal` (`any`, `timeout`),
+  `Event` and `EventTarget`; `structuredClone`; `queueMicrotask`. Each is written from its
+  standard, with the parts a native page has no use for left out and named in its file (byte
+  streams, `pipeTo`, `new FormData(form)`).
+- `location`: the app's server ([location.ts](../experiments/universal-lynx/src/web-platform/location.ts)).
+
+### Where requests go
+
+```text
+main thread                     background thread               network
+fetch() ── network-request ──▶ serveNetwork() ──▶ desktop host: Node's fetch (host-network.js)
+        ◀─ network-response ──                  or Lynx's lynx.fetch on a phone
+```
+
+The main thread's `fetch` sends each request to the background thread as a message
+([messages.ts](../experiments/universal-lynx/src/network/messages.ts)), which passes it to the
+host's network ([background.ts](../experiments/universal-lynx/src/network/background.ts)):
+
+- The desktop host makes requests with Node's `fetch`, over Lynxtron's bridge
+  ([host-network.js](../experiments/universal-lynx/host-network.js)). It says so in the page's
+  start data (`network: 'host'`). Each window serves its own page's requests.
+- Any other Lynx host, such as Lynx Explorer on a phone, uses Lynx's own `lynx.fetch`, with
+  `enableFetchAPIStandardStreaming` on so its bodies stream.
+
+The response comes back in parts: the head (status and headers) as soon as it arrives, then the
+body a chunk at a time, then its end or an error. `fetch` resolves at the head, with the body as a
+stream that fills as the chunks come, so a reader sees each chunk as it arrives: Auwla's live
+data and streaming server functions read their responses that way. Bodies travel as text when
+they are UTF-8 and as base64 otherwise. Aborting a request's signal stops the request at the
+host, as does canceling its body. A response's `Set-Cookie` headers arrive one by one
+(`headers.getSetCookie()`).
+
+### The app's server
+
+A browser page comes from its server, so relative URLs and Auwla's data layer find the server
+through the page's `location`. A native page comes from its bundle, so the server is a setting,
+and `location` is made from it: the server's origin, at the root path.
+
+```powershell
+npm --prefix experiments/universal-lynx start -- --app todo --server http://localhost:3000
+$env:AUWLA_SERVER = 'http://localhost:3000'; npm --prefix experiments/universal-lynx run phone
+```
+
+The desktop host's `--server` goes in the page's start data; for a phone, the bundle is built with
+`AUWLA_SERVER`, which a host's own setting overrides. With neither, there is no `location`, and
+only absolute URLs can be fetched; a relative one fails with a message saying how to give the app
+its server. A native app cannot leave for another site: `location.assign` to another origin is an
+error.
+
+### Checks
+
+`npm run smoke` ends with the network check
+([network-smoke.js](../experiments/universal-lynx/network-smoke.js)): a windowless window runs
+[network-probe.ts](../experiments/universal-lynx/src/network-probe.ts) against a test server and
+compares each step with what a browser's `fetch` gives. It covers the built-ins, `location`, GET
+and POST with JSON and with bytes, a body arriving in three parts 400 ms apart (read as they come,
+and with `for await`), aborting during the body (the server sees the request end), a timeout
+before the response, a refused connection (a `TypeError`), two `Set-Cookie` headers, redirects
+followed and returned (`redirect: 'manual'`), a multipart form with a file read by the server, a
+multipart response read with `formData()`, `clone()` of a response still arriving, and a 1 MB
+body. The unit tests ([web-platform.test.ts](../experiments/universal-lynx/tests/web-platform.test.ts),
+[network.test.ts](../experiments/universal-lynx/tests/network.test.ts)) compare the codecs,
+base64 and multipart encoding with Bun's, and run `fetch` over the phone's network with Bun's
+`fetch` playing Lynx's.
+
+The phone's network is checked only that way: Lynx Explorer on a phone is still to be tried.
 
 ## Try a bundle on Android
 

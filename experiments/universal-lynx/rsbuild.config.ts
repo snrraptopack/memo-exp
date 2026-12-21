@@ -2,11 +2,15 @@ import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 import { defineConfig, type RsbuildPlugin } from '@rsbuild/core';
 
-/** One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`. */
+/**
+ * One Lynx bundle per app: `dist/counter.bundle`, `dist/todo.bundle`, `dist/places.bundle`; and
+ * `dist/network.bundle`, the network check's page (`network-smoke.js`).
+ */
 const ENTRIES = {
   counter: './src/counter-page.ts',
   todo: './src/todo-page.ts',
   places: './src/places-page.ts',
+  network: './src/network-page.ts',
 };
 
 /**
@@ -72,6 +76,11 @@ export default defineConfig({
   source: {
     entry: ENTRIES,
     include: [/[\\/]node_modules[\\/]@lynx-js[\\/]lynx-runtime[\\/]/],
+    define: {
+      // The app's server, for a host that does not name one in the page's start data, such as Lynx
+      // Explorer on a phone: `AUWLA_SERVER=http://localhost:3000 npm run phone` (`page.ts`).
+      __AUWLA_SERVER__: JSON.stringify(process.env.AUWLA_SERVER ?? ''),
+    },
   },
   output: {
     // Pictures go inside the bundle as data URLs. A bundle is one file the host loads from disk
@@ -83,7 +92,12 @@ export default defineConfig({
   },
   plugins: [
     pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
-    pluginLynxConfig({ enableEventHandleRefactor: true }),
+    pluginLynxConfig({
+      enableEventHandleRefactor: true,
+      // Lynx's own `fetch` gives a response body as a stream only with this on: live data needs
+      // each chunk as it arrives (`network/background.ts`).
+      enableFetchAPIStandardStreaming: true,
+    }),
     pluginAuwlaLynxCss,
   ],
 });

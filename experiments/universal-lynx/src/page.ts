@@ -5,11 +5,16 @@
  *
  * - The main thread owns the element tree, so Auwla runs there (`renderPage`).
  * - The background thread can reach the desktop host's bridge, so it forwards what the main
- *   thread sends: the window title and menus, `storage`'s changes, and the smoke test's results
- *   (`forwardMessages`).
+ *   thread sends: the window title and menus, `storage`'s changes, and the smoke test's results.
+ *   It also makes the main thread's network requests (`runBackground`, `network/`).
  *
  * The host talks to the main thread through the page's data (`window.updateMetaData`): a click in
  * the window's menu bar, and the smoke test's requests.
+ *
+ * The main thread lacks much of the web platform that Auwla and an app's code use: `fetch`,
+ * `URL`, `AbortController` and more. `renderPage` adds them before the app mounts
+ * (`web-platform/`), and with them `location`: the app's server, which the host names in the
+ * page's start data (`server`) or the bundle was built with (`AUWLA_SERVER`).
  *
  * An entry calls each half inside its own thread's branch:
  *
@@ -17,13 +22,16 @@
  *       renderPage({ name: 'todo', App, checks: { exercise: exerciseTodos } });
  *     }
  *     if (__BACKGROUND__) {
- *       forwardMessages('todo');
+ *       runBackground('todo');
  *     }
  *
  * The plugin replaces the two flags with `true` or `false` in each build, so the background build
- * never reaches the app, and the bundler leaves the app and Auwla's runtime out of it. Passing the
- * app to one function that checks the flags itself would keep a second copy of both in the
- * background build, which only forwards messages.
+ * never reaches the app, and the bundler leaves the app, Auwla's runtime and the main thread's
+ * web platform out of it. Passing the app to one function that checks the flags itself would keep
+ * a second copy of all three in the background build, which needs none of them.
+ *
+ * An entry imports this module before its app, so the web platform's built-ins (`URL` and the
+ * rest) are in place before Auwla's modules run: the router makes a `URL` as it loads.
  *
  * https://lynxjs.org/next/guide/scripting-runtime/main-thread-runtime
  */
@@ -31,7 +39,11 @@ import { isDestroyed, onDestroy, onRenderPage, onUpdateData, sendMessage } from 
 import type { HeadMenu } from '@auwla/runtime/client';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { setStorageBackend } from '@auwla/universal/storage';
+import { desktopBridgeSend } from './bridge';
 import { hostStorage, savedValuesIn } from './host-storage';
+import { serveNetwork } from './network/background';
+import { backgroundChannel } from './network/main-thread';
+import { installWebPlatform, setServer } from './web-platform';
 import { mountApp, type CompiledApp } from './mount-app';
 import type { NativeNode } from './native-tree';
 // The initial values a browser falls back to when a rule stops matching.
@@ -75,13 +87,22 @@ interface HostRequest {
   readonly menuSelect?: { readonly id: number };
 }
 
+/** What the host puts in the page's start data (`loadFile`'s `data`, `desktop.js`). */
+interface StartData {
+  /** The app's server, for relative URLs and Auwla's data layer. */
+  readonly server?: string;
+}
+
 /** Main thread: mount the app, send its title and menus, run menu clicks and checks. */
 export function renderPage(app: NativeApp): void {
-  provideQueueMicrotask();
+  installWebPlatform(backgroundChannel);
   const page = __CreatePage('0', 0);
 
-  // The startup data carries the saved values the host read from its file.
-  onRenderPage((data) => {
+  // The startup data carries the app's server and the saved values the host read from its file.
+  onRenderPage<StartData>((data) => {
+    // The host's server wins over the one the bundle was built with; with neither, there is none.
+    setServer(data.server ?? (__AUWLA_SERVER__ === '' ? undefined : __AUWLA_SERVER__));
+
     // Installed before the app mounts, so its first `storage.get` already sees them.
     setStorageBackend(
       hostStorage(savedValuesIn(data), (change) => {
@@ -126,13 +147,14 @@ export function renderPage(app: NativeApp): void {
 }
 
 /**
- * Background thread: pass the main thread's messages to the desktop host's bridge.
+ * Background thread: pass the main thread's messages to the desktop host's bridge, and make the
+ * main thread's network requests (`network/background.ts`).
  *
- * Another Lynx host, such as Lynx Explorer on a phone or Lynx's web renderer, has no such bridge,
- * or a `bridge` module of its own without `send`: the messages are then dropped, so the app runs
- * without a window title or menus and keeps its saved values only in memory.
+ * On a host without Lynxtron's bridge, such as Lynx Explorer on a phone, the messages are dropped,
+ * so the app runs without a window title or menus and keeps its saved values only in memory. Its
+ * requests go to Lynx's own network there.
  */
-export function forwardMessages(name: string): void {
+export function runBackground(name: string): void {
   const page = bindPage();
   const send = desktopBridgeSend();
 
@@ -141,34 +163,6 @@ export function forwardMessages(name: string): void {
       send?.(channel, message);
     });
   }
-}
 
-/** Lynxtron's `bridge.send`, or `undefined` on a host without it. */
-function desktopBridgeSend(): ((channel: string, value: unknown) => void) | undefined {
-  if (typeof NativeModules === 'undefined') {
-    return undefined;
-  }
-
-  const bridge: { send?: unknown } | undefined = NativeModules.bridge;
-  if (typeof bridge?.send !== 'function') {
-    return undefined;
-  }
-
-  return (channel, value) => {
-    (bridge.send as (channel: string, value: unknown) => void)(channel, value);
-  };
-}
-
-/**
- * PrimJS supplies Promise jobs without the browser's `queueMicrotask`. Auwla uses it to recover
- * abandoned component build scopes.
- */
-function provideQueueMicrotask(): void {
-  if (typeof globalThis.queueMicrotask === 'function') {
-    return;
-  }
-
-  globalThis.queueMicrotask = (run) => {
-    void Promise.resolve().then(run);
-  };
+  serveNetwork(page);
 }

@@ -23,73 +23,82 @@ function scopeProps(scopes: readonly string[]) {
   };
 }
 
+/**
+ * The events every shown built-in takes, with the type of event its handler receives on the
+ * web. A native host sends the same events, as the nearest events its platform has
+ * (`wiki7/elements.md`, Events).
+ */
+const POINTER_EVENTS = [
+  ['onClick', 'MouseEvent'],
+  ['onPointerDown', 'PointerEvent'],
+  ['onPointerMove', 'PointerEvent'],
+  ['onPointerUp', 'PointerEvent'],
+  ['onPointerCancel', 'PointerEvent'],
+] as const;
+
+/**
+ * What a definition needs to take event props and give them to its element, and to take
+ * `disabled`, which stops them:
+ *
+ *     params      onClick,
+ *     types       onClick?: (event: MouseEvent) => void;
+ *     attributes   onClick={disabled ? undefined : onClick}
+ *
+ * A `<div>` has no disabled state of its own, so a disabled built-in passes no handlers on, and
+ * says it is disabled with `aria-disabled`, which a screen reader announces and a style selects
+ * (`[aria-disabled="true"]`).
+ */
+function eventProps(events: readonly (readonly [name: string, type: string])[]) {
+  return {
+    params: events.map(([name]) => `\n  ${name},`).join('') + '\n  disabled,',
+    types: events.map(([name, type]) => `\n  ${name}?: (event: ${type}) => void;`).join('') + '\n  disabled?: boolean;',
+    attributes: events.map(([name]) => ` ${name}={disabled ? undefined : ${name}}`).join('')
+      + ` aria-disabled={disabled ? 'true' : undefined}`,
+  };
+}
+
 /** Every name the web defines: the shown built-ins, and the window menu's for type checking. */
 const NAMES = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES] as const;
 
 const components: ComponentDefinitions<typeof NAMES[number]> = {
   View(alias, scopes) {
     // `style` sets inline styles, for what changes too often for a class: a progress bar's width.
+    // `onClick` and the pointer events make it something to press, as a button is.
     const scope = scopeProps(scopes);
+    const events = eventProps(POINTER_EVENTS);
     return `
 function ${alias}({
   children,
-  style,
+  style,${events.params}
   class: className,${scope.params}
 }: {
   children?: JSX.Child;
-  style?: string;
+  style?: string;${events.types}
   class?: string;${scope.types}
 }) {
-  return <div class={className} style={style}${scope.attributes}>{children}</div>;
+  return <div class={className} style={style}${events.attributes}${scope.attributes}>{children}</div>;
 }`;
   },
 
   Text(alias, scopes) {
     const scope = scopeProps(scopes);
+    const events = eventProps(POINTER_EVENTS);
     return `
 function ${alias}({
-  children,
+  children,${events.params}
   class: className,${scope.params}
 }: {
-  children?: string | number;
+  children?: string | number;${events.types}
   class?: string;${scope.types}
 }) {
-  return <span class={className}${scope.attributes}>{children}</span>;
-}`;
-  },
-
-  Pressable(alias, scopes) {
-    // A native button handles focus and keyboard activation. Auwla clears the
-    // ref when its owner unmounts, so an event on a retired button is ignored.
-    const scope = scopeProps(scopes);
-    return `
-function ${alias}({
-  children,
-  onPress,
-  disabled,
-  class: className,${scope.params}
-}: {
-  children: JSX.Child;
-  onPress: () => void;
-  disabled?: boolean;
-  class?: string;${scope.types}
-}) {
-  let button: HTMLButtonElement | undefined;
-
-  function press() {
-    if (button?.isConnected && !disabled) {
-      onPress();
-    }
-  }
-
-  return <button ref={button} type="button" class={className} disabled={disabled} onClick={press}${scope.attributes}>{children}</button>;
+  return <span class={className}${events.attributes}${scope.attributes}>{children}</span>;
 }`;
   },
 
   TextInput(alias, scopes) {
     // One line of text. The author keeps the text in their own state: `value` shows it and
-    // `onChangeText` receives each edit. Enter calls `onSubmit`. As with Pressable, an
-    // event that reaches a retired input is ignored.
+    // `onChangeText` receives each edit. Enter calls `onSubmit`. Auwla clears the ref when the
+    // input's owner unmounts, so an event that reaches a retired input is ignored.
     const scope = scopeProps(scopes);
     return `
 function ${alias}({
@@ -125,38 +134,42 @@ function ${alias}({
 
   ScrollView(alias, scopes) {
     // Its content scrolls once it is taller than the view, so give it a height (or flex: 1 in a
-    // column) in its class, as a native scroll view needs too.
+    // column) in its class, as a native scroll view needs too. `onScroll` reports each move; the
+    // handler reads the position from `event.currentTarget.scrollTop`.
     const scope = scopeProps(scopes);
+    const events = eventProps([...POINTER_EVENTS, ['onScroll', 'Event']]);
     return `
 function ${alias}({
-  children,
+  children,${events.params}
   class: className,${scope.params}
 }: {
-  children?: JSX.Child;
+  children?: JSX.Child;${events.types}
   class?: string;${scope.types}
 }) {
-  return <div class={className} style="overflow-y: auto;"${scope.attributes}>{children}</div>;
+  return <div class={className} style="overflow-y: auto;"${events.attributes}${scope.attributes}>{children}</div>;
 }`;
   },
 
   Image(alias, scopes) {
     // `alt` is required: it is what a screen reader says, and "" marks a picture as decoration.
     // `fit` is how the picture fills the box its class sizes: `fill` stretches it (the browser's
-    // default), `contain` shows all of it, `cover` fills the box and crops the rest.
+    // default), `contain` shows all of it, `cover` fills the box and crops the rest. `onLoad` and
+    // `onError` report whether the picture could be shown.
     const scope = scopeProps(scopes);
+    const events = eventProps([...POINTER_EVENTS, ['onLoad', 'Event'], ['onError', 'Event']]);
     return `
 function ${alias}({
   src,
   alt,
-  fit,
+  fit,${events.params}
   class: className,${scope.params}
 }: {
   src: string;
   alt: string;
-  fit?: 'fill' | 'contain' | 'cover';
+  fit?: 'fill' | 'contain' | 'cover';${events.types}
   class?: string;${scope.types}
 }) {
-  return <img src={src} alt={alt} class={className} style={\`object-fit: \${fit ?? 'fill'};\`}${scope.attributes} />;
+  return <img src={src} alt={alt} class={className} style={\`object-fit: \${fit ?? 'fill'};\`}${events.attributes}${scope.attributes} />;
 }`;
   },
 

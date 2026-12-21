@@ -27,7 +27,7 @@ function inspectCounter(view: NativeNode): CounterView {
     id: elementId(view),
     countTextId: elementId(count.firstChild!),
     press() {
-      button.dispatchNative('press');
+      button.dispatchNative('click');
     },
     labels() {
       return [labelOf(count), labelOf(double)];
@@ -62,9 +62,9 @@ export function exerciseCounters(root: NativeNode) {
   const textRetained = firstCounter().countTextId === first.countTextId;
 
   second.press();
-  toggle.dispatchNative('press');
+  toggle.dispatchNative('click');
   const firstRemoved = nativeChildIds(firstSlot).length === 0;
-  toggle.dispatchNative('press');
+  toggle.dispatchNative('click');
 
   const fresh = firstCounter();
   const remounted = fresh.labels();

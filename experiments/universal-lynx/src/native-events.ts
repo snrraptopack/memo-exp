@@ -1,0 +1,172 @@
+/**
+ * The event a handler receives on a native host: Lynx's event, in the shape of the web's.
+ *
+ * On the web, `onClick` gives a `MouseEvent` and `onPointerDown` a `PointerEvent`. Lynx sends its
+ * own events instead (a `tap`, a `touchstart`), with the touch's position in `touches` and
+ * `detail`. The native tree turns each into this event before the author's handlers see it
+ * (`native-tree.ts`), so a handler written for the web reads the same fields:
+ *
+ * - `type`, `target`, `currentTarget`, `timeStamp`, `eventPhase`, `bubbles`, `cancelable`
+ * - `preventDefault()`, `defaultPrevented`, `stopPropagation()`, `stopImmediatePropagation()`,
+ *   `composedPath()`
+ * - a pointer's position: `clientX`, `clientY`, `pageX`, `pageY`, `screenX`, `screenY`, `x`, `y`
+ * - which pointer: `pointerId`, `pointerType` (always `touch`: Lynx reports a mouse as a finger),
+ *   `isPrimary`, `button`, `buttons`
+ * - the keys held: `altKey`, `ctrlKey`, `metaKey`, `shiftKey` (always false: Lynx does not say)
+ *
+ * `nativeEvent` is Lynx's own event, for anything it has that the web's does not.
+ *
+ * https://lynxjs.org/api/lynx-api/event/touch-event
+ */
+import type { ElementEvent } from '@lynx-js/type-element-api';
+
+/** The phases of a dispatch, numbered as the DOM numbers them. */
+const AT_TARGET = 2;
+const BUBBLING_PHASE = 3;
+
+/** One touch point, as Lynx reports it in `touches` and `changedTouches`. */
+interface LynxTouch {
+  readonly identifier?: number;
+  readonly clientX?: number;
+  readonly clientY?: number;
+  readonly pageX?: number;
+  readonly pageY?: number;
+  readonly x?: number;
+  readonly y?: number;
+}
+
+/** What the event needs of the nodes it passes: any object works as a target. */
+export type EventTargetNode = object;
+
+export class NativeEvent {
+  readonly type: string;
+  readonly bubbles: boolean;
+  readonly cancelable = true;
+  readonly isTrusted = true;
+  readonly timeStamp: number;
+  /** For a click, how many clicks it was, as on the web: always one. Otherwise zero. */
+  readonly detail: number;
+
+  /** The element the event happened on. */
+  readonly target: EventTargetNode;
+  /** The element whose handler is running. The native tree moves it as the event bubbles. */
+  currentTarget: EventTargetNode | null;
+  eventPhase = AT_TARGET;
+
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly pageX: number;
+  readonly pageY: number;
+  readonly pointerId: number;
+  readonly pointerType = 'touch';
+  readonly isPrimary = true;
+  /** The main button, as a finger is. */
+  readonly button = 0;
+  /** Which buttons are held: the main one while a finger is down. */
+  readonly buttons: number;
+  readonly altKey = false;
+  readonly ctrlKey = false;
+  readonly metaKey = false;
+  readonly shiftKey = false;
+
+  /** Lynx's own event, as it arrived. */
+  readonly nativeEvent: ElementEvent;
+
+  /** @internal The elements the event passes, from its target up: set by the native tree. */
+  path: EventTargetNode[] = [];
+  /** @internal Read by the native tree as it passes the event on. */
+  propagationStopped = false;
+  /** @internal */
+  immediatePropagationStopped = false;
+
+  private canceled = false;
+
+  constructor(type: string, nativeEvent: ElementEvent, target: EventTargetNode, options: { readonly bubbles: boolean }) {
+    this.type = type;
+    this.bubbles = options.bubbles;
+    this.nativeEvent = nativeEvent;
+    this.target = target;
+    this.currentTarget = target;
+
+    const timestamp = nativeEvent.timestamp;
+    this.timeStamp = typeof timestamp === 'number' ? timestamp : Date.now();
+    this.detail = type === 'click' ? 1 : 0;
+
+    const point = touchOf(nativeEvent);
+    this.clientX = point.clientX ?? point.x ?? 0;
+    this.clientY = point.clientY ?? point.y ?? 0;
+    this.pageX = point.pageX ?? this.clientX;
+    this.pageY = point.pageY ?? this.clientY;
+    this.pointerId = point.identifier ?? 1;
+    // A finger is down from `pointerdown` until `pointerup` or `pointercancel`.
+    this.buttons = type === 'pointerdown' || type === 'pointermove' ? 1 : 0;
+  }
+
+  /** The position on the screen. A Lynx page fills its view, so it is the client position. */
+  get screenX(): number {
+    return this.clientX;
+  }
+
+  get screenY(): number {
+    return this.clientY;
+  }
+
+  get x(): number {
+    return this.clientX;
+  }
+
+  get y(): number {
+    return this.clientY;
+  }
+
+  get defaultPrevented(): boolean {
+    return this.canceled;
+  }
+
+  /**
+   * Mark the event canceled. A native element has no default action for a handler to stop
+   * (no link to follow, no form to send), so this only sets `defaultPrevented`.
+   */
+  preventDefault(): void {
+    this.canceled = true;
+  }
+
+  /** Do not pass the event on to the element's ancestors. */
+  stopPropagation(): void {
+    this.propagationStopped = true;
+  }
+
+  /** Run none of the remaining handlers, on this element or its ancestors. */
+  stopImmediatePropagation(): void {
+    this.propagationStopped = true;
+    this.immediatePropagationStopped = true;
+  }
+
+  /** @internal The event now reaches `node` on its way up from the target. */
+  reach(node: EventTargetNode): void {
+    this.currentTarget = node;
+    this.eventPhase = node === this.target ? AT_TARGET : BUBBLING_PHASE;
+  }
+
+  /** @internal The dispatch is over: as on the web, `currentTarget` is null afterwards. */
+  finish(): void {
+    this.currentTarget = null;
+    this.eventPhase = 0;
+  }
+
+  /** The elements the event passes, from its target up. */
+  composedPath(): EventTargetNode[] {
+    return [...this.path];
+  }
+}
+
+/**
+ * The touch an event is about: the one that changed (the finger lifted, for a `touchend`), else
+ * the first one down, else the position in `detail`, which a `tap` carries.
+ */
+function touchOf(event: ElementEvent): LynxTouch {
+  const changed = event.changedTouches as readonly LynxTouch[] | undefined;
+  const touches = event.touches as readonly LynxTouch[] | undefined;
+  const detail = event.detail as LynxTouch | undefined;
+  return changed?.[0] ?? touches?.[0] ?? detail ?? {};
+}

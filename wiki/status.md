@@ -6,7 +6,7 @@ The [universal components prototype](../wiki7/README.md) on
 `prototype/universal-elements` runs a counter, a todo app and a designed
 travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop window
 ([Lynx experiment](../wiki7/lynx.md)). The built-ins are `View`, `Text`,
-`Pressable`, `TextInput`, `ScrollView` and `Image`, styled by component
+`TextInput`, `ScrollView` and `Image`, styled by component
 `<style>` blocks and `class` on both targets. A `<head>` can hold window
 menus (`Menu`, `MenuItem`), which the desktop window shows in its menu bar
 and a browser leaves out. A component's `<head>` sets the page

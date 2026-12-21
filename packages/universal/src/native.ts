@@ -16,8 +16,9 @@ const LOWERCASED: readonly string[] = [...BUILT_IN_NAMES, ...HEAD_BUILT_IN_NAMES
  * native element for that name. Lowercasing keeps every name's width, so the JSX+ source map
  * still points at what the author wrote.
  *
- * Props stay as written. The compiler turns `onPress` into its `press` event site and
- * `onChangeText` into `changetext`, which the renderer binds to its host's events. A local
+ * Props stay as written. The compiler turns `onClick` into its `click` event site and
+ * `onChangeText` into `changetext`, which the renderer binds to its host's events: a tap is a
+ * `click` on a native host, as a mouse click is in a browser. A local
  * `<style>` marks the built-ins as it marks elements (`createAuwlaSource`), so the scope
  * attributes reach the renderer in the template.
  *

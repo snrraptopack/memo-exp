@@ -26,8 +26,8 @@
     color: #1f2a24;
   }
 
-  /* A disabled button on the web, and the same state on a native host. */
-  .increment:disabled {
+  /* A disabled View: aria-disabled on the web, and the same state on a native host. */
+  .increment[aria-disabled="true"] {
     opacity: 0.5;
   }
 </style>
@@ -44,9 +44,9 @@ export function Counter() {
     <View class="counter">
       <Text class="label">"Count {count}"</Text>
       <Text class="label">"Double {double}"</Text>
-      <Pressable class="increment" onPress={increment} disabled={count >= 3}>
+      <View class="increment" onClick={increment} disabled={count >= 3}>
         <Text class="increment-label">"Increment"</Text>
-      </Pressable>
+      </View>
     </View>
   );
 }

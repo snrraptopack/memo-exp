@@ -138,12 +138,12 @@ export function PlaceCard({
           <Text class="name">place.name</Text>
           <Text class="country">country</Text>
         </View>
-        <Pressable class="visit" onPress={() => onToggle(place.id)}>
+        <View class="visit" onClick={() => onToggle(place.id)}>
           <Text class="visit-label">visitLabel</Text>
-        </Pressable>
-        <Pressable class="remove" onPress={() => onRemove(place.id)}>
+        </View>
+        <View class="remove" onClick={() => onRemove(place.id)}>
           <Text class="remove-label">"✕"</Text>
-        </Pressable>
+        </View>
       </View>
     </View>
   );
