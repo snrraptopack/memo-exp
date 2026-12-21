@@ -287,25 +287,21 @@ async function downloadTools(sdk: string, tools: string): Promise<void> {
   const byHand = `Download "Command line tools only" from ${SDK_TOOLS_PAGE}, put what is inside its cmdline-tools folder into ${tools}, and run this again.`;
   console.log(`Downloading the Android SDK's command line tools: ${url}`);
 
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch (error) {
-    throw new Error(`auwla: the download failed: ${error instanceof Error ? error.message : String(error)}\n${byHand}`);
-  }
-  if (!response.ok) {
-    throw new Error(`auwla: the download failed: the server answered ${response.status}.\n${byHand}`);
-  }
-
   // Unpacked beside where they go, so moving them there is a rename on the same disk.
   mkdirSync(join(sdk, 'cmdline-tools'), { recursive: true });
   const work = mkdtempSync(join(sdk, 'cmdline-tools', 'download-'));
   try {
     const archive = join(work, 'tools.zip');
-    writeFileSync(archive, new Uint8Array(await response.arrayBuffer()));
+    // `curl` comes with Windows, macOS and most Linux systems. Unlike Node's `fetch`, it trusts the
+    // certificates Windows trusts, which a company's network may add to, and it shows its progress.
+    const downloaded = await run(systemProgram('curl'), ['--fail', '--location', '--retry', '3', '--progress-bar', '--output', archive, url], work);
+    if (downloaded !== 0) {
+      throw new Error(`auwla: the download failed; curl says why above.\n${byHand}`);
+    }
+
     const [command, args] = unzipCommand(archive, work);
-    const code = await run(command, args, work);
-    if (code !== 0) {
+    const unpacked = await run(command, args, work);
+    if (unpacked !== 0) {
       throw new Error(`auwla: the downloaded tools could not be unpacked.\n${byHand}`);
     }
     // The archive holds one folder, `cmdline-tools`, and `sdkmanager` expects to be in `latest`.
@@ -322,15 +318,19 @@ export function toolsURL(platform: NodeJS.Platform, arch: string): string {
   return `https://dl.google.com/android/repository/commandlinetools-${system}_latest.zip`;
 }
 
-/**
- * The command that unpacks a zip. Windows has `tar` for it, named here by its full path, since
- * another `tar`, such as Git's, may come first and does not read zips.
- */
+/** The command that unpacks a zip: `tar` on Windows, whose own one reads them. */
 function unzipCommand(archive: string, folder: string): [string, string[]] {
-  if (process.platform === 'win32') {
-    return [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', archive, '-C', folder]];
-  }
-  return ['unzip', ['-q', archive, '-d', folder]];
+  return process.platform === 'win32'
+    ? [systemProgram('tar'), ['-xf', archive, '-C', folder]]
+    : ['unzip', ['-q', archive, '-d', folder]];
+}
+
+/**
+ * A program that comes with the system. On Windows it is named by its full path, since another of
+ * the same name, such as Git's, may come first and behave differently.
+ */
+function systemProgram(name: string): string {
+  return process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', `${name}.exe`) : name;
 }
 
 /** Run a script, which on Windows is a `.bat` that only the command prompt runs. */
