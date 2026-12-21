@@ -41,6 +41,11 @@ it('gives a disabled View\'s [aria-disabled="true"] the native disabled class', 
   );
 });
 
+it("keeps a field's ::placeholder, after the class that stands for its scope", () => {
+  expect(toLynxCss('.input:where([data-aw-s-ab-cd])::placeholder { color: #8fa59a; }'))
+    .toBe('.input.aw-s-ab-cd::placeholder{color:#8fa59a}');
+});
+
 it('leaves other selectors as written', () => {
   const css = '.a:where(.b) { color: red; } .c:not(.d) > .e { margin: 0; }';
   expect(toLynxCss(css)).toBe('.a:where(.b){color:red}.c:not(.d)>.e{margin:0}');

@@ -470,7 +470,12 @@ export function RoomPage({ me, onEnter, onRead }: {
     outline: none;
     font-size: 16px;
     color: #eef5f0;
+    caret-color: #ffc247;
     background-color: transparent;
+  }
+
+  .input::placeholder {
+    color: #8fa59a;
   }
 
   .send {

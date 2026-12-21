@@ -2,4 +2,6 @@
 <resources>
     <!-- The launcher icon's background, behind its letter (`drawable/ic_launcher_foreground.xml`). -->
     <color name="ic_launcher_background">#18181B</color>
+    <!-- A text field's cursor and selection, until the app's CSS says otherwise (`themes.xml`). -->
+    <color name="auwla_accent">#8A8F98</color>
 </resources>

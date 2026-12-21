@@ -4,9 +4,14 @@
       The app's window: no title bar, since the page draws its own header, and the app's background
       color until the page draws. The phone's bars show what is behind them (`SystemBars`, which
       also picks dark or light icons for them).
+
+      The accent color is what Android draws a text field's cursor, selection handles and selected
+      text with. Its own is teal; this grey shows on light and dark pages. An app gives the cursor
+      its own color with `caret-color`.
     -->
     <style name="Theme.Auwla" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/auwla_background</item>
+        <item name="android:colorAccent">@color/auwla_accent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

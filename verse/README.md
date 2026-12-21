@@ -37,6 +37,25 @@ native view on the desktop and the phone.
 view counts its padding and border inside its `width` and `height`. For the same size in a browser,
 give a class with both `box-sizing: border-box`.
 
+### Text fields
+
+Color a field's hint and its cursor with the same CSS as on the web:
+
+```css
+.input {
+  color: #eef5f0;
+  caret-color: #ffc247;
+}
+
+.input::placeholder {
+  color: #8fa59a;
+}
+```
+
+Without them, the hint is the grey browsers use, and the cursor on Android is grey too. On a dark
+page, give the hint a lighter color, as you would in a browser. A placeholder takes `color`,
+`font-size`, `font-weight`, `font-style` and `font-family`; a phone ignores anything else on it.
+
 ## Run it
 
 | I want to | Command |

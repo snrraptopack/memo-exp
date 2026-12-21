@@ -308,6 +308,11 @@ CSS has class, id, type and combinator selectors, but no attribute selectors and
   the class such a link gets;
 - `body` and `html` become `page`, Lynx's root element.
 
+`::placeholder` needs no rewriting: Lynx's engine matches it for an `input` that has a placeholder.
+Its default color on Android is a dark, mostly see-through grey, so `initial-values.css` gives it
+the browsers' grey. The Android theme (`themes.xml`) makes the cursor and selection grey in place
+of Android's teal, and `caret-color` sets the cursor's color from CSS.
+
 Two Lynx options, both off by default, give the CSS a browser's behavior. The build sets them on
 each bundle's template plugin (`native-build.ts`, `TEMPLATE_CSS_OPTIONS`), because the vanilla
 Lynx plugin has no option for them:
