@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createProject, type Runtime, type Template } from '../src/create';
-import { expectNotesFlow, freePort, run, serve, stopAll } from './support';
+import { expectNotesFlow, expectTasksFlow, expectUniversalNotesFlow, freePort, run, serve, stopAll } from './support';
 
 const repository = resolve(import.meta.dirname, '../../..');
 const out = resolve(import.meta.dirname, 'out');
@@ -32,7 +32,7 @@ async function generate(name: string, template: Template, runtime: Runtime): Pro
 
 /** The template's `check` script, with the type generators it runs or tells the person to run. */
 function check(cwd: string, template: Template): void {
-  if (template === 'fullstack') run(cwd, 'node', [cli, 'types']);
+  if (template === 'fullstack' || template === 'universal-fullstack') run(cwd, 'node', [cli, 'types']);
   run(cwd, 'node', [tsc, '--runExternalCode', '--pretty', 'false']);
 }
 
@@ -64,4 +64,24 @@ describe('templates', () => {
     await expectNotesFlow(await serve(directory, 'bun', ['dist/server.js'], await freePort()));
   }, 600_000);
 
+  // The universal starters also build the native app. Their desktop runs are the universal
+  // package's smoke checks (`packages/universal/tests/smoke`).
+  it('universal: checks, builds the web and native apps, and runs in a browser', async () => {
+    const directory = await generate('universal', 'universal', 'node');
+    check(directory, 'universal');
+    run(directory, 'node', [cli, 'build']);
+    expect(existsSync(join(directory, 'dist/index.html'))).toBe(true);
+    expect(existsSync(join(directory, 'dist/native/app.bundle'))).toBe(true);
+
+    const port = await freePort();
+    await expectTasksFlow(await serve(directory, 'node', [cli, 'start', '--port', String(port)], port), 'e2e-universal');
+  }, 600_000);
+
+  it.each(['node', 'bun'] as const)('universal full-stack on %s: checks, builds the web and native apps, and runs built', async (runtime) => {
+    const directory = await generate(`universal-${runtime}`, 'universal-fullstack', runtime);
+    check(directory, 'universal-fullstack');
+    run(directory, 'node', [cli, 'build']);
+    expect(existsSync(join(directory, 'dist/native/app.bundle'))).toBe(true);
+    await expectUniversalNotesFlow(await serve(directory, runtime, ['dist/server.js'], await freePort()));
+  }, 600_000);
 });

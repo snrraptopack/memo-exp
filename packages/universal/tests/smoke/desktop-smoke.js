@@ -1,7 +1,9 @@
 /**
- * The desktop smoke checks of the counter, the todo list and the travel list, in Lynxtron's main
- * process: `lynxtron tests/smoke/desktop-smoke.js --app <name> --bundle <file>`, run for each app
- * by `run.ts` (`bun run smoke`).
+ * The desktop smoke checks of the counter, the todo list, the travel list and the two universal
+ * starters (`tasks`, `notes`), in Lynxtron's main process:
+ * `lynxtron tests/smoke/desktop-smoke.js --app <name> --bundle <file> [--server <url>]`, run for
+ * each app by `run.ts` (`bun run smoke`). `--server` names the app's running server, for an app
+ * that has one.
  *
  * Each app's bundle is built with its checks (`<app>-probe.ts`), which its page runs when this
  * asks (`lynx/page.ts`). The app runs in a windowless window of the desktop host
@@ -17,6 +19,7 @@ import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../hosts
 
 const appName = argumentAfter('--app');
 const bundle = argumentAfter('--bundle');
+const server = argumentAfter('--server');
 
 /** Each app's window, and what its checks must report. */
 const APPS = {
@@ -241,6 +244,85 @@ const APPS = {
       },
     },
   },
+  // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
+  // the templates into a project named `tasks`.
+  tasks: {
+    width: 460,
+    height: 640,
+    expected: {
+      results: {
+        initial: {
+          tasks: ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          badge: '2 left',
+          addDisabled: true,
+          filters: { labels: ['All (2)', 'Active (2)', 'Done (0)'], selected: ['All (2)'] },
+          clear: 0,
+        },
+        typed: { addDisabled: false },
+        added: {
+          tasks: ['Buy milk', 'Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          badge: '3 left',
+          inputText: '',
+        },
+        ticked: {
+          tasks: ['Buy milk (done)', 'Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          badge: '2 left',
+          filters: { labels: ['All (3)', 'Active (2)', 'Done (1)'], selected: ['All (3)'] },
+          clear: ['Clear done'],
+        },
+        doneOnly: {
+          tasks: ['Buy milk (done)'],
+          filters: { labels: ['All (3)', 'Active (2)', 'Done (1)'], selected: ['Done (1)'] },
+        },
+        cleared: {
+          tasks: ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'],
+          badge: '2 left',
+          clear: 0,
+        },
+        removed: { tasks: ['Edit src/App.auwla and save to see the change'], badge: '1 left' },
+      },
+      // The title follows the open tasks: 2, 3 after adding, 2 after ticking, 1 after removing.
+      // Clearing a done task leaves it as it is.
+      titles: ['2 left · tasks', '3 left · tasks', '2 left · tasks', '1 left · tasks'],
+      saved: {
+        tasks: [{ id: 1, title: 'Edit src/App.auwla and save to see the change', done: false }],
+      },
+      reopened: {
+        results: {
+          shown: { tasks: ['Edit src/App.auwla and save to see the change'], badge: '1 left' },
+          added: { tasks: ['Call home', 'Edit src/App.auwla and save to see the change'], badge: '2 left' },
+        },
+        titles: ['1 left · tasks', '2 left · tasks'],
+        // The new task's id follows the saved one.
+        saved: {
+          tasks: [
+            { id: 2, title: 'Call home', done: false },
+            { id: 1, title: 'Edit src/App.auwla and save to see the change', done: false },
+          ],
+        },
+      },
+    },
+  },
+  // The universal full-stack starter (`auwla-create --template universal-fullstack`,
+  // `notes-probe.ts`), as written from the templates into a project named `notes`, on its own
+  // built server, which starts with no notes.
+  notes: {
+    width: 460,
+    height: 640,
+    needsServer: true,
+    expected: {
+      results: {
+        initial: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: [] },
+        refused: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: ['Write something first.'] },
+        added: { notes: ['From the desktop'], badge: '1 open', quiet: [], failure: [] },
+        ticked: { notes: ['From the desktop (done)'], badge: '0 open', quiet: [], failure: [] },
+        deleted: { notes: [], badge: '0 open', quiet: ['No notes yet.'], failure: [] },
+      },
+      // The title counts the open notes. Until the notes arrive, it is the loading message, as
+      // every value still loading is.
+      titles: ['Loading…', '0 open · notes', '1 open · notes', '0 open · notes'],
+    },
+  },
 };
 
 
@@ -256,7 +338,11 @@ function fail(...message) {
 
 const settings = APPS[appName];
 if (settings === undefined || bundle === undefined) {
-  console.error(`Usage: lynxtron desktop-smoke.js --app <${Object.keys(APPS).join('|')}> --bundle <file>`);
+  console.error(`Usage: lynxtron desktop-smoke.js --app <${Object.keys(APPS).join('|')}> --bundle <file> [--server <url>]`);
+  process.exit(1);
+}
+if (settings.needsServer === true && server === undefined) {
+  console.error(`The ${appName} app needs its server: --server <url>.`);
   process.exit(1);
 }
 
@@ -269,6 +355,7 @@ app.whenReady().then(() => {
   const host = hostApp({
     name: appName,
     bundle,
+    ...(server === undefined ? {} : { server }),
     dataFolder: folder,
     width: settings.width,
     height: settings.height,

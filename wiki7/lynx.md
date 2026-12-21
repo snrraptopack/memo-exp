@@ -46,9 +46,19 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 | [tests/lynx/](../packages/universal/tests/lynx) | The native target's unit tests, run in Bun. |
 | [tests/smoke/](../packages/universal/tests/smoke) | The smoke checks, run in Lynxtron ([checks](#checks-in-lynxtron)). |
 
+The package is published like Auwla's others. `bun run build` turns `src/` into JavaScript in
+`dist/` ([rolldown.config.ts](../packages/universal/rolldown.config.ts)), which Node runs from an
+app's `node_modules`; Bun reads `src/` directly (the `bun` export condition). `lynx/` and `hosts/`
+ship as they are: the native build bundles `lynx/` into each app's bundle, and Lynxtron runs
+`hosts/`.
+
 ## Use it in an app
 
-Turn the target on in the app's Vite config, and install `@auwla/universal` beside
+`auwla-create` starts one: `--template universal` for an app without a server, and
+`--template universal-fullstack` for one whose server runs on Bun or Node. Each is the browser or
+full-stack starter written with the universal components, with `desktop` and `phone` scripts.
+
+In an existing app, turn the target on in the Vite config, and install `@auwla/universal` beside
 `@auwla/vite`:
 
 ```ts
@@ -70,14 +80,13 @@ starts the built server the way `auwla start` does when the app has one:
 
 | Command | What it does |
 | --- | --- |
-| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, which downloads its runtime the first time it runs. |
+| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port). Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-on-android)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
 
 ## Run on Windows
 
-Use Bun and Node 24. Node runs the package's TypeScript directly, and the pinned Lynx script
-runtime declares support through Node 24. On a fresh checkout, install the workspace and build the
-packages the build reads.
+Use Bun and Node 24. The pinned Lynx script runtime declares support through Node 24. On a fresh
+checkout, install the workspace and build the packages the build reads.
 
 ```powershell
 bun install --frozen-lockfile
@@ -85,6 +94,7 @@ bun run --cwd packages/runtime build
 bun run --cwd packages/compiler build
 bun run --cwd packages/jsx-plus build
 bun run --cwd packages/vite build
+bun run --cwd packages/universal build
 ```
 
 The example apps live in the package's test fixtures. In this repository, Auwla's command line is
@@ -687,6 +697,14 @@ real path, and the checks read what Lynx holds: raw text, element ids, child ord
   with that message as the channel's preview and `3 channels · 6 messages`. The script also
   watches what each page asks the host's network for: each window's live data went over a socket
   to `/_aw/live`, and neither asked for a streamed live response.
+- **The universal starters** ([tasks-probe.ts](../packages/universal/tests/smoke/tasks-probe.ts),
+  [notes-probe.ts](../packages/universal/tests/smoke/notes-probe.ts)): the smoke run writes both
+  from `auwla-create`'s templates, as a person gets them. In the tasks app a typed task joins the
+  top and the field empties, ticking it shows Clear done, the filters count and select, and a
+  second window shows what the first saved. The notes app runs on its own built server: the notes
+  arrive (none yet), an empty note shows the server's refusal, and a note added, ticked and
+  deleted goes through the server and back through the live read. Its window title is
+  `Loading…` until the notes arrive, as every value still loading is.
 
 The [unit tests](../packages/universal/tests/lynx) check the tree's classes, moves, subtree
 removal and reinsertion, events, `setValue`, the text rule, inline styles, the image element, a

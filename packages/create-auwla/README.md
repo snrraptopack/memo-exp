@@ -19,9 +19,14 @@ repository.
 | Full-stack on Bun | Server rendering, server functions and live data; the built server runs on Bun. |
 | Full-stack on Node | The same, run on Node 24.11 or later. |
 | Full-stack on Cloudflare | The same, run as a Cloudflare Worker, with notes kept in a KV namespace, typed bindings, local secrets and a deploy script. |
+| Universal | A browser-only app that also runs in a desktop window and on a phone, from the same files (`@auwla/universal`). |
+| Universal full-stack on Bun or Node | The same with a server, which the desktop and phone apps reach for their data too. |
 
 Every full-stack starter is a small notes app: the page is rendered on the server, a form adds a
-note, and every open tab shows it through a live read.
+note, and every open tab shows it through a live read. The universal starters are written with the
+universal components (`View`, `Text`, `TextInput`, `ScrollView`), and add `desktop` and `phone`
+scripts: `auwla desktop` opens the app in a desktop window, and `auwla phone` serves it to Lynx
+Explorer on a phone with a QR code.
 
 ## Without questions
 
@@ -31,8 +36,8 @@ npx auwla-create@latest my-app --template fullstack --runtime cloudflare
 
 | Option | Meaning |
 | --- | --- |
-| `--template browser\|fullstack` | A browser-only app, or one with a server |
-| `--runtime bun\|node\|cloudflare` | Where a full-stack app's server runs |
+| `--template browser\|fullstack\|universal\|universal-fullstack` | A browser-only app, or one with a server; a universal one runs on the desktop and phones too |
+| `--runtime bun\|node\|cloudflare\|vercel-bun\|vercel-node` | Where a full-stack app's server runs (`bun` or `node` for a universal one) |
 | `--no-install` | Don't install the dependencies |
 | `--no-git` | Don't start a git repository |
 | `--yes`, `-y` | Take the defaults for anything not given |
@@ -43,6 +48,8 @@ ran it and on Node otherwise, installed, with a git repository.
 ## How the templates are kept
 
 `templates/` holds plain files. A project is `shared/`, then `browser/` or `fullstack/`, then for
-a full-stack project its folder in `runtime/`; a later file replaces an earlier one at the same
-path, and the `package.json` files are merged. `tests/templates.test.ts` type-checks, builds and
-runs each one in a browser.
+a full-stack project its folder in `runtime/`. A universal project adds `universal/browser/`, or
+`universal/fullstack/` and its runtime's folder in `universal/runtime/`. A later file replaces an
+earlier one at the same path, and the `package.json` files are merged. `tests/templates.test.ts`
+type-checks, builds and runs each one in a browser; `packages/universal`'s smoke checks run the
+universal ones on the desktop.

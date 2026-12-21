@@ -25,6 +25,8 @@ a browser. Cookies are not supported on the native page yet, and Huddle is
 still to run on a phone. An app turns the target on with `universal: true` in
 `@auwla/vite`: `auwla build` then writes its Lynx bundle beside the web build,
 and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
+`auwla-create` starts such an app from its universal templates, with or without
+a server, and `@auwla/universal` is built and packed like the other packages.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

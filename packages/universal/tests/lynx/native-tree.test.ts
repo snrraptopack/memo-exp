@@ -79,7 +79,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
   isDestroyed: () => false,
 }));
 
-const { NativeNode, nativeComment, nativeText } = await import('../../lynx/native-tree');
+const { NativeNode, nativeComment, nativeRuntimeDocument, nativeText } = await import('../../lynx/native-tree');
 const { inputText } = await import('../../lynx/elements');
 
 beforeEach(() => {
@@ -298,6 +298,18 @@ it('keeps the focus in a text input after Enter, once the handler has cleared it
   // Lynx reports Enter as `confirm`.
   fake(input).listeners.get('confirm')!({});
   expect(calls).toEqual(['handler', 'ui setValue', 'flush', 'ui focus']);
+});
+
+it('reads an element\'s text as the DOM does, without the comments the runtime marks places with', () => {
+  const { view } = pageWithView();
+  const label = NativeNode.element('text', 0);
+  view.appendChild(label);
+  // A value slot: its opening comment, then the text its value wrote.
+  label.appendChild(nativeRuntimeDocument.createComment('aw:value') as never);
+  label.appendChild(nativeText('2 open', true));
+
+  expect(label.textContent).toBe('2 open');
+  expect(view.textContent).toBe('2 open');
 });
 
 it('stops text that is not inside a <Text>, which a native host would not show', () => {

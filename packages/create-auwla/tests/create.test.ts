@@ -7,7 +7,14 @@ import { createProject, layersOf, packageManifest, packageName } from '../src/cr
 
 const templates = resolve(import.meta.dirname, '../templates');
 const out = resolve(import.meta.dirname, 'out');
-const versions = { '@auwla/data': '0.0.5', '@auwla/jsx-plus': '0.0.1', '@auwla/runtime': '0.0.9', '@auwla/server': '0.0.3', '@auwla/vite': '0.0.9' };
+const versions = {
+  '@auwla/data': '0.0.5',
+  '@auwla/jsx-plus': '0.0.1',
+  '@auwla/runtime': '0.0.9',
+  '@auwla/server': '0.0.3',
+  '@auwla/universal': '0.0.2',
+  '@auwla/vite': '0.0.9',
+};
 const folders: string[] = [];
 
 async function folder(name: string): Promise<string> {
@@ -28,6 +35,15 @@ describe('layers', () => {
     expect(layersOf('fullstack', 'cloudflare')).toEqual(['shared', 'fullstack', 'runtime/cloudflare']);
     expect(layersOf('fullstack', 'vercel-bun')).toEqual(['shared', 'fullstack', 'runtime/vercel-bun']);
     expect(layersOf('fullstack', 'vercel-node')).toEqual(['shared', 'fullstack', 'runtime/vercel-node']);
+  });
+
+  it('lays the universal files over the browser or full-stack app, whose server runs on Bun or Node', () => {
+    expect(layersOf('universal', 'cloudflare')).toEqual(['shared', 'browser', 'universal/browser']);
+    expect(layersOf('universal-fullstack', 'node'))
+      .toEqual(['shared', 'fullstack', 'runtime/node', 'universal/fullstack', 'universal/runtime/node']);
+    expect(layersOf('universal-fullstack', 'bun'))
+      .toEqual(['shared', 'fullstack', 'runtime/bun', 'universal/fullstack', 'universal/runtime/bun']);
+    expect(() => layersOf('universal-fullstack', 'cloudflare')).toThrow('runs on bun or node, not cloudflare');
   });
 
   it('names the package after its folder, as npm allows', () => {
@@ -144,6 +160,54 @@ describe('createProject', () => {
     expect(agents).toContain('state-and-derived.md');
   });
 
+  it('writes a universal app: the browser app\'s files with the universal ones over them', async () => {
+    const directory = await folder('Everywhere');
+    const files = await createProject(templates, { directory, template: 'universal', runtime: 'node', packageManager: 'bun', versions });
+    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'package.json',
+      'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    expect(manifest.scripts).toEqual({
+      dev: 'auwla dev', build: 'auwla build', check: 'tsc --runExternalCode', preview: 'vite preview',
+      desktop: 'auwla desktop', phone: 'auwla phone',
+    });
+    expect(manifest.dependencies).toEqual({ '@auwla/runtime': '^0.0.9', '@auwla/universal': '^0.0.2' });
+    expect(manifest.devDependencies['@lynx-js/lynxtron']).toBe('0.0.34');
+    expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain('universal: true');
+    expect(await readFile(join(directory, 'tsconfig.json'), 'utf8')).toContain('{ "package": "@auwla/universal", "extensions": [".auwla"] }');
+    const app = await readFile(join(directory, 'src/App.auwla'), 'utf8');
+    expect(app).toContain('"{remaining} left · everywhere"');
+    expect(app).toContain("from '@auwla/universal/storage'");
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain('# everywhere');
+    expect(agents).toContain('`bun run desktop`');
+    expect(agents).not.toContain('npm run');
+    expect(agents).toContain('node_modules/@auwla/vite/docs/llms.txt');
+    expect(await readFile(join(directory, 'README.md'), 'utf8')).toContain('`bun run phone`');
+  });
+
+  it.each(['bun', 'node'] as const)('writes a universal full-stack app whose server runs on %s', async (runtime) => {
+    const directory = await folder(`everywhere-${runtime}`);
+    const files = await createProject(templates, { directory, template: 'universal-fullstack', runtime, packageManager: 'npm', versions });
+    expect(files).toEqual(['.gitignore', '.vscode/extensions.json', 'AGENTS.md', 'README.md', 'index.html', 'package.json',
+      'server.ts', 'server/define.ts', 'server/functions/notes.ts', 'server/services/notes.ts',
+      'src/App.auwla', 'src/main.ts', 'tsconfig.json', 'vite.config.ts']);
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    expect(manifest.scripts.start).toBe(`${runtime} dist/server.js`);
+    expect(manifest.scripts.desktop).toBe('auwla desktop');
+    expect(manifest.scripts.phone).toBe('auwla phone');
+    expect(manifest.dependencies).toEqual({
+      '@auwla/data': '^0.0.5', '@auwla/runtime': '^0.0.9', '@auwla/server': '^0.0.3', '@auwla/universal': '^0.0.2',
+    });
+    const config = await readFile(join(directory, 'vite.config.ts'), 'utf8');
+    expect(config).toContain(`runtime: '${runtime}'`);
+    expect(config).toContain('universal: true');
+    expect(await readFile(join(directory, 'src/App.auwla'), 'utf8')).toContain("from '#server-functions/notes'");
+    const agents = await readFile(join(directory, 'AGENTS.md'), 'utf8');
+    expect(agents).toContain(`# everywhere-${runtime}`);
+    expect(agents).toContain(`targets/${runtime}.md`);
+    expect(agents).toContain('`npm run desktop`');
+  });
+
   it('refuses a folder that has files, and writes into an empty one', async () => {
     const directory = await folder('taken');
     await mkdir(directory, { recursive: true });
@@ -188,6 +252,22 @@ describe('the command', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Created vercel-alias: a full-stack app on vercel-node.');
     expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain("runtime: 'vercel-node'");
+  });
+
+  it('creates a universal app, and says how to open it on the desktop and a phone', async () => {
+    const directory = await folder('universal-command');
+    const result = create(resolve(directory, '..'), 'universal-command', '--template', 'universal-fullstack', '--runtime', 'bun', '--no-install', '--no-git');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Created universal-command: a universal full-stack app, with its server on bun.');
+    expect(result.stdout).toContain('Open it in a desktop window with `pnpm run desktop`, or on a phone with `pnpm run phone`.');
+    expect(await readFile(join(directory, 'vite.config.ts'), 'utf8')).toContain('universal: true');
+  });
+
+  it('keeps a universal full-stack app\'s server on Bun or Node', async () => {
+    const cwd = resolve(await folder('universal-runtime'), '..');
+    const result = create(cwd, 'app', '--template', 'universal-fullstack', '--runtime', 'cloudflare', '--no-install', '--no-git');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('auwla: --runtime must be bun, node; got "cloudflare".');
   });
 
   it('answers a mistake in the command with one line and the usage', async () => {

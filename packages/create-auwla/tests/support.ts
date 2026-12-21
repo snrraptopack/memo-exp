@@ -1,12 +1,14 @@
 /**
- * What the starter tests share: starting and stopping servers, and the notes page used as a person
- * uses it (`expectNotesFlow`). `tests/templates.test.ts` runs the templates against the workspace;
- * `e2e/packed.test.ts` runs a starter installed from packed tarballs.
+ * What the starter tests share: starting and stopping servers, and each starter's page used as a
+ * person uses it: the full-stack notes (`expectNotesFlow`), and the universal starters' tasks and
+ * notes (`expectTasksFlow`, `expectUniversalNotesFlow`). `tests/templates.test.ts` runs the
+ * templates against the workspace; `e2e/packed.test.ts` runs a starter installed from packed
+ * tarballs.
  */
 import { expect } from 'bun:test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
-import puppeteer from 'puppeteer-core';
+import puppeteer, { type Page } from 'puppeteer-core';
 import { browserExecutable, closeBrowser } from '../../../test-support/browser';
 
 export const environment: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: 'false', NODE_ENV: undefined };
@@ -142,6 +144,117 @@ export async function expectNotesFlow(server: Server, options: { stayOpen?: numb
     throw new Error([
       String(failure), '', 'Tabs:', ...log, '', 'Writer page:', main ?? '(not opened)', '', 'Server:', server.output().slice(-6_000),
     ].join('\n'));
+  } finally {
+    await closeBrowser(browser);
+  }
+}
+
+/** The text of every element matching `selector`, in order. */
+async function textsOf(page: Page, selector: string): Promise<string[]> {
+  return await page.$$eval(selector, elements => elements.map(element => element.textContent?.trim() ?? ''));
+}
+
+/** Wait until the elements matching `selector` show exactly `expected`, in order. */
+async function waitForTexts(page: Page, selector: string, expected: readonly string[]): Promise<void> {
+  await page.waitForFunction(
+    (query: string, wanted: string[]) => {
+      const shown = [...document.querySelectorAll(query)].map(element => element.textContent?.trim() ?? '');
+      return shown.length === wanted.length && shown.every((text, index) => text === wanted[index]);
+    },
+    { timeout: 15_000, polling: 100 },
+    selector,
+    [...expected],
+  );
+}
+
+/** A Chromium browser, or a failure that says how to give the tests one. */
+async function launchBrowser() {
+  const executable = browserExecutable();
+  if (executable === null) throw new Error('No Chromium browser found: set AUWLA_CHROME_PATH.');
+  return await puppeteer.launch({ executablePath: executable, headless: true, protocolTimeout: 30_000 });
+}
+
+/**
+ * The universal starter's tasks in a browser, as a person uses them: it starts with its two tasks
+ * and the title `2 left · <name>`; a task typed and submitted with Enter joins the top and the
+ * field empties; ticking it leaves two open; and the page loaded again shows the same tasks, saved
+ * by `storage` in `localStorage`.
+ */
+export async function expectTasksFlow(server: Server, name: string): Promise<void> {
+  const browser = await launchBrowser();
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage();
+    page.on('pageerror', error => { errors.push(String(error)); });
+    await page.goto(server.origin, { waitUntil: 'networkidle0' });
+
+    const firstTasks = ['Edit src/App.auwla and save to see the change', 'Open the same app in a desktop window'];
+    await waitForTexts(page, '.task-title', firstTasks);
+    expect(await page.title()).toBe(`2 left · ${name}`);
+
+    await page.type('.input', 'Buy milk');
+    await page.keyboard.press('Enter');
+    await waitForTexts(page, '.task-title', ['Buy milk', ...firstTasks]);
+    expect(await page.$eval('.input', input => (input as HTMLInputElement).value)).toBe('');
+    await waitForTexts(page, '.badge-label', ['3 left']);
+
+    // Tick the new task: the first row's check.
+    await page.click('.row .check');
+    await waitForTexts(page, '.badge-label', ['2 left']);
+    expect(await page.title()).toBe(`2 left · ${name}`);
+
+    await page.reload({ waitUntil: 'networkidle0' });
+    await waitForTexts(page, '.task-title', ['Buy milk', ...firstTasks]);
+    expect(await page.$$eval('.row', rows => rows.map(row => row.classList.contains('done')))).toEqual([true, false, false]);
+    expect(errors).toEqual([]);
+  } catch (failure) {
+    throw new Error(`${String(failure)}\n\nPage errors: ${errors.join('\n')}\n\nServer: ${server.output().slice(-4_000)}`);
+  } finally {
+    await closeBrowser(browser);
+  }
+}
+
+/**
+ * The universal full-stack starter's notes in a browser, in two tabs: rendered on the server, an
+ * empty note is refused with the server's message, and a note added in one tab appears in the
+ * other through the live read, and the field empties.
+ */
+export async function expectUniversalNotesFlow(server: Server): Promise<void> {
+  const html = (await (await fetch(server.origin)).text()).replace(/<!--[^>]*-->/g, '');
+  expect(html).toContain('Open it in a browser and on the desktop');
+  expect(html).toContain('No notes yet.');
+
+  const browser = await launchBrowser();
+  const errors: string[] = [];
+  try {
+    const open = async () => {
+      const page = await browser.newPage();
+      page.on('pageerror', error => { errors.push(String(error)); });
+      page.on('console', message => {
+        // The refused empty note is a 400 the browser logs; anything else is a failure.
+        if (message.type() === 'error' && !message.text().includes('status of 400')) errors.push(message.text());
+      });
+      await page.goto(server.origin, { waitUntil: 'networkidle2' });
+      return page;
+    };
+    const writer = await open();
+    const reader = await open();
+    await writer.bringToFront();
+
+    // The refusal: the server's message shows once the app has taken the page over.
+    await writer.click('.add');
+    await waitForTexts(writer, '.failure', ['Write something first.']);
+
+    await writer.type('.input', 'First note');
+    await writer.click('.add');
+    for (const tab of [writer, reader]) {
+      await waitForTexts(tab, '.note-text', ['First note']);
+    }
+    expect(await textsOf(writer, '.failure')).toEqual([]);
+    expect(await writer.$eval('.input', input => (input as HTMLInputElement).value)).toBe('');
+    expect(errors).toEqual([]);
+  } catch (failure) {
+    throw new Error(`${String(failure)}\n\nPage errors: ${errors.join('\n')}\n\nServer: ${server.output().slice(-4_000)}`);
   } finally {
     await closeBrowser(browser);
   }

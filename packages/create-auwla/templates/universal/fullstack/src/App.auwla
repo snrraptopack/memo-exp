@@ -1,0 +1,371 @@
+// The app. It runs in a browser, in a desktop window and on a phone, from this one file: the
+// universal components (View, Text, TextInput, ScrollView) are drawn by each target with its own
+// elements, a <div> in a browser and a native view on the desktop and a phone.
+//
+// Its notes come from this app's server. Server functions come from `#server-functions/<path>`
+// and are called like functions, from the browser and the native app alike.
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
+import { addNote, deleteNote, getNotes, toggleNote } from '#server-functions/notes';
+
+/**
+ * What shows while the notes are on their way: in a browser the server renders the page with its
+ * notes, so only the desktop and phone apps show it, in the place of each value still loading.
+ */
+function Loading() {
+  return <Text class="loading">"Loading…"</Text>;
+}
+
+/** What shows when the notes could not be loaded, with a way to ask again. */
+function Failed({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <View class="failed">
+      <Text class="failure">error.message</Text>
+      <View class="retry" onClick=retry>
+        <Text class="retry-label">"Try again"</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The notes, their form, and what failed last. */
+function Notes() {
+  // A live read: when a note is added, changed or deleted, every screen showing the notes, in a
+  // browser or the native app, updates automatically.
+  const notes = getNotes();
+  let text = '';
+  let saving = false;
+  let failure = '';
+  const remaining = notes.filter((note) => !note.done).length;
+
+  /**
+   * Run one change on the server. A refused change shows the server's message; a change that
+   * succeeds needs nothing here, as the live read brings the new list.
+   */
+  async function change(action: () => Promise<unknown>): Promise<boolean> {
+    failure = '';
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+      return false;
+    }
+  }
+
+  async function add() {
+    if (saving) {
+      return;
+    }
+
+    saving = true;
+    const added = await change(() => addNote(text));
+    if (added) {
+      text = '';
+    }
+    saving = false;
+  }
+
+  return (
+    <View class="notes">
+      <head>
+        <title>"{remaining} open · auwla-app"</title>
+      </head>
+
+      <View class="header">
+        <View class="heading">
+          <Text class="name">"auwla-app"</Text>
+          <Text class="subtitle">
+            "Open it in a browser and on the desktop: a note added, toggled or removed in one updates both."
+          </Text>
+        </View>
+        <View class="badge">
+          <Text class="badge-label">"{remaining} open"</Text>
+        </View>
+      </View>
+
+      <View class="composer">
+        <TextInput
+          class="input"
+          value={text}
+          placeholder="Write a note…"
+          onChangeText={(typed) => {
+            text = typed;
+          }}
+          onSubmit={add}
+        />
+        <View class="add" onClick={add} disabled={saving}>
+          <Text class="add-label">saving ? "Adding…" : "Add"</Text>
+        </View>
+      </View>
+
+      if (failure !== '') {
+        <Text class="failure">failure</Text>
+      }
+
+      <ScrollView class="list">
+        for (const note of notes) {
+          <View key={note.id} class={note.done ? 'row done' : 'row'}>
+            <View class="check" onClick={() => change(() => toggleNote(note.id))}>
+              <Text class="check-mark">note.done ? "✓" : ""</Text>
+            </View>
+
+            <Text class="note-text">note.text</Text>
+
+            <View class="remove" onClick={() => change(() => deleteNote(note.id))}>
+              <Text class="remove-label">"×"</Text>
+            </View>
+          </View>
+        }
+
+        if (notes.length === 0) {
+          <Text class="quiet">"No notes yet."</Text>
+        }
+      </ScrollView>
+    </View>
+  );
+}
+
+export function App() {
+  return (
+    <View class="app">
+      <Group pending=Loading error=Failed>
+        <Notes />
+      </Group>
+    </View>
+  );
+}
+
+<style global>
+  /*
+    The page behind the app: <body> in a browser, the page itself on the desktop and a phone. It
+    fills the window, and its font reaches every label. A desktop or phone knows fonts by name, so
+    the system fonts come before the generic names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #f6f6f3;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  }
+
+  /* The browser draws the app inside <div id="root"> (index.html), which fills the page too. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+// This file's own styles: they select only the markup written in this file. Every target reads
+// the same CSS, so keep to what a desktop and a phone draw too: flex layouts, sizes in px, plain
+// colors.
+<style>
+  /* A column as tall as the window, which stays a readable width in a wide one. */
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .notes {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0px;
+  }
+
+  .header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 32px 20px 20px 20px;
+  }
+
+  .heading {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-right: 16px;
+  }
+
+  .name {
+    font-size: 32px;
+    font-weight: bold;
+    color: #141413;
+  }
+
+  .subtitle {
+    margin-top: 6px;
+    font-size: 15px;
+    color: #5c5c56;
+  }
+
+  .badge {
+    padding: 4px 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 12px;
+    background-color: #f0f0ec;
+  }
+
+  .badge-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: #141413;
+  }
+
+  /* The new note's text and its Add button. */
+  .composer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0px 20px;
+    margin-bottom: 12px;
+  }
+
+  .input {
+    flex: 1;
+    height: 42px;
+    padding: 0px 14px;
+    margin-right: 8px;
+    font-size: 15px;
+    color: #141413;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 10px;
+    background-color: #ffffff;
+  }
+
+  .add {
+    padding: 11px 18px;
+    border-radius: 10px;
+    background-color: #18181b;
+  }
+
+  .add-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  /* A disabled button looks faded: Add is disabled while a note is being saved. */
+  .add[aria-disabled="true"] {
+    opacity: 0.45;
+  }
+
+  /* The server's message when it refuses a change, or the notes could not be loaded. */
+  .failure {
+    padding: 9px 12px;
+    margin: 0px 20px 12px 20px;
+    border-radius: 10px;
+    font-size: 14px;
+    color: #dc2626;
+    background-color: #fbe9e9;
+  }
+
+  .failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 40px;
+  }
+
+  .retry {
+    padding: 8px 14px;
+    border-radius: 10px;
+    background-color: #18181b;
+  }
+
+  .retry-label {
+    font-size: 14px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .loading {
+    font-size: 15px;
+    color: #5c5c56;
+  }
+
+  .quiet {
+    padding: 28px 0px;
+    font-size: 15px;
+    text-align: center;
+    color: #5c5c56;
+  }
+
+  /* The notes scroll in the room the rest leaves. */
+  .list {
+    flex: 1;
+    min-height: 0px;
+    padding: 0px 20px;
+  }
+
+  /* One note. */
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 12px;
+    margin-bottom: 8px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 12px;
+    background-color: #ffffff;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 12px;
+    border-width: 2px;
+    border-style: solid;
+    border-color: #18181b;
+    border-radius: 11px;
+  }
+
+  .check-mark {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .note-text {
+    flex: 1;
+    font-size: 15px;
+    color: #141413;
+  }
+
+  .remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .remove-label {
+    font-size: 18px;
+    color: #5c5c56;
+  }
+
+  /* A finished note: a filled check and a faded, struck-through text. */
+  .row.done .check {
+    background-color: #18181b;
+  }
+
+  .row.done .note-text {
+    color: #5c5c56;
+    text-decoration: line-through;
+  }
+</style>

@@ -1,52 +1,99 @@
 {
   "name": "@auwla/universal",
   "version": "0.0.0",
+  "description": "Universal components for Auwla: one app for the browser, a desktop window and a phone, through Lynx",
   "type": "module",
-  "private": true,
   "sideEffects": [
     "*.css",
     "./lynx/web-platform/builtins.ts"
   ],
+  "files": [
+    "dist",
+    "src",
+    "lynx",
+    "hosts",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
-    "./web": "./src/web.ts",
-    "./native": "./src/native.ts",
-    "./storage": "./src/storage.ts",
-    "./resolve": "./src/resolve.ts",
-    "./vite": "./src/vite.ts",
-    "./cli": "./src/cli.ts"
+    "./web": {
+      "bun": "./src/web.ts",
+      "types": "./src/web.ts",
+      "import": "./dist/web.js",
+      "default": "./dist/web.js"
+    },
+    "./native": {
+      "bun": "./src/native.ts",
+      "types": "./src/native.ts",
+      "import": "./dist/native.js",
+      "default": "./dist/native.js"
+    },
+    "./storage": {
+      "bun": "./src/storage.ts",
+      "types": "./src/storage.ts",
+      "import": "./dist/storage.js",
+      "default": "./dist/storage.js"
+    },
+    "./resolve": {
+      "bun": "./src/resolve.ts",
+      "types": "./src/resolve.ts",
+      "import": "./dist/resolve.js",
+      "default": "./dist/resolve.js"
+    },
+    "./vite": {
+      "bun": "./src/vite.ts",
+      "types": "./src/vite.ts",
+      "import": "./dist/vite.js",
+      "default": "./dist/vite.js"
+    },
+    "./cli": {
+      "bun": "./src/cli.ts",
+      "types": "./src/cli.ts",
+      "import": "./dist/cli.js",
+      "default": "./dist/cli.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
+    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts",
     "test": "bun test ./tests",
     "smoke": "node tests/smoke/run.ts",
     "typecheck": "tsc -p lynx/tsconfig.json && tsc -p tests/lynx/tsconfig.json"
   },
   "typescript": {
     "contentMapper": {
-      "exec": ["node", "src/mapper.ts"],
+      "exec": [
+        "node",
+        "dist/mapper.js"
+      ],
       "compilerOptions": []
     }
   },
   "dependencies": {
+    "@auwla/compiler": "workspace:*",
     "@auwla/jsx-plus": "workspace:*",
     "@lynx-js/config-rsbuild-plugin": "0.2.3",
     "@lynx-js/lynx-runtime": "0.0.1",
     "@lynx-js/rsbuild-plugin": "0.2.0",
     "@rsbuild/core": "2.1.6",
+    "css-tree": "3.2.1",
     "qrcode-terminal": "0.12.0",
     "yuku": "0.28.1"
   },
   "devDependencies": {
-    "@auwla/compiler": "workspace:*",
     "@auwla/runtime": "workspace:*",
     "@auwla/vite": "workspace:*",
     "@lynx-js/lynxtron": "0.0.34",
     "@lynx-js/type-element-api": "0.0.10"
   },
   "peerDependencies": {
-    "@lynx-js/lynxtron": "0.0.34"
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@lynx-js/lynxtron": {
+    "@auwla/router": {
       "optional": true
     }
   }

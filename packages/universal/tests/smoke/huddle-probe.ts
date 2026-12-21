@@ -10,41 +10,7 @@
 import { inputText } from '../../lynx/elements';
 import type { NativeNode } from '../../lynx/native-tree';
 import type { Check } from '../../lynx/page';
-import { labelOf, oneWithClass, withClass } from './probe-tree';
-
-/** How long a check waits for the server's answer to show before it gives up. */
-const PATIENCE = 8000;
-
-/** How often a waiting check looks again. */
-const INTERVAL = 50;
-
-/**
- * Wait until `read` gives something, and give that: `read` returns undefined while what it looks
- * for has not shown yet. Fails after `PATIENCE`, saying what it waited for.
- */
-function waitFor<T>(what: string, read: () => T | undefined): Promise<T> {
-  const started = Date.now();
-  return new Promise<T>((resolve, reject) => {
-    const look = () => {
-      let value: T | undefined;
-      try {
-        value = read();
-      } catch {
-        // Not on the page yet: the screen is still between pages, or the data is on its way.
-        value = undefined;
-      }
-
-      if (value !== undefined) {
-        resolve(value);
-      } else if (Date.now() - started > PATIENCE) {
-        reject(new Error(`Waited ${PATIENCE} ms for ${what}.`));
-      } else {
-        setTimeout(look, INTERVAL);
-      }
-    };
-    look();
-  });
-}
+import { labelOf, oneWithClass, waitFor, withClass } from './probe-tree';
 
 /** The channel list as it shows: each channel's name, preview and count, and the summary. */
 function channelList(root: NativeNode) {

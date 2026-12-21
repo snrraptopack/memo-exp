@@ -1,5 +1,6 @@
 /**
- * Reading the native tree in the smoke tests' checks (`counter-probe.ts`, `todo-probe.ts`).
+ * Reading the native tree in the smoke tests' checks (`counter-probe.ts`, `todo-probe.ts` and the
+ * others), and waiting for what an app's server sends to show (`waitFor`).
  *
  * The checks find nodes by their authored classes, as a reader of the app's markup would, and
  * read what Lynx itself holds: element ids, children and classes.
@@ -80,5 +81,39 @@ export function boxOf(node: NativeNode): Promise<Box> {
       const data = result.data as Box;
       resolve({ left: data.left, top: data.top, width: data.width, height: data.height });
     });
+  });
+}
+
+/** How long a check waits for the server's answer to show before it gives up. */
+const PATIENCE = 8000;
+
+/** How often a waiting check looks again. */
+const INTERVAL = 50;
+
+/**
+ * Wait until `read` gives something, and give that: `read` returns undefined while what it looks
+ * for has not shown yet. Fails after `PATIENCE`, saying what it waited for.
+ */
+export function waitFor<T>(what: string, read: () => T | undefined): Promise<T> {
+  const started = Date.now();
+  return new Promise<T>((resolve, reject) => {
+    const look = () => {
+      let value: T | undefined;
+      try {
+        value = read();
+      } catch {
+        // Not on the page yet: the screen is still between pages, or the data is on its way.
+        value = undefined;
+      }
+
+      if (value !== undefined) {
+        resolve(value);
+      } else if (Date.now() - started > PATIENCE) {
+        reject(new Error(`Waited ${PATIENCE} ms for ${what}.`));
+      } else {
+        setTimeout(look, INTERVAL);
+      }
+    };
+    look();
   });
 }

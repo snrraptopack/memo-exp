@@ -186,26 +186,28 @@
       "name": "@auwla/universal",
       "version": "0.0.0",
       "dependencies": {
+        "@auwla/compiler": "workspace:*",
         "@auwla/jsx-plus": "workspace:*",
         "@lynx-js/config-rsbuild-plugin": "0.2.3",
         "@lynx-js/lynx-runtime": "0.0.1",
         "@lynx-js/rsbuild-plugin": "0.2.0",
         "@rsbuild/core": "2.1.6",
+        "css-tree": "3.2.1",
         "qrcode-terminal": "0.12.0",
         "yuku": "0.28.1",
       },
       "devDependencies": {
-        "@auwla/compiler": "workspace:*",
         "@auwla/runtime": "workspace:*",
         "@auwla/vite": "workspace:*",
         "@lynx-js/lynxtron": "0.0.34",
         "@lynx-js/type-element-api": "0.0.10",
       },
       "peerDependencies": {
-        "@lynx-js/lynxtron": "0.0.34",
+        "@auwla/router": "workspace:*",
+        "@auwla/runtime": "workspace:*",
       },
       "optionalPeers": [
-        "@lynx-js/lynxtron",
+        "@auwla/router",
       ],
     },
     "packages/utils": {

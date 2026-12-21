@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "desktop": "auwla desktop",
+    "phone": "auwla phone"
+  },
+  "dependencies": {
+    "@auwla/universal": "*"
+  },
+  "devDependencies": {
+    "@lynx-js/lynxtron": "0.0.34"
+  }
+}

@@ -1,14 +1,22 @@
 /**
  * Writes a new project from the templates. A project is layers of plain files laid over each
  * other (`wiki/decisions.md`, 2026-11-26): `shared/`, then `browser/` or `fullstack/`, then for a
- * full-stack project its runtime's folder in `runtime/`. A later layer's file replaces an earlier
- * one at the same path, except `package.json`, whose fields are merged.
+ * full-stack project its runtime's folder in `runtime/`. A universal project, which also runs in a
+ * desktop window and on a phone, adds its own layers from `universal/` over those (`layersOf`).
+ * A later layer's file replaces an earlier one at the same path, except `package.json`, whose
+ * fields are merged.
  */
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
-export type Template = 'browser' | 'fullstack';
+/**
+ * - `browser`: a browser-only app.
+ * - `fullstack`: an app with a server.
+ * - `universal`: a browser-only app that also runs in a desktop window and on a phone.
+ * - `universal-fullstack`: the same with a server, which the desktop and phone apps reach too.
+ */
+export type Template = 'browser' | 'fullstack' | 'universal' | 'universal-fullstack';
 export type Runtime = 'bun' | 'node' | 'cloudflare' | 'vercel-bun' | 'vercel-node';
 export type PackageManager = 'npm' | 'bun' | 'pnpm' | 'yarn';
 
@@ -33,9 +41,33 @@ const RENAMED: Readonly<Record<string, string>> = { _gitignore: '.gitignore' };
 /** Text files that name the project, where the template's name is replaced. */
 const NAMED = new Set(['AGENTS.md', 'README.md', 'index.html', 'cloudflare.config.ts', 'src/App.auwla']);
 
-/** The template folders a project is made of, first to last. */
+/** The runtimes a universal full-stack app's server can run on: the desktop app starts it on the PC. */
+export const UNIVERSAL_RUNTIMES: readonly Runtime[] = ['bun', 'node'];
+
+/** Whether the template has a server. */
+export function hasServer(template: Template): boolean {
+  return template === 'fullstack' || template === 'universal-fullstack';
+}
+
+/**
+ * The template folders a project is made of, first to last. A universal project is the browser
+ * or full-stack one, with `universal/`'s files over it: the app written with the universal
+ * components, `universal: true` in its Vite config, and its `desktop` and `phone` scripts.
+ */
 export function layersOf(template: Template, runtime: Runtime): string[] {
-  return template === 'browser' ? ['shared', 'browser'] : ['shared', 'fullstack', `runtime/${runtime}`];
+  switch (template) {
+    case 'browser':
+      return ['shared', 'browser'];
+    case 'fullstack':
+      return ['shared', 'fullstack', `runtime/${runtime}`];
+    case 'universal':
+      return ['shared', 'browser', 'universal/browser'];
+    case 'universal-fullstack':
+      if (!UNIVERSAL_RUNTIMES.includes(runtime)) {
+        throw new Error(`auwla: a universal full-stack app's server runs on ${UNIVERSAL_RUNTIMES.join(' or ')}, not ${runtime}.`);
+      }
+      return ['shared', 'fullstack', `runtime/${runtime}`, 'universal/fullstack', `universal/runtime/${runtime}`];
+  }
 }
 
 /** A valid npm package name from a folder name: `My App!` becomes `my-app`. */

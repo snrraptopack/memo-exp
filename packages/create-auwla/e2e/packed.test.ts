@@ -9,6 +9,11 @@
  * project also runs in development, and the editor extension is used in it (G1.4,
  * `expectEditorWorks`), so `bun run build` must have built `packages/editor-vscode` too.
  *
+ * The universal full-stack starter installs the same way, with `@auwla/universal` from its tarball:
+ * it is checked through that package's `.auwla` mapper, built for the web and natively
+ * (`dist/native/app.bundle`), and its deployed server used in a browser
+ * (`expectUniversalNotesFlow`). Its desktop runs are `packages/universal`'s smoke checks.
+ *
  * Installing takes minutes, so this is not part of `bun run test`: run `bun run test:packed` after
  * `bun run build` at the repository root. It needs the network (Vite and TypeScript come from npm),
  * Node, Bun, and a Chromium browser (`AUWLA_CHROME_PATH`). `.github/workflows/packed.yml` runs it on
@@ -20,11 +25,12 @@ import { existsSync, realpathSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expectNotesFlow, freePort, run, serve, stopAll } from '../tests/support';
+import type { Template } from '../src/create';
+import { expectNotesFlow, expectUniversalNotesFlow, freePort, run, serve, stopAll } from '../tests/support';
 
 const repository = resolve(import.meta.dirname, '../../..');
 /** What a full-stack starter installs, directly or through another package, and the starter itself. */
-const PACKAGES = ['adapters', 'runtime', 'data', 'router', 'compiler', 'jsx-plus', 'server', 'vite', 'devtools', 'create-auwla'];
+const PACKAGES = ['adapters', 'runtime', 'data', 'router', 'compiler', 'jsx-plus', 'server', 'vite', 'devtools', 'universal', 'create-auwla'];
 /** Over a minute: past the live connection's heartbeats and any idle timeout on the way. */
 const STAY_OPEN = 65_000;
 
@@ -56,9 +62,9 @@ afterAll(async () => {
  * `npx auwla-create` from the tarball, then the project's `@auwla/*` dependencies pointed at the
  * tarballs: directly for its own, through `overrides` for those its packages depend on.
  */
-async function createStarter(name: string, runtime: 'node' | 'bun' | 'cloudflare'): Promise<string> {
+async function createStarter(name: string, runtime: 'node' | 'bun' | 'cloudflare', template: Template = 'fullstack'): Promise<string> {
   run(root, 'npm', ['exec', '--yes', `--package=${tarballs['auwla-create']}`, '--', 'auwla-create', name,
-    '--template', 'fullstack', '--runtime', runtime, '--no-install', '--no-git']);
+    '--template', template, '--runtime', runtime, '--no-install', '--no-git']);
   const directory = join(root, name);
   const manifestPath = join(directory, 'package.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, Record<string, string>>;
@@ -198,6 +204,23 @@ describe('the packed full-stack starter', () => {
     const port = await freePort();
     const built = await serve(directory, 'bun', ['run', 'start', '--port', String(port)], port);
     await expectNotesFlow(built);
+    built.stop();
+  }, 900_000);
+});
+
+describe('the packed universal starter', () => {
+  // `@auwla/universal` runs from `node_modules` here, as built JavaScript: its `.auwla` mapper for
+  // `npm run check`, and the native build `npm run build` runs after the web build.
+  it('full-stack on Node: installed with npm, checked, built for the web and natively, then run built', async () => {
+    const directory = await createStarter('universal-app', 'node', 'universal-fullstack');
+    run(directory, 'npm', ['install', '--no-audit', '--no-fund'], 600_000);
+    run(directory, 'npm', ['run', 'check']);
+    run(directory, 'npm', ['run', 'build']);
+    expect(existsSync(join(directory, 'dist/server.js'))).toBe(true);
+    expect(existsSync(join(directory, 'dist/native/app.bundle'))).toBe(true);
+
+    const built = await serve(await deploy(directory, 'npm'), 'node', ['dist/server.js'], await freePort());
+    await expectUniversalNotesFlow(built);
     built.stop();
   }, 900_000);
 });

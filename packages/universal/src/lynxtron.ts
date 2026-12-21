@@ -2,8 +2,9 @@
  * Where Lynxtron's command line is, which runs a script in Lynxtron's main process: the desktop
  * host for `auwla desktop` (`hosts/desktop.js`), and the smoke checks.
  *
- * Lynxtron is an optional dependency of this package: a project installs it to open its app on
- * the desktop (`npm install -D @lynx-js/lynxtron`), and builds without it otherwise.
+ * A project installs Lynxtron itself, as a development dependency, to open its app on the desktop
+ * (`npm install -D @lynx-js/lynxtron`); it builds without it. This package doesn't depend on it, so
+ * a production install of an app's server never downloads Lynxtron's runtime.
  */
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

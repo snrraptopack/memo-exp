@@ -10,20 +10,23 @@ import { relative } from 'node:path';
 import { stdin } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createProject, type PackageManager, type Runtime, type Template } from './create';
+import { createProject, hasServer, UNIVERSAL_RUNTIMES, type PackageManager, type Runtime, type Template } from './create';
 import { select, text, type Option } from './prompts';
 
 const USAGE = `Usage: auwla-create [folder] [options]
 
 Options:
-  --template browser|fullstack                           A browser-only app, or one with a server
-  --runtime bun|node|cloudflare|vercel-bun|vercel-node   Where a full-stack app's server runs (or "vercel")
+  --template browser|fullstack|universal|universal-fullstack
+                                                         A browser-only app, or one with a server;
+                                                         universal ones run on the desktop and phones too
+  --runtime bun|node|cloudflare|vercel-bun|vercel-node   Where a full-stack app's server runs (or "vercel");
+                                                         bun or node for a universal one
   --install / --no-install                               Install the dependencies (default: yes)
   --git / --no-git                                       Start a git repository (default: yes)
   --yes, -y                                              Take the defaults for anything not given
   --help, -h                                             Show this help`;
 
-const TEMPLATES: readonly Template[] = ['browser', 'fullstack'];
+const TEMPLATES: readonly Template[] = ['browser', 'fullstack', 'universal', 'universal-fullstack'];
 const RUNTIMES: readonly Runtime[] = ['bun', 'node', 'cloudflare', 'vercel-bun', 'vercel-node'];
 
 /** A mistake in the command: printed as one line and the usage, not as a stack. */
@@ -45,6 +48,8 @@ function choice<T extends string>(value: string | undefined, allowed: readonly T
 const TEMPLATE_OPTIONS: readonly Option<Template>[] = [
   { value: 'fullstack', label: 'Full-stack', hint: 'server rendering, server functions, live data' },
   { value: 'browser', label: 'Browser only', hint: 'static files, no server' },
+  { value: 'universal-fullstack', label: 'Universal full-stack', hint: 'browser, desktop and phone, with a server' },
+  { value: 'universal', label: 'Universal', hint: 'browser, desktop and phone, no server' },
 ];
 
 const RUNTIME_OPTIONS: readonly Option<Runtime>[] = [
@@ -106,8 +111,11 @@ async function main(): Promise<void> {
   const template = choice(values.template, TEMPLATES, 'template')
     ?? await prompt.pick<Template>('What kind of app?', TEMPLATE_OPTIONS, 'fullstack');
   const runtimeInput = values.runtime === 'vercel' ? (manager === 'bun' ? 'vercel-bun' : 'vercel-node') : values.runtime;
-  const runtime = template === 'browser' ? 'node' : choice(runtimeInput, RUNTIMES, 'runtime')
-    ?? await prompt.pick<Runtime>('Where will the server run?', RUNTIME_OPTIONS, manager === 'bun' ? 'bun' : 'node');
+  // A universal full-stack app's server runs on the PC beside the desktop app, so on Bun or Node.
+  const runtimes = template === 'universal-fullstack' ? UNIVERSAL_RUNTIMES : RUNTIMES;
+  const runtimeOptions = RUNTIME_OPTIONS.filter(option => runtimes.includes(option.value));
+  const runtime = !hasServer(template) ? 'node' : choice(runtimeInput, runtimes, 'runtime')
+    ?? await prompt.pick<Runtime>('Where will the server run?', runtimeOptions, manager === 'bun' ? 'bun' : 'node');
   const install = values.install ?? await prompt.confirm(`Install dependencies with ${manager}?`);
   const git = values.git ?? await prompt.confirm('Start a git repository?');
 
@@ -116,7 +124,7 @@ async function main(): Promise<void> {
     directory, template, runtime, packageManager: manager, versions,
   });
   const folder = relative(process.cwd(), directory) || '.';
-  console.log(`\nCreated ${folder}: ${template === 'browser' ? 'a browser-only app' : `a full-stack app on ${runtime}`}.`);
+  console.log(`\nCreated ${folder}: ${describe(template, runtime)}.`);
 
   const steps: string[] = [];
   if (folder !== '.') steps.push(`cd ${folder}`);
@@ -132,6 +140,23 @@ async function main(): Promise<void> {
   if (git && !run('git', ['init', '--quiet'], directory)) console.log('\ngit init failed or git is not installed; the folder is not a repository.');
   steps.push(`${manager} run dev`);
   console.log(`\nNext:\n${steps.map(step => `  ${step}`).join('\n')}\n`);
+  if (template === 'universal' || template === 'universal-fullstack') {
+    console.log(`Open it in a desktop window with \`${manager} run desktop\`, or on a phone with \`${manager} run phone\`.\n`);
+  }
+}
+
+/** What was created, for the line after it is written. */
+function describe(template: Template, runtime: Runtime): string {
+  switch (template) {
+    case 'browser':
+      return 'a browser-only app';
+    case 'fullstack':
+      return `a full-stack app on ${runtime}`;
+    case 'universal':
+      return 'a universal app, for the browser, the desktop and phones';
+    case 'universal-fullstack':
+      return `a universal full-stack app, with its server on ${runtime}`;
+  }
 }
 
 /** A wrong option, as `parseArgs` reports it (`ERR_PARSE_ARGS_UNKNOWN_OPTION` and the like). */

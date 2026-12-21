@@ -7,14 +7,19 @@
  * - the counter, the todo list and the travel list (`desktop-smoke.js`), each built from its
  *   fixture with its checks (`<app>-probe.ts`);
  * - the network check (`network-smoke.js`): the web platform's `fetch` against a test server;
- * - Huddle (`huddle-smoke.js`): the full-stack app against its real server, in two windows.
+ * - Huddle (`huddle-smoke.js`): the full-stack app against its real server, in two windows;
+ * - the two universal starters `auwla-create` writes (`tasks-probe.ts`, `notes-probe.ts`), each
+ *   written from the templates as a person gets it, the full-stack one on its own built server.
  *
  * This builds every bundle first, each into its own folder under `.auwla/` beside this file (not
  * committed), then runs the checks one after another, and stops at the first that fails.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createProject, type Runtime, type Template } from '../../../create-auwla/src/create.ts';
 import { lynxtronCommandLine } from '../../src/lynxtron.ts';
 import { buildNative, bundleLynxPage } from '../../src/native-build.ts';
 
@@ -28,6 +33,12 @@ const LYNXTRON = lynxtronCommandLine(import.meta.url);
 
 /** The apps checked by `desktop-smoke.js`, each a fixture with a `main.ts`. */
 const CLIENT_APPS = ['counter', 'todo', 'places'];
+
+/** Auwla's command line (`auwla build`), from the workspace's `@auwla/vite`. */
+const AUWLA = join(REPOSITORY, 'packages', 'vite', 'dist', 'cli.js');
+
+/** Where the starters are written, each in a folder named as its app: `tasks`, `notes`. */
+const STARTERS = join(BUNDLES, 'starters');
 
 /** Run a command, showing its output; stop everything when it fails. */
 function run(what: string, command: string, args: readonly string[]): void {
@@ -75,6 +86,64 @@ await bundleLynxPage({
   outDir: join(BUNDLES, 'network'),
 });
 
+/**
+ * Write one of `auwla-create`'s starters into `STARTERS/<name>`, as a person gets it. Its
+ * `@auwla/*` packages resolve to this workspace's, so the versions it pins don't matter here.
+ */
+async function writeStarter(name: string, template: Template, runtime: Runtime): Promise<string> {
+  const directory = join(STARTERS, name);
+  rmSync(directory, { recursive: true, force: true });
+
+  const versions: Record<string, string> = {};
+  const packages = join(REPOSITORY, 'packages');
+  for (const folder of readdirSync(packages)) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(packages, folder, 'package.json'), 'utf8')) as { name: string; version: string };
+      versions[manifest.name] = manifest.version;
+    } catch {
+      // Not a package.
+    }
+  }
+
+  await createProject(join(packages, 'create-auwla', 'templates'), { directory, template, runtime, packageManager: 'npm', versions });
+  return directory;
+}
+
+/** A port nothing listens on yet, for the full-stack starter's server. */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  const address = server.address();
+  await new Promise((closed) => server.close(closed));
+  if (address === null || typeof address === 'string') {
+    throw new Error('No free port.');
+  }
+  return address.port;
+}
+
+// The universal starter: no server, so its bundle is all it needs.
+const tasks = await writeStarter('tasks', 'universal', 'node');
+await buildNative({
+  root: tasks,
+  clientEntry: 'src/main.ts',
+  name: 'tasks',
+  outDir: join(BUNDLES, 'tasks'),
+  checks: join(SMOKE_FOLDER, 'tasks-probe.ts'),
+});
+
+// The universal full-stack starter: `auwla build` makes its server (and its own bundle, without
+// checks); the bundle checked here is built again with the checks.
+const notes = await writeStarter('notes', 'universal-fullstack', 'node');
+run('Building the universal full-stack starter', process.execPath, [AUWLA, 'build', '--root', notes]);
+await buildNative({
+  root: notes,
+  clientEntry: 'src/main.ts',
+  server: { entry: 'server.ts', folder: 'server' },
+  name: 'notes',
+  outDir: join(BUNDLES, 'notes'),
+  checks: join(SMOKE_FOLDER, 'notes-probe.ts'),
+});
+
 // The checks.
 for (const name of CLIENT_APPS) {
   run(`Checking ${name} on the desktop`, process.execPath, [
@@ -88,5 +157,51 @@ for (const name of CLIENT_APPS) {
 }
 run('Checking the network', process.execPath, [LYNXTRON, join(SMOKE_FOLDER, 'network-smoke.js'), '--bundle', join(BUNDLES, 'network', 'network.bundle')]);
 run('Checking Huddle', process.execPath, [LYNXTRON, join(SMOKE_FOLDER, 'huddle-smoke.js'), '--bundle', join(BUNDLES, 'huddle', 'huddle.bundle')]);
+
+run('Checking the universal starter on the desktop', process.execPath, [
+  LYNXTRON,
+  join(SMOKE_FOLDER, 'desktop-smoke.js'),
+  '--app',
+  'tasks',
+  '--bundle',
+  join(BUNDLES, 'tasks', 'tasks.bundle'),
+]);
+
+// The full-stack starter's own built server, started as `npm run start` starts it, on a free port.
+const port = await freePort();
+const notesServer = spawn(process.execPath, [join(notes, 'dist', 'server.js')], {
+  cwd: notes,
+  env: { ...process.env, PORT: String(port) },
+  stdio: 'inherit',
+});
+const origin = `http://127.0.0.1:${port}`;
+for (let attempt = 0; ; attempt++) {
+  if (await fetch(origin).then((response) => response.ok, () => false)) {
+    break;
+  }
+  if (attempt === 100 || notesServer.exitCode !== null) {
+    notesServer.kill();
+    console.error(`The universal full-stack starter's server did not answer at ${origin}.`);
+    process.exit(1);
+  }
+  await new Promise((wait) => setTimeout(wait, 200));
+}
+// Not `run`, which ends the process on a failure: the server must be stopped either way.
+console.log('\nChecking the universal full-stack starter on the desktop');
+const notesChecked = spawnSync(process.execPath, [
+  LYNXTRON,
+  join(SMOKE_FOLDER, 'desktop-smoke.js'),
+  '--app',
+  'notes',
+  '--bundle',
+  join(BUNDLES, 'notes', 'notes.bundle'),
+  '--server',
+  origin,
+], { stdio: 'inherit', cwd: SMOKE_FOLDER });
+notesServer.kill();
+if (notesChecked.status !== 0) {
+  console.error('Checking the universal full-stack starter on the desktop failed.');
+  process.exit(notesChecked.status ?? 1);
+}
 
 console.log('\nEvery smoke check passed.');

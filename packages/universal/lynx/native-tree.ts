@@ -281,7 +281,12 @@ export class NativeNode {
       return this.text;
     }
 
-    return this.childNodes.map((child) => child.textContent).join('');
+    // As in the DOM: the text of everything inside, without the comments the runtime marks its
+    // places with (`aw:value`, `aw:list`).
+    return this.childNodes
+      .filter((child) => child.nodeType !== COMMENT)
+      .map((child) => child.textContent)
+      .join('');
   }
 
   // ---------------------------------------------------------------------------------------------

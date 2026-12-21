@@ -1,0 +1,432 @@
+// The app. It runs in a browser, in a desktop window and on a phone, from this one file: the
+// universal components (View, Text, TextInput, ScrollView) are drawn by each target with its own
+// elements, a <div> in a browser and a native view on the desktop and a phone.
+//
+// Ordinary variables are state; values computed from them stay in sync automatically.
+import { storage } from '@auwla/universal/storage';
+
+type Task = {
+  id: number;
+  title: string;
+  done: boolean;
+};
+
+type Filter = 'all' | 'active' | 'done';
+
+/** The key the tasks are saved under. */
+const SAVED_TASKS = 'tasks';
+
+/** The tasks the app starts with, before it has saved any. */
+const FIRST_TASKS: Task[] = [
+  { id: 1, title: 'Edit src/App.auwla and save to see the change', done: false },
+  { id: 2, title: 'Open the same app in a desktop window', done: false },
+];
+
+/** One past the largest id in `tasks`, so a new task's id never repeats a saved one. */
+function nextIdAfter(tasks: readonly Task[]): number {
+  let largest = 0;
+  for (const task of tasks) {
+    largest = Math.max(largest, task.id);
+  }
+
+  return largest + 1;
+}
+
+/** One task: a round check, its title, and a button that removes it. */
+function TaskRow({
+  task,
+  onToggle,
+  onRemove,
+}: {
+  task: Task;
+  onToggle: (id: number) => void;
+  onRemove: (id: number) => void;
+}) {
+  return (
+    <View class={task.done ? 'row done' : 'row'}>
+      <View class="check" onClick={() => onToggle(task.id)}>
+        <Text class="check-mark">task.done ? "✓" : ""</Text>
+      </View>
+
+      <Text class="task-title">task.title</Text>
+
+      <View class="remove" onClick={() => onRemove(task.id)}>
+        <Text class="remove-label">"×"</Text>
+      </View>
+    </View>
+  );
+}
+
+export function App() {
+  // The tasks saved last time, or the first ones. The $effect below saves every change: in the
+  // browser's localStorage on the web, and in a file the app keeps on the desktop.
+  let tasks: Task[] = storage.get(SAVED_TASKS, FIRST_TASKS);
+  let nextId = nextIdAfter(tasks);
+  let title = '';
+  let filter: Filter = 'all';
+
+  const remaining = tasks.filter((task) => !task.done).length;
+  const completed = tasks.length - remaining;
+  const visible = tasks.filter((task) => {
+    if (filter === 'active') {
+      return !task.done;
+    }
+    if (filter === 'done') {
+      return task.done;
+    }
+    return true;
+  });
+
+  // The filters, each with how many tasks it shows.
+  const filters: { value: Filter; label: string }[] = [
+    { value: 'all', label: `All (${tasks.length})` },
+    { value: 'active', label: `Active (${remaining})` },
+    { value: 'done', label: `Done (${completed})` },
+  ];
+
+  function addTask() {
+    const trimmed = title.trim();
+    if (trimmed === '') {
+      return;
+    }
+
+    tasks = [{ id: nextId, title: trimmed, done: false }, ...tasks];
+    nextId++;
+    title = '';
+  }
+
+  function toggleTask(id: number) {
+    tasks = tasks.map((task) => (task.id === id ? { ...task, done: !task.done } : task));
+  }
+
+  function removeTask(id: number) {
+    tasks = tasks.filter((task) => task.id !== id);
+  }
+
+  function clearCompleted() {
+    tasks = tasks.filter((task) => !task.done);
+  }
+
+  // Save the tasks whenever they change. The effect reads `tasks`, so each new list runs it again.
+  $effect(() => {
+    storage.set(SAVED_TASKS, tasks);
+  });
+
+  return (
+    <View class="app">
+      <head>
+        <title>"{remaining} left · auwla-app"</title>
+      </head>
+
+      <View class="header">
+        <View class="heading">
+          <Text class="eyebrow">"AUWLA"</Text>
+          <Text class="name">"auwla-app"</Text>
+          <Text class="subtitle">"One app for the browser, the desktop and your phone."</Text>
+        </View>
+        <View class="badge">
+          <Text class="badge-label">"{remaining} left"</Text>
+        </View>
+      </View>
+
+      <View class="composer">
+        <TextInput
+          class="input"
+          value={title}
+          placeholder="What needs to get done?"
+          onChangeText={(text) => {
+            title = text;
+          }}
+          onSubmit={addTask}
+        />
+        <View class="add" onClick={addTask} disabled={title.trim() === ''}>
+          <Text class="add-label">"Add"</Text>
+        </View>
+      </View>
+
+      <View class="toolbar">
+        <View class="filters">
+          for (const option of filters) {
+            <View
+              key={option.value}
+              class={filter === option.value ? 'filter selected' : 'filter'}
+              onClick={() => {
+                filter = option.value;
+              }}
+            >
+              <Text class="filter-label">option.label</Text>
+            </View>
+          }
+        </View>
+
+        if (completed > 0) {
+          <View class="clear" onClick={clearCompleted}>
+            <Text class="clear-label">"Clear done"</Text>
+          </View>
+        }
+      </View>
+
+      <ScrollView class="list">
+        for (const task of visible) {
+          <TaskRow key={task.id} task={task} onToggle={toggleTask} onRemove={removeTask} />
+        }
+
+        if (visible.length === 0) {
+          <Text class="empty">
+            tasks.length === 0 ? "Nothing yet. Add your first task above." : "No tasks match this filter."
+          </Text>
+        }
+      </ScrollView>
+    </View>
+  );
+}
+
+<style global>
+  /*
+    The page behind the app: <body> in a browser, the page itself on the desktop and a phone. It
+    fills the window, and its font reaches every label. A desktop or phone knows fonts by name, so
+    the system fonts come before the generic names a browser understands.
+  */
+  html, body {
+    height: 100%;
+    margin: 0px;
+    background-color: #f6f6f3;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  }
+
+  /* The browser draws the app inside <div id="root"> (index.html), which fills the page too. */
+  #root {
+    height: 100%;
+  }
+</style>
+
+// This file's own styles: they select only the markup written in this file. Every target reads
+// the same CSS, so keep to what a desktop and a phone draw too: flex layouts, sizes in px, plain
+// colors.
+<style>
+  /* A column as tall as the window, which stays a readable width in a wide one. */
+  .app {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 32px 20px 20px 20px;
+  }
+
+  .heading {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-right: 16px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #5c5c56;
+  }
+
+  .name {
+    margin-top: 4px;
+    font-size: 32px;
+    font-weight: bold;
+    color: #141413;
+  }
+
+  .subtitle {
+    margin-top: 6px;
+    font-size: 15px;
+    color: #5c5c56;
+  }
+
+  .badge {
+    padding: 4px 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 12px;
+    background-color: #f0f0ec;
+  }
+
+  .badge-label {
+    font-size: 13px;
+    font-weight: bold;
+    color: #141413;
+  }
+
+  /* The new task's text and its Add button. */
+  .composer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0px 20px;
+    margin-bottom: 14px;
+  }
+
+  .input {
+    flex: 1;
+    height: 42px;
+    padding: 0px 14px;
+    margin-right: 8px;
+    font-size: 15px;
+    color: #141413;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 10px;
+    background-color: #ffffff;
+  }
+
+  .add {
+    padding: 11px 18px;
+    border-radius: 10px;
+    background-color: #18181b;
+  }
+
+  .add-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  /* A disabled button looks faded: a View is disabled while there is nothing to add. */
+  .add[aria-disabled="true"] {
+    opacity: 0.45;
+  }
+
+  /* The filters, and Clear done beside them once a task is done. */
+  .toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0px 20px;
+    margin-bottom: 12px;
+  }
+
+  .filters {
+    display: flex;
+    flex-direction: row;
+  }
+
+  .filter {
+    padding: 5px 11px;
+    margin-right: 6px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 14px;
+  }
+
+  .filter-label {
+    font-size: 13px;
+    color: #5c5c56;
+  }
+
+  .filter.selected {
+    border-color: #18181b;
+    background-color: #18181b;
+  }
+
+  .filter.selected .filter-label {
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .clear {
+    padding: 5px 8px;
+  }
+
+  .clear-label {
+    font-size: 13px;
+    color: #5c5c56;
+  }
+
+  /* The tasks scroll in the room the rest leaves. */
+  .list {
+    flex: 1;
+    min-height: 0px;
+    padding: 0px 20px;
+  }
+
+  .empty {
+    padding: 28px 0px;
+    font-size: 15px;
+    text-align: center;
+    color: #5c5c56;
+  }
+
+  /* One task. */
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 12px;
+    margin-bottom: 8px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #e3e3df;
+    border-radius: 12px;
+    background-color: #ffffff;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 12px;
+    border-width: 2px;
+    border-style: solid;
+    border-color: #18181b;
+    border-radius: 11px;
+  }
+
+  .check-mark {
+    font-size: 13px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .task-title {
+    flex: 1;
+    font-size: 15px;
+    color: #141413;
+  }
+
+  .remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .remove-label {
+    font-size: 18px;
+    color: #5c5c56;
+  }
+
+  /* A finished task: a filled check and a faded, struck-through title. */
+  .row.done .check {
+    background-color: #18181b;
+  }
+
+  .row.done .task-title {
+    color: #5c5c56;
+    text-decoration: line-through;
+  }
+</style>
